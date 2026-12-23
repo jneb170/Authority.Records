@@ -89,7 +89,8 @@ public sealed class PrintEvidenceInventoryHandler(
             "Evidence discrepancy report", $"Evidence {(count.Kind == EvidenceInventoryKind.Audit ? "audit" : "inventory")} {count.RecordNumber}", Watermark: null, sections,
             NotIncluded: ["What an item is and where the system has it, where the item is not in the printing person's sight: it is listed by its tag"])
         {
-            AlsoNames = AuditSubjects.ByIds(AuditSubjects.EvidenceItem, shown).ToList(),
+            // As the count's page does, those in their place among them: each is on the paper by its tag.
+            AlsoNames = lines.Where(l => l.Item is not null).Select(l => AuditSubject.ById(AuditSubjects.EvidenceItem, l.Item!.Id)).Distinct().ToList(),
         };
     }
 }

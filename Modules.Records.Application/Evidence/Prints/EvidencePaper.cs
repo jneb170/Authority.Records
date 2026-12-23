@@ -106,8 +106,8 @@ internal abstract class EvidencePaper(
     /// Why a sign-off or a decision may have stopped counting, said beside every list of them: one that was set aside because an order of the court order
     /// register was named (<see cref="EvidencePrintRules.WithoutOrderChangesAsync"/>), or its hold began, reads as any other.
     /// </summary>
-    protected static readonly ReportNote SetAsideNote = new("A sign-off or a decision counts no more once the request is changed, or once something happens to the item: "
-        + "a hold on it begins, its class or the reason it is held for changes, or it is found after it was missing. This paper does not say which it was. "
+    protected static readonly ReportNote SetAsideNote = new("A sign-off or a decision may count no more once the request is changed, or once something happens to the item: "
+        + "a hold on it begins, its class, the reason it is held for or on what basis it was seized changes, or it is found after it was missing. This paper does not say which it was. "
         + "An approval that counts is still asked about again when the request is carried out: somebody else decides where whoever approved has had another part in the item since.");
 
     /// <summary>What a request asked for before it was changed: a sign-off or a decision on it no longer counts.</summary>

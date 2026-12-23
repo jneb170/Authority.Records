@@ -224,8 +224,12 @@ internal static class EvidencePrintRules
         IEnumerable<(string OwnerType, Guid OwnerId)> reports, IEnumerable<Guid> recipients, CancellationToken cancellationToken)
     {
         var incidents = new List<Guid?>();
-        foreach (var (ownerType, ownerId) in reports.Distinct())
+        var all = reports.Distinct().ToList();
+        foreach (var (ownerType, ownerId) in all)
             incidents.AddRange(await ScreenPseudonyms.IncidentsOfAsync(db, ownerType, ownerId, cancellationToken));
+        // A citation's screens show the true name, so it has none there; what is printed of one goes through the incidents it is linked to, as its own print does.
+        incidents.AddRange((await PrintPseudonyms.IncidentsOfCitationsAsync(db,
+            all.Where(r => r.OwnerType == InvolvementOwnerTypes.Citation).Select(r => r.OwnerId), cancellationToken)).Values.SelectMany(of => of).Cast<Guid?>());
         foreach (var nameId in recipients)
             incidents.AddRange((await ScreenPseudonyms.IncidentsProtectingNameAsync(db, user, nameId, cancellationToken)).Cast<Guid?>());
         return (await PrintPseudonyms.LoadAsync(db, incidents, cancellationToken)).For(incidents);

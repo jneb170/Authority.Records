@@ -102,8 +102,8 @@ public sealed class PrintEvidenceDispositionHandler(
 
     /// <summary>
     /// The request as the caller is shown it, with the acts that carried it out, as they were at one moment. An act recorded between the reads, or
-    /// confirmed by its witness, would be on the paper as done and not done, so they are read again when the request changed meanwhile, or when what it
-    /// says was carried out is not what stands on the chains.
+    /// confirmed by its witness, would be on the paper as done and not done, so they are read again when the request or the chain of an item on it
+    /// changed meanwhile, or when what it says was carried out is not what stands on the chains.
     /// </summary>
     private async Task<(EvidenceDispositionDto Request, IReadOnlyDictionary<Guid, EvidenceItem> Items, IReadOnlyList<EvidenceCustodyEvent> Acts,
         IReadOnlyList<EvidenceCustodyEvent> Answers)> ReadAsync(Guid agencyId, Guid requestId, CancellationToken cancellationToken)
@@ -112,7 +112,7 @@ public sealed class PrintEvidenceDispositionHandler(
         for (var attempt = 1; ; attempt++)
         {
             var version = await VersionAsync();
-            var request = await sender.Send(new GetEvidenceDispositionQuery(requestId), cancellationToken)
+            var request = await sender.Send(new GetEvidenceDispositionQuery(requestId) { IsForPrint = true }, cancellationToken)
                 ?? throw new InvalidOperationException(EvidenceDispositionAccess.NotFoundMessage);
             // An item the caller only signs for, as its case officer, they do not see as an item: its chain and what it is are not theirs.
             var ids = request.Items.Select(i => i.ItemId).ToList();
@@ -135,8 +135,16 @@ public sealed class PrintEvidenceDispositionHandler(
                 throw new RecordVersionConflictException("disposition request");
         }
 
-        async Task<string> VersionAsync() => Convert.ToHexString(await db.EvidenceDispositionRequests.AsNoTracking()
-            .Where(r => r.AgencyId == agencyId && r.Id == requestId).Select(r => r.RowVersion).FirstOrDefaultAsync(cancellationToken) ?? []);
+        // An act on an item that is no part of the request, such as finding one it wrote off, leaves the request's own version as it was.
+        async Task<string> VersionAsync()
+        {
+            var version = await db.EvidenceDispositionRequests.AsNoTracking().Where(r => r.AgencyId == agencyId && r.Id == requestId)
+                .Select(r => r.RowVersion).FirstOrDefaultAsync(cancellationToken) ?? [];
+            var entries = await db.EvidenceItems.AsNoTracking()
+                .Where(i => i.AgencyId == agencyId && db.EvidenceDispositionItems.Any(on => on.EvidenceDispositionRequestId == requestId && on.EvidenceItemId == i.Id))
+                .SumAsync(i => (long)i.LastSequence, cancellationToken);
+            return $"{Convert.ToHexString(version)} {entries}";
+        }
     }
 
     /// <summary>
@@ -153,7 +161,6 @@ public sealed class PrintEvidenceDispositionHandler(
             await ReportsOfWordsAsync(agencyId, stored.Items.Select(i => i.EvidenceItemId).Distinct().ToList(), cancellationToken), everNamed, cancellationToken);
 
         var released = acts.FirstOrDefault(a => a.Kind == EvidenceCustodyKind.ReleasedToOwner);
-        var on = released?.OccurredAtUtc ?? DateTime.UtcNow;
         var recipients = new Dictionary<int, EvidenceDispositionRecipient>();
         var namesByPseudonym = false;
         var survivors = await EvidenceRecipients.SurvivorsAsync(db, stored.JurisdictionId,
@@ -164,6 +171,8 @@ public sealed class PrintEvidenceDispositionHandler(
             if (terms.RecipientName is null && !terms.RecipientNotShown)
                 continue;
             var named = stored.TermsVersions.Single(t => t.Version == terms.Version);
+            // A juvenile on the day it went back to them, or, where it never did, on the day these terms were asked for: not by how old they are now.
+            var on = released is not null && terms.Version == request.Terms.Version ? released.OccurredAtUtc : terms.RecordedAtUtc;
             var (said, isJuvenile) = await EvidencePrintRecipients.SayAsync(db, currentUser, stored.JurisdictionId,
                 named.RecipientNameId is { } id ? survivors[id] : null, named.RecipientName, isHidden: terms.RecipientNotShown, areWordsHidden: false,
                 everNamed, on, pseudonyms, printer, cancellationToken);
@@ -177,7 +186,7 @@ public sealed class PrintEvidenceDispositionHandler(
 
         var (recipient, isHidden, areWordsHidden) = await EvidenceRecipients.OfChainAsync(db, currentUser, agencyId, [released], cancellationToken);
         var (release, toJuvenile) = await EvidencePrintRecipients.SayAsync(db, currentUser, stored.JurisdictionId, recipient, released.RecipientName, isHidden, areWordsHidden,
-            everNamed, on, pseudonyms, printer, cancellationToken);
+            everNamed, released.OccurredAtUtc, pseudonyms, printer, cancellationToken);
         return (release, toJuvenile, recipients, pseudonyms, namesByPseudonym || release.NamedByPseudonym);
     }
 

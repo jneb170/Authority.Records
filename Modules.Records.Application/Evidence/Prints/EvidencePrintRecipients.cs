@@ -21,7 +21,7 @@ internal static class EvidencePrintRecipients
     /// <param name="isHidden">The printing person may not see them.</param>
     /// <param name="areWordsHidden">Nor someone the request ever named, whom what was typed may name.</param>
     /// <param name="everNamed">Everyone the request ever named (<see cref="EvidencePrintRules.EverNamedAsync"/>).</param>
-    /// <param name="onUtc">When it went back to them.</param>
+    /// <param name="onUtc">When it went back to them, or when it was asked that it should.</param>
     public static async Task<(EvidenceChainRelease Said, bool ToJuvenile)> SayAsync(
         IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, Guid? recipient, string? name, bool isHidden, bool areWordsHidden,
         IReadOnlyCollection<Guid> everNamed, DateTime onUtc, PseudonymSubstitution pseudonyms, ReportPrinter printer, CancellationToken cancellationToken)

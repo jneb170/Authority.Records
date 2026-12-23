@@ -81,8 +81,8 @@ public sealed partial class EvidenceCustodyFlowTests
         Assert.Equal([await TagAsync(moved), "General evidence", "Checked out", "Checked out"], RowsOf(paper, "moved").Single());
         Assert.Equal([shelf, "1", await TagAsync(found)], RowsOf(paper, "found").Single());
 
-        // The trail finds it under the count and the items it says more of than their tags.
-        Assert.Equal(new[] { elsewhere, missing, unexpected, moved }.ToHashSet(), paper.AlsoNames.Select(s => s.RecordId!.Value).ToHashSet());
+        // The trail finds it under the count and every item on it, as it finds the count's page.
+        Assert.Equal(new[] { elsewhere, missing, unexpected, moved, found }.ToHashSet(), paper.AlsoNames.Select(s => s.RecordId!.Value).ToHashSet());
         var output = (await OutputsAsync())[^1];
         Assert.Equal((RecordOutputs.EvidenceDiscrepancies, (Guid?)count.Id, (long?)count.RecordNumber, "The city auditor"), (output.OutputType, output.SubjectId, output.SubjectRecordNumber, output.Recipient));
 

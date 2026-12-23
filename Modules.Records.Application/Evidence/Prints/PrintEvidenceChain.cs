@@ -177,7 +177,7 @@ public sealed class PrintEvidenceChainHandler(
             var page = await sender.Send(new GetEvidenceDispositionsPageQuery(ItemId: itemId, SortField: EvidenceDispositionSortFields.Number,
                 SortDescending: false, PageNumber: number, PageSize: ListPaging.MaxPageSize), cancellationToken);
             foreach (var row in page.Items)
-                if (await sender.Send(new GetEvidenceDispositionQuery(row.Id), cancellationToken) is { } request)
+                if (await sender.Send(new GetEvidenceDispositionQuery(row.Id) { IsForPrint = true }, cancellationToken) is { } request)
                     requests.Add(request);
             // By the count, not by a page that is not full: a page past the last answers with the last again.
             if (number >= page.TotalPages)

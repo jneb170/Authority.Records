@@ -9,6 +9,7 @@ using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
@@ -156,6 +157,59 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.DoesNotContain("NOT CONFIRM", Words(paper), StringComparison.Ordinal);
     }
 
+    /// <summary>The item is found as the paper's facts are read, which changes nothing of the request that wrote it off: it is in custody, and has not left it again.</summary>
+    [Fact]
+    public async Task A_disposition_record_does_not_say_that_an_item_found_as_it_is_printed_has_left_custody_again()
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        await MissingAsync(held);
+        var request = await ApprovedAsync(EvidenceDispositionKind.WriteOff, GivenUp, held);
+        AsCustodian();
+        await Send(new CarryOutEvidenceDispositionCommand(request, 1, [held.Item]));
+
+        AsCommander();
+        _ownContexts = true;
+        _atRead.Once("\"DispositionRequestId\" = ", async () =>
+        {
+            await FindAsync(held);
+            AsCommander();
+        });
+        var paper = await PrintRequestAsync(request);
+        Assert.True(_atRead.Ran);
+        Assert.EndsWith("FOUND SINCE, and in custody again", RowsOf(paper, "items").Single()[5], StringComparison.Ordinal);
+    }
+
+    /// <summary>A paper whose facts change every time they are read is refused, to be asked for again, and is not logged as one that went out.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_paper_whose_facts_keep_changing_as_they_are_read_is_refused_and_not_logged(bool isChain)
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        var asked = await AskAsync(held);
+        AsCommander();
+        var printed = await PrintedAsync();
+        _ownContexts = true;
+        var changes = 0;
+        void Again() => _atRead.Once("FROM \"EvidenceDispositionOutcomes\"", async () =>
+        {
+            changes++;
+            await AlterItemAsync(held.Item, s => s.SetProperty(i => i.LastSequence, i => i.LastSequence + 1));
+            Again();
+        });
+        Again();
+
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => isChain ? Send(new PrintEvidenceChainCommand(held.Item)) : PrintRequestAsync(asked.Id));
+        Assert.Equal(3, changes);
+        Assert.Equal(printed, await PrintedAsync());
+
+        async Task<int> PrintedAsync()
+        {
+            await using var db = CreateDb();
+            return await db.RecordOutputs.CountAsync();
+        }
+    }
+
     /// <summary>What is burned and not confirmed yet is not to be looked for on its shelf: neither a count's report nor the incident's says that it is there.</summary>
     [Fact]
     public async Task The_other_papers_do_not_say_that_an_item_whose_destruction_waits_for_its_witness_is_in_storage()
@@ -172,6 +226,8 @@ public sealed partial class EvidenceHoldFlowTests
             RowsOf(await Send(new PrintEvidenceInventoryCommand(count.Id)), "missing").Single());
         async Task<string?> OnTheIncidentAsync() => RowsOf(await Send(new PrintIncidentReportCommand(held.Incident)), PrintSections.Property).Single()[^1];
         Assert.Equal($"{held.Tag}, recorded as destroyed, not confirmed by the witness yet", await OnTheIncidentAsync());
+        var export = await Send(new ExportEvidenceListCommand(new GetEvidenceItemsPageQuery()));
+        Assert.Contains($"Recorded as destroyed from {shelf}, not confirmed by the witness yet", System.Text.Encoding.UTF8.GetString(export.Content), StringComparison.Ordinal);
 
         await ConfirmsAsync(held);
         AsCommander();
@@ -495,6 +551,25 @@ public sealed partial class EvidenceHoldFlowTests
         }
     }
 
+    /// <summary>A return that never happened is marked for whom it was to go to as they were when it was asked for, however long ago that is.</summary>
+    [Fact]
+    public async Task A_return_that_was_called_off_still_marks_a_juvenile_who_has_come_of_age_since()
+    {
+        var drop = await RoomAsync();
+        AsCommander();
+        var named = await CreateNameAsync("Okafor", "Chidi", new DateTime(Today().Year - 20, 1, 1));
+        var asked = await AskAsync(Return, GiveBack with { RecipientNameId = named }, (await ShelvedItemAsync(drop)).Item);
+        AsCommander();
+        Assert.Equal("Okafor, Chidi", FieldOf(await PrintRequestAsync(asked.Id), "Back to"));
+
+        await using (var db = CreateDb())
+            await db.EvidenceDispositionRequests.Where(r => r.Id == asked.Id).SelectMany(r => r.TermsVersions).ExecuteUpdateAsync(s => s.SetProperty(t => t.RecordedAtUtc, DaysAgo(5 * 365)));
+        await Send(new CancelEvidenceDispositionCommand(asked.Id, "Never came for it."));
+        var paper = await PrintRequestAsync(asked.Id);
+        Assert.Equal("Okafor, Chidi (JUVENILE)", FieldOf(paper, "Back to"));
+        Assert.True(paper.Header.ContainsJuvenile);
+    }
+
     [Fact]
     public async Task A_disposition_record_names_a_victim_by_the_pseudonym_to_everyone_wherever_the_name_was_typed()
     {
@@ -518,6 +593,10 @@ public sealed partial class EvidenceHoldFlowTests
             Assert.Contains("Returned to: A.B. (pseudonym)", RowsOf(paper, "carried-out").Single()[2]);
             Assert.Contains($"Taken by: {Unseen}", RowsOf(paper, "carried-out").Single()[2]);
             Assert.DoesNotContain("Pseudovictim", Words(paper), StringComparison.OrdinalIgnoreCase);
+            // Nor does the trail say that the paper showed the true name, whoever may see it on the page.
+            await Send(new PrintEvidenceChainCommand(hat.Item));
+            foreach (var print in new[] { nameof(PrintEvidenceDispositionCommand), nameof(PrintEvidenceChainCommand) })
+                Assert.DoesNotContain(LastRowNames(print), s => s.RecordType == AuditSubjects.VictimPseudonym);
             Assert.Contains(paper.Sections[0].Blocks.OfType<ReportNote>(), n => n.Text.StartsWith(ConfigurationKeys.PseudonymPrintLine, StringComparison.Ordinal));
         }
     }
@@ -552,6 +631,21 @@ public sealed partial class EvidenceHoldFlowTests
         var plain = await AskAsync(await ShelvedItemAsync(drop));
         AsCommander();
         Assert.Empty((await PrintRequestAsync(plain.Id)).Sections[0].Blocks.OfType<ReportNote>());
+    }
+
+    /// <summary>A citation's own screens show the true name, but no paper does: what lists the property may be a citation that a victim's report is linked to.</summary>
+    [Fact]
+    public async Task What_was_typed_of_an_item_on_a_citation_is_read_through_the_pseudonyms_of_the_incidents_it_is_linked_to()
+    {
+        var drop = await RoomAsync();
+        var (listed, hers) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
+        await PseudonymousVictimAsync(hers, "Pseudovictim", onTheReport: true);
+        var asked = await AskAsync(EvidenceDispositionKind.Destroy, Incinerate with { Reason = "Alma Pseudovictim agreed." }, listed.Item);
+        AsCommander();
+        await EntryAsync(InvolvementOwnerTypes.Citation, await CitationAsync(hers.Incident), listed.Property);
+
+        Assert.Equal("[A.B.] agreed.", FieldOf(await PrintRequestAsync(asked.Id), "Reason"));
+        Assert.DoesNotContain("Pseudovictim", Words(await Send(new PrintEvidenceChainCommand(listed.Item))), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>An item its case officer signs for and may not see is on the paper as on the request's page: its tag and class, and not what it is.</summary>
