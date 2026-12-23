@@ -50,12 +50,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 name: "InterfaceLedgerPeople",
                 columns: table => new
                 {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
                     EntryId = table.Column<Guid>(type: "uuid", nullable: false),
                     NameId = table.Column<Guid>(type: "uuid", nullable: false)
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_InterfaceLedgerPeople", x => new { x.EntryId, x.NameId });
+                    table.PrimaryKey("PK_InterfaceLedgerPeople", x => x.Id);
                     table.ForeignKey(
                         name: "FK_InterfaceLedgerPeople_InterfaceLedgerEntries_EntryId",
                         column: x => x.EntryId,
@@ -78,6 +79,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 name: "IX_InterfaceLedgerEntries_RecordId_ConnectionId_AtUtc",
                 table: "InterfaceLedgerEntries",
                 columns: new[] { "RecordId", "ConnectionId", "AtUtc" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_InterfaceLedgerPeople_EntryId_NameId",
+                table: "InterfaceLedgerPeople",
+                columns: new[] { "EntryId", "NameId" },
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_InterfaceLedgerPeople_NameId",

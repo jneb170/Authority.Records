@@ -8643,15 +8643,21 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceLedgerPerson", b =>
                 {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("EntryId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("NameId")
                         .HasColumnType("uuid");
 
-                    b.HasKey("EntryId", "NameId");
+                    b.HasKey("Id");
 
                     b.HasIndex("NameId");
+
+                    b.HasIndex("EntryId", "NameId")
+                        .IsUnique();
 
                     b.ToTable("InterfaceLedgerPeople", (string)null);
                 });

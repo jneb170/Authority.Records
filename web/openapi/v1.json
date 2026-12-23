@@ -2383,7 +2383,11 @@
         "type": "object"
       },
       "ArrestForBookingTrigger": {
-        "type": "integer"
+        "enum": [
+          "Recorded",
+          "Approved",
+          null
+        ]
       },
       "ArrestListParameters": {
         "properties": {
@@ -21108,7 +21112,10 @@
         "type": "object"
       },
       "InterfaceLedgerOutcome": {
-        "type": "integer"
+        "enum": [
+          "Sent",
+          "Withheld"
+        ]
       },
       "InterfaceLedgerPageDto": {
         "properties": {
@@ -22466,7 +22473,20 @@
         ]
       },
       "InterfaceWithheldReason": {
-        "type": "integer"
+        "enum": [
+          "HeldForCourtOrder",
+          "SealedByOrder",
+          "Deleted",
+          "AboutAChild",
+          "AgeNotKnown",
+          "NamesAnotherChild",
+          "RestrictedByAgency",
+          "UnderNondisclosure",
+          "ProtectedVictim",
+          "ChildVictim",
+          "NotApproved",
+          "NotCarried"
+        ]
       },
       "InvolvementDto": {
         "properties": {
