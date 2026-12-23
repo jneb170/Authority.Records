@@ -56,6 +56,11 @@ internal static class DemoJuvenileCustody
         {
             logger.LogWarning(ex, "Demo dataset: could not add the seeded juvenile's arrest or its NIBRS arrestee fields.");
         }
+        finally
+        {
+            // As after each arrest in DemoNibrs: a half-written one must not be saved by a later step.
+            db.ChangeTracker.Clear();
+        }
     }
 
     private static async Task<Guid> ArrestAsync(ISender sender, AppDbContext db, Guid agencyId, IReadOnlyDictionary<string, Guid> officers)
