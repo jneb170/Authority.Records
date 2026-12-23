@@ -693,6 +693,7 @@ it('shows a system that is not answering, what waits for it and what could not b
   expect(section).toHaveTextContent('one is sent after Dec 21, 2026, 12:30 CST');
   expect(section).toHaveTextContent('7 records wait to be sent.');
   expect(section).toHaveTextContent('2 records could not be sent: the other system refused the record.');
+  expect(section).toHaveTextContent('One that changes is sent again by itself.');
   expect(section).toHaveTextContent('Not one of our codes.');
   expect(section).not.toHaveTextContent('court order');
   expect((await axe(container)).violations).toEqual([]);
@@ -786,6 +787,7 @@ it('says why nothing can be sent again, and offers it to nobody who may not', as
   const first = monitor();
   const section = await sendingSection();
   expect(section).toHaveTextContent('They cannot be sent again now. The connection is paused. Turn it on first.');
+  expect(section).not.toHaveTextContent('sent again by itself');
   expect(within(section).queryByRole('button')).toBeNull();
   first.unmount();
 

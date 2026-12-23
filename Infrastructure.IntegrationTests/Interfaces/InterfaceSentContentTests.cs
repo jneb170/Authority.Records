@@ -107,6 +107,14 @@ public sealed class InterfaceSentContentTests : InterfaceDeliveryHarness
         ActWith(All.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
         Assert.Null(await OpenAsync(line));
 
+        // An order of nondisclosure leaves the message with its record, for who may see such records.
+        await SetSettingAsync(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.PermissionOnly);
+        await SetMarksAsync(line.RecordId, RecordRestrictions.Nondisclosed);
+        ActWith(All.Except([Permissions.RestrictedNondisclosure]).ToHashSet());
+        Assert.Null(await OpenAsync(line));
+        ActWith(All);
+        Assert.NotNull(await OpenAsync(line));
+
         await SetMarksAsync(line.RecordId, RecordRestrictions.None);
         ActAs(UserB, AgencyB);
         Assert.Null(await OpenAsync(line));

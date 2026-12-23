@@ -178,6 +178,7 @@ function DeliveryCard({
             failure={f}
             when={when}
             sendable={mayReplay && d.sendAgainRefusal === null}
+            goesByItself={d.sendAgainRefusal === null}
             isSending={sending === f}
             isBusy={sending !== undefined}
             connectionName={d.connectionName}
@@ -199,6 +200,7 @@ function Failure({
   failure: f,
   when,
   sendable,
+  goesByItself,
   isSending,
   isBusy,
   connectionName,
@@ -207,6 +209,8 @@ function Failure({
   failure: SendFailure;
   when: (utc: string) => string;
   sendable: boolean;
+  /** The connection is live with a live rule: a record that changes is due there. */
+  goesByItself: boolean;
   isSending: boolean;
   isBusy: boolean;
   connectionName: string;
@@ -222,7 +226,7 @@ function Failure({
       {f.reason && <p className={styles.reason}>{f.reason}</p>}
       <p className={styles.note}>
         {f.records === 1 ? `Failed ${when(f.lastUtc)}` : `The first ${when(f.firstUtc)}, the last ${when(f.lastUtc)}`}.
-        One that changes is sent again by itself.
+        {goesByItself && ' One that changes is sent again by itself.'}
       </p>
       {sendable && (
         <div className={styles.actions}>

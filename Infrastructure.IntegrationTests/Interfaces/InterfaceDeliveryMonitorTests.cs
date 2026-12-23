@@ -185,6 +185,10 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         Assert.Null(await AlertedAsync(connection));
         await ChangeAsync(connection, c => c.Activate(new InterfaceActivation(false, InterfaceDestinationKind.Jail, false, false, false, UserA, DateOnly.FromDateTime(Now), Now)));
 
+        // Nobody tries any more, though the time to came long ago: that is told beside it.
+        Time.Advance(TimeSpan.FromHours(2));
+        Assert.Equal((InterfaceFailureCause.NoAnswer, 2), ((await AlertedAsync(connection))!.SendProblem, (await AlertedAsync(connection))!.SendLate));
+
         // The last scripted failure, and then it answers.
         await DeliverAsync(TimeSpan.FromHours(3));
         await DeliverAsync(TimeSpan.FromHours(3));

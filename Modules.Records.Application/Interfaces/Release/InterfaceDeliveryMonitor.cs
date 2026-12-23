@@ -127,12 +127,13 @@ internal static class InterfaceSendReading
 
     /// <summary>
     /// Those due that should have been looked at by <paramref name="byUtc"/> though nothing holds them up: not one of many sent again at once, which take
-    /// their time, nor of a connection whose other system does not answer, or that was turned on or answered again since then. For live connections: what is
+    /// their time, nor of a connection whose other system does not answer (unless the time to try again went by as long ago: nobody tries), or that was turned on or
+    /// answered again since then. For live connections: what is
     /// due on a paused one waits for it to be turned on.
     /// </summary>
     public static IQueryable<InterfaceSendState> LateSince(this IQueryable<InterfaceSendState> states, IApplicationDbContext db, DateTime byUtc) =>
         states.Where(s => s.DueSinceUtc != null && !s.BehindOthers && (s.TryingSinceUtc ?? s.NextTryUtc ?? s.RaisedUtc) <= byUtc
-                          && !db.InterfaceConnectionHealth.Any(h => h.ConnectionId == s.ConnectionId && (h.NextProbeUtc != null || h.AnsweredAgainUtc > byUtc))
+                          && !db.InterfaceConnectionHealth.Any(h => h.ConnectionId == s.ConnectionId && (h.NextProbeUtc > byUtc || h.AnsweredAgainUtc > byUtc))
                           && !db.InterfaceConnectionChanges.Any(c => c.AgencyId == s.AgencyId && c.ConnectionId == s.ConnectionId
                                                                      && c.Kind == InterfaceConnectionChangeKinds.StatusChanged && c.ChangedAtUtc > byUtc));
 
