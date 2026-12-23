@@ -433,6 +433,67 @@ public sealed class CourtOrderRestrictRestoreTests : CourtOrderRestoreHarness
         Assert.Equal((2, 0, 0), (report.Unresolved, report.Held, report.MarksSet));
         Assert.Equal((Marked, Marked), await MarksAsync(r));
         Assert.False((await OrderAsync(orderId))!.IsLifted);
+        await AssertToldOnceAsync(orderId, "An entry of the journal says that it was lifted, and cannot be relied on", unresolved: 2);
+
+        // Two people lift it again, and nothing is left to do.
+        await LiftAsync(orderId);
+        Assert.Equal(0, (await CheckAsync()).Unresolved);
+        Assert.Equal((None, None), await MarksAsync(r));
+    }
+
+    private async Task AssertToldOnceAsync(Guid orderId, string what, int unresolved)
+    {
+        var said = Assert.Single(await RowsOfTheCheckAsync(), a => a.ActionType == IntegrityActions.RestoredMarksSet);
+        Assert.Equal(orderId, said.AggregateId);
+        Assert.Contains(what, said.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("no longer kept from the public", said.Message, StringComparison.Ordinal);
+        Assert.Contains(await AlertsAsync(), a => a.Detail.Contains("could not be held against all that the journal says", StringComparison.Ordinal));
+        var again = await CheckAsync();
+        Assert.Equal((unresolved, 0), (again.Unresolved, again.MarksSet));
+        Assert.Single(await RowsOfTheCheckAsync(), a => a.ActionType == IntegrityActions.RestoredMarksSet);
+    }
+
+    /// <summary>A lift that can be relied on, of an order of which another entry cannot: nothing is lifted by a part of what was done, and somebody is told.</summary>
+    [Theory]
+    [InlineData(2, 1)] // the arrest's entry can still be relied on
+    [InlineData(1, 1)] // no line is left that says which records it was of
+    public async Task A_lift_of_an_order_with_an_entry_in_doubt_is_somebodys_to_do_again(int records, int unresolved)
+    {
+        var r = await ArrestAsync();
+        var orderId = await NondisclosureAsync(r.NameId, new[] { (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId) }[..records]);
+        await CarryOutAsync(orderId);
+        BackUp();
+        await LiftAsync(orderId);
+        await RewriteAsync(format: 99, of: (await EntriesAsync()).Single(e => e.Content.Contains(r.IncidentId.ToString(), StringComparison.OrdinalIgnoreCase)));
+        await RestoreAsync();
+
+        var report = await CheckAsync();
+
+        Assert.Equal((unresolved, 0, 0), (report.Unresolved, report.Held, report.MarksSet));
+        Assert.Equal(Marked, await MarksOfAsync(r.IncidentId));
+        Assert.False((await OrderAsync(orderId))!.IsLifted);
+        await AssertToldOnceAsync(orderId, "The journal says that it was lifted, and that could not be done again", unresolved);
+    }
+
+    /// <summary>Nothing the journal says of the order can be relied on, and one of its entries says that it was lifted.</summary>
+    [Fact]
+    public async Task A_lift_in_doubt_of_an_order_with_no_sound_entry_is_told_as_well()
+    {
+        var r = await ArrestAsync();
+        var orderId = await NondisclosureAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId));
+        await CarryOutAsync(orderId);
+        BackUp();
+        await LiftAsync(orderId);
+        foreach (var entry in await EntriesAsync())
+            await RewriteAsync(format: 99, of: entry);
+        Assert.Equal(0, (await CheckAsync()).Unresolved); // the register says that it was lifted
+        await RestoreAsync();
+
+        var report = await CheckAsync();
+
+        Assert.Equal((1, 0, 0), (report.Unresolved, report.Held, report.MarksSet));
+        Assert.Equal(Marked, await MarksOfAsync(r.ArrestId));
+        await AssertToldOnceAsync(orderId, "An entry of the journal says that it was lifted, and cannot be relied on", unresolved: 1);
     }
 
     [Fact]

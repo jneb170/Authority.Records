@@ -19,7 +19,7 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 public sealed partial class CourtOrderRestoreCheck
 {
     /// <summary>What the journal says of one order that marked its records, by the entries that can be relied on.</summary>
-    /// <param name="Lines">The latest entry of each line.</param>
+    /// <param name="Lines">The latest entry of each line; none where only a lift is known of the order, or is said of it.</param>
     /// <param name="Lift">The entry that says the order was lifted since; null while it is in force.</param>
     /// <param name="IsWhole">
     /// Every entry of the order can be relied on. Otherwise its records are kept from the public by what there is, which harms nobody; and nothing is
@@ -53,9 +53,14 @@ public sealed partial class CourtOrderRestoreCheck
             // An order carried out again by hand, after a restore to before it, is in force again.
             var lift = sound.LastOrDefault(e => e.Entry!.Disposition == CourtOrderJournalEntry.Lifted
                                                 && lines.TrueForAll(l => l.Entry!.WrittenAtUtc <= e.Entry.WrittenAtUtc));
-            if (lines.Count > 0)
-                orders.Add(new MarkedOrder(lines[0].Entry!, lines, lift, canRepeat(group), doubtedLifts.Contains(lines[0].Entry!.OrderId)));
+            // By a lift alone no mark is taken off: which records it is of is what the lines say.
+            if (lines.Count > 0 || lift is not null)
+                orders.Add(new MarkedOrder(sound[0].Entry!, lines, lift, lines.Count > 0 && canRepeat(group), doubtedLifts.Contains(sound[0].Entry!.OrderId)));
         }
+        // An order of which nothing can be relied on, and which somebody says was lifted: no line of it can say so.
+        var held = orders.Select(o => o.Of.OrderId).ToHashSet();
+        orders.AddRange(inDoubt.SelectMany(e => e.Copies).Where(c => c.Disposition == CourtOrderJournalEntry.Lifted && !held.Contains(c.OrderId))
+            .DistinctBy(c => c.OrderId).Select(c => new MarkedOrder(c, [], null, IsWhole: false, IsLiftInDoubt: true)));
         foreach (var order in orders.OrderBy(o => o.Lift is null).ThenBy(o => o.Of.WrittenAtUtc))
         {
             try
@@ -65,11 +70,11 @@ public sealed partial class CourtOrderRestoreCheck
                 if (apply && isLeft)
                     (isSet, isLeft) = await SetMarksAsync(order, apply: true, cancellationToken);
                 set += isSet ? 1 : 0;
-                unresolved += isLeft ? order.Lines.Count : 0;
+                unresolved += isLeft ? Math.Max(order.Lines.Count, 1) : 0;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                unresolved += order.Lines.Count;
+                unresolved += Math.Max(order.Lines.Count, 1);
                 logger.LogError(exception,
                     "Court order {OrderId}, which keeps records from the public, could not be held against its journal, or put right. The next check tries again.", order.Of.OrderId);
                 if (apply && order.Lift is null)
@@ -113,15 +118,23 @@ public sealed partial class CourtOrderRestoreCheck
         var (added, taken) = (0, 0);
         if (marked.Lift is null)
             added = (await CourtOrderMarking.PutOnAsync(db, there.Select(l => (l.RecordType, l.RecordId)), of.JurisdictionId, of.AgencyId, cancellationToken)).Added.Count;
-        else if (!marked.IsWhole)
-            return (false, true);
 
         var toWrite = marked.IsWhole && (!isCarriedOut || marked.Lift is not null);
         var isNew = added > 0 || toWrite;
-        var untold = !stands && !await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
-            .AnyAsync(a => a.EventType == Writer && a.ActionType == IntegrityActions.RestoredMarksSet && a.AggregateId == of.OrderId, cancellationToken);
+        // What is left for somebody: said once for each order, and again only when it is something else.
+        var left = (order, stands) switch
+            {
+                (null, false) => " The register does not have the order, and it could not be written again: an entry of the journal cannot be relied on.",
+                (_, false) => " The register has the order as not carried out, and that could not be put right: an entry of the journal cannot be relied on.",
+                _ => string.Empty,
+            }
+            + (marked.Lift is not null && !marked.IsWhole
+                ? " The journal says that it was lifted, and that could not be done again: another entry of it cannot be relied on. Its records are as they were." : string.Empty)
+            + (marked.IsLiftInDoubt ? " An entry of the journal says that it was lifted, and cannot be relied on: somebody has to look whether it was." : string.Empty);
+        var untold = left.Length > 0 && !await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .AnyAsync(a => a.EventType == Writer && a.ActionType == IntegrityActions.RestoredMarksSet && a.AggregateId == of.OrderId && a.Message!.Contains(left), cancellationToken);
         if (!apply || (!isNew && !untold))
-            return (false, isNew || marked.IsLiftInDoubt || !stands);
+            return (false, isNew || left.Length > 0);
 
         var keptNumber = true;
         if (toWrite)
@@ -153,28 +166,35 @@ public sealed partial class CourtOrderRestoreCheck
         }
 
         db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredMarksSet, of.OrderId, of.JurisdictionId, of.AgencyId,
-            "An order of nondisclosure, or its lift, was not as it had been carried out, as after a restored backup."
+            (isNew
+                ? "An order of nondisclosure, or its lift, was not as it had been carried out, as after a restored backup."
+                : "An order of nondisclosure could not be held against all that the journal says of it.")
             + (added > 0 ? " Its records are kept from the public again." : string.Empty)
-            + (marked.Lift is not null ? " It had been lifted: its records are no longer kept from the public on its account." : string.Empty)
-            + (order, stands) switch
+            + (toWrite && marked.Lift is not null ? " It had been lifted: its records are no longer kept from the public on its account." : string.Empty)
+            + (toWrite, isCarriedOut, order) switch
             {
-                (null, true) => " The register did not have the order. It was written again with its records alone: somebody has to enter the rest from the paper.",
-                (null, false) => " The register does not have the order, and it could not be written again: an entry of the journal cannot be relied on.",
-                (_, false) => " The register has the order as not carried out, and that could not be put right: an entry of the journal cannot be relied on.",
-                _ when !isCarriedOut => " The register had the order as not carried out. It is carried out again, and its scope is what the journal says was carried out.",
+                (true, false, null) => " The register did not have the order. It was written again with its records alone: somebody has to enter the rest from the paper.",
+                (true, false, _) => " The register had the order as not carried out. It is carried out again, and its scope is what the journal says was carried out.",
                 _ => string.Empty,
             }
+            + left
             + (keptNumber ? string.Empty : " Its number had been given to another order since, so it has a new one."),
-            new { lines = lines.Count, marked = added, unmarked = taken, writtenAgain = toWrite && order is null, isLifted = marked.Lift is not null, orderStands = stands }));
+            new { lines = lines.Count, marked = added, unmarked = taken, writtenAgain = toWrite && order is null, isLifted = toWrite && marked.Lift is not null, orderStands = stands, left = left.Length > 0 }));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        logger.LogWarning(
-            "Court order {OrderId}, which keeps records from the public, was not as it had been carried out, as after a restored backup. {Added} marks were put on "
-            + "again, {Taken} were taken off, and the order is in the register as it should be: {OrderStands}.", of.OrderId, added, taken, stands);
+        if (isNew)
+            logger.LogWarning(
+                "Court order {OrderId}, which keeps records from the public, was not as it had been carried out, as after a restored backup. {Added} marks were put on "
+                + "again, {Taken} were taken off, and the order is in the register as it should be: {OrderStands}.", of.OrderId, added, taken, stands);
+        if (left.Length > 0)
+            logger.LogError(
+                "Court order {OrderId}, which keeps records from the public, needs somebody (runbook, \"After a restore\").{Left}", of.OrderId, left);
         await AlertAsync(of.JurisdictionId,
-            "An order that keeps records from the public was not as it had been carried out, and was put right as far as it can be. The audit entry says what is left to do.",
+            isNew
+                ? "An order that keeps records from the public was not as it had been carried out, and was put right as far as it can be. The audit entry says what is left to do."
+                : "An order that keeps records from the public could not be held against all that the journal says of it. The audit entry says what is left to do.",
             cancellationToken);
-        return (true, marked.IsLiftInDoubt || !stands);
+        return (isNew, left.Length > 0);
     }
 
     /// <summary>

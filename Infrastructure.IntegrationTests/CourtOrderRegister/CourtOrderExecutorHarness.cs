@@ -240,9 +240,13 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
     /// A final order of nondisclosure, confirmed, that restricts <paramref name="records"/> for <paramref name="personNameId"/>, and is carried out
     /// next (roadmap 1.20 PR 6b, D15).
     /// </summary>
-    protected async Task<Guid> NondisclosureAsync(Guid personNameId, params (string Type, Guid Id)[] records)
+    protected Task<Guid> NondisclosureAsync(Guid personNameId, params (string Type, Guid Id)[] records) =>
+        RestrictingAsync(CourtOrderKinds.TexasNondisclosure, null, personNameId, records);
+
+    /// <summary>The same, by an order of the given kind; one of no state's own cites its law itself.</summary>
+    protected async Task<Guid> RestrictingAsync(string kind, string? authority, Guid personNameId, params (string Type, Guid Id)[] records)
     {
-        var orderId = await LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasNondisclosure);
+        var orderId = await LogAsync(Today.AddDays(-5), kind, authority);
         foreach (var (type, id) in records)
             await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Restrict,
                 CourtOrders.NeedsPerson(CourtOrders.Restrict, type) ? personNameId : null));

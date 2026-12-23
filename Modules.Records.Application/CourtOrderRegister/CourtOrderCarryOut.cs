@@ -117,19 +117,17 @@ public sealed class CarryOutCourtOrderHandler(
         var lines = order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
         var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
         IReadOnlyList<CourtOrderObstacle> obstacles;
-        IReadOnlyList<CourtOrderCopy> copies;
         using (SystemAccess.Begin())
-        {
             obstacles = await marking.HoldRecordsAsync(cancellationToken);
-            // What was public until now: the agency has to know whom it told (D30).
-            copies = await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken);
-        }
         await RefuseAsync(db, access, lines, readable, obstacles, "The order was not carried out, and nothing was restricted.", cancellationToken);
 
         using var system = SystemAccess.Begin();
         var done = await marking.PutOnAsync(cancellationToken);
         db.CourtOrderStoreCounts.AddRange(done.Counts);
-        db.CourtOrderCopiesLeft.AddRange(CourtOrderRepeat.CopiesLeft(order.Id, copies));
+        // What was public until now: the agency has to know whom it told (D30). Read last, since the rows it is read from stay, and one that leaves
+        // meanwhile should be on it.
+        db.CourtOrderCopiesLeft.AddRange(CourtOrderRepeat.CopiesLeft(
+            order.Id, await CourtOrderCopies.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken)));
         order.CarryOut(scopeVersion, today, done.Lines, filesToDelete: false, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
         await marking.CommitAsync(cancellationToken);

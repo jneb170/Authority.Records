@@ -110,7 +110,8 @@ public sealed class CourtOrderRestrictTests : CourtOrderExecutorHarness
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Quillfeather was found behind the shed."));
         var caseId = await OpenCaseAsync(r.IncidentId);
         // No text waits to be read, as it does under an order that removes: nothing is taken out of the report.
-        await CarryOutAsync(await NondisclosureAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.CaseRecord, caseId)));
+        var orderId = await NondisclosureAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.CaseRecord, caseId));
+        await CarryOutAsync(orderId);
 
         await FileAsync(caseId, r.NameId, r.ArrestId); // a prosecutor is not the public (D15)
         ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedNondisclosure])));
@@ -123,6 +124,14 @@ public sealed class CourtOrderRestrictTests : CourtOrderExecutorHarness
         ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedNondisclosure])));
         ActAs(UserB, AgencyA);
         Assert.Null(await Send(new GetArrestByIdQuery(r.ArrestId)));
+
+        // Until the order is lifted.
+        ActAs(UserA, AgencyA);
+        ActWith(Clerk);
+        await LiftAsync(orderId);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedNondisclosure])));
+        ActAs(UserB, AgencyA);
+        Assert.NotNull(await Send(new GetArrestByIdQuery(r.ArrestId)));
     }
 
     [Fact]
@@ -286,11 +295,33 @@ public sealed class CourtOrderRestrictTests : CourtOrderExecutorHarness
 
         // Another order on the report since: the lifted one's person is not withheld again, and only the other's law is printed.
         var other = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
-        await CarryOutAsync(await NondisclosureAsync(other, (CourtOrders.IncidentRecord, r.IncidentId)));
+        await CarryOutAsync(await RestrictingAsync(CourtOrderKinds.GenericRestrict, "Example Code sec. 5.01", other, (CourtOrders.IncidentRecord, r.IncidentId)));
         await using var read = Provider.CreateAsyncScope();
         var records = read.ServiceProvider.GetRequiredService<IApplicationDbContext>();
         using var asSystem = SystemAccess.Begin();
         Assert.Equal([other], (await ReleaseDecideReads.NondisclosedNamesAsync(records, records.Access, r.IncidentId, CancellationToken.None)).Select(n => n.NameId));
+        Assert.Equal($"{NondisclosureMarking.Restricted} (Example Code sec. 5.01). {NondisclosureMarking.NotForRelease}", await NondisclosureMarking.ForRecordAsync(records, r.IncidentId, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_copy_in_preparation_is_decided_again_when_the_order_is_lifted()
+    {
+        var r = await ArrestAsync();
+        var orderId = await NondisclosureAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        await CarryOutAsync(orderId);
+        var copyId = await DraftReleaseCopyAsync(r.IncidentId);
+        async Task<(int Withheld, int Undecided)> CopyAsync()
+        {
+            var copy = (await Send(new GetReleaseCopyQuery(copyId)))!;
+            return (copy.Sections.SelectMany(s => s.Elements).Count(e => e.Protection == nameof(ReleaseProtection.Withheld)), copy.Undecided);
+        }
+        var under = await CopyAsync();
+        Assert.True(under is { Withheld: > 0, Undecided: 0 }, under.ToString());
+
+        await LiftAsync(orderId);
+
+        Assert.Equal((0, under.Withheld), await CopyAsync());
+        Assert.Equal("release.changed", (await Assert.ThrowsAsync<DomainException>(() => IssueReleaseCopyAsync(copyId))).Code);
     }
 
     [Fact]
