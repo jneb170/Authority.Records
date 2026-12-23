@@ -24,7 +24,7 @@ namespace Modules.Records.Application.Interfaces.Release;
 /// when the worker, or another change of the same arrest, saved it at the same moment.
 /// </para>
 /// </remarks>
-public sealed class InterfaceRecordDueHandler(IApplicationDbContext db, TimeProvider clock) :
+public sealed class InterfaceRecordDueHandler(IApplicationDbContext db, TimeProvider? clock = null) :
     INotificationHandler<RecordContentChangedDomainEvent<Arrest>>,
     INotificationHandler<ArrestReviewApprovedDomainEvent>,
     INotificationHandler<ArrestChargeLinkedDomainEvent>,
@@ -35,6 +35,9 @@ public sealed class InterfaceRecordDueHandler(IApplicationDbContext db, TimeProv
 {
     /// <summary>How often one state is tried again when somebody else saved it at the same moment; then the outbox delivers the event again.</summary>
     private const int SaveTries = 5;
+
+    // Optional, as elsewhere: a handler that cannot be made takes the event's other handlers with it, the read models' among them.
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     /// <summary>The message types a rule can send about an arrest.</summary>
     private static readonly List<string> AboutArrests = InterfaceMessageTypes.All
@@ -84,7 +87,7 @@ public sealed class InterfaceRecordDueHandler(IApplicationDbContext db, TimeProv
     {
         for (var attempt = 1; ; attempt++)
         {
-            var now = clock.GetUtcNow().UtcDateTime;
+            var now = _clock.GetUtcNow().UtcDateTime;
             var state = await db.InterfaceSendStates.IgnoreQueryFilters([QueryFilterNames.Agency])
                 .FirstOrDefaultAsync(s => s.ConnectionId == connection.Id && s.MessageTypeKey == messageTypeKey
                                           && s.RecordType == RestrictableRecordTypes.Arrest && s.RecordId == arrestId, cancellationToken);
