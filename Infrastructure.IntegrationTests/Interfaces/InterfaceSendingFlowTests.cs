@@ -252,18 +252,17 @@ public sealed class InterfaceSendingFlowTests : InterfaceDeliveryHarness
         var connection = await CountyAsync();
         var ended = Now.AddDays(365);
         Time.Advance(TimeSpan.FromDays(366));
-        ActWith(new HashSet<string> { Permissions.InterfaceRead });
         var before = await ToldAsync();
         var problem = Assert.Single(before.Alert);
         Assert.Equal((connection.Id, 0, ended, ended), (problem.ConnectionId, problem.SendLate, problem.SinceUtc, problem.LatestUtc));
         Assert.Equal([InterfaceSending.SecretIsOver], problem.SendNeeds);
 
-        await ElsewhereAsync(async () => await MarkAsync(await ArrestAsync("AR-26-0708"), RecordRestrictions.HeldForCourtOrder));
+        await MarkAsync(await ArrestAsync("AR-26-0708"), RecordRestrictions.HeldForCourtOrder);
         Time.Advance(TimeSpan.FromHours(5));
         Assert.Equivalent(before, await ToldAsync(), strict: true);
 
         // Stored again: until the alert's minutes have gone by it is not late, whether the worker has been or not.
-        await StoreSecretAgainAsync(connection);
+        await StoreAsync(connection);
         var after = await ToldAsync();
         Assert.Empty(after.Alert);
         Assert.Equal((0, 0), (after.Deliveries.Late, after.Deliveries.Needs.Count));
@@ -271,8 +270,14 @@ public sealed class InterfaceSendingFlowTests : InterfaceDeliveryHarness
         Assert.Equivalent(after, await ToldAsync(), strict: true);
         Assert.Empty(Jail.Taken(connection.Id));
 
-        async Task<(InterfaceDeliveryDto Deliveries, IReadOnlyList<InterfaceProblemDto> Alert)> ToldAsync() =>
-            (await DeliveriesAsync(connection), (await Send(new GetInterfaceAlertQuery())).Problems);
+        // What a reader is told who carries no orders out and does not read the register.
+        async Task<(InterfaceDeliveryDto Deliveries, IReadOnlyList<InterfaceProblemDto> Alert)> ToldAsync()
+        {
+            ActWith(new HashSet<string> { Permissions.InterfaceRead });
+            var told = (await DeliveriesAsync(connection), (await Send(new GetInterfaceAlertQuery())).Problems);
+            ActWith(null);
+            return told;
+        }
     }
 
     [Fact]
@@ -291,8 +296,6 @@ public sealed class InterfaceSendingFlowTests : InterfaceDeliveryHarness
         Assert.Equal((0, InterfaceSending.TrafficNeeded), (problem.SendLate, Assert.Single(problem.SendNeeds)));
         Assert.Empty(await LedgerAsync());
     }
-
-    private Task StoreSecretAgainAsync(InterfaceConnection connection) => ElsewhereAsync(async () => await StoreAsync(connection));
 
     private async Task<InterfaceDeliveryDto> DeliveriesAsync(InterfaceConnection connection) =>
         Assert.Single((await Send(new GetInterfaceDeliveriesQuery())).Connections, c => c.ConnectionId == connection.Id);
