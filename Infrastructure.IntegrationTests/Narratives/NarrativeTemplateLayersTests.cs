@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using FluentValidation;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -206,6 +207,12 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         foreach (var id in new[] { regions, agencys })
             await AdminAsync(new SetNarrativeTemplateHiddenCommand(id, Hidden: true, Role: Investigator));
         Assert.Empty(await OfferedAsync(Officer, Investigator));
+
+        // The answer to a change says who hides it as the list does.
+        ActInRole(RoleNames.Admin);
+        Assert.Equal([Investigator, Officer], (await Send(new SaveNarrativeTemplateCommand(agencys, "Agency's", [], Prompt, Edition: 1))).HiddenForRoles);
+        Assert.Equal([Investigator, Officer], (await Send(new SetNarrativeTemplateActiveCommand(agencys, false))).HiddenForRoles);
+        await Send(new SetNarrativeTemplateActiveCommand(agencys, true));
 
         // Somebody whose session holds no role of the agency has nothing hidden by one.
         Assert.Equal(2, (await OfferedAsync()).Count);
@@ -511,6 +518,7 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         await using var db = CreateDb();
         var all = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().ToListAsync();
         Assert.DoesNotContain(all, r => (r.Message + r.Payload).Contains(marker, StringComparison.Ordinal));
+        Assert.All(all.Where(r => r.EventType == "LayerNarrativeTemplateChanged"), r => NoNumber(r, "123-45-6789"));
         Assert.DoesNotContain(all, r => (r.Message + r.Payload).Contains("123-45-6789", StringComparison.Ordinal));
         var rows = await RowsAsync();
         Assert.Equal([null, AgencyA, AgencyA], rows.Select(r => r.AgencyId));
@@ -543,7 +551,7 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
 
         var rows = await RowsAsync();
         Assert.Equal(["Activated", "Created", "Deactivated", "Deleted", "Hidden", "Shown", "Updated"], rows.Select(r => r.ActionType).Distinct().Order());
-        Assert.All(rows, r => Assert.DoesNotContain(number, r.Message + r.Payload, StringComparison.Ordinal));
+        Assert.All(rows, r => NoNumber(r, number));
     }
 
     // ---- Helpers ----
@@ -606,6 +614,13 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
 
     private static async Task NotFoundAsync(Func<Task> act, string what = "Narrative template") =>
         Assert.Contains($"{what} not found", (await Assert.ThrowsAsync<InvalidOperationException>(act)).Message, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>No part of the number that says whose it is, however it is written.</summary>
+    private static void NoNumber(AuditLogReadModel row, string number)
+    {
+        IdentifierLeakAssert.NotInText(row.Message, IdentifierLeakAssert.SsnFragments(number));
+        IdentifierLeakAssert.NotInJson(row.Payload!, IdentifierLeakAssert.SsnFragments(number));
+    }
 
     /// <summary>The change rows of the layers' templates, oldest first.</summary>
     private async Task<List<AuditLogReadModel>> RowsAsync()

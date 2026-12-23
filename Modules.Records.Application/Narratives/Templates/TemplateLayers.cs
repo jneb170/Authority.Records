@@ -44,6 +44,18 @@ internal static class TemplateLayers
         db.HiddenNarrativeTemplates.Where(h =>
             h.AgencyId == agencyId && (h.Layer == NarrativeTemplateLayer.Agency || h.Layer == NarrativeTemplateLayer.Role));
 
+    /// <summary>
+    /// The keys of the agency's active roles that hide one template, in order. A retired role hides nothing, though what it hid is
+    /// kept for its return.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> RolesHidingAsync(
+        IApplicationDbContext db, IAgencyRolePermissions roles, Guid agencyId, Guid templateId, CancellationToken cancellationToken)
+    {
+        var hiding = await HiddenIn(db, agencyId).Where(h => h.Layer == NarrativeTemplateLayer.Role && h.TemplateId == templateId)
+            .Select(h => h.RoleName).ToListAsync(cancellationToken);
+        return [.. hiding.Where(roles.ActiveRoles(agencyId).Contains).Order(StringComparer.Ordinal)];
+    }
+
     /// <summary>Which agencies hide each of the region's templates, by template.</summary>
     public static async Task<ILookup<Guid, Guid>> HiddenByAgenciesAsync(IApplicationDbContext db, CancellationToken cancellationToken) =>
         (await db.HiddenNarrativeTemplates.AsNoTracking().Where(h => h.Layer == NarrativeTemplateLayer.Agency)

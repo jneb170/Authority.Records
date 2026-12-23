@@ -148,8 +148,8 @@ public sealed class GetNarrativeTemplatesForReportQueryValidator : AbstractValid
 
 internal static class NarrativeTemplateMapping
 {
-    public static NarrativeTemplateDto ToDto(NarrativeTemplate t, IReadOnlyList<string>? hiddenForRoles = null) =>
-        new(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.ModifiedAt ?? t.CreatedAt, t.Version, NarrativeTemplateLayer.Agency, null, null, false, false, hiddenForRoles ?? []);
+    public static NarrativeTemplateDto ToDto(NarrativeTemplate t, IReadOnlyList<string> hiddenForRoles) =>
+        new(t.Id, t.Name, t.CodeList, t.Text, t.IsActive, t.ModifiedAt ?? t.CreatedAt, t.Version, NarrativeTemplateLayer.Agency, null, null, false, false, hiddenForRoles);
 
     /// <summary>A role's or the region's, as the agency's administrators see it.</summary>
     public static NarrativeTemplateDto ToDto(
@@ -188,7 +188,7 @@ public sealed class SaveNarrativeTemplateHandler(
             db.NarrativeTemplates.Add(template);
         }
         await db.SaveChangesAsync(cancellationToken);
-        return NarrativeTemplateMapping.ToDto(template);
+        return NarrativeTemplateMapping.ToDto(template, await TemplateLayers.RolesHidingAsync(db, roles, template.AgencyId, template.Id, cancellationToken));
     }
 
     private async Task<NarrativeTemplateDto> AddForRoleAsync(string role, SaveNarrativeTemplateCommand request, CancellationToken cancellationToken)
@@ -244,7 +244,7 @@ public sealed class SetNarrativeTemplateActiveHandler(
         {
             template.SetActive(request.IsActive);
             await db.SaveChangesAsync(cancellationToken);
-            return NarrativeTemplateMapping.ToDto(template);
+            return NarrativeTemplateMapping.ToDto(template, await TemplateLayers.RolesHidingAsync(db, roles, template.AgencyId, template.Id, cancellationToken));
         }
 
         var ofRole = await RoleTemplates.LoadAsync(db, tenant, request.Id, cancellationToken);
