@@ -3,7 +3,8 @@
 // Switch off and on (items are never deleted; one the server keeps always on is not offered Switch off), whether the record pages require a value, and for a list with an NCIC
 // code table, Load NCIC codes (admin.code-tables). A long list (vehicle makes) gets a filter and shows at most
 // maxItemRows rows. For holders of admin.picklists; the route answers "Page not found" to anyone else, and the server
-// refuses each request itself. The type in the address is matched ignoring case (findList); one that names no picklist
+// refuses each request itself. A list the agency's region publishes says so on each item; one it has locked is shown and
+// not changed here (roadmap 3.11, D31), but for whether a value is required. The type in the address is matched ignoring case (findList); one that names no picklist
 // says so.
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -27,6 +28,7 @@ import {
   picklistItemsQuery,
   picklistKeys,
   picklistListsQuery,
+  picklistRegionQuery,
   picklistSettingQuery,
   setPicklistItemActive,
   setPicklistRequired,
@@ -34,6 +36,7 @@ import {
   type NcicImportResult,
   type PicklistItem,
   type PicklistList,
+  type PicklistRegion,
 } from './api';
 import {
   checkItem,
@@ -96,9 +99,11 @@ function PicklistItems({ list }: { list: PicklistList }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const canManage = hasPermission(user, Permissions.adminPicklists);
+  const canEditItems = canManage && !list.regionLocked;
   const canLoadNcic = hasPermission(user, Permissions.adminCodeTables);
   const items = useQuery(picklistItemsQuery(list.type));
   const setting = useQuery(picklistSettingQuery(list.type));
+  const region = useQuery({ ...picklistRegionQuery(list.type), enabled: list.fromRegion });
   const [filter, setFilter] = useState('');
   const [editing, setEditing] = useState<Editing>();
   const [notice, setNotice] = useState<string>();
@@ -109,7 +114,7 @@ function PicklistItems({ list }: { list: PicklistList }) {
   const [imported, setImported] = useState<NcicImportResult>();
 
   const bindings = useShortcuts({
-    new: canManage && !editing && items.data ? () => setEditing({ kind: 'new' }) : undefined,
+    new: canEditItems && !editing && items.data ? () => setEditing({ kind: 'new' }) : undefined,
   });
 
   // Every picklist read, the pickers' included, so a switched-off item leaves them and a new one joins.
@@ -178,7 +183,7 @@ function PicklistItems({ list }: { list: PicklistList }) {
           </>
         }
         actions={
-          canManage && (
+          canEditItems && (
             <Button variant="primary" onPress={() => setEditing({ kind: 'new' })} isDisabled={!items.data}>
               <Plus aria-hidden="true" />
               Add item
@@ -191,6 +196,9 @@ function PicklistItems({ list }: { list: PicklistList }) {
       {problem && (
         <ProblemMessage error={problem.error} action={problem.action} onDismiss={() => setProblem(undefined)} />
       )}
+
+      {list.fromRegion && <RegionNote locked={list.regionLocked} region={region.data} />}
+      {region.error && <ProblemMessage error={region.error} action="Could not read which items came from the region" />}
 
       {setting.error ? (
         <ProblemMessage error={setting.error} action="Could not read whether a value is required" />
@@ -243,7 +251,7 @@ function PicklistItems({ list }: { list: PicklistList }) {
       ) : !items.data ? (
         <p role="status">Loading the items…</p>
       ) : items.data.length === 0 ? (
-        <p className={styles.note}>No items yet.{canManage && ' Add the first one with Add item.'}</p>
+        <p className={styles.note}>No items yet.{canEditItems && ' Add the first one with Add item.'}</p>
       ) : (
         <>
           {items.data.length > itemFilterThreshold && (
@@ -266,7 +274,8 @@ function PicklistItems({ list }: { list: PicklistList }) {
           </p>
           <ItemTable
             items={shown.slice(0, maxItemRows)}
-            canManage={canManage}
+            canManage={canEditItems}
+            region={region.data}
             pending={pending}
             onChange={(item) => setEditing({ kind: 'change', item })}
             onToggle={(item) => void toggleActive(item)}
@@ -292,15 +301,43 @@ function PicklistItems({ list }: { list: PicklistList }) {
   );
 }
 
+/** Whose list it is, before the items: what the agency may change, and what a lock has put aside. */
+function RegionNote({ locked, region }: { locked: boolean; region: PicklistRegion | undefined }) {
+  if (!locked)
+    return (
+      <p className={styles.note}>
+        Your region publishes this list. You can still change an item or add your own: what you change stays yours when
+        the region publishes the list again.
+      </p>
+    );
+  const aside = (region?.items ?? []).filter((i) => i.ownLabel);
+  return (
+    <StatusMessage kind="info" title="Locked by your region">
+      <p>
+        Every agency uses the region&rsquo;s items, so they are not added, changed or switched off here. Your
+        region&rsquo;s administrator can change them. Records keep what they hold.
+      </p>
+      {aside.length > 0 && (
+        <p>
+          Your own wording comes back when the lock is lifted:{' '}
+          {aside.map((i) => `“${i.ownLabel}” for ${i.label}`).join('; ')}.
+        </p>
+      )}
+    </StatusMessage>
+  );
+}
+
 function ItemTable({
   items,
   canManage,
+  region,
   pending,
   onChange,
   onToggle,
 }: {
   items: PicklistItem[];
   canManage: boolean;
+  region: PicklistRegion | undefined;
   /** The change being sent: every other control waits, and the pressed one stays enabled so it keeps the focus. */
   pending: string | undefined;
   onChange: (item: PicklistItem) => void;
@@ -310,8 +347,24 @@ function ItemTable({
   const text = (i: PicklistItem, value: string) => (
     <span className={i.isActive ? undefined : styles.inactive}>{value}</span>
   );
+  const fromRegion = new Map(region?.items.map((i) => [i.itemId, i]));
   const columns: DataColumn<PicklistItem>[] = [
-    { id: 'label', header: 'Label', width: 10, isRowHeader: true, phone: 'title', cell: (i) => text(i, i.label) },
+    {
+      id: 'label',
+      header: 'Label',
+      width: 10,
+      isRowHeader: true,
+      phone: 'title',
+      cell: (i) => {
+        const given = fromRegion.get(i.id);
+        return (
+          <>
+            {text(i, i.label)}
+            {given && given.label !== i.label && <span className={styles.regionLabel}>Region: {given.label}</span>}
+          </>
+        );
+      },
+    },
     {
       id: 'value',
       header: 'Code',
@@ -327,7 +380,11 @@ function ItemTable({
       cell: (i) => (
         <span className={styles.badges}>
           <span className={i.isActive ? styles.badgeOn : styles.badgeOff}>{i.isActive ? 'On' : 'Off'}</span>
-          {i.isSystemDefault && <span className={styles.badgeMuted}>System default</span>}
+          {fromRegion.has(i.id) ? (
+            <span className={styles.badgeMuted}>From the region</span>
+          ) : (
+            i.isSystemDefault && <span className={styles.badgeMuted}>System default</span>
+          )}
           {i.cannotBeSwitchedOff && <span className={styles.badgeMuted}>Always on</span>}
         </span>
       ),

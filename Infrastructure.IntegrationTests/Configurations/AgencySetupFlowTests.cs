@@ -63,6 +63,11 @@ public sealed class AgencySetupFlowTests : IDisposable
         Assert.Contains(PicklistTypes.ArrestType, types);
         Assert.DoesNotContain(types, OfficialPicklists.Contains);
         Assert.Equal(types.Order(), result.Defaults.PicklistsSeeded.Order());
+        // The lists that follow the state's law are the agency's state's, as they are where a list is first read.
+        foreach (var type in PicklistDefaults.StateDependent)
+            Assert.Equal(
+                PicklistDefaults.For(type, StateProfile.FromConfigValue("TX")).Select(d => d.Value).Order(),
+                (await read.PicklistItems.Where(p => p.AgencyId == result.AgencyId && p.PicklistType == type).Select(p => p.Value).ToListAsync()).Order());
         Assert.Empty(await read.AgencyRoles.IgnoreQueryFilters().Where(r => r.AgencyId == result.AgencyId).ToListAsync());
 
         // The evidence picklists and the starter storage locations (roadmap 1.11, D10).
