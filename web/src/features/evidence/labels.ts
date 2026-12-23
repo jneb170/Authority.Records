@@ -102,3 +102,56 @@ export const ownerTypeLabels: Record<string, string> = {
   Arrest: 'Arrest',
   Citation: 'Citation',
 };
+
+/** EvidenceLocationKind, which the API sends as its number. */
+export const locationKindLabels = [
+  'Facility',
+  'Room',
+  'Vault',
+  'Locker',
+  'Shelf',
+  'Bin',
+  'Refrigerator',
+  'Freezer',
+  'Vehicle lot',
+  'Other',
+] as const;
+
+/** The one kind that has an address. */
+export const facilityKind = 0;
+
+/** The fixed retention classes a reclassification may name (EvidenceRetentionClasses.All). */
+export const retentionClasses = Object.entries(classLabels).map(([id, label]) => ({ id, label }));
+
+export type InventoryKind = components['schemas']['EvidenceInventoryKind'];
+export type InventoryStatus = components['schemas']['EvidenceInventoryStatus'];
+export type InventoryResult = components['schemas']['EvidenceInventoryResult'];
+export type InventoryShow = components['schemas']['EvidenceInventoryShow'];
+
+export const inventoryKindLabels: Record<InventoryKind, string> = { Inventory: 'Inventory', Audit: 'Audit' };
+
+export const inventoryStatusLabels: Record<InventoryStatus, string> = {
+  Open: 'Open',
+  Completed: 'Completed',
+  Cancelled: 'Cancelled',
+};
+
+/** What a count says of a tag: as last scanned, or as the completion left it. */
+export const inventoryResultLabels: Record<InventoryResult, string> = {
+  Expected: 'Still to find',
+  Found: 'Found',
+  FoundElsewhere: 'Found elsewhere',
+  Unexpected: 'Unexpected',
+  UnknownTag: 'Unknown tag',
+  MovedDuringCount: 'Moved during the count',
+  Missing: 'Missing',
+};
+
+/** Which of a count's tags its page lists. */
+export const inventoryShowLabels: Record<InventoryShow, string> = {
+  Discrepancies: 'Discrepancies',
+  StillToFind: 'Still to find',
+  MovedDuringCount: 'Moved during the count',
+  Found: 'Found',
+  All: 'All tags',
+};

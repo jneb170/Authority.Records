@@ -143,7 +143,7 @@ cross-cutting change, `medium` otherwise). Re-run the build and tests after its 
 The point is to arrive at the independent review with the obvious issues already gone.
 Skip this `code-review` pass when the risk table below allows three rounds (round 1 covers it); `security-review` below still runs.
 
-When the change touches anything on the `next-steps` skill's Opus 5.5 `xhigh` list (access control,
+When the change touches anything on the `next-steps` skill's Opus 5.6 `xhigh` list (access control,
 authentication, audit or another CJIS control, evidence custody, records release,
 sealing), still run the built-in `security-review` skill and fix or note what it finds. Run it inside a sub-agent
 (the Agent tool) that returns its findings, and continue in the same turn: run in the builder's own thread
@@ -230,7 +230,7 @@ The diff decides the risk, not the author's view of it.
 - **Up to three rounds** when the diff touches any of: `PermissionCatalog`,
   `Permissions`, `RolePermissions`, `RecordAccess`, audit (`Audit*`, `AuditBehavior`),
   `Identity` or sign-in, a migration, `deploy/`, `.github/`, or the work is on
-  the `next-steps` skill's Opus 5.5 `xhigh` list (access control, authentication, audit or another
+  the `next-steps` skill's Opus 5.6 `xhigh` list (access control, authentication, audit or another
   CJIS control, evidence custody, a statutory duty or legal document, a state or FBI
   submission, records release, sealing, PostgreSQL, existing data). Every round reads
   the whole diff.

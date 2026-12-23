@@ -96,6 +96,7 @@ for (const [path, name] of [
   ['./OffensesSection', 'OffensesSection'],
   ['./LinkedRecordsSections', 'IncidentArrestsSection'],
   ['../property/IncidentPropertySection', 'IncidentPropertySection'],
+  ['../evidence/DigitalEvidenceCard', 'DigitalEvidenceCard'],
   ['../cases/IncidentCaseCard', 'IncidentCaseCard'],
   ['../../components/LocationPicker', 'LocationPicker'],
 ] as const) {

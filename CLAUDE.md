@@ -42,6 +42,15 @@ It maps changed files to test projects and `FullyQualifiedName` filters by folde
 
 CI runs every test project, `Infrastructure.IntegrationTests` included (in-memory SQLite), and a failing test blocks publish and deploy. A draft PR gets no build or test (only the `Changes` jobs, and the deploy-script test when `deploy/aws/` changes): the builds, tests, crawl and smoke run once it is marked ready. A push to `master` skips its tests only when `scripts/ci/master-skip.py` finds the same tree already passed as a PR on top of a green `master`. The tests under `Infrastructure.IntegrationTests/Postgres` that need a real PostgreSQL (roadmap 1.6D) run in CI against the PostgreSQL on the runner image (`.github/actions/test-postgres`); locally they are skipped unless `AUTHORITY_TEST_POSTGRES` holds a connection string with no database, for example `Host=localhost;Username=postgres`. `scripts/test-postgres.sh` starts the local PostgreSQL, sets that variable and runs `dotnet test` with your arguments (the whole solution, `--no-build -c Release`, by default). No tests carry a `Category` trait, so don't rely on category filters to select them. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
 
+### Slow commands
+
+Make slow commands finish sooner. Still run every test and check you normally would, just as often, including the slow ones. Split slow commands into parts that don't depend on each other and run them at the same time in one tool call. When you write a script to check or measure something, make it finish in about a minute, unless you need a longer run to get a reliable answer. Don't save time in a way that could overload the computer, damage the project or make the results less reliable. Before deleting something you didn't create, look at what it contains, and ask first if it holds anything the user didn't mention. Still ask for authorization when you normally would.
+
+In this repository:
+
+- **Can run together:** a .NET test run, the front end's checks as one chain (`npm run lint && npm run typecheck && npm test` in `web/`), `scripts/check-area-maps.py` and `scripts/check-cjis-evidence.py`.
+- **Keep one at a time:** two .NET builds in the same working tree (they write the same output folders), `npm run typecheck`, `npm test` and `npm run build` (each writes the generated API types), a build and a `--no-build` test run that reads its output, and several whole .NET test projects at once (a loaded machine makes timing-sensitive tests fail).
+
 ## Running the demo locally (manual QA, screenshots, UI verification)
 
 ```bash

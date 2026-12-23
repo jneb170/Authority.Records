@@ -2058,7 +2058,7 @@ public static class SettingsCatalog
             Area = SettingAreas.NibrsSubmission,
             Title = "NIBRS submission due by day",
             Description = "The day of the following month by which the agency aims to have sent a month's NIBRS submission: after it, " +
-                          "the month shows as due. The agency's own target, not a deadline the state program sets; confirm the " +
+                          "the month shows as due. A target only: nothing is blocked after it. Confirm the " +
                           "state program's schedule.",
             Kind = SettingKind.WholeNumber,
             Minimum = ConfigurationKeys.MinNibrsSubmissionDueDay,
