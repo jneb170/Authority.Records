@@ -59,6 +59,25 @@ public sealed class InterfaceKeyCallLogTests : InterfaceKeyHarness
     }
 
     [Fact]
+    public async Task A_key_used_from_very_many_addresses_is_a_bounded_number_of_rows()
+    {
+        var call = Call();
+        for (var i = 1; i <= InterfaceKeyCallLog.MostAddressesPerKey + 50; i++)
+            await Calls.AcceptedAsync(call, new IPAddress([10, 0, (byte)(i / 250), (byte)(i % 250 + 1)]));
+        // Its first addresses are still told apart, and another key's are its own.
+        await Calls.AcceptedAsync(call, new IPAddress([10, 0, 0, 2]));
+        await Calls.AcceptedAsync(Call(), Dispatch);
+
+        Assert.Equal(InterfaceKeyCallLog.MostAddressesPerKey + 2, Audit.Door.Count);
+        Assert.Equal("An outside system called with key 00000000000000aa from more than 100 addresses within an hour. "
+            + "Its calls from others in the next hour are not listed.", Audit.Door[InterfaceKeyCallLog.MostAddressesPerKey].Message);
+
+        Time.Advance(InterfaceKeyCallLog.AcceptedWindow);
+        await Calls.AcceptedAsync(call, new IPAddress([10, 0, 9, 9]));
+        Assert.EndsWith("Its other calls from this address in the next hour are not listed.", Audit.Door[^1].Message);
+    }
+
+    [Fact]
     public async Task Calls_that_come_while_the_row_is_written_wait_for_it()
     {
         var call = Call();

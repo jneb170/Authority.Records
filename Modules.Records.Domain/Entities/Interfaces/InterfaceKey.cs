@@ -156,14 +156,14 @@ public sealed class InterfaceKey : IMultiTenant, IAgencyOwned
             };
         if (ExpiresUtc <= nowUtc)
             return InterfaceKeyState.Expired;
-        if (IsUnusedAt(nowUtc))
-            return InterfaceKeyState.Unused;
+        // Done for good by what became of its connection: that it is not used either says nothing more.
         if (connection == InterfaceConnectionStatus.Retired)
             return InterfaceKeyState.ConnectionRetired;
-
         var live = connection is InterfaceConnectionStatus.Live or InterfaceConnectionStatus.Paused;
         if (Mode == InterfaceKeyMode.Test && live)
             return InterfaceKeyState.TestingIsOver;
+        if (IsUnusedAt(nowUtc))
+            return InterfaceKeyState.Unused;
         if (Mode == InterfaceKeyMode.Live ? !live : connection != InterfaceConnectionStatus.Test)
             return StopReason == InterfaceKeyStop.Replaced ? InterfaceKeyState.ReplacedWaiting : InterfaceKeyState.WaitingForConnection;
         return StopReason == InterfaceKeyStop.Replaced ? InterfaceKeyState.WorkingUntilReplaced : InterfaceKeyState.Working;

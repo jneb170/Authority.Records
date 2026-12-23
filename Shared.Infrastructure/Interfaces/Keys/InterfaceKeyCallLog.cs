@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,9 +29,18 @@ public sealed class InterfaceKeyCallLog(
     /// <summary>How long one accepted row covers a key's calls from one address.</summary>
     public static readonly TimeSpan AcceptedWindow = TimeSpan.FromHours(1);
 
+    /// <summary>
+    /// The most addresses one key's accepted calls are told apart by in an hour. A dispatch system has a few; past this the key
+    /// is all over the place, one more row says so, and neither the trail nor the memory grows with it.
+    /// </summary>
+    public const int MostAddressesPerKey = 100;
+
+    /// <summary>The name under which a key's addresses past <see cref="MostAddressesPerKey"/> are held: no address reads so.</summary>
+    private const string TheRest = "";
+
     private readonly InterfaceRefusedCalls _refused = new(options.Value.RefusedPerMinute, clock);
     private readonly Lock _gate = new();
-    private readonly Dictionary<(Guid KeyId, string Address), Accepted> _accepted = [];
+    private readonly Dictionary<Guid, Dictionary<string, Accepted>> _accepted = [];
 
     /// <summary>
     /// Records that <paramref name="call"/>'s key was accepted, unless a row says so for its address in the last hour. Calls
@@ -44,14 +54,21 @@ public sealed class InterfaceKeyCallLog(
         Accepted accepted;
         lock (_gate)
         {
-            if (!_accepted.TryGetValue((call.KeyId, from), out var held) || held.AtUtc + AcceptedWindow <= now)
+            if (!_accepted.TryGetValue(call.KeyId, out var addresses))
+                _accepted[call.KeyId] = addresses = [];
+            if (!IsHeld(from, out var held))
             {
-                foreach (var (old, _) in _accepted.Where(a => a.Value.AtUtc + AcceptedWindow <= now).ToList())
-                    _accepted.Remove(old);
-                held = new Accepted(now, new Lazy<Task>(() => WriteAsync(AcceptedRow(call, AddressText(address), from, now))));
-                _accepted[(call.KeyId, from)] = held;
+                foreach (var (old, _) in addresses.Where(a => a.Value.AtUtc + AcceptedWindow <= now).ToList())
+                    addresses.Remove(old);
+                if (addresses.Count >= MostAddressesPerKey)
+                    from = TheRest;
+                if (from != TheRest || !IsHeld(from, out held))
+                    addresses[from] = held = new Accepted(now, new Lazy<Task>(() => WriteAsync(AcceptedRow(call, AddressText(address), from, now))));
             }
             accepted = held;
+
+            bool IsHeld(string address, [NotNullWhen(true)] out Accepted? row) =>
+                addresses.TryGetValue(address, out row) && row.AtUtc + AcceptedWindow > now;
         }
 
         try
@@ -63,8 +80,8 @@ public sealed class InterfaceKeyCallLog(
             // The next call tries again, whoever wrote this one's row.
             lock (_gate)
             {
-                if (_accepted.TryGetValue((call.KeyId, from), out var held) && ReferenceEquals(held, accepted))
-                    _accepted.Remove((call.KeyId, from));
+                if (_accepted.TryGetValue(call.KeyId, out var addresses) && addresses.TryGetValue(from, out var held) && ReferenceEquals(held, accepted))
+                    addresses.Remove(from);
             }
             logger.LogError(exception, "The audit row for a call with interface key {Key} could not be written, so the call was not let in.",
                 call.KeyIdentifier);
@@ -119,8 +136,11 @@ public sealed class InterfaceKeyCallLog(
         Source = AuditSources.Interface,
         ClientAddress = address,
         SessionId = call.KeyIdentifier,
-        Message = $"An outside system called with key {call.KeyIdentifier}. Its other calls from "
-            + $"{(from.Contains('/', StringComparison.Ordinal) ? $"the network {from}" : "this address")} in the next hour are not listed.",
+        Message = from == TheRest
+            ? $"An outside system called with key {call.KeyIdentifier} from more than {MostAddressesPerKey} addresses within an hour. "
+              + "Its calls from others in the next hour are not listed."
+            : $"An outside system called with key {call.KeyIdentifier}. Its other calls from "
+              + $"{(from.Contains('/', StringComparison.Ordinal) ? $"the network {from}" : "this address")} in the next hour are not listed.",
         Payload = JsonSerializer.Serialize(new { call.ConnectionId, call.KeyId, call.KeyIdentifier, Mode = call.Mode.ToString() }),
     };
 

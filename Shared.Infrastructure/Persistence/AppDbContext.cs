@@ -1626,6 +1626,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<NibrsSubmissionResult>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
+        // An outside system's key (roadmap 1G.0, D28): part of its connection and not an AggregateRoot, so the same by hand.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceKey>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, k => k.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceKey>()
+            .HasQueryFilter(QueryFilterNames.Agency, k => !IsAgencyScoped || k.AgencyId == CurrentAgencyId);
+
         // An evidence item's chain of custody (roadmap 1.11, D6): not an AggregateRoot (its rows are insert-only and move with
         // the item), so the jurisdiction and agency filters by hand. Another agency never sees an item or its chain (D24).
         modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>()

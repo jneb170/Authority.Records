@@ -122,9 +122,13 @@ public sealed class InterfaceKeyFlowTests : InterfaceKeyHarness
         Assert.Equal(2, (await KeysAsync(real)).CanMake.Count);
         var made = await MakeAsync(real);
         // Switched off again, no new one takes its place, and the one there can still be stopped.
+        Assert.Equal((true, "Works", true), Shown(Assert.Single((await KeysAsync(real)).Keys)));
         Host.LiveTraffic = false;
+        Assert.Equal((false, "Refused: this server allows no real traffic", false), Shown(Assert.Single((await KeysAsync(real)).Keys)));
         Assert.Equal("interface.live-traffic-off", await CodeAsync(() => Send(new ReplaceInterfaceKeyCommand(real.Id, made.Key.Id))));
         await Send(new RevokeInterfaceKeyCommand(real.Id, made.Key.Id));
+
+        static (bool, string, bool) Shown(InterfaceKeyDto key) => (key.Works, key.StateLabel, key.CanReplace);
     }
 
     [Fact]
@@ -133,7 +137,12 @@ public sealed class InterfaceKeyFlowTests : InterfaceKeyHarness
         var connection = await ConnectionAsync();
         var made = await MakeAsync(connection);
         var own = await ConnectionAsync();
+        await using (var db = CreateDb())
+            Assert.Equal([made.Key.Id], await db.InterfaceKeys.Select(k => k.Id).ToListAsync());
         ActAs(UserB, AgencyB);
+        // By the set's own filters, whatever a query asks.
+        await using (var db = CreateDb())
+            Assert.Empty(await db.InterfaceKeys.ToListAsync());
 
         Assert.Equal("Connection not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => KeysAsync(connection))).Message);
         Assert.Equal("Connection not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => MakeAsync(connection))).Message);
@@ -187,6 +196,11 @@ public sealed class InterfaceKeyFlowTests : InterfaceKeyHarness
         var other = await ConnectionAsync(InterfaceConnectionStatus.Live);
         var unused = await MakeAsync(connection, InterfaceKeyMode.Live);
         var used = await MakeAsync(other, InterfaceKeyMode.Live);
+        // Done for good when its connection went live: no pass marks it, then or later.
+        var wentLive = await ConnectionAsync();
+        var test = await MakeAsync(wentLive);
+        await using (var live = CreateDb())
+            await live.InterfaceConnections.Where(c => c.Id == wentLive.Id).ExecuteUpdateAsync(c => c.SetProperty(x => x.Status, InterfaceConnectionStatus.Live));
         Time.Advance(TimeSpan.FromDays(60));
         await UseAsync(used);
 
@@ -200,6 +214,8 @@ public sealed class InterfaceKeyFlowTests : InterfaceKeyHarness
 
         Assert.Equal(InterfaceKeyStop.Unused, (await StoredKeyAsync(unused.Key.Id)).StopReason);
         Assert.Equal(InterfaceKeyStop.None, (await StoredKeyAsync(used.Key.Id)).StopReason);
+        Assert.Equal((InterfaceKeyStop.None, InterfaceKeyRefusalReason.TestingIsOver),
+            ((await StoredKeyAsync(test.Key.Id)).StopReason, await RefusalAsync(test.Secret)));
         var history = await Send(new GetInterfaceConnectionHistoryQuery(connection.Id));
         Assert.Equal(("The system", "KeyStopped", $"Live key {unused.Key.Identifier} disabled: it was not used for 90 days."),
             (history[0].ChangedBy, history[0].Kind, history[0].Summary));

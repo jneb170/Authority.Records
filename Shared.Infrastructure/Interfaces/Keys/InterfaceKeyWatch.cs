@@ -85,7 +85,9 @@ public sealed class InterfaceKeyWatch(
             unused = (await db.InterfaceKeys.IgnoreQueryFilters().AsNoTracking()
                     .Where(k => k.StopReason == InterfaceKeyStop.None && k.ExpiresUtc > now && (k.LastUsedUtc ?? k.MadeUtc) <= before)
                     .Join(db.InterfaceConnections.IgnoreQueryFilters().Where(c => c.Status != InterfaceConnectionStatus.Retired),
-                        k => k.ConnectionId, c => c.Id, (k, _) => new { k.JurisdictionId, k.Id })
+                        k => k.ConnectionId, c => c.Id, (k, c) => new { k.JurisdictionId, k.Id, k.Mode, c.Status })
+                    // A test key is done for good once its connection is live: nothing to disable.
+                    .Where(k => k.Mode == InterfaceKeyMode.Live || k.Status == InterfaceConnectionStatus.Setup || k.Status == InterfaceConnectionStatus.Test)
                     .ToListAsync(cancellationToken))
                 .Select(k => (k.JurisdictionId, k.Id)).ToList();
         }

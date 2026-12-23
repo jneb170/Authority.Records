@@ -235,7 +235,8 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
 
 ## Tenant and agency outside a circuit
 
-- For a request under `/api`, `ITenantProvider` and `ICurrentUserContext` resolve to
+- For a request under `/api` (but `/api/v1/systems`: `SystemsTenantProvider` and `SystemsCurrentUserContext`, the
+  key's agency and no user), `ITenantProvider` and `ICurrentUserContext` resolve to
   `HttpTenantProvider` and `HttpCurrentUserContext` (`Shared.Infrastructure/Identity/`): the
   jurisdiction claim, and the agency the signed-in **session** works in (classic B0,
   `Documents/specs/classic-B0-active-agency.md`). `SessionStateMiddleware` resolves it on every

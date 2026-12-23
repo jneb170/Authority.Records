@@ -81,12 +81,12 @@ public sealed partial class InterfaceConnection
     /// <summary>
     /// Marks a key that was not used for <see cref="InterfaceKey.UnusedDays"/> days as disabled, by the system (D29; CJIS
     /// AC-2(3)): it has already stopped working, and this puts it in the audit trail and the history. False, changing nothing,
-    /// for one that something else stopped first.
+    /// for one that something else stopped first, its connection's going live (a test key) or retirement among them.
     /// </summary>
     public bool DisableUnusedKey(InterfaceKey key, DateTime atUtc)
     {
         EnsureMine(key);
-        if (Status == InterfaceConnectionStatus.Retired || key.StopReason != InterfaceKeyStop.None || key.ExpiresUtc <= atUtc || !key.IsUnusedAt(atUtc))
+        if (key.StopReason != InterfaceKeyStop.None || key.StateAt(atUtc, Status) != InterfaceKeyState.Unused)
             return false;
         StopKey(key, InterfaceKeyStop.Unused, atUtc, InterfaceConnectionChange.TheSystem, atUtc);
         return true;

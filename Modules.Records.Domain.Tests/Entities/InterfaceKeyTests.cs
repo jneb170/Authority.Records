@@ -220,8 +220,11 @@ public sealed class InterfaceKeyTests
         GoLive(connection);
         Used(once, Now.AddDays(10));
 
-        Assert.Equal(InterfaceKeyState.TestingIsOver, never.StateAt(Now.AddDays(90).AddTicks(-1), connection.Status));
-        Assert.Equal(InterfaceKeyState.Unused, never.StateAt(Now.AddDays(90), connection.Status));
+        Assert.Equal(InterfaceKeyState.WaitingForConnection, once.StateAt(Now.AddDays(100).AddTicks(-1), InterfaceConnectionStatus.Test));
+        Assert.Equal(InterfaceKeyState.Unused, once.StateAt(Now.AddDays(100), InterfaceConnectionStatus.Test));
+        // A test key was done for good when the connection went live: nothing disables it later, and it goes on saying so.
+        Assert.Equal(InterfaceKeyState.TestingIsOver, never.StateAt(Now.AddDays(90), connection.Status));
+        Assert.False(connection.DisableUnusedKey(never, Now.AddDays(90)));
         Assert.Equal(InterfaceKeyState.Working, once.StateAt(Now.AddDays(100).AddTicks(-1), connection.Status));
         Assert.Equal(InterfaceKeyState.Unused, once.StateAt(Now.AddDays(100), connection.Status));
 

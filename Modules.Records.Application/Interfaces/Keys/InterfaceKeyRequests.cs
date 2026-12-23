@@ -22,8 +22,8 @@ namespace Modules.Records.Application.Interfaces.Keys;
 /// </summary>
 /// <param name="Identifier">The part of the key that names it, after its prefix: no secret.</param>
 /// <param name="StateLabel">What it is good for now, in plain words.</param>
-/// <param name="Works">Whether a call with it is let in now.</param>
-/// <param name="CanReplace">Whether it is the current one of its mode, so that a new key can take its place.</param>
+/// <param name="Works">Whether a call with it is let in now, from its networks.</param>
+/// <param name="CanReplace">Whether a new key can take its place now: it is the current one of its mode, and one can be made.</param>
 /// <param name="CanRevoke">Whether there is still something to stop.</param>
 /// <param name="StopsUtc">When it stopped, or will at the end of its grace period; null while nothing has stopped it.</param>
 /// <param name="LastUsedUtc">When it last let a call in, to within a few minutes.</param>
@@ -144,11 +144,25 @@ internal static class InterfaceKeyRules
     public static InterfaceKey Find(IEnumerable<InterfaceKey> keys, Guid keyId) =>
         keys.FirstOrDefault(k => k.Id == keyId) ?? throw new InvalidOperationException("Key not found.");
 
-    public static InterfaceKeyDto ToDto(InterfaceKey key, InterfaceConnectionStatus connection, DateTime nowUtc, string madeBy)
+    /// <summary>Why no key of a connection with this connector is let in now, whatever its own state, in plain words; null when one is.</summary>
+    public static string? NoneIsLetIn(IInterfaceConnectorRegistry registry, string connectorKey, bool liveTraffic) =>
+        registry.Find(connectorKey)?.Descriptor switch
+        {
+            not { TakesKeys: true } => "Refused: this release takes no calls for this connection",
+            { ReachesRealSystem: true } when !liveTraffic => "Refused: this server allows no real traffic",
+            _ => null,
+        };
+
+    /// <param name="noneIsLetIn"><see cref="NoneIsLetIn"/>, null after a key was made: then one is.</param>
+    /// <param name="canMake">Whether a key can be made for the connection now, in a mode that fits.</param>
+    public static InterfaceKeyDto ToDto(
+        InterfaceKey key, InterfaceConnectionStatus connection, DateTime nowUtc, string madeBy, string? noneIsLetIn = null, bool canMake = true)
     {
         var state = key.StateAt(nowUtc, connection);
-        return new InterfaceKeyDto(key.Id, key.Identifier, key.LastFour, key.Mode, state, InterfaceKindLabels.Of(state),
-            InterfaceKey.Works(state), key.IsCurrentAt(nowUtc, connection), key.CanBeStoppedAt(nowUtc, connection),
+        var works = InterfaceKey.Works(state);
+        return new InterfaceKeyDto(key.Id, key.Identifier, key.LastFour, key.Mode, state,
+            works && noneIsLetIn is not null ? noneIsLetIn : InterfaceKindLabels.Of(state),
+            works && noneIsLetIn is null, canMake && key.IsCurrentAt(nowUtc, connection), key.CanBeStoppedAt(nowUtc, connection),
             key.MadeUtc, madeBy, key.ExpiresUtc, key.StopsUtc, key.LastUsedUtc, InterfaceKeyNetworks.List(key.AllowedNetworks));
     }
 
@@ -182,6 +196,7 @@ public sealed class GetInterfaceKeysHandler(
         var connector = InterfaceConnectionRules.Available(registry, connection.ConnectorKey, settings.State)?.Descriptor;
         var takesKeys = connector is { TakesKeys: true };
         var may = takesKeys && (!connector!.ReachesRealSystem || host.Value.LiveTraffic);
+        var noneIsLetIn = InterfaceKeyRules.NoneIsLetIn(registry, connection.ConnectorKey, host.Value.LiveTraffic);
         return new InterfaceKeysDto(
             takesKeys,
             may
@@ -189,7 +204,7 @@ public sealed class GetInterfaceKeysHandler(
                     .Where(mode => !keys.Any(k => k.Mode == mode && k.IsCurrentAt(now, connection.Status))).ToList()
                 : [],
             keys.OrderByDescending(k => k.MadeUtc).ThenBy(k => k.Identifier, StringComparer.Ordinal)
-                .Select(k => InterfaceKeyRules.ToDto(k, connection.Status, now, InterfaceKeyRules.MadeBy(names, k))).ToList());
+                .Select(k => InterfaceKeyRules.ToDto(k, connection.Status, now, InterfaceKeyRules.MadeBy(names, k), noneIsLetIn, may)).ToList());
     }
 }
 

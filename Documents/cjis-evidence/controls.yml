@@ -1227,8 +1227,9 @@ controls:
     hands: [application, hosting, agency]
     status: partly
     stops_at: >-
-      Each account of the application is one person's, and every request and audit row names it. One shared operator
-      key reaches the host, and the agency must see that people do not share accounts.
+      Each account of the application is one person's, and every request of a person and its audit row names it (an
+      outside system's names its key instead). One shared operator key reaches the host, and the agency must see that
+      people do not share accounts.
     closed_by: [1.6 PR 7, O15]
     evidence:
       - test: AuditBehaviorTests.A_view_writes_one_row_naming_its_record_and_the_actor
