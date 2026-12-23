@@ -2443,8 +2443,8 @@ controls:
     hands: [application, hosting, vendor]
     status: partly
     stops_at: >-
-      The runbook covers installing and operating the demo. There is no administrator guide for an agency and no user
-      documentation.
+      The runbook covers installing and operating the demo. The app's Help page holds a short officer guide. There is no
+      administrator guide for an agency and no guide yet for records clerks or administrators.
     closed_by: [unplanned, 1.6 PR 12]
     evidence:
       - doc: .claude/skills/production-operations/references/runbook.md#Deploy
