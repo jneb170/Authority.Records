@@ -31,6 +31,7 @@ const none: RegionPicklistEffect = {
   keptOff: [],
   notForItsState: [],
   ownStops: [],
+  ownItems: 0,
   ownItemsStop: 0,
   ownResumes: 0,
 };
@@ -42,7 +43,6 @@ const summary = (type: string, over: Partial<RegionPicklistSummary> = {}): Regio
   groupName: 'Records',
   published: false,
   locked: false,
-  publishedAtUtc: null,
   itemCount: 0,
   agenciesWithout: 0,
   ...over,
@@ -116,6 +116,13 @@ describe('what a publish does to an agency', () => {
       'Still offers B, which the region has switched off.',
       'Has switched off C itself.',
       'Isn’t given D: marked for another state.',
+    ]);
+  });
+
+  it('says an agency keeps items of its own, which may be new ones under another code', () => {
+    expect(effectKeeps({ ...none, ownItems: 1 })).toEqual(['Keeps one item of its own.']);
+    expect(effectKeeps({ ...none, ownItems: 3, added: ['County jail'] })).toEqual([
+      'Keeps 3 items of its own. If one of them is a new item under another code, it offers both: ask before you publish.',
     ]);
   });
 

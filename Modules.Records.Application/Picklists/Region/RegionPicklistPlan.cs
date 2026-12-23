@@ -109,7 +109,7 @@ internal sealed class RegionPicklistPlan
             var copy = copies.GetValueOrDefault(item.Id, PicklistCopyState.None);
             var change = region.Locked ? SetAside(item, copy) : GiveBack(item, copy);
             Take(item, change);
-            effect.Unmatched(change);
+            effect.Unmatched(change, listed: region != RegionList.None);
         }
 
         effect.NotForItsState.AddRange(region.Items.Where(i => i.IsActive && !StateMarkedValues.IsAvailableFor(i.Value, state.Code)).Select(i => i.Label));
@@ -181,7 +181,7 @@ internal sealed class RegionPicklistPlan
         public readonly List<string> Added = [];
         public readonly List<string> NotForItsState = [];
         private readonly List<string> _changed = [], _switchedOff = [], _keepsOwnLabel = [], _stillOffered = [], _keptOff = [], _ownStops = [];
-        private int _ownItemsStop, _ownResumes;
+        private int _ownItems, _ownItemsStop, _ownResumes;
 
         public void Matched(RegionListItem given, RegionPicklistChange change, PicklistCopyState before)
         {
@@ -203,8 +203,11 @@ internal sealed class RegionPicklistPlan
                 _keptOff.Add(given.Label);
         }
 
-        public void Unmatched(RegionPicklistChange change)
+        /// <param name="listed">Whether the region has a list to compare with: with none, every item is the agency's own.</param>
+        public void Unmatched(RegionPicklistChange change, bool listed)
         {
+            if (change.IsActive && listed)
+                _ownItems++;
             if (change.Item.IsActive && !change.IsActive)
                 _ownItemsStop++;
             else if (change.ChangesItem)
@@ -212,7 +215,7 @@ internal sealed class RegionPicklistPlan
         }
 
         public RegionPicklistEffect Build(bool isDone) => new(
-            isDone, Added, _changed, _switchedOff, _keepsOwnLabel, _stillOffered, _keptOff, NotForItsState, _ownStops, _ownItemsStop, _ownResumes);
+            isDone, Added, _changed, _switchedOff, _keepsOwnLabel, _stillOffered, _keptOff, NotForItsState, _ownStops, _ownItems, _ownItemsStop, _ownResumes);
     }
 }
 
@@ -229,6 +232,7 @@ internal sealed class RegionPicklistPlan
 /// <param name="KeptOff">Items the region has on and the agency has switched off itself.</param>
 /// <param name="NotForItsState">Items marked for another state than the agency's, which it is never given.</param>
 /// <param name="OwnStops">Items whose label, or on/off state, of the agency's own the lock puts aside.</param>
+/// <param name="OwnItems">How many items the region's list does not have the agency goes on offering beside it, any of which may be one of the region's under another code.</param>
 /// <param name="OwnItemsStop">How many items only the agency has the lock switches off.</param>
 /// <param name="OwnResumes">How many items get back what a lock had put aside.</param>
 public sealed record RegionPicklistEffect(
@@ -241,5 +245,6 @@ public sealed record RegionPicklistEffect(
     IReadOnlyList<string> KeptOff,
     IReadOnlyList<string> NotForItsState,
     IReadOnlyList<string> OwnStops,
+    int OwnItems,
     int OwnItemsStop,
     int OwnResumes);

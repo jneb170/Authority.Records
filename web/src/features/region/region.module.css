@@ -159,11 +159,21 @@
 }
 
 .tags,
+.listState,
 .rowActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+.arrows {
+  display: inline-flex;
+  gap: var(--space-2);
+}
+
+.listState {
+  margin: 0 0 var(--space-4);
 }
 
 .tags {

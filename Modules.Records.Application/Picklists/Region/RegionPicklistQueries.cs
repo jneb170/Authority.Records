@@ -19,7 +19,7 @@ public sealed record GetRegionPicklistsQuery : IRequest<IReadOnlyList<RegionPick
 /// <param name="Published">Whether the region publishes it now.</param>
 /// <param name="AgenciesWithout">How many agencies' lists a publish could not be saved in, or have changed since under a lock.</param>
 public sealed record RegionPicklistSummaryDto(
-    string Type, string Name, string Description, string GroupKey, string GroupName, bool Published, bool Locked, DateTime? PublishedAtUtc,
+    string Type, string Name, string Description, string GroupKey, string GroupName, bool Published, bool Locked,
     int ItemCount, int AgenciesWithout);
 
 /// <summary>
@@ -33,7 +33,7 @@ public sealed record GetRegionPicklistQuery(string PicklistType) : IRequest<Regi
 /// <param name="Edition">Named by a publish, so that one made from an older list is refused. 0 until the first.</param>
 /// <param name="Agencies">The region's active agencies: what publishing the list as it stands would still do to each, and what each keeps of its own.</param>
 public sealed record RegionPicklistDto(
-    string Type, string Name, string Description, bool Published, bool Locked, int Edition, DateTime? PublishedAtUtc,
+    string Type, string Name, string Description, bool Published, bool Locked, int Edition,
     IReadOnlyList<RegionPicklistItemDto> Items, IReadOnlyList<RegionPicklistAgencyDto> Agencies);
 
 /// <param name="Published">Whether it is in a list the region has published, so it can be switched off but not taken out.</param>
@@ -92,7 +92,7 @@ public sealed class RegionPicklistQueriesHandler(IApplicationDbContext db, ITena
             var published = list is { IsDeleted: false };
             summaries.Add(new RegionPicklistSummaryDto(
                 type, PicklistAdminMetadata.GetDisplayName(type), PicklistAdminMetadata.GetDescription(type), group,
-                PicklistAdminMetadata.GetGroupName(group), published, published && list!.Locked, published ? list!.PublishedAtUtc : null,
+                PicklistAdminMetadata.GetGroupName(group), published, published && list!.Locked,
                 published ? list!.Items.Count(i => i.IsActive) : 0, without));
         }
         return summaries;
@@ -112,7 +112,7 @@ public sealed class RegionPicklistQueriesHandler(IApplicationDbContext db, ITena
         var agencies = await directory.ListActiveAsync(jurisdictionId, cancellationToken);
         return new RegionPicklistDto(
             type, PicklistAdminMetadata.GetDisplayName(type), PicklistAdminMetadata.GetDescription(type), published, published && list!.Locked,
-            list?.Edition ?? 0, published ? list!.PublishedAtUtc : null,
+            list?.Edition ?? 0,
             list is null
                 ? [.. (await DefaultsAsync(jurisdictionId, type, agencies, cancellationToken)).Select(d => Item(d.Value, d.Label, isActive: true))]
                 : [.. list.Items.OrderBy(i => i.SortOrder).Select(i => Item(i.Value, i.Label, i.IsActive))],

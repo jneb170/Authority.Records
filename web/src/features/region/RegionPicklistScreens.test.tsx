@@ -48,6 +48,7 @@ const effect = (over: Partial<RegionPicklistEffect> = {}): RegionPicklistEffect 
   keptOff: [],
   notForItsState: [],
   ownStops: [],
+  ownItems: 0,
   ownItemsStop: 0,
   ownResumes: 0,
   ...over,
@@ -64,7 +65,6 @@ const jails: RegionPicklist = {
   published: true,
   locked: false,
   edition: 3,
-  publishedAtUtc: '2026-12-23T12:00:00',
   items: [
     { value: 'County', label: 'County jail', isActive: true, published: true, cannotBeSwitchedOff: false },
     { value: 'City', label: 'City holding', isActive: true, published: true, cannotBeSwitchedOff: false },
@@ -80,7 +80,6 @@ const summary: RegionPicklistSummary = {
   groupName: 'Records',
   published: true,
   locked: true,
-  publishedAtUtc: '2026-12-23T12:00:00',
   itemCount: 3,
   agenciesWithout: 0,
 };
@@ -107,7 +106,7 @@ beforeEach(() => {
 it('lists each picklist with whether it is published, locked and in every agency', async () => {
   mock.lists.mockResolvedValue([
     summary,
-    { ...summary, type: 'Court', name: 'Court', published: false, locked: false, publishedAtUtc: null },
+    { ...summary, type: 'Court', name: 'Court', published: false, locked: false },
   ]);
   const { container } = show(<RegionPicklistsScreen />);
   const card = (await screen.findByRole('link', { name: 'Booking Facility' })).closest('li');
@@ -123,7 +122,7 @@ it('lists each picklist with whether it is published, locked and in every agency
 
 it('says what each agency has of the list and keeps of its own', async () => {
   const { container } = await screenOf();
-  expect(screen.getByText('Has the list as it is: Plano PD.')).toBeInTheDocument();
+  expect(screen.getByText('Using the list as it is: Plano PD.')).toBeInTheDocument();
   expect(screen.getByText('Keeps its own label for County jail.')).toBeInTheDocument();
   expect((await axe(container)).violations).toEqual([]);
 });

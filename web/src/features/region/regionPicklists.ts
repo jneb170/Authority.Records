@@ -90,6 +90,11 @@ export function effectKeeps(e: RegionPicklistEffect): string[] {
   if (e.keepsOwnLabel.length) lines.push(`Keeps its own label for ${named(e.keepsOwnLabel)}.`);
   if (e.stillOffered.length) lines.push(`Still offers ${named(e.stillOffered)}, which the region has switched off.`);
   if (e.keptOff.length) lines.push(`Has switched off ${named(e.keptOff)} itself.`);
+  if (e.ownItems) {
+    // Items are matched by code alone, and the region is not shown an agency's own: the count is what prompts the call.
+    const twice = ' If one of them is a new item under another code, it offers both: ask before you publish.';
+    lines.push(`Keeps ${counted(e.ownItems, 'one item', 'items')} of its own.${e.added.length ? twice : ''}`);
+  }
   if (e.notForItsState.length) lines.push(`Isn’t given ${named(e.notForItsState)}: marked for another state.`);
   return lines;
 }

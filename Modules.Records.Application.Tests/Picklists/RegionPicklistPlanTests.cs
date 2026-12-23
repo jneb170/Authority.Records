@@ -91,7 +91,7 @@ public sealed class RegionPicklistPlanTests
         (string, string, bool)[] list = [("Other", "Other", false), ("Jail", "County jail", true), ("Hospital", "Hospital", true)];
         var locked = _agency.Take(Locked(list));
         Assert.Equal(["County jail", "Hospital"], _agency.Offered);
-        Assert.Equal((1, 0), (locked.Effect.OwnItemsStop, locked.Effect.OwnResumes));
+        Assert.Equal((0, 1, 0), (locked.Effect.OwnItems, locked.Effect.OwnItemsStop, locked.Effect.OwnResumes));
         Assert.Equal(["Other"], locked.Effect.SwitchedOff);
         Assert.Equal(["Jail", "Hospital", "Other"], locked.Effect.OwnStops.Select(l => l == "County jail" ? "Jail" : l).OrderBy(l => l switch { "Jail" => 0, "Hospital" => 1, _ => 2 }));
 
@@ -100,7 +100,7 @@ public sealed class RegionPicklistPlanTests
         Assert.Equal(["Central jail", "Hospital"], _agency.Offered);
 
         var lifted = _agency.Take(Open(("Other", "Other", false), ("Jail", "Central jail", true), ("Hospital", "Hospital", true)));
-        Assert.Equal(4, lifted.Effect.OwnResumes);
+        Assert.Equal((1, 4), (lifted.Effect.OwnItems, lifted.Effect.OwnResumes));
         Assert.Equal(
             before.Select(i => (i.Value, i.Label, i.IsActive)).Order(), _agency.Snapshot().Select(i => (i.Value, i.Label, i.IsActive)).Order());
         // It never chose an order, so it has the region's, as it would have with no lock.
@@ -115,7 +115,7 @@ public sealed class RegionPicklistPlanTests
         _agency.Take(Locked(("Jail", "County jail", true), ("Annex", "Annex", true)));
         Assert.Equal(["County jail", "Annex"], _agency.Offered.Order(StringComparer.Ordinal).Reverse());
 
-        _agency.Take(RegionList.None);
+        Assert.Equal(0, _agency.Take(RegionList.None).Effect.OwnItems);
         Assert.Equal(["Annex", "Hospital", "Other", "Our jail", "Station lobby"], _agency.Offered.Order(StringComparer.Ordinal));
     }
 
@@ -140,7 +140,7 @@ public sealed class RegionPicklistPlanTests
         _agency.Create("Fixed", "Fixed", cannotBeSwitchedOff: true);
         var plan = _agency.Take(Locked(("Jail", "Jail", true)));
         Assert.True(_agency["Fixed"].IsActive);
-        Assert.Equal(2, plan.Effect.OwnItemsStop);
+        Assert.Equal((1, 2), (plan.Effect.OwnItems, plan.Effect.OwnItemsStop));
     }
 
     [Fact]

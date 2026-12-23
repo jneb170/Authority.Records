@@ -302,12 +302,16 @@ function ListState({ list }: { list: RegionPicklist }) {
     return (
       <p className={styles.note}>
         {list.edition === 0
-          ? 'The region does not publish this list: each agency has its own. Below are the items agencies start with. Change them to suit the region, then publish.'
+          ? `The region does not publish this list: each agency has its own. ${
+              list.items.length > 0
+                ? 'Below are the items agencies start with. Change them to suit the region, then publish.'
+                : 'Agencies start with none. Add the items they should all have, then publish.'
+            }`
           : 'The region has stopped publishing this list: each agency has its own. Below are the items it last published, for publishing them again.'}
       </p>
     );
   return (
-    <div className={styles.rowActions}>
+    <div className={styles.listState}>
       <span className={styles.tag}>Published</span>
       {list.locked && (
         <span className={styles.lock}>
@@ -341,7 +345,8 @@ function ItemTable({
     {
       id: 'label',
       header: 'Label',
-      width: 12,
+      width: 16,
+      wraps: true,
       isRowHeader: true,
       phone: 'title',
       cell: (i) => <span className={i.isActive ? undefined : styles.off}>{i.label}</span>,
@@ -363,7 +368,7 @@ function ItemTable({
     {
       id: 'actions',
       header: 'Actions',
-      width: 26,
+      width: 22,
       wraps: true,
       cell: (i) => (
         <span className={styles.rowActions}>
@@ -383,22 +388,24 @@ function ItemTable({
               Remove <span className="sr-only">{i.label}</span>
             </Button>
           )}
-          <Button
-            id={itemButtonId('up', i.value)}
-            aria-label={`Move ${i.label} up`}
-            onPress={() => onMove(i, -1)}
-            isDisabled={items[0] === i}
-          >
-            <ArrowUp aria-hidden="true" />
-          </Button>
-          <Button
-            id={itemButtonId('down', i.value)}
-            aria-label={`Move ${i.label} down`}
-            onPress={() => onMove(i, 1)}
-            isDisabled={items[items.length - 1] === i}
-          >
-            <ArrowDown aria-hidden="true" />
-          </Button>
+          <span className={styles.arrows}>
+            <Button
+              id={itemButtonId('up', i.value)}
+              aria-label={`Move ${i.label} up`}
+              onPress={() => onMove(i, -1)}
+              isDisabled={items[0] === i}
+            >
+              <ArrowUp aria-hidden="true" />
+            </Button>
+            <Button
+              id={itemButtonId('down', i.value)}
+              aria-label={`Move ${i.label} down`}
+              onPress={() => onMove(i, 1)}
+              isDisabled={items[items.length - 1] === i}
+            >
+              <ArrowDown aria-hidden="true" />
+            </Button>
+          </span>
         </span>
       ),
     },
@@ -422,7 +429,7 @@ function Agencies({ agencies }: { agencies: RegionPicklistAgency[] }) {
     <>
       <h2 className={styles.sectionHead}>Agencies</h2>
       {agencies.length === 0 && <p className={styles.note}>The region has no active agency yet.</p>}
-      {same.length > 0 && <p className={styles.note}>Has the list as it is: {same.map((a) => a.name).join(', ')}.</p>}
+      {same.length > 0 && <p className={styles.note}>Using the list as it is: {same.map((a) => a.name).join(', ')}.</p>}
       <ul className={styles.agencyList}>
         {own.map((a) => (
           <li key={a.agencyId}>
