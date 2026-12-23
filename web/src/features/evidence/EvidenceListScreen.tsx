@@ -18,6 +18,7 @@ import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { SelectField } from '../../components/fields';
 import { Tabs } from '../../components/Tabs';
+import { useRecordList } from '../../lists/listSettings';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   EvidenceSort,
@@ -64,6 +65,7 @@ const tabDescriptions: Record<EvidenceTab, string> = {
 
 export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
   const navigate = useNavigate({ from: '/evidence' });
+  const { hidden } = useRecordList('evidence');
   const user = useCurrentUser();
   const { data: settings, error: settingsError } = useAgencySettings();
   const isEligible = params.tab === 'eligible';
@@ -210,6 +212,7 @@ export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
                 <DataTable
                   label={`Evidence: ${tabLabels.eligible}`}
                   columns={eligibleColumns(context)}
+                  hidden={hidden}
                   rows={eligible.data?.items ?? []}
                   rowKey={(e) => e.item.id}
                   rowHref={(e) => `/app/evidence/${e.item.id}`}
@@ -220,6 +223,7 @@ export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
                 <DataTable
                   label={`Evidence: ${tabLabels[params.tab]}`}
                   columns={listColumns(context)}
+                  hidden={hidden}
                   rows={list.data?.items ?? []}
                   rowKey={(i) => i.id}
                   rowHref={(i) => `/app/evidence/${i.id}`}

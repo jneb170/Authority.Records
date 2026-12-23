@@ -15,6 +15,8 @@ import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { typedSearchState, useTypedSearch } from '../../components/typedSearch';
+import { useRecordList, type Everything } from '../../lists/listSettings';
+import { StartingFilterNote } from '../../lists/StartingFilterNote';
 import { CallSort, callListQuery, type CallListItem, type CallListParams, type ReportNeed } from './api';
 import { needLabels, reportState, typeOf, whenOf, whereOf } from './display';
 import { readCallTyped, typedCallList, type CallListSearch } from './listSearch';
@@ -22,6 +24,7 @@ import styles from './calls.module.css';
 
 export function CallListScreen({ params: inUrl }: { params: CallListParams }) {
   const navigate = useNavigate({ from: '/calls' });
+  const { hidden, everything } = useRecordList('calls');
   const user = useCurrentUser();
   const typed = readCallTyped(useTypedSearch(typedCallList));
   const params: CallListParams = { ...inUrl, q: typed.q?.trim() || undefined };
@@ -46,7 +49,7 @@ export function CallListScreen({ params: inUrl }: { params: CallListParams }) {
   }, [filtersJson]);
 
   /** `q` goes into the history entry's state (when it is part of the change), the rest into the URL. */
-  const update = (change: Partial<CallListParams>) => {
+  const update = (change: Partial<CallListParams> & Everything) => {
     const { q, ...inAddress } = change;
     void navigate({
       search: (prev: CallListSearch) => ({ ...prev, ...inAddress }) as CallListSearch,
@@ -103,9 +106,10 @@ export function CallListScreen({ params: inUrl }: { params: CallListParams }) {
         params={params}
         onApply={(f) => {
           applied.current = filterKey(f);
-          update({ ...f, page: 1 });
+          update({ ...f, everything: everything(isFiltered(f)), page: 1 });
         }}
       />
+      <StartingFilterNote list="calls" params={params} />
       {error ? (
         <ProblemMessage error={error} action="Could not load the calls" />
       ) : (
@@ -113,6 +117,7 @@ export function CallListScreen({ params: inUrl }: { params: CallListParams }) {
           <DataTable
             label="Calls"
             columns={columns}
+            hidden={hidden}
             rows={page?.items ?? []}
             rowKey={(c) => c.id}
             rowHref={(c) => `/app/calls/${c.id}`}

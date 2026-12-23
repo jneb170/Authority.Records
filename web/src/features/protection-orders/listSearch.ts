@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
 import { ProtectionOrderSort, type ProtectionOrderListParams } from './api';
 import { sources, statusFilters, type OrderSource, type StatusFilter } from './labels';
+import { everythingParam } from '../../lists/listSettings';
 
 // GetProtectionOrdersPageQueryValidator: the search is at most the court case number's width (50). Longer would be a
 // 400, so it falls back to no filter. A bookmarked ?q=1042 arrives as a number; it is still text to search for.
@@ -15,6 +16,7 @@ const searchText = z
   .catch(undefined);
 
 export const protectionOrderListSearch = z.object({
+  ...everythingParam,
   q: searchText,
   status: z
     .enum(statusFilters.map((s) => s.id) as [StatusFilter, ...StatusFilter[]])

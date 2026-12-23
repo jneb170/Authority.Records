@@ -112,13 +112,22 @@ public sealed class RegionSettingsReaderTests : MasterIndexHarness
     {
         ActAs(UserA, AgencyA);
         var keys = SettingsCatalog.All.Where(d => !SettingLayerRules.HeldByAgency(d)).Select(d => d.Key).ToList();
+        var lists = ListSettings.All.SelectMany(l => l.FilterKey is null ? [l.ColumnsKey] : new[] { l.ColumnsKey, l.FilterKey }).ToList();
         Assert.Equal(
             [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, ConfigurationKeys.Density, ConfigurationKeys.MustCloseAllCitations, ConfigurationKeys.Theme],
-            keys.Order(StringComparer.Ordinal));
+            keys.Except(lists).Order(StringComparer.Ordinal));
+        Assert.Empty(lists.Except(keys));
         await using (var db = CreateDb())
         {
             // A value each could have, so that only whose row it is keeps it out of use.
             var stray = new Dictionary<string, string> { [ConfigurationKeys.Theme] = "dark", [ConfigurationKeys.Density] = "compact" };
+            foreach (var list in ListSettings.All)
+            {
+                stray[list.ColumnsKey] = list.Columns[0].Code;
+                if (list.FilterKey is not null)
+                    stray[list.FilterKey] = list.Filters![1].Code;
+            }
+
             db.AgencyConfigurations.AddRange(keys.Select(k =>
                 new AgencyConfiguration(JurisdictionId, AgencyA, k, stray.GetValueOrDefault(k, "On"))));
             await db.SaveChangesAsync();

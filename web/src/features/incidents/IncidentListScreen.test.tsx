@@ -5,14 +5,23 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { mySettingsQuery } from '../../api/mySettings';
+import { mySettingsOf } from '../../test/mySettings';
 import type { IncidentListParams } from './api';
 
 const navigate = vi.fn();
+const searches = new WeakMap<Element, (prev: object) => object>();
+/** The search a link navigates with from an address, as the address holds it. */
+const searchOf = (link: Element, from: object) => JSON.parse(JSON.stringify(searches.get(link)?.(from))) as object;
 
 vi.mock('@tanstack/react-router', () => ({
   // The search the link would navigate with, built from an empty current search, is kept for the tests to read.
   Link: ({ children, search }: { children: ReactNode; search?: (prev: object) => object }) => (
-    <a href="/app/incidents" data-search={search ? JSON.stringify(search({})) : undefined}>
+    <a
+      href="/app/incidents"
+      data-search={search ? JSON.stringify(search({})) : undefined}
+      ref={(a) => void (a && search && searches.set(a, search))}
+    >
       {children}
     </a>
   ),
@@ -56,8 +65,9 @@ const { IncidentListScreen } = await import('./IncidentListScreen');
 
 const base: IncidentListParams = { sort: 'created', desc: true, page: 1, size: 50 };
 
-function show(params: IncidentListParams) {
+function show(params: IncidentListParams, mine = mySettingsOf({})) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(mySettingsQuery.queryKey, mine);
   const ui = (p: IncidentListParams) => (
     <QueryClientProvider client={client}>
       <IncidentListScreen params={p} />
@@ -98,6 +108,25 @@ describe('IncidentListScreen filters', () => {
     view.show({ ...base, q: '26-00' });
     view.show(base);
     expect(screen.getByRole('searchbox', { name: /Incident # contains/ })).toHaveValue('');
+  });
+});
+
+describe('IncidentListScreen starting filter', () => {
+  it('leaves the deleted list for the current one with "Show every current report"', () => {
+    mockUser.permissions = ['incident.read', 'incident.delete'];
+    show({ ...base, status: 'Open', deleted: true }, mySettingsOf({ IncidentListFilter: 'Open' }));
+    const link = screen.getByRole('link', { name: 'Show every current report' });
+    expect(searchOf(link, { status: 'Open', deleted: true, sort: 'created' })).toEqual({
+      sort: 'created',
+      everything: true,
+    });
+  });
+
+  it('is not taken to the deleted list, where every report was a draft', () => {
+    mockUser.permissions = ['incident.read', 'incident.delete'];
+    show({ ...base, status: 'Open' }, mySettingsOf({ IncidentListFilter: 'Open' }));
+    const link = screen.getByRole('link', { name: 'Show deleted reports' });
+    expect(searchOf(link, { status: 'Open', sort: 'created' })).toEqual({ sort: 'created', deleted: true, page: 1 });
   });
 });
 

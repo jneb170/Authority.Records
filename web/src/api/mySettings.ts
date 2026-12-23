@@ -1,5 +1,5 @@
 // The signed-in user's own settings (roadmap 3.11 PRs 8 and 9a; GET and PUT /api/v1/me/settings): the theme and density used
-// on a device where they have chosen nothing, their keyboard shortcuts, and the screen they start on. A save names only what it
+// on a device where they have chosen nothing, their keyboard shortcuts, the screen they start on, and their lists. A save names only what it
 // changes, so it never takes back a change made on another device. Save through `useSaveMySettings`. The shortcuts a screen
 // listens for come from /agency/settings (`hotkeys`, layout/shortcuts.ts).
 import { queryOptions } from '@tanstack/react-query';
@@ -27,6 +27,9 @@ export const mySettingsQuery = queryOptions({
   queryKey: ['me', 'settings'] as const,
   queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/me/settings', { signal })),
   staleTime: 5 * 60_000,
+  // Offline, the read fails at once: a list waits for it before it opens (lists/listSettings.ts), and the default would hold
+  // it back, and the list with it, until the browser is online again.
+  networkMode: 'always',
 });
 
 export const setMySettings = (settings: MySettingChange[]) =>

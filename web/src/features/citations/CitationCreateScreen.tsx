@@ -332,7 +332,8 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
       {uncertain && (
         <StatusMessage kind="warning" title="We could not tell whether the citation was created">
           The server did not answer, so the citation is not sent again.{' '}
-          <Link to="/citations" search={{}}>
+          {/* Not only what their starting filter shows: a pending citation it hides would be entered twice. */}
+          <Link to="/citations" search={{ everything: true }}>
             Look for it in the citations list
           </Link>{' '}
           before entering it again.

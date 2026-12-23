@@ -6,6 +6,7 @@ import { createRoute } from '@tanstack/react-router';
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
+import { openList } from '../../lists/listSettings';
 import { ProtectionOrderCreateScreen } from './ProtectionOrderCreateScreen';
 import { ProtectionOrderListScreen } from './ProtectionOrderListScreen';
 import { ProtectionOrderByNumberScreen, ProtectionOrderScreen } from './ProtectionOrderScreen';
@@ -20,7 +21,10 @@ const readable = ({ context }: { context: { user: Parameters<typeof requireRead>
 const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/protection-orders',
-  beforeLoad: readable,
+  beforeLoad: (ctx) => {
+    readable(ctx);
+    return openList(ctx.context.queryClient, ctx.location, 'protection-orders');
+  },
   validateSearch: protectionOrderListSearch,
   component: function ProtectionOrderListRoute() {
     return <ProtectionOrderListScreen params={withDefaults(list.useSearch())} />;

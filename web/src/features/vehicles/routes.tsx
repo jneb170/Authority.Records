@@ -9,6 +9,7 @@ import { hasPermission } from '../../auth/session';
 import { requireRead } from '../../layout/areas';
 import { dropTypedFromAddress, urlSearchWithout, useTypedSearch } from '../../components/typedSearch';
 import { signedInRoute } from '../../routes/base';
+import { openList } from '../../lists/listSettings';
 import { VehicleCreateScreen } from './VehicleCreateScreen';
 import { VehicleListScreen } from './VehicleListScreen';
 import { VehicleScreen } from './VehicleScreen';
@@ -27,6 +28,7 @@ const list = createRoute({
     // First: a page this user may not open still loses the typed text from its address.
     dropTypedFromAddress(ctx.location, vehicleTypedKeys);
     readable(ctx);
+    return openList(ctx.context.queryClient, ctx.location, 'vehicles');
   },
   validateSearch: urlSearchWithout(vehicleListSearch, vehicleTypedKeys),
   component: function VehicleListRoute() {
