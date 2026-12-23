@@ -35,7 +35,7 @@
 - Times go up as `{ at, choice }` on the clock of `timeZoneId`, which is sent back as `entryTimeZoneId`. A time that happens twice or never is a 400 on its field (`BookedAt`), answered with `choice`, as `arrestedAt` is.
 - Every save sends the whole record, and one with no answer clears it. Send a time back as it was read and it stays the same instant.
 - A person moved to another jail is a change of the jail, not a release: say so in the help text of "Released at".
-- `BookingFacility` has no defaults, so an agency with none has an empty list: the field says where to add one. An agency from before PR 3 has no release methods until it loads the defaults on its picklists page.
+- `BookingFacility` has no defaults, so an agency with none has an empty list: the field says where to add one. The release methods fill themselves with their defaults the first time an empty list is read.
 - `arrestLimitsSet` and `arrestMagistrateLimitSet` are new in the client settings, beside `arrestNumberAsked`, which the list's other filter is offered by.
 - A magistrate's time alone does not stop the release clock (D19); "Probable cause found" does. Ask for the two side by side, offer the magistrate's time as the finding's, and where the first is there without the second say that the release limit still runs. For a person wanted on a warrant the finding is older than the arrest, and the only time that may be: the help text says so, and a clock with `endedAt` before `startedAt` is `met`.
 

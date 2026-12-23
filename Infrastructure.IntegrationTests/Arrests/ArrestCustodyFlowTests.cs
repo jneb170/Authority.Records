@@ -8,6 +8,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
+using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Restrictions;
@@ -373,6 +374,71 @@ public sealed class ArrestCustodyFlowTests : MasterIndexHarness
         Assert.Equal(("past", 72, null), (release.State, release.LimitHours, release.Law));
         // A release limit alone leaves nothing for the "Magistrate due" filter to find, so it is not offered.
         Assert.Equal((true, false), await LimitsSetAsync());
+    }
+
+    [Fact]
+    public async Task The_agencys_warning_hours_and_warrant_types_are_followed_on_the_page_and_in_the_list()
+    {
+        Guid onView = await ArrestAsync(OffenseLevel.ClassAMisdemeanor, "OnView"), turnedIn = await ArrestAsync(OffenseLevel.ClassAMisdemeanor, "TurnedSelfIn"),
+            warrant = await ArrestAsync(OffenseLevel.ClassAMisdemeanor, "Warrant");
+        foreach (var arrestId in new[] { onView, turnedIn, warrant })
+            await SaveAsync(arrestId, Jailed);
+        await SettingAsync(ConfigurationKeys.ArrestMagistrateWarningHours, "40");
+        await SettingAsync(ConfigurationKeys.ArrestReleaseWarningHours, "14");
+        await SettingAsync(ConfigurationKeys.ArrestWarrantTypes, "TurnedSelfIn");
+
+        _clock.Now = ArrestedAt.AddHours(9);
+        Assert.Equal(new HashSet<Guid> { onView, turnedIn, warrant }, await DueAsync());
+        Assert.Equal(("due", "running"), (await StateAsync(onView, "magistrate"), await StateAsync(onView, "release")));
+        _clock.Now = ArrestedAt.AddHours(10);
+        Assert.Equal("due", await StateAsync(onView, "release"));
+        _clock.Now = ArrestedAt.AddHours(25);
+        Assert.Equal(new HashSet<Guid> { onView, warrant }, await PastAsync());
+        Assert.Equal((null, "past"), (await StateAsync(turnedIn, "release"), await StateAsync(warrant, "release")));
+
+        // An arrest on view is one without a warrant: the law's limit is not switched off by naming it.
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => SettingAsync(ConfigurationKeys.ArrestWarrantTypes, "OnView; Warrant"));
+    }
+
+    [Fact]
+    public async Task A_person_held_on_another_agencys_warrant_is_counted_though_that_agency_reports_the_arrest()
+    {
+        var arrestId = await ArrestAsync(type: "WarrantOtherAgency");
+        var theirs = await ArrestAsync(type: "OtherAgency");
+        await SettingAsync(ConfigurationKeys.NibrsArrestTypeMap, "OnView=O; Warrant=T; WarrantOtherAgency=X; Summons=S; OtherAgency=X");
+
+        _clock.Now = ArrestedAt.AddHours(50);
+        Assert.Equal([arrestId], await PastAsync());
+        Assert.Equal("past", await StateAsync(arrestId, "magistrate"));
+        Assert.Empty((await ReadAsync(theirs)).Clocks);
+    }
+
+    /// <summary>A charge from before the levels has only its old words.</summary>
+    [Fact]
+    public async Task A_felony_known_only_by_the_charges_old_words_is_held_to_the_felonys_limit()
+    {
+        var felony = await ArrestAsync(OffenseLevel.FelonyUnspecified);
+        var misdemeanor = await ArrestAsync(OffenseLevel.MisdemeanorUnspecified);
+        await using (var db = CreateDb())
+            await db.Charges.ExecuteUpdateAsync(s => s.SetProperty(c => c.OffenseLevel, (OffenseLevel?)null));
+        foreach (var arrestId in new[] { felony, misdemeanor })
+            await SaveAsync(arrestId, Jailed);
+
+        _clock.Now = ArrestedAt.AddHours(30);
+        Assert.Equal([misdemeanor], await PastAsync());
+        Assert.Equal([48, 24], new[] { await ReadAsync(felony), await ReadAsync(misdemeanor) }.Select(r => r.Clocks.Single(c => c.Kind == "release").LimitHours!.Value));
+    }
+
+    [Fact]
+    public async Task An_agency_that_has_arrest_types_keeps_them_as_they_are()
+    {
+        await using (var db = CreateDb())
+        {
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.ArrestType, "Custodial", "Custodial arrest", 0, isSystemDefault: true));
+            await db.SaveChangesAsync();
+        }
+        foreach (var activeOnly in new[] { true, false })
+            Assert.Equal([("Custodial", true)], (await Send(new GetPicklistItemsQuery(PicklistTypes.ArrestType, activeOnly))).Select(i => (i.Value, i.IsActive)));
     }
 
     [Fact]

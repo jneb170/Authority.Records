@@ -135,7 +135,9 @@ internal static class ArrestsHeld
 
     /// <summary>
     /// The agency's arrest types made on a warrant, and those under which it holds nobody: a summons or citation, and an arrest another
-    /// agency makes, by the agency's own map of its types (<see cref="ConfigurationKeys.NibrsArrestTypeMap"/>).
+    /// agency makes, by the agency's own map of its types (<see cref="ConfigurationKeys.NibrsArrestTypeMap"/>). The map says who reports an
+    /// arrest, and an arrest on another agency's warrant may be theirs to report while the person is held here, so a type made on a
+    /// warrant is never among the second.
     /// </summary>
     private static async Task<(IReadOnlyList<Guid> OnWarrant, IReadOnlyList<Guid> NotHeld)> TypesAsync(
         IApplicationDbContext db, Guid agencyId, AgencySettings settings, CancellationToken cancellationToken)
@@ -148,7 +150,7 @@ internal static class ArrestsHeld
             .Select(p => new { p.Id, p.Value }).ToListAsync(cancellationToken);
         return (
             types.Where(t => warrantTypes.Contains(t.Value)).Select(t => t.Id).ToList(),
-            types.Where(t => map.CodeFor(t.Value) is NibrsCodes.SummonedOrCited or NibrsArrestTypes.OtherAgency).Select(t => t.Id).ToList());
+            types.Where(t => !warrantTypes.Contains(t.Value) && map.CodeFor(t.Value) is NibrsCodes.SummonedOrCited or NibrsArrestTypes.OtherAgency).Select(t => t.Id).ToList());
     }
 
     /// <summary>Arrests with a felony on them, by the charge's level, or by its old words where the level was not recorded.</summary>

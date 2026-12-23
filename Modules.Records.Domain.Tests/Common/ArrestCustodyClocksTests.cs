@@ -215,4 +215,13 @@ public sealed class ArrestCustodyClocksTests
         Assert.NotNull(ArrestWarrantTypes.Problem(string.Join(";", Enumerable.Range(0, ArrestWarrantTypes.MaxTypes + 1))));
         Assert.Null(ArrestWarrantTypes.Problem(ArrestWarrantTypes.Default));
     }
+
+    [Theory]
+    [InlineData("OnView")]
+    [InlineData("Warrant; onview")]
+    public void An_arrest_on_view_cannot_be_called_one_on_a_warrant(string setting)
+    {
+        Assert.NotNull(ArrestWarrantTypes.Problem(setting));
+        Assert.Equal(ArrestWarrantTypes.DefaultTypes, ArrestWarrantTypes.FromSetting(setting));
+    }
 }
