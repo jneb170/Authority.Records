@@ -14,6 +14,7 @@ const list = (type: string, over: Partial<PicklistList> = {}): PicklistList => (
   ncicTable: null,
   fromRegion: false,
   regionLocked: false,
+  missingDefaults: [],
   ...over,
 });
 

@@ -466,6 +466,7 @@ controls:
     evidence:
       - owner: O15
       - test: ReleaseApiTests.A_request_is_logged_a_copy_prepared_by_one_clerk_issued_by_another_and_downloaded_as_issued
+      - test: InterfaceReleaseTests.One_fact_holds_an_arrest_back_and_says_why
 
   - id: "AC-22"
     title: Public content is reviewed before posting and every quarter
@@ -813,11 +814,13 @@ controls:
     hands: [application, agency]
     status: partly
     stops_at: >-
-      Released copies and public outputs are logged with who asked and what left. The application is connected to no
-      state system, and validating the requestor is the agency's.
-    closed_by: [1G.1, O15]
+      Released copies and public outputs are logged with who asked and what left. The interface engine's ledger names the
+      recipient with its ORI, and writes what was held back; it sends nothing until 1G.0 PR 12b. The application is
+      connected to no state system, and validating the requestor is the agency's.
+    closed_by: [1G.0 PR 12b, 1G.1, O15]
     evidence:
       - test: ReleaseApiTests.A_request_is_logged_a_copy_prepared_by_one_clerk_issued_by_another_and_downloaded_as_issued
+      - test: InterfaceLedgerAndDryRunTests.The_ledger_lists_what_left_and_what_was_held_back_the_latest_first
 
   - id: "CA-5"
     title: A plan of action for known weaknesses, updated every six months

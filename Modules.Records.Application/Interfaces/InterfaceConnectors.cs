@@ -97,6 +97,20 @@ public sealed record InterfaceConnectorDescriptor
         Direction is InterfaceDirection.Inbound or InterfaceDirection.Both
         && Transport is InterfaceTransport.HttpsIn or InterfaceTransport.InProcess;
 
+    /// <summary>
+    /// For <see cref="InterfaceDestinationKind.OwnSystem"/>: the system keeps children's records apart, under controls separate from
+    /// those of adults' records (PR 12a; Texas: Family Code 58.008(b)(2)). Without it, or without a date of birth that tells it of a child
+    /// (<see cref="InterfaceMessageType.BirthDateField"/>), it is sent no child's record.
+    /// </summary>
+    public bool KeepsChildrensRecordsApart { get; init; }
+
+    /// <summary>
+    /// It passes on the mark of an order of nondisclosure (PR 12a), so whoever receives the record knows that it is closed to the
+    /// public. Without it, or with a message type that has no field for the mark
+    /// (<see cref="InterfaceMessageType.OrderMarkField"/>), another party is sent no record under such an order.
+    /// </summary>
+    public bool CarriesOrderMark { get; init; }
+
     /// <summary>What the descriptor leaves out or gets wrong, in plain words; empty for a complete one.</summary>
     public IReadOnlyList<string> Problems()
     {
@@ -140,6 +154,10 @@ public sealed record InterfaceConnectorDescriptor
             problems.Add("it sends, so it must declare what its destination is in law");
         if (Direction == InterfaceDirection.Inbound && DestinationKind is not (InterfaceDestinationKind.ReceivesNothing or InterfaceDestinationKind.Unspecified))
             problems.Add("it only receives, so its kind of destination is that it receives nothing");
+        if (KeepsChildrensRecordsApart && DestinationKind != InterfaceDestinationKind.OwnSystem)
+            problems.Add("only a system of the agency's own declares that it keeps children's records apart");
+        if (sends && Maximum is not null)
+            problems.AddRange(MaximumProblems());
         if (ReachesRealSystem && !NeedsAgreement)
             problems.Add("it reaches a real system, so going live needs the agreement");
         if (!ReachesRealSystem && Transport == InterfaceTransport.HttpsOut)
@@ -163,6 +181,22 @@ public sealed record InterfaceConnectorDescriptor
         foreach (var type in (MessageTypes ?? []).Where(t => t is not null))
             problems.AddRange(type.FieldProblems());
         return problems;
+    }
+
+    /// <summary>
+    /// What is wrong between the maximum and the message types it sends (D19): it must name each type's kind of record, and only
+    /// fields those types have, or the release decision would hold back everything, or say less than the connector carries.
+    /// </summary>
+    private IEnumerable<string> MaximumProblems()
+    {
+        var sent = (MessageTypes ?? []).Where(t => t is { Direction: InterfaceDirection.Outbound, RecordKind: not null }).ToList();
+        foreach (var type in sent.Where(t => !Maximum.RecordKinds.Contains(t.RecordKind!)))
+            yield return $"its message type {type.Key} is about a kind of record ({type.RecordKind}) its maximum does not name";
+        foreach (var type in sent)
+            if (type.Fields.FirstOrDefault(f => f.Required && !Maximum.Fields.Contains(f.Key)) is { } needed)
+                yield return $"its maximum leaves out {needed.Key}, which {type.Key} cannot go without";
+        if (Maximum.Fields.FirstOrDefault(f => sent.All(t => t.Field(f) is null)) is { } unknown)
+            yield return $"its maximum names a field ({unknown}) that none of its message types has";
     }
 
     private static bool Carries(InterfaceDirection connector, InterfaceDirection type) =>
@@ -196,6 +230,35 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
     /// state's format).
     /// </summary>
     public IReadOnlyList<InterfaceMessageField> Fields { get; init; } = [];
+
+    /// <summary>
+    /// For a type we send: the kind of record it is about (<c>Arrest</c>, as <see cref="RestrictableRecordTypes"/> names it), which the
+    /// release decision asks the connector's maximum about (PR 12a, D19). Null for one about no record.
+    /// </summary>
+    public string? RecordKind { get; init; }
+
+    /// <summary>
+    /// For a type we send: it names victims, so the rows of the release table about them are asked (PR 12a). A type that never carries
+    /// one says so by leaving this false, and its builder has no field for one.
+    /// </summary>
+    public bool CarriesVictims { get; init; }
+
+    /// <summary>
+    /// For a type we send: the field that says the record is under an order of nondisclosure (PR 12a). Null for a type with none:
+    /// whoever received it could not know of the order, so where the release table asks for the order's mark it does not go,
+    /// whatever the connector declares.
+    /// </summary>
+    public string? OrderMarkField { get; init; }
+
+    /// <summary>
+    /// For a type we send: the field with the date of birth of the person it is about, which is how whoever receives it tells a child's
+    /// record (PR 12a). Without it in the message, or with one that is not a child's, a system that keeps children's records apart
+    /// would file a child's with the adults', so it is sent none.
+    /// </summary>
+    public string? BirthDateField { get; init; }
+
+    /// <summary>For a type we send: it may go before the report is approved, where the destination may have it then (D26).</summary>
+    public bool GoesBeforeApproval { get; init; }
 
     /// <summary>
     /// The permission that opens what a message of this type carries, besides <c>interface.content</c> (D32: an inbound call's
@@ -240,6 +303,10 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
         }
         if (Fields.Where(f => f is not null).GroupBy(f => f.Key).Any(g => g.Count() > 1))
             problems.Add($"{Key} declares a field twice");
+        if (OrderMarkField is not null && Field(OrderMarkField) is null)
+            problems.Add($"{Key} marks an order of nondisclosure in a field it does not have");
+        if (BirthDateField is not null && Field(BirthDateField) is null)
+            problems.Add($"{Key} gives the date of birth in a field it does not have");
         return problems;
     }
 }
@@ -323,13 +390,19 @@ public sealed record InterfaceMessageField(
     /// </summary>
     public bool CrosswalkOnly { get; init; }
 
+    /// <summary>
+    /// For a type we send: the list the field is in, once for each of its items (an arrest's charges), or null for a field the
+    /// message has once (PR 12a).
+    /// </summary>
+    public string? List { get; init; }
+
     /// <summary>The key of a field that needs this one: when that one came out with a value and this one empty, the message is held (PR 5a).</summary>
     public string? RequiredWith { get; init; }
 }
 
 /// <summary>
 /// The message types the product has (D1). PR 1 has the loopback's test message out, PR 2 its test message in, PR 4 the
-/// mapping test bench's test item and PR 5a <c>call-for-service</c>; <c>arrest-for-booking</c> comes with PR 12a.
+/// mapping test bench's test item, PR 5a <c>call-for-service</c> and PR 12a <c>arrest-for-booking</c>.
 /// </summary>
 public static class InterfaceMessageTypes
 {
@@ -377,7 +450,10 @@ public static class InterfaceMessageTypes
     /// <summary>One call from a dispatch system (PR 5a, D10): <see cref="Calls.CallForServiceMessage"/> has its fields.</summary>
     public static readonly InterfaceMessageType CallForService = Calls.CallForServiceMessage.Type;
 
-    public static readonly IReadOnlyList<InterfaceMessageType> All = [LoopbackTest, LoopbackTestIn, TestItemIn, CallForService];
+    /// <summary>One arrest, for the jail the person is taken to (PR 12a, D19, D26): <see cref="Release.ArrestForBookingMessage"/> has its fields.</summary>
+    public static readonly InterfaceMessageType ArrestForBooking = Release.ArrestForBookingMessage.Type;
+
+    public static readonly IReadOnlyList<InterfaceMessageType> All = [LoopbackTest, LoopbackTestIn, TestItemIn, CallForService, ArrestForBooking];
 
     /// <summary>The message type with <paramref name="key"/> and <paramref name="version"/>, or null.</summary>
     public static InterfaceMessageType? Find(string? key, int version) =>

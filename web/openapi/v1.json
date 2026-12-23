@@ -358,6 +358,20 @@
         ],
         "type": "object"
       },
+      "AddMissingPicklistDefaultsResult": {
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/PicklistDefaultDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "added"
+        ],
+        "type": "object"
+      },
       "AddNicknameCommand": {
         "properties": {
           "givenName": {
@@ -2381,6 +2395,13 @@
           }
         },
         "type": "object"
+      },
+      "ArrestForBookingTrigger": {
+        "enum": [
+          "Recorded",
+          "Approved",
+          null
+        ]
       },
       "ArrestListParameters": {
         "properties": {
@@ -21000,6 +21021,149 @@
         ],
         "type": "object"
       },
+      "InterfaceLedgerEntryDto": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "connectionName": {
+            "type": "string"
+          },
+          "destinationKind": {
+            "$ref": "#/components/schemas/InterfaceDestinationKind"
+          },
+          "destinationKindLabel": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "messageType": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/InterfaceLedgerOutcome"
+          },
+          "party": {
+            "type": "string"
+          },
+          "partyOri": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceReasonDto"
+            },
+            "type": "array"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNotShown": {
+            "type": "boolean"
+          },
+          "recordNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "releaseTable": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "atUtc",
+          "connectionId",
+          "connectionName",
+          "party",
+          "partyOri",
+          "destinationKind",
+          "destinationKindLabel",
+          "messageType",
+          "outcome",
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "recordNotShown",
+          "reasons",
+          "changes",
+          "fields",
+          "releaseTable"
+        ],
+        "type": "object"
+      },
+      "InterfaceLedgerOutcome": {
+        "enum": [
+          "Sent",
+          "Withheld"
+        ]
+      },
+      "InterfaceLedgerPageDto": {
+        "properties": {
+          "courtOrdersLeftOut": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceLedgerEntryDto"
+            },
+            "type": "array"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize",
+          "courtOrdersLeftOut"
+        ],
+        "type": "object"
+      },
       "InterfaceLetterCase": {
         "enum": [
           "AsGiven",
@@ -22100,6 +22264,21 @@
         ],
         "type": "object"
       },
+      "InterfaceReasonDto": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/InterfaceWithheldReason"
+          }
+        },
+        "required": [
+          "reason",
+          "label"
+        ],
+        "type": "object"
+      },
       "InterfaceReportField": {
         "enum": [
           "CallNumber",
@@ -22305,6 +22484,22 @@
           "Given",
           "Unknown",
           "NotRecorded"
+        ]
+      },
+      "InterfaceWithheldReason": {
+        "enum": [
+          "HeldForCourtOrder",
+          "SealedByOrder",
+          "Deleted",
+          "AboutAChild",
+          "AgeNotKnown",
+          "NamesAnotherChild",
+          "RestrictedByAgency",
+          "UnderNondisclosure",
+          "ProtectedVictim",
+          "ChildVictim",
+          "NotApproved",
+          "NotCarried"
         ]
       },
       "InvolvementDto": {
@@ -32525,6 +32720,21 @@
         ],
         "type": "object"
       },
+      "PicklistDefaultDto": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "type": "object"
+      },
       "PicklistItemDto": {
         "properties": {
           "agencyId": {
@@ -32599,6 +32809,12 @@
           "groupTag": {
             "type": "string"
           },
+          "missingDefaults": {
+            "items": {
+              "$ref": "#/components/schemas/PicklistDefaultDto"
+            },
+            "type": "array"
+          },
           "ncicTable": {
             "oneOf": [
               {
@@ -32626,7 +32842,8 @@
           "groupTag",
           "ncicTable",
           "fromRegion",
-          "regionLocked"
+          "regionLocked",
+          "missingDefaults"
         ],
         "type": "object"
       },
@@ -51728,6 +51945,123 @@
           "reason"
         ],
         "type": "object"
+      },
+      "WouldBeSentDto": {
+        "properties": {
+          "courtOrdersLeftOut": {
+            "type": "boolean"
+          },
+          "from": {
+            "format": "date",
+            "type": "string"
+          },
+          "messageType": {
+            "type": "string"
+          },
+          "notListed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notMatched": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/WouldBeWithheldDto"
+            },
+            "type": "array"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/WouldBeSentRecordDto"
+            },
+            "type": "array"
+          },
+          "releaseTable": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sent": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "to": {
+            "format": "date",
+            "type": "string"
+          },
+          "withheld": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "messageType",
+          "from",
+          "to",
+          "releaseTable",
+          "sent",
+          "withheld",
+          "notMatched",
+          "reasons",
+          "records",
+          "notListed",
+          "courtOrdersLeftOut"
+        ],
+        "type": "object"
+      },
+      "WouldBeSentRecordDto": {
+        "properties": {
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceReasonDto"
+            },
+            "type": "array"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "type": "string"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "sent",
+          "reasons"
+        ],
+        "type": "object"
+      },
+      "WouldBeWithheldDto": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/InterfaceWithheldReason"
+          },
+          "records": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reason",
+          "label",
+          "records"
+        ],
+        "type": "object"
       }
     }
   },
@@ -52254,7 +52588,7 @@
     },
     "/api/v1/admin/picklists": {
       "get": {
-        "description": "In group order, then by name. ncicTable names the NCIC code table that can be loaded into the list (POST /admin/picklists/{type}/ncic-import), or is null. fromRegion says the agency's region publishes the list, regionLocked that it has locked its items. Needs picklist.read, as the lookups do.",
+        "description": "In group order, then by name. ncicTable names the NCIC code table that can be loaded into the list (POST /admin/picklists/{type}/ncic-import), or is null. fromRegion says the agency's region publishes the list, regionLocked that it has locked its items. missingDefaults holds the default items the agency's list lacks and can be given (POST /admin/picklists/{type}/missing-defaults). Needs picklist.read, as the lookups do.",
         "responses": {
           "200": {
             "content": {
@@ -52344,6 +52678,37 @@
           }
         },
         "summary": "Add an item to one of the agency's picklists",
+        "tags": [
+          "Picklist administration"
+        ]
+      }
+    },
+    "/api/v1/admin/picklists/{type}/missing-defaults": {
+      "post": {
+        "description": "Those GET /admin/picklists names in missingDefaults, after the existing items. An item the list has, switched off or not, is left as it is, so repeating it adds nothing. For ArrestType; any other list is a 400 under errors.PicklistType. One the region has locked is a 422 with the code picklist.region-locked. Needs admin.picklists; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddMissingPicklistDefaultsResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add the default items one of the agency's picklists lacks",
         "tags": [
           "Picklist administration"
         ]
@@ -69603,6 +69968,89 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/would-send": {
+      "get": {
+        "description": "Needs interface.configure. Sends nothing and writes nothing. For up to 31 days of the agency's calendar: how many records the message (messageType: arrest-for-booking) would have carried, how many would have been held back and why, and how many it is not for. trigger is Recorded (the default: an arrest with a charge, bound for the jail) or Approved (once approved as well); facilityId narrows it to one booking facility. records lists at most 200, and only those the caller may see; notListed counts the rest. courtOrdersLeftOut says that some or all court orders are not taken into account, because the caller does not both carry orders out and read the register: what would really go may be less. 422 interface.release.not-sent when the connection does not send that message.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "messageType",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trigger",
+            "schema": {
+              "$ref": "#/components/schemas/ArrestForBookingTrigger"
+            }
+          },
+          {
+            "in": "query",
+            "name": "facilityId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WouldBeSentDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "What a connection would have been sent over some days",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connectors": {
       "get": {
         "description": "Needs interface.read. Every connector in this release but another state's. canGoLive is false for one that reaches a real outside system while this server allows no real traffic: a connection to it stays in test.",
@@ -69646,6 +70094,93 @@
           }
         },
         "summary": "The live connections a file can be imported to",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/ledger": {
+      "get": {
+        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. Never what a record says. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "connectionId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "schema": {
+              "$ref": "#/components/schemas/InterfaceLedgerOutcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "schema": {
+              "$ref": "#/components/schemas/InterfaceWithheldReason"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceLedgerPageDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "What was sent to other systems and what was held back, newest first",
         "tags": [
           "Interfaces"
         ]
