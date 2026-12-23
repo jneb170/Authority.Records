@@ -837,6 +837,9 @@ public sealed class SettingsCatalogTests
         // What a new organization must carry (roadmap 1.13, D18), read by CreateName and SaveOrganizationDetails through AgencySettings.
         { ConfigurationKeys.OrganizationRequiredFields, null }, { ConfigurationKeys.OrganizationRequiredFields, " phone, type " },
         { ConfigurationKeys.OrganizationRequiredFields, "none" }, { ConfigurationKeys.OrganizationRequiredFields, "Type,Email" },
+        // What a new location must carry (roadmap 1.12, D2), read by CreateLocation and SaveLocation through AgencySettings.
+        { ConfigurationKeys.LocationRequiredFields, null }, { ConfigurationKeys.LocationRequiredFields, " county, zip " },
+        { ConfigurationKeys.LocationRequiredFields, "none" }, { ConfigurationKeys.LocationRequiredFields, "Zip,Beat" },
         { ConfigurationKeys.CaseFilingChecklistMode, "Block" }, { ConfigurationKeys.CaseFilingChecklistMode, "Stop" },
         { ConfigurationKeys.PropertyDuplicateMatch, null }, { ConfigurationKeys.PropertyDuplicateMatch, " Advise " }, { ConfigurationKeys.PropertyDuplicateMatch, "Block" },
         { ConfigurationKeys.PropertyStolenNotice, null }, { ConfigurationKeys.PropertyStolenNotice, " AgencyName " }, { ConfigurationKeys.PropertyStolenNotice, "Everything" },
@@ -929,6 +932,8 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.OrganizationRequiredFields:
                 // The handlers parse the resolved value again: it must give the same list the stored value does.
                 Assert.Equal(OrganizationRequiredFields.FromSetting(stored), OrganizationRequiredFields.FromSetting(resolved)); break;
+            case ConfigurationKeys.LocationRequiredFields:
+                Assert.Equal(LocationRequiredFields.FromSetting(stored), LocationRequiredFields.FromSetting(resolved)); break;
             case ConfigurationKeys.PropertyDuplicateMatch: Assert.Equal(PropertyDuplicateMatchModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.PropertyStolenNotice: Assert.Equal(PropertyStolenNoticeModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.ProtectionOrderExpiringSoonDays:
@@ -1275,6 +1280,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.IncidentRequiredFields, "narrative,occurredon,location")]
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "officeridentifier;violationstatute")]
     [InlineData(ConfigurationKeys.OrganizationRequiredFields, " type ")]
+    [InlineData(ConfigurationKeys.LocationRequiredFields, " none ")]
     [InlineData(ConfigurationKeys.MapStartCoordinates, " 39.82830, -98.5795 ")]
     [InlineData(ConfigurationKeys.IncidentFormat, " yyyy-xxxxxx ")]
     [InlineData(ConfigurationKeys.ReportWeekStartsOn, "sunday")]
@@ -1292,6 +1298,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,VehiclePlate")]
     [InlineData(ConfigurationKeys.OrganizationRequiredFields, "None")]
     [InlineData(ConfigurationKeys.OrganizationRequiredFields, "Type,Phone")]
+    [InlineData(ConfigurationKeys.LocationRequiredFields, "Zip")]
     [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "61")]
     [InlineData(ConfigurationKeys.MapStartCoordinates, "39.8283,-98.5796")]
     [InlineData(ConfigurationKeys.ReportFiscalYearStartMonth, "1")]

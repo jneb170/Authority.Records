@@ -64,9 +64,9 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>Gives the incident a location (the incident query reads its projection, so the read models are rebuilt).</summary>
-    private async Task SetIncidentLocationAsync(Guid incidentId)
+    private async Task SetIncidentLocationAsync(Guid incidentId, Guid? location = null)
     {
-        var locationId = await CreateLocationAsync("Marigold Ct", "Austin");
+        var locationId = location ?? await CreateLocationAsync("Marigold Ct", "Austin");
         await using (var db = CreateDb())
         {
             var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
@@ -690,6 +690,62 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         Assert.False(again.Confirmed);
         await DecideAsync(copyId, []);
         Assert.Null(Element(await WorkbenchAsync(copyId), "incident.location").Decision);
+    }
+
+    private async Task<Guid> PlaceAsync(LocationContent content)
+    {
+        var location = new Modules.Records.Domain.Factories.LocationFactory().Create(JurisdictionId, content);
+        await using var db = CreateDb();
+        db.Locations.Add(location);
+        await db.SaveChangesAsync();
+        return location.Id;
+    }
+
+    /// <summary>
+    /// Roadmap 1.12, D24: a place's name or description is text somebody typed, so where it is all that says where the incident was,
+    /// the clerk reads and decides it, on a basic copy too; where there is a street, only the street and city are offered.
+    /// </summary>
+    [Fact]
+    public async Task A_place_with_no_street_is_decided_as_typed_text_and_a_name_beside_a_street_is_left_out()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Haggard Park"], City = "Austin",
+        }));
+        var basic = await CopyAsync(report, ReleaseCopies.BasicInformation);
+        var place = Element(await WorkbenchAsync(basic), "incident.location");
+        Assert.Equal(("Haggard Park, Austin", null, true), (place.Value, place.Decision, place.IsFreeText));
+        Assert.Equal("release.review", (await Assert.ThrowsAsync<DomainException>(() => DecideAsync(basic, [Include("incident.location")]))).Code);
+
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Harbor House"], StreetNumber = "901", StreetAddress = "Larkspur Ln", City = "Austin",
+        }));
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+        Assert.Equal("901 Larkspur Ln, Austin", Element(copy, "incident.location").Value);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Harbor House"]);
+    }
+
+    /// <summary>A protected person may be recorded as living at a place known only by a name; it is withheld as their address would be.</summary>
+    [Fact]
+    public async Task An_incident_at_the_place_a_protected_person_lives_is_withheld()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var content = new LocationContent { Kind = LocationKinds.NamedPlace, PlaceNames = ["Shady Pines trailer park", "Lot by the creek"], City = "Austin" };
+        var home = await PlaceAsync(content);
+        await using (var db = CreateDb())
+        {
+            var child = await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren");
+            db.Entry(child).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            await db.SaveChangesAsync();
+        }
+
+        // The same place, recorded a second time.
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(content));
+
+        var location = Element(await WorkbenchAsync(await CopyAsync(report)), "incident.location");
+        Assert.Equal((nameof(ReleaseProtection.Withheld), null), (location.Protection, location.Value));
     }
 
     [Fact]

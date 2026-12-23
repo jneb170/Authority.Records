@@ -28,7 +28,7 @@ public sealed class SettingLayerRulesTests
     }
 
     /// <summary>
-    /// D8 and D12: the seven values the region has always held and the two session limits, and nothing else, take its layer;
+    /// D8 and D12: the seven values the region has always held, the two session limits and what a shared location must carry (1.12), and nothing else, take its layer;
     /// every other setting is the agency's alone. A setting added to this list changes who may decide it, so it is added here on purpose.
     /// </summary>
     [Fact]
@@ -50,6 +50,8 @@ public sealed class SettingLayerRulesTests
             // One name index for the region, so no agency of it may link names another way.
             [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier] = (SettingLayers.Region, SettingPurpose.Rule),
             [ConfigurationKeys.MustCloseAllArrests] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
+            // The region's agencies share the locations, so the region may say what each must carry (1.12, D2).
+            [ConfigurationKeys.LocationRequiredFields] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
             [ConfigurationKeys.MustCloseAllCitations] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
             [ConfigurationKeys.SessionAbsoluteLimitHours] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
             [ConfigurationKeys.SessionIdleLockMinutes] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),

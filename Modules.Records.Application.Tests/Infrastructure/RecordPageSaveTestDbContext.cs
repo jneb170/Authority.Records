@@ -30,6 +30,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<Charge> Charges { get; set; } = null!;
     public DbSet<Name> Names { get; set; } = null!;
     public DbSet<Location> Locations { get; set; } = null!;
+    public DbSet<LocationPlaceName> LocationPlaceNames { get; set; } = null!;
     public DbSet<Mugshot> Mugshots => throw new NotImplementedException();
     public DbSet<MugshotLink> MugshotLinks => throw new NotImplementedException();
     public DbSet<Attachment> Attachments => throw new NotImplementedException();
@@ -163,6 +164,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         ConfigureEntity<Charge>(modelBuilder);
         ConfigureEntity<Name>(modelBuilder);
         ConfigureEntity<Location>(modelBuilder);
+        modelBuilder.Entity<Location>().Ignore(l => l.AllPlaceNames);
         ConfigureEntity<IncidentArrestLink>(modelBuilder);
         ConfigureEntity<IncidentCitationLink>(modelBuilder);
         ConfigureEntity<IncidentChargeLink>(modelBuilder);

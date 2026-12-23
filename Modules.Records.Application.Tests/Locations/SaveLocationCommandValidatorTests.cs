@@ -1,0 +1,87 @@
+using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Commands.SaveLocation;
+using Modules.Records.Application.Locations.Validators;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Tests.Locations;
+
+/// <summary>A create and a full save are held to the same rules for each kind (roadmap 1.12, D2, D3), each problem on its own field.</summary>
+public sealed class SaveLocationCommandValidatorTests
+{
+    private static readonly SaveLocationCommand Valid = new(Guid.NewGuid(), LocationKinds.Address, "K", "Plano", ExpectedVersion: Guid.NewGuid());
+
+    private static string[] Fields(SaveLocationCommand command) =>
+        [.. new SaveLocationCommandValidator().Validate(command).Errors.Select(e => e.PropertyName).Distinct().Order()];
+
+    private static string[] CreateFields(SaveLocationCommand c) =>
+        [.. new CreateLocationCommandValidator().Validate(new CreateLocationCommand(
+            c.StreetAddress, c.City, c.StreetNumber, Zip: c.Zip, AptSuite: c.AptSuite, Coordinates: c.Coordinates, CommonPlaceName: c.CommonPlaceName,
+            Comments: c.Comments, Address: c.Address, Kind: c.Kind, CrossStreetName: c.CrossStreetName, UnitType: c.UnitType, County: c.County,
+            PlaceDescription: c.PlaceDescription, PlaceNames: c.PlaceNames, PremiseTypeCode: c.PremiseTypeCode, Floors: c.Floors))
+            .Errors.Select(e => e.PropertyName).Distinct().Order()];
+
+    [Fact]
+    public void A_save_must_say_the_version_it_was_made_from_and_the_kind()
+    {
+        Assert.Empty(Fields(Valid));
+        Assert.Equal(["ExpectedVersion"], Fields(Valid with { ExpectedVersion = null }));
+        // Left out, it could be any kind: a full save clears what it does not send, so it says what it is saving.
+        Assert.Equal(["Kind"], Fields(Valid with { Kind = null }));
+        Assert.Equal(["Kind"], Fields(Valid with { Kind = "" }));
+        Assert.Equal(["Kind"], Fields(Valid with { Kind = "Corner" }));
+    }
+
+    public static TheoryData<string, SaveLocationCommand, string[]> Refused() => new()
+    {
+        { "address", Valid with { StreetAddress = " ", City = "" }, ["City", "StreetAddress"] },
+        { "address with a cross street", Valid with { CrossStreetName = "15th" }, ["CrossStreetName"] },
+        { "intersection", Valid with { Kind = LocationKinds.Intersection }, ["CrossStreetName"] },
+        { "intersection with a number", Valid with { Kind = LocationKinds.Intersection, CrossStreetName = "15th", StreetNumber = "1" }, ["StreetNumber"] },
+        { "named place", Valid with { Kind = LocationKinds.NamedPlace, StreetAddress = "" }, ["PlaceNames"] },
+        { "described place", Valid with { Kind = LocationKinds.DescribedPlace, StreetAddress = "", City = "" }, ["City", "PlaceDescription"] },
+        { "point", Valid with { Kind = LocationKinds.CoordinatesOnly, StreetAddress = "", Coordinates = "95,10" }, ["Coordinates"] },
+        { "unit type", Valid with { UnitType = "PENTHOUSE", AptSuite = "1" }, ["UnitType"] },
+        { "floors", Valid with { Floors = 201 }, ["Floors"] },
+        { "premise type", Valid with { PremiseTypeCode = "99" }, ["PremiseTypeCode"] },
+        { "eleven names", Valid with { PlaceNames = [.. Enumerable.Range(1, 11).Select(i => $"Name {i}")] }, ["PlaceNames"] },
+        { "a long name", Valid with { PlaceNames = ["City Hall", new string('n', 251)] }, ["PlaceNames"] },
+        { "lengths", Valid with { Zip = new string('7', 11), Comments = new string('m', 501), County = new string('c', 101), PlaceDescription = new string('d', 501) },
+            ["Comments", "County", "PlaceDescription", "Zip"] },
+    };
+
+    [Theory]
+    [MemberData(nameof(Refused))]
+    public void Create_and_save_refuse_the_same_on_the_same_fields(string _, SaveLocationCommand command, string[] fields)
+    {
+        Assert.Equal(fields, Fields(command));
+        Assert.Equal(fields, CreateFields(command));
+    }
+
+    [Fact]
+    public void One_name_sent_the_older_way_names_a_place()
+    {
+        var park = Valid with { Kind = LocationKinds.NamedPlace, StreetAddress = "", CommonPlaceName = "Haggard Park" };
+
+        Assert.Empty(Fields(park));
+        Assert.Empty(CreateFields(park));
+    }
+
+    /// <summary>The older field and the list both say what a place is called first, so they may not say two things.</summary>
+    [Fact]
+    public void The_common_place_name_and_the_first_of_the_names_must_agree()
+    {
+        Assert.Equal(["PlaceNames"], Fields(Valid with { CommonPlaceName = "City Hall", PlaceNames = ["The Annex", "City Hall"] }));
+        Assert.Equal(["PlaceNames"], Fields(Valid with { CommonPlaceName = "City Hall", PlaceNames = [] }));
+        Assert.Empty(Fields(Valid with { CommonPlaceName = "City Hall", PlaceNames = [" City Hall ", "The Annex"] }));
+        Assert.Empty(Fields(Valid with { PlaceNames = ["The Annex", "City Hall"] }));
+    }
+
+    [Fact]
+    public void A_create_that_names_no_kind_is_a_street_address()
+    {
+        var validator = new CreateLocationCommandValidator();
+
+        Assert.True(validator.Validate(new CreateLocationCommand("K", "Plano")).IsValid);
+        Assert.Equal(["StreetAddress"], validator.Validate(new CreateLocationCommand("", "Plano", PlaceNames: ["Haggard Park"])).Errors.Select(e => e.PropertyName));
+    }
+}
