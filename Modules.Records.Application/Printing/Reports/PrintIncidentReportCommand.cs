@@ -1,6 +1,7 @@
 using Modules.Records.Application.Incidents;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -10,7 +11,10 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
@@ -96,7 +100,8 @@ internal sealed class IncidentReportBuilder(
         [PrintSections.Case] = [Permissions.CaseRead],
     };
 
-    public async Task<RecordReportBody> BuildAsync(PrintIncidentReportCommand request, CancellationToken cancellationToken)
+    /// <param name="withEvidence">Whether the property section says which items are in evidence: a court's return package says that it leaves custody out.</param>
+    public async Task<RecordReportBody> BuildAsync(PrintIncidentReportCommand request, CancellationToken cancellationToken, bool withEvidence = true)
     {
         if (!currentUser.HasPermission(Permissions.IncidentRead))
             throw new UnauthorizedAccessException("Printing an incident needs permission to read incidents.");
@@ -120,6 +125,7 @@ internal sealed class IncidentReportBuilder(
         var juvenile = false;
         var attachedFiles = 0;
         var filesWithheld = false;
+        IReadOnlyList<AuditSubject> evidenceNamed = [];
         // The conduct date for the juvenile rule: the incident's occurred date in its own zone.
         DateTime? occurredDate = incident.OccurredOn is { } occurredUtc
             ? p.LocalDate(occurredUtc, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId)
@@ -280,8 +286,11 @@ internal sealed class IncidentReportBuilder(
             else
             {
                 // By item number then role, as the incident page lists them; an item stolen then recovered is two rows.
+                var evidence = withEvidence && property.Count > 0 ? await EvidenceAsync(incident.Id, cancellationToken) : Array.Empty<EvidenceItemListItemDto>().ToLookup(e => 0);
+                evidenceNamed = property.Select(x => x.ItemNumber).Distinct().SelectMany(n => evidence[n]).Select(e => e.GetAuditSubject()).ToList();
+                var inEvidence = evidenceNamed.Count > 0;
                 built.Add(new ReportSection(PrintSections.Property, "Property", [
-                    new ReportTable(["Item", "Description", "Role", "Serial number", "Quantity", "Value"],
+                    new ReportTable(["Item", "Description", "Role", "Serial number", "Quantity", "Value", .. inEvidence ? ["Evidence"] : Array.Empty<string>()],
                         property.Select(x => (IReadOnlyList<string?>)[
                             $"{x.ItemNumber}. {ItemTitle(x)}",
                             pseudonyms.Text(Joined(x.Color, x.Description)),
@@ -289,8 +298,12 @@ internal sealed class IncidentReportBuilder(
                                 + (x.InvolvedOn is { } on ? $", {ReportPrinter.Date(on)}" : ""),
                             SerialText(x),
                             x.Quantity?.ToString("N0", System.Globalization.CultureInfo.InvariantCulture),
-                            ValueText(x)]).ToList(),
+                            ValueText(x),
+                            .. inEvidence ? [string.Join("\n", evidence[x.ItemNumber].Select(EvidenceCell))]
+                                : Array.Empty<string?>()]).ToList(),
                         "No property on this report."),
+                    // Said whenever the column is there: an item with no tag beside it may be in evidence and out of the printing person's sight.
+                    .. inEvidence ? [new ReportNote(EvidenceNote)] : Array.Empty<ReportBlock>(),
                 ]));
                 printed.Add(PrintSections.Property);
             }
@@ -410,7 +423,44 @@ internal sealed class IncidentReportBuilder(
                 : incident.ReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Returned
                     or ReviewStatuses.Reopened or ReviewStatuses.Amended ? "NOT APPROVED"
                 : null,
-            built, printed, notIncluded, juvenile, attachedFiles, FilesWithheld: filesWithheld);
+            built, printed, notIncluded, juvenile, attachedFiles, FilesWithheld: filesWithheld, AlsoNames: evidenceNamed);
+    }
+
+    /// <summary>What the property section says beside the evidence tags (roadmap 1.11).</summary>
+    internal const string EvidenceNote = "Evidence: the tag, and where it stood when this was printed, of each item taken into evidence on this report that the printing person may see.";
+
+    /// <summary>
+    /// An item's tag and where it stands: one whose destruction still waits for its witness is not said to be in storage, nor one given back to its
+    /// owner to be disposed of, as the evidence screens would say it to those who know the word.
+    /// </summary>
+    private static string EvidenceCell(EvidenceItemListItemDto item) => EvidencePaper.OrReportedMissing($"{item.TagNumber}, " + item switch
+    {
+        { Status: EvidenceStatus.InStorage, DisposedKind: not null } => $"recorded as destroyed, {EvidencePaper.NotConfirmedYet}",
+        { Status: EvidenceStatus.Disposed } => "no longer in custody",
+        _ => EvidencePaper.StatusWord(item.Status).ToLowerInvariant(),
+    }, item.PendingMissingEventId is not null);
+
+    /// <summary>
+    /// The evidence taken in on the incident that the printer may see, by the item's number on the report (roadmap 1.11), as the incident page's
+    /// property section shows it: through the evidence list, so its permission, scope and agency apply. None without <c>evidence.read</c>, and the
+    /// print then says nothing of evidence: it is another module's.
+    /// </summary>
+    private async Task<ILookup<int, EvidenceItemListItemDto>> EvidenceAsync(Guid incidentId, CancellationToken cancellationToken)
+    {
+        var items = new List<EvidenceItemListItemDto>();
+        if (p.Can(Permissions.EvidenceRead))
+        {
+            PagedResult<EvidenceItemListItemDto> page;
+            var number = 1;
+            do
+            {
+                page = await sender.Send(new GetEvidenceItemsPageQuery(OwnerType: InvolvementOwnerTypes.Incident, OwnerId: incidentId,
+                    SortField: EvidenceListSortFields.Tag, SortDescending: false, PageNumber: number, PageSize: ListPaging.MaxPageSize), cancellationToken);
+                items.AddRange(page.Items);
+            }
+            while (number++ < page.TotalPages);
+        }
+        return items.Where(i => i.ReportItemNumber is not null).ToLookup(i => i.ReportItemNumber!.Value);
     }
 
     /// <summary>Named as left out for a printer who cannot read arrests, whether or not any is linked.</summary>

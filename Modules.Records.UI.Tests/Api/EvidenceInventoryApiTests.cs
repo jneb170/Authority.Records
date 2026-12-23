@@ -236,6 +236,33 @@ public sealed class EvidenceInventoryApiTests(ApiTestHost host) : IClassFixture<
     }
 
     [Fact]
+    public async Task A_completed_counts_discrepancy_report_is_a_logged_pdf_and_an_audits_only_the_auditors()
+    {
+        using var agency = await NewAgencyAsync();
+        var (_, missing, tag) = await InStorageAsync(agency);
+        var id = await OpenAsync(agency.Tech, "Inventory", agency.Locations["MAIN"]);
+        Assert.Equal("evidence-inventory.not-completed", await CodeAsync(await agency.Tech.PostAsync($"{Route}/{id}/print"), (HttpStatusCode)422));
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Tech.PostAsync($"{Route}/{id}/complete")).StatusCode);
+
+        var paper = await PdfAsync(await agency.Tech.PostAsync($"{Route}/{id}/print", new { recipient = "The city auditor" }));
+        foreach (var words in (string[])["Evidence discrepancy report", tag, "Not found", "MAIN-GEN", "The city auditor", "None named", "Page 1 of"])
+            Assert.Contains(words, paper);
+        var row = Assert.Single(await host.AuditRowsForAsync(agency.TechAccount.UserId), r => r.RequestName == "PrintEvidenceInventoryCommand" && r.Outcome == AuditOutcomes.Succeeded);
+        Assert.Equal(new HashSet<Guid?> { id, missing }, (await host.AuditSubjectsAsync(row.Id)).Select(s => s.RecordId).ToHashSet());
+        await PdfAsync(await agency.Tech.PostAsync($"{Route}/{id}/print"));
+        Assert.Equal(2, await host.RecordOutputCountAsync(agency.Id, RecordOutputs.EvidenceDiscrepancies));
+
+        Assert.Equal("validation", await CodeAsync(await agency.Tech.PostAsync($"{Route}/{id}/print", new { recipient = new string('x', RecordOutputs.RecipientMaxLength + 1) }), HttpStatusCode.BadRequest));
+        var audit = await OpenAsync(agency.Auditor, "Audit", agency.Locations["MAIN"]);
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Auditor.PostAsync($"{Route}/{audit}/complete")).StatusCode);
+        Assert.Equal("not-found", await CodeAsync(await agency.Tech.PostAsync($"{Route}/{audit}/print"), HttpStatusCode.NotFound));
+        // A dispatcher prints records and reads no evidence.
+        using var dispatcher = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency.Id));
+        Assert.Equal("forbidden", await CodeAsync(await dispatcher.PostAsync($"{Route}/{id}/print"), HttpStatusCode.Forbidden));
+        Assert.Equal(2, await host.RecordOutputCountAsync(agency.Id, RecordOutputs.EvidenceDiscrepancies));
+    }
+
+    [Fact]
     public async Task Another_agencys_count_and_location_are_not_there()
     {
         using var agency = await NewAgencyAsync();
@@ -247,6 +274,7 @@ public sealed class EvidenceInventoryApiTests(ApiTestHost host) : IClassFixture<
                      await other.Tech.PostAsync($"{Route}/{id}/scans", new { locationId = other.Locations["MAIN"], tags = new[] { "EV-2026-000001" } }),
                      await other.Tech.PostAsync($"{Route}/{id}/complete"),
                      await other.Tech.PostAsync($"{Route}/{id}/cancel", new { reason = "x" }),
+                     await other.Tech.PostAsync($"{Route}/{id}/print"),
                  })
             Assert.Equal("not-found", await CodeAsync(response, HttpStatusCode.NotFound));
         Assert.Equal("evidence.location.unknown", await CodeAsync(await other.Tech.PostAsync(Route, new { kind = "Inventory", locationId = agency.Locations["LOT"] }), (HttpStatusCode)422));
@@ -265,6 +293,7 @@ public sealed class EvidenceInventoryApiTests(ApiTestHost host) : IClassFixture<
                      ($"{Route}/{id}/scans", new { locationId = agency.Locations["MAIN"], tags = new[] { "STRAY-1" } }),
                      ($"{Route}/{id}/complete", new { }),
                      ($"{Route}/{id}/cancel", new { reason = "x" }),
+                     ($"{Route}/{id}/print", new { recipient = "x" }),
                  })
             Assert.Equal("antiforgery", await CodeAsync(await agency.Tech.SendAsync(HttpMethod.Post, path, body, withToken: false), HttpStatusCode.BadRequest));
 
@@ -314,5 +343,6 @@ public sealed class EvidenceInventoryApiTests(ApiTestHost host) : IClassFixture<
         await client.PostAsync($"{Route}/{id}/scans", new { locationId, tags = new[] { "STRAY-1" } }),
         await client.PostAsync($"{Route}/{id}/complete"),
         await client.PostAsync($"{Route}/{id}/cancel", new { reason = "x" }),
+        await client.PostAsync($"{Route}/{id}/print"),
     ];
 }
