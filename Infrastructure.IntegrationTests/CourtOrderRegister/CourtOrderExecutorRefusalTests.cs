@@ -436,6 +436,22 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.DoesNotContain(HoldsEvidence, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
     }
 
+    /// <summary>A filing that names another arrest of the person stays with that arrest, and what it holds is no reason to refuse the citation.</summary>
+    [Fact]
+    public async Task A_filing_for_another_arrest_holds_no_evidence_for_the_citation_an_order_removes()
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, r.IncidentId, "Report", "The door was open."));
+        var citation = await CitationAsync(r.NameId, "CT-26-OTHER", r.IncidentNumber);
+        await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, r.ArrestId);
+        await EvidenceAsync(r.IncidentId, (InvolvementOwnerTypes.Incident, r.IncidentId));
+        await Send(new ReleaseDerivedHoldCommand(
+            EvidenceHoldReleaseKind.ProsecutionConcluded, InvolvementOwnerTypes.Citation, citation, null, "Municipal Court", "C-26-2", Today.AddDays(-1)));
+        var orderId = await ConfirmedAsync((CourtOrders.CitationRecord, citation));
+
+        Assert.DoesNotContain(HoldsEvidence, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// The filing says of no arrest that it is for it, and goes with the wrongly named person, whose place nobody takes: the report the arrest was made on is one of the
     /// arrest's also when the two were unlinked since.

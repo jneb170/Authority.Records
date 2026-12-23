@@ -86,7 +86,7 @@ internal static class CourtOrderEvidence
 
     /// <summary>
     /// The filings that go with the arrest or the citation: those for the arrest, and those against its person, or whoever was wrongly
-    /// named on it, on a report it is on, since such a filing can say no arrest. Where it is for another of theirs the removal refuses it.
+    /// named on it, on a report it is on, that say no arrest. Where one may be for another of theirs the removal refuses it.
     /// </summary>
     private static async Task<IQueryable<CaseFiling>> FiledForAsync(
         IApplicationDbContext db, Guid id, IReadOnlyCollection<Guid> people, CancellationToken cancellationToken)
@@ -96,7 +96,7 @@ internal static class CourtOrderEvidence
         // The report the arrest was made on is one of them also when the two were unlinked since.
         incidents.AddRange(await db.Arrests.ReadToDecide(db.Access).Where(a => a.Id == id && a.PrimaryIncidentId != null).Select(a => a.PrimaryIncidentId!.Value)
             .ToListAsync(cancellationToken));
-        return db.CaseFilings.Where(f => f.ArrestId == id || (people.Contains(f.DefendantNameId) && incidents.Contains(f.IncidentId)));
+        return db.CaseFilings.Where(f => f.ArrestId == id || (f.ArrestId == null && people.Contains(f.DefendantNameId) && incidents.Contains(f.IncidentId)));
     }
 
     private static Task<bool> ListsAsync(IApplicationDbContext db, string ownerType, Guid ownerId, CancellationToken cancellationToken)

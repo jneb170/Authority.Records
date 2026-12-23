@@ -2,6 +2,7 @@ using System.Text.Json;
 using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Release.Copies;
@@ -457,6 +458,28 @@ public sealed partial class ReleaseCopyFlowTests
             Assert.DoesNotContain(never, text, StringComparison.OrdinalIgnoreCase);
         await using var db = CreateDb();
         Assert.True((await db.ReleaseCopies.SingleAsync(c => c.Id == copyId)).WithholdsUnderRuling);
+    }
+
+    /// <summary>An arrest that was made on the report and taken off it since is no part of a copy: with it under an order, nothing of the report is withheld.</summary>
+    [Fact]
+    public async Task A_copy_withholds_nothing_for_a_restricted_arrest_that_was_taken_off_the_report()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-ND23");
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.PrimaryIncidentId, report.IncidentId));
+        await Send(new UnlinkArrestFromIncidentCommand(arrestId, report.IncidentId));
+        await RestrictFromPublicAsync(CourtOrders.ArrestRecord, arrestId);
+        var copyId = await CopyAsync(report);
+        await DecideAllAsync(copyId);
+        Assert.False((await WorkbenchAsync(copyId)).WithholdsUnseen);
+
+        ActAs(UserB, AgencyA);
+        Assert.Equal(0, (await IssueAsync(copyId)).Withheld);
+
+        Assert.Contains("Nothing was withheld from this copy.", await IssuedTextAsync(copyId));
+        await using var read = CreateDb();
+        Assert.False((await read.ReleaseCopies.SingleAsync(c => c.Id == copyId)).WithholdsUnderRuling);
     }
 
     /// <summary>

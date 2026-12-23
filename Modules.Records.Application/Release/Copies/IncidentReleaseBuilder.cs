@@ -215,8 +215,7 @@ public sealed class IncidentReleaseBuilder(
             if (p.Can(Permissions.ArrestRead))
             {
                 elements.AddRange(await ArrestsAsync(incident.Id, protections, p, cancellationToken));
-                withholdsUnseen = protections.ArrestIds.Any(id => protections.IsUnderOrder(id)
-                    && !elements.Any(e => e.Key.StartsWith($"arrest.{id}.", StringComparison.Ordinal)));
+                withholdsUnseen = protections.ArrestsUnderOrder.Any(id => !elements.Any(e => e.Key.StartsWith($"arrest.{id}.", StringComparison.Ordinal)));
             }
             else if (protections.ArrestIds.Count > 0)
                 elements.Add(Unreadable(ReleaseCopies.ArrestsSection, Arrests, "Arrests", basic: true));
@@ -505,6 +504,12 @@ internal sealed class ReleaseProtections
 
     /// <summary>The linked arrests that are not deleted, whatever the preparer can read.</summary>
     public List<Guid> ArrestIds { get; } = [];
+
+    /// <summary>
+    /// Those withheld whole under an order of nondisclosure, whatever the preparer can read: only the ones linked to the report, since a copy
+    /// has no part for one that was made on it and taken off since.
+    /// </summary>
+    public List<Guid> ArrestsUnderOrder { get; } = [];
     public List<ProtectedTerm> Terms { get; } = [];
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];
@@ -576,9 +581,6 @@ internal sealed class ReleaseProtections
 
     public PersonGuard ForArrest(Guid arrestId, Guid? nameId) =>
         _byArrest.TryGetValue(arrestId, out var guard) ? guard : _readArrests.Contains(arrestId) ? Open : NotRead;
-
-    /// <summary>Whether a linked arrest is withheld whole under an order of nondisclosure.</summary>
-    public bool IsUnderOrder(Guid arrestId) => _byArrest.TryGetValue(arrestId, out var guard) && guard.WholeUnder is not null;
 
     /// <summary>
     /// An age confirmation's key for a linked record, tied to the person it names: an arrest or citation later pointed
@@ -1025,7 +1027,11 @@ internal sealed class ReleaseProtections
             var guard = arrest.NameId is { } id ? guardOf.GetValueOrDefault(Person(id)) : Guard.None;
             // Whatever the arrest is of, a business's too.
             if (guard == Guard.Nondisclosed || nondisclosedRecords.Contains(arrest.Id) || unnamedNondisclosed.Contains(arrest.Id))
+            {
                 result._byArrest[arrest.Id] = whole;
+                if (!arrest.IsDeleted && arrestIds.Contains(arrest.Id))
+                    result.ArrestsUnderOrder.Add(arrest.Id);
+            }
             if (IsBusiness(snapshot?.NameType, name))
                 continue;
             var key = RecordKey("arrest", arrest.Id, arrest.NameId);
