@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LogIn, PlayCircle } from 'lucide-react';
 import { antiforgeryToken } from '../../api/client';
 import { ApiProblem } from '../../api/problems';
-import { safeReturnPath } from '../../auth/returnPath';
+import { signInTarget } from '../../auth/returnPath';
 import { mustEnrol, mustSetPassword, signIn, signInOptionsQuery, submitSecondFactor } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -19,7 +19,7 @@ type Step = 'password' | 'second-factor' | 'must-enrol' | 'must-set-password';
 export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const target = safeReturnPath(returnTo);
+  const target = signInTarget(returnTo);
   const [step, setStep] = useState<Step>('password');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

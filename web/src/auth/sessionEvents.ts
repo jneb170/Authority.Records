@@ -29,7 +29,10 @@ type Message =
 export type SessionLockEvent = 'activity' | 'locked' | 'unlocked';
 
 export interface SessionHandlers {
-  /** The session ended or changed hands: drop every cached record and show sign-in. */
+  /**
+   * The session ended by itself (`expired`), or somebody signed out here or in another tab, or it changed hands
+   * (`elsewhere`): drop every cached record and show sign-in.
+   */
   onSignedOut: (reason: 'expired' | 'elsewhere') => void;
   /**
    * A different user is now signed in than the one this page loaded for (another tab, the classic view, or the

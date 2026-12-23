@@ -29,11 +29,13 @@ public sealed record RoleRankDto(string Role, string Name, bool IsRetired);
 
 /// <param name="AgencyValue">What the agency's people have where their role has no value: the agency's, its region's or the product's.</param>
 /// <param name="AgencySource">The layer it came from.</param>
+/// <param name="AgencyOwnValue">What the agency itself has set for everyone, or null when nothing.</param>
+/// <param name="AgencyLocked">Whether the agency's own value is locked, which stops its roles' values and its people's own.</param>
 /// <param name="MayLock">Whether a role's value may be locked against the people's own.</param>
 /// <param name="Roles">Every role of the agency, in the order of <see cref="RoleSettingsDto.Order"/>.</param>
 public sealed record SettingByRoleDto(
     string Key, string Title, string Description, IReadOnlyList<SettingChoice> Choices, string? AgencyValue, SettingSource AgencySource,
-    bool MayLock, IReadOnlyList<RoleSettingDto> Roles);
+    string? AgencyOwnValue, bool AgencyLocked, bool MayLock, IReadOnlyList<RoleSettingDto> Roles);
 
 /// <param name="Role">The role's key.</param>
 /// <param name="OwnValue">What the agency gave the role, in use or not; null when nothing.</param>
@@ -55,11 +57,7 @@ public sealed class GetRoleSettingsHandler(IApplicationDbContext db, ITenantProv
     {
         var agencyId = AgencyRoleWriter.ActiveAgency(tenant);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        var active = permissions.ActiveRoles(agencyId);
-        var stored = await db.AgencyRoles.AsNoTracking().Where(r => r.AgencyId == agencyId).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken);
-        var retired = stored.Where(r => r.IsRetired && AgencyRoleNames.Counts(r)).Select(r => r.RoleName).Except(active).ToList();
-        // A retired role is shown where it ranks once it is reinstated, so that saving the order as it is shown moves nobody.
-        var standard = RoleNames.Agency.Concat(stored.Select(r => r.RoleName)).Where(r => active.Contains(r) || retired.Contains(r)).Union(active).ToList();
+        var (standard, retired) = await StandardOrderAsync(db, permissions, agencyId, cancellationToken);
         var order = RoleOrder.Rank(MySettings.OrderOf(settings), standard);
         var rows = (await MySettings.RoleRows(db, agencyId).ToListAsync(cancellationToken)).ToLookup(r => r.RoleName, StringComparer.Ordinal);
         var all = MySettings.Over(settings);
@@ -71,8 +69,10 @@ public sealed class GetRoleSettingsHandler(IApplicationDbContext db, ITenantProv
                 .. SettingsCatalog.All.Where(SettingLayerRules.HeldByRole).Select(d =>
                 {
                     var above = all.InUse(d);
+                    var own = settings.Row(d);
                     return new SettingByRoleDto(
-                        d.Key, d.Title, d.Description, d.AllowedValues, above.Value, above.Source, SettingLayerRules.RoleMayLock(d),
+                        d.Key, d.Title, d.Description, d.AllowedValues, above.Value, above.Source,
+                        own?.Value, own?.Locked == true, SettingLayerRules.RoleMayLock(d),
                         [.. order.Select(r => Describe(d, r))]);
                 }),
             ]);
@@ -88,5 +88,18 @@ public sealed class GetRoleSettingsHandler(IApplicationDbContext db, ITenantProv
                 theirs.LockedBy(definition) is { } by && by != SettingSource.Role ? by : null,
                 own is null || definition.CanOpen(own.Value, holds));
         }
+    }
+
+    /// <summary>
+    /// The order of the agency's roles where it ranks none: the default roles as the code lists them, then the agency's own as they
+    /// were made. A retired role is in it where it ranks once it is reinstated, so that saving the order as it is shown moves nobody.
+    /// </summary>
+    internal static async Task<(IReadOnlyList<string> Order, IReadOnlyList<string> Retired)> StandardOrderAsync(
+        IApplicationDbContext db, IAgencyRolePermissions permissions, Guid agencyId, CancellationToken cancellationToken)
+    {
+        var active = permissions.ActiveRoles(agencyId);
+        var stored = await db.AgencyRoles.AsNoTracking().Where(r => r.AgencyId == agencyId).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken);
+        var retired = stored.Where(r => r.IsRetired && AgencyRoleNames.Counts(r)).Select(r => r.RoleName).Except(active).ToList();
+        return ([.. RoleNames.Agency.Concat(stored.Select(r => r.RoleName)).Where(r => active.Contains(r) || retired.Contains(r)).Union(active)], retired);
     }
 }
