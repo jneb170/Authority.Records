@@ -25,8 +25,19 @@ export type BatchRecorded = components['schemas']['EvidenceBatchRecorded'];
 export type ValuesInput = components['schemas']['EvidenceValuesInput'];
 export type PicklistItem = components['schemas']['PicklistItemDto'];
 
-/** The list's tabs: every item the user may see, the items they hold, and the checkouts past their due date. */
-export const EvidenceTabs = ['all', 'mine', 'overdue'] as const;
+export type ActRecorded = components['schemas']['EvidenceActRecorded'];
+export type LocationKind = components['schemas']['EvidenceLocationKind'];
+export type LocationRequest = components['schemas']['UpdateEvidenceLocationRequest'];
+export type CorrectionRequest = components['schemas']['CorrectCustodyEventRequest'];
+export type EndpointInput = components['schemas']['EvidenceEndpointInput'];
+export type ReclassificationRequest = components['schemas']['RequestReclassificationRequest'];
+export type HandOff = components['schemas']['EvidenceHandOffInput'];
+
+/**
+ * The list's tabs: every item the user may see, the items they hold, the checkouts past their due date, and the items
+ * confirmed missing.
+ */
+export const EvidenceTabs = ['all', 'mine', 'overdue', 'missing'] as const;
 export type EvidenceTab = (typeof EvidenceTabs)[number];
 
 /** The list's filters, tab, sort and page, as they appear in the URL (routes.tsx). Codes and ids only. */
@@ -70,7 +81,13 @@ export const evidenceKeys = {
   mine: ['evidence', 'mine'] as const,
   people: ['evidence', 'people'] as const,
   locations: ['evidence', 'locations'] as const,
+  // Beneath `locations`, so a change of the tree refreshes both.
+  allLocations: ['evidence', 'locations', 'all'] as const,
 };
+
+/** The status the list is asked for: the Missing tab's own, or the filter's. */
+const statusOf = (params: EvidenceListParams): EvidenceStatus | undefined =>
+  params.tab === 'missing' ? 'Missing' : params.status;
 
 export const evidenceListQuery = (params: EvidenceListParams) =>
   queryOptions({
@@ -81,7 +98,7 @@ export const evidenceListQuery = (params: EvidenceListParams) =>
           signal,
           params: {
             query: {
-              Status: params.status,
+              Status: statusOf(params),
               CustodyReason: params.reason,
               LocationId: params.location,
               HeldByMe: params.tab === 'mine' ? true : undefined,
@@ -155,6 +172,34 @@ export const locationsQuery = queryOptions({
   staleTime: 5 * 60_000,
 });
 
+/** Every storage location, those no longer in use included: the locations' own page, and where an old act came from. */
+export const allLocationsQuery = queryOptions({
+  queryKey: evidenceKeys.allLocations,
+  queryFn: ({ signal }) =>
+    unwrap(() => api.GET('/api/v1/evidence-locations', { signal, params: { query: { includeInactive: true } } })),
+});
+
+export const createLocation = (body: Omit<LocationRequest, 'expectedVersion'> & { parentId: string | null }) =>
+  unwrap(() => api.POST('/api/v1/evidence-locations', { body }));
+
+export const updateLocation = (id: string, body: LocationRequest) =>
+  unwrap(() => api.PUT('/api/v1/evidence-locations/{id}', { params: { path: { id } }, body }));
+
+/** Moves a location with all beneath it under another, or to the top (null). */
+export const moveLocation = (id: string, parentId: string | null, expectedVersion: number) =>
+  unwrap(() =>
+    api.POST('/api/v1/evidence-locations/{id}/move', { params: { path: { id } }, body: { parentId, expectedVersion } }),
+  );
+
+export const deactivateLocation = (id: string) =>
+  unwrap(() => api.POST('/api/v1/evidence-locations/{id}/deactivate', { params: { path: { id } } }));
+
+export const reactivateLocation = (id: string) =>
+  unwrap(() => api.POST('/api/v1/evidence-locations/{id}/reactivate', { params: { path: { id } } }));
+
+/** The starter locations and the evidence lists' default items, for an agency that has none of them. */
+export const addEvidenceDefaults = () => unwrap(() => api.POST('/api/v1/evidence-defaults'));
+
 export const takeIntoEvidence = (body: TakeInRequest) => unwrap(() => api.POST('/api/v1/evidence', { body }));
 
 export const recordCustodyEvents = (body: CustodyEventsRequest) =>
@@ -167,6 +212,24 @@ export const confirmAct = (
   occurredAt: string | null = null,
   reason: string | null = null,
 ) => unwrap(() => api.POST('/api/v1/evidence/confirmations', { body: { itemId, eventId, occurredAt, reason } }));
+
+/** A custodian sets an earlier event aside, or says where it really came from and went to, with the reason (D6). */
+export const correctEvent = (id: string, eventId: string, body: CorrectionRequest) =>
+  unwrap(() =>
+    api.POST('/api/v1/evidence/{id}/custody-events/{eventId}/correction', { params: { path: { id, eventId } }, body }),
+  );
+
+export const requestReclassification = (id: string, body: ReclassificationRequest) =>
+  unwrap(() => api.POST('/api/v1/evidence/{id}/reclassification', { params: { path: { id } }, body }));
+
+/** Someone other than whoever asked confirms the reclassification, or declines it with the reason (D2). */
+export const answerReclassification = (id: string, requestEventId: string, confirm: boolean, reason: string | null) =>
+  unwrap(() =>
+    api.POST('/api/v1/evidence/{id}/reclassification/confirm', {
+      params: { path: { id } },
+      body: { requestEventId, confirm, reason },
+    }),
+  );
 
 export const updateNotes = (id: string, notes: string | null, expectedVersion: number) =>
   unwrap(() => api.PUT('/api/v1/evidence/{id}/notes', { params: { path: { id } }, body: { notes, expectedVersion } }));
@@ -186,3 +249,37 @@ export function batchRefusals(error: unknown): BatchRefusal[] | undefined {
   const refusals = (error.problem as { refusals?: unknown }).refusals;
   return Array.isArray(refusals) ? (refusals as BatchRefusal[]) : [];
 }
+
+// The files the server prints (each logged under its output number): what `fetchFile` sends (api/download.ts).
+
+/** Barcode labels for up to 200 items, by tag, on the agency's label stock. */
+export const printItemLabels = (tags: string[]) => () =>
+  api.POST('/api/v1/evidence/labels', { body: { tags }, parseAs: 'blob' });
+
+export const printLocationLabels = (locationIds: string[]) => () =>
+  api.POST('/api/v1/evidence-locations/labels', { body: { locationIds }, parseAs: 'blob' });
+
+/** The receipt of one hand-off, for every item handed over in that act. */
+export const printReceipt = (handOffs: HandOff[]) => () =>
+  api.POST('/api/v1/evidence/receipts', { body: { handOffs }, parseAs: 'blob' });
+
+/** An item's chain of custody for court; `recipient` is who the copy is for, if said. */
+export const printChain = (id: string, recipient: string | null) => () =>
+  api.POST('/api/v1/evidence/{id}/print', { params: { path: { id } }, body: { recipient }, parseAs: 'blob' });
+
+/** The list as filtered and sorted, every page of it, as CSV. */
+export const exportEvidence = (params: EvidenceListParams) => () =>
+  api.POST('/api/v1/evidence/export', {
+    body: {
+      status: statusOf(params) ?? null,
+      custodyReason: params.reason ?? null,
+      locationId: params.location ?? null,
+      heldByMe: params.tab === 'mine' ? true : null,
+      overdue: params.tab === 'overdue' ? true : null,
+      ownerType: params.ownerId ? (params.ownerType ?? null) : null,
+      ownerId: params.ownerId ?? null,
+      sort: params.sort,
+      descending: params.desc,
+    },
+    parseAs: 'blob',
+  });

@@ -22,15 +22,26 @@ vi.mock('../../auth/session', () => ({
 vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
 
 const answers = new Map<string, unknown>();
-const sent: { method: string; path: string; init: { params?: { query?: Record<string, unknown> } } }[] = [];
-const reply = (method: string) => (path: string, init: { params?: { query?: Record<string, unknown> } }) => {
-  sent.push({ method, path, init });
-  const answer = answers.get(`${method} ${path}`);
-  return Promise.resolve({ data: answer, response: new Response(null, { status: 200 }) });
-};
+const sent: { method: string; path: string; init: { params?: { query?: Record<string, unknown> }; body?: unknown } }[] =
+  [];
+const reply =
+  (method: string) => (path: string, init: { params?: { query?: Record<string, unknown> }; body?: unknown }) => {
+    sent.push({ method, path, init });
+    const answer = answers.get(`${method} ${path}`);
+    return Promise.resolve({ data: answer, response: new Response(null, { status: 200 }) });
+  };
 vi.mock('../../api/client', async (original) => ({
   ...(await original<typeof import('../../api/client')>()),
   api: { GET: reply('GET'), POST: reply('POST'), PUT: reply('PUT'), DELETE: reply('DELETE') },
+}));
+/** Each file asked for, by the name it would be saved under. */
+const saved: string[] = [];
+vi.mock('../../api/download', () => ({
+  fetchFile: async (send: () => Promise<unknown>, fileName: string) => {
+    await send();
+    return { blob: new Blob(), fileName };
+  },
+  saveFile: (file: { fileName: string }) => saved.push(file.fileName),
 }));
 
 const { EvidenceListScreen } = await import('./EvidenceListScreen');
@@ -114,5 +125,24 @@ describe('EvidenceListScreen', () => {
       location: undefined,
       page: undefined,
     });
+  });
+
+  it('lists what is missing on its own tab, which has no status to choose', async () => {
+    show(withDefaults({ tab: 'missing' }));
+    await waitFor(() => expect(lastListQuery()).toMatchObject({ Status: 'Missing' }));
+    expect(screen.queryByRole('button', { name: /status/i })).not.toBeInTheDocument();
+  });
+
+  it('exports what the list shows, only with records.export', async () => {
+    const u = userEvent.setup();
+    const { unmount } = show(withDefaults({ tab: 'mine' }));
+    await screen.findByRole('grid', { name: /^Evidence/ });
+    expect(screen.queryByRole('button', { name: /Export/ })).not.toBeInTheDocument();
+    unmount();
+    session.permissions = [...session.permissions, 'records.export'];
+    show(withDefaults({ tab: 'mine' }));
+    await u.click(await screen.findByRole('button', { name: /Export/ }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(sent.find((s) => s.path === '/api/v1/evidence/export')?.init.body).toMatchObject({ heldByMe: true });
   });
 });

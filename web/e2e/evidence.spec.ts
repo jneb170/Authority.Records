@@ -4,69 +4,10 @@
 // in on the item's page. A visitor holds the demo Supervisor's evidence permissions, custody included (the owner's
 // question 4). A visitor can never be named in an act (the agency's people leave demo visitors out), so a hand-off to
 // another user and its receipt are covered by the screens' Vitest tests, not here.
-import type { Browser, Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
-import { createIncident, signInAsVisitor, watchForErrors } from './helpers';
+import { choose, newVisitor, seizedBicycle, tabTo } from './evidenceHelpers';
+import { signInAsVisitor, watchForErrors } from './helpers';
 
-/** Chooses an option of a React Aria select by the select's label and the option's name. */
-async function choose(page: Page, label: RegExp | string, option: RegExp | string) {
-  await page.getByRole('button', { name: label }).click();
-  await page.getByRole('option', { name: option }).click();
-}
-
-async function antiforgery(page: Page) {
-  const token = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
-    headerName: string;
-    requestToken: string;
-  };
-  return { [token.headerName]: token.requestToken };
-}
-
-/** A report of the test's own with a bicycle of its own on it, seized: the API sets it up, the screens do the rest. */
-async function seizedBicycle(page: Page): Promise<{ incidentId: string; model: string }> {
-  const incident = await createIncident(page, 'evidence', 'Evidence e2e');
-  const headers = await antiforgery(page);
-  const model = `Marlin ${Date.now().toString().slice(-7)}`;
-  const item = await page.request.post('/api/v1/property', {
-    headers,
-    data: {
-      details: {
-        propertyDescriptionCode: '04',
-        isIdentifiable: true,
-        make: 'Trek',
-        model,
-        serialNumberState: 'Known',
-        serialNumber: `EV${Date.now()}`,
-      },
-    },
-  });
-  expect(item.status(), await item.text()).toBe(201);
-  const roles = (await (await page.request.get('/api/v1/picklists/PropertyInvolvementRole')).json()) as {
-    id: string;
-    value: string;
-  }[];
-  const seized = roles.find((r) => r.value === '6');
-  expect(seized, 'the Seized role').toBeDefined();
-  const link = await page.request.post(`/api/v1/incidents/${incident.id}/property`, {
-    headers,
-    data: { propertyItemId: ((await item.json()) as { id: string }).id, roleId: seized?.id },
-  });
-  expect(link.status(), await link.text()).toBe(201);
-  return { incidentId: incident.id, model };
-}
-
-async function newVisitor(browser: Browser): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await signInAsVisitor(page);
-  return page;
-}
-
-/** Presses Tab until `target` has focus (at most 25 times), so a test proves the keyboard alone reaches it. */
-async function tabTo(page: Page, target: Locator) {
-  for (let i = 0; i < 25 && !(await target.evaluate((el) => el === document.activeElement)); i++)
-    await page.keyboard.press('Tab');
-  await expect(target).toBeFocused();
-}
 test('taken into evidence from the report, accepted at the scan station by a second person, checked out and in', async ({
   browser,
 }) => {

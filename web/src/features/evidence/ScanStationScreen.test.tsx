@@ -32,6 +32,15 @@ vi.mock('../../api/client', async (original) => ({
   ...(await original<typeof import('../../api/client')>()),
   api: { GET: reply('GET'), POST: reply('POST'), PUT: reply('PUT'), DELETE: reply('DELETE') },
 }));
+/** Each file asked for, by the name it would be saved under. */
+const saved: string[] = [];
+vi.mock('../../api/download', () => ({
+  fetchFile: async (send: () => Promise<unknown>, fileName: string) => {
+    await send();
+    return { blob: new Blob(), fileName };
+  },
+  saveFile: (file: { fileName: string }) => saved.push(file.fileName),
+}));
 
 const { ScanStationScreen } = await import('./ScanStationScreen');
 const { ApiProblem } = await import('../../api/problems');
@@ -281,6 +290,31 @@ describe('ScanStationScreen', () => {
       const body = await posted();
       expect(body).toMatchObject({ kind: 'CheckoutExtended', tags: ['E26-1001'], dueOn: '2030-02-01' });
       for (const key of ['userId', 'party', 'purposeCode', 'locationId']) expect(body).not.toHaveProperty(key);
+    });
+  });
+
+  it('prints the labels of the tags scanned, and the receipt of a hand-over just recorded', async () => {
+    const u = userEvent.setup();
+    session.permissions = [...session.permissions, 'records.print'];
+    answers.set('POST /api/v1/evidence/custody-events', {
+      items: [{ itemId: 'id-1', tagNumber: 'E26-1001', eventId: 'e7', kind: 'HandedOver', sequence: 5, version: 5 }],
+    });
+    show();
+    await u.keyboard('E26-1001{Enter}');
+    await u.click(await screen.findByRole('button', { name: 'Print its label' }));
+    await waitFor(() => expect(saved).toEqual(['evidence-labels.pdf']));
+    const choose = async (label: RegExp, option: string) => {
+      await u.click(screen.getByRole('button', { name: label }));
+      await u.click(await screen.findByRole('option', { name: option }));
+    };
+    await choose(/\bAct\b/, 'Hand over');
+    await choose(/Goes to/, 'Another user of the agency');
+    await choose(/Person it goes to/, 'Ivy Investigator');
+    await u.click(screen.getByRole('button', { name: 'Hand over' }));
+    await u.click(await screen.findByRole('button', { name: 'Print the receipt' }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(sent.find((s) => s.path === '/api/v1/evidence/receipts')?.init.body).toEqual({
+      handOffs: [{ itemId: 'id-1', eventId: 'e7' }],
     });
   });
 

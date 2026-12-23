@@ -1,4 +1,4 @@
-// The evidence screens' routes (roadmap 1.11 PR 9). The list's tab, filters, sort and page are search parameters, so a list
+// The evidence screens' routes (roadmap 1.11 PRs 9 and 10a). The list's tab, filters, sort and page are search parameters, so a list
 // can be bookmarked, shared and restored with Back; they are codes and ids only. A tag may travel in a URL (it is a code on a
 // bag, spec "HTTP API"), so a tag's page has an address of its own. A user who cannot read evidence gets "Page not found" on
 // every one of them; where the agency has switched the module off, the page says so instead (requireRead with ModuleCatalog's
@@ -9,8 +9,12 @@ import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
 import { EvidenceListScreen } from './EvidenceListScreen';
 import { EvidenceByTagScreen, EvidenceScreen } from './EvidenceScreen';
+import { InventoriesScreen } from './InventoriesScreen';
+import { InventoryScreen } from './InventoryScreen';
+import { LocationsScreen } from './LocationsScreen';
 import { MyEvidenceScreen } from './MyEvidenceScreen';
 import { ScanStationScreen } from './ScanStationScreen';
+import { inventoryListSearch, inventoryViewSearch, listWithDefaults, viewWithDefaults } from './inventorySearch';
 import { evidenceListSearch, withDefaults } from './listSearch';
 
 /** ModuleCatalog.Evidence: the module an agency can switch off. */
@@ -44,6 +48,35 @@ const scan = createRoute({
   component: ScanStationScreen,
 });
 
+const locations = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/evidence/locations',
+  beforeLoad: readable,
+  component: LocationsScreen,
+});
+
+const inventories = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/evidence/inventories',
+  beforeLoad: readable,
+  validateSearch: inventoryListSearch,
+  component: function InventoriesRoute() {
+    return <InventoriesScreen params={listWithDefaults(inventories.useSearch())} />;
+  },
+});
+
+const inventory = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/evidence/inventories/$inventoryId',
+  beforeLoad: readable,
+  validateSearch: inventoryViewSearch,
+  component: function InventoryRoute() {
+    const { inventoryId } = inventory.useParams();
+    // Keyed by the count: no scan waiting or listed on one count's page carries over to the next.
+    return <InventoryScreen key={inventoryId} id={inventoryId} view={viewWithDefaults(inventory.useSearch())} />;
+  },
+});
+
 const byTag = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/evidence/by-tag/$tag',
@@ -65,4 +98,4 @@ const detail = createRoute({
   },
 });
 
-export const evidenceRoutes = [list, mine, scan, byTag, detail] as const;
+export const evidenceRoutes = [list, mine, scan, locations, inventories, inventory, byTag, detail] as const;
