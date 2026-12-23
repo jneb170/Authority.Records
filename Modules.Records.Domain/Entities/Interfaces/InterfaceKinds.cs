@@ -101,6 +101,32 @@ public enum InterfaceDestinationKind
 /// <summary>Plain words for the kinds, as screens and audit rows show them.</summary>
 public static class InterfaceKindLabels
 {
+    /// <summary>Why a record was held back, as a person reads it: the reason, and nothing of the record.</summary>
+    public static string Of(InterfaceWithheldReason reason) => reason switch
+    {
+        InterfaceWithheldReason.HeldForCourtOrder => "A court order is taking it away",
+        InterfaceWithheldReason.SealedByOrder => "Sealed by a court",
+        InterfaceWithheldReason.Deleted => "Deleted",
+        InterfaceWithheldReason.AboutAChild => "About a child",
+        InterfaceWithheldReason.AgeNotKnown => "No date of birth, so it cannot be said that the person is an adult",
+        InterfaceWithheldReason.NamesAnotherChild => "Names a child",
+        InterfaceWithheldReason.RestrictedByAgency => "Marked sensitive or internal by the agency",
+        InterfaceWithheldReason.UnderNondisclosure => "Under an order of nondisclosure",
+        InterfaceWithheldReason.ProtectedVictim => "Names a victim known by a pseudonym",
+        InterfaceWithheldReason.ChildVictim => "Names a child who is a victim",
+        InterfaceWithheldReason.NotApproved => "Not approved yet",
+        InterfaceWithheldReason.NotCarried => "The connection does not carry this kind of record",
+        _ => "Held back",
+    };
+
+    /// <summary>What was changed in a message before it left, by the release table's row.</summary>
+    public static string Of(InterfaceReleaseSubject change) => change switch
+    {
+        InterfaceReleaseSubject.AdultBesideAChild => "A child's part of the record was left out",
+        InterfaceReleaseSubject.ProtectedVictim => "A victim's pseudonym was sent in place of the name",
+        _ => "Changed as the release table says",
+    };
+
     public static string Of(InterfaceKeyState state) => state switch
     {
         InterfaceKeyState.Working => "Works",

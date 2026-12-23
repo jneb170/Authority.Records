@@ -770,6 +770,8 @@ Modules.Records.Application.Interfaces.Messages.GetInterfaceTrafficQuery	Admin,A
 Modules.Records.Application.Interfaces.Messages.GetInterfaceMessageContentQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Messages.ProcessInterfaceMessageAgainCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Messages.ProcessInterfaceMessageGroupAgainCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.GetWouldBeSentQuery	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.GetInterfaceLedgerPageQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Suggestions.AcceptSuggestionCommand	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Suggestions.GetSuggestionCountsQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Suggestions.GetSuggestionQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces

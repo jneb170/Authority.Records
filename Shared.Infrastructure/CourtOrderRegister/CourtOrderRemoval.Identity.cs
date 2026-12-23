@@ -295,6 +295,10 @@ internal sealed partial class CourtOrderRemoval
         await FindSourcedAsync(record, identity.People, withContacts: false, found, cancellationToken);
         await FindPointersAsync(identity.Line, identity.Table, record, identity.People, found, cancellationToken);
         await FindInMergesAsync(record, identity.People, victimGoes: true, found, cancellationToken);
+        // That a message about the record went to another system stays on the interface engine's ledger; that it named them does not (1G.0, D36).
+        found.Rows.AddRange((await db.InterfaceLedgerEntries.IgnoreQueryFilters().AsNoTracking().Where(e => e.RecordId == record)
+                .SelectMany(e => e.People).Where(p => people.Contains(p.NameId)).Select(p => p.Id).ToListAsync(cancellationToken))
+            .Select(id => ("InterfaceLedgerPeople", id)));
         // A blotter prints whoever was arrested or cited.
         if (identity.WasSubject)
             await FindIssuedAsync(record, found, cancellationToken);
