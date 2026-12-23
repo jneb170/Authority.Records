@@ -118,6 +118,7 @@ const DEFAULT_PAGES = [
   ...[
     { route: '/app/sign-in', who: 'anon' },
     { route: '/app/about', who: 'anon' },
+    { route: '/app/help' },
     { route: '/app/', as: 'home' },
     { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },
     // Roadmap 1.23 PR 4: the navigation drawer, a modal at 52 rem and below (D12).
