@@ -54,17 +54,23 @@ public sealed class SettingLayerRulesTests
             [ConfigurationKeys.SessionAbsoluteLimitHours] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
             [ConfigurationKeys.SessionIdleLockMinutes] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
         };
+        // Each person's own lists (PR 9b): what an agency's or a role's list should show is a later decision.
+        foreach (var key in ListKeys)
+            expected.Add(key, (SettingLayers.User, SettingPurpose.Experience));
 
         Assert.Equal(
             expected.OrderBy(p => p.Key, StringComparer.Ordinal),
             SettingsCatalog.All.Where(d => d.Layers != SettingLayers.Agency || d.Purpose != SettingPurpose.Rule)
                 .ToDictionary(d => d.Key, d => (d.Layers, d.Purpose)).OrderBy(p => p.Key, StringComparer.Ordinal));
 
-        // What an agency may not hold: the shared index's rule, a person's own theme and density, and the citation close rule,
+        // What an agency may not hold: the shared index's rule, a person's own theme, density and lists, and the citation close rule,
         // which nobody may set until citations can be closed.
         Assert.Equal([ConfigurationKeys.MustCloseAllCitations], SettingLayerRules.NotOpenYet.Keys);
         Assert.Equal(
-            [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, ConfigurationKeys.Density, ConfigurationKeys.MustCloseAllCitations, ConfigurationKeys.Theme],
+            ListKeys.Concat([
+                ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, ConfigurationKeys.Density, ConfigurationKeys.MustCloseAllCitations,
+                ConfigurationKeys.Theme,
+            ]).Order(StringComparer.Ordinal),
             SettingsCatalog.All.Where(d => !SettingLayerRules.HeldByAgency(d)).Select(d => d.Key).Order(StringComparer.Ordinal));
         Assert.Equal(
             expected.Where(p => p.Value.Item1.HasFlag(SettingLayers.Region) && p.Key != ConfigurationKeys.MustCloseAllCitations)
@@ -76,10 +82,10 @@ public sealed class SettingLayerRulesTests
             SettingsCatalog.All.Where(d => SettingLayerRules.HeldByRegion(d) && !SettingLayerRules.RegionMayLock(d)).Select(d => d.Key));
         // What a person keeps in UserSettings.
         Assert.Equal(
-            [
+            ListKeys.Concat([
                 ConfigurationKeys.Density, ConfigurationKeys.HotkeyModify, ConfigurationKeys.HotkeyNew, ConfigurationKeys.HotkeyRelease,
                 ConfigurationKeys.HotkeySave, ConfigurationKeys.StartingScreen, ConfigurationKeys.Theme,
-            ],
+            ]).Order(StringComparer.Ordinal),
             SettingsCatalog.All.Where(SettingLayerRules.HeldByUser).Select(d => d.Key).Order(StringComparer.Ordinal));
         // What an agency gives a role, and what it may lock (D20, D22): only a setting that a role or a person may hold, so never a rule.
         Assert.Equal([ConfigurationKeys.StartingScreen], SettingsCatalog.All.Where(SettingLayerRules.HeldByRole).Select(d => d.Key));
@@ -91,6 +97,9 @@ public sealed class SettingLayerRulesTests
             ],
             SettingsCatalog.All.Where(SettingLayerRules.AgencyMayLock).Select(d => d.Key).Order(StringComparer.Ordinal));
     }
+
+    /// <summary>The settings of the record lists: each list's columns, and the starting filter of those that have one.</summary>
+    private static IEnumerable<string> ListKeys => ListSettings.All.SelectMany(l => l.FilterKey is { } filter ? new[] { l.ColumnsKey, filter } : [l.ColumnsKey]);
 
     /// <summary>D21: the role order is the one experience setting changed with a permission of its own, and why is said.</summary>
     [Fact]
@@ -132,8 +141,16 @@ public sealed class SettingLayerRulesTests
             Assert.Null(d.Validate(d.Default(StateProfile.Texas)!));
             if (d.Kind == SettingKind.KeyCombination)
                 continue;
-            Assert.Equal(SettingKind.Choice, d.Kind);
             Assert.All(d.AllowedValues!, v => Assert.Null(d.Validate(v.Code)));
+            if (d.Kind == SettingKind.ChoiceList)
+            {
+                // Columns left out: any of them, all of them or none, and nothing typed among them.
+                Assert.Equal(ListSettings.None, d.Default(StateProfile.Texas));
+                Assert.Null(d.Validate(string.Join(",", d.AllowedValues!.Select(v => v.Code))));
+                Assert.NotNull(d.Validate($"{d.AllowedValues![0].Code},Maria Garcia"));
+                continue;
+            }
+            Assert.Equal(SettingKind.Choice, d.Kind);
             Assert.Contains(d.Default(StateProfile.Texas), d.AllowedValues!.Select(v => v.Code));
         }
     }

@@ -6,6 +6,7 @@ import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
 import { dropTypedFromAddress, urlSearchWithout } from '../../components/typedSearch';
+import { openList } from '../../lists/listSettings';
 import { ImportCallsScreen } from '../interfaces/ImportCallsScreen';
 import { CallListScreen } from './CallListScreen';
 import { CallNotFound, CallScreen } from './CallScreen';
@@ -22,6 +23,7 @@ const list = createRoute({
   beforeLoad: ({ context, location }) => {
     requireRead(context.user, Permissions.callRead, module);
     dropTypedFromAddress(location, typedKeys);
+    return openList(context.queryClient, location, 'calls');
   },
   validateSearch: urlSearchWithout(callListSearch, typedKeys),
   component: function CallListRoute() {

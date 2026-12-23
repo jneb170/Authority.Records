@@ -1,9 +1,11 @@
 // Every location route answers "Page not found" to a user who cannot read locations (requireRead, layout/areas.ts): the
 // list and a record. A new location needs location.write instead, as the classic create page did (classic retirement A2,
 // finding 12). The server still refuses each request on its own.
+import type { QueryClient } from '@tanstack/react-query';
 import { createRootRoute, isNotFound } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import type { CurrentUser } from '../../auth/session';
+import { clientWithMySettings } from '../../test/mySettings';
 import { locationDeletion, unlessDeleted } from './api';
 
 // The signed-in layout without the shell (it reads the theme from the window); the guard is the location routes' own.
@@ -12,7 +14,9 @@ const { locationRoutes } = await import('./routes');
 
 const user = (...permissions: string[]) => ({ userId: 'u', permissions, roles: [] }) as unknown as CurrentUser;
 const guard = (route: (typeof locationRoutes)[number], u: CurrentUser) => () =>
-  (route.options.beforeLoad as unknown as (a: { context: { user: CurrentUser } }) => void)({ context: { user: u } });
+  (route.options.beforeLoad as unknown as (a: { context: { user: CurrentUser; queryClient: QueryClient } }) => void)({
+    context: { user: u, queryClient: clientWithMySettings() },
+  });
 
 const notFound = (attempt: () => void) => {
   try {

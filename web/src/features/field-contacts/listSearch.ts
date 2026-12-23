@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
 import type { FieldContactKind, FieldContactListParams, FieldContactStatus } from './api';
 import { kinds } from './labels';
+import { everythingParam } from '../../lists/listSettings';
 
 const isoDate = z
   .string()
@@ -14,6 +15,7 @@ const isoDate = z
 const flag = z.literal(true).optional().catch(undefined);
 
 export const fieldContactListSearch = z.object({
+  ...everythingParam,
   kind: z
     .enum(kinds.map((k) => k.id) as [FieldContactKind, ...FieldContactKind[]])
     .optional()

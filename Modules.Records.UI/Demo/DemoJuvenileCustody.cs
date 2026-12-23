@@ -8,6 +8,7 @@ using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
@@ -46,15 +47,23 @@ internal static class DemoJuvenileCustody
             if (await db.Names.IgnoreQueryFilters().AnyAsync(n =>
                     n.JurisdictionId == jurisdictionId && n.LastOrBusinessName == LastName && n.FirstName == FirstName))
                 return;
-            await ArrestAsync(sender, db, agencyId, await DemoOfficers.FindAsync(sp.GetRequiredService<UserManager<ApplicationUser>>()));
+            var arrestId = await ArrestAsync(sender, db, agencyId, await DemoOfficers.FindAsync(sp.GetRequiredService<UserManager<ApplicationUser>>()));
+            // The weeks' arrests had their NIBRS arrestee fields before this one existed, so it takes its own here.
+            db.ChangeTracker.Clear();
+            await DemoNibrs.ApplyArresteeAsync(db, arrestId, sp.GetRequiredService<ITenantProvider>().GetUserId());
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Demo dataset: could not add the seeded juvenile's arrest.");
+            logger.LogWarning(ex, "Demo dataset: could not add the seeded juvenile's arrest or its NIBRS arrestee fields.");
+        }
+        finally
+        {
+            // As after each arrest in DemoNibrs: a half-written one must not be saved by a later step.
+            db.ChangeTracker.Clear();
         }
     }
 
-    private static async Task ArrestAsync(ISender sender, AppDbContext db, Guid agencyId, IReadOnlyDictionary<string, Guid> officers)
+    private static async Task<Guid> ArrestAsync(ISender sender, AppDbContext db, Guid agencyId, IReadOnlyDictionary<string, Guid> officers)
     {
         var zone = AgencyTimeZone.FromConfigValue(ConfigurationKeys.DefaultTimeZoneId);
         var zoneId = AgencyTimeZone.IanaId(zone);
@@ -105,6 +114,7 @@ internal static class DemoJuvenileCustody
                 ParentNote: "Called twice, no answer. Message left with the station's number.",
                 CourtOfficeToldAt: Time(After(0.6)))));
         await sender.Send(new OpenArrestCommand(arrest.Id));
+        return arrest.Id;
 
         CustodyTime Time(AgencyLocalTime time) => new(time.Local, time.ChoiceIn(zone));
     }

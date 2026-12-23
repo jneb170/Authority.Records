@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
 import { CallSort, type CallListParams, type ReportNeed } from './api';
+import { everythingParam } from '../../lists/listSettings';
 
 /** The list's key in the history entry's typed search (the text, `q`). */
 export const typedCallList = 'calls';
@@ -21,6 +22,7 @@ const typed = z.object({
 export const readCallTyped = (state: unknown) => typed.catch({}).parse(state ?? {});
 
 export const callListSearch = z.object({
+  ...everythingParam,
   from: day,
   to: day,
   mine: z.literal(true).optional().catch(undefined),
