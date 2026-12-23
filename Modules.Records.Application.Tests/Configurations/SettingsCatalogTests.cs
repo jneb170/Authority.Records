@@ -293,6 +293,8 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReportAmendmentMode, null }, { ConfigurationKeys.ReportAmendmentMode, "RequiresReapproval" }, { ConfigurationKeys.ReportAmendmentMode, "Never" },
         { ConfigurationKeys.SupplementWriting, null }, { ConfigurationKeys.SupplementWriting, "Case" }, { ConfigurationKeys.SupplementWriting, " ReportWriters " },
         { ConfigurationKeys.SupplementWriting, "Involved" }, { ConfigurationKeys.SupplementWriting, "case" }, { ConfigurationKeys.SupplementWriting, "Anyone" },
+        { ConfigurationKeys.OwnNarrativeTemplates, null }, { ConfigurationKeys.OwnNarrativeTemplates, " Off " }, { ConfigurationKeys.OwnNarrativeTemplates, "On" },
+        { ConfigurationKeys.OwnNarrativeTemplates, "Some" },
         { ConfigurationKeys.AgencyOri, null }, { ConfigurationKeys.AgencyOri, " tx0000000 " }, { ConfigurationKeys.AgencyOri, "TX-12345" },
         { ConfigurationKeys.NibrsReportsCargoTheft, null }, { ConfigurationKeys.NibrsReportsCargoTheft, "no" }, { ConfigurationKeys.NibrsReportsCargoTheft, "Maybe" },
         { ConfigurationKeys.ReleaseResponseDays, null }, { ConfigurationKeys.ReleaseResponseDays, "5" }, { ConfigurationKeys.ReleaseResponseDays, "0" }, { ConfigurationKeys.ReleaseResponseDays, "61" },
@@ -708,6 +710,9 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).AmendmentMode;
             case ConfigurationKeys.SupplementWriting:
                 return await Modules.Records.Application.Narratives.SupplementWriting.ChoiceAsync(db, agencyId, ct);
+            case ConfigurationKeys.OwnNarrativeTemplates:
+                return await Modules.Records.Application.Narratives.Templates.TemplateLayers.OwnAllowedAsync(db, agencyId, ct)
+                    ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
             case ConfigurationKeys.CitationCorrectionReason:
                 return await Modules.Records.Application.Citations.CitationCorrectionReasonRule.ReadModeAsync(db, agencyId, ct);
             case FilingCustodyDays: return (await Modules.Records.Application.Cases.Filing.CaseFilingSupport.GetSettingsAsync(db, agencyId, ct)).InCustodyDays.ToString();

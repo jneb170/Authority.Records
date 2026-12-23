@@ -126,4 +126,95 @@ public sealed class NarrativeTemplateApiTests(ApiTestHost host) : IClassFixture<
         var rows = await host.AuditRowsForAsync(account.UserId);
         Assert.Contains(rows, r => r.Message.Contains("Narrative template"));
     }
+
+    // ---- Region, role and personal templates (roadmap 3.11, D32) ----
+
+    [Fact]
+    public async Task ARolesTemplate_IsManagedBesideTheAgencys_AndNamesItsRole()
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var investigator = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Investigator));
+        var (name, agencys) = (Unique("Follow-up"), Unique("Everybody"));
+
+        var added = await JsonAsync(await admin.PostAsync("/api/v1/narrative-templates",
+            new { name, offenseCodes = Array.Empty<string>(), text = "Lead:\n[what]", role = RoleNames.Investigator }), HttpStatusCode.Created);
+        Assert.Equal(("Role", RoleNames.Investigator, "Investigator"),
+            (added.GetProperty("from").GetString(), added.GetProperty("role").GetString(), added.GetProperty("roleName").GetString()));
+        Assert.Contains(name, await OfferedAsync(investigator));
+        Assert.DoesNotContain(name, await OfferedAsync(officer));
+
+        // The agency's own, hidden from one role, then from nobody.
+        var id = (await JsonAsync(await admin.PostAsync("/api/v1/narrative-templates", Body(agencys, [])), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await admin.PutAsync($"/api/v1/narrative-templates/{id}/hidden", new { hidden = true, role = RoleNames.Officer })).StatusCode);
+        Assert.DoesNotContain(agencys, await OfferedAsync(officer));
+        Assert.Contains(agencys, await OfferedAsync(investigator));
+        var listed = (await JsonAsync(await admin.GetAsync("/api/v1/narrative-templates"))).EnumerateArray().Single(t => t.GetProperty("id").GetGuid() == id);
+        Assert.Equal([RoleNames.Officer], listed.GetProperty("hiddenForRoles").EnumerateArray().Select(r => r.GetString()));
+        Assert.False(listed.GetProperty("hidden").GetBoolean());
+
+        await Problem.ReadAsync(await admin.PutAsync($"/api/v1/narrative-templates/{id}/hidden", new { hidden = true }), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await admin.PutAsync($"/api/v1/narrative-templates/{id}/hidden", new { role = RoleNames.Officer }), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await admin.PostAsync("/api/v1/narrative-templates",
+            new { name, offenseCodes = Array.Empty<string>(), text = "T", role = "NoSuchRole" }), HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await officer.PutAsync($"/api/v1/narrative-templates/{id}/hidden", new { hidden = false, role = RoleNames.Officer })).StatusCode);
+    }
+
+    [Fact]
+    public async Task ThePersonsOwn_IsTheirsAlone_AndIsChangedHiddenAndDeletedThroughTheirOwnRoutes()
+    {
+        const string mine = "/api/v1/me/narrative-templates";
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var partner = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor));
+        var name = Unique("My own");
+
+        var id = (await JsonAsync(await officer.PostAsync(mine, Body(name, ["220"])), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Contains(name, await OfferedAsync(officer, "220"));
+        Assert.DoesNotContain(name, await OfferedAsync(partner, "220"));
+        Assert.Equal(HttpStatusCode.NotFound, (await partner.PutAsync($"{mine}/{id}", Body("Taken over", []))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await partner.DeleteAsync($"{mine}/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.PutAsync($"{mine}/{id}/hidden", new { hidden = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await auditor.GetAsync(mine)).StatusCode);
+
+        var page = await JsonAsync(await officer.GetAsync(mine));
+        Assert.True(page.GetProperty("ownAllowed").GetBoolean());
+        Assert.True(page.GetProperty("canSave").GetBoolean());
+        Assert.Equal("User", page.GetProperty("templates").EnumerateArray().Single(t => t.GetProperty("id").GetGuid() == id).GetProperty("from").GetString());
+
+        await JsonAsync(await officer.PutAsync($"{mine}/{id}", Body(name, ["13A"])));
+        Assert.DoesNotContain(name, await OfferedAsync(officer, "220"));
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"{mine}/{id}")).StatusCode);
+        Assert.DoesNotContain(name, await OfferedAsync(officer, "13A"));
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.DeleteAsync($"{mine}/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task TheRegionsRoutes_AreRefusedToAnAgencysAdmin_AndServeAJurisdictionAdministrator()
+    {
+        const string region = "/api/v1/region/narrative-templates";
+        using var agencyAdmin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+        Assert.Equal(HttpStatusCode.Forbidden, (await agencyAdmin.GetAsync(region)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agencyAdmin.PostAsync(region, Body("Region", []))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agencyAdmin.PutAsync($"{region}/{Guid.NewGuid()}/active", new { isActive = false })).StatusCode);
+
+        // A jurisdiction administrator is an Admin with no home agency.
+        using var regionAdmin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.Empty));
+        var name = Unique("Region's");
+        var id = (await JsonAsync(await regionAdmin.PostAsync(region, Body(name, [])), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        Assert.Contains(name, await OfferedAsync(officer));
+
+        // The agency hides it and cannot change it.
+        Assert.Equal(HttpStatusCode.NotFound, (await agencyAdmin.PutAsync($"/api/v1/narrative-templates/{id}", Body("Taken over", []))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await agencyAdmin.PutAsync($"/api/v1/narrative-templates/{id}/hidden", new { hidden = true })).StatusCode);
+        Assert.DoesNotContain(name, await OfferedAsync(officer));
+        var listed = (await JsonAsync(await regionAdmin.GetAsync(region))).EnumerateArray().Single(t => t.GetProperty("id").GetGuid() == id);
+        Assert.Single(listed.GetProperty("hiddenBy").EnumerateArray());
+
+        var off = await JsonAsync(await regionAdmin.PutAsync($"{region}/{id}/active", new { isActive = false }));
+        Assert.False(off.GetProperty("isActive").GetBoolean());
+    }
 }
