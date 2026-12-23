@@ -160,7 +160,7 @@ public abstract class InterfaceMessageHarness : MasterIndexHarness
     }
 
     /// <summary>A host that has started, for a background worker run once by a test.</summary>
-    private sealed class StartedLifetime : IHostApplicationLifetime
+    protected sealed class StartedLifetime : IHostApplicationLifetime
     {
         public CancellationToken ApplicationStarted => new(canceled: true);
         public CancellationToken ApplicationStopping => CancellationToken.None;

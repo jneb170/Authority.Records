@@ -105,7 +105,7 @@ Background service that deletes processed outbox messages older than a configura
 | `SessionValidator` | Scoped | Whether a principal's session is refused, open or locked; used by `SessionStateMiddleware`, the circuit's revalidation and the session gate |
 | `ISessionGate`, `SessionReauthenticator` | Scoped | The idle lock (roadmap 1.5 PR 3a): `SessionGate` in place of the application's `NoSessionGate`, and the unlock and re-authentication rule |
 | `IApplicationDbContext` | Transient | Delegate to `AppDbContext` |
-| `ITenantProvider` | Scoped | `HttpTenantProvider` (in the UI host: `BlazorTenantProvider` for pages and circuits, `HttpTenantProvider` for `/api` requests) |
+| `ITenantProvider` | Scoped | `HttpTenantProvider` (in the UI host: `BlazorTenantProvider` for pages and circuits, `HttpTenantProvider` for `/api` requests, `SystemsTenantProvider` for those under `/api/v1/systems`) |
 | `IDomainEventDispatcher` | Scoped | `MediatRDomainEventDispatcher` |
 | `OutboxProcessor`, `OutboxCleanupService` | Hosted Service | Background loops |
 | `ILifecyclePolicy<T>` | Scoped | One per aggregate type, wraps `IClosePolicy<T>` |

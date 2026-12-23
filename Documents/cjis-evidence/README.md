@@ -68,6 +68,7 @@ AC-14 asks for this list. The agency's security plan has to carry it.
 | Load styles, scripts, icons and the empty shell of the React pages (`/app/`) | The browser needs them before sign-in. Every request for data needs a session |
 | Be redirected from the old change-password address | It leads to a page that needs a session |
 | Open the connection of the older pages (`/_blazor`) | It carries nothing until a page is opened, and every page checks the session |
+| Be told that a key is not valid (`/api/v1/systems`) | An outside system signs in with its connection's key on every call. Without a valid one it gets the same answer whatever was wrong, and learns no route |
 | Read `/.well-known/security.txt` | Anyone must be able to report a vulnerability. It gives the contact the installation publishes and a date, and is not there until one is set |
 | With the demo on only: enter the demo | Fictional data. Off for an agency |
 

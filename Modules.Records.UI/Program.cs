@@ -147,6 +147,12 @@ builder.Services.Configure<Shared.Infrastructure.Interfaces.InterfaceContentClea
     builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.InterfaceContentCleanerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.InterfaceContentCleaner>();
 
+// Roadmap 1G.0 PR 3 (D29): writes the counts of outside systems' refused calls to the audit trail, and disables keys not used
+// for 90 days. In the host that serves the systems routes, whose calls it counts.
+builder.Services.Configure<Shared.Infrastructure.Interfaces.Keys.InterfaceKeyWatchOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.Keys.InterfaceKeyWatchOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.Keys.InterfaceKeyWatch>();
+
 // Test-data generation is refused outside demo mode (issue #125). Same default as above.
 builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOptions>(
     o => o.Enabled = builder.Configuration.GetValue("Demo:Enabled", true));
@@ -259,11 +265,15 @@ app.UseStaticFiles();
 app.MapStaticAssets();
 
 app.UseAuthentication();
-// Roadmap 1.5 (D1, D2): a cookie whose session the server no longer holds open is refused before anything else reads it.
-app.UseMiddleware<SessionStateMiddleware>();
-// Roadmap 1.5 (D14): a session that must set a new password reaches only /account/set-password, before enrolment.
-app.UseMiddleware<MustChangePasswordMiddleware>();
-app.UseMiddleware<MfaEnforcementMiddleware>();
+// A person's session, on everything but the systems routes: an outside system calls with a key and has none (roadmap 1G.0, D25).
+app.UseWhen(http => !Modules.Records.UI.Api.ApiRoutes.IsSystemsRequest(http), person =>
+{
+    // Roadmap 1.5 (D1, D2): a cookie whose session the server no longer holds open is refused before anything else reads it.
+    person.UseMiddleware<SessionStateMiddleware>();
+    // Roadmap 1.5 (D14): a session that must set a new password reaches only /account/set-password, before enrolment.
+    person.UseMiddleware<MustChangePasswordMiddleware>();
+    person.UseMiddleware<MfaEnforcementMiddleware>();
+});
 app.UseMiddleware<ApplicationMaintenanceMiddleware>();
 app.UseAuthorization();
 // Only endpoints that name a policy (the API's sign-in, and the search's two at once per user) are limited.

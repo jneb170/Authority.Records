@@ -726,6 +726,10 @@ Modules.Records.Application.Interfaces.Connections.StartTestingInterfaceConnecti
 Modules.Records.Application.Interfaces.Connections.ActivateInterfaceConnectionCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Connections.PauseInterfaceConnectionCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Connections.RetireInterfaceConnectionCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Keys.GetInterfaceKeysQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
+Modules.Records.Application.Interfaces.Keys.MakeInterfaceKeyCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Keys.ReplaceInterfaceKeyCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Keys.RevokeInterfaceKeyCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Files.GetInterfaceBatchQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Files.GetInterfaceFileConnectionsQuery	Admin,Records,RecordsSupervisor,Supervisor	interfaces
 Modules.Records.Application.Interfaces.Files.GetInterfaceTestBatchQuery	Admin	interfaces
