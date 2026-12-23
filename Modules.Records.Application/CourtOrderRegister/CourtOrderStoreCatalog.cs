@@ -395,7 +395,7 @@ public static class CourtOrderStoreCatalog
         // them through the checked exemption of D6, after the physical item is dealt with. Every agency user an event names is
         // kept by name in it (owner, 9 December 2026).
         Row("EvidenceItems", CourtOrderStoreClass.OtherRecord, null, "Notes", "Description", "HolderPartyPersonName").Stops("OwnerId", Reports),
-        Row("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName")
+        Row("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName", "RecipientName", "ReceivedByName")
             .GoesWith("EvidenceItemId"),
         // A field contact (roadmap 1.17, D27) names the people on it, whom an order can cover ("all records relating to the
         // person"). It is not a scope line yet, so these entries say where it holds a person and typed text; whoever disposes of
@@ -423,9 +423,11 @@ public static class CourtOrderStoreCatalog
         // A request to dispose of evidence (roadmap 1.11, D14) names no report: its items name evidence items by id, which keep their report
         // from being removed, and its typed words can name a person. Its terms can name the court order that is their basis, which the
         // register never deletes. Insert-only or never deleted, as the chain of custody is: the exemption that takes the chain takes them (PR 4d).
-        new("EvidenceDispositionRequests", CourtOrderStoreClass.OtherRecord, null, "CancelReason"),
-        Row("EvidenceDispositionTerms", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests", "Reason", "PartyReference", "OrderNumber")
-            .GoesWith("EvidenceDispositionRequestId"),
+        // A return names whom the items go back to (D17), by their name record and by name: that record is not removed while a request holds it.
+        Row("EvidenceDispositionRequests", CourtOrderStoreClass.OtherRecord, null, "CancelReason").RefersTo("RecipientNameId"),
+        Row("EvidenceDispositionTerms", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests",
+                "Reason", "PartyReference", "OrderNumber", "OrderCondition", "RecipientName", "RelinkReason")
+            .GoesWith("EvidenceDispositionRequestId").RefersTo("RecipientNameId"),
         Row("EvidenceDispositionItems", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests")
             .GoesWith("EvidenceDispositionRequestId").GoesWith("EvidenceItemId", "EvidenceItems"),
         Row("EvidenceSignOffs", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests", "DocumentReference")

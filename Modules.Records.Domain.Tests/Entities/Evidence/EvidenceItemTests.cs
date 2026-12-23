@@ -1106,7 +1106,7 @@ public sealed class EvidenceItemTests
         var handOff = EvidenceHandOff.Read(h.Chain, checkOut.Id);
 
         Assert.Equal((checkOut.Id, Custodian, "LAB", (DateOnly?)Due), (handOff.Event.Id, handOff.GivenBy, handOff.PurposeCode, handOff.DueOn));
-        Assert.Equal((Lab, "LAB-26-0042", 1, false), (handOff.To.Party, handOff.ExternalReference, handOff.Package.Quantity, handOff.IsCorrected));
+        Assert.Equal((Lab, "LAB-26-0042", 1, false), (handOff.To!.Party, handOff.ExternalReference, handOff.Package.Quantity, handOff.IsCorrected));
     }
 
     [Fact]
@@ -1117,7 +1117,7 @@ public sealed class EvidenceItemTests
 
         var handOff = EvidenceHandOff.Read(h.Chain, handOver.Id);
 
-        Assert.Equal((Detective, Officer, "COURT", (DateOnly?)Due), (handOff.GivenBy, handOff.To.User, handOff.PurposeCode, handOff.DueOn));
+        Assert.Equal((Detective, Officer, "COURT", (DateOnly?)Due), (handOff.GivenBy, handOff.To!.User, handOff.PurposeCode, handOff.DueOn));
     }
 
     [Fact]
@@ -1154,7 +1154,7 @@ public sealed class EvidenceItemTests
 
         // The checkout's purpose and due date stand; the reference is the first laboratory's, and nobody recorded one of the second's.
         Assert.Equal((other, true, "LAB", (DateOnly?)Due, null),
-            (handOff.To.Party, handOff.IsCorrected, handOff.PurposeCode, handOff.DueOn, handOff.ExternalReference));
+            (handOff.To!.Party, handOff.IsCorrected, handOff.PurposeCode, handOff.DueOn, handOff.ExternalReference));
     }
 
     [Fact]
@@ -1178,7 +1178,7 @@ public sealed class EvidenceItemTests
         h.Do(i => i.Correct(h.Chain, handOver.Id, null, EvidenceEndpoint.With(Officer), h.By(Detective, "Given to the officer")));
 
         var toOfficer = EvidenceHandOff.Read(h.Chain, handOver.Id);
-        Assert.Equal((Officer, "COURT", (DateOnly?)Due, null), (toOfficer.To.User, toOfficer.PurposeCode, toOfficer.DueOn, toOfficer.ExternalReference));
+        Assert.Equal((Officer, "COURT", (DateOnly?)Due, null), (toOfficer.To!.User, toOfficer.PurposeCode, toOfficer.DueOn, toOfficer.ExternalReference));
         Assert.Equal(h.Item.DueOn, toOfficer.DueOn);
     }
 
@@ -1334,8 +1334,12 @@ public sealed class EvidenceItemTests
         _ => new Harness().Accepted(),
     };
 
+    private static readonly EvidenceRelease ToOwner = new("Brooks, Hannah", EvidenceIdentification.DriverLicense);
+
+    private static EvidenceRelease? ReleaseOf(EvidenceDispositionKind kind) => kind == EvidenceDispositionKind.ReturnToOwner ? ToOwner : null;
+
     private static EvidenceCustodyEvent CarryOut(Harness h, EvidenceItem item, EvidenceDispositionKind kind, EvidencePerson? witness = null) =>
-        item.CarryOut(Request, kind, TermsOf(kind), ReceiptOf(kind), witness, h.By(Custodian2));
+        item.CarryOut(Request, kind, TermsOf(kind), ReceiptOf(kind), witness, h.By(Custodian2), release: ReleaseOf(kind));
 
     [Theory]
     [MemberData(nameof(EveryDisposal))]
@@ -1357,7 +1361,7 @@ public sealed class EvidenceItemTests
         h.Refused("evidence.disposed", i => i.Move(ShelfB, h.By(Custodian)));
         h.Refused("evidence.disposed", i => i.CheckOut(Detective, "COURT", Due, h.By(Custodian)));
         h.Refused("evidence.disposed", i => i.ReportMissing(h.By(Custodian, "Gone")));
-        h.Refused("evidence.disposed", i => i.CarryOut(Request, kind, TermsOf(kind), Clerk with { Reference = null }, null, h.By(Custodian2)));
+        h.Refused("evidence.disposed", i => i.CarryOut(Request, kind, TermsOf(kind), Clerk with { Reference = null }, null, h.By(Custodian2), release: ReleaseOf(kind)));
         h.Refused("evidence.disposed", i => i.RequestReclassification(i.Classification with { CategoryCode = "Other" }, NoStateRules, h.By(Custodian, "Late")));
         h.Refused("evidence.correct.disposal", i => i.Correct(h.Chain, e.Id, null, null, h.By(Custodian, "Not so")));
         if (kind != EvidenceDispositionKind.WriteOff)
@@ -1372,7 +1376,7 @@ public sealed class EvidenceItemTests
         if (kind is EvidenceDispositionKind.KeptByParty or EvidenceDispositionKind.WriteOff)
             stored.Refused(EvidenceDispositionCodes.State, i => i.CarryOut(Request, kind, TermsOf(kind), Clerk with { Reference = null }, null, stored.By(Custodian2)));
         foreach (var h in new[] { new Harness(), new Harness().InTransitToDetective(), new Harness().WithDetective() })
-            h.Refused(EvidenceDispositionCodes.State, i => i.CarryOut(Request, kind, TermsOf(kind), Clerk with { Reference = null }, null, h.By(Custodian2)));
+            h.Refused(EvidenceDispositionCodes.State, i => i.CarryOut(Request, kind, TermsOf(kind), Clerk with { Reference = null }, null, h.By(Custodian2), release: ReleaseOf(kind)));
 
         // While something about the item waits for a second person, nothing disposes of it.
         var asked = Ready(kind);
@@ -1405,6 +1409,58 @@ public sealed class EvidenceItemTests
         Assert.Equal("evidence.chain.from", Tampered(EvidenceDispositionKind.Sale, nameof(EvidenceCustodyEvent.Kind), EvidenceCustodyKind.Retained));
         Assert.Equal("evidence.disposition.method", Tampered(EvidenceDispositionKind.Destroy, nameof(EvidenceCustodyEvent.Kind), EvidenceCustodyKind.Sold));
         Assert.Equal("evidence.disposition.method", Tampered(EvidenceDispositionKind.Destroy, nameof(EvidenceCustodyEvent.DestructionMethodCode), null));
+        const string recipient = "evidence.disposition.recipient";
+        Assert.Equal(recipient, Tampered(EvidenceDispositionKind.ReturnToOwner, nameof(EvidenceCustodyEvent.RecipientName), null));
+        Assert.Equal(recipient, Tampered(EvidenceDispositionKind.ReturnToOwner, nameof(EvidenceCustodyEvent.IdentificationSeen), null));
+        Assert.Equal(recipient, Tampered(EvidenceDispositionKind.ReturnToOwner, nameof(EvidenceCustodyEvent.Kind), EvidenceCustodyKind.Sold));
+        Assert.Equal(recipient, Tampered(EvidenceDispositionKind.Sale, nameof(EvidenceCustodyEvent.Kind), EvidenceCustodyKind.ReleasedToOwner));
+    }
+
+    [Fact]
+    public void A_return_records_whom_the_item_went_back_to_what_they_showed_and_who_took_it_for_them()
+    {
+        var h = new Harness().Accepted();
+        foreach (var missing in new[] { null, ToOwner with { RecipientName = " " } })
+            h.Refused("evidence.disposition.recipient", i => i.CarryOut(Request, EvidenceDispositionKind.ReturnToOwner, Terms, null, null, h.By(Custodian2), release: missing));
+        h.Refused("evidence.disposition.identification", i => i.CarryOut(Request, EvidenceDispositionKind.ReturnToOwner, Terms, null, null, h.By(Custodian2),
+            release: ToOwner with { Identification = (EvidenceIdentification)99 }));
+        h.Refused("evidence.party-person", i => i.CarryOut(Request, EvidenceDispositionKind.ReturnToOwner, Terms, null, null, h.By(Custodian2),
+            release: ToOwner with { ReceivedByName = new string('x', EvidenceCustodyEvent.NameMaxLength + 1) }));
+
+        var e = h.Do(i => i.CarryOut(Request, EvidenceDispositionKind.ReturnToOwner, Terms, null, null, h.By(Custodian2),
+            [EvidenceAttestation.StolenCheckMade], ToOwner with { ReceivedByName = " Lee Brooks " }));
+        Assert.Equal(("Brooks, Hannah", "Lee Brooks", (EvidenceIdentification?)EvidenceIdentification.DriverLicense, "StolenCheckMade"),
+            (e.RecipientName, e.ReceivedByName, e.IdentificationSeen, e.Attestations));
+        Assert.Null(e.To);
+
+        // No other kind says any of it, whatever it is given.
+        var sold = new Harness().Accepted();
+        var sale = sold.Do(i => i.CarryOut(Request, EvidenceDispositionKind.Sale, Terms, null, null, sold.By(Custodian2), release: ToOwner));
+        Assert.Equal((null, null, null), (sale.RecipientName, sale.ReceivedByName, sale.IdentificationSeen));
+    }
+
+    [Fact]
+    public void Items_returned_together_are_one_receipt_and_not_with_those_of_another_request_recipient_or_taker()
+    {
+        EvidenceHandOff Returned(Guid request, EvidenceRelease release)
+        {
+            var h = new Harness().Accepted();
+            var e = h.Do(i => i.CarryOut(request, EvidenceDispositionKind.ReturnToOwner, Terms, null, null, h.By(Custodian2), release: release));
+            return EvidenceHandOff.Read(h.Chain, e.Id);
+        }
+        var first = Returned(Request, ToOwner);
+        Assert.Equal((Custodian2, null, false), (first.GivenBy, first.To, first.IsCorrected));
+        Assert.Equal((1, "GeneralEvidence"), (first.Package.Quantity, first.Classification.CategoryCode));
+        Assert.True(first.IsOneActWith(Returned(Request, ToOwner)));
+        Assert.False(first.IsOneActWith(Returned(Guid.NewGuid(), ToOwner)));
+        Assert.False(first.IsOneActWith(Returned(Request, ToOwner with { RecipientName = "Kim, Jason" })));
+        Assert.False(first.IsOneActWith(Returned(Request, ToOwner with { ReceivedByName = "Lee Brooks" })));
+        Assert.False(first.IsOneActWith(Returned(Request, ToOwner with { Identification = EvidenceIdentification.Passport })));
+
+        // Nor is it one with an item that went to a person of the agency.
+        var lent = new Harness().AtLab();
+        Assert.False(first.IsOneActWith(EvidenceHandOff.Read(lent.Chain, lent.Last.Id)));
+        Assert.False(EvidenceHandOff.Read(lent.Chain, lent.Last.Id).IsOneActWith(first));
     }
 
     [Fact]

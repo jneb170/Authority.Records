@@ -6095,6 +6095,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<string>("IdentificationSeen")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
                     b.Property<bool>("IsLateEntry")
                         .HasColumnType("boolean");
 
@@ -6198,6 +6202,14 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(100)");
 
                     b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ReceivedByName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("RecipientName")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
@@ -6495,6 +6507,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("RecipientNameId")
+                        .HasColumnType("uuid");
+
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
@@ -6530,6 +6545,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RecipientNameId");
 
                     b.HasIndex("RecordNumber")
                         .IsUnique();
@@ -6647,6 +6664,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("OrderCondition")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<string>("OrderCourt")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -6665,6 +6686,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<DateOnly?>("OwnerNoticeOn")
                         .HasColumnType("date");
 
+                    b.Property<bool?>("OwnershipContested")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("PartyCode")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -6678,6 +6702,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("RecipientName")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("RecipientNameId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("RecordedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -6689,10 +6720,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("RecordedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("RelinkReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<DateOnly?>("RetentionNoticeOn")
                         .HasColumnType("date");
 
                     b.Property<DateOnly?>("ReturnNoticeOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ReturnRequestedOn")
                         .HasColumnType("date");
 
                     b.Property<DateOnly?>("ReviewOn")
@@ -6707,6 +6745,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasKey("Id");
 
                     b.HasIndex("CourtOrderId");
+
+                    b.HasIndex("RecipientNameId");
 
                     b.HasIndex("EvidenceDispositionRequestId", "Version")
                         .IsUnique();
@@ -15463,6 +15503,14 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientNameId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest", null)
@@ -15490,6 +15538,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasForeignKey("EvidenceDispositionRequestId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientNameId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceHold", b =>

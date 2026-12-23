@@ -44,6 +44,9 @@ internal static class AuditCanonical
     /// <summary>The same, format version 3: with what whoever carried a disposition out attested.</summary>
     public const string CustodyEventLabelV3 = "authority-records/evidence/custody-event/v3";
 
+    /// <summary>The same, format version 4: with whom the item went back to, who took it and what they showed.</summary>
+    public const string CustodyEventLabelV4 = "authority-records/evidence/custody-event/v4";
+
     /// <summary>The content fields: what 1.20 may later replace by a tombstone backed by a row in the records chain.</summary>
     public static byte[] Content(AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects)
     {

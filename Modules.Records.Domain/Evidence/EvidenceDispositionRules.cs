@@ -26,10 +26,7 @@ public static class EvidenceDispositionCodes
     public const string State = "evidence.state";
     public const string UnlawfulReturn = "evidence.unlawful-return";
 
-    /// <summary>A return to the owner, whose recipient and rules come with PR 5b-2.</summary>
-    public const string NotAvailable = "evidence.disposition.not-available";
-
-    /// <summary>The state's law has the custodian say something when they carry it out, and they did not (<see cref="EvidenceAttestation"/>).</summary>
+    /// <summary>The law has the custodian say something when they carry it out, and they did not (<see cref="EvidenceAttestation"/>).</summary>
     public const string AttestationRequired = "evidence.disposition.attestation";
 
     /// <summary>The order named does not hold the item, is not in the register, or is one the caller may not read.</summary>
@@ -59,6 +56,8 @@ public sealed record EvidenceHoldOnItem(EvidenceHoldReason Reason, bool IsDerive
 /// <param name="AgencySignOffs">What the agency asks for every item that is or was evidence (<see cref="EvidenceDispositionSignOffs"/>).</param>
 /// <param name="CustodyReason">What it is held for now.</param>
 /// <param name="SeizureBasis">Why a firearm or weapon was seized, where the agency's state asks it.</param>
+/// <param name="RecordedStolen">A report of the agency records the property as stolen, or as recovered.</param>
+/// <param name="IsFromPawnshop">Whether it came from a pawnshop, where the agency's state asks it of a stolen item; null where nobody said.</param>
 /// <param name="Laws">The laws on disposal that apply to the agency: none in a state whose law is not on file.</param>
 public sealed record EvidenceDispositionFacts(
     EvidenceStatus Status,
@@ -74,6 +73,8 @@ public sealed record EvidenceDispositionFacts(
     DateOnly Today,
     EvidenceCustodyReason CustodyReason,
     EvidenceSeizureBasis? SeizureBasis,
+    bool RecordedStolen,
+    bool? IsFromPawnshop,
     IReadOnlyList<EvidenceAppliedLaw> Laws);
 
 /// <summary>What stands in a disposition's way for one item, and the sign-offs it needs before it may be approved.</summary>
@@ -109,15 +110,8 @@ public static class EvidenceDispositionRules
     public static bool TakesAnOrder(EvidenceDispositionKind kind) => kind is not (EvidenceDispositionKind.Retain
         or EvidenceDispositionKind.KeptByParty or EvidenceDispositionKind.WriteOff);
 
-    /// <summary>
-    /// Why the kind is not offered yet, or null. Who an item is returned to, and what the law asks of a return, come with PR 5b-2: until then
-    /// nothing they would check is let through.
-    /// </summary>
-    public static EvidenceDispositionProblem? NotAvailable(EvidenceDispositionKind kind) =>
-        kind == EvidenceDispositionKind.ReturnToOwner
-            ? new EvidenceDispositionProblem(EvidenceDispositionCodes.NotAvailable,
-                "Returning an item to its owner is not available yet. It can be kept, with a date to review it again.")
-            : null;
+    /// <summary>What the prosecutor's document must say of drugs that go back to someone, in every state (the specification's "Disposition").</summary>
+    public const string MayPossessDrugs = "whoever the drugs go back to may lawfully possess them";
 
     public static EvidenceDispositionVerdict Check(EvidenceDispositionKind kind, EvidenceDispositionTerms terms, EvidenceDispositionFacts item)
     {
@@ -136,8 +130,6 @@ public static class EvidenceDispositionRules
             Refuse(EvidenceDispositionCodes.UnlawfulReturn, "Contraband and drugs are never sold.");
         if (kind == EvidenceDispositionKind.ReturnToOwner && item.RetentionClass == EvidenceRetentionClasses.Contraband)
             Refuse(EvidenceDispositionCodes.UnlawfulReturn, "Contraband is never returned.");
-        if (kind == EvidenceDispositionKind.ReturnToOwner && item.RetentionClass == EvidenceRetentionClasses.Drugs)
-            signOffs.Add(EvidenceSignOffKind.Prosecutor);
 
         // An order is a basis only for an item it holds: one about something else would lift this item's hold, or a legal floor.
         var byOrder = terms.CourtOrderId is { } orderId && item.Holds.Any(h => h.IsDerived && h.CourtOrderId == orderId);
@@ -186,8 +178,9 @@ public static class EvidenceDispositionRules
 
         var floorAsks = WaitsForRetention(kind) || kind == EvidenceDispositionKind.ReturnToOwner
             || (kind == EvidenceDispositionKind.TransferPermanently && !toCourtOrLaboratory);
-        // A floor no passing of time ends is answered by the law's own grounds, which the law's check asks for.
-        var groundAnswers = item.Laws.Count > 0 && kind != EvidenceDispositionKind.ReturnToOwner;
+        // A floor no passing of time ends is answered by the law's own grounds, which the law's check asks for, as it does for the order without
+        // which none of this goes back.
+        var groundAnswers = item.Laws.Count > 0;
         if (floorAsks && !orderDirects && item.Floors.Any(f => f.RetentionClass == item.RetentionClass
                 && !(f.YearsFromIntake is null && groundAnswers) && !(f.HasRunOn(item.TakenInOn) <= item.Today)))
             Refuse(EvidenceDispositionCodes.NotEligible, "The law has this kind of evidence kept longer.");
@@ -199,15 +192,25 @@ public static class EvidenceDispositionRules
         var laws = item.Laws.Select(law => EvidenceLawCheck.Run(law, kind, terms, item, byOrder, orderDirects)).ToList();
         // The law of the state it is in, and of one it left lately, may say the same in the same words.
         problems.AddRange(laws.SelectMany(l => l.Problems).Except(problems));
-        var attests = laws.Select(l => l.ProsecutorAttests).FirstOrDefault(a => a is not null);
+        var attests = laws.Select(l => l.ProsecutorAttests).FirstOrDefault(a => a is not null)
+            ?? (kind == EvidenceDispositionKind.ReturnToOwner && item.RetentionClass == EvidenceRetentionClasses.Drugs ? MayPossessDrugs : null);
         if (attests is not null)
             signOffs.Add(EvidenceSignOffKind.Prosecutor);
+
+        var attestations = laws.SelectMany(l => l.Attestations).ToHashSet();
+        // What the custodian checks of a return in any state (D17).
+        if (kind == EvidenceDispositionKind.ReturnToOwner)
+        {
+            attestations.Add(EvidenceAttestation.StolenCheckMade);
+            if (item.RetentionClass is EvidenceRetentionClasses.Firearm or EvidenceRetentionClasses.Weapon)
+                attestations.Add(EvidenceAttestation.RecipientMayPossessWeapon);
+        }
 
         return new EvidenceDispositionVerdict(problems, signOffs)
         {
             NotBefore = laws.Max(l => l.NotBefore),
             ProsecutorAttests = attests,
-            Attestations = laws.SelectMany(l => l.Attestations).ToHashSet(),
+            Attestations = attestations,
         };
     }
 

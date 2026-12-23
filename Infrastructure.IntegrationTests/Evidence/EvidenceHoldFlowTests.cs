@@ -41,6 +41,7 @@ namespace Infrastructure.IntegrationTests.Evidence;
 public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
 {
     private readonly TestCustodyKeys _keys = new();
+    private readonly CapturingAuditWriter _audit = new();
     private static readonly Guid Commander = Guid.NewGuid();
     private static readonly DateTime Now = new(2026, 12, 20, 15, 0, 0, DateTimeKind.Utc);
     private int _serials;
@@ -64,6 +65,7 @@ public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposa
     protected override void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton(_keys.Ring);
+        services.AddSingleton<IAuditWriter>(_audit);
         services.AddSingleton<IUserDirectory>(new Directory(_directory, _roles)); // an act can name another person
         services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_atRead, _atSave));
     }

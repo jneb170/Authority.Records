@@ -55,7 +55,7 @@ public sealed record CustodyDigestStamp(string Digest, Guid KeyId, int Version);
 public static class CustodyDigest
 {
     /// <summary>The format version new digests are made with.</summary>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     /// <summary>The change row payload's properties (none is typed text, so the payload scrubber leaves them as they are).</summary>
     public const string DigestProperty = "CustodyDigest";
@@ -124,7 +124,8 @@ public static class CustodyDigest
             || custodyEvent.JurisdictionId != item.JurisdictionId || custodyEvent.AgencyId != item.AgencyId
             || Read(changeRow.Payload) is not { } stamp || stamp.Version < 1
             || (stamp.Version < 2 && (custodyEvent.ReviewOn is not null || custodyEvent.DestructionMethodCode is not null))
-            || (stamp.Version < 3 && custodyEvent.Attestations is not null))
+            || (stamp.Version < 3 && custodyEvent.Attestations is not null)
+            || (stamp.Version < 4 && (custodyEvent.RecipientName is not null || custodyEvent.ReceivedByName is not null || custodyEvent.IdentificationSeen is not null)))
             return CustodyDigestCheck.Differs;
         if (stamp.Version > CurrentVersion)
             return CustodyDigestCheck.CouldNotBeChecked;
@@ -151,6 +152,7 @@ public static class CustodyDigest
             1 => Version1(custodyEvent, item),
             2 => Version2(custodyEvent, item),
             3 => Version3(custodyEvent, item),
+            4 => Version4(custodyEvent, item),
             _ => throw new ArgumentOutOfRangeException(nameof(version), version, "No custody digest format of this version."),
         };
     }
@@ -186,6 +188,17 @@ public static class CustodyDigest
         var w = new AuditCanonical.Writer(AuditCanonical.CustodyEventLabelV3);
         WriteFirstColumns(w, e);
         w.Date("ReviewOn", e.ReviewOn).Text("DestructionMethodCode", e.DestructionMethodCode).Text("Attestations", e.Attestations);
+        WriteItem(w, e, item);
+        return w.ToArray();
+    }
+
+    /// <summary>Version 4 (1.11 PR 5b-2): with whom an item was given back to, who took it and the kind of identification they showed.</summary>
+    private static byte[] Version4(EvidenceCustodyEvent e, EvidenceItem item)
+    {
+        var w = new AuditCanonical.Writer(AuditCanonical.CustodyEventLabelV4);
+        WriteFirstColumns(w, e);
+        w.Date("ReviewOn", e.ReviewOn).Text("DestructionMethodCode", e.DestructionMethodCode).Text("Attestations", e.Attestations)
+            .Text("RecipientName", e.RecipientName).Text("ReceivedByName", e.ReceivedByName).Text("IdentificationSeen", e.IdentificationSeen?.ToString());
         WriteItem(w, e, item);
         return w.ToArray();
     }

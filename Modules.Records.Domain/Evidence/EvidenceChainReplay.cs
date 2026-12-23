@@ -741,6 +741,8 @@ public static class EvidenceChainReplay
             throw new DomainException(EvidenceDispositionCodes.State, "An act on the item waits for a second person. Settle it first.");
         if (EvidenceDisposals.GoesToAParty(e.Kind) ? party is null : e.To is not null)
             throw new DomainException("evidence.disposition.to", "Only a delivery, a transfer or an item a party kept goes to an outside party.");
+        if ((e.Kind == EvidenceCustodyKind.ReleasedToOwner) != (e.RecipientName is not null && e.IdentificationSeen is not null))
+            throw new DomainException("evidence.disposition.recipient", "A return records whom the item went back to and the identification they showed.");
 
         if (e.Kind == EvidenceCustodyKind.Retained)
         {

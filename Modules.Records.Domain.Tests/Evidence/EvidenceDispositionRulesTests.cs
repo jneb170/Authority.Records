@@ -17,7 +17,7 @@ public sealed class EvidenceDispositionRulesTests
 
     private static readonly EvidenceDispositionFacts Item = new(
         EvidenceStatus.InStorage, null, HasPendingAct: false, EvidenceRetentionClasses.General, EverHeldAsEvidence: true, [], Free, TakenIn, [],
-        EvidenceDispositionSignOffs.Default, Today, EvidenceCustodyReason.Evidence, SeizureBasis: null, Laws: []);
+        EvidenceDispositionSignOffs.Default, Today, EvidenceCustodyReason.Evidence, SeizureBasis: null, RecordedStolen: false, IsFromPawnshop: null, Laws: []);
 
     private static readonly EvidenceDispositionTerms Plain = new("No longer needed.");
 
@@ -58,11 +58,6 @@ public sealed class EvidenceDispositionRulesTests
         Assert.Equal(kind == EvidenceDispositionKind.Retain ? [] : [EvidenceSignOffKind.CaseOfficer],
             EvidenceDispositionRules.Check(kind, terms, item with { AgencySignOffs = [EvidenceSignOffKind.CaseOfficer] }).SignOffs);
     }
-
-    [Theory]
-    [MemberData(nameof(Kinds))]
-    public void Every_kind_is_offered_but_a_return_to_the_owner(EvidenceDispositionKind kind) =>
-        Assert.Equal(kind == EvidenceDispositionKind.ReturnToOwner, EvidenceDispositionRules.NotAvailable(kind) is not null);
 
     // ---- State ----
 

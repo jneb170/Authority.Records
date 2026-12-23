@@ -125,7 +125,15 @@ public sealed record EvidenceItemDto(
 /// </summary>
 /// <param name="DispositionRequestId">The disposition request the event carries out.</param>
 /// <param name="ReviewOn">The day a kept item is looked at again.</param>
-/// <param name="Attestations">What whoever carried out the disposition confirmed, where a state's law asked it.</param>
+/// <param name="Attestations">What whoever carried out the disposition confirmed, where it was asked of them.</param>
+/// <param name="RecipientName">For a return, whom the item went back to, by the name approved.</param>
+/// <param name="ReceivedByName">Who took it for them, where that was not the recipient.</param>
+/// <param name="IdentificationSeen">The kind of identification whoever took it showed.</param>
+/// <param name="RecipientNotShown">It went back to someone the reader may not see in the name index, or whom the screens show by a pseudonym.</param>
+/// <param name="WordsWithheld">
+/// What was typed of a return is left out, as it may name them: the reason, and who took the item. So it is where the recipient is not shown, and
+/// where the request gave the item back to someone else the reader may not see before it was changed.
+/// </param>
 public sealed record EvidenceCustodyEventDto(
     Guid Id,
     int Sequence,
@@ -156,7 +164,12 @@ public sealed record EvidenceCustodyEventDto(
     Guid? DispositionRequestId,
     DateOnly? ReviewOn,
     string? DestructionMethodCode,
-    IReadOnlyList<EvidenceAttestation> Attestations);
+    IReadOnlyList<EvidenceAttestation> Attestations,
+    string? RecipientName,
+    string? ReceivedByName,
+    EvidenceIdentification? IdentificationSeen,
+    bool RecipientNotShown,
+    bool WordsWithheld);
 
 /// <summary>Where an item came from or went to: a location with its path as it was, an agency user, or an outside party; one of them.</summary>
 public sealed record EvidenceEndpointDto(

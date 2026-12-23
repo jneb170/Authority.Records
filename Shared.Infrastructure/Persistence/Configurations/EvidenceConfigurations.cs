@@ -172,6 +172,9 @@ internal sealed class EvidenceCustodyEventConfiguration : IEntityTypeConfigurati
         builder.Property(x => x.DestructionMethodCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
         builder.Property(x => x.Attestations).HasMaxLength(EvidenceAttestations.MaxLength);
         builder.Ignore(x => x.Attested);
+        builder.Property(x => x.RecipientName).HasMaxLength(EvidenceDispositionTermsVersion.RecipientNameMaxLength);
+        builder.Property(x => x.ReceivedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+        builder.Property(x => x.IdentificationSeen).HasConversion<string>().HasMaxLength(30);
 
         builder.Ignore(x => x.From);
         builder.Ignore(x => x.To);
@@ -387,6 +390,10 @@ internal sealed class EvidenceDispositionRequestConfiguration : IEntityTypeConfi
         builder.Navigation(x => x.Decisions).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(x => x.Outcomes).UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        // Whom a return gives the items back to (D17): the name record a merge moves, in every agency.
+        builder.HasOne<Name>().WithMany().HasForeignKey(x => x.RecipientNameId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => x.RecipientNameId);
         builder.HasIndex(x => new { x.AgencyId, x.Status });
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.RequestedAtUtc });
     }
@@ -409,10 +416,14 @@ internal sealed class EvidenceDispositionTermsVersionConfiguration : IEntityType
         builder.Property(x => x.Ground).HasConversion<string>().HasMaxLength(30);
         builder.Property(x => x.OwnerNotice).HasConversion<string>().HasMaxLength(30);
         builder.Property(x => x.FairMarketValue).HasPrecision(10, EvidenceStateTerms.FairMarketValueScale);
+        builder.Property(x => x.OrderCondition).HasMaxLength(EvidenceDispositionTerms.ReasonMaxLength);
+        builder.Property(x => x.RecipientName).HasMaxLength(EvidenceDispositionTermsVersion.RecipientNameMaxLength);
+        builder.Property(x => x.RelinkReason).HasMaxLength(EvidenceDispositionTerms.ReasonMaxLength);
         builder.Property(x => x.RecordedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
         builder.Ignore(x => x.Terms);
 
         builder.HasOne<CourtOrder>().WithMany().HasForeignKey(x => x.CourtOrderId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Name>().WithMany().HasForeignKey(x => x.RecipientNameId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(x => new { x.EvidenceDispositionRequestId, x.Version }).IsUnique();
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
