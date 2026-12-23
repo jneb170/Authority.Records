@@ -60,6 +60,9 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
     public const int ReasonMaxLength = 500;
     public const int ReferenceMaxLength = 200;
 
+    /// <summary>The reason of a record that says again what the other system refused, where that refusal's own words are gone.</summary>
+    public const string RefusedBeforeReason = "The other system refused just this before, so it was not sent again.";
+
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
     public Guid ConnectionId { get; private set; }
@@ -218,10 +221,13 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
         EnsureTrying();
         if (PendingMessageId is not null || (digest != SentDigest && digest != RefusedDigest))
             return false;
-        // What it refused, it still refuses: the state goes on saying so.
+        // What it refused, it still refuses: the state goes on saying so, in the other system's words unless a look or a try since then put others there.
         if (digest == RefusedDigest)
         {
-            End(InterfaceSendOutcome.Failed, nowUtc, keepCause: true);
+            var reason = LastCause == InterfaceFailureCause.RecordRefused ? LastReason : null;
+            End(InterfaceSendOutcome.Failed, nowUtc);
+            LastCause = InterfaceFailureCause.RecordRefused;
+            LastReason = reason ?? RefusedBeforeReason;
             return true;
         }
         RefusedDigest = null;
@@ -311,17 +317,14 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
     public override void SoftDelete(Guid userId) =>
         throw new DomainException("interface.send-state.never-deleted", "Where a record stands with a connection is never deleted by itself.");
 
-    private void End(InterfaceSendOutcome outcome, DateTime nowUtc, bool keepCause = false)
+    private void End(InterfaceSendOutcome outcome, DateTime nowUtc)
     {
         TryId = null;
         TryingSinceUtc = null;
         Tries = 0;
         NextTryUtc = null;
-        if (!keepCause)
-        {
-            LastCause = InterfaceFailureCause.None;
-            LastReason = null;
-        }
+        LastCause = InterfaceFailureCause.None;
+        LastReason = null;
         Outcome = outcome;
         OutcomeUtc = nowUtc;
         // What came during the try, it did not see.

@@ -156,6 +156,33 @@ public class InterfaceSendStateTests
         Assert.Null(_state.RefusedDigest);
     }
 
+    /// <summary>The monitor counts failures by cause and reason, and "send again" finds them by both: a refusal that lost its words is still one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_they_refused_is_refused_still_when_it_says_the_same_again_whatever_was_said_of_it_since(bool heldBackSince)
+    {
+        Try("a", Start.AddMinutes(1));
+        _state.Refused("It wants a date of birth.", Start.AddMinutes(1));
+        _state.Raise(Start.AddMinutes(2));
+        Assert.True(_state.Claim(Tries, Start.AddMinutes(3)));
+        if (heldBackSince)
+        {
+            _state.NothingSent(InterfaceSendOutcome.Withheld, Start.AddMinutes(3));
+            _state.Raise(Start.AddMinutes(4));
+        }
+        else
+        {
+            _state.TryFailed(InterfaceFailureCause.OurError, "It broke.", Tries, TimeSpan.FromMinutes(1), Start.AddMinutes(3));
+        }
+
+        Assert.True(_state.Claim(Tries, Start.AddMinutes(5)));
+        Assert.True(_state.EndIfNothingNew("a", Start.AddMinutes(5)));
+        Assert.Equal((InterfaceSendOutcome.Failed, InterfaceFailureCause.RecordRefused, InterfaceSendState.RefusedBeforeReason),
+            (_state.Outcome, _state.LastCause, _state.LastReason));
+        Assert.Null(_state.DueSinceUtc);
+    }
+
     [Fact]
     public void An_abandoned_try_counts_and_the_last_one_ends_it()
     {

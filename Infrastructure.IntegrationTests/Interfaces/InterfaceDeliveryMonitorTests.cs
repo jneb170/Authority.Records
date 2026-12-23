@@ -66,7 +66,8 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         await DeliverAsync((await HealthAsync(connection))!.NextProbeUtc!.Value - Now);
         health = (await HealthAsync(connection))!;
         Assert.Equal((0, false, Now), (health.FailuresInRow, health.HasProblem, health.AnsweredAgainUtc));
-        await DeliverAsync(TimeSpan.FromHours(1));
+        // Those that were tried meanwhile do not wait on for themselves.
+        await DeliverAsync(TimeSpan.FromSeconds(1));
         Assert.All(await LedgerAsync(), e => Assert.Equal(InterfaceLedgerOutcome.Sent, e.Outcome));
         Assert.Equal(4, (await LedgerAsync()).Count);
         Assert.Contains(Logs.Lines, l => l.StartsWith("[Warning]", StringComparison.Ordinal) && l.Contains("does not take what it is sent", StringComparison.Ordinal));
@@ -97,6 +98,7 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         Loopback.Script(connection.Id, LoopbackStep.Refuse("Not one of our codes."), LoopbackStep.Refuse("Not one of our codes."), LoopbackStep.Refuse("Not one of our codes."));
         await DeliverAsync(TimeSpan.FromMinutes(5));
         Assert.Null((await StandsAsync(connection)).Problem);
+        Assert.Equal((0, false), ((await HealthAsync(connection))!.FailuresInRow, (await HealthAsync(connection))!.HasProblem));
     }
 
     [Fact]
@@ -138,7 +140,6 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         var paused = await Send(new GetInterfaceConnectionQuery(connection.Id));
         await Send(new ActivateInterfaceConnectionCommand(connection.Id, paused!.Version));
         Assert.True((await HealthAsync(connection))!.NextProbeUtc <= Now);
-        await ClearWaitsAsync(connection);
         await DeliverAsync(TimeSpan.FromSeconds(1));
         Assert.Equal(4, ArrivedAt(connection).Count);
     }
@@ -190,6 +191,41 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         Assert.Equal(2, ArrivedAt(connection).Count);
     }
 
+    /// <summary>With nothing left to try nobody would ever see the system answer again: what is told then is the record that failed, and not a system that does not answer.</summary>
+    [Fact]
+    public async Task A_system_that_did_not_answer_is_no_problem_once_nothing_waits_for_it_and_the_alert_goes_on_to_what_failed()
+    {
+        await SetSettingAsync(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "15");
+        await SetSettingAsync(ConfigurationKeys.InterfaceSendTries, "3");
+        await SetSettingAsync(ConfigurationKeys.InterfaceAlertDays, "2");
+        var connection = await SendingAsync();
+        await ArrestAsync("AR-26-0655");
+        Loopback.Script(connection.Id, Times(3, LoopbackAnswer.NoAnswer));
+        await DeliverAsync();
+        var since = Now;
+        await DeliverAsync(TimeSpan.FromMinutes(20));
+        Assert.Null((await StandsAsync(connection)).Problem);
+        await DeliverAsync(TimeSpan.FromMinutes(20));
+
+        Assert.True((await HealthAsync(connection))!.HasProblem);
+        var stands = await StandsAsync(connection);
+        Assert.Null(stands.Problem);
+        Assert.Equal((InterfaceFailureCause.NoAnswer, 1), (Assert.Single(stands.Failures).Cause, stands.Failures[0].Records));
+        // Told at once: the other system has not answered for longer than the agency's minutes.
+        Assert.True(since < Now.AddMinutes(-15));
+        var problem = (await AlertedAsync(connection))!;
+        Assert.Equal((null, 1, 0, Now), (problem.SendProblem, problem.NotSent, problem.SendLate, problem.SinceUtc));
+        Time.Advance(TimeSpan.FromDays(3));
+        Assert.Null(await AlertedAsync(connection));
+
+        // The next record goes out to see, whatever is behind it.
+        await ArrestAsync("AR-26-0656", last: "Second");
+        Assert.NotNull((await StandsAsync(connection)).Problem);
+        await DeliverAsync();
+        Assert.Single(ArrivedAt(connection));
+        Assert.False((await HealthAsync(connection))!.HasProblem);
+    }
+
     [Fact]
     public async Task Records_that_failed_are_counted_by_cause_and_alerted_for_the_agencys_days()
     {
@@ -228,7 +264,9 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         Assert.Equal(1, (await AlertedAsync(connection))!.SendLate);
 
         await ChangeAsync(connection, c => c.Pause(UserA, Now));
+        Assert.Equal(0, (await StandsAsync(connection)).Late);
         Time.Advance(TimeSpan.FromHours(2));
+        Assert.Equal((0, 1), ((await StandsAsync(connection)).Late, (await StandsAsync(connection)).Waiting));
         await ChangeAsync(connection, c => c.Activate(new InterfaceActivation(false, InterfaceDestinationKind.Jail, false, false, false, UserA, DateOnly.FromDateTime(Now), Now)));
         Time.Advance(TimeSpan.FromMinutes(14));
         ActWithAll();
@@ -294,19 +332,12 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
     [Fact]
     public async Task A_connection_that_sends_nothing_by_rule_is_not_in_the_monitor_and_another_agencys_never_is()
     {
-        await ConnectionAsync(InterfaceConnectionStatus.Live, connectorKey: SendingJail);
+        var ours = await ConnectionAsync(InterfaceConnectionStatus.Live, connectorKey: SendingJail);
         var theirs = await ConnectionAsync(InterfaceConnectionStatus.Live, AgencyB, connectorKey: SendingJail);
         ActWithAll();
         Assert.Empty((await Send(new GetInterfaceDeliveriesQuery())).Connections);
+        Assert.Empty((await Send(new GetInterfaceDeliveriesQuery(ours.Id))).Connections);
         Assert.Empty((await Send(new GetInterfaceDeliveriesQuery(theirs.Id))).Connections);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetInterfaceDeliveryRecordsPageQuery(theirs.Id)));
-    }
-
-    /// <summary>The records' own waits are over; the connection's stays.</summary>
-    private async Task ClearWaitsAsync(InterfaceConnection connection)
-    {
-        await using var db = CreateDb();
-        await db.InterfaceSendStates.IgnoreQueryFilters().Where(s => s.ConnectionId == connection.Id)
-            .ExecuteUpdateAsync(set => set.SetProperty(s => s.NextTryUtc, (DateTime?)null));
     }
 }

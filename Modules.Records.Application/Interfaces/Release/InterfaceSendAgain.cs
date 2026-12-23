@@ -21,7 +21,7 @@ namespace Modules.Records.Application.Interfaces.Release;
 // Whoever names a record, or few enough days, and then finds no line of it in the ledger learns that it was held back: so a record and a period are
 // sent again only by who both carries court orders out and reads the register (InterfaceSendAgain.RequireMayName). The failures of a cause name none.
 
-/// <summary>How many records are looked at again. One a court sealed or holds is not among them, whoever asks.</summary>
+/// <summary>How many records are looked at again. Of a period, one a court sealed or holds is not among them, whoever asks; of what failed, every one is.</summary>
 /// <param name="Left">How many of the cause did not fit in this one and still wait for a person.</param>
 public sealed record InterfaceSendAgainDto(int Records, int Left);
 
@@ -172,11 +172,15 @@ internal static class InterfaceSendAgain
     }
 
     /// <summary>
-    /// The next record of a connection whose other system was not answering goes out now, not after the wait: somebody turned it on again, or asked. Nothing for one that has no problem.
+    /// The next record of a connection goes out now, not after the wait: somebody turned it on again, or asked. Neither the wait for an other system that was
+    /// not answering holds it up, nor a record's own.
     /// </summary>
-    public static Task TryNowAsync(IApplicationDbContext db, Guid connectionId, DateTime nowUtc, CancellationToken cancellationToken) =>
-        db.InterfaceConnectionHealth.Where(h => h.ConnectionId == connectionId && h.NextProbeUtc > nowUtc)
+    public static async Task TryNowAsync(IApplicationDbContext db, Guid connectionId, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        await db.InterfaceSendStates.Where(s => s.ConnectionId == connectionId).EndWaitsAsync(nowUtc, cancellationToken);
+        await db.InterfaceConnectionHealth.Where(h => h.ConnectionId == connectionId && h.NextProbeUtc > nowUtc)
             .ExecuteUpdateAsync(set => set.SetProperty(h => h.NextProbeUtc, nowUtc).SetProperty(h => h.Revision, h => h.Revision + 1), cancellationToken);
+    }
 
     /// <summary>
     /// Refuses, first and whatever there is, who may not know what a court order holds back: the ruling of 23 December 2026 lets nothing tell them that a
@@ -195,6 +199,18 @@ internal static class InterfaceSendAgain
         db.TouchConcurrencyToken(connection);
         await db.SaveChangesAsync(cancellationToken);
     }
+}
+
+/// <summary>What the delivery worker shares with "send again".</summary>
+public static class InterfaceSendWaits
+{
+    /// <summary>
+    /// Those that wait after a failed try are tried now: what they waited for is over. How often they were tried stays. The row version is left alone: a try
+    /// that begins or ends at the same moment says itself when the next one is.
+    /// </summary>
+    public static Task EndWaitsAsync(this IQueryable<InterfaceSendState> states, DateTime nowUtc, CancellationToken cancellationToken) =>
+        states.Where(s => s.DueSinceUtc != null && s.TryId == null && s.NextTryUtc > nowUtc)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.NextTryUtc, nowUtc), cancellationToken);
 }
 
 public sealed class SendInterfaceRecordAgainHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)

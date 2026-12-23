@@ -24,8 +24,8 @@ public sealed record InterfaceMessagesSentBackDomainEvent(
     int Messages) : DomainEvent;
 
 /// <summary>
-/// A person had many of a connection's records sent again (PR 12b): which, in words without a record (<paramref name="What"/>), and how many. A record a
-/// court sealed or holds is not in the number.
+/// A person had many of a connection's records sent again (PR 12b): which, in words without a record (<paramref name="What"/>), and how many. Of a period, a
+/// record a court sealed or holds is not in the number.
 /// </summary>
 public sealed record InterfaceRecordsSentAgainDomainEvent(
     Guid ConnectionId, Guid AgencyId, string ConnectionName, string What, int Records) : DomainEvent;

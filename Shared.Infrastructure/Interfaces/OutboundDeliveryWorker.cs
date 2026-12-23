@@ -90,7 +90,7 @@ public sealed class OutboundDeliveryWorker(
     ILogger<OutboundDeliveryWorker> logger) : BackgroundService
 {
     /// <summary>A try's reason when anything on our side failed.</summary>
-    public const string OurErrorReason = "An error on our side ended the try, logged by its kind and this record's send state. It is tried again.";
+    public const string OurErrorReason = "An error on our side ended the try, logged by its kind and this record's send state.";
 
     /// <summary>A try's reason when the other system did not answer in time. It may have the message.</summary>
     public const string TimedOutReason = "The other system did not answer in time.";
@@ -446,6 +446,7 @@ public sealed class OutboundDeliveryWorker(
         InterfaceDeliveryOutcome? outcome = null)
     {
         using var timeout = new CancellationTokenSource(LastSave);
+        var ended = false;
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -468,8 +469,11 @@ public sealed class OutboundDeliveryWorker(
                     logger.LogWarning("Interface connection {ConnectionId}: the other system does not take what it is sent ({Cause}). Its records wait, and one goes out per wait.",
                         served.Id, outcome!.Cause);
                 else if (turned is false)
+                {
                     logger.LogInformation("Interface connection {ConnectionId}: the other system answers again.", served.Id);
-                return;
+                    ended = true;
+                }
+                break;
             }
             catch (DbUpdateException) when (attempt < SaveTries)
             {
@@ -481,6 +485,25 @@ public sealed class OutboundDeliveryWorker(
                 logger.LogError(ex, "Send state {StateId} on interface connection {ConnectionId}: how the try ended could not be saved.", stateId, served.Id);
                 return;
             }
+        }
+        if (ended)
+            await LetTheRestGoAsync(served, timeout.Token);
+    }
+
+    /// <summary>The records that were tried while the other system did not answer have a wait of their own, which was for that: they go now, with the others.</summary>
+    private async Task LetTheRestGoAsync(Served served, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = ScopeOf(served);
+            using var system = SystemAccess.Begin();
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().InterfaceSendStates.IgnoreQueryFilters()
+                .Where(s => s.ConnectionId == served.Id && s.JurisdictionId == served.JurisdictionId && s.AgencyId == served.AgencyId && s.LastCause != InterfaceFailureCause.OurError)
+                .EndWaitsAsync(Now, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Interface connection {ConnectionId}: the records that were tried before go after their own waits.", served.Id);
         }
     }
 

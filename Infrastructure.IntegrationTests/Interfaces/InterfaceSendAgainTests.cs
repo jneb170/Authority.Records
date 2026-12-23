@@ -180,6 +180,29 @@ public sealed class InterfaceSendAgainTests : InterfaceDeliveryHarness
     }
 
     [Fact]
+    public async Task A_refused_record_that_was_held_back_since_is_a_failure_that_can_be_sent_again()
+    {
+        var connection = await SendingAsync();
+        var arrest = await ArrestAsync("AR-26-0719");
+        Loopback.Script(connection.Id, LoopbackStep.Refuse("Not one of our codes."));
+        await DeliverAsync();
+        await SetMarksAsync(arrest, RecordRestrictions.Sensitive);
+        await SayItChangedAsync(arrest);
+        await DeliverAsync();
+        Assert.Equal(InterfaceSendOutcome.Withheld, (await StateAsync(connection, arrest))!.Outcome);
+        await SetMarksAsync(arrest, RecordRestrictions.None);
+        await SayItChangedAsync(arrest);
+        await DeliverAsync();
+
+        var failure = await FailureAsync(connection);
+        Assert.Equal((InterfaceFailureCause.RecordRefused, InterfaceSendState.RefusedBeforeReason, 1), (failure.Cause, failure.Reason, failure.Records));
+        ActWith(new HashSet<string>(Permissions.Agency));
+        Assert.Equal(new InterfaceSendAgainDto(1, 0), await Send(new SendInterfaceFailuresAgainCommand(connection.Id, failure.Cause, failure.ReasonKey)));
+        await DeliverAsync();
+        Assert.Single(ArrivedAt(connection));
+    }
+
+    [Fact]
     public async Task A_period_sends_what_never_went_and_what_they_have_only_when_that_is_asked()
     {
         var before = await ArrestAsync("AR-26-0720");

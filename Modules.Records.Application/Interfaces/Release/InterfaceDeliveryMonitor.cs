@@ -17,7 +17,10 @@ namespace Modules.Records.Application.Interfaces.Release;
 // sent, by cause. Counts, never records: that a named record waits, failed or was looked at and not sent would tell of a court order
 // (rulings/1G.0.md, 23 December 2026). The one list of records is for who carries orders out and reads the register, whom it tells nothing new.
 
-/// <summary>What is wrong between a connection and its other system: its records wait, and one goes out after each wait to see.</summary>
+/// <summary>
+/// What is wrong between a connection and its other system: its records wait, and one goes out after each wait to see. Told only while records wait: with
+/// nothing to try there is no telling whether it still is.
+/// </summary>
 /// <param name="FailuresInRow">Tries that failed since the other system last answered.</param>
 /// <param name="NextTryUtc">When the next record goes out.</param>
 public sealed record InterfaceSendProblemDto(InterfaceFailureCause Cause, string Label, DateTime SinceUtc, int FailuresInRow, DateTime NextTryUtc);
@@ -33,7 +36,7 @@ public sealed record InterfaceSendFailureDto(
 /// waits would say that a record missing from the ledger was held back. They are told when everything of the connection waits, for its other system or
 /// because it is paused.
 /// </param>
-/// <param name="Late">Of them, those that should have gone and did not, though the other system answers.</param>
+/// <param name="Late">Of them, those that should have gone and did not, though the connection is live and the other system answers.</param>
 /// <param name="LastSentUtc">When a record last arrived.</param>
 /// <param name="SendAgainRefusal">Why nothing can be sent again on it now; null when it can.</param>
 public sealed record InterfaceDeliveryDto(
@@ -119,7 +122,8 @@ internal static class InterfaceSendReading
 
     /// <summary>
     /// Those due that should have been looked at by <paramref name="byUtc"/> though nothing holds them up: not one of many sent again at once, which take
-    /// their time, nor of a connection whose other system does not answer, or that was turned on or answered again since then.
+    /// their time, nor of a connection whose other system does not answer, or that was turned on or answered again since then. For live connections: what is
+    /// due on a paused one waits for it to be turned on.
     /// </summary>
     public static IQueryable<InterfaceSendState> LateSince(this IQueryable<InterfaceSendState> states, IApplicationDbContext db, DateTime byUtc) =>
         states.Where(s => s.DueSinceUtc != null && !s.BehindOthers && (s.TryingSinceUtc ?? s.NextTryUtc ?? s.RaisedUtc) <= byUtc
@@ -128,8 +132,8 @@ internal static class InterfaceSendReading
                                                                      && c.Kind == InterfaceConnectionChangeKinds.StatusChanged && c.ChangedAtUtc > byUtc));
 
     /// <summary>
-    /// What is wrong with the agency's sending since <paramref name="byUtc"/> or longer, by connection: an other system that does not answer, records that could not be sent since
-    /// <paramref name="recentUtc"/>, and records that are late.
+    /// What is wrong with the agency's sending since <paramref name="byUtc"/> or longer, by connection: an other system that does not answer while records wait for it, records
+    /// that could not be sent since <paramref name="recentUtc"/>, and records that are late.
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, Problem>> ProblemsAsync(
         IApplicationDbContext db, Guid agencyId, DateTime byUtc, DateTime recentUtc, CancellationToken cancellationToken)
@@ -137,12 +141,14 @@ internal static class InterfaceSendReading
         var states = db.InterfaceSendStates.AsNoTracking().Where(s => s.AgencyId == agencyId);
         var health = await db.InterfaceConnectionHealth.AsNoTracking()
             .Where(h => h.AgencyId == agencyId && h.NextProbeUtc != null && h.FailingSinceUtc <= byUtc)
-            .Select(h => new { h.ConnectionId, h.Cause, Since = h.FailingSinceUtc!.Value })
+            .Select(h => new { h.ConnectionId, h.Cause, Since = h.FailingSinceUtc!.Value, HasWaiting = states.Any(s => s.ConnectionId == h.ConnectionId && s.DueSinceUtc != null) })
             .ToDictionaryAsync(h => h.ConnectionId, cancellationToken);
+        var troubled = health.Keys.ToList();
+        // Where the other system has not answered for so long, the last record to use up its tries is told of at once: the alert does not go away in between.
         var failed = await states.Failed().Where(s => s.OutcomeUtc >= recentUtc)
             .GroupBy(s => s.ConnectionId)
             .Select(g => new { ConnectionId = g.Key, Records = g.Count(), Since = g.Min(s => s.OutcomeUtc)!.Value, Latest = g.Max(s => s.OutcomeUtc)!.Value })
-            .Where(g => g.Since <= byUtc)
+            .Where(g => g.Since <= byUtc || troubled.Contains(g.ConnectionId))
             .ToDictionaryAsync(g => g.ConnectionId, cancellationToken);
         var late = await states.LateSince(db, byUtc)
             .GroupBy(s => s.ConnectionId)
@@ -155,9 +161,11 @@ internal static class InterfaceSendReading
             })
             .ToDictionaryAsync(g => g.ConnectionId, cancellationToken);
 
-        return health.Keys.Union(failed.Keys).Union(late.Keys).ToDictionary(id => id, id =>
+        // With nothing left to send, nothing would ever find out that it answers again.
+        var waitedFor = health.Values.Where(h => h.HasWaiting).ToDictionary(h => h.ConnectionId);
+        return waitedFor.Keys.Union(failed.Keys).Union(late.Keys).ToDictionary(id => id, id =>
         {
-            var (h, f, l) = (health.GetValueOrDefault(id), failed.GetValueOrDefault(id), late.GetValueOrDefault(id));
+            var (h, f, l) = (waitedFor.GetValueOrDefault(id), failed.GetValueOrDefault(id), late.GetValueOrDefault(id));
             return new Problem(h?.Cause, f?.Records ?? 0, l?.Records ?? 0,
                 new[] { h?.Since, f?.Since, l?.Since }.Min()!.Value, new[] { h?.Since, f?.Latest, l?.Latest }.Max()!.Value);
         });
@@ -194,18 +202,18 @@ public sealed class GetInterfaceDeliveriesHandler(IApplicationDbContext db, ITen
                 f.LastCause, InterfaceKindLabels.Of(f.LastCause), f.LastReason, InterfaceMessageReading.ReasonKeyOf(f.LastReason ?? string.Empty), f.Records, f.First!.Value, f.Last!.Value));
 
         return new InterfaceDeliveriesDto(
-            connections.Where(c => ruled.Contains(c.Id) || waiting.ContainsKey(c.Id) || failures.Contains(c.Id) || request.ConnectionId is not null)
+            connections.Where(c => ruled.Contains(c.Id) || waiting.ContainsKey(c.Id) || failures.Contains(c.Id))
                 .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.Id)
                 .Select(c =>
                 {
-                    var problem = health.GetValueOrDefault(c.Id) is { } h
+                    var problem = waiting.ContainsKey(c.Id) && health.GetValueOrDefault(c.Id) is { } h
                         ? new InterfaceSendProblemDto(h.Cause, InterfaceKindLabels.ProblemOf(h.Cause), h.FailingSinceUtc!.Value, h.FailuresInRow, h.NextProbeUtc!.Value)
                         : null;
                     var allWait = problem is not null || c.Status == InterfaceConnectionStatus.Paused;
                     return new InterfaceDeliveryDto(
                         c.Id, c.Name, c.Status, problem,
                         leavesOut && !allWait ? null : waiting.GetValueOrDefault(c.Id),
-                        late.GetValueOrDefault(c.Id),
+                        c.Status == InterfaceConnectionStatus.Live ? late.GetValueOrDefault(c.Id) : 0,
                         failures[c.Id].OrderByDescending(f => f.LastUtc).ThenBy(f => f.ReasonKey, StringComparer.Ordinal).ToList(),
                         sent.GetValueOrDefault(c.Id),
                         InterfaceSendAgain.Refusal(c.Status, ruled.Contains(c.Id)));
