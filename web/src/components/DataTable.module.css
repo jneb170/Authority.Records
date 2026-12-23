@@ -172,6 +172,15 @@
   border-bottom: var(--border-width) solid var(--color-border);
 }
 
+/* Over a table it is one control, not a line of its own, and the header under it no longer has the wrapper's corners. */
+.wrapper[data-layout='table'] .phoneSort > * {
+  max-width: 24rem;
+}
+
+.wrapper[data-sort-control] .th {
+  border-radius: 0;
+}
+
 .wrapper[data-layout='cards'] .thead {
   position: absolute;
   width: 1px;
