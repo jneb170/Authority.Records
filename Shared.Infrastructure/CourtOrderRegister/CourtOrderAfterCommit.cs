@@ -286,6 +286,8 @@ public sealed class CourtOrderAfterCommit(
         entries.RemoveAll(e => !lines.Contains(e.Id) && again.Lines?.Contains(e.LineId) != true);
         if (entries.Count == 0)
             return;
+        // Who was taken out of a report is read by the name index, which is the jurisdiction's.
+        scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(entries[0].JurisdictionId);
         var journaled = entries.ToDictionary(e => e.Id, e => JsonSerializer.Deserialize<CourtOrderJournalContent>(e.Content, CourtOrderJournalFileStore.Json)!);
         var gone = entries.SelectMany(e => journaled[e.Id].Rows
                 .SelectMany(t => t.Value.Where(id => Guid.TryParse(id, out _)).Select(id => (Table: t.Key, Id: Guid.Parse(id), Line: e.LineId))))
@@ -325,14 +327,16 @@ public sealed class CourtOrderAfterCommit(
         // The trail as well: what such a request asked for, showed or changed.
         var looked = entries.Where(e => again.Lines is null || again.Lines.Contains(e.LineId)).ToList();
         var ended = again.Lines is not null ? again.At : looked.Max(e => Earlier(e.CompletedAtUtc!.Value, e.WrittenAtUtc + SweepAgainAfter));
+        var said = looked.Select(e => new CourtOrderTrail.Line(e.LineId, e.Disposition, journaled[e.Id])).ToList();
         var emptied = await tombstones.ReplaceAsync(db, new AuditTombstoneRequest(entries[0].JurisdictionId)
         {
             Removed = await CourtOrderTrail.GoneAsync(tables, rows, cancellationToken),
             Numbers = _numbers.GetValueOrDefault(orderId, new Dictionary<(string, long), Guid>()),
-            Changed = await CourtOrderTrail.ChangedAsync(
-                db, walk, orderId, looked.Select(e => new CourtOrderTrail.Line(e.LineId, e.Disposition, journaled[e.Id])).ToList(), cancellationToken),
+            Changed = await CourtOrderTrail.ChangedAsync(db, walk, orderId, said, cancellationToken),
+            People = (await CourtOrderTrail.PeopleAsync(db, entries[0].AgencyId, orderId, said, cancellationToken)).People,
             ChangedBeforeUtc = ended,
             PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
+            WithWhatWasAsked = true,
             WrittenSinceUtc = (again.Lines is not null ? again.At : looked.Min(e => e.WrittenAtUtc)) - LongestRequest,
         }, cancellationToken);
         // A month being prepared for the state may have read the record before it went, and says so only once it is written. Asked

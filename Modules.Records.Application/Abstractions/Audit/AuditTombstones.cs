@@ -39,7 +39,7 @@ public sealed record AuditTombstoneRequest(Guid JurisdictionId)
 {
     /// <summary>
     /// The ids of what is gone: whole records, and rows of theirs. An entry that names one anywhere loses its message, its payload and
-    /// that id, and one that only lists it among others loses it from the list.
+    /// that id, and one that only lists it among others loses it from the list (and see <see cref="WithWhatWasAsked"/>).
     /// </summary>
     public IReadOnlyDictionary<Guid, Guid> Removed { get; init; } = new Dictionary<Guid, Guid>();
 
@@ -62,6 +62,12 @@ public sealed record AuditTombstoneRequest(Guid JurisdictionId)
     /// People taken out of a record of <see cref="Changed"/>: an entry from before <see cref="ChangedBeforeUtc"/> that names both loses the person.
     /// </summary>
     public IReadOnlyCollection<AuditPersonOnRecord> People { get; init; } = [];
+
+    /// <summary>
+    /// Whether an entry that listed any of it among others loses its payload too: what somebody asked for, a name typed into the search that
+    /// found it among them. Without it, such an entry loses no more than its place in the list. One of which nothing listed is left loses it either way.
+    /// </summary>
+    public bool WithWhatWasAsked { get; init; }
 
     /// <summary>Only entries from then on, where the earlier ones were done before; null for all.</summary>
     public DateTime? WrittenSinceUtc { get; init; }

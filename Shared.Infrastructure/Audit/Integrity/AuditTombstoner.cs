@@ -221,6 +221,8 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
     /// <summary>What a request asks of one entry.</summary>
     private sealed class Judge
     {
+        private const string NothingAsked = "{}";
+
         private readonly AuditTombstoneRequest _request;
         private readonly ILookup<Guid, AuditPersonOnRecord> _peopleOf;
         private readonly HashSet<Guid> _ids;
@@ -265,15 +267,18 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
                 ? named.Select(id => _request.Changed.TryGetValue(id, out var key) ? key : (Guid?)null).FirstOrDefault(key => key is not null)
                 : null;
 
-            // An entry about it loses all it says. One that lists several, and has the first on the row itself, loses that one: what was
-            // searched for, or how many were found, is not the record's.
-            var isAbout = text is not null || (own is not null && subjects.Count == 0) || (stamped is not null && own is null);
+            // An entry about it loses all it says, and so does one of which nothing it listed is left. One that lists others too has the first on the
+            // row itself and loses that one; how many were found is not the record's, and what was asked for can be, when it was a name.
+            var isLast = lost.Count > 0 && (own is not null || row.AggregateId == Guid.Empty)
+                && subjects.Except(lost.Select(l => l.Subject)).All(s => s.RecordId is null && s.RecordNumber is null);
+            var isAbout = text is not null || (own is not null && subjects.Count == 0) || (stamped is not null && own is null) || isLast;
+            var isAsked = lost.Count > 0 && _request.WithWhatWasAsked && row.Payload != NothingAsked;
             var numbers = lost.Select(l => l.Subject.RecordNumber).Append(own is null ? null : row.RecordNumber).OfType<long>().ToHashSet();
             var parts = AuditContentParts.None;
             if (row.Message != AuditTombstone.Message
                 && (isAbout || (changed is not null && !_request.PlainMessages.Contains(row.EventType)) || numbers.Any(n => Mentions(row.Message, n))))
                 parts |= AuditContentParts.Message;
-            if (row.Payload != AuditTombstone.Payload && (isAbout || changed is not null || numbers.Any(n => Mentions(row.Payload, n))))
+            if (row.Payload != AuditTombstone.Payload && (isAbout || isAsked || changed is not null || numbers.Any(n => Mentions(row.Payload, n))))
                 parts |= AuditContentParts.Payload;
             if (own is not null)
                 parts |= AuditContentParts.Record;

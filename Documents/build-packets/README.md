@@ -140,8 +140,8 @@ No unbuilt dependency at `b3c335b`:
   catalogue and `SetUserRolesCommand`; 5b, 5c, 6, 7 and 8a follow from those two.
 - **1.13 PR 3b before 1.14 PR 6** (3b is built, #796); **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4c**,
   whose contact search carries the protected-name exclusion (1.14 PRs 3a and 3b are on `master`).
-- **1.20 PR 9 and 1.17 PR 6:** 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
-  December). Neither waits for the other; whichever lands second wires the call.
+- **1.17 PR 6 after 1.20 PR 9** (built): 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
+  December), and wires the call.
 - **1.12 and 1.13** both change `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location
   screen (1.12 PR 8 against 1.13 PR 5; 5b is built, so 1.12 PR 8 keeps the location's "Organizations here" card,
   `OrganizationsHere.tsx`). One item at a time is cheapest. 1.13 PR 3b's strong match compares
@@ -188,7 +188,7 @@ No unbuilt dependency at `b3c335b`:
 - **1.8**: 1.22 and 3.2's attachments wait for it.
 - **1.6I PR 4 (4b) after 1.8 PR 2**, whose `IRecordFileStore` it implements on S3; **1.6 PR 6 (the scanner, written as 1.6I PR 9) after 1.8 PR 4a**.
   1.6I PR 2 moves the start-up data steps of `Program.cs` into a prepare list: a PR of another item that adds a data
-  step (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5, 1.20 PR 4 and PR 9, 1.3R PR 8b) adds it there once PR 2 has merged.
+  step (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5, 1.20 PR 4, 1.3R PR 8b) adds it there once PR 2 has merged.
   **1.20 PR 4 and 1.6I PR 4**: the court-order journal is a file on a volume, which the AWS platform does not
   have. 1.20 PR 4 is built (4b, 4c), so 1.6I PR 4 gives it an S3 home (the 1.6I specification's "Risks"). After 1.6I PR 3 a new
   hosted service reports to the worker status, and after PR 8 (8a) it waits for leadership (1.8 PR 3b's sweeper among them).
@@ -264,7 +264,7 @@ Counts are packets whose "Files" list names the file.
 
 Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N, 1.15);
 **access** (1.3 PR 7, 1.3R); **sign-in** (1.5; shares the accounts database with 1.3R PR 5b onward);
-**audit** (1.20 PR 9); **court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
+**court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
 **new modules** (1.11, 1.17, 1.8: new folders, meeting others only in the shared files above);
 **leftovers** (1.25, 1.9 PR 7, #134); **layout** (1.23: no server code, but it meets every
 React PR in the shared components and the feature folders). Two PRs with a records migration can still run side
@@ -284,11 +284,8 @@ builder takes the recommendation and notes it in the PR. These should be answere
   possible-matches check still shows a protected victim's record, kept so by default (`Documents/rulings/1.14.md`);
   the choice that closes that gap stays open for the owner ([1.14-attack-notes](1.14-attack-notes.md), question 1).
   It holds no PR.
-- **1.20 PR 9 and 1.6 PR 13:** the subject rows are answered (#620: updated in place, `Documents/rulings/1.20.md`).
-  Open since the attack of 9 December ([1.20-attack-notes](1.20-attack-notes.md), question 2): 1.6 PR 13 takes
-  update rights on the audit tables from the application's database roles, and a tombstone is an update.
-  Recommended: a database function, owned by a role of its own, that can write only the tombstone. Until the
-  answer 1.20 PR 9 does not start and 1.6 PR 13 does not build its audit grants (its rotation may go ahead).
+- **1.20 PR 9 and 1.6 PR 13:** answered ([rulings/1.20.md](../rulings/1.20.md), 9 and 23 December) and built by 1.20 PR 9: a
+  tombstone is written in place, by one database function that 1.6 PR 13 gives to a role of its own. Its audit grants wait for nothing.
 - **1.20 PR 4 (4b):** what an expunction does to a NIBRS report the state accepted and to the kept submission file
   ([1.20-attack-notes](1.20-attack-notes.md), question 1). Until answered 4b refuses such an order; 4a does not wait.
 - **1.3R PR 8a:** state kept in the accounts database survives the demo reset while
@@ -401,7 +398,6 @@ Attacked before PR 4 (9 December), against 1.6, 1.6I, 1.4, 1.11 and 1.15: [1.20-
 | [1.20-pr6](1.20-pr6.md) | Restrict from the public (nondisclosure) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
 | [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a, 7b, 7c | 1.20 PR 4 (4b); 7a needs nothing |
 | [1.20-pr8](1.20-pr8.md) | Re-identify (mistaken identity) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) and 5 |
-| [1.20-pr9](1.20-pr9.md) | audit tombstones | M | Opus `xhigh` |  | 1.20 PR 4 (5 and 8 for their rows); the attack notes' question 2 answered |
 | [1.20-pr10](1.20-pr10.md) | the certificate and letters, verification and the reduction, the reach test suite and the restore check | L | Opus `xhigh` | proposed | 1.20 PR 4, 5 and 9 (6 to 8 for their lines) |
 | [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | L | Opus `xhigh` | 11a, 11c, 11b | 1.20 PR 4 to 10 |
 | [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |

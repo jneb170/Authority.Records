@@ -93,6 +93,9 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
         var r = await ArrestWithEverythingAsync();
         var viewed = await AccessedAsync(DateTime.UtcNow, $"Viewed arrest {await NumberOfAsync(r.ArrestId)}.", $$"""{"Id":"{{r.ArrestId}}"}""",
             new AuditSubject(AuditSubjects.Arrest, r.ArrestId, await NumberOfAsync(r.ArrestId)));
+        // Somebody typed the name of the person arrested, and found the arrest and another.
+        var searched = await AccessedAsync(DateTime.UtcNow, "Searched (SearchAll): 2 results.", """{"Term":"Marlowe Quillfeather"}""",
+            AuditSubject.ById(AuditSubjects.Arrest, r.ArrestId), new AuditSubject(AuditSubjects.Arrest, Guid.NewGuid(), 990016));
         await SealAndVerifyAsync();
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         // What an entry says of who, what kind of thing and when.
@@ -109,6 +112,7 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
 
         Assert.Empty(before.Except(await ActsAsync()));
         await AssertEmptiedAsync(viewed);
+        Assert.Equal(("Searched (SearchAll): 2 results.", AuditTombstone.Payload), ((await EntryOfTrailAsync(searched)).Message, (await EntryOfTrailAsync(searched)).Payload));
         await SealAndVerifyAsync();
         // What backs a replacement names no record, no order and nobody, and nothing leads from it to who carried the order out.
         await using var db = CreateDb();
@@ -186,6 +190,11 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
         await using var after = CreateDb();
         var count = await after.CourtOrderStoreCounts.SingleAsync(c => c.OrderId == orderId && c.Store == "AuditTrailEntries");
         Assert.Equal((3, 3), (count.Found, count.Cleared));
+        // Somebody is told, once, by the order and by numbers alone: nothing else says that the system emptied what no request asked it to.
+        var told = Assert.Single(await RowsOfTheCheckAsync());
+        Assert.Equal((AuditCategories.Integrity, IntegrityActions.RestoredEntriesEmptied, orderId, "Critical"), (told.Category, told.ActionType, told.AggregateId, told.Severity));
+        Assert.Equal("""{"entries":3,"listed":0,"peopleKnown":true}""", told.Payload);
+        Assert.Single(await AlertsAsync());
         // Somebody who asks for the record by an old link says nothing new, and the check does not go on about it.
         var asked = await AccessedAsync(DateTime.UtcNow, "Not found: view.", "{}", AuditSubject.ById(AuditSubjects.Arrest, r.ArrestId));
         Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
@@ -222,5 +231,44 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
         var emptied = await EntryOfTrailAsync(old);
         Assert.Equal((r.IncidentId, "Incident updated.", AuditTombstone.Payload), (emptied.AggregateId, emptied.Message, emptied.Payload));
         Assert.Equal("""{"Details":"The door was open."}""", (await EntryOfTrailAsync(since)).Payload);
+    }
+
+    /// <summary>
+    /// An entry that has the person and the report together says that they were on it. The journal does not say who was, and the register does: also for a
+    /// request that was running, and for an entry that came back.
+    /// </summary>
+    [Fact]
+    public async Task An_entry_that_names_the_person_with_the_report_loses_the_person_whenever_it_is_found()
+    {
+        var r = await SharedReportAsync();
+        Task<Guid> OpenedTogetherAsync(DateTime at) => AccessedAsync(at, "Viewed incident and 1 more (GetPeopleOnReport).", "{}",
+            AuditSubject.ById(AuditSubjects.Incident, r.IncidentId), AuditSubject.ById(AuditSubjects.Name, r.PersonId), AuditSubject.ById(AuditSubjects.Name, r.VictimId));
+        async Task<List<Guid?>> ListedAsync(Guid entry)
+        {
+            await using var db = CreateDb();
+            return await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(s => s.AuditEntryId == entry).OrderBy(s => s.Ordinal).Select(s => s.RecordId).ToListAsync();
+        }
+        Guid?[] left = [r.IncidentId, null, r.VictimId];
+        var before = await OpenedTogetherAsync(DateTime.UtcNow.AddMinutes(-1));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        await CarryOutAsync(orderId);
+        Assert.Equal(left, await ListedAsync(before));
+
+        // A request that began before the order was carried out, which here was eleven minutes ago.
+        var ago = CourtOrderAfterCommit.SweepAgainAfter + TimeSpan.FromMinutes(1);
+        var meanwhile = await OpenedTogetherAsync(DateTime.UtcNow - ago - TimeSpan.FromMinutes(1));
+        await CompletedAsync(ago);
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+        Assert.Equal(left, await ListedAsync(meanwhile));
+
+        await using var accounts = CreateAccountsDb();
+        var carriedOut = await accounts.CourtOrderJournalEntries.MaxAsync(e => e.WrittenAtUtc);
+        var restored = await OpenedTogetherAsync(carriedOut.AddDays(-2));
+        Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0), await CheckAsync());
+        Assert.Equal(left, await ListedAsync(restored));
+        // The person's own record stays, and so does what was done with it alone.
+        var alone = await AccessedAsync(carriedOut.AddDays(-2), "Viewed name (GetName).", "{}", AuditSubject.ById(AuditSubjects.Name, r.PersonId));
+        await CheckAsync();
+        Assert.Equal(r.PersonId, (await EntryOfTrailAsync(alone)).AggregateId);
     }
 }

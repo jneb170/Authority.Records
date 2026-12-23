@@ -97,7 +97,7 @@ internal static class AuditLogQueryExecutor
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
                     withheld ? WithheldMessage : aboutName ? AuditLogNameRows.WithheldMessage : restricted ? RestrictedMessage
                         : pseudonym ? AuditLogPseudonyms.WithheldMessage : x.Message,
-                    shownAs[x.Id].TextWithheld ? string.Empty : x.Payload,
+                    shownAs[x.Id].TextWithheld || HoldsDigests(x) ? string.Empty : x.Payload,
                     withheld || (linked && link!.Deleted),
                     restricted,
                     pseudonym,
@@ -426,6 +426,13 @@ internal static class AuditLogQueryExecutor
         return query.Where(x => allowed.Contains(x.Id));
     }
 
+    /// <summary>
+    /// The row that backs a removed content (roadmap 1.20 PR 9) holds the digest of what it was, for the checks of the chains. It is shown to nobody and no
+    /// search matches it: of an entry that said little more than a record's number, somebody could find the number by trying them all.
+    /// </summary>
+    private static bool HoldsDigests(AuditLogReadModel row) =>
+        row.Category == AuditCategories.Integrity && row.ActionType == IntegrityActions.Redaction;
+
     /// <summary>A row whose message or payload holds any of <paramref name="tokens"/>, each matched whole as it is written.</summary>
     private static Expression<Func<AuditLogReadModel, bool>> HoldsAny(IReadOnlyList<string> tokens)
     {
@@ -433,7 +440,8 @@ internal static class AuditLogQueryExecutor
         Expression body = Expression.Constant(false);
         foreach (var token in tokens)
         {
-            Expression<Func<AuditLogReadModel, bool>> holds = x => x.Message.Contains(token) || x.Payload.Contains(token);
+            Expression<Func<AuditLogReadModel, bool>> holds = x => x.Message.Contains(token)
+                || (x.Payload.Contains(token) && x.ActionType != IntegrityActions.Redaction);
             body = Expression.OrElse(body, new ParameterSwap(holds.Parameters[0], row).Visit(holds.Body));
         }
         return Expression.Lambda<Func<AuditLogReadModel, bool>>(body, row);

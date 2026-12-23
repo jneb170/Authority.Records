@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Tests.ReadModels;
@@ -184,6 +185,36 @@ public sealed class GetAuditLogsHandlerTests
             Source = Modules.Records.Application.Abstractions.Audit.AuditSources.System,
             Message = $"{category} row.",
         }, userDisplayName: null);
+
+    /// <summary>
+    /// The digest of a content that was removed (roadmap 1.20 PR 9) is for the checks of the chains: of an entry that said little more than a record's
+    /// number, trying them all would tell which it was.
+    /// </summary>
+    [Fact]
+    public async Task What_backs_a_removed_content_is_listed_without_its_digests_and_is_not_found_by_them()
+    {
+        await using var db = AuditLogTestDbContext.Create();
+        var digest = new string('a', 60) + "1234";
+        AuditLogReadModel Row(string action) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = AuditCategories.Integrity, ActionType = action, EventType = "AuditTombstoner", Outcome = AuditOutcomes.Succeeded, Severity = "Information",
+            OccurredOnUtc = DateTime.UtcNow, Source = AuditSources.System, Subjects = [AuditSubject.ById(AuditSubjects.AuditEntry, Guid.NewGuid())],
+            Message = "The content of an audit entry was removed.", Payload = $$"""{"contentDigest":"{{digest}}"}""",
+        }, null);
+        db.AuditLogReadModels.AddRange(Row(IntegrityActions.Redaction), Row(IntegrityActions.RetentionApplied));
+        await db.SaveChangesAsync(CancellationToken.None);
+        var handler = new GetSuperAuditLogsHandler(db, new FakeUserLookupService());
+        async Task<List<(string, string)>> FoundAsync(string? search) =>
+            (await handler.Handle(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(SearchText: search, Scope: AuditLogScopes.System)), CancellationToken.None))
+            .Items.Select(i => (i.ActionType, i.Payload)).OrderBy(i => i.ActionType, StringComparer.Ordinal).ToList();
+
+        var shown = await FoundAsync(null);
+
+        Assert.Equal([IntegrityActions.Redaction, IntegrityActions.RetentionApplied], shown.Select(s => s.Item1));
+        Assert.Equal((string.Empty, true), (shown[0].Item2, shown[1].Item2.Contains(digest, StringComparison.Ordinal)));
+        Assert.Equal(IntegrityActions.RetentionApplied, Assert.Single(await FoundAsync(digest)).Item1);
+        Assert.Equal(2, (await FoundAsync("content of an audit entry")).Count);
+    }
 
     private sealed class RolesUser(params string[] roles) : ICurrentUserContext
     {

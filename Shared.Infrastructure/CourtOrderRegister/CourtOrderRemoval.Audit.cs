@@ -45,6 +45,7 @@ internal sealed partial class CourtOrderRemoval
             Changed = changed,
             ChangedBeforeUtc = DateTime.UtcNow,
             PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
+            WithWhatWasAsked = true,
             People = _reportsCleared.Values.SelectMany(r => r.People.Select(name => new AuditPersonOnRecord(name, r.Incident, r.Line)))
                 .Concat(_casesCleared.SelectMany(c => c.Value.People.Select(name => new AuditPersonOnRecord(name, c.Key, c.Value.Line))))
                 .Where(p => lines.Contains(p.Key)).ToList(),

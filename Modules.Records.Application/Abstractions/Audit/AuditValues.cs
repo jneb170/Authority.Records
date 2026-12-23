@@ -110,6 +110,12 @@ public static class IntegrityActions
     public const string RestoredRecordsShown = "RestoredRecordsShown";
 
     /// <summary>
+    /// The audit trail said again, as after a restore of it, or still, what a court order had removed, and the system emptied those entries
+    /// (roadmap 1.20 PR 9, D27, D29). The row names the order and counts.
+    /// </summary>
+    public const string RestoredEntriesEmptied = "RestoredEntriesEmptied";
+
+    /// <summary>
     /// The content of an audit entry was removed, because the record it was about was (roadmap 1.20 PR 9): the row names the
     /// entry and two digests, by which the chains still verify, and never why (D25). It is written in the same transaction, and
     /// a content removed without one is a break.

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.ReadModels;
@@ -61,18 +62,10 @@ internal static class CourtOrderTrail
         AppDbContext db, CourtOrderWalk walk, Guid orderId, IReadOnlyCollection<Line> lines, CancellationToken cancellationToken)
     {
         var changed = new Dictionary<Guid, Guid>();
-        var reports = lines.Where(l => l.Disposition == CourtOrders.Obliterate)
-            .Select(l => (Table: CourtOrderRemoval.TableOf(l.Content.RecordType), Id: l.Content.RecordId, Line: l.Id)).DistinctBy(r => r.Id).ToList();
-        if (reports.Count > 0)
-        {
-            var kept = await KeptAsync(db, orderId, cancellationToken);
-            var incidents = reports.Where(r => r.Table == "Incidents").ToDictionary(r => r.Id, r => r.Line);
-            var ids = incidents.Keys.ToList();
-            var cases = (await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.IncidentId))
-                .Select(c => new { c.Id, c.IncidentId }).ToListAsync(cancellationToken)).Select(c => (Table: "Cases", c.Id, Line: incidents[c.IncidentId]));
-            foreach (var (id, line) in await RowsOfAsync(walk, [.. reports, .. cases.Where(c => !kept.Has("Cases", c.Id))], kept, cancellationToken))
+        var (records, kept) = await RecordsAsync(db, orderId, lines, cancellationToken);
+        if (records.Count > 0)
+            foreach (var (id, line) in await RowsOfAsync(walk, records, kept, cancellationToken))
                 changed.TryAdd(id, line);
-        }
 
         var texts = lines.SelectMany(l => (l.Content.Texts ?? []).Where(t => t.Spans.Length > 0).Select(t => (Row: (t.Table, Id: Guid.Parse(t.Id)), Line: l.Id)))
             .GroupBy(t => t.Row).ToDictionary(g => g.Key, g => g.First().Line);
@@ -89,6 +82,40 @@ internal static class CourtOrderTrail
                 }
         }
         return changed;
+    }
+
+    /// <summary>The reports and the cases a person was taken out of, a report's cases with it, and what the order leaves as it is.</summary>
+    private static async Task<(IReadOnlyList<(string Table, Guid Id, Guid Line)> Records, CourtOrderRows Kept)> RecordsAsync(
+        AppDbContext db, Guid orderId, IEnumerable<Line> lines, CancellationToken cancellationToken)
+    {
+        var reports = lines.Where(l => l.Disposition == CourtOrders.Obliterate)
+            .Select(l => (Table: CourtOrderRemoval.TableOf(l.Content.RecordType), Id: l.Content.RecordId, Line: l.Id)).DistinctBy(r => r.Id).ToList();
+        if (reports.Count == 0)
+            return ([], new CourtOrderRows());
+        var kept = await KeptAsync(db, orderId, cancellationToken);
+        var incidents = reports.Where(r => r.Table == "Incidents").ToDictionary(r => r.Id, r => r.Line);
+        var ids = incidents.Keys.ToList();
+        var cases = (await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.IncidentId))
+            .Select(c => new { c.Id, c.IncidentId }).ToListAsync(cancellationToken)).Select(c => (Table: "Cases", c.Id, Line: incidents[c.IncidentId]));
+        return ([.. reports, .. cases.Where(c => !kept.Has("Cases", c.Id))], kept);
+    }
+
+    /// <summary>
+    /// Who was taken out of each of those, by the register: the journal does not say. <c>AllKnown</c> is false when the register does not either, of some line.
+    /// </summary>
+    public static async Task<(IReadOnlyList<AuditPersonOnRecord> People, bool AllKnown)> PeopleAsync(
+        AppDbContext db, Guid agencyId, Guid orderId, IReadOnlyCollection<Line> lines, CancellationToken cancellationToken)
+    {
+        var (records, _) = await RecordsAsync(db, orderId, lines, cancellationToken);
+        if (records.Count == 0)
+            return ([], true);
+        var nameOf = await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => o.Id == orderId)
+            .SelectMany(o => o.ScopeLines.Where(l => l.PersonNameId != null), (_, l) => new { l.Id, NameId = l.PersonNameId!.Value })
+            .ToDictionaryAsync(l => l.Id, l => l.NameId, cancellationToken);
+        var people = await CourtOrderInvolvements.PeopleAsync(db, RecordAccess.AllOf(agencyId), nameOf.Values.Distinct().ToList(), cancellationToken);
+        return (records.Where(r => nameOf.ContainsKey(r.Line))
+                .SelectMany(r => people[nameOf[r.Line]].Select(name => new AuditPersonOnRecord(name, r.Id, r.Line))).ToList(),
+            records.All(r => nameOf.ContainsKey(r.Line)));
     }
 
     /// <summary>Everything of the reports and the cases a person is taken out of that has an id of its own, with the line of each.</summary>
@@ -122,7 +149,7 @@ internal static class CourtOrderTrail
 
     /// <summary>
     /// Whether an entry from before <paramref name="before"/> still says any of it. Asked by what the indexes answer, the record an entry is
-    /// about and those it lists: where a restored trail has the others, it has these.
+    /// about and those it lists, a person with a report they were taken out of among them: where a restored trail has the others, it has these.
     /// </summary>
     public static async Task<bool> IsThereAsync(AppDbContext db, AuditTombstoneRequest request, DateTime before, CancellationToken cancellationToken)
     {
@@ -134,6 +161,20 @@ internal static class CourtOrderTrail
                || (gone.Count > 0 && await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(s => s.RecordId != null && gone.Contains(s.RecordId.Value))
                    .Join(entries, s => s.AuditEntryId, e => e.Id, (s, _) => s.Id).AnyAsync(cancellationToken))
                || (changed.Count > 0 && await entries.AnyAsync(
-                   e => changed.Contains(e.AggregateId) && e.Category == AuditCategories.Change && e.Payload != AuditTombstone.Payload, cancellationToken));
+                   e => changed.Contains(e.AggregateId) && e.Category == AuditCategories.Change && e.Payload != AuditTombstone.Payload, cancellationToken))
+               || await NamesAPersonAsync();
+
+        async Task<bool> NamesAPersonAsync()
+        {
+            var listed = db.Set<AuditEntrySubjectReadModel>().AsNoTracking();
+            foreach (var record in request.People.GroupBy(p => p.RecordId, p => (Guid?)p.NameId))
+            {
+                var names = record.ToList();
+                if (await listed.Where(s => s.RecordId == record.Key && listed.Any(p => p.AuditEntryId == s.AuditEntryId && names.Contains(p.RecordId)))
+                        .Join(entries, s => s.AuditEntryId, e => e.Id, (s, _) => s.Id).AnyAsync(cancellationToken))
+                    return true;
+            }
+            return false;
+        }
     }
 }

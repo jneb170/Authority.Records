@@ -60,6 +60,37 @@ public sealed class AuditTombstoneTests : IAsyncLifetime
         await AssertVerifiesAsync();
     }
 
+    /// <summary>What was typed into a search can be the person's name: it goes with the last of what was found, and with any of it where the caller asks.</summary>
+    [Fact]
+    public async Task What_was_asked_goes_with_all_that_was_found_and_with_some_of_it_where_the_caller_says_so()
+    {
+        var (name, arrest, stays) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        const string words = "Searched (SearchAll): 2 results.", asked = """{"Term":"Marlowe Quillfeather"}""";
+        var (ofName, ofArrest) = (AuditSubject.ById(AuditSubjects.Name, name), new AuditSubject(AuditSubjects.Arrest, arrest, 71402));
+        var both = await _h.AccessAsync(words, asked, AuditKind.Search, subjects: [ofName, ofArrest]);
+        var some = await _h.AccessAsync(words, asked, AuditKind.Search, subjects: [ofArrest, new AuditSubject(AuditSubjects.Arrest, stays, 71403)]);
+        var nothing = await _h.AccessAsync("Listed (GetArrests): 2 results.", "{}", AuditKind.List, subjects: [new AuditSubject(AuditSubjects.Arrest, stays, 71403), ofArrest]);
+        var other = await _h.AccessAsync(words, asked, AuditKind.Search, subjects: [new AuditSubject(AuditSubjects.Arrest, stays, 71403), AuditSubject.ById(AuditSubjects.Name, Guid.NewGuid())]);
+
+        // One order after another: the entry still lists what the first left.
+        await _h.TombstoneAsync(Removal(name));
+        Assert.Equal((words, asked), await WordsAsync(both));
+        await _h.TombstoneAsync(Removal(arrest));
+        Assert.Equal((AuditTombstone.Message, AuditTombstone.Payload), await WordsAsync(both));
+        Assert.Equal((words, asked), await WordsAsync(some));
+
+        var later = await _h.AccessAsync(words, asked, AuditKind.Search, subjects: [ofArrest, new AuditSubject(AuditSubjects.Arrest, stays, 71403)]);
+        var listed = await _h.AccessAsync("Listed (GetArrests): 2 results.", "{}", AuditKind.List, subjects: [new AuditSubject(AuditSubjects.Arrest, stays, 71403), ofArrest]);
+        Assert.Equal(new AuditTombstoneCount(Line, 1, 2), Assert.Single(await _h.TombstoneAsync(Removal(arrest) with { WithWhatWasAsked = true })));
+
+        Assert.Equal((words, AuditTombstone.Payload), await WordsAsync(later));
+        Assert.Equal([(null, null), ((Guid?)stays, (long?)71403)], (await _h.SubjectsOfAsync(later)).Select(s => (s.RecordId, s.RecordNumber)));
+        foreach (var id in new[] { nothing, listed })
+            Assert.Equal(("Listed (GetArrests): 2 results.", "{}"), await WordsAsync(id));
+        Assert.Equal((words, asked), await WordsAsync(other));
+        await AssertVerifiesAsync();
+    }
+
     [Fact]
     public async Task A_number_is_known_from_the_request_or_from_an_entry_that_has_it_beside_the_id()
     {
