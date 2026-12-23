@@ -11,6 +11,12 @@ public sealed class InterfaceSystemsOptions
     /// <summary>Calls a minute one key may make; the next answers 429 <c>rate-limited</c>.</summary>
     public int RequestsPerMinute { get; init; } = 600;
 
+    /// <summary>Calls of one key that may be under way at once; the next answers 429 <c>rate-limited</c>.</summary>
+    public int CallsAtOnce { get; init; } = 10;
+
+    /// <summary>How long a message has to arrive once its call began; then 408 <c>message-timeout</c>, and its place is free.</summary>
+    public int MessageTimeoutSeconds { get; init; } = 30;
+
     /// <summary>
     /// Refused calls a minute from one address that are told their key is not valid; the next answer 429 <c>rate-limited</c>.
     /// A good key from the same address is let in whatever the others did.

@@ -85,7 +85,7 @@ if (builder.Configuration.GetValue("Demo:Enabled", true))
     builder.Services.AddHostedService<DemoVisitorCleanupService>();
     // Roadmap 1G.0 PR 10: the invented dispatch system, its connector and what plays its side. No other host offers it.
     Shared.Infrastructure.Interfaces.InterfaceConnectorRegistration.AddInterfaceSimulators(builder.Services);
-    builder.Services.AddHostedService<NorthlineCadSimulator>();
+    builder.Services.AddNorthlineCadSimulator();
 }
 
 // Background duplicate scan of the Master Name Index. Registered here, in the one deployed host,
@@ -237,7 +237,9 @@ if (!app.Environment.IsDevelopment())
     // request's scope and still let the error page run.
     app.UseExceptionHandler(new ExceptionHandlerOptions { ExceptionHandlingPath = "/Error", CreateScopeForErrors = true });
     app.UseHsts();
-    app.UseMiddleware<CanonicalHostRedirectMiddleware>();
+    // Never a redirect for an outside system's call (roadmap 1G.0 PR 11): it would send its key to the address again, and a client
+    // that follows one from http:// has sent it readable. Its call is answered where it came, and refused over http://.
+    app.UseWhen(http => !Modules.Records.UI.Api.ApiRoutes.IsSystemsRequest(http), web => web.UseMiddleware<CanonicalHostRedirectMiddleware>());
 }
 
 // Unknown URLs never reach the Blazor Router under MapRazorComponents, so without this they rendered
@@ -257,7 +259,7 @@ app.UseMiddleware<StatusPageAsGetMiddleware>();
 // HTTP API requests (/api) get problem details for every error, never the HTML error pages above (roadmap 1.25).
 app.UseRecordsApiErrors();
 
-app.UseHttpsRedirection();
+app.UseWhen(http => !Modules.Records.UI.Api.ApiRoutes.IsSystemsRequest(http), web => web.UseHttpsRedirection());
 
 app.BlockLegacyUploadPaths(); // must precede UseStaticFiles
 app.UseWebAppIndexNoStore(); // likewise: /app/index.html by name is never cached

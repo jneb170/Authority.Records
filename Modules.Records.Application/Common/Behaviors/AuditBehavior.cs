@@ -454,8 +454,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             Subjects = subjects,
             ResultCount = resultCount,
             // Records the refusal showed are not what the request was about: "Rejected: change (CreateName). Showed …".
-            Message = (shown > 0
-                    ? AuditMessages.For(rule.Kind, rule.RequestName, subjects[..^shown], resultCount, outcome, exception) + " " + AuditMessages.Shown(subjects[^shown..])
+            Message = (shown > 0 && AuditMessages.Shown(rule.RequestName, subjects[^shown..]) is { Length: > 0 } sentence
+                    ? AuditMessages.For(rule.Kind, rule.RequestName, subjects[..^shown], resultCount, outcome, exception) + " " + sentence
                     : AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome, exception))
                 + (changesCommitted ? " " + AuditMessages.ChangesCommitted : ""),
             Payload = payload,

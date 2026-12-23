@@ -1,8 +1,8 @@
 using System.Globalization;
+using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Interfaces;
-using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -13,9 +13,12 @@ namespace Modules.Records.UI.Demo;
 
 /// <summary>
 /// Plays the dispatch system on the other side of each Northline CAD connection (roadmap 1G.0 PR 10; the connector is
-/// <see cref="NorthlineCadConnector"/>). It hands messages to the message store as a system would and stops there: the inbound
-/// worker reads, maps and applies them like any other. Registered only where the demo is on.
+/// <see cref="NorthlineCadConnector"/>). It calls the systems routes with the connection's key, as a real one would (PR 11,
+/// <see cref="NorthlineCadLine"/>), and stops there: the inbound worker reads, maps and applies its messages like any other.
+/// Registered only where the demo is on.
 /// <list type="bullet">
+/// <item>It sends nothing to a connection whose key it does not hold (<see cref="NorthlineCadKeys"/>): one with no key for its mode,
+/// or whose key was revoked, until a new one is made.</item>
 /// <item>A connection just turned on is sent <see cref="DemoDispatchCalls.Opening"/>: most of a day's calls, five needing a report.</item>
 /// <item>When fewer than <see cref="TopUpBelow"/> of what it sent still wait for a person, it sends calls that need a report until
 /// <see cref="KeptWaiting"/> do: visitors share one agency, all day or longer between two resets.</item>
@@ -31,7 +34,8 @@ namespace Modules.Records.UI.Demo;
 /// <see cref="MostInADay"/> bounds each connection.
 /// </remarks>
 public sealed class NorthlineCadSimulator(
-    IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, TimeProvider time, ILogger<NorthlineCadSimulator> logger) : BackgroundService
+    IServiceScopeFactory scopes, NorthlineCadKeys keys, NorthlineCadLine line, IHostApplicationLifetime lifetime, TimeProvider time,
+    ILogger<NorthlineCadSimulator> logger) : BackgroundService
 {
     internal const int TopUpBelow = 3, KeptWaiting = 5, MostInADay = 200;
 
@@ -64,9 +68,9 @@ public sealed class NorthlineCadSimulator(
     /// <summary>One look at every Northline connection of the installation. Returns how many messages it sent.</summary>
     internal async Task<int> RunOnceAsync(CancellationToken cancellationToken)
     {
-        // The simulator is nobody of the agency: it reads and writes the engine's own tables, as the inbound worker does.
+        // What to send is decided by looking at what the agency has answered, as nobody of the agency; every message goes in by the
+        // front door, with a key.
         using var system = SystemAccess.Begin();
-        using var engine = InterfaceEngineWork.Begin();
         List<InterfaceConnection> connections;
         try
         {
@@ -101,6 +105,9 @@ public sealed class NorthlineCadSimulator(
 
     private async Task<int> SendAsync(InterfaceConnection connection, CancellationToken cancellationToken)
     {
+        var mode = connection.Status == InterfaceConnectionStatus.Test ? InterfaceKeyMode.Test : InterfaceKeyMode.Live;
+        if (keys.For(connection.Id, mode) is not { } key)
+            return 0;
         await using var scope = scopes.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         if (!sp.GetRequiredService<IAgencyModules>().IsEnabled(connection.AgencyId, ModuleCatalog.Interfaces))
@@ -121,21 +128,29 @@ public sealed class NorthlineCadSimulator(
 
         var now = time.GetUtcNow();
         var zone = sp.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(connection.AgencyId);
-        for (var i = 0; i < calls.Count; i++)
+        var sent = 0;
+        foreach (var call in calls)
         {
             // The opening calls over the hours before, a top-up's over the last ones: each is cleared by now, the last a minute ago.
-            var received = now.AddMinutes(-DemoDispatchCalls.MinutesLong - 1 - ((calls.Count - 1 - i) * 47));
-            var number = (test ? "T" : "N") + (next + i).ToString(CultureInfo.InvariantCulture);
-            await InterfaceMessageStore.ReceiveAsync(
-                db, sp.GetRequiredService<IFieldProtector>(), sp.GetRequiredService<IInterfaceConnectorRegistry>(), connection,
-                InterfaceMessageTypes.CallForService, DemoDispatchCalls.Message(calls[i], number, TimeZoneInfo.ConvertTime(received, zone)),
-                sourceMessageId: SourceIdOf(next + i), InterfaceHandedInBy.Simulator,
-                // A moment apart, so they are worked through in the order they were sent.
-                now.UtcDateTime.AddMilliseconds(i), cancellationToken);
+            var received = now.AddMinutes(-DemoDispatchCalls.MinutesLong - 1 - ((calls.Count - 1 - sent) * 47));
+            var number = (test ? "T" : "N") + (next + sent).ToString(CultureInfo.InvariantCulture);
+            // One after the other, so they are worked through in the order they were sent.
+            var answer = await line.SendAsync(key, InterfaceMessageTypes.CallForService.Key, SourceIdOf(next + sent),
+                DemoDispatchCalls.Message(call, number, TimeZoneInfo.ConvertTime(received, zone)), cancellationToken);
+            if (answer is not (HttpStatusCode.Accepted or HttpStatusCode.OK))
+            {
+                // As a real one would: a key refused is not tried again, and anything else is, at the next look.
+                if (answer == HttpStatusCode.Unauthorized)
+                    keys.Forget(connection.Id, mode, key);
+                logger.LogInformation("The simulated dispatch system stopped sending to connection {ConnectionId}: it was answered {Status}.",
+                    connection.Id, answer);
+                break;
+            }
+            sent++;
         }
-        if (calls.Count > 0)
-            logger.LogInformation("The simulated dispatch system sent {Count} calls to connection {ConnectionId}.", calls.Count, connection.Id);
-        return calls.Count;
+        if (sent > 0)
+            logger.LogInformation("The simulated dispatch system sent {Count} calls to connection {ConnectionId}.", sent, connection.Id);
+        return sent;
     }
 
     /// <summary>The calls to send a connection that has had its opening ones: none while enough wait, or while some are still being worked through.</summary>

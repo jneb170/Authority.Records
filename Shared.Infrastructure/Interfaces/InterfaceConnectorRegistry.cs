@@ -56,6 +56,8 @@ public static class InterfaceConnectorRegistration
         services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<TestFileConnector>());
         services.TryAddSingleton<CadFileImportConnector>();
         services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<CadFileImportConnector>());
+        services.TryAddSingleton<CadHttpsConnector>();
+        services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<CadHttpsConnector>());
         services.TryAddSingleton<IInterfaceConnectorRegistry, InterfaceConnectorRegistry>();
         return services;
     }

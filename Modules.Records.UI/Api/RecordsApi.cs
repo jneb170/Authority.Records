@@ -51,7 +51,7 @@ public static class RecordsApi
             {
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
                     context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                await SystemsApi.RecordLimitedAsync(context.HttpContext);
+                await SystemsApi.OnLimitedAsync(context.HttpContext);
                 await RateLimitRefusal(context.HttpContext).ExecuteAsync(context.HttpContext);
             };
             // One partition per client address. Behind Caddy that is the visitor's address: the container trusts

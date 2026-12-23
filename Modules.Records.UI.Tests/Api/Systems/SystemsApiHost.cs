@@ -12,7 +12,7 @@ namespace Modules.Records.UI.Tests.Api.Systems;
 /// The real host with small limits on the systems routes and a client address a test chooses (the in-memory server gives a
 /// request none), so each test counts its refused calls apart from the others'.
 /// </summary>
-public sealed class SystemsApiHost : ApiTestHost
+public class SystemsApiHost : ApiTestHost
 {
     public const int RefusedPerMinute = 6;
     public const int RequestsPerMinute = 12;

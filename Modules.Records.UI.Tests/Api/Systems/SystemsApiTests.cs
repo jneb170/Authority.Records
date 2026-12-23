@@ -329,7 +329,8 @@ public sealed class SystemsApiTests(SystemsApiHost host) : IClassFixture<Systems
         Assert.DoesNotContain("InterfacePingDto", app.GetRawText(), StringComparison.Ordinal);
 
         var systems = await JsonAsync(await host.CallAsync("/api/v1/systems/openapi.json", key, host.NextAddress()));
-        Assert.Equal(["/api/v1/systems/ping"], systems.GetProperty("paths").EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["/api/v1/systems/ping", "/api/v1/systems/messages/{type}", "/api/v1/systems/messages/{id}"],
+            systems.GetProperty("paths").EnumerateObject().Select(p => p.Name));
         var scheme = Assert.Single(systems.GetProperty("components").GetProperty("securitySchemes").EnumerateObject());
         Assert.Equal("bearer", scheme.Value.GetProperty("scheme").GetString());
         Assert.Equal(scheme.Name, Assert.Single(Assert.Single(systems.GetProperty("security").EnumerateArray()).EnumerateObject()).Name);

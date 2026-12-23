@@ -133,7 +133,11 @@ public sealed class CommandAuthorizationCoverageTests
         var systems = RequestTypes().Where(IsForSystems).ToList();
 
         Assert.Equal(
-            [("PingInterfaceQuery", "A system asks whether its key works and whether its connection takes messages now.")],
+            [
+                ("GetReceivedMessageStatusQuery", "A system asks what became of a message it handed in. It reads a state, never content."),
+                ("PingInterfaceQuery", "A system asks whether its key works and whether its connection takes messages now."),
+                ("ReceiveInterfaceMessageCommand", "A system hands in one message of its connection. Nothing is read or changed until the inbound worker takes it."),
+            ],
             systems.Select(t => (t.Name, t.GetCustomAttributes(typeof(InterfaceCallerRequestAttribute), false).Cast<InterfaceCallerRequestAttribute>().Single().Why))
                 .OrderBy(t => t.Name, StringComparer.Ordinal));
         Assert.All(systems, t => Assert.True(PermissionOf(t) is null && !IsOwnAccount(t), $"{t.Name} is a person's or a system's, not both."));

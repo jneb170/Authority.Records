@@ -164,10 +164,10 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
 
     public DateTime ReceivedUtc { get; private set; }
 
-    /// <summary>The key a system handed it in with (PR 3, PR 11); null for an upload, and for a simulator inside this server (PR 10).</summary>
+    /// <summary>The key a system handed it in with (PR 3, PR 11); null for an upload, and for what the demo's simulator sent before it had a key (PR 10).</summary>
     public Guid? ReceivedByKeyId { get; private set; }
 
-    /// <summary>The person who uploaded it (PR 5a); null for a key, and for a simulator inside this server (PR 10).</summary>
+    /// <summary>The person who uploaded it (PR 5a); null for a key, and for what the demo's simulator sent before it had a key (PR 10).</summary>
     public Guid? ReceivedByUserId { get; private set; }
 
     /// <summary>The source's own identifier, as it sent it: unique per connection, never across connections (D8).</summary>
@@ -246,8 +246,7 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
 
     /// <summary>
     /// A message received on <paramref name="connectionId"/> (D8 step 2): stored raw, with nothing decided about it yet.
-    /// Exactly one of <paramref name="byKeyId"/> and <paramref name="byUserId"/> says who handed it in, unless a simulator inside
-    /// this server did (<paramref name="bySimulator"/>, PR 10), when neither does.
+    /// Exactly one of <paramref name="byKeyId"/> and <paramref name="byUserId"/> says who handed it in.
     /// </summary>
     public static InterfaceMessage Receive(
         Guid jurisdictionId,
@@ -261,15 +260,14 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
         string contentDigest,
         Guid? byKeyId,
         Guid? byUserId,
-        InterfaceBatchPlace? batch = null,
-        bool bySimulator = false)
+        InterfaceBatchPlace? batch = null)
     {
         if (jurisdictionId == Guid.Empty || agencyId == Guid.Empty || connectionId == Guid.Empty)
             throw new ArgumentException("A message belongs to an agency's connection.");
         if (string.IsNullOrWhiteSpace(messageTypeKey) || messageTypeKey.Length > MessageTypeKeyMaxLength || messageTypeVersion < 1)
             throw new ArgumentException("A message names its message type and version.");
-        if ((byKeyId is null ? 0 : 1) + (byUserId is null ? 0 : 1) != (bySimulator ? 0 : 1) || byKeyId == Guid.Empty || byUserId == Guid.Empty)
-            throw new ArgumentException("A message is handed in by a key or by a person, exactly one, or by a simulator inside this server.");
+        if (byKeyId is null == byUserId is null || byKeyId == Guid.Empty || byUserId == Guid.Empty)
+            throw new ArgumentException("A message is handed in by a key or by a person, exactly one.");
         if (contentDigest is not { Length: DigestLength } || !contentDigest.All(Uri.IsHexDigit))
             throw new ArgumentException("A received message carries the digest of its content.", nameof(contentDigest));
         if (batch is { } place && (place.BatchId == Guid.Empty || place.Position < 1))

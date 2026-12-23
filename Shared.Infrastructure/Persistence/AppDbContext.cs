@@ -1632,6 +1632,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, k => k.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceKey>()
             .HasQueryFilter(QueryFilterNames.Agency, k => !IsAgencyScoped || k.AgencyId == CurrentAgencyId);
+        // A mapping's sample (D32), the same: it holds a real item of the agency's, encrypted.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceMappingSample>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceMappingSample>()
+            .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
 
         // An evidence item's chain of custody (roadmap 1.11, D6): not an AggregateRoot (its rows are insert-only and move with
         // the item), so the jurisdiction and agency filters by hand. Another agency never sees an item or its chain (D24).

@@ -1,0 +1,390 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Calls;
+using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Mapping;
+using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Application.Interfaces.Systems;
+using Modules.Records.Domain.Entities.Interfaces;
+using Modules.Records.UI.Api.Systems;
+using static Modules.Records.UI.Tests.Api.ApiRecords;
+using static Modules.Records.UI.Tests.Api.Systems.SystemsMessageHost;
+
+namespace Modules.Records.UI.Tests.Api.Systems;
+
+/// <summary>
+/// A system hands its messages in at the real host (roadmap 1G.0 PR 11, D8, D25, D28, D33): a dispatch system connected by our
+/// contract alone, from its first test call to live updates; what is refused and with which code; a repeat, and an identifier
+/// used twice; what a system learns of its own messages and of nobody else's; the audit rows; the limits; and that no call of
+/// one is ever redirected or taken over plain http://.
+/// </summary>
+public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture<SystemsMessageHost>
+{
+    private static async Task<string?> CodeAsync(HttpResponseMessage response, HttpStatusCode status) =>
+        Problem.Code(await Problem.ReadAsync(response, status));
+
+    private static string Call(string number, int sequence, string type = "THEFT", string? address = "1200 EXAMPLE AVE") => JsonSerializer.Serialize(
+        new Dictionary<string, object?>
+        {
+            ["call-number"] = number, ["update-sequence"] = sequence, ["received-at"] = "2026-12-01T20:41:55-06:00", ["type-received"] = type,
+            ["address"] = address, ["officers"] = "4471, 4480", ["primary-officer"] = "4471", ["remarks"] = "VELLICHOR",
+        });
+
+    private async Task<(string Status, JsonElement Message)> StatusAsync(string key, Guid id)
+    {
+        var message = await JsonAsync(await host.CallAsync($"/api/v1/systems/messages/{id}", key, host.NextAddress()));
+        return (message.GetProperty("status").GetString()!, message);
+    }
+
+    private async Task<Guid> HandedInAsync(string key, string body, string? sourceId = null, HttpStatusCode expected = HttpStatusCode.Accepted) =>
+        (await JsonAsync(await host.HandInAsync(key, Json(body), sourceId), expected)).GetProperty("id").GetGuid();
+
+    [Fact]
+    public async Task A_dispatch_system_is_connected_by_our_contract_tested_and_its_calls_and_updates_arrive()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var connection = await host.DispatchAsync(admin);
+        var testKey = await KeyAsync(admin, connection, "Test");
+
+        // In test, the contract's own example, as JSON and as XML: read, checked, and in no list.
+        var accepted = await host.HandInAsync(testKey, Json(SystemsContract.ExampleJson().ToJsonString()), "t-1");
+        var receipt = await JsonAsync(accepted, HttpStatusCode.Accepted);
+        var first = receipt.GetProperty("id").GetGuid();
+        Assert.Equal($"/api/v1/systems/messages/{first}", accepted.Headers.Location?.OriginalString);
+        Assert.Equal(("call-for-service", 1, "Test", false), (receipt.GetProperty("messageType").GetString(), receipt.GetProperty("messageTypeVersion").GetInt32(),
+            receipt.GetProperty("mode").GetString(), receipt.GetProperty("alreadyReceived").GetBoolean()));
+        var second = (await JsonAsync(await host.HandInAsync(testKey, Body(SystemsContract.ExampleXml(), "application/xml")), HttpStatusCode.Accepted)).GetProperty("id").GetGuid();
+        Assert.Equal("Waiting", (await StatusAsync(testKey, first)).Status);
+        await host.ProcessInterfaceMessagesAsync();
+        Assert.Equal("Tested", (await StatusAsync(testKey, first)).Status);
+        Assert.Equal("Tested", (await StatusAsync(testKey, second)).Status);
+        Assert.Equal(0, (await JsonAsync(await admin.GetAsync("/api/v1/calls"))).GetProperty("totalCount").GetInt32());
+
+        // Live, with a key of its own: the test one stops with the test.
+        var key = await KeyAsync(admin, connection, "Live");
+        Assert.Equal("key-invalid", await CodeAsync(await host.HandInAsync(key, Json(Call("26-1", 1))), HttpStatusCode.Unauthorized));
+        await host.GoLiveAsync(admin, agency, connection);
+        Assert.Equal("key-invalid", await CodeAsync(await host.HandInAsync(testKey, Json(Call("26-1", 1))), HttpStatusCode.Unauthorized));
+
+        // The same message twice is one call.
+        var call = await HandedInAsync(key, Call("26-1", 2), "m-1");
+        var again = await JsonAsync(await host.HandInAsync(key, Json(Call("26-1", 2)), "m-1"));
+        Assert.Equal((call, true), (again.GetProperty("id").GetGuid(), again.GetProperty("alreadyReceived").GetBoolean()));
+        await host.ProcessInterfaceMessagesAsync();
+        Assert.Equal("Stored", (await StatusAsync(key, call)).Status);
+        Assert.Equal("1200 EXAMPLE AVE", await AddressAsync());
+
+        // An update of it is a message of its own; an older one, and the same again with no identifier, change nothing.
+        var update = await HandedInAsync(key, Call("26-1", 4, address: "1300 EXAMPLE AVE"), "m-2");
+        await host.ProcessInterfaceMessagesAsync();
+        var older = await HandedInAsync(key, Call("26-1", 3, address: "9 OLD RD"), "m-3");
+        var unnamed = await HandedInAsync(key, Call("26-2", 1));
+        var repeated = await HandedInAsync(key, Call("26-2", 1));
+        await host.ProcessInterfaceMessagesAsync();
+        Assert.Equal(["Stored", "Superseded", "Stored", "Duplicate"], new[]
+        {
+            (await StatusAsync(key, update)).Status, (await StatusAsync(key, older)).Status, (await StatusAsync(key, unnamed)).Status, (await StatusAsync(key, repeated)).Status,
+        });
+        Assert.Equal("1300 EXAMPLE AVE", await AddressAsync());
+
+        // A revoked key is refused at once.
+        var made = (await JsonAsync(await admin.GetAsync($"{Connections}/{connection}/keys"))).GetProperty("keys").EnumerateArray()
+            .Single(k => k.GetProperty("works").GetBoolean()).GetProperty("id").GetGuid();
+        await JsonAsync(await admin.PostAsync($"{Connections}/{connection}/keys/{made}/revoke"));
+        Assert.Equal("key-invalid", await CodeAsync(await host.HandInAsync(key, Json(Call("26-3", 1))), HttpStatusCode.Unauthorized));
+
+        async Task<string?> AddressAsync() => (await JsonAsync(await admin.GetAsync("/api/v1/calls"))).GetProperty("items").EnumerateArray()
+            .Single(c => c.GetProperty("callNumber").GetString() == "26-1").GetProperty("address").GetString();
+    }
+
+    [Fact]
+    public async Task A_held_message_tells_its_sender_what_to_mend_in_fixed_words_and_nothing_of_the_agency()
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var connection = await host.DispatchAsync(admin);
+        var key = await KeyAsync(admin, connection, "Test");
+        var sent = new[]
+        {
+            ("Unreadable", true, "call-number=26-1"),
+            ("Unreadable", true, "[" + Call("26-1", 1) + "," + Call("26-2", 1) + "]"),
+            ("RequiredFieldMissing", true, Call("", 1)),
+            ("ValueNotRead", true, Call("26-1", 1).Replace("2026-12-01T20:41:55-06:00", "yesterday")),
+            ("UnmatchedCode", false, Call("26-1", 1, type: "ZEBRA")),
+        };
+        var ids = new List<Guid>();
+        foreach (var (_, _, body) in sent)
+            ids.Add(await HandedInAsync(key, body));
+
+        await host.ProcessInterfaceMessagesAsync();
+
+        for (var i = 0; i < sent.Length; i++)
+        {
+            var (status, message) = await StatusAsync(key, ids[i]);
+            Assert.Equal(("Held", sent[i].Item1, sent[i].Item2),
+                (status, message.GetProperty("problem").GetString(), message.GetProperty("sendAgain").GetBoolean()));
+            Assert.Equal(["detail", "id", "messageType", "messageTypeVersion", "mode", "problem", "processedUtc", "receivedUtc", "sendAgain", "status"],
+                message.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+            foreach (var secret in new[] { "ZEBRA", "yesterday", "call-type", "VELLICHOR", "mapping", "crosswalk" })
+                Assert.DoesNotContain(secret, message.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public async Task What_the_connection_does_not_take_is_refused_and_stored_nowhere()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var connection = await host.DispatchAsync(admin);
+        var key = await KeyAsync(admin, connection, "Live");
+        await host.GoLiveAsync(admin, agency, connection);
+        var good = Call("26-1", 1);
+
+        // The message's type, whatever the key's own connection takes elsewhere.
+        foreach (var type in new[] { "loopback-test-in", "CALL-FOR-SERVICE", "arrest-for-booking", new string('x', 300) })
+            Assert.Equal("message-type-not-allowed", await CodeAsync(await host.HandInAsync(key, Json(good), path: $"/api/v1/systems/messages/{type}"), HttpStatusCode.Forbidden));
+        // Its form.
+        foreach (var contentType in new[] { "text/csv", "text/plain", "application/octet-stream", "application/json; charset=utf-16" })
+            Assert.Equal("unsupported-media-type", await CodeAsync(await host.HandInAsync(key, Body(good, contentType)), HttpStatusCode.UnsupportedMediaType));
+        var zipped = Json(good);
+        zipped.Headers.ContentEncoding.Add("gzip");
+        Assert.Equal("unsupported-media-type", await CodeAsync(await host.HandInAsync(key, zipped), HttpStatusCode.UnsupportedMediaType));
+        // Its size, said and unsaid; one byte less is taken.
+        var most = ReceiveInterfaceMessageCommand.MaxContentBytes;
+        Assert.Equal("message-too-large", await CodeAsync(await host.HandInAsync(key, Json(new string(' ', most + 1))), HttpStatusCode.RequestEntityTooLarge));
+        Assert.Equal("message-too-large", await CodeAsync(await host.HandInAsync(key, new Unsized(new string(' ', most + 1))), HttpStatusCode.RequestEntityTooLarge));
+        await HandedInAsync(key, good + new string(' ', most - good.Length));
+        Assert.Equal("interface.message.content", await CodeAsync(await host.HandInAsync(key, Json("")), HttpStatusCode.UnprocessableEntity));
+        // Its identifier.
+        Assert.Equal("interface.message.source-id", await CodeAsync(await host.HandInAsync(key, Json(good), new string('7', 201)), HttpStatusCode.UnprocessableEntity));
+        Assert.Equal("bad-request", await CodeAsync(await host.CallAsync(CallsForService, key, host.NextAddress(), HttpMethod.Post, r =>
+        {
+            r.Content = Json(good);
+            r.Headers.TryAddWithoutValidation("Idempotency-Key", ["m-1", "m-2"]);
+        }), HttpStatusCode.BadRequest));
+        // Its time: a body that stops coming gives its place back.
+        Assert.Equal("message-timeout", await CodeAsync(await host.HandInAsync(key, new Stalled()), HttpStatusCode.RequestTimeout));
+        // No key, and a person's session.
+        Assert.Equal("key-invalid", await CodeAsync(await host.HandInAsync(null, Json(good)), HttpStatusCode.Unauthorized));
+        Assert.Equal("key-invalid", await CodeAsync(await admin.PostAsync(CallsForService, new { }), HttpStatusCode.Unauthorized));
+
+        await MoveAsync(admin, connection, "pause");
+        Assert.Equal("connection-paused", await CodeAsync(await host.HandInAsync(key, Json(good), "m-9"), HttpStatusCode.Forbidden));
+
+        // Only the one of the largest size was stored; each refusal the pipeline made is in the agency's trail, with no content.
+        var rows = await host.RequestRowsAsync(agency);
+        Assert.Single(rows, r => r.Outcome == AuditOutcomes.Succeeded);
+        Assert.Contains(rows, r => r.Outcome == AuditOutcomes.Rejected && r.Payload.Contains("connection-paused", StringComparison.Ordinal));
+        Assert.All(rows, r => Assert.DoesNotContain("VELLICHOR", r.Message + r.Payload, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_identifier_used_for_another_message_is_refused_so_that_no_update_is_lost()
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var key = await KeyAsync(admin, await host.DispatchAsync(admin), "Test");
+        var first = await HandedInAsync(key, Call("26-1", 1), "26-1");
+
+        var problem = await Problem.ReadAsync(await host.HandInAsync(key, Json(Call("26-1", 2)), "26-1"), HttpStatusCode.Conflict);
+
+        Assert.Equal("message-id-reused", Problem.Code(problem));
+        Assert.Equal(first, problem.GetProperty("messageId").GetGuid());
+    }
+
+    [Fact]
+    public async Task A_system_learns_of_its_own_messages_alone()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var elsewhere = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var connection = await host.DispatchAsync(admin);
+        var testKey = await KeyAsync(admin, connection, "Test");
+        var tested = await HandedInAsync(testKey, Call("26-1", 1), "same");
+        var liveKey = await KeyAsync(admin, connection, "Live");
+        var sisterKey = await KeyAsync(admin, await host.DispatchAsync(admin), "Test");
+        var otherKey = await KeyAsync(elsewhere, await host.DispatchAsync(elsewhere), "Test");
+
+        // The agency's other connection, another agency's, and nobody at all: not found, as an id that never was.
+        foreach (var (asker, id) in new[] { (sisterKey, tested), (otherKey, tested), (testKey, Guid.NewGuid()) })
+            Assert.Equal("not-found", await CodeAsync(await host.CallAsync($"/api/v1/systems/messages/{id}", asker, host.NextAddress()), HttpStatusCode.NotFound));
+        // Nor do they share identifiers: the same one is a new message on each.
+        Assert.NotEqual(tested, await HandedInAsync(sisterKey, Call("26-1", 9), "same"));
+        Assert.NotEqual(tested, await HandedInAsync(otherKey, Call("26-1", 9), "same"));
+        // The live key reads no test message.
+        await host.GoLiveAsync(admin, agency, connection);
+        Assert.Equal("not-found", await CodeAsync(await host.CallAsync($"/api/v1/systems/messages/{tested}", liveKey, host.NextAddress()), HttpStatusCode.NotFound));
+        // A person's own routes are no more open to a key than before, and a person reads the message where they always did.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.CallAsync($"/api/v1/interfaces/messages/{tested}", liveKey, host.NextAddress())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"/api/v1/interfaces/messages/{tested}")).StatusCode);
+
+        // Each miss is a row of the asker's agency; a system reading of its own message writes none.
+        await StatusAsync(sisterKey, await HandedInAsync(sisterKey, Call("26-7", 1)));
+        var misses = (await host.RequestRowsAsync(agency)).Where(r => r.RequestName == "GetReceivedMessageStatusQuery").ToList();
+        Assert.Equal(3, misses.Count);
+        Assert.All(misses, r => Assert.Equal((AuditOutcomes.NotFound, (Guid?)null), (r.Outcome, r.UserId)));
+    }
+
+    [Fact]
+    public async Task Each_message_received_is_one_access_row_naming_the_key_and_the_message_and_nobody()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var connection = await host.DispatchAsync(admin);
+        var key = await KeyAsync(admin, connection, "Test");
+        var id = await HandedInAsync(key, Call("26-1", 1), "SOURCE-778899");
+        await HandedInAsync(key, Call("26-1", 1), "SOURCE-778899", HttpStatusCode.OK);
+
+        var rows = await host.RequestRowsAsync(agency);
+
+        Assert.Equal(2, rows.Count); // a repeat is received, and answered, too
+        foreach (var row in rows)
+        {
+            Assert.Equal((AuditSources.Interface, null, key.Split('_')[2][..16], AuditOutcomes.Succeeded), (row.Source, row.UserId, row.SessionId, row.Outcome));
+            Assert.Equal((AuditSubjects.InterfaceMessage, id), (row.RecordType, row.AggregateId));
+            Assert.Equal("Received a message from an outside system (ReceiveInterfaceMessage).", row.Message);
+            Assert.NotNull(row.ClientAddress);
+            foreach (var secret in new[] { "SOURCE-778899", "26-1", "VELLICHOR", key[25..] })
+                Assert.DoesNotContain(secret, row.Message + row.Payload, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_key_has_only_so_many_calls_under_way_at_once()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var connection = await SystemsApiHost.ConnectionAsync(admin);
+        var key = await KeyAsync(admin, connection, "Test");
+        var other = await KeyAsync(admin, await SystemsApiHost.ConnectionAsync(admin), "Test");
+        var keyId = (await JsonAsync(await admin.GetAsync($"{Connections}/{connection}/keys"))).GetProperty("keys")[0].GetProperty("id").GetGuid();
+        var http = new DefaultHttpContext { RequestServices = host.Services };
+        http.Features.Set(new InterfaceCall(ApiTestHost.JurisdictionId, agency, connection, keyId, "0", InterfaceKeyMode.Test, DateTime.UtcNow));
+        var limiter = host.Services.GetRequiredService<IOptions<RateLimiterOptions>>().Value.GlobalLimiter!;
+
+        var underWay = Enumerable.Range(0, 10).Select(_ => limiter.AttemptAcquire(http)).ToList();
+        Assert.All(underWay, lease => Assert.True(lease.IsAcquired));
+        var refused = await host.CallAsync("/api/v1/systems/ping", key, host.NextAddress());
+
+        Assert.Equal("rate-limited", await CodeAsync(refused, HttpStatusCode.TooManyRequests));
+        Assert.Equal(TimeSpan.FromSeconds(1), refused.Headers.RetryAfter?.Delta);
+        Assert.Equal(HttpStatusCode.OK, (await host.CallAsync("/api/v1/systems/ping", other, host.NextAddress())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(Connections)).StatusCode);
+        foreach (var lease in underWay)
+            lease.Dispose();
+        Assert.Equal(HttpStatusCode.OK, (await host.CallAsync("/api/v1/systems/ping", key, host.NextAddress())).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_systems_call_is_never_redirected_and_plain_http_only_from_the_machine_itself()
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var key = await KeyAsync(admin, await SystemsApiHost.ConnectionAsync(admin), "Test");
+        const string ping = "/api/v1/systems/ping";
+
+        // A page is sent on to https:// and from www; a system's call is answered where it came, so its key is sent nowhere else.
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, (await host.CallAsync("http://records.example/health", null, host.NextAddress())).StatusCode);
+        Assert.Equal(HttpStatusCode.MovedPermanently, (await host.CallAsync("https://www.authorityrecords.dev/health", null, host.NextAddress())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.CallAsync($"https://www.authorityrecords.dev{ping}", key, host.NextAddress())).StatusCode);
+
+        // The name asked for is the caller's own word: from anywhere else, localhost over http:// is refused too.
+        Assert.Equal(HttpStatusCode.OK, (await host.CallAsync($"http://127.0.0.1{ping}", key, "127.0.0.1")).StatusCode);
+        foreach (var (address, from) in new[]
+                 {
+                     ("http://records.example", host.NextAddress()), ("http://localhost", host.NextAddress()), ("http://127.0.0.1", host.NextAddress()),
+                     ("http://records.example", "127.0.0.1"),
+                 })
+            Assert.Equal("key-invalid", await CodeAsync(await host.CallAsync($"{address}{ping}", key, from), HttpStatusCode.Unauthorized));
+    }
+
+    [Fact]
+    public async Task The_document_publishes_the_call_contract_from_the_message_types_own_fields()
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var key = await KeyAsync(admin, await SystemsApiHost.ConnectionAsync(admin), "Test");
+
+        var document = await JsonAsync(await host.CallAsync("/api/v1/systems/openapi.json", key, host.NextAddress()));
+
+        var schema = document.GetProperty("components").GetProperty("schemas").GetProperty(SystemsContract.CallSchema);
+        var fields = InterfaceMessageTypes.CallForService.Fields.Where(f => !f.CrosswalkOnly).ToList();
+        Assert.Equal(fields.Select(f => f.Key).Concat(["primary-unit", "primary-officer"]), schema.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+        Assert.Equal(fields.Where(f => f.Required).Select(f => f.Key).Order(StringComparer.Ordinal),
+            schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()).Order(StringComparer.Ordinal));
+        Assert.Equal(CallForService.AddressMaxLength, schema.GetProperty("properties").GetProperty("address").GetProperty("maxLength").GetInt32());
+        var body = document.GetProperty("paths").GetProperty("/api/v1/systems/messages/{type}").GetProperty("post").GetProperty("requestBody").GetProperty("content");
+        Assert.EndsWith("/" + SystemsContract.CallSchema, body.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString(), StringComparison.Ordinal);
+        Assert.Equal("26-104533", body.GetProperty("application/json").GetProperty("example").GetProperty("call-number").GetString());
+        // The agency's own words for what a code means are no part of what is sent.
+        foreach (var ours in new[] { "about-child", "report-needed", "type-received-code", "crosswalk" })
+            Assert.DoesNotContain(ours, schema.GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The contract's names are the ones "suggest matches" pairs in one step: each field sent goes to ours of the same name, a code's to
+    /// the crosswalk beside it, and nothing that lists several units or officers to a crosswalk of one.
+    /// </summary>
+    [Fact]
+    public void Suggest_matches_pairs_every_field_of_the_contract()
+    {
+        var item = new InterfaceReadItem(SystemsContract.CallFields.ToDictionary(f => f.Key, string? (f) => f.Kind switch
+        {
+            InterfaceFieldKind.Instant => "2026-12-01T20:41:55-06:00",
+            InterfaceFieldKind.WholeNumber => "3",
+            _ => "TEXT",
+        }, StringComparer.Ordinal));
+
+        var pairs = InterfaceMappingSuggestions.For(InterfaceMessageTypes.CallForService, [item]).Select(s => (s.From, s.To)).ToHashSet();
+
+        var expected = SystemsContract.CallFields.Where(f => !f.Key.StartsWith("primary-", StringComparison.Ordinal)).Select(f => (f.Key, f.Key)).Concat(
+        [
+            ("type-received", "type-received-code"), ("type-closed", "type-closed-code"), ("disposition", "disposition-code"),
+            ("primary-unit", "unit"), ("primary-officer", "officer"),
+        ]).ToHashSet();
+        Assert.Equal(expected.Order(), pairs.Order());
+    }
+
+    /// <summary>A body that says nothing of its length, as a chunked one.</summary>
+    private sealed class Unsized : HttpContent
+    {
+        private readonly string _text;
+
+        public Unsized(string text)
+        {
+            _text = text;
+            Headers.ContentType = new("application/json");
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => stream.WriteAsync(Encoding.UTF8.GetBytes(_text)).AsTask();
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    /// <summary>A body whose beginning arrives, and never its end.</summary>
+    private sealed class Stalled : HttpContent
+    {
+        public Stalled() => Headers.ContentType = new("application/json");
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            await stream.WriteAsync("{"u8.ToArray());
+            await stream.FlushAsync();
+            await Task.Delay(TimeSpan.FromMinutes(5));
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+}
