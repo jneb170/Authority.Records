@@ -422,6 +422,74 @@ public sealed class VictimVehicleTests : FieldContactHarness
         Assert.True(Recorded(nameof(GetReportPropertyQuery), held.Pseudonym));
     }
 
+    [Fact]
+    public async Task A_recovery_of_the_withheld_vehicle_is_put_on_the_item_the_report_already_lists()
+    {
+        var held = await CaseAsync();
+        var (item, _) = await PropertyAsync(held.Incident, held.Vehicle, held.Victim);
+        var ordinary = await VehicleWithAsync("QRS4567", "1FADP3F23FL201234");
+        var (plain, _) = await PropertyAsync(held.Incident, ordinary);
+        var recovered = await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossRecovered);
+
+        // The caller is not told that the vehicle is listed, so the form makes an item for it, as for one that is not.
+        async Task<Guid> RecoverAsync(Guid vehicle)
+        {
+            var made = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
+            {
+                PropertyDescriptionCode = "03", IsIdentifiable = false, VehicleId = vehicle, SerialNumberState = PropertySerialStates.Unknown,
+            }))).Id;
+            var entry = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, held.Incident, made, recovered, TestAgencyTime.Now.Date,
+                new ReportPropertyFactsInput { Value = 7000 }));
+            await using var db = CreateDb();
+            var used = await db.PropertyInvolvements.Where(x => x.Id == entry).Select(x => x.PropertyItemId).SingleAsync();
+            Assert.Contains(used, new[] { made, item, plain });
+            return used;
+        }
+        AsReader();
+        Assert.Equal(item, await RecoverAsync(held.Vehicle));
+        // A vehicle they are shown is as the form chose, which had the item to use again.
+        Assert.NotEqual(plain, await RecoverAsync(ordinary));
+        var rows = (await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, held.Incident)))!.Where(r => r.ItemWithheld).ToList();
+        Assert.Equal([NibrsCodes.LossRecovered, NibrsCodes.LossStolen], rows.Select(r => r.RoleValue).Order());
+        Assert.Single(rows.Select(r => r.ItemNumber).Distinct());
+
+        // Nor is a holder's choice changed: they see the item.
+        AsHolder();
+        await using (var db = CreateDb())
+            await db.PropertyInvolvements.Where(x => x.PropertyItemId == item && x.RoleId == recovered).ExecuteDeleteAsync();
+        Assert.NotEqual(item, await RecoverAsync(held.Vehicle));
+    }
+
+    [Fact]
+    public async Task A_text_shown_with_the_plate_withheld_is_not_saved_over_it_once_nothing_ties_the_vehicle_to_the_victim()
+    {
+        var held = await CaseAsync();
+        var elsewhere = await CreateIncidentAsync();
+        var tie = await OnReportAsync(elsewhere, held.Vehicle, new ReportVehicleFactsInput { DriverNameId = held.Victim });
+        var entry = await OnReportAsync(held.Incident, held.Vehicle, new ReportVehicleFactsInput { Remarks = $"Seen {Plate} at the gate" });
+
+        AsReader();
+        var shown = Assert.Single((await VehiclesAsync(held.Incident)).Vehicles);
+        Assert.Equal($"Seen {PseudonymText.Withheld} at the gate", shown.Remarks);
+        AsHolder();
+        await Send(new UpdateVehicleInvolvementCommand(tie, new ReportVehicleFactsInput()));
+
+        AsReader();
+        UpdateVehicleInvolvementCommand Save(string? remarks) =>
+            new(entry, new ReportVehicleFactsInput { PlateWithheld = true, Remarks = remarks }, shown.IncidentVersion);
+        foreach (var sent in new[] { shown.Remarks, $"{shown.Remarks}, twice" })
+        {
+            var error = Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => Send(Save(sent)))).Errors);
+            Assert.Equal(("Facts.Remarks", PseudonymScreens.TextOutdatedMessage), (error.PropertyName, error.ErrorMessage));
+        }
+        var now = Assert.Single((await VehiclesAsync(held.Incident)).Vehicles);
+        Assert.Equal((false, Plate, $"Seen {Plate} at the gate"), (now.VehicleWithheld, now.PlateNumber, now.Remarks));
+
+        // Loaded again, it is theirs to change.
+        await Send(Save($"Seen {Plate} by the gate"));
+        Assert.Equal($"Seen {Plate} by the gate", Assert.Single((await VehiclesAsync(held.Incident)).Vehicles).Remarks);
+    }
+
     // ---- From the vehicle's side ----
 
     [Fact]
@@ -455,6 +523,41 @@ public sealed class VictimVehicleTests : FieldContactHarness
         Assert.Contains(held.Incident, (await Send(new GetPropertyItemReportsQuery(item)))!.Involvements!.Select(i => i.OwnerId));
         foreach (var request in new[] { nameof(GetVehicleReportsQuery), nameof(GetVehicleByIdQuery), nameof(GetPropertyItemReportsQuery) })
             Assert.False(Recorded(request, held.Pseudonym));
+    }
+
+    [Fact]
+    public async Task What_the_vehicles_page_was_recorded_from_names_the_report_that_hides_it_to_holders_only()
+    {
+        var held = await CaseAsync();
+        const string source = InvolvementOwnerTypes.Incident;
+        var vehicle = (await Send(new CreateVehicleCommand(
+            new VehicleDetailsInput { VinState = VehicleVinStates.Unknown, ModelYear = 2015, MakeCode = "FORD", Model = "Focus", PrimaryColorCode = "BLU" },
+            new VehiclePlateInput("QRS4567", "TX", false, 2027, false, "PC", null, null, source, held.Incident),
+            CreatedFromOwnerType: source, CreatedFromOwnerId: held.Incident))).Id;
+        Guid towed;
+        await using (var db = CreateDb())
+        {
+            var status = new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.VehicleStatus, VehicleStatusValues.Towed, "Towed", 1, isSystemDefault: true);
+            db.PicklistItems.Add(status);
+            await db.SaveChangesAsync();
+            towed = status.Id;
+        }
+        await Send(new RecordVehicleStatusCommand(vehicle, towed, TestAgencyTime.Now.Date.AddDays(-1), source, held.Incident));
+        async Task<(Guid? Created, Guid? Plate, Guid? Status)> SourcesAsync()
+        {
+            var page = (await Send(new GetVehicleByIdQuery(vehicle)))!;
+            var history = (await Send(new GetVehicleStatusHistoryQuery(vehicle)))!;
+            return (page.CreatedFromOwnerId, Assert.Single(page.Plates).SourceOwnerId, Assert.Single(history.Entries).SourceOwnerId);
+        }
+
+        // Until something ties the vehicle to the victim, the reader is told, as of any report they may read.
+        AsReader();
+        Assert.Equal((held.Incident, held.Incident, held.Incident), await SourcesAsync());
+        AsHolder();
+        await Send(new LinkVehiclePersonCommand(vehicle, held.Victim, VehiclePersonRoles.RegisteredOwner, VehiclePersonBases.OwnerStatement));
+        Assert.Equal((held.Incident, held.Incident, held.Incident), await SourcesAsync());
+        AsReader();
+        Assert.Equal((null, null, null), await SourcesAsync());
     }
 
     // ---- Prints ----

@@ -42,6 +42,13 @@ public static class PseudonymScreens
         "This text names a victim who has a pseudonym, so it is shown with their details replaced. Only a user who may see the victim's name can change it.";
 
     /// <summary>
+    /// Why a text is refused that still holds what a form opened earlier was shown in place of a victim's details, now that the record
+    /// shows it whole: saving it would lose what it stands for.
+    /// </summary>
+    public const string TextOutdatedMessage =
+        $"This text holds {PseudonymText.Withheld} in place of what the record now shows. Load the record again before you change it.";
+
+    /// <summary>
     /// Why a change to the person a segment or entry is linked to is refused when that person is a victim the screen hid
     /// (roadmap 1.27): the same answer whoever is named, so a guess at the hidden person is never confirmed.
     /// </summary>
@@ -374,7 +381,8 @@ internal sealed partial class ScreenPseudonyms
     /// The text to save in place of <paramref name="stored"/> when a user sends <paramref name="submitted"/> (roadmap
     /// 1.27). A screen shows a caller who may not see a victim's name the text with it replaced, so what they send back is
     /// that copy: unchanged, the stored text is kept; changed, it is refused, since saving it would put the replacements
-    /// into the record and lose what they hid. Anyone else's text is saved as sent.
+    /// into the record and lose what they hid. So is a copy sent back once the text is no longer screened, because a vehicle in it
+    /// is no longer tied to the victim. Anyone else's text is saved as sent.
     /// </summary>
     /// <param name="field">The request property named in the refusal, so the form shows it on the field.</param>
     public static async Task<string?> TextToSaveAsync(
@@ -393,14 +401,23 @@ internal sealed partial class ScreenPseudonyms
             return submitted;
         var shown = screen.Text(stored);
         if (string.Equals(shown, stored, StringComparison.Ordinal))
+        {
+            // Nothing is replaced now, but something was when the form was opened: what tied the vehicle to the victim (a driver, an
+            // owner, a contact) has since been taken away, which moves no version of this record.
+            if (WithheldIn(submitted) > WithheldIn(stored))
+                throw Refused(PseudonymScreens.TextOutdatedMessage);
             return submitted;
+        }
         // From here the caller was shown a copy: only that copy, sent back, is accepted (it keeps the stored text).
         // Anything else is refused alike, the stored text included, so a guess at it is never confirmed.
         // What the form sends back may differ from what it was shown by line endings or surrounding spaces only.
         static string Plain(string? text) => (text ?? "").Replace("\r\n", "\n").Trim();
         if (Plain(shown) == Plain(submitted))
             return stored;
-        throw new FluentValidation.ValidationException([new FluentValidation.Results.ValidationFailure(field, PseudonymScreens.TextWithheldMessage)]);
+        throw Refused(PseudonymScreens.TextWithheldMessage);
+
+        static int WithheldIn(string? text) => (text ?? "").Split(PseudonymText.Withheld).Length - 1;
+        FluentValidation.ValidationException Refused(string message) => new([new FluentValidation.Results.ValidationFailure(field, message)]);
     }
 
     /// <summary>

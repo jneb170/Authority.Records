@@ -227,7 +227,7 @@ function EntryCard({
   // (VehicleReportRules.FindVehicleAsync), so they are not offered.
   const visible = entry.vehicleRecordNumber !== 0;
   // A vehicle that leads back to a victim whose name the user may not see (1.27) comes without its record: its facts can
-  // still be saved, which keeps the plate the user was not shown.
+  // still be saved, which keeps the plate the user was not shown, and its copy refreshed.
   const withheld = entry.vehicleWithheld ?? false;
   const date = calendarDate(entry.involvedOn);
 
@@ -283,7 +283,7 @@ function EntryCard({
               Change role or date
             </Button>
           )}
-          {rules.canRefresh && visible && (
+          {rules.canRefresh && (visible || withheld) && (
             <Button variant="quiet" isDisabled={busy} onPress={() => setConfirm('refresh')}>
               <RefreshCw aria-hidden="true" />
               Refresh the report&apos;s copy
@@ -1024,7 +1024,7 @@ function RoleDialog({
 /**
  * A stolen or recovered vehicle (D24): the property item naming the vehicle, kept to the agency (api.ts says why), put on
  * the report in a stolen or recovered role with its value. An item this report already lists for the vehicle is used again (a recovery of the vehicle
- * stolen on this report); otherwise one is made. The two steps are the property requests; if the second is refused,
+ * stolen on this report), by the server where the vehicle is withheld from the user (1.27); otherwise one is made. The two steps are the property requests; if the second is refused,
  * the item made stays in the index, and the message says so.
  */
 function PropertyVehicleDialog({

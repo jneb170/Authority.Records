@@ -247,7 +247,8 @@ describe('IncidentVehiclesSection', () => {
     expect(within(card).queryByText('None seen')).not.toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByText('Its record is withheld from you.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Refresh/ })).not.toBeInTheDocument();
+    // What it looks like can still be brought up to date, as the property section offers.
+    expect(screen.getByRole('button', { name: /Refresh/ })).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
 
     await u.click(screen.getByRole('button', { name: /^Edit the facts of vehicle 2/ }));
