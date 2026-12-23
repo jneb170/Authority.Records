@@ -329,6 +329,17 @@ describe('a connection', () => {
     ).toBeInTheDocument();
   });
 
+  it('says that a signing secret is about to expire, and that one has', async () => {
+    activity = [traffic({ testMode: false, secretEndsUtc: '2120-01-02T18:00:00' })];
+    const { unmount } = await open(aConnection({ status: 'Live' }));
+    expect(await screen.findByText('Its signing secret expires on Jan 2, 2120')).toBeInTheDocument();
+    expect(screen.getByText(/From then on nothing is sent to Practice/)).toBeInTheDocument();
+    unmount();
+    activity = [traffic({ testMode: false, secretEndsUtc: '2020-01-02T18:00:00' })];
+    await open(aConnection({ status: 'Live' }));
+    expect(await screen.findByText('Its signing secret expired on Jan 2, 2020')).toBeInTheDocument();
+  });
+
   it('leads a retired connection that brought calls to its codes, and one that brought none nowhere', async () => {
     const { unmount } = await open(aCadConnection({ status: 'Retired' }));
     expect(screen.getByText(/Who sees the calls it brought/)).toContainElement(

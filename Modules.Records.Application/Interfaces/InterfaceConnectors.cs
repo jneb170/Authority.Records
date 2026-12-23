@@ -33,6 +33,18 @@ public interface IInterfaceSender : IInterfaceConnector
     Task<InterfaceDeliveryOutcome> SendAsync(InterfaceDelivery delivery, InterfaceSendContext context, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// A sender whose other side can be asked whether it is there and takes what we sign (PR 13): "check the connection". The question names no
+/// record and carries nothing of one, and the other side keeps nothing of it.
+/// </summary>
+public interface IInterfaceChecker : IInterfaceSender
+{
+    /// <summary>
+    /// <see cref="InterfaceOutcomeKind.Delivered"/> when the other system takes a message signed as ours; any other outcome with its reason, as a send has.
+    /// </summary>
+    Task<InterfaceDeliveryOutcome> CheckAsync(InterfaceSendContext context, CancellationToken cancellationToken);
+}
+
 /// <summary>The product's connectors, as the host registered them.</summary>
 public interface IInterfaceConnectorRegistry
 {
@@ -101,6 +113,12 @@ public sealed record InterfaceConnectorDescriptor
         && Transport is InterfaceTransport.HttpsIn or InterfaceTransport.InProcess;
 
     /// <summary>
+    /// It signs what it sends with the secret its connection holds (PR 13, D30): every connector that calls out over HTTPS, and a simulator that
+    /// plays the other side of one. A connection to it goes live, and sends, only with a secret stored.
+    /// </summary>
+    public bool SignsRequests { get; init; }
+
+    /// <summary>
     /// For <see cref="InterfaceDestinationKind.OwnSystem"/>: the system keeps children's records apart, under controls separate from
     /// those of adults' records (PR 12a; Texas: Family Code 58.008(b)(2)). Without it, or without a date of birth that tells it of a child
     /// (<see cref="InterfaceMessageType.BirthDateField"/>), it is sent no child's record.
@@ -165,6 +183,10 @@ public sealed record InterfaceConnectorDescriptor
             problems.Add("it reaches a real system, so going live needs the agreement");
         if (!ReachesRealSystem && Transport == InterfaceTransport.HttpsOut)
             problems.Add("it calls out over HTTPS, so it reaches a real system");
+        if (Transport == InterfaceTransport.HttpsOut && !SignsRequests)
+            problems.Add("it calls out over HTTPS, so it signs what it sends");
+        if (SignsRequests && !sends)
+            problems.Add("it signs what it sends, so it must send");
         if (!ReachesRealSystem && Transport == InterfaceTransport.HttpsIn)
             problems.Add("it is called over HTTPS from outside, so it reaches a real system");
         if (ReachesRealSystem && Transport == InterfaceTransport.InProcess)
@@ -487,7 +509,14 @@ public sealed record InterfaceDelivery(
 
 /// <summary>What the engine tells a connector about the connection it sends for.</summary>
 /// <param name="Timeout">How long the other system has to answer before the send counts as not answered.</param>
-public sealed record InterfaceSendContext(Guid ConnectionId, Guid AgencyId, TimeSpan Timeout);
+public sealed record InterfaceSendContext(Guid ConnectionId, Guid AgencyId, TimeSpan Timeout)
+{
+    /// <summary>Where to call (PR 13): the address the platform operator approved for the connection. Set for a connector over <see cref="InterfaceTransport.HttpsOut"/>.</summary>
+    public Sending.InterfaceApprovedAddress? Address { get; init; }
+
+    /// <summary>What to sign with (PR 13). Set for a connector that <see cref="InterfaceConnectorDescriptor.SignsRequests"/>.</summary>
+    public Sending.InterfaceSecretText? Secret { get; init; }
+}
 
 /// <summary>What became of a send (D27).</summary>
 public enum InterfaceOutcomeKind
@@ -511,6 +540,9 @@ public enum InterfaceOutcomeKind
 public sealed record InterfaceDeliveryOutcome(
     InterfaceOutcomeKind Kind, InterfaceFailureCause Cause, string? Reason, string? OtherSystemReference, bool AlreadyHad)
 {
+    /// <summary>How long the other system asked us to wait (its <c>Retry-After</c>; PR 13), when it said. The engine waits at least that, up to an hour.</summary>
+    public TimeSpan? RetryAfter { get; init; }
+
     public static InterfaceDeliveryOutcome Delivered(string? otherSystemReference, bool alreadyHad = false) =>
         new(InterfaceOutcomeKind.Delivered, InterfaceFailureCause.None, null, otherSystemReference, alreadyHad);
 

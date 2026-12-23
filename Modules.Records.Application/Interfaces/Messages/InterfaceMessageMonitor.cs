@@ -3,6 +3,7 @@ using System.Text;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
@@ -133,10 +134,11 @@ public sealed record InterfaceMessageDto(
 /// <param name="LatestUtc">When the newest of it began, so a reader who hid the banner sees the next problem.</param>
 /// <param name="SendProblem">Why its records wait to be sent: the other system is not answering, or refuses us (PR 12b, D27). Null when they do not.</param>
 /// <param name="NotSent">Records that could not be sent and wait for a person.</param>
-/// <param name="SendLate">Records that should have been sent and were not, though the other system answers: the engine's worker is behind or stopped.</param>
+/// <param name="SendLate">Records that should have been sent and were not, though the other system answers and the connection lacks nothing: the engine's worker is behind or stopped.</param>
+/// <param name="SendNeeds">What the connection lacks to send at all (PR 13), in plain words that finish "Nothing can be sent now:"; empty when nothing. Whether or not anything waits.</param>
 public sealed record InterfaceProblemDto(
     Guid ConnectionId, string ConnectionName, int Held, int Failed, int NotProcessed, DateTime SinceUtc, DateTime LatestUtc,
-    InterfaceFailureCause? SendProblem, int NotSent, int SendLate);
+    InterfaceFailureCause? SendProblem, int NotSent, int SendLate, IReadOnlyList<string> SendNeeds);
 
 /// <summary>What the menu and the banner show: one line per connection, never one per message.</summary>
 public sealed record InterfaceAlertDto(IReadOnlyList<InterfaceProblemDto> Problems);
@@ -203,7 +205,7 @@ internal static class InterfaceMessageReading
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(reason)))[..ReasonKeyLength].ToLowerInvariant();
 
     /// <summary>One of the agency's connections, as the monitor needs it.</summary>
-    public sealed record Connection(Guid Id, string Name, InterfaceConnectionStatus Status)
+    public sealed record Connection(Guid Id, string Name, InterfaceConnectionStatus Status, string ConnectorKey)
     {
         /// <summary>It is in set-up or test: what it receives is a test (D4).</summary>
         public bool Testing => Status is InterfaceConnectionStatus.Setup or InterfaceConnectionStatus.Test;
@@ -224,7 +226,7 @@ internal static class InterfaceMessageReading
     public static async Task<IReadOnlyDictionary<Guid, Connection>> ConnectionsAsync(
         IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
         await db.InterfaceConnections.AsNoTracking().Where(c => c.AgencyId == agencyId)
-            .Select(c => new Connection(c.Id, c.Name, c.Status))
+            .Select(c => new Connection(c.Id, c.Name, c.Status, c.ConnectorKey))
             .ToDictionaryAsync(c => c.Id, cancellationToken);
 
     /// <summary>
@@ -447,7 +449,9 @@ public sealed class GetInterfaceMessageHandler(
     }
 }
 
-public sealed class GetInterfaceAlertHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+public sealed class GetInterfaceAlertHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptionsMonitor<InterfaceHostOptions> host,
+    InterfaceDeliveryWatch deliveryWatch, TimeProvider clock)
     : IRequestHandler<GetInterfaceAlertQuery, InterfaceAlertDto>
 {
     public async Task<InterfaceAlertDto> Handle(GetInterfaceAlertQuery request, CancellationToken cancellationToken)
@@ -458,7 +462,8 @@ public sealed class GetInterfaceAlertHandler(IApplicationDbContext db, ITenantPr
         if (live.Count == 0)
             return new InterfaceAlertDto([]);
 
-        var settings = await InterfaceSettings.ReadAsync(db, agencyId, cancellationToken);
+        var agency = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var settings = InterfaceSettings.From(agency);
         var now = clock.GetUtcNow().UtcDateTime;
         var by = now.AddMinutes(-settings.NoAnswerAlertMinutes);
         // One nobody can mend (a file that cannot be read) stays in the monitor as long as its content is kept, and stops calling
@@ -488,7 +493,8 @@ public sealed class GetInterfaceAlertHandler(IApplicationDbContext db, ITenantPr
                 Latest = g.Max(m => m.ProcessingStartedUtc ?? m.NextAttemptUtc ?? m.ProcessAgainUtc ?? m.ReceivedUtc),
             })
             .ToDictionaryAsync(g => g.ConnectionId, cancellationToken);
-        var sending = await InterfaceSendReading.ProblemsAsync(db, agencyId, by, recent, cancellationToken);
+        var stopped = await InterfaceSendReading.StoppedAsync(db, registry, protector, host.CurrentValue, agency.State, agencyId, live, now, cancellationToken);
+        var sending = await InterfaceSendReading.ProblemsAsync(db, deliveryWatch, agencyId, stopped, by, recent, cancellationToken);
 
         return new InterfaceAlertDto(live
             .Select(c => (Connection: c, Ended: ended.GetValueOrDefault(c.Id), Late: late.GetValueOrDefault(c.Id), Sending: sending.GetValueOrDefault(c.Id)))
@@ -497,7 +503,7 @@ public sealed class GetInterfaceAlertHandler(IApplicationDbContext db, ITenantPr
                 p.Connection.Id, p.Connection.Name, p.Ended?.Held ?? 0, p.Ended?.Failed ?? 0, p.Late?.Messages ?? 0,
                 new[] { p.Ended?.Since, p.Late?.Since, p.Sending?.SinceUtc }.Min()!.Value,
                 new[] { p.Ended?.Latest, p.Late?.Latest, p.Sending?.LatestUtc }.Max()!.Value,
-                p.Sending?.Cause, p.Sending?.NotSent ?? 0, p.Sending?.Late ?? 0))
+                p.Sending?.Cause, p.Sending?.NotSent ?? 0, p.Sending?.Late ?? 0, p.Sending?.Needs ?? []))
             .OrderBy(p => p.SinceUtc).ThenBy(p => p.ConnectionId)
             .ToList());
     }

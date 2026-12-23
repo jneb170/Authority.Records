@@ -1,5 +1,6 @@
 using System.Text;
 using Infrastructure.IntegrationTests.Common;
+using Infrastructure.IntegrationTests.Interfaces;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Interfaces;
@@ -271,7 +273,9 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
         Assert.Equal([(InterfaceMessageOutcome.Held, 3, 3, 0), (InterfaceMessageOutcome.Waiting, 1, 0, 1)],
             groups.Select(g => (g.Outcome, g.Messages, g.CanProcessAgain, g.Late)));
 
-        var problem = Assert.Single((await new GetInterfaceAlertHandler(db, tenant, _time).Handle(new GetInterfaceAlertQuery(), CancellationToken.None)).Problems);
+        var alert = new GetInterfaceAlertHandler(
+            db, tenant, _services!.GetRequiredService<IInterfaceConnectorRegistry>(), _keys.Protector, new FixedMonitor(new InterfaceHostOptions()), new InterfaceDeliveryWatch(), _time);
+        var problem = Assert.Single((await alert.Handle(new GetInterfaceAlertQuery(), CancellationToken.None)).Problems);
         Assert.Equal((3, 0, 1, Now.AddHours(-10), Now.AddHours(-3)), (problem.Held, problem.Failed, problem.NotProcessed, problem.SinceUtc, problem.LatestUtc));
 
         // Noon on the 21st in Chicago, and 7 PM: 01:00 UTC on the 22nd.

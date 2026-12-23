@@ -96,9 +96,18 @@ const refusals: Partial<Record<NonNullable<InterfaceProblem['sendProblem']>, str
 };
 
 /** "It is not answering, so nothing can be sent to it now. 12 messages are held and 1 failed. 2 records could not be sent." */
-export function problemText({ held, failed, notProcessed, sendProblem, notSent, sendLate }: InterfaceProblem): string {
+export function problemText({
+  held,
+  failed,
+  notProcessed,
+  sendProblem,
+  notSent,
+  sendLate,
+  sendNeeds,
+}: InterfaceProblem): string {
   const sentences: string[] = [];
-  if (sendProblem)
+  if (sendNeeds.length > 0) sentences.push(`Nothing can be sent now: ${sendNeeds.join('; ')}.`);
+  else if (sendProblem)
     sentences.push(`${refusals[sendProblem] ?? 'It is not answering'}, so nothing can be sent to it now.`);
   const parts: string[] = [];
   if (held > 0) parts.push(`${messages(held)} ${held === 1 ? 'is' : 'are'} held`);

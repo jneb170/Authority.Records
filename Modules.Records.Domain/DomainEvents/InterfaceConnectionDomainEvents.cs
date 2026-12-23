@@ -42,3 +42,18 @@ public sealed record InterfaceKeyMadeDomainEvent(
 public sealed record InterfaceKeyStoppedDomainEvent(
     Guid ConnectionId, Guid AgencyId, string ConnectionName, Guid KeyId, string KeyIdentifier, InterfaceKeyMode Mode, InterfaceKeyStop Why,
     DateTime StopsUtc, int WorksForHours) : DomainEvent;
+
+/// <summary>
+/// A person had the other system asked whether it answers and takes our signature (PR 13; CJIS AU-3): a call out of this server that names no record.
+/// <paramref name="Cause"/> is what was wrong where it did not, by our kinds: never its words. Not answered with no cause is a check that ended before that was known: the
+/// person left, or an error on our side.
+/// </summary>
+public sealed record InterfaceConnectionCheckedDomainEvent(
+    Guid ConnectionId, Guid AgencyId, string ConnectionName, bool Answered, InterfaceFailureCause Cause) : DomainEvent;
+
+/// <summary>
+/// The secret a connection's messages are signed with was stored, or another put in its place (PR 13, D30; CJIS IA-5): that it was, and how long it
+/// lasts, never anything of it.
+/// </summary>
+public sealed record InterfaceSigningSecretStoredDomainEvent(
+    Guid ConnectionId, Guid AgencyId, string ConnectionName, bool Replaces, DateTime EndsUtc) : DomainEvent;
