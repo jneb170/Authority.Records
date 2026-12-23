@@ -93,7 +93,7 @@ public sealed class RegionPicklistPlanTests
         Assert.Equal(["County jail", "Hospital"], _agency.Offered);
         Assert.Equal((0, 1, 0), (locked.Effect.OwnItems, locked.Effect.OwnItemsStop, locked.Effect.OwnResumes));
         Assert.Equal(["Other"], locked.Effect.SwitchedOff);
-        Assert.Equal(["Jail", "Hospital", "Other"], locked.Effect.OwnStops.Select(l => l == "County jail" ? "Jail" : l).OrderBy(l => l switch { "Jail" => 0, "Hospital" => 1, _ => 2 }));
+        Assert.Equal(["County jail", "Hospital"], locked.Effect.OwnStops.Order(StringComparer.Ordinal));
 
         // Another publish under the lock keeps what was put aside.
         _agency.Take(Locked(("Other", "Other", false), ("Jail", "Central jail", true), ("Hospital", "Hospital", true)));

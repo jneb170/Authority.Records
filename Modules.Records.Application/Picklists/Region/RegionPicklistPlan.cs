@@ -190,7 +190,8 @@ internal sealed class RegionPicklistPlan
                 _switchedOff.Add(given.Label);
             else if (change.ChangesItem)
                 _changed.Add(given.Label);
-            if ((copy.OwnLabel is not null && before.OwnLabel is null) || (copy.OwnIsActive is not null && before.OwnIsActive is null))
+            // One the agency offered and the lock switches off is in SwitchedOff: offering it was no choice of its own.
+            if ((copy.OwnLabel is not null && before.OwnLabel is null) || (copy.OwnIsActive == false && before.OwnIsActive is null))
                 _ownStops.Add(given.Label);
             if ((copy.OwnLabel is null && before.OwnLabel is not null && change.Label != given.Label)
                 || (copy.OwnIsActive is null && before.OwnIsActive is not null && change.IsActive != given.IsActive))
@@ -231,7 +232,7 @@ internal sealed class RegionPicklistPlan
 /// <param name="StillOffered">Items the region has switched off and the agency still offers.</param>
 /// <param name="KeptOff">Items the region has on and the agency has switched off itself.</param>
 /// <param name="NotForItsState">Items marked for another state than the agency's, which it is never given.</param>
-/// <param name="OwnStops">Items whose label, or on/off state, of the agency's own the lock puts aside.</param>
+/// <param name="OwnStops">Items the lock takes the agency's own label off, or switches on where the agency had switched them off.</param>
 /// <param name="OwnItems">How many items the region's list does not have the agency goes on offering beside it, any of which may be one of the region's under another code.</param>
 /// <param name="OwnItemsStop">How many items only the agency has the lock switches off.</param>
 /// <param name="OwnResumes">How many items get back what a lock had put aside.</param>

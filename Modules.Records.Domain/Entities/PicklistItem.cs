@@ -148,6 +148,17 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant, IAgencyAudited
         // What a person was to a field contact (roadmap 1.17, D4): the juvenile rule and a stop's rules name the four.
         || (picklistType == PicklistTypes.FieldContactPersonRole && FieldContacts.FieldContactPersonRoles.Values.Contains(value));
 
+    /// <summary>The values of the type that <see cref="IsAlwaysOn"/> holds for, in the order they are written down; none for most types.</summary>
+    public static IReadOnlyList<string> AlwaysOnValues(string picklistType) => picklistType switch
+    {
+        PicklistTypes.PropertyInvolvementRole => [.. PropertyInvolvementRoles.OfficialLossTypes],
+        PicklistTypes.ProtectionOrderCondition => [.. NcicProtectionOrderConditions.All],
+        PicklistTypes.WarrantCaution => [.. Warrants.NcicCautionCodes.Values],
+        PicklistTypes.NameAddressType => [NameAddressTypes.Premises],
+        PicklistTypes.FieldContactPersonRole => [.. FieldContacts.FieldContactPersonRoles.Values],
+        _ => [],
+    };
+
     /// <summary>
     /// What an always-on item of <paramref name="picklistType"/> is, as a sentence's subject ("A NIBRS type of loss"), for
     /// the refusal to switch one off and the configuration import's rows.

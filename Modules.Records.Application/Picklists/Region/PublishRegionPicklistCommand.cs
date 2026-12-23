@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Commands;
 using Modules.Records.Application.Configurations.Region;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Picklists.Region;
@@ -105,10 +106,11 @@ public sealed class PublishRegionPicklistHandler(
 
         if (list.Publish(request.Items, request.Locked == true, tenant.GetUserId(), DateTime.UtcNow))
         {
-            db.AuditLogReadModels.Add(RegionPicklistWrites.ChangeRow(list, before, RegionList.Of(list), tenant, tokenizer));
+            var own = await RegionPicklistWrites.OwnChoicesAsync(db, list, directory, cancellationToken);
+            db.AuditLogReadModels.Add(RegionPicklistWrites.ChangeRow(list, before, RegionList.Of(list), own, tenant, tokenizer));
             await RegionPicklistWrites.SaveAsync(db, list, cancellationToken);
         }
-        return await RegionPicklistWrites.CopyToAgenciesAsync(list, jurisdictionId, directory, sender, logger, cancellationToken);
+        return await RegionPicklistWrites.CopyToAgenciesAsync(db, list, tenant, directory, sender, logger, cancellationToken);
     }
 }
 
@@ -126,10 +128,11 @@ public sealed class WithdrawRegionPicklistHandler(
         {
             var before = RegionList.Of(list);
             list.SoftDelete(tenant.GetUserId());
-            db.AuditLogReadModels.Add(RegionPicklistWrites.ChangeRow(list, before, RegionList.None, tenant, tokenizer));
+            var own = await RegionPicklistWrites.OwnChoicesAsync(db, list, directory, cancellationToken);
+            db.AuditLogReadModels.Add(RegionPicklistWrites.ChangeRow(list, before, RegionList.None, own, tenant, tokenizer));
             await RegionPicklistWrites.SaveAsync(db, list, cancellationToken);
         }
-        return await RegionPicklistWrites.CopyToAgenciesAsync(list, jurisdictionId, directory, sender, logger, cancellationToken);
+        return await RegionPicklistWrites.CopyToAgenciesAsync(db, list, tenant, directory, sender, logger, cancellationToken);
     }
 }
 
@@ -137,6 +140,7 @@ public sealed class WithdrawRegionPicklistHandler(
 internal static class RegionPicklistWrites
 {
     public const string EventType = "RegionPicklistPublished";
+    public const string NotCopiedEventType = "RegionPicklistNotCopied";
 
     /// <summary>The region's list to change, a withdrawn one included, or null when it never published one.</summary>
     public static async Task<JurisdictionPicklist?> LoadAsync(
@@ -173,31 +177,58 @@ internal static class RegionPicklistWrites
     }
 
     /// <summary>
+    /// How many agencies' own choices the list, as it is about to be saved, puts out of use, and in how many some come back
+    /// (D16): how many, never which, since every agency of the region reads the row.
+    /// </summary>
+    public static async Task<(int Stopped, int Resumed)> OwnChoicesAsync(
+        IApplicationDbContext db, JurisdictionPicklist list, IAgencyDirectory directory, CancellationToken cancellationToken)
+    {
+        var agencies = await directory.ListActiveAsync(list.JurisdictionId, cancellationToken);
+        var plans = await RegionPicklists.PlanAsync(
+            db, list.JurisdictionId, [.. agencies.Select(a => a.Id)],
+            new Dictionary<string, RegionList> { [list.PicklistType] = RegionList.Of(list) }, cancellationToken);
+        return (plans.Values.Count(p => p.Effect.OwnStops.Count > 0 || p.Effect.OwnItemsStop > 0), plans.Values.Count(p => p.Effect.OwnResumes > 0));
+    }
+
+    /// <summary>
     /// Copies the list, as saved, into each active agency's own. One that can't be saved (an administrator there changed an
-    /// item at the same moment) is named and passed over: the others get theirs, and publishing again finishes it.
+    /// item at the same moment) is named and passed over: the others get theirs, and publishing again finishes it. Its own
+    /// trail says so, since the region's row says the list was published to every agency.
     /// </summary>
     public static async Task<RegionPicklistPublishedDto> CopyToAgenciesAsync(
-        JurisdictionPicklist list, Guid jurisdictionId, IAgencyDirectory directory, ISender sender, ILogger logger, CancellationToken cancellationToken)
+        IApplicationDbContext db, JurisdictionPicklist list, ITenantProvider tenant, IAgencyDirectory directory, ISender sender, ILogger logger,
+        CancellationToken cancellationToken)
     {
         var (copied, failed) = (new List<string>(), new List<string>());
-        foreach (var agency in await directory.ListActiveAsync(jurisdictionId, cancellationToken))
+        foreach (var agency in await directory.ListActiveAsync(list.JurisdictionId, cancellationToken))
         {
             try
             {
                 if (await sender.Send(new CopyRegionPicklistCommand(list.PicklistType, agency.Id), cancellationToken))
                     copied.Add(agency.Name);
             }
-            catch (DbUpdateException ex)
+            catch (Exception ex) when (ex is DbUpdateException or DomainException)
             {
                 logger.LogWarning(ex, "The region's {PicklistType} list was not copied to agency {AgencyId}.", list.PicklistType, agency.Id);
                 failed.Add(agency.Name);
+                db.AuditLogReadModels.Add(JurisdictionSettingChangeRows.Create(
+                    list.JurisdictionId, list.Id, tenant,
+                    eventType: NotCopiedEventType,
+                    severity: "Warning",
+                    message: $"The region's {PicklistAdminMetadata.GetDisplayName(list.PicklistType)} picklist could not be copied to this agency, "
+                        + "whose list is as it was. The region's administrator was told, and publishing it again finishes it.",
+                    payload: new { list.PicklistType, list.Edition, Withdrawn = list.IsDeleted },
+                    agencyId: agency.Id));
             }
         }
+        if (failed.Count > 0)
+            await db.SaveChangesAsync(cancellationToken);
         return new RegionPicklistPublishedDto(list.Edition, copied, failed);
     }
 
     public static ReadModels.AuditLogReadModel ChangeRow(
-        JurisdictionPicklist list, RegionList before, RegionList after, ITenantProvider tenant, IAuditIdentifierTokenizer tokenizer)
+        JurisdictionPicklist list, RegionList before, RegionList after, (int Stopped, int Resumed) own, ITenantProvider tenant,
+        IAuditIdentifierTokenizer tokenizer)
     {
         string Kept(string text) => JurisdictionSettingChangeRows.Kept(text, tokenizer);
         var old = before.Items.ToDictionary(i => i.Value, StringComparer.OrdinalIgnoreCase);
@@ -218,9 +249,10 @@ internal static class RegionPicklistWrites
             tenant.GetJurisdictionId(), list.Id, tenant,
             eventType: EventType,
             severity: "Warning",
-            message: withdrawn
+            message: (withdrawn
                 ? $"The region stopped publishing the {name} picklist{(before.Locked ? ", and its lock was lifted" : "")}. Each agency keeps its items."
-                : $"Region picklist \"{name}\" published to the region's agencies: {string.Join(", ", parts)}.",
+                : $"Region picklist \"{name}\" published to the region's agencies: {string.Join(", ", parts)}.")
+                + Agencies(own.Stopped, "put aside") + Agencies(own.Resumed, "back in use"),
             payload: new
             {
                 list.PicklistType,
@@ -232,8 +264,17 @@ internal static class RegionPicklistWrites
                 Relabelled = relabelled.Select(i => new { i.Value, From = Kept(old[i.Value].Label), To = Kept(i.Label) }),
                 Switched = switched.Select(i => new { i.Value, On = i.IsActive }),
                 Order = moved > 0 ? after.Items.Select(i => i.Value) : null,
+                AgenciesOwnItemsStopped = own.Stopped,
+                AgenciesOwnItemsResumed = own.Resumed,
             });
     }
+
+    private static string Agencies(int agencies, string what) => agencies switch
+    {
+        0 => "",
+        1 => $" Own items or wording {what} in one agency.",
+        _ => $" Own items or wording {what} in {agencies} agencies.",
+    };
 
     private static string? Counted(int items, string what) => items switch
     {

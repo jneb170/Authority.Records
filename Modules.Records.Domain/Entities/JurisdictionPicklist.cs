@@ -19,6 +19,9 @@ public sealed class JurisdictionPicklist : AggregateRoot, IMultiTenant
     /// <summary>The refusal of a list that leaves out an item it has published.</summary>
     public const string ItemLeftOutCode = "region-picklist.item-left-out";
 
+    /// <summary>The refusal of a list without an item the application's rules read by its code.</summary>
+    public const string RequiredItemCode = "region-picklist.required-item";
+
     private readonly List<JurisdictionPicklistItem> _items = [];
 
     public Guid JurisdictionId { get; private set; }
@@ -61,6 +64,11 @@ public sealed class JurisdictionPicklist : AggregateRoot, IMultiTenant
                 $"\"{leftOut.Label}\" has been published, so it can't be taken out of the list. Switch it off instead.");
         if (items.FirstOrDefault(i => !i.IsActive && PicklistItem.IsAlwaysOn(PicklistType, i.Value)) is { } alwaysOn)
             throw new DomainException("picklist.locked", $"{PicklistItem.AlwaysOnKind(PicklistType)} cannot be switched off: \"{alwaysOn.Label}\". You can change its label.");
+        // An agency set up later has only what the list names, and can't add to it under a lock; and the rules read these codes as they are written.
+        if (PicklistItem.AlwaysOnValues(PicklistType).FirstOrDefault(code => !items.Any(i =>
+                PicklistItem.IsAlwaysOn(PicklistType, i.Value) && string.Equals(i.Value.Trim(), code, StringComparison.OrdinalIgnoreCase))) is { } required)
+            throw new DomainException(RequiredItemCode,
+                $"{PicklistItem.AlwaysOnKind(PicklistType)} cannot be left out of the list: \"{required}\". Its code is written exactly so.");
 
         var changed = IsDeleted || Edition == 0 || Locked != locked;
         for (var place = 0; place < items.Count; place++)

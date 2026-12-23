@@ -187,6 +187,12 @@ public sealed class RegionPicklistTests : MasterIndexHarness
         var first = await PublishAsync(Jails, false, On("County", "County jail"));
         Assert.Equal("Alder Police | Birch Police", $"{string.Join(", ", first.CopiedTo)} | {string.Join(", ", first.NotCopiedTo)}");
         Assert.Equal(1, (await ListsAsync()).Single(l => l.Type == Jails).AgenciesWithout);
+        await using (var db = CreateDb())
+        {
+            // The region's row says the list went to every agency, so this agency's own trail says that it did not get there.
+            var missed = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.EventType == "RegionPicklistNotCopied");
+            Assert.Equal(AgencyB, missed.AgencyId);
+        }
 
         await using (var db = CreateDb())
             await db.Database.ExecuteSqlRawAsync("DROP TRIGGER NotNow");
@@ -209,7 +215,7 @@ public sealed class RegionPicklistTests : MasterIndexHarness
         [
             "Region picklist \"Booking Facility\" published to the region's agencies: 2 items added.",
             "Region picklist \"Booking Facility\" published to the region's agencies: 1 item relabelled, 1 item switched off, the order changed, locked.",
-            "The region stopped publishing the Booking Facility picklist, and its lock was lifted. Each agency keeps its items.",
+            "The region stopped publishing the Booking Facility picklist, and its lock was lifted. Each agency keeps its items. Own items or wording back in use in 2 agencies.",
         ], rows.Select(r => r.Message));
         Assert.Contains("\"From\":\"County jail\",\"To\":\"Central jail\"", rows[1].Payload, StringComparison.Ordinal);
 

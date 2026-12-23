@@ -148,7 +148,7 @@ public sealed class RegionPicklistQueriesHandler(IApplicationDbContext db, ITena
         return await AgenciesAsync(jurisdictionId, request.PicklistType, region, await directory.ListActiveAsync(jurisdictionId, cancellationToken), cancellationToken);
     }
 
-    private static readonly RegionPicklistEffect Nothing = new(true, [], [], [], [], [], [], [], [], 0, 0);
+    private static readonly RegionPicklistEffect Nothing = new(true, [], [], [], [], [], [], [], [], 0, 0, 0);
 
     private async Task<IReadOnlyList<RegionPicklistAgencyDto>> AgenciesAsync(
         Guid jurisdictionId, string type, RegionList region, IReadOnlyList<AgencyListing> agencies, CancellationToken cancellationToken)

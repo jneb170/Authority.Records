@@ -50,6 +50,24 @@ public sealed class JurisdictionPicklistTests
         Assert.Single(_list.Items);
     }
 
+    /// <summary>The rules read these by their codes, and an agency set up later has only what the list names.</summary>
+    [Fact]
+    public void An_item_the_rules_need_is_neither_left_out_nor_written_otherwise_nor_switched_off()
+    {
+        var list = new JurisdictionPicklist(Guid.NewGuid(), PicklistTypes.FieldContactPersonRole);
+        var roles = PicklistItem.AlwaysOnValues(PicklistTypes.FieldContactPersonRole);
+        Assert.NotEmpty(roles);
+        RegionPicklistEntry[] all = [.. roles.Select(r => Item(r, r))];
+
+        Refused("picklist.locked", [all[0] with { IsActive = false }, .. all[1..]]);
+        Refused(JurisdictionPicklist.RequiredItemCode, all[1..]);
+        Refused(JurisdictionPicklist.RequiredItemCode, [all[0] with { Value = all[0].Value.ToLowerInvariant(), IsActive = false }, .. all[1..]]);
+        Assert.True(list.Publish(all, true, User, Now));
+
+        void Refused(string code, RegionPicklistEntry[] items) =>
+            Assert.Equal(code, Assert.Throws<DomainException>(() => list.Publish(items, true, User, Now)).Code);
+    }
+
     [Fact]
     public void Two_items_with_one_code_are_refused_whatever_their_letter_case() =>
         Assert.Throws<DomainException>(() => _list.Publish([Item("County", "A"), Item("county", "B")], false, User, Now));
