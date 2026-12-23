@@ -242,11 +242,11 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// The day of the following month by which the agency aims to have sent a month's NIBRS submission (roadmap 1.15):
-    /// 1 to 28, default 15. A target, not a deadline: the work queue shows a month as due after it.
+    /// 1 to 28, default 10 (Texas DPS training gives the 10th). A target, not a deadline: the NIBRS submissions screen shows a month as due after it.
     /// </summary>
     public const string NibrsSubmissionDueDay = "NibrsSubmissionDueDay";
 
-    public const int DefaultNibrsSubmissionDueDay = 15;
+    public const int DefaultNibrsSubmissionDueDay = 10;
     public const int MinNibrsSubmissionDueDay = 1;
     public const int MaxNibrsSubmissionDueDay = 28;
 
