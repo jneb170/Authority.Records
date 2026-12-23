@@ -181,17 +181,17 @@ public sealed class RegionPicklistTests : MasterIndexHarness
                 Assert.Superset(PicklistDefaults.For(type, StateProfile.FromConfigValue(state)).Select(d => d.Value).ToHashSet(), codes.ToHashSet());
             Assert.Equal(codes.Distinct(), codes);
 
-            // Published as it is offered, locked or not, each agency has what its own state's start with and nothing of the
-            // other's: one that has its list, and one that first opens it later.
+            // Published as it is offered, locked or not, each agency has what its own state's start with, in its order, and
+            // nothing of the other's: one that has its list, and one that first opens it later.
             foreach (var locked in new[] { false, true })
             {
                 var published = await PublishAsync(type, locked, [.. start.Items.Select(i => On(i.Value, i.Label))]);
                 Assert.Empty(published.NotCopiedTo);
                 foreach (var (existing, later, state) in new[] { texas, oklahoma })
                 {
-                    var own = PicklistDefaults.For(type, state).Select(d => d.Label).Order().ToList();
-                    Assert.Equal(own, (await LabelsAsync(existing, type)).Order());
-                    Assert.Equal(own, (await LabelsAsync(later, type)).Order());
+                    var own = PicklistDefaults.For(type, state).Select(d => d.Label).ToList();
+                    Assert.Equal(own, await LabelsAsync(existing, type));
+                    Assert.Equal(own, await LabelsAsync(later, type));
                 }
             }
         }
