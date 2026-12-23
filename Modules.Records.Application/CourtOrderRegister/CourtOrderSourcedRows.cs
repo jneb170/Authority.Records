@@ -180,7 +180,8 @@ internal static class CourtOrderSourcedRows
     /// </summary>
     /// <remarks>
     /// Only for a line the caller may read. One on a report, or its arrest, with a victim whose name a pseudonym keeps from them is not
-    /// (<see cref="CourtOrderInvolvements.WithheldAsync"/>), so no detail here is such a victim's; the screen says whose true name was shown.
+    /// (<see cref="CourtOrderInvolvements.WithheldAsync"/>), so no detail here is that of a victim on the record's own reports; the screen says which of
+    /// those victims' true names were shown. A pseudonym on another report says nothing of the name record here, as on that name record's own page.
     /// </remarks>
     public static async Task<(IReadOnlyList<CourtOrderSourcedRow> Rows, CourtOrderRowWords Words, ScreenSubstitution Screen)> ShownAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrderScopeLine line, IReadOnlyList<CourtOrderSourcedRow> rows,

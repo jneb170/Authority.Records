@@ -2,11 +2,13 @@ using System.Text.Json;
 using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
@@ -41,6 +43,15 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
 {
     private const string ArrestSource = InvolvementOwnerTypes.Arrest;
+
+    private readonly AuditWriterSwitch _writer = new();
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddScoped<IAuditWriter>(sp => _writer.Around(
+            new ScopedAuditWriter(sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<AuditDisplayNameCache>())));
+    }
 
     // ---- What a line says ----
 
@@ -602,8 +613,70 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         Assert.Equal((real, nameof(GetNameByIdQuery)), (Assert.Single(Named(opened))!.Value, opened.RequestName!));
         Assert.NotEqual(Assert.Single(rows, x => x.EventType == nameof(GetCourtOrderLineRowsQuery)).CorrelationId, opened.CorrelationId);
 
+        // The name record is closed to them though they read names, and so is the line that puts it on the arrest, whatever they ask of it.
         ActWith(Without(Permissions.CourtOrderCarryOut));
-        Assert.False(Assert.Single((await GetAsync(orderId)).ScopeLines).Readable); // the name record is closed to them, and so the line that puts it on the arrest
+        Assert.False(Assert.Single((await GetAsync(orderId)).ScopeLines).Readable);
+        foreach (var ask in new Func<Task>[]
+                 {
+                     () => RowsAsync(orderId, lineId),
+                     () => DecideAsReadAsync(orderId, lineId, Guid.NewGuid(), new string('a', CourtOrders.DigestLength), CourtOrders.KeepRow),
+                     () => Send(new ChangeCourtOrderScopeLineCommand(orderId, null, lineId, CourtOrders.ReIdentify, r.NameId, IdentityBasis: CourtOrders.ClericalError)),
+                     () => Send(new RemoveCourtOrderScopeLineCommand(orderId, null, lineId)),
+                 })
+            Assert.Equal("Record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(ask)).Message);
+    }
+
+    [Fact]
+    public async Task A_substitute_whose_name_record_is_gone_altogether_hides_nothing_and_holds_the_scope()
+    {
+        var r = await ArrestAsync();
+        var real = await RealAsync();
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, r.ArrestId, r.NameId, real);
+        await SetRestAsideAsync(orderId);
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Names.Where(n => n.Id == real).ExecuteDeleteAsync());
+
+        Assert.True(Assert.Single((await GetAsync(orderId)).ScopeLines).Readable);
+        Assert.Equal(CourtOrders.SubstituteCode, (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null)))).Code);
+    }
+
+    /// <summary>1.27: a protected victim's true name was shown, which the arrest's own trail says; and a restricted citation was read, which its own does.</summary>
+    [Fact]
+    public async Task Showing_a_victims_detail_or_a_restricted_citations_is_on_that_records_own_trail_or_is_refused()
+    {
+        var r = await SharedReportAsync();
+        var citation = await CitationAsync(r.PersonId, "CT-26-8", r.IncidentNumber);
+        await AliasAsync(r.VictimId, r.ArrestId, "Harbourne", "Odette");
+        var ofCitation = await Send(new SaveNameAliasCommand(r.OtherId, null, null, "Vexen", "Orson", null, InvolvementOwnerTypes.Citation, citation));
+        var orderId = await MistakenAsync();
+        var (onArrest, onCitation) = (await LineAsync(orderId, r.ArrestId, r.PersonId), await LineAsync(orderId, citation, r.PersonId, type: CourtOrders.CitationRecord));
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Citation, citation, RestrictionCategories.Sensitive, "Informant."));
+        Guid pseudonym;
+        await using (var db = CreateDb())
+        {
+            pseudonym = await db.VictimPseudonyms.Where(p => p.InvolvementId == r.VictimEntry).Select(p => p.Id).SingleAsync();
+            await db.AuditLogReadModels.ExecuteDeleteAsync();
+        }
+        // Only the records' own rows fail: the order's would refuse the read by itself.
+        _writer.Fails = e => e.EventType == nameof(GetArrestByIdQuery) || e.EventType == IRestrictedRecordAccessLog.Opened;
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => RowsAsync(orderId, onArrest));
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => RowsAsync(orderId, onCitation));
+        _writer.Fails = _ => false;
+        await using (var db = CreateDb())
+            await db.AuditLogReadModels.ExecuteDeleteAsync();
+
+        Assert.Single((await RowsAsync(orderId, onArrest)).Rows);
+        Assert.Equal(ofCitation, Assert.Single((await RowsAsync(orderId, onCitation)).Rows).RowId);
+
+        await using var after = CreateDb();
+        var rows = await after.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking().ToListAsync();
+        var shown = Assert.Single(rows, x => x.EventType == nameof(GetArrestByIdQuery));
+        Assert.Equal(new Guid?[] { r.ArrestId, pseudonym }.Order(), Named(shown).Order());
+        var opened = Assert.Single(rows, x => x.EventType == IRestrictedRecordAccessLog.Opened);
+        Assert.Equal((citation, nameof(GetCitationByIdQuery)), (Assert.Single(Named(opened))!.Value, opened.RequestName!));
+        Assert.DoesNotContain(rows.Where(x => x.EventType == nameof(GetCourtOrderLineRowsQuery)), x => x.CorrelationId == shown.CorrelationId || x.CorrelationId == opened.CorrelationId);
     }
 
     [Fact]
