@@ -168,7 +168,10 @@ lists them). Read the one the screen needs before you build it:
     detail.
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
     withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
-  - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`), leaving out an entry
+  - **Landing:** a sign-in or a change of agency with no page asked for goes to `/app/start`, which sends the user on to their
+    starting screen (Home, their first record list or Search: `layout/startingScreen.ts`, roadmap 3.11 PR 11). A new list of
+    records gets `recordList` on its menu entry and its permission in `RecordListReads` (`SettingsCatalog.cs`); a test holds the
+    two together. `/app` lands on the first screen of the menu the user can read (`landingEntry`), leaving out an entry
     marked `neverLanding` (Super's Installation notice). "Page not found" links there. Never hard-code a landing screen.
     A holder of `super.jurisdictions` with nowhere to land goes to the Super pages, as from the site's root
     (`homeBeforeLoad`, `layout/areas.ts`).
