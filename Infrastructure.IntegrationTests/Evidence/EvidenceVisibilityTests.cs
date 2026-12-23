@@ -397,29 +397,32 @@ public sealed class EvidenceVisibilityTests : OrganizationHarness, IDisposable
         var view = (await Send(new GetEvidenceItemQuery(sensitive.Id)))!;
         Assert.Equal(((string?)null, (int?)null, (string?)null), (view.OwnerType, view.ReportItemNumber, view.IntakeCopy.Description));
 
-        // The supervisor qualifies for the sensitive report (restricted.sensitive), so sees its item with it; no role qualifies for
-        // a sealed one (D11), and the supervisor holds no custody, so its item is not there at all.
+        // The supervisor qualifies for the sensitive report (restricted.sensitive), so sees its item with it; only the custodian of records
+        // qualifies for a sealed one (3.3 D18), and the supervisor holds no custody, so its item is not there at all.
         ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
         Assert.Equal(new Dictionary<Guid, Guid?> { [sensitive.Id] = sensitiveReport, [plain.Id] = (await ItemAsync(plain.Id)).OwnerId },
             await SeenAsync(all));
         Assert.Equal(EvidenceItemRules.NotFoundMessage, (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new UpdateEvidenceNotesCommand(sealedItem.Id, "Seen?", sealedItem.Version)))).Message);
 
-        // Command holds every category a role can qualify for (juvenile, sensitive, internal), and no custody: no role qualifies
-        // for a sealed report (D11), so its item is not there for them either, though the report filters' short-cut until 1.20
-        // (RecordAccess.SeesEveryRestriction) would let them past the report itself.
+        // Command holds every category but the custodian's (juvenile, sensitive, internal), and no custody: the sealed report's item is not
+        // there for them either.
         await SetRolePermissionsAsync(AgencyA, RoleNames.Command, RolePermissions.For(RoleNames.Command).ToList());
         ActAs(_commander, AgencyA, RoleNames.Command);
         Assert.Equal(new Dictionary<Guid, Guid?> { [sensitive.Id] = sensitiveReport, [plain.Id] = (await ItemAsync(plain.Id)).OwnerId },
             await SeenAsync(all));
 
-        // Each author took part in their report, so qualifies for it: they see their item with its report, and not the other.
+        // Each author took part in their report. That opens the sensitive one's item, with its report, and not the sealed one's: nobody's part
+        // in a sealed record opens it (3.3 D18).
         ActAs(OfficerA2, AgencyA, RoleNames.Officer);
-        Assert.Equal(new Dictionary<Guid, Guid?> { [sealedItem.Id] = sealedReport, [plain.Id] = (await ItemAsync(plain.Id)).OwnerId },
-            await SeenAsync(all));
+        Assert.Equal(new Dictionary<Guid, Guid?> { [plain.Id] = (await ItemAsync(plain.Id)).OwnerId }, await SeenAsync(all));
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
         Assert.Equal(new Dictionary<Guid, Guid?> { [sensitive.Id] = sensitiveReport, [plain.Id] = (await ItemAsync(plain.Id)).OwnerId },
             await SeenAsync(all));
+
+        // The custodian of records, who reads evidence in another role, sees the sealed one's item with its report.
+        ActAs(_commander, AgencyA, RoleNames.Command, RoleNames.CustodianOfRecords);
+        Assert.Equal(sealedReport, (await SeenAsync(all))[sealedItem.Id]);
 
         // An officer who neither qualifies nor holds custody sees only the plain item, and a batch naming the others reads them as
         // unknown ones.

@@ -36,7 +36,8 @@ public sealed class CourtOrderRestrictTests : CourtOrderExecutorHarness
     private static readonly string[] OfTheOrder =
     [
         "CourtOrders", "CourtOrderScopeLines", "CourtOrderStoreCounts", "CourtOrderCopiesLeft", "CourtOrderLifts", "CourtOrderSetAsides", "RestrictedRecords",
-        "OutboxMessages",
+        // Worked out from the marks: who is on closed records alone (3.3, D18).
+        "JuvenileOnlyNameRecords", "OutboxMessages",
     ];
 
     private Task<string> RecordsAsync() => ContentAsync(OfTheOrder);
