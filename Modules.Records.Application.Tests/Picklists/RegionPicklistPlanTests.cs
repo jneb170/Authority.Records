@@ -93,6 +93,7 @@ public sealed class RegionPicklistPlanTests
         Assert.Equal(["County jail", "Hospital"], _agency.Offered);
         Assert.Equal((0, 1, 0), (locked.Effect.OwnItems, locked.Effect.OwnItemsStop, locked.Effect.OwnResumes));
         Assert.Equal(["Other"], locked.Effect.SwitchedOff);
+        Assert.Equal((true, false), (locked.OwnStops, locked.OwnReturns));
         Assert.Equal(["County jail", "Hospital"], locked.Effect.OwnStops.Order(StringComparer.Ordinal));
 
         // Another publish under the lock keeps what was put aside.
@@ -101,6 +102,7 @@ public sealed class RegionPicklistPlanTests
 
         var lifted = _agency.Take(Open(("Other", "Other", false), ("Jail", "Central jail", true), ("Hospital", "Hospital", true)));
         Assert.Equal((1, 4), (lifted.Effect.OwnItems, lifted.Effect.OwnResumes));
+        Assert.Equal((false, true), (lifted.OwnStops, lifted.OwnReturns));
         Assert.Equal(
             before.Select(i => (i.Value, i.Label, i.IsActive)).Order(), _agency.Snapshot().Select(i => (i.Value, i.Label, i.IsActive)).Order());
         // It never chose an order, so it has the region's, as it would have with no lock.
@@ -117,6 +119,41 @@ public sealed class RegionPicklistPlanTests
 
         Assert.Equal(0, _agency.Take(RegionList.None).Effect.OwnItems);
         Assert.Equal(["Annex", "Hospital", "Other", "Our jail", "Station lobby"], _agency.Offered.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>The audit row counts the agencies whose own choices a lock stops and gives back, and offering what the region gave is not one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_item_the_agency_only_offered_is_none_of_its_own_when_a_lock_stops_it_or_gives_it_back(bool withdrawn)
+    {
+        (string, string, bool)[] list = [("Jail", "Jail", true), ("Hospital", "Hospital", false), ("Other", "Other", true)];
+        var locked = _agency.Take(Locked(list));
+        Assert.Equal((false, false), (locked.OwnStops, locked.OwnReturns));
+        Assert.False(_agency["Hospital"].IsActive);
+
+        var lifted = _agency.Take(withdrawn ? RegionList.None : Open(list));
+        Assert.Equal((false, false), (lifted.OwnStops, lifted.OwnReturns));
+        Assert.Equal(1, lifted.Effect.OwnResumes);
+        Assert.True(_agency["Hospital"].IsActive);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_item_the_agency_switched_off_or_added_is_its_own_when_a_lock_stops_it_and_gives_it_back(bool switchedOff)
+    {
+        if (switchedOff)
+            _agency.Edit("Hospital", isActive: false);
+        else
+            _agency.Create("Lobby", "Station lobby");
+        (string, string, bool)[] list = [("Jail", "Jail", true), ("Hospital", "Hospital", true), ("Other", "Other", true)];
+        Assert.Equal((true, false), Own(_agency.Take(Locked(list))));
+        var withdrawn = _agency.Take(RegionList.None);
+        Assert.Equal((false, true), Own(withdrawn));
+        Assert.Equal((0, 1), (withdrawn.Effect.OwnItemsStop, withdrawn.Effect.OwnResumes));
+
+        static (bool, bool) Own(RegionPicklistPlan plan) => (plan.OwnStops, plan.OwnReturns);
     }
 
     /// <summary>An agency could edit a locked list while an older version of the application ran: the region's page then says so, and a publish puts it right.</summary>

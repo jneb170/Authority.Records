@@ -100,14 +100,15 @@ public sealed class PublishRegionPicklistHandler(
     {
         var jurisdictionId = RegionSettingWrites.RegionOf(tenant);
         var list = await RegionPicklistWrites.LoadAsync(db, jurisdictionId, request.PicklistType, request.Edition, cancellationToken);
-        var before = RegionList.Of(list);
+        // One it had stopped publishing is compared with the list as it last was, which the row then gives the old values of.
+        var (before, again) = (RegionList.LastOf(list), list is { IsDeleted: true });
         if (list is null)
             db.JurisdictionPicklists.Add(list = new JurisdictionPicklist(jurisdictionId, request.PicklistType));
 
         if (list.Publish(request.Items, request.Locked == true, tenant.GetUserId(), DateTime.UtcNow))
         {
             var own = await RegionPicklistWrites.OwnChoicesAsync(db, list, directory, cancellationToken);
-            db.AuditLogReadModels.Add(RegionPicklistWrites.ChangeRow(list, before, RegionList.Of(list), own, tenant, tokenizer));
+            db.AuditLogReadModels.Add(RegionPicklistWrites.ChangeRow(list, before, RegionList.Of(list), own, tenant, tokenizer, again));
             await RegionPicklistWrites.SaveAsync(db, list, cancellationToken);
         }
         return await RegionPicklistWrites.CopyToAgenciesAsync(db, list, tenant, directory, sender, logger, cancellationToken);
@@ -187,7 +188,7 @@ internal static class RegionPicklistWrites
         var plans = await RegionPicklists.PlanAsync(
             db, list.JurisdictionId, [.. agencies.Select(a => a.Id)],
             new Dictionary<string, RegionList> { [list.PicklistType] = RegionList.Of(list) }, cancellationToken);
-        return (plans.Values.Count(p => p.Effect.OwnStops.Count > 0 || p.Effect.OwnItemsStop > 0), plans.Values.Count(p => p.Effect.OwnResumes > 0));
+        return (plans.Values.Count(p => p.OwnStops), plans.Values.Count(p => p.OwnReturns));
     }
 
     /// <summary>
@@ -216,7 +217,8 @@ internal static class RegionPicklistWrites
                     eventType: NotCopiedEventType,
                     severity: "Warning",
                     message: $"The region's {PicklistAdminMetadata.GetDisplayName(list.PicklistType)} picklist could not be copied to this agency, "
-                        + "whose list is as it was. The region's administrator was told, and publishing it again finishes it.",
+                        + "whose list is as it was. The region's administrator was told, and "
+                        + (list.IsDeleted ? "stopping its publication" : "publishing it") + " again finishes it.",
                     payload: new { list.PicklistType, list.Edition, Withdrawn = list.IsDeleted },
                     agencyId: agency.Id));
             }
@@ -228,7 +230,7 @@ internal static class RegionPicklistWrites
 
     public static ReadModels.AuditLogReadModel ChangeRow(
         JurisdictionPicklist list, RegionList before, RegionList after, (int Stopped, int Resumed) own, ITenantProvider tenant,
-        IAuditIdentifierTokenizer tokenizer)
+        IAuditIdentifierTokenizer tokenizer, bool again = false)
     {
         string Kept(string text) => JurisdictionSettingChangeRows.Kept(text, tokenizer);
         var old = before.Items.ToDictionary(i => i.Value, StringComparer.OrdinalIgnoreCase);
@@ -243,7 +245,7 @@ internal static class RegionPicklistWrites
             Counted(added.Count, "added"), Counted(relabelled.Count, "relabelled"), Counted(switched.Count(i => i.IsActive), "switched on"),
             Counted(switched.Count(i => !i.IsActive), "switched off"), moved > 0 ? "the order changed" : null,
             before.Locked == after.Locked ? after.Locked ? "still locked" : null : after.Locked ? "locked" : "unlocked",
-        }.OfType<string>();
+        }.OfType<string>().ToList();
         var name = PicklistAdminMetadata.GetDisplayName(list.PicklistType);
         return JurisdictionSettingChangeRows.Create(
             tenant.GetJurisdictionId(), list.Id, tenant,
@@ -251,13 +253,14 @@ internal static class RegionPicklistWrites
             severity: "Warning",
             message: (withdrawn
                 ? $"The region stopped publishing the {name} picklist{(before.Locked ? ", and its lock was lifted" : "")}. Each agency keeps its items."
-                : $"Region picklist \"{name}\" published to the region's agencies: {string.Join(", ", parts)}.")
+                : $"Region picklist \"{name}\" published {(again ? "again " : "")}to the region's agencies{(parts.Count > 0 ? ": " + string.Join(", ", parts) : "")}.")
                 + Agencies(own.Stopped, "put aside") + Agencies(own.Resumed, "back in use"),
             payload: new
             {
                 list.PicklistType,
                 list.Edition,
                 Withdrawn = withdrawn,
+                Again = again,
                 WasLocked = before.Locked,
                 after.Locked,
                 Added = added.Select(i => new { i.Value, Label = Kept(i.Label), On = i.IsActive }),

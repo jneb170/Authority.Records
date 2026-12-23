@@ -80,7 +80,7 @@ export function effectChanges(e: RegionPicklistEffect): string[] {
   if (e.ownStops.length) lines.push(`Its own wording or choice is put aside for ${named(e.ownStops)}.`);
   if (e.ownItemsStop)
     lines.push(`${counted(e.ownItemsStop, 'One item only it has is', 'items only it has are')} switched off.`);
-  if (e.ownResumes) lines.push(`${counted(e.ownResumes, 'One item goes', 'items go')} back to its own choice.`);
+  if (e.ownResumes) lines.push(counted(e.ownResumes, 'One item goes back to how it was', 'items go back to how they were') + ' before the lock.');
   return lines;
 }
 

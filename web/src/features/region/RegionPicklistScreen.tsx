@@ -304,7 +304,9 @@ function ListState({ list }: { list: RegionPicklist }) {
         {list.edition === 0
           ? `The region does not publish this list: each agency has its own. ${
               list.items.length > 0
-                ? 'Below are the items agencies start with. Change them to suit the region, then publish.'
+                ? `Below are the items agencies start with. ${
+                    list.items.some((i) => !i.isActive) ? 'One that only some states’ agencies start with is switched off. ' : ''
+                  }Change them to suit the region, then publish.`
                 : 'Agencies start with none. Add the items they should all have, then publish.'
             }`
           : 'The region has stopped publishing this list: each agency has its own. Below are the items it last published, for publishing them again.'}

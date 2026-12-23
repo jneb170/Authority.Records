@@ -147,13 +147,22 @@ public sealed class RegionPicklistTests : MasterIndexHarness
             db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyB, ConfigurationKeys.AgencyState, "OK"));
             await db.SaveChangesAsync();
         }
-        RegionPicklistDto? start = null;
-        await AsRegionAdminAsync(async () => start = await Send(new GetRegionPicklistQuery(PicklistTypes.WarrantType)));
+        foreach (var type in PicklistDefaults.StateDependent)
+        {
+            var before = (Texas: await LabelsAsync(AgencyA, type), Oklahoma: await LabelsAsync(AgencyB, type));
+            RegionPicklistDto? start = null;
+            await AsRegionAdminAsync(async () => start = await Send(new GetRegionPicklistQuery(type)));
 
-        var codes = start!.Items.Select(i => i.Value).ToList();
-        foreach (var state in new[] { "TX", "OK" })
-            Assert.Superset(PicklistDefaults.For(PicklistTypes.WarrantType, StateProfile.FromConfigValue(state)).Select(d => d.Value).ToHashSet(), codes.ToHashSet());
-        Assert.Equal(codes.Distinct(), codes);
+            var codes = start!.Items.Select(i => i.Value).ToList();
+            foreach (var state in new[] { "TX", "OK" })
+                Assert.Superset(PicklistDefaults.For(type, StateProfile.FromConfigValue(state)).Select(d => d.Value).ToHashSet(), codes.ToHashSet());
+            Assert.Equal(codes.Distinct(), codes);
+
+            // Published as it is offered, it gives neither state's agencies what only the other's start with, and takes nothing away.
+            await PublishAsync(type, false, [.. start.Items.Select(i => new RegionPicklistEntry(i.Value, i.Label, i.IsActive))]);
+            Assert.Equal(before.Texas.Order(), (await LabelsAsync(AgencyA, type)).Order());
+            Assert.Equal(before.Oklahoma.Order(), (await LabelsAsync(AgencyB, type)).Order());
+        }
     }
 
     [Fact]
@@ -198,6 +207,7 @@ public sealed class RegionPicklistTests : MasterIndexHarness
             // The region's row says the list went to every agency, so this agency's own trail says that it did not get there.
             var missed = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.EventType == "RegionPicklistNotCopied");
             Assert.Equal(AgencyB, missed.AgencyId);
+            Assert.EndsWith("and publishing it again finishes it.", missed.Message, StringComparison.Ordinal);
         }
 
         await using (var db = CreateDb())
@@ -209,11 +219,37 @@ public sealed class RegionPicklistTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task An_agency_that_could_not_be_given_its_own_back_is_told_how_that_is_finished()
+    {
+        await CreateAsync(AgencyB, Jails, "Annex", "Our annex");
+        await PublishAsync(Jails, true, On("County", "County jail"));
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlRawAsync(
+                $"CREATE TRIGGER NotNow BEFORE UPDATE ON PicklistItems WHEN NEW.AgencyId = '{AgencyB.ToString().ToUpperInvariant()}' BEGIN SELECT RAISE(ABORT, 'not now'); END");
+
+        await WithdrawAsync(Jails);
+        Assert.Equal(["County jail"], await LabelsAsync(AgencyB, Jails));
+        await using (var db = CreateDb())
+        {
+            var missed = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.EventType == "RegionPicklistNotCopied");
+            Assert.Equal(AgencyB, missed.AgencyId);
+            Assert.EndsWith("and stopping its publication again finishes it.", missed.Message, StringComparison.Ordinal);
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER NotNow");
+        }
+
+        await WithdrawAsync(Jails);
+        Assert.Equal(["County jail", "Our annex"], (await LabelsAsync(AgencyB, Jails)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Each_publish_is_one_row_every_agency_reads_and_each_item_is_in_its_agencys_trail()
     {
         await PublishAsync(Jails, false, On("County", "County jail"), On("City", "City holding"));
         await PublishAsync(Jails, true, On("City", "City holding"), Off("County", "Central jail"));
         await WithdrawAsync(Jails);
+        await PublishAsync(Jails, false, On("City", "City lockup"), Off("County", "Central jail"));
+        await WithdrawAsync(Jails);
+        await PublishAsync(Jails, false, On("City", "City lockup"), Off("County", "Central jail"));
 
         var rows = await RegionRowsAsync();
         Assert.All(rows, r => Assert.Null(r.AgencyId));
@@ -221,9 +257,13 @@ public sealed class RegionPicklistTests : MasterIndexHarness
         [
             "Region picklist \"Booking Facility\" published to the region's agencies: 2 items added.",
             "Region picklist \"Booking Facility\" published to the region's agencies: 1 item relabelled, 1 item switched off, the order changed, locked.",
-            "The region stopped publishing the Booking Facility picklist, and its lock was lifted. Each agency keeps its items. Own items or wording back in use in 2 agencies.",
+            "The region stopped publishing the Booking Facility picklist, and its lock was lifted. Each agency keeps its items.",
+            "Region picklist \"Booking Facility\" published again to the region's agencies: 1 item relabelled.",
+            "The region stopped publishing the Booking Facility picklist. Each agency keeps its items.",
+            "Region picklist \"Booking Facility\" published again to the region's agencies.",
         ], rows.Select(r => r.Message));
         Assert.Contains("\"From\":\"County jail\",\"To\":\"Central jail\"", rows[1].Payload, StringComparison.Ordinal);
+        Assert.Contains("\"From\":\"City holding\",\"To\":\"City lockup\"", rows[3].Payload, StringComparison.Ordinal);
 
         await using var db = CreateDb();
         foreach (var agency in new[] { AgencyA, AgencyB })

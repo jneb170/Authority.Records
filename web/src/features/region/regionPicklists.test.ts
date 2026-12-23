@@ -107,7 +107,7 @@ describe('what a publish does to an agency', () => {
       'Stops offering Old jail.',
       'Its own wording or choice is put aside for City holding.',
       'One item only it has is switched off.',
-      '2 items go back to its own choice.',
+      '2 items go back to how they were before the lock.',
     ]);
     expect(
       effectKeeps({ ...none, keepsOwnLabel: ['A'], stillOffered: ['B'], keptOff: ['C'], notForItsState: ['D'] }),
