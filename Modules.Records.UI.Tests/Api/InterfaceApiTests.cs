@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Identity;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
@@ -241,6 +242,50 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal("TurnedOff", Assert.Single(off.GetProperty("rules").EnumerateArray()).GetProperty("status").GetString());
         Assert.Equal("interface.rule.not-draft", Problem.Code(await Problem.ReadAsync(
             await admin.PostAsync($"{rule}/discard", new { expectedRevision = live.GetProperty("revision").GetInt64() + 1 }), HttpStatusCode.UnprocessableEntity)));
+    }
+
+    /// <summary>
+    /// Roadmap 1G.0 PR 13: how a connection calls out is read with interface.read, its secret stored with interface.keys and never answered, and the other system asked with
+    /// interface.configure, for one agency only; and a server that allows no real traffic takes no secret for a real system and calls none.
+    /// </summary>
+    [Fact]
+    public async Task How_a_connection_calls_out_its_secret_and_the_check_answer_over_HTTP_to_who_may_ask()
+    {
+        const string secret = "kT7wQ2mZ9xR4vB6nL8pJ3hF5dS1gY0cA";
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agency));
+        using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var jail = $"{Connections}/" + (await JsonAsync(
+            await admin.PostAsync(Connections, new { connectorKey = "jail-https", name = $"Jail {Unique()}" }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        var sending = await JsonAsync(await auditor.GetAsync($"{jail}/sending"));
+        Assert.Equal((true, true, false, JsonValueKind.Null), (sending.GetProperty("callsOut").GetBoolean(), sending.GetProperty("signs").GetBoolean(),
+            sending.GetProperty("hasSecret").GetBoolean(), sending.GetProperty("address").ValueKind));
+        Assert.Equal([InterfaceSending.TrafficNeeded, InterfaceSending.AddressNeeded, InterfaceSending.SecretNeeded], sending.GetProperty("needs").EnumerateArray().Select(n => n.GetString()));
+        Assert.Contains("does not allow real traffic", sending.GetProperty("checkRefusal").GetString());
+
+        var refused = await admin.PutAsync($"{jail}/sending/secret", new { secret });
+        Assert.DoesNotContain(secret, await refused.Content.ReadAsStringAsync());
+        Assert.Equal("interface.live-traffic-off", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(await admin.PutAsync($"{jail}/sending/secret", new { }), HttpStatusCode.BadRequest)));
+        Assert.Equal("interface.check", Problem.Code(await Problem.ReadAsync(await admin.PostAsync($"{jail}/check", null), HttpStatusCode.UnprocessableEntity)));
+
+        // An auditor reads and changes nothing; an officer does neither; another agency's connection is not there.
+        Assert.Equal(HttpStatusCode.Forbidden, (await auditor.PutAsync($"{jail}/sending/secret", new { secret })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await auditor.PostAsync($"{jail}/check", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync($"{jail}/sending")).StatusCode);
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await outsider.GetAsync($"{jail}/sending"), HttpStatusCode.NotFound)));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await outsider.PutAsync($"{jail}/sending/secret", new { secret }), HttpStatusCode.NotFound)));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await outsider.PostAsync($"{jail}/check", null), HttpStatusCode.NotFound)));
+
+        // The loopback signs nothing.
+        var bench = $"{Connections}/{(await CreateAsync(admin, $"Bench {Unique()}")).GetProperty("id").GetGuid()}";
+        Assert.Equal("interface.secret.connector", Problem.Code(await Problem.ReadAsync(
+            await admin.PutAsync($"{bench}/sending/secret", new { secret }), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal((false, 0), ((await JsonAsync(await admin.GetAsync($"{bench}/sending"))).GetProperty("signs").GetBoolean(),
+            (await JsonAsync(await admin.GetAsync($"{bench}/sending"))).GetProperty("needs").GetArrayLength()));
     }
 
     /// <summary>

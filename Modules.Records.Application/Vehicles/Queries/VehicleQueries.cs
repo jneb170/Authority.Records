@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -67,14 +68,35 @@ public sealed class GetVehicleHandlers :
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_db, vehicle.LockedByAgencyId ?? agencyId, cancellationToken);
         var dto = await VehicleDtoMapper.ToDtoAsync(_db, _tenantProvider, vehicle, vehicle.GetActiveLockHolder(lockTimeout), cancellationToken);
         var notices = await VehicleStatusNotices.ForVehiclesAsync(_db, _directory, [vehicle.Id], agencyId, cancellationToken);
-        return dto with
+        // The person section is the name index's: withheld (null), not empty, without name.read (D5).
+        var people = _currentUser.HasPermission(Permissions.NameRead)
+            ? await VehicleDtoMapper.PersonLinksAsync(_db, _tenantProvider, vehicle, cancellationToken)
+            : null;
+        return await WithoutHidingSourcesAsync(
+            dto with { PersonLinks = people, StatusNotices = notices.GetValueOrDefault(vehicle.Id) ?? [] }, cancellationToken);
+    }
+
+    /// <summary>
+    /// The vehicle without the reports its plates, people or record came from that show it to this caller only as one that leads
+    /// back to a victim with a pseudonym (the owner's ruling of 23 December 2026), as one they may not read is left out.
+    /// </summary>
+    private async Task<VehicleDto> WithoutHidingSourcesAsync(VehicleDto vehicle, CancellationToken cancellationToken)
+    {
+        var sources = vehicle.Plates.Select(p => (Type: p.SourceOwnerType, Id: p.SourceOwnerId))
+            .Concat((vehicle.PersonLinks ?? []).Select(l => (Type: l.SourceOwnerType, Id: l.SourceOwnerId)))
+            .Append((Type: vehicle.CreatedFromOwnerType, Id: vehicle.CreatedFromOwnerId))
+            .Where(s => s is { Type: not null, Id: not null }).Select(s => (s.Type!, s.Id!.Value));
+        var hiding = await ScreenPseudonyms.ReportsHidingVehicleAsync(_db, _currentUser, vehicle.Id, sources, cancellationToken);
+        if (hiding.Count == 0)
+            return vehicle;
+        bool Hides(string? type, Guid? id) => type is not null && id is { } owner && hiding.Contains((type, owner));
+        var shown = vehicle with
         {
-            // The person section is the name index's: withheld (null), not empty, without name.read (D5).
-            PersonLinks = _currentUser.HasPermission(Permissions.NameRead)
-                ? await VehicleDtoMapper.PersonLinksAsync(_db, _tenantProvider, vehicle, cancellationToken)
-                : null,
-            StatusNotices = notices.GetValueOrDefault(vehicle.Id) ?? []
+            Plates = vehicle.Plates.Select(p => Hides(p.SourceOwnerType, p.SourceOwnerId) ? p with { SourceOwnerType = null, SourceOwnerId = null } : p).ToList(),
+            PersonLinks = vehicle.PersonLinks?.Select(l => Hides(l.SourceOwnerType, l.SourceOwnerId) ? l with { SourceOwnerType = null, SourceOwnerId = null } : l).ToList(),
         };
+        return Hides(vehicle.CreatedFromOwnerType, vehicle.CreatedFromOwnerId)
+            ? shown with { CreatedFromOwnerType = null, CreatedFromOwnerId = null } : shown;
     }
 }
 

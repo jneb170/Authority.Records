@@ -50,10 +50,11 @@ internal sealed class PrintPseudonyms
     /// <param name="Kept">Everyone else's full names on the record: a word the victim shares with them stays inside them.</param>
     /// <param name="Pseudonym">The pseudonym in force, as recorded.</param>
     /// <param name="PseudonymIds">The pseudonym records it stands for (one per incident), for the audit trail.</param>
+    /// <param name="Vehicles">The vehicles that lead back to them; their numbers are among <paramref name="Terms"/>.</param>
     internal sealed record Victim(
         Guid Person, string NameCell, bool ShowsPseudonym, IReadOnlyList<ProtectedTerm> Terms,
         IReadOnlySet<Guid> LocationIds, IReadOnlySet<string> Streets, IReadOnlySet<string> Phones, IReadOnlySet<string> FullNames,
-        IReadOnlySet<DateTime> Births, IReadOnlySet<string> Kept, string Pseudonym, IReadOnlyList<Guid> PseudonymIds);
+        IReadOnlySet<DateTime> Births, IReadOnlySet<string> Kept, string Pseudonym, IReadOnlyList<Guid> PseudonymIds, VictimVehicles Vehicles);
 
     /// <summary>
     /// What replaces a pseudonym victim's name for a caller who cannot see the incident the pseudonym is recorded on: the
@@ -203,6 +204,17 @@ internal sealed class PrintPseudonyms
         var streetOf = (await ReleaseDecideReads.StreetLinesAsync(db, access, victimLocations, cancellationToken))
             .ToLookup(x => x.Id, x => x.StreetLine);
 
+        // The vehicles that would say who they are: under every name record that stands for each of them, a duplicate nobody has merged too.
+        var recordsOf = survivorOf.Where(x => victimPeople.Contains(x.Value)).Select(x => (x.Key, x.Value))
+            .Concat(victimPeople.Select(p => (Key: p, Value: p))).DistinctBy(x => x.Key).ToDictionary(x => x.Key, x => x.Value);
+        foreach (var (duplicate, person) in await VictimVehicles.DuplicatesAsync(db, victimPeople.Select(p => new VictimVehicles.KnownAs(p,
+                     [.. mergedNames.Where(m => m.Person == p).Select(m => ((string?)m.Last, m.First)),
+                         .. names.GetValueOrDefault(p) is { } n ? n.Aliases.Select(a => ((string?)a.Last, a.First)).Append((n.LastOrBusinessName, n.FirstName)) : []],
+                     names.GetValueOrDefault(p) is { } facts ? facts.OtherDatesOfBirth.Append(facts.DateOfBirth ?? default).Where(d => d != default).Select(d => d.Date).ToHashSet() : []))
+                     .ToList(), cancellationToken))
+            recordsOf.TryAdd(duplicate, person);
+        var vehiclesOf = await VictimVehicles.OfAsync(db, recordsOf, cancellationToken);
+
         // The pseudonym itself is shown only on an output about an incident the caller can see, as the screens show it.
         var visible = (await db.Incidents.AsNoTracking().WhereVisibleTo(access)
             .Where(i => withPseudonyms.Contains(i.Id)).Select(i => i.Id).ToListAsync(cancellationToken)).ToHashSet();
@@ -346,10 +358,12 @@ internal sealed class PrintPseudonyms
                 foreach (var birth in births)
                     terms.Add(new ProtectedTerm(birth.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                         IsPhone: false, Replacement: null, IsDate: true));
+                var vehicles = vehiclesOf.GetValueOrDefault(person, VictimVehicles.None);
+                terms.AddRange(vehicles.Terms);
                 // Two pseudonyms in force for one person on one incident cannot happen (one per involvement, and the
                 // person's involvements are merged); the first stands.
                 victims.TryAdd(person, new Victim(person, shows ? PseudonymSubstitution.Named(pseudonym) : NameWithheld, shows, terms,
-                    locations, streets, phones, fullNames, births, kept, pseudonym, [pseudonymId]));
+                    locations, streets, phones, fullNames, births, kept, pseudonym, [pseudonymId], vehicles));
             }
             byIncident[incident.Key] = victims;
         }
@@ -663,7 +677,17 @@ internal sealed class PseudonymSubstitution
         return _victims.Values.Where(v => (locationId is { } id && v.LocationIds.Contains(id)) || v.Streets.Overlaps(lines)).ToList();
     }
 
-    /// <summary>The text with the victims' names, phones, street lines and dates of birth replaced; null stays null.</summary>
+    /// <summary>
+    /// The victims here whose vehicle it is, by its record or else by its plate or VIN (<see cref="VictimVehicles"/>): its record and
+    /// numbers would say who they are.
+    /// </summary>
+    public IReadOnlyList<PrintPseudonyms.Victim> VictimsWithVehicle(Guid? vehicleId, string? plate = null, string? vin = null) =>
+        _victims.Values.Where(v => v.Vehicles.Holds(vehicleId, plate, vin)).ToList();
+
+    /// <summary>The vehicle is a victim's here: a print gives no record, plate, VIN or owner-applied number of it.</summary>
+    public bool IsVictimVehicle(Guid? vehicleId, string? plate = null, string? vin = null) => VictimsWithVehicle(vehicleId, plate, vin).Count > 0;
+
+    /// <summary>The text with the victims' names, phones, street lines, dates of birth and vehicles' numbers replaced; null stays null.</summary>
     public string? Text(string? text) =>
         text is null || _terms.Count == 0 ? text : PseudonymText.Substitute(text, (IReadOnlyCollection<ProtectedTerm>)_terms, (IReadOnlyCollection<string>)_kept);
 
@@ -686,12 +710,13 @@ internal sealed class PseudonymSubstitution
     /// <summary>
     /// As <see cref="Text"/>, but a word of a victim's name that someone else on the record carries too (<see
     /// cref="ProtectedTerm.IsShared"/>) stays as written: the correction a holder saves into the record (roadmap 1.27), which
-    /// must not delete another person's name.
+    /// must not delete another person's name. So does a vehicle's plate or VIN: it is a fact of the case, which the screens go on
+    /// withholding from a user who may not see the victim's name.
     /// </summary>
     public string? Corrected(string? text) =>
         text is null || _terms.Count == 0
             ? text
-            : PseudonymText.Substitute(text, _terms.Where(t => !t.IsShared).ToList(), (IReadOnlyCollection<string>)_kept);
+            : PseudonymText.Substitute(text, _terms.Where(t => t is { IsShared: false, IsVehicleNumber: false }).ToList(), (IReadOnlyCollection<string>)_kept);
 
     /// <summary>
     /// The text with what <see cref="Text"/> replaces masked character for character (<see cref="PseudonymText.Mask"/>), so

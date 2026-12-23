@@ -3,6 +3,7 @@
 // tells a reader who may not know of court orders that it does not tell them everything.
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { AlertTriangle, CheckCircle2, Clock, RotateCcw } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -10,6 +11,7 @@ import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import {
+  cannotSend,
   deliveriesChanged,
   deliveriesQuery,
   mostAtOnce,
@@ -158,7 +160,15 @@ function DeliveryCard({
         {d.status === 'Paused' && <p>The connection is paused. What is due goes when it is turned on.</p>}
         {d.problem && d.status !== 'Paused' && (
           <p>
-            {d.problem.label}, since {when(d.problem.sinceUtc)}. {whatWaits(d, d.problem, when)}
+            {d.problem.label}, since {when(d.problem.sinceUtc)}. {!cannotSend(d) && whatWaits(d, d.problem, when)}
+          </p>
+        )}
+        {cannotSend(d) && (
+          <p>
+            Nothing can be sent now: {d.needs.join('; ')}.{' '}
+            <Link to="/admin/interfaces/connections/$connectionId" params={{ connectionId: d.connectionId }}>
+              Open the connection
+            </Link>
           </p>
         )}
         {waiting > 0 && (
@@ -186,7 +196,9 @@ function DeliveryCard({
           />
         ))}
         {d.failures.length > 0 && mayReplay && d.sendAgainRefusal && (
-          <p className={styles.note}>They cannot be sent again now. {d.sendAgainRefusal}</p>
+          <p className={styles.note}>
+            They cannot be sent again now. {/* said above */ cannotSend(d) ? '' : d.sendAgainRefusal}
+          </p>
         )}
         <p className={styles.note}>
           {d.lastSentUtc ? `The last record arrived ${when(d.lastSentUtc)}.` : 'No record has arrived yet.'}

@@ -1,0 +1,183 @@
+using System.Net;
+using System.Text;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Sending;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Interfaces.Connectors;
+using Shared.Infrastructure.Interfaces.Https;
+using Shared.Infrastructure.Interfaces.Simulators;
+
+namespace Infrastructure.IntegrationTests.Interfaces;
+
+/// <summary>What the two jail connectors' tests share (roadmap 1G.0 PR 13): the invented jail plays the other side of both.</summary>
+public abstract class JailContractTests : InterfaceConnectorContract
+{
+    protected static readonly DateTimeOffset Now = new(2026, 12, 23, 18, 0, 0, TimeSpan.Zero);
+    protected static readonly InterfaceSecretText Agreed = new("kT7wQ2mZ9xR4vB6nL8pJ3hF5dS1gY0cA"u8.ToArray());
+
+    protected abstract CountyJail Jail { get; }
+
+    protected override InterfaceSendContext Context(Guid connectionId) => new(connectionId, Guid.NewGuid(), TimeSpan.FromSeconds(30)) { Secret = Agreed };
+
+    protected override IReadOnlyList<Guid> OtherSideHolds(Guid connectionId)
+    {
+        _ = Sender;
+        return Jail.Taken(connectionId);
+    }
+
+    protected override void OtherSideWill(Guid connectionId, params ContractAnswer[] answers)
+    {
+        _ = Sender;
+        foreach (var answer in answers)
+            Jail.AnswerNext(connectionId, () => answer switch
+            {
+                ContractAnswer.Answer => new HttpResponseMessage(HttpStatusCode.Accepted),
+                ContractAnswer.AnswerTooLate => new HttpResponseMessage(HttpStatusCode.RequestTimeout),
+                ContractAnswer.NoAnswer => throw new HttpRequestException(HttpRequestError.ConnectionError),
+                ContractAnswer.ServerError => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+                ContractAnswer.RefuseCredential => new HttpResponseMessage(HttpStatusCode.Forbidden),
+                ContractAnswer.SlowDown => new HttpResponseMessage(HttpStatusCode.TooManyRequests),
+                ContractAnswer.RefuseRecord => new HttpResponseMessage(HttpStatusCode.UnprocessableEntity) { Content = new StringContent("""{"code":"charge-not-known"}""") },
+                _ => throw new ArgumentOutOfRangeException(nameof(answers)),
+            }, takes: answer is ContractAnswer.Answer or ContractAnswer.AnswerTooLate);
+    }
+
+    [Fact]
+    public async Task A_check_is_answered_and_leaves_nothing_there()
+    {
+        var connection = Guid.NewGuid();
+
+        var outcome = await ((IInterfaceChecker)Sender).CheckAsync(Context(connection), CancellationToken.None);
+
+        Assert.Equal(InterfaceOutcomeKind.Delivered, outcome.Kind);
+        Assert.Empty(OtherSideHolds(connection));
+        Assert.Empty(Jail.Arrests(connection));
+    }
+
+    [Fact]
+    public async Task The_jail_keeps_the_newest_of_an_arrest_whichever_came_last()
+    {
+        var connection = Guid.NewGuid();
+        var (first, second) = (Delivery(sequence: 1), Delivery(sequence: 2));
+
+        var newest = await Sender.SendAsync(second, Context(connection), CancellationToken.None);
+        var late = await Sender.SendAsync(first, Context(connection), CancellationToken.None);
+
+        Assert.True(late.AlreadyHad);
+        Assert.Equal((second.MessageId, newest.OtherSystemReference), (Assert.Single(Jail.Arrests(connection)).MessageId, Jail.Arrests(connection)[0].Reference));
+    }
+
+    [Fact]
+    public void It_is_a_jail_in_law_that_signs_and_passes_on_no_mark()
+    {
+        var declared = Sender.Descriptor;
+
+        Assert.Equal((InterfaceDestinationKind.Jail, InterfaceSystemKind.Jail, InterfaceDirection.Outbound), (declared.DestinationKind, declared.SystemKind, declared.Direction));
+        Assert.Equal((true, false, false), (declared.SignsRequests, declared.CarriesOrderMark, declared.KeepsChildrensRecordsApart));
+        Assert.Equal([RestrictableRecordTypes.Arrest], declared.Maximum.RecordKinds);
+        Assert.Null(declared.State);
+    }
+}
+
+/// <summary>The simulated jail passes the connector contract, and refuses what is not signed as ours.</summary>
+public sealed class CountyJailConnectorContractTests : JailContractTests
+{
+    private CountyJailConnector? _connector;
+
+    public override Type ConnectorType => typeof(CountyJailConnector);
+
+    protected override CountyJail Jail => _connector!.Jail;
+
+    protected override IInterfaceSender CreateSender(ILoggerFactory logs) =>
+        _connector = new CountyJailConnector(new StoppedClock(Now), logs.CreateLogger<CountyJailConnector>());
+
+    [Fact]
+    public async Task A_jail_told_not_to_answer_answers_nothing_until_it_is_told_to()
+    {
+        var connection = Guid.NewGuid();
+        _ = Sender;
+        Jail.Answers(connection, false);
+        var silent = await Sender.SendAsync(Delivery(), Context(connection), CancellationToken.None);
+        var elsewhere = await Sender.SendAsync(Delivery(), Context(Guid.NewGuid()), CancellationToken.None);
+        Jail.Answers(connection, true);
+        var again = await Sender.SendAsync(Delivery(), Context(connection), CancellationToken.None);
+
+        Assert.Equal((InterfaceFailureCause.NoAnswer, InterfaceOutcomeKind.Delivered, InterfaceOutcomeKind.Delivered), (silent.Cause, elsewhere.Kind, again.Kind));
+    }
+
+    /// <summary>The jail checks the signature by the contract's words, not with the code that made it: each part of the message that is changed on the way is noticed.</summary>
+    [Theory]
+    [InlineData("content")]
+    [InlineData("address")]
+    [InlineData("secret")]
+    [InlineData("five minutes ago")]
+    [InlineData(InterfaceRequestSignature.ConnectionHeader)]
+    [InlineData(InterfaceRequestSignature.MessageIdHeader)]
+    [InlineData(InterfaceRequestSignature.MessageTypeHeader)]
+    [InlineData(InterfaceRequestSignature.VersionHeader)]
+    [InlineData(InterfaceRequestSignature.RecordHeader)]
+    [InlineData(InterfaceRequestSignature.SequenceHeader)]
+    [InlineData(InterfaceRequestSignature.TimestampHeader)]
+    [InlineData(InterfaceRequestSignature.SignatureHeader)]
+    [InlineData(null)]
+    public async Task What_was_changed_after_it_was_signed_is_refused(string? changed)
+    {
+        _ = Sender;
+        var connection = Guid.NewGuid();
+        var content = Encoding.UTF8.GetBytes("{}");
+        var sentAt = changed == "five minutes ago" ? Now.AddMinutes(-5).AddSeconds(-1) : Now;
+        var head = new InterfaceRequestHead(connection, Guid.NewGuid(), InterfaceMessageTypes.ArrestForBooking.Key, 1, "Arrest:1", 1, sentAt);
+        using var request = new HttpRequestMessage(HttpMethod.Post, changed == "address" ? new Uri("https://county-jail.invalid/others") : CountyJailConnector.Address)
+        {
+            Content = new ByteArrayContent(changed == "content" ? Encoding.UTF8.GetBytes("[]") : content),
+        };
+        foreach (var (name, value) in InterfaceRequestSignature.Headers(CountyJailConnector.Address, head, content, changed == "secret" ? "another"u8 : Agreed.Bytes))
+            request.Headers.Add(name, name == changed ? value[..^1] + (value[^1] == '1' ? '2' : '1') : value);
+
+        using var line = new HttpMessageInvoker(Jail.Line(Context(connection)));
+        using var answer = await line.SendAsync(request, CancellationToken.None);
+
+        Assert.Equal(changed is null ? HttpStatusCode.Accepted : HttpStatusCode.Unauthorized, answer.StatusCode);
+    }
+}
+
+/// <summary>The connector to a real jail passes the same contract over a real TLS connection, to a server of the test's on this machine.</summary>
+public sealed class JailHttpsConnectorContractTests : JailContractTests, IDisposable
+{
+    private readonly CountyJail _jail = new(new StoppedClock(Now));
+    private JailServer? _server;
+
+    public override Type ConnectorType => typeof(JailHttpsConnector);
+
+    protected override CountyJail Jail => _jail;
+
+    protected override IInterfaceSender CreateSender(ILoggerFactory logs)
+    {
+        _server = new JailServer(request => _jail.Line(base.Context(Guid.Parse(request.Headers.GetValues(InterfaceRequestSignature.ConnectionHeader).Single()))));
+        return new JailHttpsConnector(
+            new ApprovedAddressHandlers((_, _) => Task.FromResult<IPAddress[]>([IPAddress.Loopback]), _server.Trusted), new StoppedClock(Now), logs.CreateLogger<JailHttpsConnector>());
+    }
+
+    protected override InterfaceSendContext Context(Guid connectionId)
+    {
+        _ = Sender;
+        return base.Context(connectionId) with
+        {
+            Address = new InterfaceApprovedAddress(new Uri($"https://{JailServer.Name}:{_server!.Port}/rms/arrests"), [IPNetwork.Parse("127.0.0.0/8")]),
+        };
+    }
+
+    [Fact]
+    public void It_reaches_a_real_system_under_an_agreement() =>
+        Assert.Equal((InterfaceTransport.HttpsOut, true, true), (Sender.Descriptor.Transport, Sender.Descriptor.ReachesRealSystem, Sender.Descriptor.NeedsAgreement));
+
+    public void Dispose() => _server?.Dispose();
+}
+
+/// <summary>A clock that stands still.</summary>
+internal sealed class StoppedClock(DateTimeOffset now) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => now;
+}

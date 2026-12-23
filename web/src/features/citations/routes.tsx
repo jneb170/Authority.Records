@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
+import { openList } from '../../lists/listSettings';
 import { CitationByNumberScreen, CitationScreen } from './CitationScreen';
 import { CitationCreateScreen } from './CitationCreateScreen';
 import { CitationListScreen } from './CitationListScreen';
@@ -18,7 +19,10 @@ const readable = ({ context }: { context: { user: Parameters<typeof requireRead>
 
 const list = createRoute({
   getParentRoute: () => signedInRoute,
-  beforeLoad: readable,
+  beforeLoad: (ctx) => {
+    readable(ctx);
+    return openList(ctx.context.queryClient, ctx.location, 'citations');
+  },
   path: '/citations',
   validateSearch: citationListSearch,
   component: function CitationListRoute() {

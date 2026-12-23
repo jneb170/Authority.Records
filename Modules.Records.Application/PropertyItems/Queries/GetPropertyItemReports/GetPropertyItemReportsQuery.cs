@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -19,6 +20,8 @@ namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyItemRepor
 /// <see cref="PropertyItemReportsDto.Involvements"/> is null when the caller can read no report type, and each report
 /// type an item can be on (incidents, arrests and citations) that the caller cannot read is named in
 /// <see cref="PropertyItemReportsDto.WithheldReportTypes"/>, so a list without its entries is not taken for none.
+/// A report that shows the vehicle this item is only as one that leads back to a victim with a pseudonym (the owner's ruling of 23
+/// December 2026) is left out, and nothing says so, as on the vehicle's own page.
 /// </summary>
 [RequiresPermission(Permissions.PropertyRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
@@ -65,8 +68,9 @@ public sealed class GetPropertyItemReportsHandler : IRequestHandler<GetPropertyI
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         // Through the filters, as the item's own read: a deleted item, or another agency's that cannot be told apart, is
         // not found.
-        if (!await _db.PropertyItems.AsNoTracking()
-                .AnyAsync(p => p.Id == request.PropertyItemId && p.JurisdictionId == jurisdictionId, cancellationToken))
+        if (await _db.PropertyItems.AsNoTracking()
+                .Where(p => p.Id == request.PropertyItemId && p.JurisdictionId == jurisdictionId)
+                .Select(p => new { p.VehicleId }).FirstOrDefaultAsync(cancellationToken) is not { } item)
             return null;
 
         var readable = access.ReadableReportTypes;
@@ -77,6 +81,13 @@ public sealed class GetPropertyItemReportsHandler : IRequestHandler<GetPropertyI
                             && x.IndexEntryId == request.PropertyItemId)
                 .WhereVisibleTo(access, _db), cancellationToken)
             : null;
+        if (involvements is not null && item.VehicleId is { } vehicleId)
+        {
+            var hiding = await ScreenPseudonyms.ReportsHidingVehicleAsync(
+                _db, _currentUser, vehicleId, involvements.Select(i => (i.OwnerType, i.OwnerId)), cancellationToken);
+            if (hiding.Count > 0)
+                involvements = involvements.Where(i => !hiding.Contains((i.OwnerType, i.OwnerId))).ToList();
+        }
 
         var withheld = ReportTypes.Where(t => !readable.Contains(t)).ToList();
         return new PropertyItemReportsDto(involvements, withheld);

@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -284,12 +285,18 @@ internal static class EvidenceHoldAccess
 /// </remarks>
 internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrders, IReadOnlySet<Guid> visibleReports)
 {
+    /// <param name="item">The item whose holds they are; null for a report's own.</param>
     public static async Task<EvidenceHoldViews> ForAsync(IApplicationDbContext db, ICurrentUserContext currentUser,
-        IEnumerable<EvidenceHoldFact> facts, CancellationToken cancellationToken) => new(
-        currentUser.HasPermission(Permissions.EvidenceHold),
-        db.Access.CanReadCourtOrders,
-        await EvidenceItemViews.VisibleReportsAsync(
-            db, facts.Where(f => f.SourceType is not null).SelectMany(f => f.ListedOn.Append((f.SourceType!, f.SourceId!.Value))), cancellationToken));
+        IEnumerable<EvidenceHoldFact> facts, EvidenceItem? item, CancellationToken cancellationToken)
+    {
+        var reports = facts.Where(f => f.SourceType is not null).SelectMany(f => f.ListedOn.Append((f.SourceType!, f.SourceId!.Value))).Distinct().ToList();
+        var visible = (await EvidenceItemViews.VisibleReportsAsync(db, reports, cancellationToken)).ToHashSet();
+        // A victim's vehicle on a report that hides it and on one that does not (the owner's ruling of 23 December 2026): the other is told
+        // of as one out of the reader's sight is.
+        if (item is not null)
+            visible.ExceptWith(await ScreenPseudonyms.ReportsTellingOfVehicleAsync(db, currentUser, item, reports, cancellationToken));
+        return new(currentUser.HasPermission(Permissions.EvidenceHold), db.Access.CanReadCourtOrders, visible);
+    }
 
     /// <summary>
     /// Each hold as the reader may know it, those that read alike told once: how many reports they may not see is not theirs to count. In
@@ -471,7 +478,7 @@ public sealed class GetEvidenceHoldsHandler(
             var reports = await EvidenceHoldFacts.Listed(db).Where(p => p.PropertyItemId == item.PropertyItemId).Select(p => p.OwnerId).Distinct().ToListAsync(cancellationToken);
             facts = [.. facts, .. await LiftedAsync(db, h => h.EvidenceItemId == item.Id || (h.OwnerId != null && reports.Contains(h.OwnerId.Value)), lifts, cancellationToken)];
         }
-        var views = await EvidenceHoldViews.ForAsync(db, currentUser, facts, cancellationToken);
+        var views = await EvidenceHoldViews.ForAsync(db, currentUser, facts, item, cancellationToken);
         var kept = item.Status == EvidenceStatus.Disposed
             ? null
             : (await (await EvidenceEligibility.ReadAsync(db, timeZones, item.AgencyId, cancellationToken)).ForItemsAsync([item], cancellationToken))[item.Id];
@@ -521,7 +528,7 @@ public sealed class GetReportEvidenceHoldsHandler(IApplicationDbContext db, ICur
                 .Select(EvidenceHoldReleaseDto.Of)
                 .ToList();
         }
-        var views = await EvidenceHoldViews.ForAsync(db, currentUser, facts, cancellationToken);
+        var views = await EvidenceHoldViews.ForAsync(db, currentUser, facts, item: null, cancellationToken);
         var (voidedHeld, pending) = await EvidenceHoldFacts.OnReportAsync(db, request.OwnerType, request.OwnerId, cancellationToken);
         return new EvidenceReportHoldsDto(request.OwnerType, request.OwnerId, views.Show(facts, lifts), voidedHeld, pending, releases);
     }

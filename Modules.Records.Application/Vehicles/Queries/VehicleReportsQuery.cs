@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -20,7 +21,8 @@ namespace Modules.Records.Application.Vehicles.Queries;
 /// <see cref="Permissions.PropertyRead"/> or a readable report type, and each report type the lists could hold that the
 /// caller cannot read is named in <see cref="VehicleReportsDto.WithheldReportTypes"/>, so a list without its entries is not
 /// taken for none. The issued citations linked to the vehicle (PR 7, D16) are listed with <see cref="Permissions.CitationRead"/>
-/// and null, withheld, without it.
+/// and null, withheld, without it. A report that shows this vehicle to the caller only as one that leads back to a victim with a
+/// pseudonym (the owner's ruling of 23 December 2026) is left out, and nothing says so: the vehicle says whose it is.
 /// </summary>
 [RequiresPermission(Permissions.VehicleRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
@@ -95,6 +97,14 @@ public sealed class GetVehicleReportsHandler : IRequestHandler<GetVehicleReports
             property = await InvolvementDtoMapper.ListNewestFirstAsync(_db, _db.InvolvementReadModels.AsNoTracking()
                 .Where(x => x.JurisdictionId == jurisdictionId && x.IndexType == MasterIndexTypes.Property && items.Contains(x.IndexEntryId))
                 .WhereVisibleTo(access, _db), cancellationToken);
+        }
+
+        var hiding = await ScreenPseudonyms.ReportsHidingVehicleAsync(_db, _currentUser, request.VehicleId,
+            (involvements ?? []).Concat(property ?? []).Select(i => (i.OwnerType, i.OwnerId)), cancellationToken);
+        if (hiding.Count > 0)
+        {
+            involvements = involvements?.Where(i => !hiding.Contains((i.OwnerType, i.OwnerId))).ToList();
+            property = property?.Where(i => !hiding.Contains((i.OwnerType, i.OwnerId))).ToList();
         }
 
         // Citation links (D16): the agency's own (the agency filter), each through its citation's visibility.

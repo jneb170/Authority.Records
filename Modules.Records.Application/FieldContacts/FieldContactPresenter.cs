@@ -171,25 +171,27 @@ public sealed class FieldContactPresenter(
         }), cancellationToken);
         return contact.Vehicles.OrderBy(v => v.Sequence).Select(v =>
         {
-            var vehicleId = v.VehicleId is { } id && shownVehicles.Contains(id) ? id : (Guid?)null;
+            var hide = FieldContactPseudonyms.HidesVehicle(screen, contact.Persons, v);
+            var vehicleId = !hide && v.VehicleId is { } id && shownVehicles.Contains(id) ? id : (Guid?)null;
             var description = screen.Text(v.Description);
             return new FieldContactVehicleDto
             {
                 LineId = v.Id,
                 VehicleId = vehicleId,
                 VehicleHidden = v.VehicleId is not null && vehicleId is null,
-                PlateNumber = v.PlateNumber,
-                PlateStateCode = v.PlateStateCode,
+                VehicleWithheld = hide,
+                PlateNumber = hide ? null : v.PlateNumber,
+                PlateStateCode = hide ? null : v.PlateStateCode,
                 Description = description,
                 DescriptionWithheld = description != v.Description,
                 Snapshot = v.Snapshot is { } c && db.Access.CanReadVehicles
                     ? new FieldContactVehicleCopyDto(
-                        c.Vin, c.ModelYear, label(PicklistTypes.VehicleMake, c.MakeCode) ?? c.MakeCode, c.Model ?? c.ModelCode,
+                        hide ? null : c.Vin, c.ModelYear, label(PicklistTypes.VehicleMake, c.MakeCode) ?? c.MakeCode, c.Model ?? c.ModelCode,
                         label(PicklistTypes.VehicleStyle, c.StyleCode) ?? c.StyleCode,
                         label(PicklistTypes.VehicleColor, c.PrimaryColorCode) ?? c.PrimaryColorCode,
                         label(PicklistTypes.VehicleColor, c.SecondaryColorCode) ?? c.SecondaryColorCode,
                         label(PicklistTypes.VehicleType, c.VehicleTypeCode) ?? c.VehicleTypeCode,
-                        c.OwnerAppliedNumberAsMarked, c.Features, vehicleId is null ? null : c.SourceRecordNumber, c.CopiedAtUtc)
+                        hide ? null : c.OwnerAppliedNumberAsMarked, screen.Text(c.Features), vehicleId is null ? null : c.SourceRecordNumber, c.CopiedAtUtc)
                     : null,
             };
         }).ToList();

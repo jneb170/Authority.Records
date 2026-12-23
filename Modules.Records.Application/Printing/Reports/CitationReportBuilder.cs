@@ -81,7 +81,9 @@ internal sealed class CitationReportBuilder(
         if (c.Vehicle is { } v)
             front.Add(new ReportFields([
                 new("Vehicle", ReportParts.Joined(" ", v.ModelYear?.ToString(CultureInfo.InvariantCulture), v.Color, v.Make, v.Style)),
-                new("Plate", ReportParts.Joined(" ", label(v.PlateStateId), v.PlateNumber, v.PlateYear?.ToString(CultureInfo.InvariantCulture))),
+                // The plate would say who the pseudonym above, or on the report beside this print, is (the owner's ruling of 23 December 2026).
+                new("Plate", pseudonyms.IsVictimVehicle(null, v.PlateNumber) ? PseudonymSubstitution.WithheldCell
+                    : ReportParts.Joined(" ", label(v.PlateStateId), v.PlateNumber, v.PlateYear?.ToString(CultureInfo.InvariantCulture))),
                 new("Commercial vehicle", v.IsCommercial ? "Yes" : "No"),
                 new("Hazardous material", v.CarriesHazardousMaterial ? "Yes" : "No"),
             ]));

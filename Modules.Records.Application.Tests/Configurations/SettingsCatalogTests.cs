@@ -445,9 +445,13 @@ public sealed class SettingsCatalogTests
 
     /// <summary>
     /// Keys only a person holds (roadmap 3.11, D26), whose reader is <see cref="MySettings"/> (<c>MySettingsTests</c>) and, on the device,
-    /// <c>web/src/theme/preferences.ts</c>, whose own tests cover it.
+    /// <c>web/src/theme/preferences.ts</c>, whose own tests cover it. A record list's (PR 9b) are read by <c>web/src/lists/listSettings.ts</c>, whose own
+    /// tests cover it, and <c>RecordListSettingsTests</c> holds the values to what it applies.
     /// </summary>
-    private static readonly string[] PersonKeys = [ConfigurationKeys.Theme, ConfigurationKeys.Density];
+    private static readonly string[] PersonKeys = [ConfigurationKeys.Theme, ConfigurationKeys.Density, .. ListKeys];
+
+    /// <summary>The columns and the starting filter of each record list.</summary>
+    private static IEnumerable<string> ListKeys => ListSettings.All.SelectMany(l => new[] { l.ColumnsKey, l.FilterKey }).OfType<string>();
 
     /// <summary>Keys read for a person by their role (roadmap 3.11, D20 to D22): <c>MySettingsTests</c> and <c>RoleOrderTests</c>.</summary>
     private static readonly string[] RoleKeys = [ConfigurationKeys.StartingScreen, ConfigurationKeys.RoleOrder];
@@ -1167,6 +1171,8 @@ public sealed class SettingsCatalogTests
             [ConfigurationKeys.Theme] = "is each person's own choice, not the agency's",
             [ConfigurationKeys.Density] = "is each person's own choice, not the agency's",
         };
+        foreach (var key in ListKeys)
+            refusals.Add(key, "is each person's own choice, not the agency's");
         Assert.Equal(refusals.Keys.Order(StringComparer.Ordinal),
             SettingsCatalog.All.Where(d => !SettingLayerRules.HeldByAgency(d)).Select(d => d.Key).Order(StringComparer.Ordinal));
         foreach (var (key, why) in refusals)

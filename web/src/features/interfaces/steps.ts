@@ -1,12 +1,13 @@
 // A connection's set-up as steps (the owner's Flow A: "six steps, always visible"), worked out from what the server says
 // of it. The steps a connector has no use for are left out: an agreement where it needs none, the fields and codes where its
-// messages are not mapped, and a key where its system does not call in. The first step not done is the one to do next.
+// messages are not mapped, a key where its system does not call in, and the signing secret where we do not call it. The first step not done is the one to do next.
 import { formatDate } from '../admin/dates';
 import type { Connection, ConnectionActivity, MappingVersion } from './api';
 import { keyStep, type ConnectionKeys } from './connectionKeys';
 import { inTestMode } from './labels';
+import { sendingStep, signs, type Sending } from './sending';
 
-export type StepKey = 'name' | 'agreement' | 'fields' | 'codes' | 'test' | 'key' | 'live';
+export type StepKey = 'name' | 'agreement' | 'fields' | 'codes' | 'test' | 'key' | 'sending' | 'live';
 
 export interface SetUpStep {
   key: StepKey;
@@ -37,6 +38,8 @@ export function setUpSteps(
   activity: ConnectionActivity | undefined,
   /** Undefined while they load, where they could not be read, and for a connector whose system does not call in. */
   keys: ConnectionKeys | undefined,
+  /** Undefined while it loads, where it could not be read, and for a connector that signs nothing. */
+  sending: Sending | undefined,
   /** The agency's calendar date (`yyyy-MM-dd`) of an instant the API gave. */
   dateOf: (utc: string) => string,
 ): SetUpStep[] {
@@ -107,6 +110,14 @@ export function setUpSteps(
       title: 'Give the other system its key',
       isUnknown: keys === undefined,
       ...(keys ? keyStep(connection, keys, dateOf) : { isDone: false, details: [] }),
+    });
+
+  if (signs(connection))
+    steps.push({
+      key: 'sending',
+      title: 'Get it ready to send',
+      isUnknown: sending === undefined,
+      ...(sending ? sendingStep(connection, sending, dateOf) : { isDone: false, details: [] }),
     });
 
   const blocked = inTestMode(status) ? connection.beforeLive : [];

@@ -174,7 +174,13 @@ internal sealed class RecordRemainderBuilder(
             .. places.Select(x => (Guid?)x.RoleId),
         ], cancellationToken);
 
+        // A vehicle that leads back to a victim here is described without its numbers (the owner's ruling of 23 December 2026).
+        var vehicleOf = pseudonyms.IsNothing ? new Dictionary<Guid, Guid?>()
+            : await VictimVehicles.OfPropertyAsync(db, property.Select(x => x.PropertyItemId).OfType<Guid>().Distinct().ToList(), cancellationToken);
         foreach (var v in vehicles)
+        {
+            var ofVictim = pseudonyms.IsVictimVehicle(v.VehicleId, v.PlateNumber, v.Vin);
+            string? Number(string? value) => ofVictim && !string.IsNullOrWhiteSpace(value) ? PseudonymSubstitution.WithheldCell : value;
             Add(
             [
                 new($"Vehicle {v.VehicleNumber}", ReportParts.Joined(" ", v.ModelYear?.ToString(CultureInfo.InvariantCulture), v.PrimaryColorLabel ?? v.PrimaryColorCode,
@@ -182,11 +188,11 @@ internal sealed class RecordRemainderBuilder(
                 new("Role", string.IsNullOrWhiteSpace(v.RoleLabel) ? "Role not recorded" : v.RoleLabel),
                 new("Date", ReportPrinter.Date(v.InvolvedOn)),
                 new("Type", v.VehicleTypeLabel ?? v.VehicleTypeCode),
-                new("VIN", v.Vin ?? "Unknown"),
+                new("VIN", Number(v.Vin) ?? "Unknown"),
                 new("VIN checks", v.VinWarnings.Count == 0 ? null : string.Join(", ", v.VinWarnings)),
-                new("Plate", ReportParts.Joined(" ", v.PlateStateCode, v.PlateNumber, v.PlateTypeCode,
-                    v.PlateIsNonExpiring ? "non-expiring" : v.PlateExpiryYear?.ToString(CultureInfo.InvariantCulture))),
-                new("Owner-applied number", v.OwnerAppliedNumberAsMarked),
+                new("Plate", Number(ReportParts.Joined(" ", v.PlateStateCode, v.PlateNumber, v.PlateTypeCode,
+                    v.PlateIsNonExpiring ? "non-expiring" : v.PlateExpiryYear?.ToString(CultureInfo.InvariantCulture)))),
+                new("Owner-applied number", Number(v.OwnerAppliedNumberAsMarked)),
                 new("Features", pseudonyms.Text(v.Features)),
                 new("Driver", people(v.DriverNameId)),
                 new("Owner", people(v.OwnerNameId)),
@@ -195,10 +201,12 @@ internal sealed class RecordRemainderBuilder(
                 new("Damage", pseudonyms.Text(v.Damage)),
                 new("Remarks", pseudonyms.Text(v.Remarks)),
             ]);
+        }
 
         foreach (var x in property)
         {
             var place = await ReportParts.PlaceAsync(sender, p, x.LocationId, cancellationToken);
+            var ofVictim = pseudonyms.IsVictimVehicle(x.PropertyItemId is { } id ? vehicleOf.GetValueOrDefault(id) : null, vin: x.SerialNumberAsMarked);
             Add(
             [
                 new($"Item {x.ItemNumber}", x.PropertyDescriptionLabel),
@@ -210,8 +218,8 @@ internal sealed class RecordRemainderBuilder(
                 new("Caliber", x.Caliber),
                 new("Color", x.Color),
                 new("Description", pseudonyms.Text(x.Description)),
-                new("Serial number", x.SerialNumberAsMarked ?? x.SerialNumberState),
-                new("Owner-applied number", x.OwnerAppliedNumberAsMarked),
+                new("Serial number", ofVictim ? PseudonymSubstitution.WithheldCell : x.SerialNumberAsMarked ?? x.SerialNumberState),
+                new("Owner-applied number", ofVictim && x.OwnerAppliedNumberAsMarked is not null ? PseudonymSubstitution.WithheldCell : x.OwnerAppliedNumberAsMarked),
                 new("Quantity", x.Quantity?.ToString("N0", CultureInfo.InvariantCulture)),
                 new("Value", x.IsValueUnknown ? "Unknown" : x.Value is { } value ? "$" + value.ToString("N0", CultureInfo.InvariantCulture) : null),
                 new("Value given by", label(x.ValueSourceId)),

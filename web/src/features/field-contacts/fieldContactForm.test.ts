@@ -112,6 +112,31 @@ describe('what is sent', () => {
     expect(sent.vehicles?.[1]).toMatchObject({ lineId: 'v2', vehicleId: null, plateNumber: null });
   });
 
+  it('sends a withheld vehicle back by its line, saying so, and asks no plate of it', () => {
+    const [first, second] = values().vehicles;
+    if (!first || !second) throw new Error('Two vehicles');
+    const withheld = {
+      ...second,
+      hidden: true,
+      vehicleWithheld: true,
+      vehicleId: null,
+      plateNumber: '',
+      plateStateCode: '',
+      description: '',
+    };
+    const v = values({ vehicles: [first, withheld] });
+    expect(problems(v)).toEqual([]);
+    const sent = toDetails(v, ctx, { stored }).vehicles ?? [];
+    expect(sent[1]).toMatchObject({
+      lineId: 'v2',
+      vehicleId: null,
+      plateNumber: null,
+      plateStateCode: null,
+      vehicleWithheld: true,
+    });
+    expect(sent[0]).toMatchObject({ vehicleWithheld: false });
+  });
+
   it('keeps a person in their vehicle when an earlier one is taken off', () => {
     const v = values();
     expect(toDetails({ ...v, vehicles: v.vehicles.slice(1) }, ctx).persons?.[0]?.vehicleNumber).toBe(1);

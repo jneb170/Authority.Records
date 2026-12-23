@@ -7,6 +7,7 @@ import { createRoute } from '@tanstack/react-router';
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
+import { openList } from '../../lists/listSettings';
 import { DispositionScreen } from './DispositionScreen';
 import { DispositionsScreen } from './DispositionsScreen';
 import { dispositionListSearch, dispositionsWithDefaults, newDispositionSearch } from './dispositionSearch';
@@ -30,7 +31,10 @@ const readable = ({ context }: { context: { user: Parameters<typeof requireRead>
 const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/evidence',
-  beforeLoad: readable,
+  beforeLoad: (ctx) => {
+    readable(ctx);
+    return openList(ctx.context.queryClient, ctx.location, 'evidence');
+  },
   validateSearch: evidenceListSearch,
   component: function EvidenceListRoute() {
     return <EvidenceListScreen params={withDefaults(list.useSearch())} />;

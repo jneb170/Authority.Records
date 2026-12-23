@@ -285,6 +285,11 @@ internal sealed class IncidentReportBuilder(
                 notIncluded.Add($"{PrintSections.Label(PrintSections.Property)} (not available)");
             else
             {
+                // A vehicle that leads back to a victim here is printed without its numbers (the owner's ruling of 23 December 2026).
+                var vehicleOf = pseudonyms.IsNothing ? new Dictionary<Guid, Guid?>()
+                    : await VictimVehicles.OfPropertyAsync(db, property.Select(x => x.PropertyItemId).OfType<Guid>().Distinct().ToList(), cancellationToken);
+                bool OfVictim(ReportPropertyDto x) =>
+                    pseudonyms.IsVictimVehicle(x.PropertyItemId is { } id ? vehicleOf.GetValueOrDefault(id) : null, vin: x.SerialNumberAsMarked);
                 // By item number then role, as the incident page lists them; an item stolen then recovered is two rows.
                 var evidence = withEvidence && property.Count > 0 ? await EvidenceAsync(incident.Id, cancellationToken) : Array.Empty<EvidenceItemListItemDto>().ToLookup(e => 0);
                 evidenceNamed = property.Select(x => x.ItemNumber).Distinct().SelectMany(n => evidence[n]).Select(e => e.GetAuditSubject()).ToList();
@@ -296,7 +301,7 @@ internal sealed class IncidentReportBuilder(
                             pseudonyms.Text(Joined(x.Color, x.Description)),
                             (string.IsNullOrWhiteSpace(x.RoleLabel) ? "Role not recorded" : x.RoleLabel)
                                 + (x.InvolvedOn is { } on ? $", {ReportPrinter.Date(on)}" : ""),
-                            SerialText(x),
+                            OfVictim(x) ? PseudonymSubstitution.WithheldCell : SerialText(x),
                             x.Quantity?.ToString("N0", System.Globalization.CultureInfo.InvariantCulture),
                             ValueText(x),
                             .. inEvidence ? [string.Join("\n", evidence[x.ItemNumber].Select(EvidenceCell))]

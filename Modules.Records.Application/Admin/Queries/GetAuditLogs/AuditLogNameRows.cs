@@ -41,7 +41,7 @@ internal static class AuditLogNameRows
 {
     /// <summary>The text shown instead of such a row's own, the same for every name.</summary>
     public const string WithheldMessage =
-        "This entry is about a name record or a search for one. What it says is shown only to those who may see a protected victim's name.";
+        "This entry is about a name record, or a search or list that could lead to one. What it says is shown only to those who may see a protected victim's name.";
 
     /// <summary>
     /// A name and the parts of one. A photo is always of a person, and one taken off its last name keeps nothing that says whose
@@ -64,6 +64,19 @@ internal static class AuditLogNameRows
         nameof(FindNameMatchesQuery), nameof(GetNameDuplicateCandidatesQuery), nameof(ExportNameListCommand),
         nameof(SearchFieldContactsQuery),
     ];
+
+    /// <summary>
+    /// The lists of reports or contacts on a vehicle's own page whose row lists what they returned. One that a holder read of a protected victim's
+    /// vehicle would list the contact that hides it from this reader (the owner's ruling of 23 December 2026), so every vehicle's are withheld
+    /// alike; they are about the vehicle asked for, so its number still finds them.
+    /// </summary>
+    internal static readonly string[] VehicleLists = [nameof(GetFieldContactsForVehicleQuery)];
+
+    /// <summary>
+    /// The shared index records whose number finds the rows about them, and none of another record that lists them, for a reader from whom a
+    /// protected victim is hidden: a report's row that lists the vehicle put on it, or the item that is one, would tie the two.
+    /// </summary>
+    internal static readonly string[] FoundOnlyByTheirOwnRows = [AuditSubjects.Vehicle, AuditSubjects.PropertyItem];
 
     /// <summary>
     /// The requests whose row is filed under the first record they found, not one they were asked about: the lookups, and a name's
@@ -154,7 +167,7 @@ internal static class AuditLogNameRows
 
     /// <summary>
     /// A row about a name: typed as one or as a part of one, a photo of a person included; a lookup of the name index, or its
-    /// list exported; about a file on one; saying that a name owns or is the subject of what it is about; or, for a refused
+    /// list exported; a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>); about a file on one; saying that a name owns or is the subject of what it is about; or, for a refused
     /// change or a comparison, listing a name among its records. A list of other records is theirs, though it was asked for by
     /// a person's name.
     /// </summary>
@@ -162,9 +175,11 @@ internal static class AuditLogNameRows
     {
         var nameTypes = NameTypes;
         var lookups = NameLookups;
+        var vehicleLists = VehicleLists;
         var others = OtherRecordTypes;
         return x => nameTypes.Contains(x.RecordType)
             || lookups.Contains(x.EventType)
+            || vehicleLists.Contains(x.EventType)
             || (!others.Contains(x.RecordType)
                 && ((x.RecordType == AuditSubjects.Attachment && files.Contains(x.AggregateId))
                     || x.Payload.Contains(OwnedByAName)

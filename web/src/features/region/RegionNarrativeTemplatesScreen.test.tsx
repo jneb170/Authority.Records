@@ -115,6 +115,17 @@ describe('the region’s narrative templates', () => {
     await waitFor(() => expect(mock.active).toHaveBeenCalledWith('r1', false));
   });
 
+  it('reads the list again when switching one off is refused, so that it shows what is there now', async () => {
+    mock.active.mockRejectedValue(new ApiProblem(404, { title: 'Not found', status: 404, code: 'not-found' }));
+    show();
+    const off = await screen.findByRole('button', { name: 'Switch off Family violence' });
+    mock.list.mockResolvedValue([template({ id: 'r2', name: 'Theft' })]);
+    await user.click(off);
+    await press('Switch off');
+    expect(await screen.findByText('Not found')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Family violence')).not.toBeInTheDocument());
+  });
+
   it('keeps what was typed when somebody else changed the template first', async () => {
     mock.update.mockRejectedValue(new ApiProblem(409, { title: 'Conflict', status: 409, code: 'concurrency', detail: 'Changed.' }));
     show();

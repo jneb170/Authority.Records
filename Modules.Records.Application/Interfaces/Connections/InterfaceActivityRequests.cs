@@ -30,6 +30,7 @@ namespace Modules.Records.Application.Interfaces.Connections;
 /// <see cref="GetInterfaceActivityHandler.KeyNoticeDays"/> days: from then on nothing the other system sends is let in. Null
 /// while there is longer to go, for a connection that is not live or paused, and where a person revoked the last one that worked.
 /// </param>
+/// <param name="SecretEndsUtc">The same for the secret the connection signs what it sends with (PR 13): from then on nothing is sent.</param>
 public sealed record InterfaceConnectionActivityDto(
     Guid ConnectionId,
     bool TestMode,
@@ -40,7 +41,8 @@ public sealed record InterfaceConnectionActivityDto(
     int Held,
     int Failed,
     int CodesToAnswer,
-    DateTime? KeyEndsUtc);
+    DateTime? KeyEndsUtc,
+    DateTime? SecretEndsUtc);
 
 /// <summary>
 /// The traffic of each of the agency's connections, retired ones included, in counts. Counts only, so <c>interface.read</c>
@@ -100,6 +102,11 @@ public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenan
         var liveKeys = await db.InterfaceKeys.AsNoTracking()
             .Where(k => k.AgencyId == agencyId && k.Mode == InterfaceKeyMode.Live)
             .ToListAsync(cancellationToken);
+        var noticeFrom = now.AddDays(KeyNoticeDays);
+        var secrets = await db.InterfaceSigningSecrets.AsNoTracking()
+            .Where(s => s.AgencyId == agencyId && s.EndsUtc <= noticeFrom)
+            .Select(s => new { s.ConnectionId, s.EndsUtc })
+            .ToDictionaryAsync(s => s.ConnectionId, s => s.EndsUtc, cancellationToken);
 
         return connections
             .OrderBy(c => c.Id)
@@ -108,7 +115,8 @@ public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenan
                 var test = c.Status is InterfaceConnectionStatus.Setup or InterfaceConnectionStatus.Test;
                 var t = traffic.FirstOrDefault(m => m.ConnectionId == c.Id && m.TestMode == test);
                 return new InterfaceConnectionActivityDto(c.Id, test, test ? testDays : days, t?.Last, t?.Today ?? 0, t?.Waiting ?? 0, t?.Held ?? 0,
-                    t?.Failed ?? 0, codes.GetValueOrDefault(c.Id), KeyEnds(c.Id, c.Status));
+                    t?.Failed ?? 0, codes.GetValueOrDefault(c.Id), KeyEnds(c.Id, c.Status),
+                    c.Status is InterfaceConnectionStatus.Live or InterfaceConnectionStatus.Paused && secrets.TryGetValue(c.Id, out var ends) ? ends : null);
             })
             .ToList();
 

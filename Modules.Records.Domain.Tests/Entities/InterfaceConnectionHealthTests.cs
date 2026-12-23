@@ -41,6 +41,18 @@ public class InterfaceConnectionHealthTests
         Assert.False(_health.MaySend(Start.AddSeconds(59)));
     }
 
+    /// <summary>The other system asked for an hour, and a message that was on its way then fails with the engine's own short wait.</summary>
+    [Fact]
+    public void A_shorter_wait_does_not_end_a_longer_one()
+    {
+        _health.Failed(InterfaceFailureCause.SlowDown, _ => TimeSpan.FromHours(1), Start);
+        _health.Failed(InterfaceFailureCause.NoAnswer, _ => TimeSpan.FromMinutes(1), Start.AddSeconds(5));
+        Assert.Equal(Start.AddHours(1), _health.NextProbeUtc);
+
+        _health.Failed(InterfaceFailureCause.NoAnswer, _ => TimeSpan.FromMinutes(1), Start.AddHours(1));
+        Assert.Equal(Start.AddHours(1).AddMinutes(1), _health.NextProbeUtc);
+    }
+
     [Fact]
     public void An_answer_starts_the_count_again_and_ends_a_problem()
     {

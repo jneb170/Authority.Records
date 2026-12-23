@@ -95,10 +95,13 @@ public sealed class PrintEvidenceChainHandler(
             holds.Where(h => h.OwnerId is not null).Select(h => (h.OwnerType!, h.OwnerId!.Value)).Append((item.OwnerType, item.OwnerId)).Distinct().ToList(), cancellationToken);
         var (release, pseudonyms, toJuvenile) = await ReleaseAsync(agencyId, item, chain, onRequests, holds, printer, cancellationToken);
 
+        var ofVictim = (await EvidencePrintRules.VictimVehiclesAsync(db, [item], pseudonyms, cancellationToken)).Count > 0;
         var content = new EvidenceChainContent(item, chain, check, release, toJuvenile, requests, holds, counts, reports,
-            await OtherTagsAsync(agencyId, item, cancellationToken),
+            // The page of the same vehicle under another tag may give the numbers this paper withholds.
+            ofVictim ? [] : await OtherTagsAsync(agencyId, item, cancellationToken),
             // Roadmap 1.9 D24: a copy taken from a vehicle record withholds the vehicle's identifiers from a reader of no vehicles.
-            WithholdsVehicle: item.IntakeCopy.TakenFromVehicle && !currentUser.HasPermission(Permissions.VehicleRead));
+            WithholdsVehicle: item.IntakeCopy.TakenFromVehicle && !currentUser.HasPermission(Permissions.VehicleRead),
+            WithholdsVictimVehicle: ofVictim);
         var document = new EvidenceChainDocument(content, printer, await EvidencePrintRules.WordsAsync(db, agencyId, cancellationToken), pseudonyms);
         var sections = document.Sections();
         // Only where a victim is named by one here: the pseudonyms looked for are also those of other reports that what was typed could come from.
@@ -258,7 +261,11 @@ public sealed class PrintEvidenceChainHandler(
             left.Add("The report the item was taken in on, and its description there (not in the printing person's sight)");
         if (content.WithholdsVehicle)
             left.Add("The vehicle's make, model, color and numbers (no permission)");
-        left.Add("Any custody of the same property under a tag that is not in the printing person's sight");
+        else if (content.WithholdsVictimVehicle)
+            left.Add(EvidencePrintRules.VictimVehicleNotIncluded);
+        left.Add(content.WithholdsVictimVehicle
+            ? "Any custody of the same property under another tag"
+            : "Any custody of the same property under a tag that is not in the printing person's sight");
         if (content.Item.Notes is not null)
             left.Add("The property room's note on the item, which is no part of its chain");
         left.Add(currentUser.HasPermission(Permissions.EvidenceHold)

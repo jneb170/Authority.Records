@@ -18,6 +18,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList } from '../../lists/listSettings';
 import {
   PropertyPicklists,
   PropertySort,
@@ -37,6 +38,7 @@ import styles from './property.module.css';
 
 export function PropertyListScreen({ params }: { params: PropertyListParams }) {
   const navigate = useNavigate({ from: '/property' });
+  const { hidden } = useRecordList('property');
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const { data: page, error, isFetching } = useQuery(propertyListQuery(params));
@@ -180,6 +182,7 @@ export function PropertyListScreen({ params }: { params: PropertyListParams }) {
               <DataTable
                 label="Property items"
                 columns={columns}
+                hidden={hidden}
                 rows={page?.items ?? []}
                 rowKey={(p) => p.id}
                 rowHref={(p) => `/app/property/${p.id}`}

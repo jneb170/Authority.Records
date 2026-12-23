@@ -96,6 +96,8 @@ export interface DataTableProps<T> {
   /** Names the table for assistive technology (its caption). */
   label: string;
   columns: DataColumn<T>[];
+  /** Ids of columns the user left out (roadmap 3.11 PR 9b). "Sort by" still offers them, and shows over the table too. */
+  hidden?: ReadonlySet<string>;
   rows: T[];
   rowKey: (row: T) => string;
   /** Makes each row a link (Enter or click opens it). */
@@ -110,7 +112,8 @@ export interface DataTableProps<T> {
 
 export function DataTable<T>({
   label,
-  columns,
+  columns: all,
+  hidden,
   rows,
   rowKey,
   rowHref,
@@ -120,11 +123,14 @@ export function DataTable<T>({
   isLoading,
   layout: forcedLayout = 'auto',
 }: DataTableProps<T>) {
+  const columns = hidden?.size ? all.filter((c) => !hidden.has(c.id)) : all;
   const sortColumn = sort && columns.find((c) => c.sortKey === sort.key);
   const descriptor: SortDescriptor | undefined = sortColumn
     ? { column: sortColumn.id, direction: sort.descending ? 'descending' : 'ascending' }
     : undefined;
-  const sortable = columns.filter((c) => c.sortKey);
+  const sortable = all.filter((c) => c.sortKey);
+  // The list may be sorted by a column that is left out, and its headers can neither say so nor go back to it.
+  const sortsByHidden = hidden !== undefined && sortable.some((c) => hidden.has(c.id));
   const widths = columns.map(columnWidth);
   const needRem = widths.reduce((sum, w) => sum + w, 0);
   const { ref, layout, twoColumnCards } = useMeasuredLayout(needRem, forcedLayout);
@@ -136,11 +142,12 @@ export function DataTable<T>({
       ref={ref}
       className={styles.wrapper}
       data-layout={layout}
+      data-sort-control={sortsByHidden || undefined}
       data-card-columns={twoColumnCards ? 2 : undefined}
       aria-busy={isLoading || undefined}
     >
       {onSortChange && sortable.length > 0 && (
-        // The cards hide the headers, so sorting gets its own control there.
+        // The cards hide the headers, so sorting gets its own control there; so does a table that lacks a header to sort by.
         <div className={styles.phoneSort}>
           <SelectField
             label="Sort by"
