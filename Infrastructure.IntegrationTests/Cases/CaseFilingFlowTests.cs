@@ -194,6 +194,26 @@ public sealed partial class CaseManagementFlowTests
         report.Sections.Single(x => x.Code == PrintSections.Filings).Blocks, b => b is ReportTable)).Rows)[1];
 
     [Fact]
+    public async Task A_defendant_whose_arrest_another_linked_report_makes_a_juveniles_is_marked_on_the_case_report()
+    {
+        // As below, but the date is an incident's that the arrest is only linked to: neither the case nor the arrest's own dates have it.
+        var s = await FilingSetupAsync();
+        await StartFilingAsync(s);
+        var earlierId = (await CreateOpenIncidentAsync()).Id;
+        await using (var db = CreateDb())
+        {
+            await db.Incidents.Where(i => i.Id == earlierId).ExecuteUpdateAsync(x => x
+                .SetProperty(i => i.OccurredOn, new DateTime(2006, 6, 1, 17, 0, 0, DateTimeKind.Utc)).SetProperty(i => i.OccurredOnOffsetMinutes, (short?)-300));
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, earlierId, s.ArrestId, DetectiveA));
+            await db.SaveChangesAsync();
+        }
+
+        var report = await Send(new PrintCaseReportCommand(CaseId: s.CaseId, Sections: [PrintSections.Filings]));
+        Assert.EndsWith("(JUVENILE)", DefendantCell(report));
+        Assert.True(report.Header.ContainsJuvenile);
+    }
+
+    [Fact]
     public async Task A_defendant_who_was_a_child_on_a_charges_offense_date_is_marked_on_the_packet_and_the_case_report()
     {
         // Born 2 April 1990: an adult on the incident's date and at the arrest, sixteen on the charge's.

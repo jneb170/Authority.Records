@@ -1380,7 +1380,11 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     public async Task TheArrestsListsCustodyFilters_RunOnPostgres()
     {
         var all = (await SendAsync(DemoEmail, new GetArrestsPageQuery())).TotalCount;
-        foreach (var filter in new GetArrestsPageQuery[] { new(MagistrateDue: true), new(PastCustodyLimit: true), new(MagistrateDue: true, PastCustodyLimit: true, TrackingMissing: true) })
+        foreach (var filter in new GetArrestsPageQuery[]
+            {
+                new(MagistrateDue: true), new(PastCustodyLimit: true), new(MagistrateDue: true, PastCustodyLimit: true, TrackingMissing: true), new(JuvenileDue: true),
+                new(PastCustodyLimit: true, JuvenileDue: true),
+            })
             Assert.InRange((await SendAsync(DemoEmail, filter)).TotalCount, 0, all);
     }
 

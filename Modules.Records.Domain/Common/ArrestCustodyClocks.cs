@@ -36,6 +36,15 @@ public enum ArrestClockKind
 
     /// <summary>For an arrest without a warrant: until the person is released, unless a magistrate finds probable cause.</summary>
     Release,
+
+    /// <summary>A juvenile's time in a juvenile processing office (<see cref="JuvenileCustodyClocks"/>).</summary>
+    Processing,
+
+    /// <summary>From a juvenile's arrest until a parent, guardian or the adult they live with is told.</summary>
+    ParentTold,
+
+    /// <summary>From a juvenile's arrest until their case is referred to juvenile court or handled in another way the law allows.</summary>
+    Referral,
 }
 
 public enum ArrestClockState
@@ -62,8 +71,14 @@ public enum ArrestClockState
 /// <param name="LimitHours">Null where the agency sets none: only the hours gone are shown.</param>
 /// <param name="EndedAtUtc">When it stopped running; before the start where probable cause was found before the arrest, as on a warrant.</param>
 /// <param name="Felony">Whether the arrest counts as one for a felony, which decides the release limit.</param>
+/// <param name="LimitDays">The limit of a clock that counts days and not hours; null for the others.</param>
 public sealed record ArrestClock(
-    ArrestClockKind Kind, bool Felony, ArrestClockState State, DateTime? StartedAtUtc, int? LimitHours, DateTime? DueAtUtc, DateTime? WarnAtUtc, DateTime? EndedAtUtc);
+    ArrestClockKind Kind, bool Felony, ArrestClockState State, DateTime? StartedAtUtc, int? LimitHours, DateTime? DueAtUtc, DateTime? WarnAtUtc, DateTime? EndedAtUtc,
+    int? LimitDays = null)
+{
+    /// <summary>Within the warning time of its limit, or past it, and what it asks for has not happened.</summary>
+    public bool NeedsSomeone => State is ArrestClockState.Due or ArrestClockState.Past;
+}
 
 /// <summary>
 /// The clocks that run from an arrest (post-MVP item 5, D13 and D14 of <c>Documents/specs/arrest-to-court.md</c>), worked out when they are
@@ -108,17 +123,19 @@ public static class ArrestCustodyClocks
         return custody.Answer == ArrestCustodyAnswers.Hospital && custody.MagistrateAtUtc is null ? null : arrestedAtUtc;
     }
 
-    private static ArrestClock Clock(ArrestClockKind kind, bool felony, DateTime? started, int? limitHours, int warningHours, DateTime? ended, DateTime nowUtc)
+    internal static ArrestClock Clock(ArrestClockKind kind, bool felony, DateTime? started, int? limitHours, int warningHours, DateTime? ended, DateTime nowUtc)
     {
         var due = limitHours is { } hours ? started?.AddHours(hours) : null;
         var warn = limitHours is { } limit ? started?.AddHours(Math.Max(0, limit - warningHours)) : null;
-        var state = ended is { } end ? (due is null || end <= due ? ArrestClockState.Met : ArrestClockState.MetLate)
-            : started is null ? ArrestClockState.Waiting
-            : nowUtc > due ? ArrestClockState.Past
-            : nowUtc >= warn ? ArrestClockState.Due
-            : ArrestClockState.Running;
-        return new ArrestClock(kind, felony, state, started, limitHours, due, warn, ended);
+        return new ArrestClock(kind, felony, StateOf(started, due, warn, ended, nowUtc), started, limitHours, due, warn, ended);
     }
 
-    private static DateTime? Earliest(params DateTime?[] times) => times.Min();
+    internal static ArrestClockState StateOf(DateTime? started, DateTime? due, DateTime? warn, DateTime? ended, DateTime nowUtc) =>
+        ended is { } end ? (due is null || end <= due ? ArrestClockState.Met : ArrestClockState.MetLate)
+        : started is null ? ArrestClockState.Waiting
+        : nowUtc > due ? ArrestClockState.Past
+        : nowUtc >= warn ? ArrestClockState.Due
+        : ArrestClockState.Running;
+
+    internal static DateTime? Earliest(params DateTime?[] times) => times.Min();
 }

@@ -3723,6 +3723,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<DateTime?>("BookedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("CaseHandledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CaseHandling")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<DateTime?>("ConsularRightsAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -3731,6 +3738,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("CountryId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CourtOfficeToldAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -3753,6 +3763,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("JuvenileFacilityId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("MagistrateAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -3769,11 +3782,35 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ParentName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ParentNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ParentRelation")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("ParentToldAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("PlaceName")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
                     b.Property<DateTime?>("ProbableCauseAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ProcessingInAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ProcessingOfficeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ProcessingOutAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("ReleaseMethodId")
@@ -3782,10 +3819,28 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<DateTime?>("ReleasedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ReleasedToName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ReleasedToRelation")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool?>("ReturnPromised")
+                        .HasColumnType("boolean");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
                         .HasColumnType("bytea");
+
+                    b.Property<DateTime?>("StatementWarnedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("StatementWarnedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<long>("Version")
                         .HasColumnType("bigint");
@@ -7595,6 +7650,44 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("FieldContacts", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.HiddenNarrativeTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("HiddenAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Layer")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("RoleName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "Layer", "AgencyId", "UserId", "RoleName", "TemplateId")
+                        .IsUnique();
+
+                    b.ToTable("HiddenNarrativeTemplates", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Incident", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9878,6 +9971,62 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("JurisdictionId", "AgencyId");
 
                     b.ToTable("JuvenileOnlyNameRecords", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.LayerNarrativeTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Codes")
+                        .IsRequired()
+                        .HasMaxLength(220)
+                        .HasColumnType("character varying(220)");
+
+                    b.Property<int>("Edition")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Layer")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("RoleName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(20000)
+                        .HasColumnType("character varying(20000)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "Layer", "AgencyId", "UserId");
+
+                    b.ToTable("LayerNarrativeTemplates", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Location", b =>

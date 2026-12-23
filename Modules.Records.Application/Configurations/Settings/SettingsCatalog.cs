@@ -104,13 +104,18 @@ public static class SettingsCatalog
     private static IReadOnlyList<SettingChoice> Choices(params (string Code, string Label)[] choices) =>
         choices.Select(c => new SettingChoice(c.Code, c.Label)).ToList();
 
-    /// <summary>
-    /// One of the hours an arrest is held to (post-MVP item 5, D13): the state's where its law is on file, which an agency may shorten and
-    /// not lengthen, and none elsewhere until the agency sets it.
-    /// </summary>
     private static SettingDefinition ArrestLimitHours(
         string key, string title, string description, string unsetMeans, Func<StateProfile, int?> ofState, Func<StateProfile, string?> authority,
-        Func<int, string> law) => new()
+        Func<int, string> law) =>
+        ArrestLimit(key, title, description, unsetMeans, "hours", ConfigurationKeys.MinArrestLimitHours, ConfigurationKeys.MaxArrestLimitHours, ofState, authority, law);
+
+    /// <summary>
+    /// One of the hours or days an arrest is held to (post-MVP item 5, D13): the state's where its law is on file, which an agency may
+    /// shorten and not lengthen, and none elsewhere until the agency sets it.
+    /// </summary>
+    private static SettingDefinition ArrestLimit(
+        string key, string title, string description, string unsetMeans, string unit, int minimum, int maximum, Func<StateProfile, int?> ofState,
+        Func<StateProfile, string?> authority, Func<int, string> law) => new()
     {
         Key = key,
         Area = SettingAreas.Arrests,
@@ -118,37 +123,40 @@ public static class SettingsCatalog
         Description = description,
         Kind = SettingKind.WholeNumber,
         StricterIs = Stricter.Lower,
-        Minimum = ConfigurationKeys.MinArrestLimitHours,
-        Maximum = ConfigurationKeys.MaxArrestLimitHours,
+        Minimum = minimum,
+        Maximum = maximum,
         DefaultFor = s => ofState(s)?.ToString(),
         UnsetMeans = unsetMeans,
         ToCanonical = WholeNumber,
-        Check = WholeNumberCheck(ConfigurationKeys.MinArrestLimitHours, ConfigurationKeys.MaxArrestLimitHours,
-            $"{key} must be a whole number of hours between {ConfigurationKeys.MinArrestLimitHours} and {ConfigurationKeys.MaxArrestLimitHours}."),
-        CheckForAgency = (v, ctx) => ofState(ctx.State) is { } most && int.TryParse(v.Trim(), out var hours) && hours > most
+        Check = WholeNumberCheck(minimum, maximum, $"{key} must be a whole number of {unit} between {minimum} and {maximum}."),
+        CheckForAgency = (v, ctx) => ofState(ctx.State) is { } most && int.TryParse(v.Trim(), out var chosen) && chosen > most
             ? $"{key} must be at most {most} for an agency in {ctx.State.Name}" + (authority(ctx.State) is { } cited ? $" ({cited})." : ".")
             : null,
-        LegalBasisFor = s => ofState(s) is { } hours && authority(s) is { } cited ? $"{law(hours)} ({cited})." : null,
+        LegalBasisFor = s => ofState(s) is { } most && authority(s) is { } cited ? $"{law(most)} ({cited})." : null,
         // A longer limit stored before the agency was in a state that sets one is read as the state's.
         ResolveWith = (stored, s) =>
-            stored is not null && IsWhole(stored, ConfigurationKeys.MinArrestLimitHours, ConfigurationKeys.MaxArrestLimitHours, out var hours)
-                ? Math.Min(hours, ofState(s) ?? hours).ToString()
+            stored is not null && IsWhole(stored, minimum, maximum, out var chosen)
+                ? Math.Min(chosen, ofState(s) ?? chosen).ToString()
                 : ofState(s)?.ToString(),
     };
 
-    private static SettingDefinition ArrestWarningHours(string key, string title, string description, int defaultHours) => new()
+    private static SettingDefinition ArrestWarningHours(string key, string title, string description, int defaultHours) =>
+        ArrestWholeNumber(key, title, description, "hours", defaultHours, ConfigurationKeys.MinArrestWarningHours, ConfigurationKeys.MaxArrestWarningHours);
+
+    /// <summary>A whole number of hours or days about an arrest that is the agency's own to choose, in any state.</summary>
+    private static SettingDefinition ArrestWholeNumber(
+        string key, string title, string description, string unit, int defaultValue, int minimum, int maximum) => new()
     {
         Key = key,
         Area = SettingAreas.Arrests,
         Title = title,
         Description = description,
         Kind = SettingKind.WholeNumber,
-        Minimum = ConfigurationKeys.MinArrestWarningHours,
-        Maximum = ConfigurationKeys.MaxArrestWarningHours,
-        DefaultFor = _ => defaultHours.ToString(),
+        Minimum = minimum,
+        Maximum = maximum,
+        DefaultFor = _ => defaultValue.ToString(),
         ToCanonical = WholeNumber,
-        Check = WholeNumberCheck(ConfigurationKeys.MinArrestWarningHours, ConfigurationKeys.MaxArrestWarningHours,
-            $"{key} must be a whole number of hours between {ConfigurationKeys.MinArrestWarningHours} and {ConfigurationKeys.MaxArrestWarningHours}."),
+        Check = WholeNumberCheck(minimum, maximum, $"{key} must be a whole number of {unit} between {minimum} and {maximum}."),
     };
 
     /// <summary>A whole-number interface setting (roadmap 1G.0, "Settings"), changed with <c>interface.configure</c>.</summary>
@@ -691,6 +699,19 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.SupplementWriting, SupplementWriters.All),
         },
+        new()
+        {
+            Key = ConfigurationKeys.OwnNarrativeTemplates,
+            Area = SettingAreas.Incidents,
+            Title = "People's own narrative templates",
+            Description = "Whether people who write reports may keep templates of their own, which only they are offered, beside the ones the " +
+                          "agency, its region and their role give them. Off: those they already have are kept for them, and nobody is offered them.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: people may keep their own"), (AttachmentSettingValues.Off, "Off: only the templates they are given")),
+            DefaultFor = _ => ConfigurationKeys.DefaultOwnNarrativeTemplates,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.OwnNarrativeTemplates, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+        },
 
         new()
         {
@@ -781,6 +802,38 @@ public static class SettingsCatalog
             ToCanonical = ArrestWarrantTypes.Canonical,
             Check = v => ArrestWarrantTypes.Problem(v) is { } problem ? $"ArrestWarrantTypes: {problem}" : null,
         },
+        // A juvenile's custody (post-MVP item 6, Documents/specs/juvenile-custody.md).
+        ArrestLimitHours(
+            ConfigurationKeys.JuvenileProcessingHours, "Juveniles: hours in the processing office",
+            "The most hours a juvenile may be in a juvenile processing office. The arrest's page shows the time left, and the arrests list " +
+            "finds those near the limit and those past it.",
+            "Not set: the arrest's page shows only the hours since the juvenile was brought there.",
+            s => s.JuvenileProcessingHours, s => s.JuvenileProcessingAuthority,
+            hours => $"A child may not be detained in a juvenile processing office for longer than {hours} hours"),
+        ArrestWarningHours(
+            ConfigurationKeys.JuvenileProcessingWarningHours, "Juveniles: warn before the processing office limit (hours)",
+            "How many hours before the limit for the processing office a juvenile is shown as due out. 0 shows none as due before they are " +
+            "past the limit.",
+            ConfigurationKeys.DefaultJuvenileProcessingWarningHours),
+        ArrestWholeNumber(
+            ConfigurationKeys.JuvenileParentNoticeHours, "Juveniles: hours to tell a parent",
+            "How many hours after a juvenile is taken into custody a parent, a guardian or the adult they live with should have been told. " +
+            "After it, the arrest is shown as needing someone. This is the agency's own time: the law of a state may say only that they are " +
+            "told promptly.",
+            "hours", ConfigurationKeys.DefaultJuvenileParentNoticeHours, ConfigurationKeys.MinJuvenileParentNoticeHours, ConfigurationKeys.MaxJuvenileParentNoticeHours),
+        ArrestLimit(
+            ConfigurationKeys.JuvenileReferralDays, "Juveniles: days to refer the case",
+            "How many days after a juvenile is taken into custody their case must be referred to juvenile court, or handled in another way " +
+            "the law allows. The arrest's page and the arrests list show the cases that wait. Nothing is deleted when the day passes.",
+            "Not set: no referral day is shown.",
+            "days", ConfigurationKeys.MinJuvenileReferralDays, ConfigurationKeys.MaxJuvenileReferralDays,
+            s => s.JuvenileReferralDays, s => s.JuvenileReferralAuthority,
+            days => $"What the agency holds about a child's custody is destroyed unless they are referred to juvenile court by the {days}th day after it, " +
+                    "or the agency handled the case itself or through a first offender program"),
+        ArrestWholeNumber(
+            ConfigurationKeys.JuvenileReferralWarningDays, "Juveniles: warn before the referral day (days)",
+            "How many days before the last day to refer a juvenile's case it is shown as due. 0 shows it on the last day only.",
+            "days", ConfigurationKeys.DefaultJuvenileReferralWarningDays, ConfigurationKeys.MinJuvenileReferralWarningDays, ConfigurationKeys.MaxJuvenileReferralWarningDays),
         // ---- Names ----
         new()
         {

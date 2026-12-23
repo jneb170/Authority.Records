@@ -727,7 +727,7 @@ Not in this item:
 - booking;
 - custody, magistration and bond fields, which the arrest model does not have yet
   ([arrest to court](arrest-to-court.md), PRs 3 and 4);
-- a juvenile variant;
+- a juvenile variant ([juvenile custody](juvenile-custody.md): the server is built, the screens are its PR 2);
 - mugshot management;
 - the relationships view in React (built later in classic retirement B3);
 - removing or changing the Blazor pages;

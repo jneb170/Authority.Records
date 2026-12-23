@@ -1,6 +1,5 @@
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
-using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 
@@ -10,7 +9,8 @@ namespace Modules.Records.Domain.Entities;
 /// An agency's narrative template (roadmap 2.4): a name, an optional list of offense codes and the text a writer starts
 /// a new narrative from. With no codes it is offered for every report; with codes, for a report that has one of them.
 /// The text is typed by an administrator and holds headings or prompts the writer replaces, never facts of a record. It
-/// is shown as plain text and never as markup. Templates are never deleted: switched off, one is no longer offered.
+/// is shown as plain text and never as markup. Templates are never deleted: switched off, one is no longer offered. What a
+/// region, a role and a person have beside these is <see cref="LayerNarrativeTemplate"/> (roadmap 3.11, D32).
 /// </summary>
 public sealed class NarrativeTemplate : AggregateRoot, IMultiTenant, IAgencyOwned
 {
@@ -26,7 +26,7 @@ public sealed class NarrativeTemplate : AggregateRoot, IMultiTenant, IAgencyOwne
 
     private NarrativeTemplate() { } // EF Core materialization: must not raise events.
 
-    public IReadOnlyList<string> CodeList => Codes.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    public IReadOnlyList<string> CodeList => NarrativeTemplateContent.CodesOf(Codes);
 
     public static NarrativeTemplate Create(
         Guid jurisdictionId, Guid agencyId, string name, IEnumerable<string>? codes, string text)
@@ -65,22 +65,6 @@ public sealed class NarrativeTemplate : AggregateRoot, IMultiTenant, IAgencyOwne
         AddDomainEvent(new NarrativeTemplateActiveChangedDomainEvent(Id, AgencyId, Name, isActive));
     }
 
-    private void Apply(string name, IEnumerable<string>? codes, string text)
-    {
-        var trimmed = name?.Trim();
-        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > NarrativeTemplates.NameMaxLength)
-            throw new DomainException("narrative-template.name", $"Give the template a name of 1 to {NarrativeTemplates.NameMaxLength} characters.");
-        if (string.IsNullOrWhiteSpace(text) || text.Length > NarrativeTemplates.TextMaxLength)
-            throw new DomainException("narrative-template.text", $"The template's text is 1 to {NarrativeTemplates.TextMaxLength:N0} characters.");
-        var list = (codes ?? []).Select(c => c?.Trim().ToUpperInvariant()).ToList();
-        if (list.Any(c => string.IsNullOrEmpty(c) || c.Length > NarrativeTemplates.CodeMaxLength || c.Contains(' ')))
-            throw new DomainException("narrative-template.codes", $"Each offense code is 1 to {NarrativeTemplates.CodeMaxLength} characters, with no spaces.");
-        var distinct = list.OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-        if (distinct.Count > NarrativeTemplates.MaxCodes)
-            throw new DomainException("narrative-template.codes", $"A template lists at most {NarrativeTemplates.MaxCodes} offense codes.");
-
-        Name = trimmed;
-        Codes = string.Join(' ', distinct);
-        Text = text;
-    }
+    private void Apply(string name, IEnumerable<string>? codes, string text) =>
+        (Name, Codes, Text) = NarrativeTemplateContent.Of(name, codes, text);
 }

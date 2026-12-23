@@ -186,16 +186,20 @@ internal sealed class CaseReportBuilder(
         {
             var filings = await sender.Send(new GetCaseFilingsQuery(s.Id), cancellationToken);
             // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening) and when
-            // what the arrest the filing names is for happened. That arrest is read to decide: the list leaves out one the
-            // printer may not see.
+            // what the arrest the filing names is for happened, or because that arrest is restricted as a juvenile's. It is read
+            // to decide: the list leaves out one the printer may not see.
             var arrestOf = await db.CaseFilings.AsNoTracking().Where(f => f.CaseId == s.Id && f.ArrestId != null)
                 .ToDictionaryAsync(f => f.Id, f => f.ArrestId!.Value, cancellationToken);
             var facts = new Export.LinkedRecordFacts(db);
             await facts.LoadAsync((filings?.Filings ?? []).Select(f => (Guid?)f.DefendantNameId), [s.IncidentId], cancellationToken, arrestOf.Values);
             var conduct = facts.OccurredOn(s.IncidentId, p.Zone)
                 ?? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(s.OpenedAtUtc, DateTimeKind.Utc), p.Zone).Date;
-            bool IsJuvenile(Guid filingId, Guid nameId) => Export.ExportContext.WasJuvenile([facts.BirthOf(nameId)],
-                [conduct, arrestOf.TryGetValue(filingId, out var arrestId) ? facts.ConductOfArrest(arrestId, p.Zone) : null], p.AdultCriminalAge);
+            bool IsJuvenile(Guid filingId, Guid nameId)
+            {
+                Guid? arrestId = arrestOf.TryGetValue(filingId, out var named) ? named : null;
+                return (arrestId is { } of && facts.IsRestrictedAsJuvenile(of)) || Export.ExportContext.WasJuvenile([facts.BirthOf(nameId)],
+                    [conduct, arrestId is { } arrest ? facts.ConductOfArrest(arrest, p.Zone) : null], p.AdultCriminalAge);
+            }
             juvenile = (filings?.Filings ?? []).Any(f => IsJuvenile(f.Id, f.DefendantNameId));
             built.Add(new ReportSection(PrintSections.Filings, "Prosecutor filings", [
                 new ReportTable(["Filing", "Defendant", "Office", "Status", "Filed", "Decision"],

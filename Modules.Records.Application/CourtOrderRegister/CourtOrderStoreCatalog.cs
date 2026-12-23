@@ -159,8 +159,10 @@ public static class CourtOrderStoreCatalog
         // The booking number, the state tracking number and the SID, and each charge's number within it (post-MVP item 5).
         Row("ArrestTrackings", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
         Row("ArrestChargeSuffixes", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestTrackingId", "ArrestTrackings").GoesWith("ArrestChargeLinkId", "ArrestChargeLinks"),
-        // Where the arrested person went, the jail, the magistrate, the release and the consulate (post-MVP item 5).
-        Row("ArrestCustodies", CourtOrderStoreClass.PartOf, Arrests, "PlaceName", "MagistrateName").GoesWith("ArrestId"),
+        // Where the arrested person went, the jail, the magistrate, the release and the consulate (post-MVP item 5), and of a juvenile the
+        // parent told and the adult they were released to (item 6).
+        Row("ArrestCustodies", CourtOrderStoreClass.PartOf, Arrests,
+            "PlaceName", "MagistrateName", "ParentName", "ParentNote", "StatementWarnedBy", "ReleasedToName").GoesWith("ArrestId"),
         // The arrest report's review (roadmap 1.1 PR 7): its submissions with their return comments, and who changed it.
         Row("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments").GoesWith("ArrestId"),
         Row("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
@@ -522,6 +524,9 @@ public static class CourtOrderStoreCatalog
         new("ReportCodeGroups", CourtOrderStoreClass.NoPersonData),
         // An agency's narrative templates (2.4): headings and prompts an administrator types, never facts of a record.
         new("NarrativeTemplates", CourtOrderStoreClass.NoPersonData),
+        // A region's, a role's and a person's (3.11, D32), under the same rule, and which of them each hides (ids alone).
+        new("LayerNarrativeTemplates", CourtOrderStoreClass.NoPersonData),
+        new("HiddenNarrativeTemplates", CourtOrderStoreClass.NoPersonData),
         // An issued statistics table's figures (1.21, D40, D43): row and column keys and counts, never a record.
         new("IssuedPublicOutputCells", CourtOrderStoreClass.NoPersonData),
         // The one-time data steps the application has run at start-up (1.3 PR 4c, fourth part): a key and a time.

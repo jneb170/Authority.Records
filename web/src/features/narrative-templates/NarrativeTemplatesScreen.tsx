@@ -110,6 +110,7 @@ export function NarrativeTemplatesScreen() {
         <TemplateDialog
           template={editing === 'new' ? undefined : editing}
           onCancel={() => setEditing(null)}
+          onChangedMeanwhile={refresh}
           onSaved={async (name) => {
             setEditing(null);
             await refresh();
@@ -124,10 +125,13 @@ export function NarrativeTemplatesScreen() {
 function TemplateDialog({
   template,
   onCancel,
+  onChangedMeanwhile,
   onSaved,
 }: {
   template: NarrativeTemplate | undefined;
   onCancel: () => void;
+  /** Somebody else saved it first: the list is read again, so that opening it again shows theirs. */
+  onChangedMeanwhile: () => Promise<void>;
   onSaved: (name: string) => Promise<void>;
 }) {
   const [name, setName] = useState(template?.name ?? '');
@@ -151,10 +155,11 @@ function TemplateDialog({
     setProblem(undefined);
     try {
       const body = { name: name.trim(), offenseCodes: parseCodes(codes), text };
-      await (template ? updateNarrativeTemplate(template.id, body) : createNarrativeTemplate(body));
+      await (template ? updateNarrativeTemplate(template.id, { ...body, edition: template.edition }) : createNarrativeTemplate(body));
       await onSaved(body.name);
     } catch (err) {
       setProblem(err);
+      if (err instanceof ApiProblem && err.code === ProblemCodes.concurrency) await onChangedMeanwhile();
     } finally {
       setBusy(false);
     }
