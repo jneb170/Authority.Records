@@ -240,8 +240,8 @@ public sealed class ReadToDecideCoverageTests
             ["CourtOrderRegister/CourtOrderRepeat.cs"] = (2,
                 "The person of each arrest and citation the order takes away, now or again after a restore: whose filings and waiting proposals go with it. "
                 + "Nothing of it goes out: a refusal names the line and never the record (D25)."),
-            ["CourtOrderRegister/CourtOrderEvidence.cs"] = (1,
-                "Which incident a case on the order is about: whether its evidence is held refuses the order, and nothing of either goes out."),
+            ["CourtOrderRegister/CourtOrderEvidence.cs"] = (2,
+                "Which incident a case on the order is about, and which one an arrest on it was made on: whether evidence is held refuses the order, and nothing of either goes out."),
             ["CourtOrderRegister/CourtOrderInvolvements.cs"] = (3,
                 "The person's entries on a report the clerk can open, and which name records are the person: "
                 + "which entries a line takes off it, or that it is refused. Only the ids of the person's own entries are kept, on the line. And which "

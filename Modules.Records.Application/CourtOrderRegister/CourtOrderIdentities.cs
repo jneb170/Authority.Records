@@ -50,23 +50,23 @@ internal static class CourtOrderIdentities
         if (lines.Count == 0)
             return CourtOrderIdentitiesOpen.None;
         var people = await CourtOrderInvolvements.PeopleAsync(db, access, lines.Select(l => l.PersonNameId!.Value).ToList(), cancellationToken);
-        var (withoutPerson, withoutStanding) = (0, 0);
+        var rows = await CourtOrderSourcedRows.ReadAsync(db, access, lines.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
+        var open = new Dictionary<Guid, CourtOrderIdentityOpen>();
         foreach (var line in lines)
         {
             var person = people[line.PersonNameId!.Value].ToHashSet();
-            if (!await IsOnAsync(db, access, line.RecordType, line.RecordId, person, cancellationToken))
-                withoutPerson++;
-            if (line.SubstituteNameId is { } substitute
-                && (order.RemovesName(substitute) || await ProblemAsync(db, access, person, substitute, cancellationToken) is not null))
-                withoutStanding++;
+            open[line.Id] = new CourtOrderIdentityOpen(
+                await IsOnAsync(db, access, line.RecordType, line.RecordId, person, cancellationToken),
+                line.SubstituteNameId is not { } substitute
+                    || (!order.RemovesName(substitute) && await ProblemAsync(db, access, person, substitute, cancellationToken) is null),
+                rows.Where(r => r.SourceId == line.RecordId).Select(r => new CourtOrderIdentityRow(r, WhatBecomesOf(line, r, person))).ToList());
         }
-        var rows = await CourtOrderSourcedRows.ReadAsync(db, access, lines.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
-        return new CourtOrderIdentitiesOpen(withoutPerson, withoutStanding, lines.ToDictionary(l => l.Id, l =>
-        {
-            var person = people[l.PersonNameId!.Value].ToHashSet();
-            return CourtOrderSourcedRows.ToDecide(l, rows, person).Count(r => CourtOrderSourcedRows.DecisionOn(l, r, person) is null);
-        }));
+        return new CourtOrderIdentitiesOpen(open);
     }
+
+    /// <summary>What the order does with a detail learned from the line's record: the wrongly named person's own go, and of any other what was decided. Null when nobody has.</summary>
+    private static string? WhatBecomesOf(CourtOrderScopeLine line, CourtOrderSourcedRow row, IReadOnlySet<Guid> person) =>
+        CourtOrderSourcedRows.ToDecide(line, [row], person).Any() ? CourtOrderSourcedRows.DecisionOn(line, row, person) : CourtOrders.DeleteRow;
 
     /// <summary>
     /// Refuses a declaration or a confirmation while a line does not say which mistake it is about, its person is not on the record, its substitute does not
@@ -129,14 +129,30 @@ internal static class CourtOrderIdentities
     }
 }
 
-/// <param name="PersonsNotOnRecord">Lines whose person is no longer the one on the arrest or the citation, nor in any role on it.</param>
-/// <param name="SubstitutesNotStanding">Lines whose substitute was deleted, merged away, is removed by the order itself or turned out to be the person.</param>
-/// <param name="UndecidedByLine">For each line of a mistaken identity, the details learned from its record that nobody has decided.</param>
-internal sealed record CourtOrderIdentitiesOpen(int PersonsNotOnRecord, int SubstitutesNotStanding, IReadOnlyDictionary<Guid, int> UndecidedByLine)
-{
-    public static readonly CourtOrderIdentitiesOpen None = new(0, 0, new Dictionary<Guid, int>());
+/// <param name="Decision">What becomes of it, one of <see cref="CourtOrders.RowDecisions"/>; null when nobody has decided.</param>
+internal sealed record CourtOrderIdentityRow(CourtOrderSourcedRow Row, string? Decision);
 
-    public int UndecidedRows => UndecidedByLine.Values.Sum();
+/// <summary>How one line of a mistaken identity stands now.</summary>
+/// <param name="IsPersonOn">False when the person is no longer the one on the arrest or the citation, nor in any role on it.</param>
+/// <param name="SubstituteStands">False when the substitute was deleted, merged away, is removed by the order itself or turned out to be the person.</param>
+/// <param name="Rows">Every detail learned from its record, on whichever name record.</param>
+internal sealed record CourtOrderIdentityOpen(bool IsPersonOn, bool SubstituteStands, IReadOnlyList<CourtOrderIdentityRow> Rows)
+{
+    public int Undecided => Rows.Count(r => r.Decision is null);
+}
+
+/// <param name="Lines">Each line of a mistaken identity that names its person.</param>
+internal sealed record CourtOrderIdentitiesOpen(IReadOnlyDictionary<Guid, CourtOrderIdentityOpen> Lines)
+{
+    public static readonly CourtOrderIdentitiesOpen None = new(new Dictionary<Guid, CourtOrderIdentityOpen>());
+
+    public int PersonsNotOnRecord => Lines.Values.Count(l => !l.IsPersonOn);
+
+    public int SubstitutesNotStanding => Lines.Values.Count(l => !l.SubstituteStands);
+
+    public IReadOnlyDictionary<Guid, int> UndecidedByLine => Lines.ToDictionary(l => l.Key, l => l.Value.Undecided);
+
+    public int UndecidedRows => Lines.Values.Sum(l => l.Undecided);
 
     public bool IsNothing => PersonsNotOnRecord == 0 && SubstitutesNotStanding == 0 && UndecidedRows == 0;
 }

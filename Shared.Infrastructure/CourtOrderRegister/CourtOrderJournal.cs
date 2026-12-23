@@ -30,6 +30,9 @@ public sealed class CourtOrderJournalEntry
     /// <summary>The form with <see cref="CourtOrderJournalContent.Texts"/> (PR 5a).</summary>
     public const int FormatWithTexts = 2;
 
+    /// <summary>The form with <see cref="CourtOrderJournalContent.Identity"/> (PR 8b), and with texts or without. Only an entry of a mistaken identity has it.</summary>
+    public const int FormatWithIdentity = 3;
+
     public Guid Id { get; private set; }
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
@@ -68,7 +71,7 @@ public sealed class CourtOrderJournalEntry
         LineId = lineId;
         Disposition = disposition;
         RecordsEpoch = recordsEpoch;
-        Format = content.Texts is null ? FormatOfRows : FormatWithTexts;
+        Format = content.Identity is not null ? FormatWithIdentity : content.Texts is null ? FormatOfRows : FormatWithTexts;
         Content = JsonSerializer.Serialize(content, CourtOrderJournalFileStore.Json);
         ContentSha256 = Digest(Content);
         WrittenAtUtc = nowUtc;
@@ -103,16 +106,27 @@ public sealed class CourtOrderJournalEntry
 /// The rows deleted, by table: each row's id, or for a table whose rows have no id of their own, the column and id it was
 /// found by (<c>IncidentId=…</c>).
 /// </param>
-/// <param name="Emptied">The rows that stayed and lost a pointer to a removed row, or what they held of it.</param>
+/// <param name="Emptied">
+/// The rows that stayed and lost a pointer to a removed row, or what they held of it. Of a mistaken identity also those whose pointer at the
+/// person names somebody else now.
+/// </param>
 /// <param name="Files">The files to delete, by store and key.</param>
 /// <param name="Texts">The texts of records that stay which somebody read for this line (D23, D29); null when there was none.</param>
+/// <param name="Identity">For a mistaken identity: what doing it again needs beside the rows; null for any other line.</param>
 public sealed record CourtOrderJournalContent(
     string RecordType,
     Guid RecordId,
     IReadOnlyDictionary<string, IReadOnlyList<string>> Rows,
     IReadOnlyList<CourtOrderJournalEmptied> Emptied,
     IReadOnlyList<CourtOrderJournalFile> Files,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CourtOrderJournalText>? Texts = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CourtOrderJournalText>? Texts = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CourtOrderJournalIdentity? Identity = null);
+
+/// <summary>What became of a wrongly named person's place on a record that stays (D17). It says who has it now, by id, and not who had it.</summary>
+/// <param name="Basis">One of <see cref="Modules.Records.Domain.Common.CourtOrders.IdentityBases"/>.</param>
+/// <param name="SubstituteNameId">The name record of whoever has the place, or null: nobody was known.</param>
+/// <param name="Moved">Of the rows deleted, those that were written again under them, by table and by the id each had until then.</param>
+public sealed record CourtOrderJournalIdentity(string Basis, Guid? SubstituteNameId, IReadOnlyDictionary<string, IReadOnlyList<string>> Moved);
 
 /// <summary>One text as the order left it: where it is, what was taken out, and the digest of what remained. It quotes nothing.</summary>
 /// <param name="Spans">The parts taken out, in the text as it was (<see cref="CourtOrderTexts.Write"/>); empty when nothing in it spoke of the person.</param>

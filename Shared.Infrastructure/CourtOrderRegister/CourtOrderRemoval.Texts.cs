@@ -250,7 +250,8 @@ internal sealed partial class CourtOrderRemoval
         var copied = await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().Where(c => c.RequestId == requestId).Select(c => c.RecordId)
             .ToListAsync(cancellationToken);
         return about.Count > 0 && about.Concat(copied)
-            .All(id => _taken.Has("Arrests", id) || _taken.Has("Citations", id) || _taken.Has("Incidents", id) || _reportsCleared.ContainsKey(id));
+            .All(id => _taken.Has("Arrests", id) || _taken.Has("Citations", id) || _taken.Has("Incidents", id) || _reportsCleared.ContainsKey(id)
+                       || _identities.ContainsKey(id));
     }
 
     /// <summary>

@@ -408,6 +408,32 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.DoesNotContain(HoldsEvidence, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The filing says of no arrest that it is for it, and goes with the wrongly named person, whose place nobody takes: the report the arrest was made on is one of the
+    /// arrest's also when the two were unlinked since.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_filing_that_goes_with_a_wrongly_named_person_still_holds_its_reports_evidence(bool isLinked)
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, r.IncidentId, "Report", "The door was open."));
+        await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, arrestId: null);
+        if (!isLinked)
+        {
+            await using (var db = CreateDb())
+                await db.Arrests.Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.PrimaryIncidentId, r.IncidentId));
+            await Send(new UnlinkArrestFromIncidentCommand(r.ArrestId, r.IncidentId));
+        }
+        await EvidenceAsync(r.IncidentId, (InvolvementOwnerTypes.Incident, r.IncidentId));
+        var orderId = await LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasExpunctionIdentity);
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.ReIdentify, r.NameId, IdentityBasis: CourtOrders.GivenFalsely));
+        await ConfirmAsync(orderId);
+
+        Assert.Contains("Line 1: " + HoldsEvidence, await LineRefusedAsync(orderId), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Nothing_goes_while_the_agencys_month_is_being_prepared_for_the_state()
     {

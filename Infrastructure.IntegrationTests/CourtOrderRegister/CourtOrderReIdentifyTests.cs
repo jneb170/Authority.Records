@@ -13,17 +13,12 @@ using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Commands.CreateName;
-using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
 using Modules.Records.Application.Names.Commands.RemoveNameProfileItem;
 using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
 using Modules.Records.Application.Names.Commands.SaveNameAddress;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
-using Modules.Records.Application.Names.Commands.SaveNameEmail;
-using Modules.Records.Application.Names.Commands.SaveNameEmployer;
 using Modules.Records.Application.Names.Commands.SaveNameIdentifier;
-using Modules.Records.Application.Names.Commands.SaveNameScarMarkTattoo;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
-using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Organizations.Contacts;
 using Modules.Records.Application.Names.Queries.GetNameById;
@@ -38,7 +33,7 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
 /// <summary>
 /// Deciding a mistaken identity (roadmap 1.20 PR 8a, D17): an arrest or a citation stays, the wrongly named person is to be taken off it, and a person
-/// says who takes their place and whose each detail is that the record put on the indices. Nothing is carried out here (PR 8b).
+/// says who takes their place and whose each detail is that the record put on the indices. What carrying it out does is in <see cref="CourtOrderReIdentifyCarryOutTests"/>.
 /// </summary>
 public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
 {
@@ -216,7 +211,7 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         Assert.Equal("orson@example.test", TextOf(NameProfileItemKinds.Email));
         Assert.Contains("Example Freight", TextOf(NameProfileItemKinds.Employer), StringComparison.Ordinal);
         Assert.Contains("5 ft 11 in", TextOf(CourtOrderLineRowKinds.Descriptor), StringComparison.Ordinal);
-        Assert.Contains("HOND", TextOf(CourtOrderLineRowKinds.VehicleLink), StringComparison.Ordinal);
+        Assert.Contains("FORD", TextOf(CourtOrderLineRowKinds.VehicleLink), StringComparison.Ordinal);
         // On an organization, whose contact is the wrongly named person: it says who, and stays the organization's.
         var contact = details.Rows.Single(d => d.Kind == NameProfileItemKinds.OrganizationContact);
         Assert.Contains("Quillfeather", contact.Text, StringComparison.Ordinal);
@@ -291,8 +286,7 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         // One recorded while the scope is confirmed is nobody's decision yet, and is counted.
         await AliasAsync(real, r.ArrestId, "Vex", "O.");
         Assert.Equal(1, Assert.Single((await GetAsync(orderId)).ScopeLines).UndecidedRows);
-        // Carrying one out comes with PR 8b.
-        Assert.Contains("What it asks for cannot be carried out yet.", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+        Assert.Contains("Details learned from the record are undecided", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
         await using var db = CreateDb();
         Assert.Equal((r.NameId, 3), (await db.Arrests.Where(a => a.Id == r.ArrestId).Select(a => a.NameId!.Value).SingleAsync(),
             await db.Names.Where(n => n.Id == real).SelectMany(n => n.Aliases).CountAsync(a => a.RemovedAtUtc == null)));
@@ -855,33 +849,9 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
 
     private static HashSet<string> Without(string permission) => [.. Clerk.Except([permission])];
 
-    /// <summary>Who was really arrested.</summary>
-    private Task<Guid> RealAsync() => CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1));
-
-    private Task<Guid> MistakenAsync() => LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasExpunctionIdentity);
-
-    private Task<Guid> AliasAsync(Guid nameId, Guid arrestId, string last, string first) =>
-        Send(new SaveNameAliasCommand(nameId, null, null, last, first, null, ArrestSource, arrestId));
-
-    private Task<Guid> LineAsync(
-        Guid orderId, Guid recordId, Guid? person, Guid? substitute = null, string type = CourtOrders.ArrestRecord, string? basis = CourtOrders.GivenFalsely,
-        bool? protectionOrder = null, string? instruction = null) =>
-        Send(new AddCourtOrderScopeLineCommand(orderId, null, type, recordId, CourtOrders.ReIdentify, person, Instruction: instruction,
-            IdentityBasis: basis, SubstituteNameId: substitute, ProtectionOrderNamedWrongPerson: protectionOrder));
-
     private Task<DomainException> RefusedLineAsync(
         Guid orderId, Guid arrestId, Guid? person, Guid? substitute = null, string? basis = CourtOrders.GivenFalsely, string? instruction = null) =>
         Assert.ThrowsAsync<DomainException>(() => LineAsync(orderId, arrestId, person, substitute, basis: basis, instruction: instruction));
-
-    private async Task<CourtOrderLineRowsDto> RowsAsync(Guid orderId, Guid lineId) => (await Send(new GetCourtOrderLineRowsQuery(orderId, lineId)))!;
-
-    /// <summary>Decides the details as the caller reads them now.</summary>
-    private async Task DecideAsync(Guid orderId, Guid lineId, params (Guid Row, string Decision)[] decisions)
-    {
-        var read = await RowsAsync(orderId, lineId);
-        await Send(new DecideCourtOrderLineRowsCommand(orderId, Guid.Parse(read.Version), lineId,
-            [.. decisions.Select(d => new CourtOrderLineRowInput(d.Row, read.Rows.Single(r => r.RowId == d.Row).Digest, d.Decision))]));
-    }
 
     /// <summary>Decides one detail with the order's version as it is, whatever the caller may read of either.</summary>
     private async Task DecideAsReadAsync(Guid orderId, Guid lineId, Guid row, string digest, string decision)
@@ -897,28 +867,5 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
             .Select(c => new CourtOrderCandidateRef(c.RecordType, c.RecordId)).ToList();
         if (rest.Count > 0)
             await Send(new SetAsideCourtOrderCandidatesCommand(orderId, null, rest, CourtOrders.DifferentPerson));
-    }
-
-    private async Task MergeAsync(Guid survivor, Guid retired) => await Send(new MergeNamesCommand(survivor, retired, [], "Same person: fingerprints match"));
-
-    /// <summary>One detail of every kind, learned from the arrest: a contact on an organization, the rest on <paramref name="nameId"/>.</summary>
-    private async Task LearnEverythingAsync(Guid arrestId, Guid nameId, Guid contact)
-    {
-        await AliasAsync(nameId, arrestId, "Vexen", "Orson");
-        await Send(new SaveNameAdditionalDateOfBirthCommand(nameId, null, new DateTime(1979, 1, 9), ArrestSource, arrestId));
-        await Send(new SaveNameIdentifierCommand(nameId, null, await RoleAsync(PicklistTypes.NameIdentifierType, "SID"), "TX7654321", "TX", ArrestSource, arrestId));
-        await Send(new SaveNameScarMarkTattooCommand(nameId, null, null, null, "Feather, left wrist", ArrestSource, arrestId));
-        await Send(new SaveNameAddressCommand(nameId, null, await CreateLocationAsync("Larkspur Ln"), null, null, null, ArrestSource, arrestId));
-        await Send(new SaveNameEmailCommand(nameId, null, "orson@example.test", ArrestSource, arrestId));
-        await Send(new SaveNameEmployerCommand(nameId, null, "Example Freight", null, "Driver", null, null, ArrestSource, arrestId));
-        await Send(new RecordNameDescriptorsCommand(nameId, DateTime.UtcNow.Date.AddDays(-30), 71, 180, null, null, null, ArrestSource, arrestId));
-        var bakery = await CreateNameAsync("Larkspur Bakery", null, nameType: NameTypes.Business);
-        await Send(new SaveNameOrganizationContactCommand(bakery, null, contact, OrganizationContactRoles.KeyHolder, null, null, null, ArrestSource, arrestId));
-        var vehicle = (await Send(new CreateVehicleCommand(new VehicleDetailsInput
-        {
-            VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352", ModelYear = 2003, MakeCode = "HOND", Model = "Accord", StyleCode = "4D", PrimaryColorCode = "SIL",
-        }))).Id;
-        await Send(new LinkVehiclePersonCommand(vehicle, nameId, VehiclePersonRoles.KnownUser, VehiclePersonBases.Report, SourceOwnerType: ArrestSource, SourceOwnerId: arrestId));
-        await DeliverOutboxAsync();
     }
 }

@@ -248,6 +248,7 @@ public sealed class CourtOrderScopeLine
         DoneAtUtc = nowUtc;
         JournalEntryId = removal?.JournalEntryId;
         WasRestricted = removal?.WasRestricted ?? false;
+        ForgetRows();
     }
 
     /// <summary>
@@ -259,7 +260,13 @@ public sealed class CourtOrderScopeLine
         DoneAtUtc = atUtc;
         JournalEntryId = removal.JournalEntryId;
         WasRestricted |= removal.WasRestricted;
+        ForgetRows();
     }
+
+    /// <summary>
+    /// Each was dealt with as decided, so nothing is left to decide; and the digest of a short detail, such as a date of birth, can be guessed.
+    /// </summary>
+    private void ForgetRows() => _rowDecisions.Clear();
 
     internal void FoundRestricted() => WasRestricted = true;
 }

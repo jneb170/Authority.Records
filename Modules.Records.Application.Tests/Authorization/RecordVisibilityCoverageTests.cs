@@ -240,8 +240,8 @@ public sealed class RecordVisibilityCoverageTests
         ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = 1,
         // Whether a record an order would remove holds evidence in custody, whoever may see the item (1.20 PR 4b, 1.11 D26): yes or no, and the
         // order is refused. The refusal names the line, and says why only to who can open the record. One read is of an arrest's sent
-        // filings, for the incidents whose evidence they hold (1.20 PR 4c).
-        ["CourtOrderRegister/CourtOrderEvidence.cs"] = 2,
+        // filings, for the incidents whose evidence they hold (1.20 PR 4c), and one of those that go with a wrongly named person (1.20 PR 8b).
+        ["CourtOrderRegister/CourtOrderEvidence.cs"] = 3,
         // Whether a person has a filing in a case that was found within the caller's reach first, whose page lists its filings to them
         // (1.20 PR 5b): a line on it that names somebody else is refused.
         ["CourtOrderRegister/CourtOrderInvolvements.cs"] = 1,

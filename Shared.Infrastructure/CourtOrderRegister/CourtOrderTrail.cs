@@ -85,11 +85,11 @@ internal static class CourtOrderTrail
         return changed;
     }
 
-    /// <summary>The reports and the cases a person was taken out of, a report's cases with it, and what the order leaves as it is.</summary>
+    /// <summary>The records a person was taken out of, a report's cases with it, and what the order leaves as it is.</summary>
     private static async Task<(IReadOnlyList<(string Table, Guid Id, Guid Line)> Records, CourtOrderRows Kept)> RecordsAsync(
         AppDbContext db, Guid orderId, IEnumerable<Line> lines, CancellationToken cancellationToken)
     {
-        var reports = lines.Where(l => l.Disposition == CourtOrders.Obliterate)
+        var reports = lines.Where(l => CourtOrders.TakesPersonOut(l.Disposition))
             .Select(l => (Table: CourtOrderRemoval.TableOf(l.Content.RecordType), Id: l.Content.RecordId, Line: l.Id)).DistinctBy(r => r.Id).ToList();
         if (reports.Count == 0)
             return ([], new CourtOrderRows());
@@ -114,7 +114,10 @@ internal static class CourtOrderTrail
             .SelectMany(o => o.ScopeLines.Where(l => l.PersonNameId != null), (_, l) => new { l.Id, NameId = l.PersonNameId!.Value })
             .ToDictionaryAsync(l => l.Id, l => l.NameId, cancellationToken);
         var people = await CourtOrderInvolvements.PeopleAsync(db, RecordAccess.AllOf(agencyId), nameOf.Values.Distinct().ToList(), cancellationToken);
-        return (await WithNumbersAsync(db, records.Where(r => nameOf.ContainsKey(r.Line))
+        // With the filings that went to somebody else: one can be on a case that the order left as it is.
+        var filings = lines.SelectMany(l => l.Content.Emptied.Where(e => e.Table == "CaseFilings" && e.Column == nameof(CaseFiling.DefendantNameId))
+            .SelectMany(e => e.Ids).Select(id => (Table: "CaseFilings", Id: Guid.Parse(id), Line: l.Id)));
+        return (await WithNumbersAsync(db, records.Concat(filings).Where(r => nameOf.ContainsKey(r.Line))
                 .SelectMany(r => people[nameOf[r.Line]].Select(name => new AuditPersonOnRecord(name, r.Id, r.Line))), cancellationToken),
             records.All(r => nameOf.ContainsKey(r.Line)));
     }
@@ -131,17 +134,18 @@ internal static class CourtOrderTrail
     }
 
     /// <summary>
-    /// Everything of the reports and the cases a person is taken out of that has an id of its own, with the line of each. Their narratives as well, which
-    /// no key makes a part of them: a title can have named the person once, and a text that does not now is not one that was redacted.
+    /// Everything of the records a person is taken out of that has an id of its own, with the line of each. Their narratives and photographs as well, which
+    /// no key makes a part of them: a title or the name of a file can have named the person once, and a text that does not now is not one that was redacted.
     /// </summary>
     public static async Task<Dictionary<Guid, (string Table, Guid Line)>> RowsOfAsync(
         CourtOrderWalk walk, IEnumerable<(string Table, Guid Id, Guid Line)> records, CourtOrderRows except, CancellationToken cancellationToken)
     {
         var rows = new CourtOrderRows();
         await walk.FollowAsync(rows, records, except, [CourtOrderKeyRule.GoesWith], cancellationToken);
-        foreach (var (table, id, line) in await walk.NamedByAsync("NarrativeLinks", rows.In("NarrativeLinks").Values.ToList(), cancellationToken))
-            if (table == "Narratives")
-                rows.Add(table, id, line);
+        foreach (var links in new[] { "NarrativeLinks", "MugshotLinks" })
+            foreach (var (table, id, line) in await walk.NamedByAsync(links, rows.In(links).Values.ToList(), cancellationToken))
+                if (table is "Narratives" or "Mugshots")
+                    rows.Add(table, id, line);
         var ids = new Dictionary<Guid, (string, Guid)>();
         foreach (var name in rows.Tables)
             if (CourtOrderStoreCatalog.Find(name) is { Class: not (CourtOrderStoreClass.Copy or CourtOrderStoreClass.Log) })
