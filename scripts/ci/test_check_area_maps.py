@@ -156,7 +156,9 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(cam.case_collisions(paths), [])
 
     def test_a_run_checks_the_tracked_paths(self):
-        root = str(self.tree.root)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = tmp.name
         subprocess.run(["git", "-C", root, "init", "-q"], check=True)
         # In the index alone, so the test also runs on a disk that ignores case.
         blob = subprocess.run(["git", "-C", root, "hash-object", "-w", "--stdin"], input=b"", capture_output=True,
