@@ -57,8 +57,16 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
 
         if (request.PastCustodyLimit)
         {
-            var past = await ArrestsHeld.PastALimitAsync(_dbContext, _clock.GetUtcNow().UtcDateTime, cancellationToken);
-            arrests = arrests.Where(a => past.Contains(a.Id));
+            var now = _clock.GetUtcNow().UtcDateTime;
+            var past = await ArrestsHeld.PastALimitAsync(_dbContext, now, cancellationToken);
+            var juveniles = await JuvenileCustody.PastProcessingAsync(_dbContext, now, cancellationToken);
+            arrests = arrests.Where(a => past.Contains(a.Id) || juveniles.Contains(a.Id));
+        }
+
+        if (request.JuvenileDue)
+        {
+            var due = await JuvenileCustody.NeedingSomeoneAsync(_dbContext, _clock.GetUtcNow().UtcDateTime, cancellationToken);
+            arrests = arrests.Where(a => due.Contains(a.Id));
         }
 
         // The date range is on each arrest's own calendar: the wall-clock column holds the same local time as the

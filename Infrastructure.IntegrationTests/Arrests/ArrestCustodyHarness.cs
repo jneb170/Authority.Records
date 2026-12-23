@@ -1,0 +1,96 @@
+using Infrastructure.IntegrationTests.MasterIndices;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Custody;
+using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.Arrests;
+
+/// <summary>Arrests with a custody record (post-MVP items 5 and 6), on a clock the test sets and with fixed dates.</summary>
+public abstract class ArrestCustodyHarness : MasterIndexHarness
+{
+    protected static readonly TimeZoneInfo Central = AgencyTimeZone.FromConfigValue("America/Chicago");
+    // 11:30 PM on 14 June 2026, US Central.
+    protected static readonly DateTime ArrestedAt = new(2026, 6, 15, 4, 30, 0, DateTimeKind.Utc);
+
+    private readonly SetClock _clock = new() { Now = ArrestedAt.AddHours(1) };
+    private int _arrests;
+
+    protected DateTime Now { get => _clock.Now; set => _clock.Now = value; }
+
+    private sealed class SetClock : TimeProvider
+    {
+        public DateTime Now { get; set; }
+        public override DateTimeOffset GetUtcNow() => new(Now);
+    }
+
+    private sealed class NoAgencyNames : IAgencyNameLookup
+    {
+        public Task<string?> GetNameAsync(Guid agencyId, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+    }
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        services.AddSingleton<TimeProvider>(_ => _clock);
+        services.AddSingleton<IAgencyNameLookup, NoAgencyNames>();
+    }
+
+    /// <param name="noInstant">As a row the #134 backfill has not reached: its instant is not worked out yet.</param>
+    /// <param name="offenseOn">The date of the offense, on the charge <paramref name="level"/> gives it.</param>
+    protected async Task<Guid> ArrestAsync(
+        OffenseLevel? level = null, string? type = null, bool noInstant = false, bool timeUnknown = false, DateTime? arrestedAtUtc = null, DateTime? born = null,
+        DateOnly? offenseOn = null)
+    {
+        var number = $"A26-{++_arrests:0000}";
+        var nameId = await CreateNameAsync($"HELD{_arrests}", "PAT", born ?? new DateTime(1980, 1, 1));
+        var typeId = type is null ? (Guid?)null : await RoleAsync(PicklistTypes.ArrestType, type);
+        var at = AgencyLocalTime.FromUtc(arrestedAtUtc ?? ArrestedAt, Central);
+        if (timeUnknown)
+            at = AgencyLocalTime.FromLocal(at.Local.Date, Central);
+        await using var db = CreateDb();
+        var arrest = new Arrest(JurisdictionId, Acting.AgencyId, nameId, at, timeUnknown, number, null, arrestTypeId: typeId);
+        db.Arrests.Add(arrest);
+        if (level is { } offense)
+        {
+            var charge = Charge.FromDpsList(JurisdictionId, Acting.AgencyId, $"9997{_arrests:0000}", $"OFFENSE {number}", "PC", "42.01", offense, 1, new DateOnly(2020, 1, 1));
+            db.Charges.Add(charge);
+            db.ArrestChargeLinks.Add(new ArrestChargeLink(JurisdictionId, arrest.Id, charge.Id, UserA, 1, offenseDate: offenseOn));
+        }
+        await db.SaveChangesAsync();
+        if (noInstant)
+            await db.Arrests.Where(a => a.Id == arrest.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.ArrestedAtUtc, (DateTime?)null).SetProperty(a => a.TimeZoneId, (string?)null));
+        return arrest.Id;
+    }
+
+    protected static CustodyTime At(DateTime utc) => new(AgencyLocalTime.FromUtc(utc, Central).Local);
+
+    protected async Task<ArrestCustodyDto> SaveAsync(Guid arrestId, SaveArrestCustodyCommand what)
+    {
+        await Send(what with { ArrestId = arrestId, ExpectedVersion = (await ReadAsync(arrestId)).Version });
+        return await ReadAsync(arrestId);
+    }
+
+    protected async Task<ArrestCustodyDto> ReadAsync(Guid arrestId) => (await Send(new GetArrestCustodyQuery(arrestId)))!;
+
+    protected Task<HashSet<Guid>> DueAsync() => FoundAsync(new(MagistrateDue: true, PageSize: 100));
+
+    protected Task<HashSet<Guid>> PastAsync() => FoundAsync(new(PastCustodyLimit: true, PageSize: 100));
+
+    protected Task<HashSet<Guid>> JuvenileDueAsync() => FoundAsync(new(JuvenileDue: true, PageSize: 100));
+
+    private async Task<HashSet<Guid>> FoundAsync(GetArrestsPageQuery filter) => (await Send(filter)).Items.Select(a => a.Id).ToHashSet();
+
+    protected Task SettingAsync(string key, string value) => Send(new SetAgencyConfigurationCommand(key, value));
+
+    protected async Task StateIsAsync(string state)
+    {
+        await using var db = CreateDb();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AgencyState, state));
+        await db.SaveChangesAsync();
+    }
+}

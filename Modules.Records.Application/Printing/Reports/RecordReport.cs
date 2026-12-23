@@ -49,6 +49,7 @@ public sealed record RecordReport(
 /// <param name="IncidentFiles">How many of a case report's <paramref name="AttachedFiles"/> are its incident's, which that report lists too.</param>
 /// <param name="FilesWithheld">True when the index withholds a file from this printer by the pseudonym rule (1.8 D12).</param>
 /// <param name="AlsoNames">Records of another module the report names, for its audit row (<see cref="RecordReport.AlsoNames"/>).</param>
+/// <param name="NamesWithheld">True when an arrest's custody record names a child's relatives and this printer may not read them (post-MVP item 6, D11).</param>
 internal sealed record RecordReportBody(
     string? OutputType,
     string RecordType,
@@ -65,7 +66,8 @@ internal sealed record RecordReportBody(
     int PhotosNotPrinted = 0,
     bool FilesWithheld = false,
     int IncidentFiles = 0,
-    IReadOnlyList<AuditSubject>? AlsoNames = null);
+    IReadOnlyList<AuditSubject>? AlsoNames = null,
+    bool NamesWithheld = false);
 
 /// <summary>What every page carries: the agency, the marking, and who printed it when, under which output number.</summary>
 /// <param name="Marking">The fixed internal-copy line and the agency's own handling marking.</param>

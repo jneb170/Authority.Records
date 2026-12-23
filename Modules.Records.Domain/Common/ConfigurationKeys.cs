@@ -1307,6 +1307,41 @@ public static class ConfigurationKeys
     /// </summary>
     public const string ArrestWarrantTypes = "ArrestWarrantTypes";
 
+    /// <summary>
+    /// Most hours a juvenile is in a juvenile processing office (post-MVP item 6): the arrest's page and the arrests list say who is near it
+    /// or past it. The default is the state's own (<see cref="StateProfile.JuvenileProcessingHours"/>: 6 in Texas, none on file elsewhere),
+    /// and where the state has one the agency may only shorten it. Not set, only the hours gone are shown.
+    /// </summary>
+    public const string JuvenileProcessingHours = "JuvenileProcessingHours";
+
+    /// <summary>How many hours before that limit a juvenile is shown as due out: 0 to 96, default 2.</summary>
+    public const string JuvenileProcessingWarningHours = "JuvenileProcessingWarningHours";
+    public const int DefaultJuvenileProcessingWarningHours = 2;
+
+    /// <summary>
+    /// Hours after a juvenile is taken into custody from which a parent or guardian not told yet is pointed out: 1 to 24, default 2. The
+    /// laws on file ask for it "promptly" and give no hours, so the number is the agency's own in every state.
+    /// </summary>
+    public const string JuvenileParentNoticeHours = "JuvenileParentNoticeHours";
+    public const int DefaultJuvenileParentNoticeHours = 2;
+    public const int MinJuvenileParentNoticeHours = 1;
+    public const int MaxJuvenileParentNoticeHours = 24;
+
+    /// <summary>
+    /// Days after a juvenile is taken into custody by which their case is referred to juvenile court or handled in another way the law
+    /// allows. The default is the state's own (<see cref="StateProfile.JuvenileReferralDays"/>: 10 in Texas, none on file elsewhere), and
+    /// where the state has one the agency may only shorten it. Not set, nothing is said of it.
+    /// </summary>
+    public const string JuvenileReferralDays = "JuvenileReferralDays";
+    public const int MinJuvenileReferralDays = 1;
+    public const int MaxJuvenileReferralDays = 60;
+
+    /// <summary>How many days before that day a case not referred yet is shown as due: 0 to 30, default 3.</summary>
+    public const string JuvenileReferralWarningDays = "JuvenileReferralWarningDays";
+    public const int DefaultJuvenileReferralWarningDays = 3;
+    public const int MinJuvenileReferralWarningDays = 0;
+    public const int MaxJuvenileReferralWarningDays = 30;
+
     /// <summary>Hours an old key still works after a rotation (D28): 0 to 72, default 24.</summary>
     public const string InterfaceKeyGraceHours = "InterfaceKeyGraceHours";
     public const int DefaultInterfaceKeyGraceHours = 24;

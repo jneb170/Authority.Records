@@ -403,6 +403,32 @@ public sealed record StateProfile(string Code)
     public bool ReleaseCountsFromMedicalRelease => IsTexas;
 
     /// <summary>
+    /// Most hours a child taken into custody is detained in a juvenile processing office, where the state's law is on file (post-MVP item
+    /// 6): "for longer than six hours" is not allowed in Texas. Null elsewhere. An agency may set fewer, never more
+    /// (<see cref="ConfigurationKeys.JuvenileProcessingHours"/>).
+    /// </summary>
+    public int? JuvenileProcessingHours => IsTexas ? 6 : null;
+
+    /// <summary>The law that sets <see cref="JuvenileProcessingHours"/>, where it is on file.</summary>
+    public string? JuvenileProcessingAuthority => IsTexas ? "Family Code 52.025(d)" : null;
+
+    /// <summary>
+    /// The law under which whoever takes a child into custody tells their parent, guardian or custodian, and the juvenile court's office,
+    /// "promptly", where it is on file. No state on file gives a number of hours.
+    /// </summary>
+    public string? JuvenileNoticeAuthority => IsTexas ? "Family Code 52.02(b)" : null;
+
+    /// <summary>
+    /// Days after the day a child is taken into custody by which the agency refers them to juvenile court, or destroys what it holds about
+    /// the custody unless it handled the case itself or gave it to a first offender program: "on or before the 10th day" in Texas. Null
+    /// elsewhere. An agency may set fewer, never more (<see cref="ConfigurationKeys.JuvenileReferralDays"/>).
+    /// </summary>
+    public int? JuvenileReferralDays => IsTexas ? 10 : null;
+
+    /// <summary>The law that sets <see cref="JuvenileReferralDays"/>, where it is on file.</summary>
+    public string? JuvenileReferralAuthority => IsTexas ? "Family Code 58.001(c)" : null;
+
+    /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
     /// <see cref="ConfigurationKeys.DefaultAgencyState"/> when it is missing or not a known state.
     /// </summary>

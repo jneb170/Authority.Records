@@ -875,6 +875,62 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     /// <summary>
+    /// Post-MVP item 6, PR 1: a juvenile's custody has its own answers, parts and clocks; the list's filter finds the child whose
+    /// parent nobody has told, for those who may see a juvenile's records only; and no audit row holds a relative's name.
+    /// </summary>
+    [Fact]
+    public async Task AJuvenilesCustody_HasItsOwnAnswersAndClocks_AndOnlyThoseWhoMaySeeItFindIt()
+    {
+        var agency = Guid.NewGuid();
+        var account = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(account);
+        using var analyst = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, agency));
+        var person = await JsonAsync(await supervisor.PostAsync("/api/v1/names",
+            new { nameType = "Person", lastOrBusinessName = "Fenwright", firstName = "Sam", dateOfBirth = "2012-03-01" }), HttpStatusCode.Created);
+        var id = await CreateArrestAsync(supervisor, person.GetProperty("name").GetProperty("id").GetGuid());
+        var path = $"/api/v1/arrests/{id}/custody";
+
+        var empty = await JsonAsync(await supervisor.GetAsync(path));
+        Assert.Equal((true, 0), (empty.GetProperty("juvenile").GetProperty("applies").GetBoolean(), empty.GetProperty("clocks").GetArrayLength()));
+        Assert.DoesNotContain("Jail", empty.GetProperty("answers").EnumerateArray().Select(a => a.GetProperty("code").GetString()));
+        Assert.Equal("arrest.custody.answer", Problem.Code(await Problem.ReadAsync(await supervisor.PutAsync(path, new { answer = "Jail" }),
+            HttpStatusCode.UnprocessableEntity)));
+
+        async Task<Guid[]> DueAsync(ApiClient client) => [.. (await JsonAsync(await client.GetAsync("/api/v1/arrests?juvenileDue=true"))).GetProperty("items").EnumerateArray()
+            .Select(a => a.GetProperty("id").GetGuid())];
+        var saved = await JsonAsync(await supervisor.PutAsync(path, new
+        {
+            answer = "ProcessingOffice",
+            juvenile = new { processingInAt = new { at = "2026-11-20T15:10:00" }, parentName = "Quillon Fenwright", parentNote = "Nobody answered at 555-0142." },
+        }));
+        var parts = saved.GetProperty("juvenile");
+        Assert.Equal(("2026-11-20T15:10:00", "Quillon Fenwright"),
+            (parts.GetProperty("processingInAt").GetProperty("at").GetString(), parts.GetProperty("parentName").GetString()));
+        Assert.Contains("parent-told", parts.GetProperty("clocks").EnumerateArray().Select(c => c.GetProperty("kind").GetString()));
+        Assert.Equal([id], await DueAsync(supervisor));
+        Assert.Empty(await DueAsync(analyst));
+
+        // A screen that does not know a juvenile's parts sends none: they stay.
+        var kept = await JsonAsync(await supervisor.PutAsync(path, new { expectedVersion = saved.GetProperty("version").GetGuid(), answer = "ProcessingOffice", affidavitWritten = true }));
+        Assert.Equal("Quillon Fenwright", kept.GetProperty("juvenile").GetProperty("parentName").GetString());
+        // And a time that came twice is asked for on its own field.
+        var twice = await Problem.ReadAsync(await supervisor.PutAsync(path, new
+        {
+            expectedVersion = kept.GetProperty("version").GetGuid(),
+            answer = "ProcessingOffice",
+            juvenile = new { parentToldAt = new { at = "2026-11-01T01:30:00" } },
+        }), HttpStatusCode.BadRequest);
+        Assert.Contains("Juvenile.ParentToldAt", twice.GetRawText());
+
+        Assert.All(await host.AuditRowsForAsync(account.UserId), r =>
+        {
+            var row = $"{r.Message} {r.Payload}";
+            Assert.False(r.AggregateId == id && row.Contains("Quillon", StringComparison.Ordinal), row);
+            Assert.DoesNotContain("555-0142", row, StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>
     /// The owner's rule of 26 Nov 2026 (the conductor, from the Arrests (web) review): only a draft arrest is deleted, as
     /// an incident is (<c>incident.delete.not-draft</c>), by any holder of <c>arrest.delete</c>. A
     /// refused delete leaves the arrest as it was; a restore is not restricted.

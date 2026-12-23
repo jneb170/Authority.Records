@@ -40,6 +40,9 @@ public static class PicklistAdminMetadata
         PicklistTypes.ArrestType => "How an arrest came about, used on arrest records.",
         PicklistTypes.BookingFacility => "The jails the agency books people into, used on an arrest's custody record.",
         PicklistTypes.CustodyReleaseMethod => "How a person left custody, such as on bond, used on an arrest's custody record.",
+        PicklistTypes.JuvenileProcessingOffice =>
+            "The offices and rooms designated for processing a juvenile taken into custody, used on a juvenile's arrest.",
+        PicklistTypes.JuvenileFacility => "The juvenile detention and intake facilities the agency takes juveniles to, a jail approved to hold juveniles among them, used on a juvenile's arrest.",
         PicklistTypes.Court => "Court destinations and filing options used on citations.",
         PicklistTypes.Race => "Master Name Index descriptors for race and ethnicity reporting.",
         PicklistTypes.Sex => "Master Name Index descriptors for sex and gender entry.",
@@ -137,6 +140,7 @@ public static class PicklistAdminMetadata
             or PicklistTypes.DigitalEvidenceSystem or PicklistTypes.DigitalEvidenceCategory
             => "evidence",
         PicklistTypes.ArrestType or PicklistTypes.BookingFacility or PicklistTypes.CustodyReleaseMethod
+            or PicklistTypes.JuvenileProcessingOffice or PicklistTypes.JuvenileFacility
             or PicklistTypes.Court or PicklistTypes.ViolationSourceType or PicklistTypes.ViolationGroup
             or PicklistTypes.SpeedBand or PicklistTypes.MovementViolation or PicklistTypes.ParkingViolation
             or PicklistTypes.EnvironmentFactor or PicklistTypes.CollisionConfiguration or PicklistTypes.IncidentSeverity
