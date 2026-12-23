@@ -1,0 +1,22 @@
+[
+  {
+    "id": "5b1f0c52-7a0e-4c0b-9d3e-3c1c5a7b0001",
+    "name": "Family violence",
+    "offenseCodes": ["13A", "13B"],
+    "text": "Relationship: [how the people involved know each other]\n\nWhat happened: [in the order it happened, in the words of each person]\n\nInjuries: [what you saw, who took photographs, whether an ambulance was called]\n\nChildren present: [yes or no, and where they were]\n\nNotice to the victim: [given, by whom and when]",
+    "isActive": true,
+    "lastChangedUtc": "2026-12-10T15:04:00",
+    "edition": 3,
+    "hiddenBy": ["Allen Police Department"]
+  },
+  {
+    "id": "5b1f0c52-7a0e-4c0b-9d3e-3c1c5a7b0002",
+    "name": "Found property",
+    "offenseCodes": [],
+    "text": "Where it was found: [place]\nWho found it: [role, not name]",
+    "isActive": false,
+    "lastChangedUtc": "2026-12-11T09:30:00",
+    "edition": 1,
+    "hiddenBy": []
+  }
+]

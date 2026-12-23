@@ -1,4 +1,4 @@
-// What an administrator types for a narrative template, checked as the server checks it (SaveNarrativeTemplateCommandValidator,
+// What somebody types for a narrative template, whoever it is for, checked as the server checks it (NarrativeTemplateRules,
 // NarrativeTemplates in the domain). The server stays the authority: a refusal is shown on its field.
 export const templateLimits = { name: 100, text: 20_000, codes: 20 } as const;
 
@@ -24,8 +24,12 @@ export function checkTemplate(v: TemplateValues): Partial<Record<keyof TemplateV
   return errors;
 }
 
-/** The start of a template's text for the list: its first lines, cut at a length. */
-export function preview(text: string, max = 160): string {
+/** The start of a template's text for the list, its lines on one, and whether it was cut there. */
+export function preview(text: string, max = 160): { start: string; isCut: boolean } {
   const flat = text.replace(/\s*\n\s*/g, ' / ').trim();
-  return flat.length > max ? `${flat.slice(0, max).trimEnd()}…` : flat;
+  return flat.length > max ? { start: `${flat.slice(0, max).trimEnd()}…`, isCut: true } : { start: flat, isCut: false };
 }
+
+/** Which reports a template is offered for, in words. */
+export const offeredFor = (codes: readonly string[]) =>
+  codes.length > 0 ? `Offense codes: ${codes.join(', ')}` : 'Offered for every report';

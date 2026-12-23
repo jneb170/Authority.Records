@@ -5,6 +5,7 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { agencySettingsQuery } from '../../api/agency';
 import { api, unwrap } from '../../api/client';
 import { mySettingsQuery } from '../../api/mySettings';
+import { narrativeTemplatesRoot } from '../../api/narrativeTemplates';
 import type { components } from '../../api/schema.gen';
 
 export type RegionSetting = components['schemas']['RegionSettingDto'];
@@ -97,3 +98,23 @@ export const refreshRegionPicklists = (client: QueryClient) =>
     client.invalidateQueries({ queryKey: regionPicklistKeys.root }),
     client.invalidateQueries({ queryKey: ['picklists'] }),
   ]);
+
+export type RegionNarrativeTemplate = components['schemas']['RegionNarrativeTemplateDto'];
+type SaveTemplateRequest = components['schemas']['SaveTemplateRequest'];
+
+/** The templates the region gives its agencies (roadmap 3.11, D32), off ones too, with the agencies that hide each. */
+export const regionNarrativeTemplatesQuery = queryOptions({
+  queryKey: [...narrativeTemplatesRoot, 'region'] as const,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/region/narrative-templates', { signal })),
+});
+
+export const createRegionNarrativeTemplate = (body: SaveTemplateRequest) =>
+  unwrap(() => api.POST('/api/v1/region/narrative-templates', { body }));
+
+export const updateRegionNarrativeTemplate = (id: string, body: SaveTemplateRequest) =>
+  unwrap(() => api.PUT('/api/v1/region/narrative-templates/{id}', { params: { path: { id } }, body }));
+
+export const setRegionNarrativeTemplateActive = (id: string, isActive: boolean) =>
+  unwrap(() =>
+    api.PUT('/api/v1/region/narrative-templates/{id}/active', { params: { path: { id } }, body: { isActive } }),
+  );

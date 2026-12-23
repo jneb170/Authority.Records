@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkTemplate, parseCodes, preview, templateLimits } from './templateForm';
+import { checkTemplate, offeredFor, parseCodes, preview, templateLimits } from './narrativeTemplateForm';
 
 describe('parseCodes', () => {
   it('reads commas, spaces and lines, upper-cases and keeps each once', () => {
@@ -28,7 +28,15 @@ describe('checkTemplate', () => {
 
 describe('preview', () => {
   it('joins lines and cuts a long text', () => {
-    expect(preview('Entry:\n[how]\n\nScene:')).toBe('Entry: / [how] / Scene:');
-    expect(preview('x'.repeat(300)).length).toBe(161);
+    expect(preview('Entry:\n[how]\n\nScene:')).toEqual({ start: 'Entry: / [how] / Scene:', isCut: false });
+    const long = preview('x'.repeat(300));
+    expect([long.start.length, long.isCut]).toEqual([161, true]);
+  });
+});
+
+describe('offeredFor', () => {
+  it('names the codes, or says every report', () => {
+    expect(offeredFor(['220', '23H'])).toBe('Offense codes: 220, 23H');
+    expect(offeredFor([])).toBe('Offered for every report');
   });
 });

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Narratives.Templates;
 using Modules.Records.Application.Roles;
 using Modules.Records.Application.Users;
 using Modules.Records.Domain.Abstractions;
@@ -24,6 +25,9 @@ internal sealed class UserAdministrationFakes
     public PerAgencyRoles Permissions { get; } = new();
     public Agencies AgencyNames { get; } = new();
     public Writer Audit { get; } = new();
+
+    /// <summary>What a person kept for themselves; its deletion is noted among <see cref="Users"/>' calls, so a test sees the order.</summary>
+    public OwnTemplates Templates => new(Users);
 
     /// <summary>
     /// Each agency's mode of <see cref="SeparationRules.UserAdminRestricted"/> (Warn, the default, unless a test sets one) and
@@ -58,6 +62,17 @@ internal sealed class UserAdministrationFakes
         public Guid GetAgencyId() => Guid.Empty;
         public Guid GetUserId() => userId;
         public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    internal sealed class OwnTemplates(Port users) : IPeoplesOwnTemplates
+    {
+        public Task<int> CountAsync(Guid userId, CancellationToken cancellationToken) => Task.FromResult(3);
+
+        public Task DeleteAllAsync(Guid userId, CancellationToken cancellationToken)
+        {
+            users.Calls.Add("DeleteTemplates");
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>The user administration port, answering as told.</summary>

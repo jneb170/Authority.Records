@@ -255,6 +255,12 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.jurisdictionSettings],
         to: '/region/picklists',
       },
+      {
+        label: 'Region narrative templates',
+        icon: icon(FileText),
+        anyOf: [Permissions.jurisdictionSettings],
+        to: '/region/narrative-templates',
+      },
       { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], to: '/admin/users' },
       { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], href: '/admin/roles' },
       // What the agency gives the people of each role, and the roles' order (roadmap 3.11 PR 11): React only. It becomes a

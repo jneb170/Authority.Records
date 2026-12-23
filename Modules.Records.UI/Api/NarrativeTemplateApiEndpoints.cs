@@ -65,6 +65,11 @@ public static class NarrativeTemplateApiEndpoints
             .WithDescription("Needs admin.picklists. Without role, the agency hides a region's template; its own is switched off instead (400 under errors.Id). With role, the key of one of "
                 + "the agency's roles, a region's or the agency's is hidden from its people: somebody with another role that does not hide it is still offered it. The template itself does not change.");
 
+        templates.MapGet("/roles", (ISender sender, CancellationToken ct) => sender.Send(new GetNarrativeTemplateRolesQuery(), ct))
+            .Produces<IReadOnlyList<NarrativeTemplateRoleDto>>()
+            .WithSummary("The agency's active roles, by key and name, a template can be for or be hidden from")
+            .WithDescription("Needs admin.picklists. What a role grants is not said: that is GET /roles, with admin.roles.");
+
         templates.MapGet("/for-report", ([FromQuery(Name = "offenseCode")] string[]? offenseCode, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetNarrativeTemplatesForReportQuery(offenseCode ?? []), ct))
             .Produces<IReadOnlyList<NarrativeTemplateChoiceDto>>()
