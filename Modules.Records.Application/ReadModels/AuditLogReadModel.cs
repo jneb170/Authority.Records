@@ -156,6 +156,23 @@ public sealed class AuditLogReadModel
         (ContentDigest, RowMac, RowMacKeyId) = mac(this);
     }
 
+    /// <summary>
+    /// Puts the tombstone in place of <paramref name="parts"/> of the content (roadmap 1.20 PR 9). <see cref="ContentDigest"/> and
+    /// <see cref="RowMac"/> stay those of what was written, which is what an integrity row that backs the replacement leads back to. Only
+    /// what the digest is to be made of: the row in the database is changed by <see cref="IAuditTombstones"/> and nothing else.
+    /// </summary>
+    public void Empty(AuditContentParts parts)
+    {
+        if (parts.HasFlag(AuditContentParts.Message))
+            Message = AuditTombstone.Message;
+        if (parts.HasFlag(AuditContentParts.Payload))
+            Payload = AuditTombstone.Payload;
+        if (parts.HasFlag(AuditContentParts.Record))
+            (AggregateId, RecordNumber) = (Guid.Empty, null);
+        if (parts.HasFlag(AuditContentParts.RestrictedRecord))
+            RestrictedRecordId = null;
+    }
+
     /// <summary>An access row's first subject when it is an incident, arrest, citation or field contact named by id; null otherwise.</summary>
     private static Guid? RestrictableSubject(string recordType, Guid aggregateId) =>
         aggregateId != Guid.Empty && RestrictableRecordTypes.All.Contains(recordType) ? aggregateId : null;

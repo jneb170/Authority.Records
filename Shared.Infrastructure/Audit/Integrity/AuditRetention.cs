@@ -613,6 +613,7 @@ public sealed class AuditRetention(
             if (page.Count == 0)
                 break;
             var subjects = await AuditIntegrityReads.SubjectsAsync(db, page.Where(p => p.Row is not null).Select(p => p.Id).ToList(), cancellationToken);
+            var contents = await AuditRowContents.ReadAsync(db, keys, page.Select(p => p.Row).OfType<AuditLogReadModel>().ToList(), subjects, cancellationToken);
             foreach (var (id, sequence, row) in page)
             {
                 if (sequence > head.Sequence || (row is not null && row.OccurredOnUtc >= cutoff))
@@ -622,7 +623,7 @@ public sealed class AuditRetention(
                 }
 
                 var (problems, hashChecks) = await ProblemsAsync(
-                    chainId, sequence, row, subjects.GetValueOrDefault(id, []), expected, previous, previousKnown,
+                    chainId, sequence, row, contents.GetValueOrDefault(id), expected, previous, previousKnown,
                     checkpoint is not null && sequence == purgedThrough ? checkpoint.HashAtSequence : null, head.FirstSequence,
                     cancellationToken);
                 TrackRuns(runStarts, sequence, row is null, problems);
@@ -641,7 +642,7 @@ public sealed class AuditRetention(
                     // The rows at this place as they are now, where a break is recorded here: an acknowledgement covers them only
                     // as they were (review round 2).
                     var fingerprint = known.RecordedAt(sequence)
-                        ? await AuditIntegrityReads.FingerprintAtAsync(db, chainId, sequence, cancellationToken)
+                        ? await AuditIntegrityReads.FingerprintAtAsync(db, keys, chainId, sequence, cancellationToken)
                         : null;
                     if (!problems.All(p => known.Acknowledged(p, runStarts, sequence, fingerprint)))
                     {
@@ -776,7 +777,7 @@ public sealed class AuditRetention(
     /// chain hash recomputing, each with a key that can be read now, and not flagged by the sealer.
     /// </summary>
     private async Task<(List<Problem> Problems, bool HashChecks)> ProblemsAsync(
-        string chainId, long sequence, AuditLogReadModel? row, IReadOnlyList<AuditEntrySubjectReadModel> subjects, long expected,
+        string chainId, long sequence, AuditLogReadModel? row, AuditRowContent content, long expected,
         string? previous, bool previousKnown, string? checkpointHash, long firstSealedThisEpoch, CancellationToken cancellationToken)
     {
         var problems = new List<Problem>();
@@ -803,13 +804,16 @@ public sealed class AuditRetention(
             problems.Add(new Problem(AuditBreakKinds.KeyUnavailable, sequence, Matching.Run));
         if (!string.Equals(AuditChains.For(row.Category, row.JurisdictionId, row.AgencyId), chainId, StringComparison.Ordinal))
             problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
-        if (row.ContentDigest is null || !AuditCanonical.Same(AuditCanonical.Sha256(AuditCanonical.Content(row, subjects)), row.ContentDigest))
+        // From the first entry this epoch sealed, an entry names keys the epoch can read, and so does what says that it was emptied.
+        var sealedThisEpoch = sequence >= firstSealedThisEpoch;
+        if (content.KeyUnavailable && !sealedThisEpoch)
+            problems.Add(KeyProblem(AuditKeyState.Unavailable, sequence, sealedThisEpoch));
+        else if (!content.IsAsWritten(row))
             problems.Add(new Problem(AuditBreakKinds.AlteredContent, sequence, Matching.Place));
 
         // Both keys must be readable: an entry whose key was lost could have had its time changed unseen (only its MAC
         // covers it), and removing it would hide that, so it is kept, as a break's evidence is (review round 2). From the
         // first entry this epoch sealed, one naming a key the epoch cannot read had its key columns changed.
-        var sealedThisEpoch = sequence >= firstSealedThisEpoch;
         var (macState, macKey) = await keys.FindAsync(row.RowMacKeyId, cancellationToken);
         if (macState != AuditKeyState.Available)
             problems.Add(KeyProblem(macState, sequence, sealedThisEpoch));

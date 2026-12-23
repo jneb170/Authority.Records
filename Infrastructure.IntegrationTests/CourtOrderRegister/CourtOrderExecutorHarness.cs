@@ -12,6 +12,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
@@ -80,6 +81,10 @@ public sealed class CourtOrderExecutorServices : IDisposable
         services.TryAddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.TryAddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         services.AddSingleton<AuditKeyRing>();
+        // The entries an order empties each need a record of it that can be authenticated, as every entry is in production.
+        services.AddSingleton<AuditSealSignal>();
+        services.AddSingleton<AuditRowMacInterceptor>();
+        services.AddSingleton<IAuditTombstones, AuditTombstoner>();
         services.AddSingleton<AuditAlertBook>();
         services.AddScoped<CourtOrderExecutor>();
         services.AddScoped<ICourtOrderExecutor>(sp => new WatchedExecutor(sp.GetRequiredService<CourtOrderExecutor>(), this));
@@ -315,8 +320,8 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         return new Arrested(incidentId, incidentNumber, arrestId, nameId, otherId, witnessId, vehicle, photo, kept);
     }
 
-    /// <summary>Tables that name a removed record by design: the order itself, and the audit trail, which PR 9 reaches.</summary>
-    protected static readonly string[] MayNameIt = ["AuditEntrySubjects", "AuditTrailEntries", "CourtOrderScopeLines"];
+    /// <summary>The table that names a removed record by design: the order itself.</summary>
+    protected static readonly string[] MayNameIt = ["CourtOrderScopeLines"];
 
     /// <summary>
     /// Every column of the records database that holds one of these values, as a value of its own or within a longer text, as

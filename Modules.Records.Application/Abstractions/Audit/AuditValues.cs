@@ -108,6 +108,13 @@ public static class IntegrityActions
     /// Such a record that stays, because the order only took a person out of it, is as the order left it again and is no longer hidden (PR 5b).
     /// </summary>
     public const string RestoredRecordsShown = "RestoredRecordsShown";
+
+    /// <summary>
+    /// The content of an audit entry was removed, because the record it was about was (roadmap 1.20 PR 9): the row names the
+    /// entry and two digests, by which the chains still verify, and never why (D25). It is written in the same transaction, and
+    /// a content removed without one is a break.
+    /// </summary>
+    public const string Redaction = "Redaction";
 }
 
 /// <summary>Where a request came from (CJIS AU-3: the source of the event).</summary>

@@ -23,6 +23,7 @@ using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
@@ -76,10 +77,11 @@ public abstract class MasterIndexHarness : IDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         // With the audit interceptor, as AddInfrastructure registers it, so CreatedAt and
-        // ModifiedAt are stamped as in production (the duplicate scan reads them).
+        // ModifiedAt are stamped as in production (the duplicate scan reads them). With the one that MACs audit rows only where a
+        // class registers it: it needs an accounts database for its key.
         services.AddDbContext<AppDbContext, SqliteTestAppDbContext>((sp, o) => o
             .UseSqlite(_connection, sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)) // as in production
-            .AddInterceptors(new AuditInterceptor(sp.GetRequiredService<IModificationContext>())));
+            .AddInterceptors([new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), .. sp.GetServices<AuditRowMacInterceptor>()]));
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddSingleton(_actor);
         services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>(), JurisdictionId));
@@ -118,6 +120,7 @@ public abstract class MasterIndexHarness : IDisposable
         using var scope = Provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         db.Database.EnsureCreated();
+        TestAuditTombstones.CreateFunction(db);
         // Reports here open directly, as before report review (roadmap 1.1).
         TestReportApproval.OpenReportsWithoutReview(db, JurisdictionId, AgencyA, AgencyB);
     }

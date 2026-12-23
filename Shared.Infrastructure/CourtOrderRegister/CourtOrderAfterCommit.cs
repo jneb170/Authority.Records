@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -20,7 +21,8 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 /// again, so it runs right after the commit and then in the background until nothing is left. What fails for one order is
 /// logged and stops no other.
 /// </summary>
-public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrderJournalStore journal, ILogger<CourtOrderAfterCommit> logger)
+public sealed class CourtOrderAfterCommit(
+    IServiceScopeFactory scopes, ICourtOrderJournalStore journal, IAuditTombstones tombstones, ILogger<CourtOrderAfterCommit> logger)
 {
     /// <summary>How old an intent must be before it is reported: a younger one may belong to an order being carried out now.</summary>
     internal static readonly TimeSpan IntentGrace = TimeSpan.FromMinutes(30);
@@ -37,6 +39,12 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
     /// </summary>
     internal static readonly TimeSpan SweepAgainWithin = TimeSpan.FromDays(1);
 
+    /// <summary>
+    /// How long before the commit a request can have begun that writes its audit entry only now: the entry says when it began. The entries
+    /// from before then were emptied with the records.
+    /// </summary>
+    internal static readonly TimeSpan LongestRequest = TimeSpan.FromHours(1);
+
     // One pass at a time: the pass after a commit and the background one would try the same files.
     private readonly SemaphoreSlim _one = new(1, 1);
 
@@ -49,6 +57,10 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
     // The orders whose records were removed again after a restore, when, and which lines: their second look is counted from then,
     // and the records database may not say that they were carried out.
     private readonly ConcurrentDictionary<Guid, (DateTime At, IReadOnlySet<Guid> Lines)> _removedAgain = new();
+
+    // The numbers of the records that went, for an entry written meanwhile that names one by number alone. The journal holds none, so a restart
+    // forgets them.
+    private readonly ConcurrentDictionary<Guid, IReadOnlyDictionary<(string RecordType, long Number), Guid>> _numbers = new();
 
     /// <summary>
     /// A pass for one order right after its commit, or with null for every order. An order is carried out whatever happens here: the
@@ -72,6 +84,9 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
     /// </summary>
     internal void RemovedAgain(Guid orderId, IEnumerable<Guid> lines, DateTime at) =>
         _removedAgain.AddOrUpdate(orderId, _ => (at, lines.ToHashSet()), (_, before) => (at, before.Lines.Union(lines).ToHashSet()));
+
+    /// <summary>The numbers of the records that an order's removal took, kept until its second look is done.</summary>
+    internal void Knows(Guid orderId, IReadOnlyDictionary<(string RecordType, long Number), Guid> numbers) => _numbers[orderId] = numbers;
 
     /// <summary>Works off one order, or with null every order that has something left.</summary>
     public async Task RunAsync(Guid? orderId, CancellationToken cancellationToken)
@@ -271,7 +286,8 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
         entries.RemoveAll(e => !lines.Contains(e.Id) && again.Lines?.Contains(e.LineId) != true);
         if (entries.Count == 0)
             return;
-        var gone = entries.SelectMany(e => JsonSerializer.Deserialize<CourtOrderJournalContent>(e.Content, CourtOrderJournalFileStore.Json)!.Rows
+        var journaled = entries.ToDictionary(e => e.Id, e => JsonSerializer.Deserialize<CourtOrderJournalContent>(e.Content, CourtOrderJournalFileStore.Json)!);
+        var gone = entries.SelectMany(e => journaled[e.Id].Rows
                 .SelectMany(t => t.Value.Where(id => Guid.TryParse(id, out _)).Select(id => (Table: t.Key, Id: Guid.Parse(id), Line: e.LineId))))
             .ToList();
 
@@ -306,12 +322,27 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
         foreach (var table in tables.InDeleteOrder(rows.Tables))
             foreach (var by in rows.In(table.Name).Values.GroupBy(r => r.Id is null ? r.Column : table.KeyColumns[0]))
                 swept += await tables.DeleteAsync(table, by.Key, by.Select(r => r.Id ?? r.Of).Distinct().ToList(), cancellationToken);
+        // The trail as well: what such a request asked for, showed or changed.
+        var looked = entries.Where(e => again.Lines is null || again.Lines.Contains(e.LineId)).ToList();
+        var ended = again.Lines is not null ? again.At : looked.Max(e => Earlier(e.CompletedAtUtc!.Value, e.WrittenAtUtc + SweepAgainAfter));
+        var emptied = await tombstones.ReplaceAsync(db, new AuditTombstoneRequest(entries[0].JurisdictionId)
+        {
+            Removed = await CourtOrderTrail.GoneAsync(tables, rows, cancellationToken),
+            Numbers = _numbers.GetValueOrDefault(orderId, new Dictionary<(string, long), Guid>()),
+            Changed = await CourtOrderTrail.ChangedAsync(
+                db, walk, orderId, looked.Select(e => new CourtOrderTrail.Line(e.LineId, e.Disposition, journaled[e.Id])).ToList(), cancellationToken),
+            ChangedBeforeUtc = ended,
+            PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
+            WrittenSinceUtc = (again.Lines is not null ? again.At : looked.Min(e => e.WrittenAtUtc)) - LongestRequest,
+        }, cancellationToken);
         // A month being prepared for the state may have read the record before it went, and says so only once it is written. Asked
         // first: one that ends in between is then found below, or asked for again.
         var preparing = await CourtOrderGather.PreparingAsync(db, entries[0].AgencyId, cancellationToken);
         var named = await CourtOrderGather.NamedInContentAsync(db, tables, rows, entries[0].AgencyId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
+        if (emptied.Sum(e => e.Entries + e.Subjects) is > 0 and var entriesEmptied)
+            logger.LogWarning("Emptied {Count} audit entries written about a removed record while court order {OrderId} was carried out.", entriesEmptied, orderId);
         if (swept > 0)
             logger.LogWarning("Cleared {Count} rows written about a removed record while court order {OrderId} was carried out.", swept, orderId);
         if (unresolved > 0 || named)
@@ -322,7 +353,11 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
             _sweptAgain.TryAdd(orderId, true);
         if (!preparing && again.Lines is not null && again.At <= now - SweepAgainAfter)
             _removedAgain.TryRemove(KeyValuePair.Create(orderId, again));
+        if (!_removedAgain.ContainsKey(orderId) && _sweptAgain.ContainsKey(orderId))
+            _numbers.TryRemove(orderId, out _);
     }
+
+    private static DateTime Earlier(DateTime one, DateTime other) => one < other ? one : other;
 }
 
 /// <summary>Runs <see cref="CourtOrderAfterCommit"/> at start, so what a stopped process left is finished first, and then every minute.</summary>

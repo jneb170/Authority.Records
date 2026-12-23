@@ -1,0 +1,53 @@
+using System.Globalization;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.CourtOrderRegister;
+
+namespace Shared.Infrastructure.CourtOrderRegister;
+
+/// <summary>
+/// The audit trail (roadmap 1.20 PR 9, D31): the entries stay, with who did what kind of thing and when, and lose what they say of what went.
+/// </summary>
+internal sealed partial class CourtOrderRemoval
+{
+    private Dictionary<(string RecordType, long Number), Guid> _numbers = [];
+
+    /// <summary>
+    /// The records' numbers, read before they go: a request can name a record by its number alone. A case has none of its own:
+    /// it goes by its incident's, and an entry names it by its id.
+    /// </summary>
+    private async Task<Dictionary<(string RecordType, long Number), Guid>> NumbersAsync(CancellationToken cancellationToken)
+    {
+        var numbers = new Dictionary<(string, long), Guid>();
+        foreach (var (name, type) in SubjectTables.Except(["Cases"]).Select(t => (t, TypeOf(t))).Append(("Narratives", AuditSubjects.Narrative)))
+        {
+            var table = _tables[name];
+            foreach (var row in await _tables.SelectAsync(table, table.KeyColumns[0], _taken.Ids(name), [table.Column("RecordNumber")], cancellationToken))
+                numbers[(type, Convert.ToInt64(row[^1], CultureInfo.InvariantCulture))] = _taken.LineOf(name, CourtOrderTables.ToGuid(row[0]));
+        }
+        return numbers;
+    }
+
+    /// <summary>Empties the entries, now that what they name is gone.</summary>
+    private async Task<IReadOnlyList<AuditTombstoneCount>> EmptyAuditAsync(CancellationToken cancellationToken)
+    {
+        // Removed again after a restore, a report the person was out of already lost what was said of it then. What was done to it since stays.
+        var lines = _lines.Where(l => l.IsBack).Select(l => l.Id).ToHashSet();
+        var changed = _rowsCleared.Concat(_changedByText.Select(c => KeyValuePair.Create(c.Key.Id, c.Value))).Where(c => lines.Contains(c.Value))
+            .DistinctBy(c => c.Key).ToDictionary();
+        if (order.Again)
+            foreach (var (id, line) in await CourtOrderTrail.ChangedAsync(db, _walk, order.OrderId,
+                         _lines.Where(l => l.IsBack).SelectMany(l => l.Journaled!.Contents.Select(c => new CourtOrderTrail.Line(l.Id, l.Disposition, c))).ToList(), cancellationToken))
+                changed.TryAdd(id, line);
+        return await tombstones.ReplaceAsync(db, new AuditTombstoneRequest(order.JurisdictionId)
+        {
+            Removed = await CourtOrderTrail.GoneAsync(_tables, _taken, cancellationToken),
+            Numbers = _numbers,
+            Changed = changed,
+            ChangedBeforeUtc = DateTime.UtcNow,
+            PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
+            People = _reportsCleared.Values.SelectMany(r => r.People.Select(name => new AuditPersonOnRecord(name, r.Incident, r.Line)))
+                .Concat(_casesCleared.SelectMany(c => c.Value.People.Select(name => new AuditPersonOnRecord(name, c.Key, c.Value.Line))))
+                .Where(p => lines.Contains(p.Key)).ToList(),
+        }, cancellationToken);
+    }
+}

@@ -26,6 +26,12 @@ public enum CourtOrderStoreEffect
     /// <summary>The row stays; what points at a removed record in it is emptied, and what it says in prose waits for a review.</summary>
     Stays,
 
+    /// <summary>
+    /// The audit trail: its rows stay, with who did what kind of thing and when, and what they say of the record is replaced
+    /// (<c>IAuditTombstones</c>).
+    /// </summary>
+    Emptied,
+
     /// <summary>It can hold the record and is not reached: counted, and named on the certificate as not cleared (D27).</summary>
     NotCleared,
 }

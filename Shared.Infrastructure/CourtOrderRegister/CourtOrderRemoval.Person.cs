@@ -510,15 +510,10 @@ internal sealed partial class CourtOrderRemoval
         foreach (var (type, id) in order.Kept)
             if (FindTableOf(type) is { } table)
                 except.Add(table, id, Guid.Empty);
-        var rows = new CourtOrderRows();
-        await _walk.FollowAsync(rows,
-            _reportsCleared.Values.Select(r => ("Incidents", r.Incident, r.Line)).Concat(_casesCleared.Select(c => ("Cases", c.Key, c.Value.Line))),
-            except, Follows, cancellationToken);
-        foreach (var name in rows.Tables)
-            if (CourtOrderStoreCatalog.Find(name) is { Class: not (CourtOrderStoreClass.Copy or CourtOrderStoreClass.Log) })
-                foreach (var row in rows.In(name).Values)
-                    if (row.Id is { } id)
-                        _rowsCleared.TryAdd(id, row.Line);
+        foreach (var (id, line) in await CourtOrderTrail.RowsOfAsync(_walk,
+                     _reportsCleared.Values.Select(r => ("Incidents", r.Incident, r.Line)).Concat(_casesCleared.Select(c => ("Cases", c.Key, c.Value.Line))),
+                     except, cancellationToken))
+            _rowsCleared.TryAdd(id, line);
     }
 
     /// <summary>

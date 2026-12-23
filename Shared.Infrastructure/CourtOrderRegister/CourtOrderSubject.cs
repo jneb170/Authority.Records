@@ -46,6 +46,9 @@ internal sealed record CourtOrderSubjectLine(Guid Id, string RecordType, Guid Re
 {
     public bool TakesPersonOut => Disposition == CourtOrders.Obliterate;
 
+    /// <summary>False for a line that is only repeated with the others of its order: nothing it took has come back.</summary>
+    public bool IsBack { get; init; } = true;
+
     /// <summary>For a report a person is taken out of: which of their entries go. Again, the journal's rows say it.</summary>
     public IReadOnlyList<Guid> Involvements { get; init; } = [];
 

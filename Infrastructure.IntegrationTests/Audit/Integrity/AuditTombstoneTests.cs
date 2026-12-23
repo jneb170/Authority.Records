@@ -1,0 +1,381 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.ReadModels;
+using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.Persistence;
+using static Infrastructure.IntegrationTests.Audit.Integrity.AuditTombstoneScenarios;
+
+namespace Infrastructure.IntegrationTests.Audit.Integrity;
+
+/// <summary>
+/// Audit entries about a record that is gone (roadmap 1.20 PR 9): what they say of it is replaced, every check of the trail accepts that,
+/// and accepts it from nobody but the application. On PostgreSQL: <c>PostgresAuditTombstoneTests</c>.
+/// </summary>
+public sealed class AuditTombstoneTests : IAsyncLifetime
+{
+    private static readonly DateTime Old = DateTime.UtcNow.AddDays(-1_200);
+
+    private AuditIntegrityHarness _h = null!;
+
+    public async Task InitializeAsync()
+    {
+        _h = await AuditIntegrityHarness.SqliteAsync();
+        await _h.StartAsync(recordsDatabaseEmpty: true);
+    }
+
+    public async Task DisposeAsync() => await _h.DisposeAsync();
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Every_entry_that_names_a_removed_record_loses_it_and_every_chain_still_verifies(bool sealedFirst) =>
+        ReplacesEveryEntryThatNamesTheRecordAsync(_h, sealedFirst);
+
+    // ---- Which entries, and what of them --------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_list_whose_first_record_goes_keeps_the_others_and_loses_the_number_where_its_words_say_it()
+    {
+        var (gone, stays) = (Guid.NewGuid(), Guid.NewGuid());
+        AuditSubject[] both = [new(AuditSubjects.Arrest, gone, 71402), new(AuditSubjects.Arrest, stays, 71403)];
+        var search = await _h.AccessAsync("Searched (SearchArrests): 2 results.", """{"Term":"burglary"}""", AuditKind.Search, subjects: both);
+        var byNumber = await _h.AccessAsync("Searched (SearchArrests): 2 results.", """{"Number":"71402"}""", AuditKind.Search, subjects: both);
+        var view = await _h.AccessAsync("Viewed arrest 71402 and 1 more (GetArrests).", """{"Sort":"Date"}""", subjects: both);
+        var shown = await _h.AccessAsync("Rejected: change (CreateArrest). Showed arrest 71402 and 1 more.", "{}", subjects: [both[1], both[0]]);
+
+        Assert.Equal(new AuditTombstoneCount(Line, 4, 4), Assert.Single(await _h.TombstoneAsync(Removal(gone))));
+
+        foreach (var id in new[] { search, byNumber, view })
+        {
+            var row = await _h.RowAsync(id);
+            Assert.Equal((AuditSubjects.Arrest, Guid.Empty, null, null, (int?)2), (row.RecordType, row.AggregateId, row.RecordNumber, row.RestrictedRecordId, row.SubjectCount));
+            Assert.Equal([(0, null, null), (1, (Guid?)stays, (long?)71403)], (await _h.SubjectsOfAsync(id)).Select(s => (s.Ordinal, s.RecordId, s.RecordNumber)));
+        }
+        Assert.Equal(("Searched (SearchArrests): 2 results.", """{"Term":"burglary"}"""), await WordsAsync(search));
+        Assert.Equal(("Searched (SearchArrests): 2 results.", AuditTombstone.Payload), await WordsAsync(byNumber));
+        Assert.Equal((AuditTombstone.Message, """{"Sort":"Date"}"""), await WordsAsync(view));
+        Assert.Equal((AuditTombstone.Message, "{}"), await WordsAsync(shown));
+        Assert.Equal(stays, (await _h.RowAsync(shown)).AggregateId);
+        await AssertVerifiesAsync();
+    }
+
+    [Fact]
+    public async Task A_number_is_known_from_the_request_or_from_an_entry_that_has_it_beside_the_id()
+    {
+        var (known, told) = (Guid.NewGuid(), Guid.NewGuid());
+        await _h.AccessAsync("Viewed arrest 5 (GetArrest).", "{}", subjects: new AuditSubject(AuditSubjects.Arrest, known, 5));
+        var five = await _h.AccessAsync("Viewed arrest 5 (GetArrestByNumber).", """{"Number":5}""", subjects: AuditSubject.ByNumber(AuditSubjects.Arrest, 5));
+        var six = await _h.AccessAsync("Viewed arrest 6 (GetArrestByNumber).", """{"Number":6}""", subjects: AuditSubject.ByNumber(AuditSubjects.Arrest, 6));
+        var seven = await _h.AccessAsync("Viewed arrest 7 (GetArrestByNumber).", """{"Number":7}""", subjects: AuditSubject.ByNumber(AuditSubjects.Arrest, 7));
+
+        await _h.TombstoneAsync(Removal(known, told) with { Numbers = new Dictionary<(string, long), Guid> { [(AuditSubjects.Arrest, 6)] = Line } });
+
+        Assert.Equal((AuditTombstone.Message, AuditTombstone.Payload), await WordsAsync(five));
+        Assert.Equal((AuditTombstone.Message, AuditTombstone.Payload), await WordsAsync(six));
+        Assert.Equal(("Viewed arrest 7 (GetArrestByNumber).", """{"Number":7}"""), await WordsAsync(seven));
+        await AssertVerifiesAsync();
+    }
+
+    [Fact]
+    public async Task A_change_to_a_record_that_stays_loses_what_it_said_before_the_record_changed()
+    {
+        var (incident, involvement, person, other) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var at = DateTime.UtcNow.AddHours(-1);
+        var described = await _h.ChangeAsync(incident, """{"Description":"Marlow broke in"}""", AuditSubjects.Incident, "Description: Marlow broke in.", "Described", at.AddMinutes(-9), incident);
+        var closed = await _h.ChangeAsync(incident, """{"Status":"Closed","Reason":"Marlow confessed"}""", AuditSubjects.Incident, "Incident closed.", "Closed", at.AddMinutes(-8), incident);
+        var ofPart = await _h.ChangeAsync(involvement, """{"Role":"Witness"}""", AuditSubjects.Involvement, "Involvement updated.", "Closed", at.AddMinutes(-7));
+        var inOther = await _h.ChangeAsync(other, $$"""{"IncidentId":"{{incident}}"}""", AuditSubjects.Case, "Case opened.", "Closed", at.AddMinutes(-6));
+        var after = await _h.ChangeAsync(incident, """{"Description":"rewritten"}""", AuditSubjects.Incident, "Description: rewritten.", "Described", at.AddMinutes(1), incident);
+        var viewed = await _h.AccessAsync("Viewed incident 10023 (GetIncident).", """{"Section":"People"}""", at: at.AddMinutes(-5), subjects: new AuditSubject(AuditSubjects.Incident, incident, 10023));
+        // Somebody taken out of the incident, on an entry with it and on one without.
+        var both = await _h.AccessAsync("Viewed name 1001 (GetNameOnIncident).", $$"""{"IncidentId":"{{incident}}"}""", at: at.AddMinutes(-4), subjects: new AuditSubject(AuditSubjects.Name, person, 1001));
+        var people = await _h.AccessAsync("Viewed incident 10023 and 1 more (GetPeople).", "{}", at: at.AddMinutes(-3),
+            subjects: [new AuditSubject(AuditSubjects.Incident, incident, 10023), new AuditSubject(AuditSubjects.Name, person, 1001)]);
+        var alone = await _h.AccessAsync("Viewed name 1001 (GetName).", "{}", at: at.AddMinutes(-2), subjects: new AuditSubject(AuditSubjects.Name, person, 1001));
+        var later = await _h.AccessAsync("Viewed name 1001 (GetNameOnIncident).", $$"""{"IncidentId":"{{incident}}"}""", at: at.AddMinutes(2), subjects: new AuditSubject(AuditSubjects.Name, person, 1001));
+
+        var counts = await _h.TombstoneAsync(new AuditTombstoneRequest(AuditIntegrityHarness.Jurisdiction)
+        {
+            Changed = new Dictionary<Guid, Guid> { [incident] = Line, [involvement] = OtherLine },
+            ChangedBeforeUtc = at,
+            PlainMessages = new HashSet<string> { "Closed" },
+            People = [new AuditPersonOnRecord(person, incident, Line)],
+        });
+
+        Assert.Equal([new AuditTombstoneCount(Line, 4, 1), new AuditTombstoneCount(OtherLine, 1, 0)], counts.OrderByDescending(c => c.Entries));
+        Assert.Equal((AuditTombstone.Message, AuditTombstone.Payload), await WordsAsync(described));
+        Assert.Equal(("Incident closed.", AuditTombstone.Payload), await WordsAsync(closed));
+        Assert.Equal((incident, (Guid?)incident), await RecordAsync(closed));
+        Assert.Equal(("Involvement updated.", AuditTombstone.Payload), await WordsAsync(ofPart));
+        Assert.Equal((involvement, null), await RecordAsync(ofPart));
+        Assert.Equal(("Case opened.", AuditTombstone.Payload), await WordsAsync(inOther));
+        Assert.Equal(("Description: rewritten.", """{"Description":"rewritten"}"""), await WordsAsync(after));
+        Assert.Equal(("Viewed incident 10023 (GetIncident).", """{"Section":"People"}"""), await WordsAsync(viewed));
+
+        Assert.Equal((AuditTombstone.Message, AuditTombstone.Payload), await WordsAsync(both));
+        Assert.Equal((Guid.Empty, incident), await RecordAsync(both)); // still read as the incident's
+        Assert.Equal(("Viewed incident 10023 and 1 more (GetPeople).", "{}"), await WordsAsync(people));
+        Assert.Equal([(Guid?)incident, null], (await _h.SubjectsOfAsync(people)).Select(s => s.RecordId));
+        Assert.Equal((person, null), await RecordAsync(alone));
+        Assert.Equal((person, (Guid?)incident), await RecordAsync(later));
+        await AssertVerifiesAsync();
+    }
+
+    [Fact]
+    public async Task Only_the_jurisdictions_entries_from_the_time_asked_for_are_touched_and_integrity_entries_never()
+    {
+        var gone = Guid.NewGuid();
+        var since = DateTime.UtcNow.AddHours(-1);
+        var early = await _h.ChangeAsync(gone, "{}", at: since.AddMinutes(-1));
+        var late = await _h.ChangeAsync(gone, "{}", at: since.AddMinutes(1));
+        var integrity = AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = AuditCategories.Integrity, ActionType = IntegrityActions.RestoredRecordsRemoved, EventType = "Check", Outcome = AuditOutcomes.Succeeded,
+            Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = AuditIntegrityHarness.Jurisdiction, Source = AuditSources.System,
+            Subjects = [AuditSubject.ById(AuditSubjects.CourtOrder, gone)], Message = "Checked.", Payload = "{}",
+        }, null);
+        await using (var db = _h.RawRecords())
+        {
+            db.AuditLogReadModels.Add(integrity);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty(await _h.TombstoneAsync(new AuditTombstoneRequest(Guid.NewGuid()) { Removed = new Dictionary<Guid, Guid> { [gone] = Line } }));
+        Assert.Equal(new AuditTombstoneCount(Line, 1, 0), Assert.Single(await _h.TombstoneAsync(Removal(gone) with { WrittenSinceUtc = since })));
+
+        Assert.Equal((gone, gone), await RecordAsync(early));
+        Assert.Equal((Guid.Empty, null), await RecordAsync(late));
+        Assert.Equal((gone, null), await RecordAsync(integrity.Id));
+    }
+
+    [Fact]
+    public async Task Content_is_replaced_only_in_the_callers_transaction_and_with_nothing_of_the_callers_unsaved()
+    {
+        await using var scope = _h.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var tombstones = scope.ServiceProvider.GetRequiredService<IAuditTombstones>();
+        var id = await _h.ChangeAsync(Guid.NewGuid(), "{}");
+        var gone = (await _h.RowAsync(id)).AggregateId;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => tombstones.ReplaceAsync(db, Removal(gone), CancellationToken.None));
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            Assert.Single(await tombstones.ReplaceAsync(db, Removal(gone), CancellationToken.None));
+            Assert.Empty(db.ChangeTracker.Entries());
+        }
+        // Rolled back with the rest of what the caller did.
+        Assert.Equal(gone, (await RecordAsync(id)).AggregateId);
+        Assert.Empty(await _h.IntegrityRowsAsync(IntegrityActions.Redaction));
+
+        await using (await db.Database.BeginTransactionAsync())
+        {
+            db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(AuditIntegrityHarness.Jurisdiction, AuditIntegrityHarness.AgencyA, "k", "v"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => tombstones.ReplaceAsync(db, Removal(gone), CancellationToken.None));
+        }
+    }
+
+    // ---- What the checks accept -----------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("no MAC")]
+    [InlineData("flag cleared")]
+    [InlineData("another jurisdiction")]
+    [InlineData("another entry")]
+    [InlineData("another digest")]
+    [InlineData("another tombstone")]
+    [InlineData("altered")]
+    public async Task Content_replaced_by_anyone_but_the_application_is_still_altered_content(string forgery)
+    {
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        var target = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, subjects: 1);
+        var other = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, subjects: 1);
+        await _h.SealAllAsync();
+        var was = await _h.RowAsync(target);
+
+        // Emptied by hand, with a backing row as good as whoever has the database, and not the key, can make it.
+        var empty = await _h.RowAsync(target);
+        empty.Empty(AuditContentParts.Message | AuditContentParts.Payload | AuditContentParts.Record);
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == target).ExecuteUpdateAsync(set => set
+                .SetProperty(r => r.Message, empty.Message).SetProperty(r => r.Payload, empty.Payload)
+                .SetProperty(r => r.AggregateId, empty.AggregateId).SetProperty(r => r.RecordNumber, empty.RecordNumber));
+        var digest = AuditCanonical.Sha256(AuditCanonical.Content(empty, []));
+        var zeros = new string('0', 64);
+        var backing = AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = AuditCategories.Integrity, ActionType = IntegrityActions.Redaction, EventType = AuditTombstoner.Writer, Outcome = AuditOutcomes.Succeeded,
+            Severity = "Information", OccurredOnUtc = DateTime.UtcNow, Source = AuditSources.System,
+            JurisdictionId = forgery == "another jurisdiction" ? Guid.NewGuid() : AuditIntegrityHarness.Jurisdiction, AgencyId = AuditIntegrityHarness.AgencyA,
+            Subjects = [AuditSubject.ById(AuditSubjects.AuditEntry, forgery == "another entry" ? other : target)],
+            Message = "The content of an audit entry was removed.",
+            Payload = new AuditRedaction(target, forgery == "another digest" ? zeros : was.ContentDigest!, forgery == "another tombstone" ? zeros : digest).ToPayload(),
+        }, null);
+        // The last ones are of the application's own making, so that what is wrong with them is the only thing wrong.
+        if (forgery is "no MAC" or "flag cleared")
+            await using (var db = _h.RawRecords())
+            {
+                db.AuditLogReadModels.Add(backing);
+                await db.SaveChangesAsync();
+            }
+        else if (forgery != "none")
+            await using (var scope = _h.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                db.AuditLogReadModels.Add(backing);
+                await db.SaveChangesAsync();
+            }
+        if (forgery == "flag cleared")
+        {
+            await _h.SealAllAsync();
+            Assert.Equal(AuditSealFlags.Unauthenticated, (await _h.RowAsync(backing.Id)).SealFlag);
+            await using var db = _h.RawRecords();
+            await db.AuditLogReadModels.Where(r => r.Id == backing.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.SealFlag, (string?)null));
+        }
+        if (forgery == "altered")
+            await using (var db = _h.RawRecords())
+                await db.AuditLogReadModels.Where(r => r.Id == backing.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.Severity, "Warning"));
+
+        await _h.VerifyAsync(full: true);
+
+        Assert.Contains(await _h.BreaksAsync(), b => b.ChainId == AccessChain && b.Sequence == was.ChainSequence && b.Kind == AuditBreakKinds.AlteredContent);
+        // The same backing, whole and the application's, is accepted: the forgeries fail for what is wrong with them.
+        if (forgery is "none")
+        {
+            await using (var auth = _h.RawAccounts())
+                await auth.AuditChainBreaks.ExecuteDeleteAsync();
+            await using var scope = _h.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.AuditLogReadModels.Add(backing);
+            await db.SaveChangesAsync();
+            await _h.VerifyAsync(full: true);
+            Assert.DoesNotContain(await _h.BreaksAsync(), b => b.Kind == AuditBreakKinds.AlteredContent);
+        }
+    }
+
+    [Fact]
+    public async Task An_entry_altered_before_its_content_was_replaced_is_still_found_altered()
+    {
+        var gone = Guid.NewGuid();
+        var id = await _h.ChangeAsync(gone, """{"Suspect":"Marlow"}""");
+        await _h.SealAllAsync();
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == id).ExecuteUpdateAsync(set => set.SetProperty(r => r.Message, "Something else."));
+
+        await _h.TombstoneAsync(Removal(gone));
+        await _h.VerifyAsync(full: true);
+
+        Assert.Contains(await _h.BreaksAsync(), b => b.Sequence == 1 && b.Kind == AuditBreakKinds.AlteredContent);
+    }
+
+    [Fact]
+    public async Task An_entry_replaced_twice_and_again_after_its_content_came_back_verifies_each_time()
+    {
+        var (first, second, stays) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        AuditSubject[] three = [new(AuditSubjects.Name, stays, 1001), new(AuditSubjects.Name, first, 1002), new(AuditSubjects.Name, second, 1003)];
+        var id = await _h.AccessAsync("Searched (SearchNames): 3 results.", """{"Term":"x"}""", AuditKind.Search, subjects: three);
+        await _h.SealAllAsync();
+
+        await _h.TombstoneAsync(Removal(first));
+        await AssertVerifiesAsync();
+        await _h.TombstoneAsync(Removal(second));
+        await AssertVerifiesAsync();
+        Assert.Equal([(Guid?)stays, null, null], (await _h.SubjectsOfAsync(id)).Select(s => s.RecordId));
+
+        // As a restored table brings it back, with the backing rows of both.
+        await using (var db = _h.RawRecords())
+            foreach (var (subject, i) in three.Select((s, i) => (s, i)))
+                await db.Set<AuditEntrySubjectReadModel>().Where(s => s.AuditEntryId == id && s.Ordinal == i)
+                    .ExecuteUpdateAsync(set => set.SetProperty(s => s.RecordId, subject.RecordId).SetProperty(s => s.RecordNumber, subject.RecordNumber));
+        await AssertVerifiesAsync();
+        // The other one first, then both at once.
+        await _h.TombstoneAsync(Removal(second));
+        await AssertVerifiesAsync();
+        await _h.TombstoneAsync(Removal(first, second));
+        await AssertVerifiesAsync();
+        Assert.Equal(4, (await _h.IntegrityRowsAsync(IntegrityActions.Redaction)).Count);
+    }
+
+    [Fact]
+    public async Task Retention_removes_past_an_entry_whose_content_was_replaced()
+    {
+        var gone = Guid.NewGuid();
+        var old = new List<Guid>
+        {
+            await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, at: Old),
+            await _h.AccessAsync("Viewed arrest 5 (GetArrest).", "{}", at: Old.AddMinutes(1), subjects: new AuditSubject(AuditSubjects.Arrest, gone, 5)),
+            await _h.AccessAsync("Searched (SearchArrests): 2 results.", "{}", AuditKind.Search, at: Old.AddMinutes(2),
+                subjects: [new AuditSubject(AuditSubjects.Arrest, gone, 5), new AuditSubject(AuditSubjects.Arrest, Guid.NewGuid(), 6)]),
+            await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, at: Old.AddMinutes(3)),
+        };
+        await _h.SealAllAsync();
+        await _h.TombstoneAsync(Removal(gone));
+        await _h.SealAllAsync();
+        Assert.Equal(0, (await _h.Retention.ApplyAsync(CancellationToken.None)).Removed); // a period starts to count
+        _h.Clock.Now += TimeSpan.FromDays(31);
+
+        var result = await _h.Retention.ApplyAsync(CancellationToken.None);
+
+        Assert.Equal(old.Count, result.Removed);
+        await _h.SealAllAsync();
+        Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
+        // What backed the replacement stays: that chain is never cut.
+        Assert.Equal(2, (await _h.IntegrityRowsAsync(IntegrityActions.Redaction)).Count);
+    }
+
+    [Fact]
+    public async Task Replacing_the_content_of_an_entry_with_an_acknowledged_break_does_not_open_the_break_again()
+    {
+        var gone = Guid.NewGuid();
+        var id = await _h.AccessAsync("Viewed arrest 5 (GetArrest).", "{}", subjects: new AuditSubject(AuditSubjects.Arrest, gone, 5));
+        await _h.SealAllAsync();
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == id).ExecuteUpdateAsync(set => set.SetProperty(r => r.UserDisplayName, "Someone else"));
+        await _h.VerifyAsync(full: true);
+        var scope = new AuditIntegrityScope(AuditIntegrityHarness.Jurisdiction, AuditIntegrityHarness.AgencyA);
+        await using (var auth = _h.RawAccounts())
+        {
+            var alert = await auth.AuditAlerts.AsNoTracking().SingleAsync();
+            await using var services = _h.Services.CreateAsyncScope();
+            Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await services.ServiceProvider.GetRequiredService<IAuditIntegrity>()
+                .AcknowledgeAsync(scope, alert.Id, "Known: a support script.", AuditIntegrityHarness.User, CancellationToken.None)).Outcome);
+        }
+
+        await _h.TombstoneAsync(Removal(gone));
+        await _h.SealAllAsync();
+
+        var verified = await _h.VerifyAsync(full: true);
+        Assert.Equal((0, 1), (verified.Breaks, verified.Acknowledged));
+        // Another change to it does.
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == id).ExecuteUpdateAsync(set => set.SetProperty(r => r.Message, "Nothing happened."));
+        Assert.True((await _h.VerifyAsync(full: true)).Breaks > 0);
+    }
+
+    [Fact]
+    public async Task After_the_key_is_lost_a_replaced_entry_is_one_whose_key_is_not_there_and_not_an_altered_one()
+    {
+        var gone = Guid.NewGuid();
+        await _h.ChangeAsync(gone, """{"Suspect":"Marlow"}""");
+        await _h.SealAllAsync();
+        await _h.TombstoneAsync(Removal(gone));
+        await _h.SealAllAsync();
+
+        await _h.RestartAsync(loseDataProtectionKeys: true);
+        await _h.StartAsync();
+        await _h.VerifyAsync(full: true);
+
+        Assert.All(await _h.BreaksAsync(), b => Assert.Equal(AuditBreakKinds.KeyUnavailable, b.Kind));
+    }
+
+    private async Task<(string Message, string Payload)> WordsAsync(Guid id) => await _h.RowAsync(id) is var row ? (row.Message, row.Payload) : default;
+    private async Task<(Guid AggregateId, Guid? Stamped)> RecordAsync(Guid id) => await _h.RowAsync(id) is var row ? (row.AggregateId, row.RestrictedRecordId) : default;
+
+    private async Task AssertVerifiesAsync()
+    {
+        await _h.SealAllAsync();
+        await _h.VerifyAsync(full: true);
+        Assert.Empty((await _h.BreaksAsync()).Select(b => (b.ChainId, b.Sequence, b.Kind, b.Detail)));
+    }
+}

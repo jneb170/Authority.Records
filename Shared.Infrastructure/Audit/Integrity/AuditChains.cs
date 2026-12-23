@@ -100,7 +100,12 @@ internal static class AuditIntegrityReads
     /// placed in the chain from outside, reported at the lowest), every row below entry 1. An acknowledgement covers the rows
     /// as they were; any change to them afterwards, or another row put there, changes it. Null when no row is there.
     /// </summary>
-    public static async Task<string?> FingerprintAtAsync(AppDbContext db, string chainId, long sequence, CancellationToken cancellationToken)
+    /// <remarks>
+    /// The content counts as it was before the application replaced it for a court order (1.20 PR 9): emptying an entry a person
+    /// has acknowledged is not a change made to it behind their back, and must not open its break again.
+    /// </remarks>
+    public static async Task<string?> FingerprintAtAsync(
+        AppDbContext db, AuditKeyRing keys, string chainId, long sequence, CancellationToken cancellationToken)
     {
         var rows = db.Set<Modules.Records.Application.ReadModels.AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.ChainId == chainId);
@@ -111,6 +116,7 @@ internal static class AuditIntegrityReads
         var (read, _) = await ReadRowsAsync(db, ids, cancellationToken);
         var byId = read.ToDictionary(r => r.Id);
         var subjects = await SubjectsAsync(db, read.Select(r => r.Id).ToList(), cancellationToken);
+        var contents = await AuditRowContents.ReadAsync(db, keys, read, subjects, cancellationToken);
         var w = new AuditCanonical.Writer(AuditCanonical.EntryFingerprintLabel);
         foreach (var id in ids)
         {
@@ -120,7 +126,7 @@ internal static class AuditIntegrityReads
                 w.Text("Unreadable", "unreadable");
                 continue;
             }
-            w.Text("Content", AuditCanonical.Sha256(AuditCanonical.Content(row, subjects.GetValueOrDefault(id, []))))
+            w.Text("Content", contents[id].Original)
                 .Text("Row", AuditCanonical.Sha256(AuditCanonical.Row(row, row.ContentDigest ?? string.Empty, row.RowMacKeyId ?? Guid.Empty)))
                 .Text("ContentDigest", row.ContentDigest)
                 .Text("RowMac", row.RowMac)
