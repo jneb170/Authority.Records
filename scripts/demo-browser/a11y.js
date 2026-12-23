@@ -320,6 +320,15 @@ const DEFAULT_PAGES = [
     { route: '/app/evidence', clicks: ['[role="row"][data-href]', 'button[aria-label^="Correct event 2"]'], waitFor: 'h3:has-text("Correct event 2")', as: 'evidence correction' },
     { route: '/app/evidence', clicks: ['[role="row"][data-href]', 'button:has-text("Ask to change its category or class")'], waitFor: 'button:has-text("Ask to reclassify it")', as: 'evidence reclassify' },
     { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add a recording")'], waitFor: 'h3:has-text("Add a recording")', as: 'incident digital evidence' },
+    // Holds, retention and dispositions (1.11 PR 10b): the queue, the seeded request that waits for approval with its Approve form, the
+    // one carried out, a new request sent empty (its errors), an item's hold form, what was kept long enough, and a report's hold form.
+    { route: '/app/evidence/dispositions' },
+    { route: '/app/evidence/dispositions?tab=Requested', clicks: ['[role="row"][data-href]', 'button:has-text("Approve")'], waitFor: 'button:has-text("Approve it")', as: 'disposition approval' },
+    { route: '/app/evidence/dispositions?tab=Completed', clicks: ['[role="row"][data-href]'], waitFor: 'h2:has-text("What is asked for")', as: 'disposition' },
+    { route: '/app/evidence/dispositions/new', clicks: ['button:has-text("Send the request")'], waitFor: '[role="alert"]', as: 'new disposition error' },
+    { route: '/app/evidence', clicks: ['[role="row"][data-href]', 'button:has-text("Place a hold on this item")'], waitFor: 'button:has-text("Place the hold")', as: 'evidence hold' },
+    { route: '/app/evidence?tab=eligible', as: 'evidence kept long enough' },
+    { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Hold this report’s evidence")'], waitFor: 'button:has-text("Place the hold")', as: 'incident evidence hold' },
     // The NIBRS section's Property (Segment 3) panel (roadmap 1.10N PR 7) on the seeded shoplifting, with stolen and
     // recovered property.
     { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Property (Segment 3)")', as: 'incident nibrs property' },

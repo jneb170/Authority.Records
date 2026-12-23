@@ -1,4 +1,4 @@
-// The evidence screens' routes (roadmap 1.11 PRs 9 and 10a). The list's tab, filters, sort and page are search parameters, so a list
+// The evidence screens' routes (roadmap 1.11 PRs 9, 10a and 10b). The list's tab, filters, sort and page are search parameters, so a list
 // can be bookmarked, shared and restored with Back; they are codes and ids only. A tag may travel in a URL (it is a code on a
 // bag, spec "HTTP API"), so a tag's page has an address of its own. A user who cannot read evidence gets "Page not found" on
 // every one of them; where the agency has switched the module off, the page says so instead (requireRead with ModuleCatalog's
@@ -7,12 +7,16 @@ import { createRoute } from '@tanstack/react-router';
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
+import { DispositionScreen } from './DispositionScreen';
+import { DispositionsScreen } from './DispositionsScreen';
+import { dispositionListSearch, dispositionsWithDefaults, newDispositionSearch } from './dispositionSearch';
 import { EvidenceListScreen } from './EvidenceListScreen';
 import { EvidenceByTagScreen, EvidenceScreen } from './EvidenceScreen';
 import { InventoriesScreen } from './InventoriesScreen';
 import { InventoryScreen } from './InventoryScreen';
 import { LocationsScreen } from './LocationsScreen';
 import { MyEvidenceScreen } from './MyEvidenceScreen';
+import { NewDispositionScreen } from './NewDispositionScreen';
 import { ScanStationScreen } from './ScanStationScreen';
 import { inventoryListSearch, inventoryViewSearch, listWithDefaults, viewWithDefaults } from './inventorySearch';
 import { evidenceListSearch, withDefaults } from './listSearch';
@@ -77,6 +81,41 @@ const inventory = createRoute({
   },
 });
 
+const dispositions = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/evidence/dispositions',
+  beforeLoad: readable,
+  validateSearch: dispositionListSearch,
+  component: function DispositionsRoute() {
+    return <DispositionsScreen params={dispositionsWithDefaults(dispositions.useSearch())} />;
+  },
+});
+
+// Only who works on evidence asks for its disposal.
+const newDisposition = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/evidence/dispositions/new',
+  beforeLoad: ({ context }) => {
+    requireRead(context.user, Permissions.evidenceRead, module);
+    requireRead(context.user, Permissions.evidenceCustody, module);
+  },
+  validateSearch: newDispositionSearch,
+  component: function NewDispositionRoute() {
+    return <NewDispositionScreen tag={newDisposition.useSearch().tag} />;
+  },
+});
+
+const disposition = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/evidence/dispositions/$dispositionId',
+  beforeLoad: readable,
+  component: function DispositionRoute() {
+    const { dispositionId } = disposition.useParams();
+    // Keyed by the request: nothing typed on one request's page carries over to the next.
+    return <DispositionScreen key={dispositionId} id={dispositionId} />;
+  },
+});
+
 const byTag = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/evidence/by-tag/$tag',
@@ -98,4 +137,16 @@ const detail = createRoute({
   },
 });
 
-export const evidenceRoutes = [list, mine, scan, locations, inventories, inventory, byTag, detail] as const;
+export const evidenceRoutes = [
+  list,
+  mine,
+  scan,
+  locations,
+  inventories,
+  inventory,
+  dispositions,
+  newDisposition,
+  disposition,
+  byTag,
+  detail,
+] as const;

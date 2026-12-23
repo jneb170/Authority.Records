@@ -37,7 +37,7 @@ export type HandOff = components['schemas']['EvidenceHandOffInput'];
  * The list's tabs: every item the user may see, the items they hold, the checkouts past their due date, and the items
  * confirmed missing.
  */
-export const EvidenceTabs = ['all', 'mine', 'overdue', 'missing'] as const;
+export const EvidenceTabs = ['all', 'mine', 'overdue', 'missing', 'eligible'] as const;
 export type EvidenceTab = (typeof EvidenceTabs)[number];
 
 /** The list's filters, tab, sort and page, as they appear in the URL (routes.tsx). Codes and ids only. */
