@@ -304,8 +304,6 @@ function LocationPanel({
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
-  // The version an act of the user's own on this page left it at, which the details being typed follow.
-  const [ownVersion, setOwnVersion] = useState<number>();
   const name = `${location.name} (${location.code})`;
   const setInUse = async (inUse: boolean) => {
     setAsking(false);
@@ -313,8 +311,7 @@ function LocationPanel({
     setProblem(undefined);
     try {
       await (inUse ? reactivateLocation(location.id) : deactivateLocation(location.id));
-      const now = await reload(queryClient);
-      setOwnVersion(now.find((l) => l.id === location.id)?.version);
+      await reload(queryClient);
       onDone(inUse ? `${name} is in use again.` : `${name} is no longer in use.`);
     } catch (e) {
       setProblem(e);
@@ -378,21 +375,8 @@ function LocationPanel({
               </Button>
             )}
           </div>
-          <LocationForm
-            location={location}
-            ownVersion={ownVersion}
-            all={all}
-            parentId={location.parentId}
-            onSaved={onDone}
-          />
-          <MoveForm
-            location={location}
-            all={all}
-            onMoved={(text, version) => {
-              setOwnVersion(version);
-              onDone(text);
-            }}
-          />
+          <LocationForm location={location} all={all} parentId={location.parentId} onSaved={onDone} />
+          <MoveForm location={location} all={all} onMoved={onDone} />
         </>
       )}
       <ConfirmDialog
@@ -414,15 +398,12 @@ const blankFields: LocationFields = { code: '', name: '', kind: '', use: 'storag
 /** A location's details, new or as they are. */
 function LocationForm({
   location,
-  ownVersion,
   all,
   parentId,
   onSaved,
   onCancel,
 }: {
   location?: EvidenceLocation;
-  /** The version it has since the user moved it, or took it out of use or put it back, while the details were typed. */
-  ownVersion?: number | undefined;
   all: EvidenceLocation[];
   parentId: string | null;
   onSaved: (text: string, id?: string) => void;
@@ -443,12 +424,14 @@ function LocationForm({
   const [submitCount, setSubmitCount] = useState(0);
   const changed = (Object.keys(v) as (keyof LocationFields)[]).some((k) => v[k] !== base.fields[k]);
   const leave = useUnsavedGuard(changed);
-  // Nothing typed, or a new version the user made themselves: the form follows the location as it is read again, and what is
-  // typed stays.
-  if (location && location.version !== base.version && (!changed || location.version === ownVersion) && !busy) {
+  // The form follows the location as it is read again: with nothing typed, as it is now; with something typed, only where its
+  // details are still those the form started from (it was moved, or taken out of use). Where one was changed meanwhile, the save
+  // is refused first, and says so.
+  if (location && location.version !== base.version && !busy) {
     const fields = fieldsOf(location);
-    setBase({ fields, version: location.version });
-    setV(mergeFields(v, base.fields, fields));
+    const isSame = (Object.keys(fields) as (keyof LocationFields)[]).every((k) => fields[k] === base.fields[k]);
+    if (!changed || isSame) setBase({ fields, version: location.version });
+    if (!changed) setV(fields);
   }
   const set = (name: keyof LocationFields, value: string) => {
     setV((prev) => ({ ...prev, [name]: value }));
@@ -658,7 +641,7 @@ function MoveForm({
 }: {
   location: EvidenceLocation;
   all: EvidenceLocation[];
-  onMoved: (text: string, version: number | undefined) => void;
+  onMoved: (text: string) => void;
 }) {
   const formId = `location-move-${useId().replace(/:/g, '')}`;
   const queryClient = useQueryClient();
@@ -681,7 +664,7 @@ function MoveForm({
       const now = await reload(queryClient);
       const moved = now.find((l) => l.id === location.id);
       setTo('');
-      onMoved(`Moved: it is now ${moved ? locationLabel(moved, now) : 'where you chose'}.`, moved?.version);
+      onMoved(`Moved: it is now ${moved ? locationLabel(moved, now) : 'where you chose'}.`);
     } catch (e) {
       // It may have been changed meanwhile (422 `refused`): the next try sends the version it has now.
       await reload(queryClient);

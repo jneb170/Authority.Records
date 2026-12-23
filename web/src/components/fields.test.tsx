@@ -198,6 +198,10 @@ describe('SelectField with a very long list', () => {
     await user.tab();
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(closed).toHaveBeenCalledTimes(2);
+    // A Tab long past does not count against a choice made with the mouse.
+    await user.click(screen.getByRole('button', { name: /Show choices/ }));
+    await user.click(await screen.findByRole('option', { name: 'FORD · FORD' }));
+    expect(closed).toHaveBeenCalledTimes(3);
   });
 
   it('opens from the chevron with the first matches and says how many there are', async () => {

@@ -130,6 +130,8 @@ function InventoryPage({
   const [asking, setAsking] = useState<'complete' | 'cancel'>();
   const [busy, setBusy] = useState<'checking' | 'completing'>();
   const [problem, setProblem] = useState<unknown>();
+  /** What stood in the tag field, not entered yet, when the count was to be completed. */
+  const [unentered, setUnentered] = useState<string>();
   const [done, setDone] = useState<string>();
   const doneRef = useRef<HTMLDivElement>(null);
   const tagField = useRef<TagInput>(null);
@@ -161,8 +163,12 @@ function InventoryPage({
     // The question says how many are still to find: read afresh, since others may be scanning too.
     setBusy('checking');
     setProblem(undefined);
+    setUnentered(undefined);
     await refresh();
     setBusy(undefined);
+    // A tag being scanned or typed at this moment: the question would take its end, and the next scan would be joined to the rest.
+    const text = tagField.current?.value.trim();
+    if (text) return setUnentered(text);
     // A tag scanned meanwhile and not recorded yet: the count waits for it.
     if (waitingNow.current === 0) setAsking('complete');
   };
@@ -304,6 +310,12 @@ function InventoryPage({
             </dl>
             {problem !== undefined && (
               <ProblemMessage error={problem} action="The count is as it was" onDismiss={() => setProblem(undefined)} />
+            )}
+            {unentered && (
+              <StatusMessage kind="warning" dismissible onDismiss={() => setUnentered(undefined)}>
+                The {noun} is not completed: {unentered} was in the tag field, not entered yet. Press Enter there to
+                record it, or clear it, then complete the {noun}.
+              </StatusMessage>
             )}
             {isOpen && (mayRun(count, user) || mayCancel(count, user)) && (
               <div className={styles.actions}>

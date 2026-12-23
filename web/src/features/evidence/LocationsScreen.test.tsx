@@ -164,6 +164,32 @@ describe('LocationsScreen', () => {
     expect(bodies(one)[0]).toMatchObject({ name: 'East shelving', expectedVersion: 2 });
   });
 
+  it('is refused first when someone else changed the details before the user took it out of use', async () => {
+    const u = userEvent.setup();
+    let theirs = false;
+    answers.set('GET /api/v1/evidence-locations', () =>
+      locations.map((l) => (l.id === 'loc-gen' && theirs ? { ...l, version: 3, name: 'North', isActive: false } : l)),
+    );
+    answers.set(`POST ${one}/deactivate`, () => {
+      theirs = true;
+      return undefined;
+    });
+    answers.set(`PUT ${one}`, new ApiProblem(422, { code: 'refused', detail: 'Someone else changed it.' }));
+    show();
+    await u.click(await screen.findByRole('button', { name: /General shelving/ }));
+    const name = screen.getByRole('textbox', { name: /^Name/ });
+    await u.clear(name);
+    await u.type(name, 'East shelving');
+    await u.click(screen.getByRole('button', { name: 'Take it out of use' }));
+    const ask = await screen.findByRole('alertdialog');
+    await u.click(within(ask).getByRole('button', { name: 'Take it out of use' }));
+    await screen.findByText(/is no longer in use\./);
+    await u.click(screen.getByRole('button', { name: 'Save the location' }));
+    expect(await screen.findByText(/Someone else changed it/)).toBeInTheDocument();
+    expect(bodies(one)[0]).toMatchObject({ name: 'East shelving', expectedVersion: 1 });
+    expect(name).toHaveValue('East shelving');
+  });
+
   it('keeps what is typed of a new location when the same one is asked for again', async () => {
     const u = userEvent.setup();
     show();

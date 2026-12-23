@@ -318,7 +318,7 @@ function LongSelectField({
   id,
 }: SelectFieldProps) {
   const box = useRef<HTMLInputElement>(null);
-  // The last key was Tab: its list closes before the focus moves on.
+  // Tab was pressed with the list open, which closes it before the focus moves on.
   const tabbed = useRef(false);
   const [ownKey, setOwnKey] = useState(defaultSelectedKey ?? null);
   const current = selectedKey === undefined ? ownKey : selectedKey;
@@ -380,6 +380,7 @@ function LongSelectField({
       onOpenChange={(isOpen, trigger) => {
         // The chevron opens the list from the top, not narrowed to the choice's own name.
         if (isOpen && trigger === 'manual') setQuery(null);
+        if (isOpen) tabbed.current = false;
         // Leaving the box closes the list as well, on the way to where the user went.
         if (!isOpen && !tabbed.current && document.activeElement === box.current) onClose?.();
       }}

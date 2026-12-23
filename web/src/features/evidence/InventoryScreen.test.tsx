@@ -271,6 +271,27 @@ describe('InventoryScreen', () => {
     recorded();
   });
 
+  it('does not ask to complete while a tag stands in the field, so no half of one is joined to the next', async () => {
+    const u = userEvent.setup();
+    show();
+    const complete = await screen.findByRole('button', { name: 'Complete the inventory' });
+    await waitFor(() => expect(sent.some((s) => s.path === '/api/v1/evidence-locations')).toBe(true));
+    let read = () => {};
+    answers.set(`GET ${one}`, () => new Promise((resolve) => (read = () => resolve(count()))));
+    await u.click(complete);
+    await u.keyboard('E26-');
+    read();
+    expect(await screen.findByText(/E26- was in the tag field, not entered yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    await u.keyboard('00041{Enter}');
+    await waitFor(() => expect(bodies(`${one}/scans`)).toEqual([{ locationId: 'loc-main', tags: ['E26-00041'] }]));
+    answers.set(`GET ${one}`, count());
+    await waitFor(() => expect(complete).toBeEnabled());
+    await u.click(complete);
+    expect(await screen.findByRole('alertdialog', { name: 'Complete the inventory?' })).toBeInTheDocument();
+    expect(screen.queryByText(/not entered yet/)).not.toBeInTheDocument();
+  });
+
   it('records each tag of a pasted list in the location whose label comes before it', async () => {
     const u = userEvent.setup();
     show();
