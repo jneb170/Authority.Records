@@ -294,7 +294,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
             CourtOrders.CitationRecord => await new CitationReportBuilder(sender, db, tenant, currentUser, p).BuildAsync(recordId, cancellationToken),
             CourtOrders.IncidentRecord => await new IncidentReportBuilder(sender, db, tenant, currentUser, p)
                 .BuildAsync(new PrintIncidentReportCommand(Id: recordId,
-                    Sections: currentUser.HasPermission(Permissions.CaseRead) ? IncidentSections : PrintSections.Incident), cancellationToken),
+                    Sections: currentUser.HasPermission(Permissions.CaseRead) ? IncidentSections : PrintSections.Incident), cancellationToken, withEvidence: false),
             CourtOrders.CaseRecord => await new CaseReportBuilder(sender, db, tenant, currentUser, p)
                 .BuildAsync(new PrintCaseReportCommand(CaseId: recordId, Sections: PrintSections.CaseReport), cancellationToken),
             CourtOrders.NameRecord => await new NameReportBuilder(sender, db, tenant, currentUser, p)

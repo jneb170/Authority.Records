@@ -737,7 +737,7 @@ public sealed record MoveEvidenceLocationRequest(Guid? ParentId, long ExpectedVe
 
 /// <summary>
 /// Query string of <c>GET /api/v1/evidence</c> (roadmap 1.11): every filter optional; <c>sort</c> is <c>tag</c>, <c>intake</c> (the
-/// default, newest first) or <c>due</c>.
+/// default, newest first) or <c>due</c>. It is the optional body of <c>POST /api/v1/evidence/export</c> too, which reads every page.
 /// </summary>
 public sealed record EvidenceListParameters(
     Modules.Records.Domain.Entities.Evidence.EvidenceStatus? Status = null,
@@ -818,6 +818,12 @@ public sealed record PrintEvidenceReceiptRequest(
 
 /// <summary>Optional body of <c>POST /api/v1/evidence/{id}/print</c>: who the copy is for, printed on it and logged.</summary>
 public sealed record PrintEvidenceChainRequest(string? Recipient = null);
+
+/// <summary>
+/// Optional body of <c>POST /api/v1/evidence-dispositions/{id}/print</c> and <c>POST /api/v1/evidence-inventories/{id}/print</c>: who the
+/// copy is for, printed on it and logged.
+/// </summary>
+public sealed record PrintEvidencePaperRequest(string? Recipient = null);
 
 /// <summary>Body of <c>POST /api/v1/evidence/confirmations</c>: the item and the act waiting for you (a hand-off to receive, an act to witness).</summary>
 public sealed record ConfirmEvidenceActRequest(Guid ItemId, Guid EventId, DateTimeOffset? OccurredAt = null, string? Reason = null);

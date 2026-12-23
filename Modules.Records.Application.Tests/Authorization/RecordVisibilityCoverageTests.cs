@@ -225,6 +225,8 @@ public sealed class RecordVisibilityCoverageTests
         // The reports of the items one reason was typed for together with the item printed (1.11 PR 7b-1, D21), whoever may see them: a victim of
         // one of them who has a pseudonym is named by it in that reason. Nothing of those items or reports is shown.
         ["Evidence/Prints/PrintEvidenceChain.cs"] = 1,
+        // The same for what was typed on a disposition request (1.11 PR 7b-2): the reports of every item it was ever for.
+        ["Evidence/Prints/PrintEvidenceDisposition.cs"] = 1,
         // The same for a reporting or arresting officer a save names (post-MVP item 1, D21): the read models are the sources
         // another user's restriction test looks the report's unit up in; it decides whether naming them is refused, and nothing
         // of those rows is shown.

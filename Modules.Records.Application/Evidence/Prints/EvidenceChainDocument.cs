@@ -75,10 +75,9 @@ internal sealed record EvidenceChainFindings(EvidenceChainCheck Trail, EvidenceC
 /// </summary>
 internal sealed class EvidenceChainDocument(
     EvidenceChainContent content, ReportPrinter printer, Func<string, string, string> words, PseudonymSubstitution pseudonyms)
+    : EvidencePaper(printer, words, pseudonyms, namesByPseudonym: content.Release is { NamedByPseudonym: true })
 {
     public const string ItemSection = "item";
-
-    private const string NotShown = "Not shown to the person who printed this";
 
     private readonly EvidenceItem _item = content.Item;
     private readonly IReadOnlyList<EvidenceCustodyEvent> _chain = content.Chain;
@@ -86,9 +85,6 @@ internal sealed class EvidenceChainDocument(
     private readonly Dictionary<Guid, EvidenceCustodyEvent> _events = content.Chain.ToDictionary(e => e.Id);
     private readonly Dictionary<Guid, EvidenceCustodyEvent> _correctedBy =
         content.Chain.Where(e => e.CorrectsEventId is not null).GroupBy(e => e.CorrectsEventId!.Value).ToDictionary(g => g.Key, g => g.First());
-
-    /// <summary>Whether a victim is named by a pseudonym in what <see cref="Sections"/> made.</summary>
-    public bool NamesByPseudonym { get; private set; } = content.Release is { NamedByPseudonym: true };
 
     public IReadOnlyList<ReportSection> Sections() =>
     [
@@ -242,19 +238,13 @@ internal sealed class EvidenceChainDocument(
     {
         var copy = _item.IntakeCopy;
         string? Vehicle(string? value) => content.WithholdsVehicle ? NotShown : Line(value);
-        var serial = copy.SerialNumberState switch
-        {
-            PropertySerialStates.Known => string.IsNullOrWhiteSpace(copy.SerialNumberAsMarked) ? ReportPrinter.NoCode : copy.SerialNumberAsMarked,
-            PropertySerialStates.None => "None",
-            _ => "Unknown",
-        };
         return new ReportFields(
         [
             new("Kind of property", PropertyItemRules.DescriptionLabel(copy.PropertyDescriptionCode)),
             new("Article", Word(PicklistTypes.ArticleType, copy.ArticleTypeCode)),
             new("Make", Vehicle(copy.Make)),
             new("Model", Vehicle(copy.Model)),
-            new("Serial number", Vehicle(serial)),
+            new("Serial number", Vehicle(Serial(copy))),
             new("Owner-applied number", copy.OwnerAppliedNumber is null ? null : Vehicle(copy.OwnerAppliedNumberAsMarked ?? copy.OwnerAppliedNumber)),
             new("Color", Vehicle(copy.Color)),
             new("Size", Line(copy.Size)),
@@ -357,21 +347,8 @@ internal sealed class EvidenceChainDocument(
             yield return $"Witness: {EvidencePrintRules.Person(witness)}, {(ConfirmedBy(e) is { } confirmed ? $"confirmed by entry {Number(confirmed.Sequence)}" : "NOT CONFIRMED by them in any entry below")}";
         if (e.DispositionRequestId is { } request)
             yield return content.Requests.FirstOrDefault(r => r.Id == request) is { } known ? $"On disposition request {Number(known.RecordNumber)}" : "On a disposition request";
-        if (e.DestructionMethodCode is { } method)
-            yield return $"Method: {Word(PicklistTypes.EvidenceDestructionMethod, method)}";
-        if (e.ReviewOn is { } review)
-            yield return $"To be looked at again: {Day(review)}";
-        if (e.Kind == EvidenceCustodyKind.ReleasedToOwner)
-        {
-            yield return $"Returned to: {(content.Release?.Recipient is { } to ? EvidencePrintRules.OneLine(to) + (content.ToJuvenile ? " (JUVENILE)" : "") : NotShown)}";
-            if (e.ReceivedByName is { } taker)
-                yield return $"Taken by: {(content.Release is { TakerWithheld: false } ? Line(taker) : NotShown)}";
-            yield return $"Identification shown: {EvidencePrintRules.Shown(e.IdentificationSeen)}";
-        }
-        foreach (var attested in e.Attested)
-            yield return $"Attested: {Attestation(attested)}";
-        if (e.Reason is { } reason)
-            yield return $"Reason: {(e.Kind == EvidenceCustodyKind.ReleasedToOwner && content.Release is not { WordsWithheld: false } ? NotShown : Line(reason))}";
+        foreach (var line in Ended(e, content.Release, content.ToJuvenile))
+            yield return line;
     }
 
     /// <summary>What an entry still waits for, so that nothing asked for or half done reads as done.</summary>
@@ -401,13 +378,6 @@ internal sealed class EvidenceChainDocument(
         $"quantity {Number(p.Quantity)}", EvidencePrintRules.Measured(p),
         Word(PicklistTypes.EvidencePackaging, p.PackagingCode), p.SealNumber is { } seal ? $"seal {Line(seal)}" : null,
     }.OfType<string>());
-
-    private string? Endpoint(EvidenceEndpoint? at) =>
-        at is null ? null
-        : at.Party is { } party ? $"{Word(PicklistTypes.EvidenceExternalParty, party.PartyCode)}: {Line(EvidencePrintRules.Named(party.PersonName, party.PersonNumber))}"
-        : at.User is { } user ? EvidencePrintRules.Person(user)
-        : at.Location is { } location ? EvidencePrintRules.OneLine(location.Path)
-        : null;
 
     // ---- Holds ----
 
@@ -449,17 +419,7 @@ internal sealed class EvidenceChainDocument(
                     new("Why it was cancelled", request.CancelledAtUtc is null ? null : request.WordsWithheld ? NotShown : Line(request.CancelReason)),
                 ]));
                 blocks.Add(new ReportTable(["Sign-off or decision", "When", "By", "Particulars", "Still counts"],
-                [
-                    .. onIt.SignOffs.Select(s => (At: s.RecordedAtUtc, Row: (IReadOnlyList<string?>)
-                    [
-                        s.Kind == EvidenceSignOffKind.Prosecutor ? "Prosecutor's sign-off" : s.ForOfficerWhoLeft ? "Case officer's sign-off, by a supervisor" : "Case officer's sign-off",
-                        Time(s.RecordedAtUtc), EvidencePrintRules.OneLine(s.RecordedByName),
-                        Lines(s.ProsecutorName, s.ProsecutorOffice, s.SignedOn is { } signed ? $"signed {Day(signed)}" : null, s.DocumentReference), YesNo(s.Stands),
-                    ])).Concat(onIt.Decisions.Select(d => (At: d.DecidedAtUtc, Row: (IReadOnlyList<string?>)
-                    [
-                        d.Approved ? "Approved" : "Denied", Time(d.DecidedAtUtc), EvidencePrintRules.OneLine(d.DecidedByName), Line(d.Note), YesNo(d.Stands),
-                    ]))).OrderBy(x => x.At).Select(x => x.Row),
-                ], "No sign-off and no decision.", Widths: [2.2f, 2.2f, 1.8f, 3, 1]));
+                    SignOffsAndDecisions(onIt).ToList(), "No sign-off and no decision.", Widths: [2.2f, 2.2f, 1.8f, 3, 1]));
                 if (request.EarlierTerms.Count > 0)
                     blocks.Add(new ReportTable(["Asked for before", "By", "What was asked"],
                         request.EarlierTerms.Reverse().Select(t => (IReadOnlyList<string?>)[Time(t.RecordedAtUtc), EvidencePrintRules.OneLine(t.RecordedByName), Terms(t, request.WordsWithheld)]).ToList(),
@@ -467,25 +427,6 @@ internal sealed class EvidenceChainDocument(
             }
         return blocks.Count > 0 ? blocks : [new ReportNote("The item is on no disposition request.")];
     }
-
-    /// <summary>What a request asked for before it was changed: a sign-off or a decision on it no longer counts.</summary>
-    private string? Terms(EvidenceDispositionTermsDto terms, bool withheld) => string.Join("\n", new[]
-    {
-        withheld ? $"Reason: {NotShown}" : Line(terms.Reason) is { } reason ? $"Reason: {reason}" : null,
-        Word(PicklistTypes.EvidenceExternalParty, terms.PartyCode) is { } party ? $"To: {party}" : null,
-        Line(terms.PartyReference) is { } reference ? $"Reference: {reference}" : null,
-        Word(PicklistTypes.EvidenceDestructionMethod, terms.DestructionMethodCode) is { } method ? $"Method: {method}" : null,
-        Day(terms.ReviewOn) is { } review ? $"To be looked at again: {review}" : null,
-        terms.OrderNumber is null ? null : $"Court order: {Line($"{terms.OrderCourt}, {terms.OrderNumber}")}",
-        Line(terms.OrderCondition) is { } condition ? $"Condition of the order: {condition}" : null,
-    }.OfType<string>());
-
-    private string Standing(EvidenceDispositionItemDto item) => item.State switch
-    {
-        EvidenceDispositionItemState.CarriedOut => "Carried out",
-        EvidenceDispositionItemState.Open => "Open",
-        var left => $"{(left == EvidenceDispositionItemState.Removed ? "Taken off" : left.ToString())}{(item.EndedAtUtc is { } at ? $" {By(at, item.EndedByName)}" : "")}",
-    };
 
     // ---- Counts ----
 
@@ -496,59 +437,10 @@ internal sealed class EvidenceChainDocument(
             EvidencePrintRules.OneLine(c.LocationPath),
             Time(c.CompletedAtUtc),
             EvidencePrintRules.OneLine(c.ConductorName) + (c.WitnessName is { } witness ? $"\nWitness: {EvidencePrintRules.OneLine(witness)}" : ""),
-            c.Result switch
-            {
-                EvidenceInventoryResult.Found => "Found where it was expected",
-                EvidenceInventoryResult.FoundElsewhere => $"Found elsewhere in the counted locations{Scanned(c)}",
-                EvidenceInventoryResult.Unexpected => $"Found where it was not expected{Scanned(c)}",
-                EvidenceInventoryResult.MovedDuringCount => "Moved while the count was open",
-                _ => "NOT FOUND",
-            },
+            Counted(c.Result, c.ScannedLocationPath),
         ]).ToList(), "No completed audit or inventory that the printing person may read covered the item.", Widths: [1.6f, 2.6f, 2.2f, 2.2f, 2.8f]);
 
-    private static string Scanned(EvidenceChainCount c) => c.ScannedLocationPath is { } path ? $": {EvidencePrintRules.OneLine(path)}" : "";
-
     // ---- Words ----
-
-    private string Time(DateTime utc) => printer.TimeWithOffset(utc);
-    private string By(DateTime utc, string? name) => name is null ? Time(utc) : $"{Time(utc)}, {EvidencePrintRules.OneLine(name)}";
-    private static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
-    private static string? Day(DateOnly? day) => day?.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture);
-    private static string YesNo(bool value) => value ? "Yes" : "No, set aside since";
-    private static string Lower(string text) => char.ToLowerInvariant(text[0]) + text[1..];
-
-    /// <summary>A typed text on one line, with a victim's name replaced by their pseudonym.</summary>
-    private string? Line(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return null;
-        var line = EvidencePrintRules.OneLine(text);
-        var said = pseudonyms.Text(line);
-        NamesByPseudonym |= said != line;
-        return said;
-    }
-
-    private string? Lines(params string?[] texts) => string.Join("\n", texts.Select(Line).OfType<string>()) is { Length: > 0 } lines ? lines : null;
-
-    /// <summary>
-    /// The agency's word for a code. The check covers the code alone, and a word can be changed on the picklist at any time: so where it is not
-    /// the standard one, the code is printed with it.
-    /// </summary>
-    private string? Word(string picklist, string? code)
-    {
-        if (code is null)
-            return null;
-        var word = words(picklist, code);
-        return word == code || PicklistDefaults.For(picklist).Contains((code, word)) ? word : $"{word} (code {code})";
-    }
-
-    private static string Reason(EvidenceCustodyReason reason) => reason switch
-    {
-        EvidenceCustodyReason.Evidence => "Evidence",
-        EvidenceCustodyReason.FoundProperty => "Found property",
-        EvidenceCustodyReason.Safekeeping => "Safekeeping",
-        _ => "Handed in to be destroyed",
-    };
 
     private static string Basis(EvidenceSeizureBasis basis) => basis switch
     {
@@ -567,65 +459,5 @@ internal sealed class EvidenceChainDocument(
         EvidenceHoldReason.CaseOpen => "Its case is open",
         EvidenceHoldReason.ProsecutionPending => "A prosecution is not concluded",
         _ => "Other hold",
-    };
-
-    private static string Disposition(EvidenceDispositionKind kind) => kind switch
-    {
-        EvidenceDispositionKind.ReturnToOwner => "return to the owner",
-        EvidenceDispositionKind.Destroy => "destroy",
-        EvidenceDispositionKind.Sale => "sell",
-        EvidenceDispositionKind.DeliverForDisposition => "deliver for disposition",
-        EvidenceDispositionKind.ConvertToAgencyUse => "convert to agency use",
-        EvidenceDispositionKind.TransferPermanently => "transfer for good",
-        EvidenceDispositionKind.KeptByParty => "record as kept by an outside party",
-        EvidenceDispositionKind.WriteOff => "write off",
-        _ => "keep until a later day",
-    };
-
-    private static string Attestation(EvidenceAttestation attestation) => attestation switch
-    {
-        EvidenceAttestation.NoObjectionReceived => "no written objection was received",
-        EvidenceAttestation.SoldToLicensedDealer => "it was sold to a licensed firearms dealer",
-        EvidenceAttestation.SoldByLicensedDealer => "a licensed firearms dealer sold it",
-        EvidenceAttestation.NotClaimed => "nobody claimed it",
-        EvidenceAttestation.StolenCheckMade => "it was checked against stolen property records",
-        _ => "the person may lawfully possess it",
-    };
-
-    /// <summary>An act in the words the evidence screens use for it.</summary>
-    internal static string Kind(EvidenceCustodyKind kind) => kind switch
-    {
-        EvidenceCustodyKind.Submitted => "Submitted",
-        EvidenceCustodyKind.WitnessConfirmed => "Witness confirmed",
-        EvidenceCustodyKind.Accepted => "Accepted into storage",
-        EvidenceCustodyKind.Rejected => "Rejected",
-        EvidenceCustodyKind.Resubmitted => "Submitted again",
-        EvidenceCustodyKind.Moved => "Moved",
-        EvidenceCustodyKind.CheckedOut => "Checked out",
-        EvidenceCustodyKind.HandedOver => "Handed over",
-        EvidenceCustodyKind.Received => "Received",
-        EvidenceCustodyKind.Withdrawn => "Hand-off withdrawn",
-        EvidenceCustodyKind.ReturnedFromParty => "Returned from an outside party",
-        EvidenceCustodyKind.CheckedIn => "Checked in",
-        EvidenceCustodyKind.CheckoutExtended => "Checkout extended",
-        EvidenceCustodyKind.Recounted => "Recounted",
-        EvidenceCustodyKind.Resealed => "Repackaged or resealed",
-        EvidenceCustodyKind.ReclassifyRequested => "Reclassification asked",
-        EvidenceCustodyKind.ReclassifyConfirmed => "Reclassification confirmed",
-        EvidenceCustodyKind.ReclassifyRefused => "Reclassification declined",
-        EvidenceCustodyKind.ReportedMissing => "Reported missing",
-        EvidenceCustodyKind.MissingConfirmed => "Missing confirmed",
-        EvidenceCustodyKind.Found => "Found",
-        EvidenceCustodyKind.Corrected => "Correction",
-        EvidenceCustodyKind.ReleasedToOwner => "Returned to its owner",
-        EvidenceCustodyKind.Destroyed => "Destroyed",
-        EvidenceCustodyKind.Sold => "Sold",
-        EvidenceCustodyKind.Delivered => "Delivered for disposition",
-        EvidenceCustodyKind.Converted => "Converted to agency use",
-        EvidenceCustodyKind.TransferredPermanently => "Transferred for good",
-        EvidenceCustodyKind.KeptByParty => "Kept by an outside party",
-        EvidenceCustodyKind.WrittenOff => "Written off",
-        EvidenceCustodyKind.Retained => "Kept until a later day",
-        _ => kind.ToString(),
     };
 }

@@ -394,6 +394,8 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
             Assert.Equal(reads ? HttpStatusCode.OK : HttpStatusCode.Forbidden, (await client.GetAsync(path)).StatusCode);
         if (reads)
             Assert.Equal(!asks && !decides, (await JsonAsync(await client.GetAsync($"{Dispositions}/{id}"))).GetProperty("wordsWithheld").GetBoolean());
+        // An auditor prints no records by default.
+        Assert.Equal(reads && role != RoleNames.Auditor ? HttpStatusCode.OK : HttpStatusCode.Forbidden, (await client.PostAsync($"{Dispositions}/{id}/print")).StatusCode);
         // Nobody else is its case officer, whatever they hold.
         Assert.Equal(reads ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.Forbidden, (await client.PostAsync($"{Dispositions}/{id}/sign-offs", OfficerSigns(agency))).StatusCode);
         Assert.Equal(asks ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
@@ -415,6 +417,32 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
         using var client = host.NewClient();
         foreach (var response in await EveryRouteAsync(client, Guid.NewGuid(), Guid.NewGuid()))
             Assert.Equal("unauthenticated", await CodeAsync(response, HttpStatusCode.Unauthorized));
+    }
+
+    [Fact]
+    public async Task A_requests_record_is_a_logged_pdf_whose_words_are_for_who_works_on_it()
+    {
+        using var agency = await NewAgencyAsync();
+        var id = await AskedAsync(agency);
+        await JsonAsync(await agency.CaseOfficer.PostAsync($"{Dispositions}/{id}/sign-offs", OfficerSigns(agency)));
+        await JsonAsync(await agency.OtherTech.PostAsync($"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency)));
+
+        var paper = await PdfAsync(await agency.Tech.PostAsync($"{Dispositions}/{id}/print", new { recipient = "Example County District Attorney" }));
+        foreach (var words in (string[])["Evidence disposition record", agency.Tag, "Marigold is over.", "Shredding", "Waiting for a sign-off or a decision", "Case officer's sign-off",
+                     "Heliotrope County Attorney", "Nothing on it was carried out.", "Example County District Attorney", "Page 1 of"])
+            Assert.Contains(words, paper);
+        var rows = (await host.AuditRowsForAsync(agency.TechAccount.UserId)).Where(r => r.RequestName == "PrintEvidenceDispositionCommand").ToList();
+        var named = (await Task.WhenAll(rows.Select(r => host.AuditSubjectsAsync(r.Id)))).SelectMany(s => s).Select(s => s.RecordId).ToList();
+        Assert.Contains(id, named);
+        Assert.Contains(agency.Item, named);
+        Assert.All(rows, r => Assert.DoesNotContain("Marigold", r.Message + r.Payload, StringComparison.OrdinalIgnoreCase));
+        await PdfAsync(await agency.Approver.PostAsync($"{Dispositions}/{id}/print"));
+        Assert.Equal(2, await host.RecordOutputCountAsync(agency.Id, RecordOutputs.EvidenceDisposition));
+
+        Assert.Equal("validation", await CodeAsync(await agency.Tech.PostAsync($"{Dispositions}/{id}/print", new { recipient = new string('x', RecordOutputs.RecipientMaxLength + 1) }), HttpStatusCode.BadRequest));
+        Assert.Equal("not-found", await CodeAsync(await agency.Tech.PostAsync($"{Dispositions}/{Guid.NewGuid()}/print"), HttpStatusCode.NotFound));
+        using var dispatcher = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency.Id));
+        Assert.Equal("forbidden", await CodeAsync(await dispatcher.PostAsync($"{Dispositions}/{id}/print"), HttpStatusCode.Forbidden));
     }
 
     [Fact]
@@ -454,6 +482,7 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
                      (HttpMethod.Post, $"{Dispositions}/{id}/decisions", Decides(agency, approve: false, note: "Not this year.")),
                      (HttpMethod.Post, $"{Dispositions}/{id}/carry-out", CarriesOut(agency, agency.ApproverAccount.UserId)),
                      (HttpMethod.Post, $"{Dispositions}/{id}/cancel", new { reason = "Asked too early." }),
+                     (HttpMethod.Post, $"{Dispositions}/{id}/print", new { recipient = "x" }),
                  })
             Assert.Equal("antiforgery", await CodeAsync(await agency.Tech.SendAsync(method, path, body, withToken: false), HttpStatusCode.BadRequest));
 
@@ -530,6 +559,7 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
             await client.PostAsync($"{Dispositions}/{id}/decisions", new { termsVersion = 1, approve = false, itemIds = items, note = "Not this year." }),
             await client.PostAsync($"{Dispositions}/{id}/carry-out", new { termsVersion = 1, itemIds = items, witnessUserId = Guid.NewGuid() }),
             await client.PostAsync($"{Dispositions}/{id}/cancel", new { reason = "Asked too early." }),
+            await client.PostAsync($"{Dispositions}/{id}/print"),
         ];
     }
 }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -213,23 +212,9 @@ public sealed class PrintEvidenceChainHandler(
             return (null, pseudonyms, false);
 
         var (recipient, isHidden, areWordsHidden) = await EvidenceRecipients.OfChainAsync(db, currentUser, agencyId, chain, cancellationToken);
-        DateTime? born = recipient is { } id
-            ? await db.Names.AsNoTracking().ReadToDecide(db.Access).Where(n => n.Id == id).Select(n => n.DateOfBirth).FirstOrDefaultAsync(cancellationToken)
-            : null;
-        var victim = recipient is null ? null : pseudonyms.VictimOf(recipient, release.RecipientName, born);
-        if (areWordsHidden)
-        {
-            // What was typed says a victim by the pseudonym. Of anyone else out of the caller's sight, it is left out whole.
-            var unseen = await EvidenceRecipients.UnseenAsync(db, currentUser, item.JurisdictionId, everNamed, cancellationToken);
-            areWordsHidden = recipient is null || unseen.Any(name => pseudonyms.VictimOf(name) is null);
-        }
-        if (victim is null && isHidden)
-            return (new EvidenceChainRelease(null, TakerWithheld: true, areWordsHidden), pseudonyms, false);
-
-        var toJuvenile = Printing.Export.ExportContext.WasJuvenile([born],
-            [AgencyTimeZone.ToAgencyTime(DateTime.SpecifyKind(release.OccurredAtUtc, DateTimeKind.Utc), printer.Zone)], printer.AdultCriminalAge);
-        return (new EvidenceChainRelease(victim?.NameCell ?? release.RecipientName, TakerWithheld: victim is not null || areWordsHidden, areWordsHidden, NamedByPseudonym: victim is not null),
-            pseudonyms, toJuvenile);
+        var (said, toJuvenile) = await EvidencePrintRecipients.SayAsync(db, currentUser, item.JurisdictionId, recipient, release.RecipientName, isHidden, areWordsHidden,
+            everNamed, release.OccurredAtUtc, pseudonyms, printer, cancellationToken);
+        return (said, pseudonyms, toJuvenile);
     }
 
     /// <summary>

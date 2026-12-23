@@ -14922,6 +14922,107 @@
         ],
         "type": "object"
       },
+      "EvidenceListParameters": {
+        "properties": {
+          "custodyReason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceCustodyReason"
+              }
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "eligible": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "heldByMe": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "onHold": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "overdue": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "ownerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "retentionClass": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceStatus"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "EvidenceLocationDto": {
         "properties": {
           "address": {
@@ -33276,6 +33377,17 @@
             "type": [
               "null",
               "array"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "PrintEvidencePaperRequest": {
+        "properties": {
+          "recipient": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         },
@@ -52797,7 +52909,7 @@
     },
     "/api/v1/arrests/by-number/{recordNumber}/report": {
       "post": {
-        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. An incident's property section gives the evidence tag and status of each item that you may see in evidence (evidence.read). The print is logged under the output number it carries.",
         "parameters": [
           {
             "in": "path",
@@ -54443,7 +54555,7 @@
     },
     "/api/v1/arrests/{id}/report": {
       "post": {
-        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. An incident's property section gives the evidence tag and status of each item that you may see in evidence (evidence.read). The print is logged under the output number it carries.",
         "parameters": [
           {
             "in": "path",
@@ -56954,7 +57066,7 @@
     },
     "/api/v1/cases/{caseId}/report": {
       "post": {
-        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. An incident's property section gives the evidence tag and status of each item that you may see in evidence (evidence.read). The print is logged under the output number it carries.",
         "parameters": [
           {
             "in": "path",
@@ -61058,6 +61170,54 @@
         ]
       }
     },
+    "/api/v1/evidence-dispositions/{id}/print": {
+      "post": {
+        "description": "What was asked for and on what terms, its items with what became of each, what was carried out, by whom and before which witness, and every sign-off and decision with whether it still counts. It prints however the request stands, and says how it stood. Everything is as GET /evidence-dispositions/{id} shows it to you: an item you may not see is left out, or shown by its tag alone where you may only sign for it, and the paper says that something may be left out. An order of the court order register is never named on it, whoever prints it. A victim with a pseudonym is named by it, and a juvenile recipient is marked as one. The optional recipient, who the copy is for, is at most 120 characters. Answers the PDF, logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintEvidencePaperRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print a disposition request's record (records.print, and what reading the request needs)",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
     "/api/v1/evidence-dispositions/{id}/sign-offs": {
       "post": {
         "description": "kind CaseOfficer needs evidence.read, and you to be the primary investigator of the item's case, else the officer who answers for its report; where they have all left the agency, a holder of case.supervise over the report signs (422 evidence.sign-off.not-case-officer). kind Prosecutor needs evidence.custody, and takes prosecutorName, prosecutorOffice, signedOn and documentReference, all required, and attestsGround where the document says what the item's prosecutorMustAttest asks (a 400 in a state whose law asks nothing); one that did not say it is followed by one that does. Whoever asked for an item's disposition does not record it (422 evidence.separation-of-duties). Neither kind is given by whoever approved the item (the same code). One set aside is given again, by a prosecutor's document no older than the day that set it aside (422 with refusals, evidence.disposition.old-document); one that still counts is 422 evidence.disposition.signed-off. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
@@ -61461,6 +61621,54 @@
         ]
       }
     },
+    "/api/v1/evidence-inventories/{id}/print": {
+      "post": {
+        "description": "The count's totals, then what was missing, found elsewhere, unexpected or unknown, what moved while it was open, and the tags found as expected. For a completed count only: an open or cancelled one is a 422 evidence-inventory.not-completed. Each item says where the system had it when it was scanned or missed; one you may not see is printed by its tag alone. The optional recipient, who the copy is for, is at most 120 characters. Answers the PDF, logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintEvidencePaperRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print a completed count's discrepancy report (records.print, and evidence.audit for an audit)",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
     "/api/v1/evidence-inventories/{id}/scans": {
       "post": {
         "description": "locationId is where the tags were scanned: the counted location or one beneath it. Each tag is compared with where the system places its item now: Found, FoundElsewhere (in another counted location), Unexpected (placed outside them, or nowhere) or UnknownTag (none of the agency's). Sending a batch again adds nothing, unless a tag was scanned elsewhere or its item moved in between. Only an audit's conductor scans it.",
@@ -61855,6 +62063,43 @@
           }
         },
         "summary": "The evidence eligible for review: in storage, on no hold, and kept as long as the rules and the law ask",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/export": {
+      "post": {
+        "description": "Optional body: the filters and sort of GET /evidence; page and pageSize are ignored, since every matching item you may see is exported. Its columns are the list's: tag, status, category, why it is held, where it is, when it was taken in and when it is due back. It names no report and no person outside the agency. A filter matching more items than the agency's ExportMaxRows is a 422 refused, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EvidenceListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the evidence list as CSV (records.export and evidence.read)",
         "tags": [
           "Evidence"
         ]
@@ -63631,7 +63876,7 @@
     },
     "/api/v1/incidents/by-number/{recordNumber}/case/report": {
       "post": {
-        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. An incident's property section gives the evidence tag and status of each item that you may see in evidence (evidence.read). The print is logged under the output number it carries.",
         "parameters": [
           {
             "in": "path",
@@ -63713,7 +63958,7 @@
     },
     "/api/v1/incidents/by-number/{recordNumber}/report": {
       "post": {
-        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. An incident's property section gives the evidence tag and status of each item that you may see in evidence (evidence.read). The print is logged under the output number it carries.",
         "parameters": [
           {
             "in": "path",
@@ -66836,7 +67081,7 @@
     },
     "/api/v1/incidents/{id}/report": {
       "post": {
-        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. An incident's property section gives the evidence tag and status of each item that you may see in evidence (evidence.read). The print is logged under the output number it carries.",
         "parameters": [
           {
             "in": "path",
