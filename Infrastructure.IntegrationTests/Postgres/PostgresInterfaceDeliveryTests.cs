@@ -112,6 +112,75 @@ public sealed class PostgresInterfaceDeliveryTests : InterfaceDeliveryHarness
             .Except([Modules.Records.Application.Abstractions.Permissions.CourtOrderCarryOut, Modules.Records.Application.Abstractions.Permissions.CourtOrderRead]).ToHashSet());
         Assert.Equal(2, (await Send(new GetInterfaceLedgerPageQuery())).TotalCount);
     }
+
+    /// <summary>A rate limit's usual shape: of two messages under way one is taken and the other is asked to slow down. The answer that comes last does not end the wait (PR 13).</summary>
+    [PostgresFact]
+    public async Task An_answer_to_a_message_on_its_way_does_not_end_the_wait_the_other_system_asked_for()
+    {
+        var connection = await SendingAsync(Told);
+        for (var i = 1; i <= 3; i++)
+            await ArrestAsync($"AR-26-054{i}", last: $"Arrested{i}");
+        using var together = new Barrier(2);
+        var first = 0;
+        Teller.Does = async (_, ct) =>
+        {
+            Assert.True(await Task.Run(() => together.SignalAndWait(TimeSpan.FromSeconds(30), ct), ct));
+            if (Interlocked.Increment(ref first) == 1)
+                return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.SlowDown, "Slow down.") with { RetryAfter = TimeSpan.FromMinutes(45) };
+            while (await ProblemAsync() is null)
+                await Task.Delay(20, ct);
+            return InterfaceDeliveryOutcome.Delivered("TOLD-1");
+        };
+        await DeliverAsync();
+        Assert.Equal(2, Teller.Handed.Count);
+        Assert.Equal(InterfaceFailureCause.SlowDown, await ProblemAsync());
+
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Delivered("TOLD-2"));
+        await DeliverAsync(TimeSpan.FromMinutes(44));
+        Assert.Equal(2, Teller.Handed.Count);
+
+        // One goes to see, and with its answer the other.
+        await DeliverAsync(TimeSpan.FromMinutes(1));
+        await DeliverAsync(TimeSpan.Zero);
+        Assert.Equal(4, Teller.Handed.Count);
+        Assert.Null(await ProblemAsync());
+
+        async Task<InterfaceFailureCause?> ProblemAsync()
+        {
+            await using var db = CreateDb();
+            return await db.InterfaceConnectionHealth.IgnoreQueryFilters().AsNoTracking().Where(h => h.ConnectionId == connection.Id && h.NextProbeUtc != null)
+                .Select(h => (InterfaceFailureCause?)h.Cause).SingleOrDefaultAsync();
+        }
+    }
+
+    /// <summary>Two people who store a connection's signing secret at once (PR 13): the second is told to read it again, for the first secret as for a later one.</summary>
+    [PostgresFact]
+    public async Task Of_two_secrets_stored_at_once_one_is_kept_and_the_other_is_a_conflict()
+    {
+        var connection = await SendingAsync();
+        foreach (var kept in new byte[] { 1, 3 })
+        {
+            await using var first = CreateDb();
+            await using var second = CreateDb();
+            await StoreAsync(first, kept);
+            await StoreAsync(second, 2);
+            await first.SaveChangesAsync();
+
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+
+            await using var db = CreateDb();
+            Assert.Equal([kept], (await db.InterfaceSigningSecrets.AsNoTracking().SingleAsync(s => s.ConnectionId == connection.Id)).Protected);
+        }
+
+        async Task StoreAsync(AppDbContext context, byte secret)
+        {
+            var held = await context.InterfaceSigningSecrets.SingleOrDefaultAsync(s => s.ConnectionId == connection.Id);
+            var stored = (await context.InterfaceConnections.SingleAsync(c => c.Id == connection.Id)).StoreSigningSecret(held, [secret], 365, UserA, Now);
+            if (held is null)
+                context.InterfaceSigningSecrets.Add(stored);
+        }
+    }
+
     /// <summary>
     /// The whole of PR 12b-2 on PostgreSQL: tries that fail at the same moment are each counted, the monitor and the alert read it, a person sends the
     /// failures and a period again, and what was sent opens and is deleted.

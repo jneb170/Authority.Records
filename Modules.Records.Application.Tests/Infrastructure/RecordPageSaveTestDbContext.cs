@@ -32,9 +32,10 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<Location> Locations { get; set; } = null!;
     public DbSet<Mugshot> Mugshots => throw new NotImplementedException();
     public DbSet<MugshotLink> MugshotLinks => throw new NotImplementedException();
-    public DbSet<Attachment> Attachments => throw new NotImplementedException();
+    // Read with the narratives when an arrest is taken off an incident (roadmap 1.27): none is recorded here.
+    public DbSet<Attachment> Attachments { get; set; } = null!;
     public DbSet<Narrative> Narratives => throw new NotImplementedException();
-    public DbSet<NarrativeLink> NarrativeLinks => throw new NotImplementedException();
+    public DbSet<NarrativeLink> NarrativeLinks { get; set; } = null!;
     public DbSet<NarrativeReadModel> NarrativeReadModels => throw new NotImplementedException();
     public DbSet<NarrativeLinkReadModel> NarrativeLinkReadModels => throw new NotImplementedException();
     public DbSet<IncidentArrestLink> IncidentArrestLinks { get; set; } = null!;
@@ -172,6 +173,8 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         ConfigureEntity<LocationReadModel>(modelBuilder);
         modelBuilder.Entity<VictimPseudonym>().Ignore(x => x.DutiesDone);
         ConfigureEntity<VictimPseudonym>(modelBuilder);
+        ConfigureEntity<Attachment>(modelBuilder);
+        ConfigureEntity<NarrativeLink>(modelBuilder);
     }
 
     private static void ConfigureEntity<TEntity>(ModelBuilder modelBuilder)

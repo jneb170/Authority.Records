@@ -226,4 +226,21 @@ public sealed class PseudonymTextTests
         const string untouched = "Nobody named here.";
         Assert.Same(untouched, PseudonymText.Mask(untouched, terms));
     }
+
+    private static ProtectedTerm VehicleNumber(string number) => new(number, IsPhone: false, Replacement: null, IsVehicleNumber: true);
+
+    [Theory]
+    [InlineData("Plate ABC1234 seen.", "Plate [Withheld] seen.")]
+    [InlineData("TX abc-1234, then ABC 1234.", "TX [Withheld], then [Withheld].")]
+    [InlineData("VIN 1HG-CM82633A004352", "VIN [Withheld]")]
+    [InlineData("ABC12345 and XABC1234 are others.", "ABC12345 and XABC1234 are others.")]
+    public void A_vehicles_number_is_found_by_its_letters_and_digits_whatever_stands_between_them(string text, string shown) =>
+        Assert.Equal(shown, PseudonymText.Substitute(text, [VehicleNumber("ABC1234"), VehicleNumber("1HGCM82633A004352")]));
+
+    [Fact]
+    public void A_plate_of_letters_alone_is_found_only_as_a_plate_is_written_and_a_short_one_not_at_all()
+    {
+        Assert.Equal("I hope she drove [Withheld]; h-o-p-e.", PseudonymText.Substitute("I hope she drove HOPE; h-o-p-e.", [VehicleNumber("HOPE")]));
+        Assert.Equal("Unit A12 left.", PseudonymText.Substitute("Unit A12 left.", [VehicleNumber("A12")]));
+    }
 }

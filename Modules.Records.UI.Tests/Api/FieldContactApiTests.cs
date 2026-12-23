@@ -103,6 +103,31 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
+    public async Task A_vehicle_sent_back_as_withheld_keeps_its_plate_and_one_sent_back_empty_does_not()
+    {
+        // What a pseudonym hid when the form was loaded, and nothing hides at the save (the owner's ruling of 23 December 2026).
+        var (officer, _, _, _) = await AgencyAsync();
+        var (reasonId, locationId) = (await ReasonAsync(officer), await CreateLocationAsync(officer));
+        object Details(object vehicle) => new
+        {
+            kind = "Consensual", reasonId, contactedAt = "2026-07-14T22:30:00-05:00", locationId, persons = new[] { Described }, vehicles = new[] { vehicle },
+        };
+        var id = (await CreateAsync(officer, Details(new { plateNumber = "QRS4567", plateStateCode = "TX", description = "Blue van" }))).GetProperty("id").GetGuid();
+        async Task<JsonElement> ReadAsync() => await JsonAsync(await officer.GetAsync($"{Contacts}/{id}"));
+        await LockAsync(officer, id);
+        foreach (var withheld in new[] { true, false })
+        {
+            var shown = await ReadAsync();
+            var lineId = shown.GetProperty("vehicles")[0].GetProperty("lineId").GetGuid();
+            await JsonAsync(await officer.PutAsync($"{Contacts}/{id}", new
+            {
+                expectedVersion = shown.GetProperty("version").GetGuid(), details = Details(new { lineId, description = "Blue van", vehicleWithheld = withheld }),
+            }));
+            Assert.Equal(withheld ? "QRS4567" : null, (await ReadAsync()).GetProperty("vehicles")[0].GetProperty("plateNumber").GetString());
+        }
+    }
+
+    [Fact]
     public async Task A_field_that_is_wrong_is_a_400_on_that_field_and_a_choice_left_out_is_not_defaulted()
     {
         var (officer, _, _, _) = await AgencyAsync();
@@ -545,7 +570,8 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var plate = "Q" + Guid.NewGuid().ToString("N")[..7].ToUpperInvariant();
         var refused = await Problem.ReadAsync(await officer.PostAsync($"{Contacts}/search", new { platePattern = plate }), HttpStatusCode.BadRequest);
         Assert.True(refused.GetProperty("errors").TryGetProperty("Purpose", out _), refused.GetRawText());
-        var purpose = "Follow-up " + Guid.NewGuid().ToString("N");
+        // No digits: a run of nine or ten, which a random id can hold, is kept as an SSN's or a phone's token.
+        const string purpose = "Follow-up to the break-ins on Elm Street";
         await JsonAsync(await officer.PostAsync($"{Contacts}/search", new { platePattern = plate, purpose }));
 
         Assert.Equal(1, await host.AuditRowsContainingAsync(purpose));

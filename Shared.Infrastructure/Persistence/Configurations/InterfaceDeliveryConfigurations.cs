@@ -113,6 +113,23 @@ public sealed class InterfaceConnectionHealthConfiguration : IEntityTypeConfigur
     }
 }
 
+/// <summary>The secret each connection signs what it sends with (roadmap 1G.0 PR 13, D30), encrypted: one row per connection, replaced in place.</summary>
+public sealed class InterfaceSigningSecretConfiguration : IEntityTypeConfiguration<InterfaceSigningSecret>
+{
+    public void Configure(EntityTypeBuilder<InterfaceSigningSecret> builder)
+    {
+        builder.ToTable("InterfaceSigningSecrets");
+        builder.HasKey(x => x.ConnectionId);
+        builder.Property(x => x.ConnectionId).ValueGeneratedNever();
+        builder.Property(x => x.Protected).IsRequired();
+        builder.Property(x => x.Revision).IsConcurrencyToken();
+        builder.HasOne<InterfaceConnection>()
+               .WithOne()
+               .HasForeignKey<InterfaceSigningSecret>(x => x.ConnectionId)
+               .OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 /// <summary>
 /// What each message sent to another system said (roadmap 1G.0 PR 12b, D9, D32), encrypted: one row per message (unique), found by its record for
 /// an order and by its date for the cleaner. It names its record and its message by id and no foreign key, as the ledger does.

@@ -122,13 +122,18 @@ export function needsAPerson(
   if (reviewIsDue) needs.push('Agreement review overdue');
   if (activity?.failed && !retired) needs.push(`${count(activity.failed, 'message', 'messages')} failed`);
   if (activity?.held && !retired) needs.push(`${count(activity.held, 'message', 'messages')} held`);
-  if (activity?.keyEndsUtc) needs.push(keyHasEnded(activity.keyEndsUtc) ? 'Its key has stopped' : 'Its key stops soon');
+  if (activity?.keyEndsUtc) needs.push(hasEnded(activity.keyEndsUtc) ? 'Its key has stopped' : 'Its key stops soon');
+  if (activity?.secretEndsUtc)
+    needs.push(hasEnded(activity.secretEndsUtc) ? 'Its signing secret has expired' : 'Its signing secret expires soon');
   if (activity?.codesToAnswer) needs.push(`${count(activity.codesToAnswer, 'code', 'codes')} to answer`);
   return needs;
 }
 
-/** Whether a live key's end (`ConnectionActivity.keyEndsUtc`) has passed: nothing its system sends is let in any more. */
-export const keyHasEnded = (endsUtc: string, now: number = Date.now()) => utcInstant(endsUtc) <= now;
+/**
+ * Whether the end of a live key (`ConnectionActivity.keyEndsUtc`) or of a signing secret (`secretEndsUtc`) has passed: from then on
+ * nothing its system sends is let in, or nothing is sent to it.
+ */
+export const hasEnded = (endsUtc: string, now: number = Date.now()) => utcInstant(endsUtc) <= now;
 
 /** From this many days before the review date the overview says it is coming (D3). */
 export const reviewNoticeDays = 60;

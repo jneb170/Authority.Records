@@ -143,8 +143,9 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
             "Hazardous material", "Statement taken", "Red jacket",
             "Makename Modelname", "SER123", "OAN77", "Colorname", "Itemdescription", "Caliber", "$450", "Value given by", "100 Recovery Rd", "Propertyremark");
 
-        // A field added to what a report says of a person, a vehicle or an item is added to the package and to the list above.
-        Assert.Equal((22, 21, 46, 37, 5),
+        // A field added to what a report says of a person, a vehicle or an item is added to the package and to the list above
+        // (each has one that only tells the screen a protected victim's vehicle is hidden, which the package prints as withheld).
+        Assert.Equal((22, 21, 47, 38, 5),
             (typeof(ReportPersonDto).GetProperties().Length, typeof(ReportPersonSnapshotDto).GetProperties().Length,
                 typeof(ReportVehicleDto).GetProperties().Length, typeof(ReportPropertyDto).GetProperties().Length, typeof(ReportPropertyDrugLineDto).GetProperties().Length));
     }
@@ -332,12 +333,20 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
         await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
         await VehicleAsync(InvolvementOwnerTypes.Incident, r.IncidentId, victim, victim, "Pseudovictim was asleep in the back.");
-        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId));
+        // A citation on that report, for the same plate.
+        var citationId = await CitationAsync(r.NameId, "CT-26-CO1", r.IncidentNumber);
+        await using (var db = CreateDb())
+        {
+            db.CitationVehicles.Add(new CitationVehicle(JurisdictionId, AgencyA, citationId, "ABC 1234", null, null, 2003, "HOND", "4D", "SIL", false, false));
+            await db.SaveChangesAsync();
+        }
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.CitationRecord, citationId));
 
         var report = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
 
-        Holds(Rest(report, "Incident "), "A.B. (pseudonym)", "was asleep in the back.");
-        Assert.DoesNotContain("Pseudovictim", Text(report.Sections));
+        // The vehicle is described, without the numbers that would say whose it is (the owner's ruling of 23 December 2026, 1.17).
+        Holds(Rest(report, "Incident "), "A.B. (pseudonym)", "was asleep in the back.", "Accord", PseudonymSubstitution.WithheldCell);
+        Assert.All(["Pseudovictim", "ABC1234", "ABC 1234", "1HGCM82633A004352"], told => Assert.DoesNotContain(told, Text(report.Sections)));
 
         // The name record itself: its profile is withheld, as its print withholds the name.
         var name = await Send(new PrintCourtOrderReturnPackageCommand(await ConfirmedAsync((CourtOrders.NameRecord, victim))));

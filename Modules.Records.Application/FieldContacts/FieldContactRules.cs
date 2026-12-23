@@ -336,9 +336,11 @@ internal static class FieldContactRules
                 : entry.VehicleId is { } named ? lines.FirstOrDefault(l => l.VehicleId == named && !claimed.Contains(l.Id)) : null;
 
             var (vehicleId, copy) = (line?.VehicleId, line?.Snapshot);
+            var held = line is not null && (kept.Holds(line)
+                || (entry is { VehicleWithheld: true, VehicleId: null } && string.IsNullOrWhiteSpace(entry.PlateNumber)));
             if (entry.VehicleId is null)
             {
-                if (vehicleId is { } known && shown.Contains(known))
+                if (!held && vehicleId is { } known && shown.Contains(known))
                     (vehicleId, copy) = (null, null);
             }
             else if (entry.VehicleId != vehicleId)
@@ -366,8 +368,8 @@ internal static class FieldContactRules
                 LineId = line?.Id,
                 VehicleId = vehicleId,
                 Snapshot = copy,
-                PlateNumber = entry.PlateNumber,
-                PlateStateCode = entry.PlateStateCode,
+                PlateNumber = held ? line!.PlateNumber : entry.PlateNumber,
+                PlateStateCode = held ? line!.PlateStateCode : entry.PlateStateCode,
                 Description = kept.Text(line?.Description, entry.Description,
                     $"{nameof(FieldContactEntry.Vehicles)}[{vehicles.Count}].{nameof(entry.Description)}"),
             });

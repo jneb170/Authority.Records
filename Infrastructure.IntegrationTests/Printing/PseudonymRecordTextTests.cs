@@ -391,7 +391,11 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         var link = Assert.Single((await Send(new GetVehicleByIdQuery(vehicle)))!.PersonLinks!);
         Assert.Equal(report.VictimNameId, link.NameId);
         Assert.Equal(("Pseudovictim", "Alma"), (link.LastOrBusinessName, link.FirstName));
+        // But not that the report shows them by a pseudonym there (the owner's ruling of 23 December 2026, 1.17): only the holder is told of it.
+        Assert.Empty((await Send(new GetVehicleReportsQuery(vehicle)))!.Involvements!);
+        ActWith(Holder);
         Assert.Contains((await Send(new GetVehicleReportsQuery(vehicle)))!.Involvements!, i => i.OwnerId == report.IncidentId);
+        ActWith(NonHolder);
 
         var groups = (await Send(new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Location, locationNumber)))!.Groups;
         Assert.Contains(groups.Single(g => g.Title == "Related Names").Items, i => i.Title == "Pseudovictim, Alma");

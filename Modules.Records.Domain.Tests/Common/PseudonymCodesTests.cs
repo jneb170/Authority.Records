@@ -120,4 +120,15 @@ public sealed class PseudonymCodesTests
         Assert.Equal("The cannon was not hers.", PseudonymCodes.Substitute("The cannon was not hers.", Named("Ann", "Doe")));
         Assert.Equal("VAN_HO-0012", PseudonymCodes.Substitute("VAN_HO-0012", []));
     }
+
+    [Fact]
+    public void A_code_that_holds_a_vehicles_number_is_withheld_and_a_number_too_common_to_say_so_is_not()
+    {
+        static ProtectedTerm Number(string number) => new(number, IsPhone: false, Replacement: null, IsVehicleNumber: true);
+        Assert.True(PseudonymCodes.Holds("abc1234_front.jpg", [Number("ABC1234")]));
+        Assert.True(PseudonymCodes.Holds("CLIP-ABC-1234-2", [Number("ABC1234")]));
+        Assert.False(PseudonymCodes.Holds("clip-abc-12", [Number("ABC1234")]));
+        Assert.False(PseudonymCodes.Holds("clip-A12-2", [Number("A12")]));
+        Assert.False(PseudonymCodes.Holds("CLIP-HOPEFUL-2", [Number("HOPEFUL")]));
+    }
 }

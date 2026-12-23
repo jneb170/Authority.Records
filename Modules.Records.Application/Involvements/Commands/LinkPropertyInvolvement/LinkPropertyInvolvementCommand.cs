@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -15,7 +16,8 @@ namespace Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvem
 /// Puts a property item on a report in a role (stolen, recovered, seized, found ...) with what the
 /// report says about it (roadmap 1.10). Returns the involvement id; the same item in the same role
 /// again returns the existing one, unchanged. A stolen item later recovered is a second link, in
-/// the Recovered role, with the recovery date. Like the other report links it needs no lock.
+/// the Recovered role, with the recovery date. Like the other report links it needs no lock. An item for a vehicle the
+/// report already lists, withheld from the caller, gives way to the item listed (roadmap 1.17, a protected victim's vehicle).
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Change)]
@@ -85,6 +87,7 @@ public sealed class LinkPropertyInvolvementHandler : IRequestHandler<LinkPropert
         await PropertyReportRules.EnsureDateAsync(
             _dbContext, agencyId, request.OwnerType, request.OwnerId, roleValue, request.InvolvedOn, cancellationToken);
 
+        item = await AlreadyListedAsync(request.OwnerType, request.OwnerId, item, cancellationToken) ?? item;
         if (!item.IsIdentifiable)
         {
             var elsewhere = await _dbContext.PropertyInvolvements.AsNoTracking()
@@ -116,6 +119,29 @@ public sealed class LinkPropertyInvolvementHandler : IRequestHandler<LinkPropert
         involvement.UpdatePropertyDetails(facts, item.PropertyDescriptionCode, userId);
 
         return await InvolvementRules.SaveNewLinkAsync(_dbContext, involvement, cancellationToken);
+    }
+
+    /// <summary>
+    /// The item the report already lists for the vehicle that <paramref name="item"/> names (roadmap 1.9 D24), when the vehicle leads
+    /// back to a victim whose name the caller may not see (the owner's ruling of 23 December 2026). They were shown that item without
+    /// its record or the vehicle's, so whoever records the recovery of a vehicle stolen on this report cannot tell that it is listed
+    /// and sends another item for it: the vehicle would then be stolen as one item and recovered as a second. Null for everyone else,
+    /// who is shown the item and chooses it, and when the item sent is itself on the report.
+    /// </summary>
+    private async Task<PropertyItem?> AlreadyListedAsync(string ownerType, Guid ownerId, PropertyItem item, CancellationToken cancellationToken)
+    {
+        if (item.VehicleId is not { } vehicleId)
+            return null;
+        var listed = await _dbContext.PropertyInvolvements.AsNoTracking()
+            .Where(x => x.OwnerType == ownerType && x.OwnerId == ownerId)
+            .Join(_dbContext.PropertyItems.AsNoTracking().Where(p => p.VehicleId == vehicleId), x => x.PropertyItemId, p => p.Id,
+                (x, p) => new { x.ItemNumber, Item = p, Serial = x.Snapshot!.SerialNumberAsMarked })
+            .OrderBy(x => x.ItemNumber).ToListAsync(cancellationToken);
+        if (listed.Count == 0 || listed.Any(x => x.Item.Id == item.Id))
+            return null;
+        var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, ownerType, ownerId, cancellationToken);
+        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        return screen.SeesTrueName ? null : listed.FirstOrDefault(x => screen.MatchesVehicle(vehicleId, vin: x.Serial))?.Item;
     }
 
     /// <summary>

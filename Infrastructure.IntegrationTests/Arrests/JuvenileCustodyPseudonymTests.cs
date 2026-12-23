@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
-using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
@@ -195,6 +194,26 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         Assert.False(await db.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrestId));
     }
 
+    /// <summary>One save can take the arrest off several incidents, and the record may name the victim of any of them.</summary>
+    [Theory]
+    [InlineData(Mother)]
+    [InlineData("Nora Othervictim")]
+    public async Task A_victim_of_either_incident_left_in_one_save_keeps_the_arrest_there(string named)
+    {
+        var (arrestId, _) = await ReleasedToTheVictimAsync();
+        await LinkedWithVictimAsync(arrestId, "Othervictim", "Nora", "C.D.");
+        await SaveAsync(arrestId, Home(named, null, named));
+        await using var db = CreateDb();
+        var both = await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).ToArrayAsync();
+        Assert.Equal(2, both.Length);
+
+        ActWith(NonHolder);
+        Assert.Equal(JuvenileCustody.LinkHeldCode, (await Assert.ThrowsAsync<DomainException>(() => SavePageAsync(arrestId, null, both))).Code);
+        ActWith(Holder);
+        await SavePageAsync(arrestId, null, both);
+        Assert.False(await db.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrestId));
+    }
+
     /// <summary>
     /// Unlinked, the primary incident stays the arrest's and its pseudonyms with it. A save that sets another or none is then what takes the arrest
     /// off the incident, with no link to remove.
@@ -243,11 +262,35 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         var refused = await Assert.ThrowsAsync<DomainException>(() => SaveAsync(arrestId, jail));
         Assert.Equal("arrest.custody.answer", refused.Code);
         Assert.DoesNotContain("pseudonym", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("victim", refused.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
 
         // Under the answer that keeps it, the rest is saved; a name that is no victim's goes with another answer (JuvenileCustodyFlowTests).
         await SaveAsync(arrestId, Home(null, null, null));
         Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
+    }
+
+    /// <summary>Refused for a victim's name alone, the unlink would tell them that a relative they are shown the relation of is the victim.</summary>
+    [Theory]
+    [InlineData(Mother)]
+    [InlineData("Cole Grandfather")]
+    public async Task One_from_whom_all_the_names_are_withheld_is_not_told_whether_one_is_a_victims(string named)
+    {
+        var (arrestId, _) = await ReleasedToTheVictimAsync();
+        await SaveAsync(arrestId, Home(named, null, named));
+        await BornAsync(arrestId, new DateTime(1980, 1, 1));
+        ActWith(NonHolder.Except([Permissions.RestrictedJuvenile]).ToHashSet());
+        Assert.True((await ReadAsync(arrestId)).Juvenile!.NamesWithheld);
+        foreach (var byThePage in (bool[])[false, true])
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(() => UnlinkAsync(arrestId, byThePage));
+            Assert.Equal((JuvenileCustody.LinkHeldCode, JuvenileCustody.NamesKeptLinkHeldMessage), (refused.Code, refused.Message));
+        }
+
+        ActWith(Holder.Except([Permissions.RestrictedJuvenile]).ToHashSet());
+        await UnlinkAsync(arrestId, byThePage: true);
+        await using var db = CreateDb();
+        Assert.False(await db.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrestId));
     }
 
     /// <summary>Only what a form was shown replaced makes it stale: not a save that keeps the incident, nor one that leaves an ordinary one.</summary>
@@ -266,24 +309,6 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         await SavePageAsync(arrestId, null);
         await SavePageAsync(arrestId, null, ordinary);
         Assert.Equal(loaded, (await ReadAsync(arrestId)).Version);
-    }
-
-    private async Task SavePageAsync(Guid arrestId, Guid? primaryIncidentId, params Guid[] remove)
-    {
-        await using var db = CreateDb();
-        var arrest = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrestId);
-        await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty,
-            PrimaryIncidentId: primaryIncidentId, IncidentIdsToRemove: remove, ExpectedVersion: arrest.ContentVersion));
-    }
-
-    private async Task UnlinkAsync(Guid arrestId, bool byThePage)
-    {
-        await using var db = CreateDb();
-        var incidentId = await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).SingleAsync();
-        if (byThePage)
-            await SavePageAsync(arrestId, null, incidentId);
-        else
-            await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
     }
 
     /// <summary>The print puts the pseudonym in itself, for everybody, so nobody is recorded as shown the true name by it.</summary>

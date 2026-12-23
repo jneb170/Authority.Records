@@ -10,7 +10,8 @@ namespace Modules.Records.Domain.Common;
 /// replacement (the pseudonym, or "Name withheld" where the caller may not see it) in brackets; a word of the victim's name
 /// that someone else on the record carries too becomes <see cref="Withheld"/> except inside that person's full name; and
 /// their recorded phone numbers, street lines (in their other written forms) and dates of birth (in figures or words)
-/// become <see cref="Withheld"/>, found as a release copy finds them (<see cref="ReleaseSpanFinder"/>). Nothing else in the
+/// become <see cref="Withheld"/>, found as a release copy finds them (<see cref="ReleaseSpanFinder"/>), as do the plate, VIN and
+/// owner-applied number of a vehicle that is theirs (the owner's ruling of 23 December 2026). Nothing else in the
 /// text is touched: an internal copy keeps the identifiers a release copy withholds. It cannot find a nickname, a
 /// misspelling, a plural ("the Smiths"), a date with its day in words, or a description that identifies the victim.
 /// </summary>
@@ -81,7 +82,7 @@ public static class PseudonymText
                 .ToList();
 
         var found = new List<(int Start, int End, string? Replacement, bool Shared)>();
-        foreach (var term in terms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.IsDate, t.Replacement)))
+        foreach (var term in terms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.IsDate, t.IsVehicleNumber, t.Replacement)))
             foreach (var pattern in ReleaseSpanFinder.TermPatterns(term))
                 foreach (Match m in pattern.Matches(search))
                 {

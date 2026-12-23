@@ -13,6 +13,7 @@ import { ChoiceField } from '../../components/ChoiceField';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { FormDateTimeField, FormTextField, fieldId } from '../../components/form';
 import { LocationPicker } from '../../components/LocationPicker';
+import { vehicleWithheldHint } from '../../components/PseudonymNote';
 import { StatusMessage } from '../../components/StatusMessage';
 import { resolveLocal } from '../../time/zonedTime';
 import { NameSearch } from '../arrests/ArresteePicker';
@@ -332,6 +333,9 @@ function Vehicles({
   const { control, watch, setValue, getValues, formState } = form;
   const list = useFieldArray({ control, name: 'vehicles', keyName: 'rowId' });
   const lines = watch('vehicles');
+  // While a vehicle here is withheld from the user, no other vehicle record is put on the contact and that one is not taken
+  // off: the server refuses it (FieldContactPseudonyms), so it is not offered.
+  const held = lines.some((v) => v.vehicleWithheld);
 
   const add = (line: FieldContactValues['vehicles'][number]) => {
     // The first vehicle takes whoever was driving or riding: a stop needs its vehicle and its driver together.
@@ -367,35 +371,39 @@ function Vehicles({
                 Vehicle {i + 1}: {title}
               </h3>
               {/* A line whose words are withheld is kept by the server (FieldContactPseudonyms), so it is not taken off. */}
-              {!isReadOnly && !line.descriptionWithheld && (
+              {!isReadOnly && !line.descriptionWithheld && !line.vehicleWithheld && (
                 <Button variant="quiet" onPress={() => remove(i)}>
                   <Trash2 aria-hidden="true" />
                   Remove vehicle {i + 1}
                 </Button>
               )}
             </div>
-            <div className={styles.grid}>
-              <FormTextField
-                formId={formId}
-                name={`vehicles.${i}.plateNumber`}
-                control={control}
-                label="Plate seen"
-                upperCase
-                mono
-                maxLength={limits.plateTyped}
-                isReadOnly={isReadOnly}
-                {...(line.vehicleId ? { description: 'Blank takes the record’s own.' } : {})}
-              />
-              <FormTextField
-                formId={formId}
-                name={`vehicles.${i}.plateStateCode`}
-                control={control}
-                label="Plate state"
-                upperCase
-                maxLength={2}
-                isReadOnly={isReadOnly}
-              />
-            </div>
+            {line.vehicleWithheld ? (
+              <p className={styles.note}>{vehicleWithheldHint} They are kept as recorded.</p>
+            ) : (
+              <div className={styles.grid}>
+                <FormTextField
+                  formId={formId}
+                  name={`vehicles.${i}.plateNumber`}
+                  control={control}
+                  label="Plate seen"
+                  upperCase
+                  mono
+                  maxLength={limits.plateTyped}
+                  isReadOnly={isReadOnly}
+                  {...(line.vehicleId ? { description: 'Blank takes the record’s own.' } : {})}
+                />
+                <FormTextField
+                  formId={formId}
+                  name={`vehicles.${i}.plateStateCode`}
+                  control={control}
+                  label="Plate state"
+                  upperCase
+                  maxLength={2}
+                  isReadOnly={isReadOnly}
+                />
+              </div>
+            )}
             <FormTextField
               formId={formId}
               name={`vehicles.${i}.description`}
@@ -410,7 +418,12 @@ function Vehicles({
       })}
       {!isReadOnly && lines.length < limits.vehicles && (
         <div className={styles.stack}>
-          {hasPermission(user, Permissions.vehicleRead) && (
+          {held && (
+            <p className={styles.note}>
+              A vehicle on this contact is withheld from you, so none can be added from the vehicle index here.
+            </p>
+          )}
+          {!held && hasPermission(user, Permissions.vehicleRead) && (
             <VehiclePicker
               isRequired={false}
               id={`${formId}-vehicle-search`}
@@ -520,7 +533,11 @@ function People({
                   control={control}
                   label="In which vehicle"
                   options={vehicleOptions}
-                  isReadOnly={isReadOnly}
+                  isReadOnly={
+                    isReadOnly ||
+                    // Which vehicle a person under a protected name was in may be what withholds it, so it stays as recorded.
+                    (line.nameWithheld && vehicles.some((v) => v.key === line.vehicleKey && v.vehicleWithheld))
+                  }
                 />
               )}
               {!line.bornKnown && !line.nameWithheld && (

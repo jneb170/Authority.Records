@@ -140,7 +140,9 @@ The general rules in `SKILL.md` apply to all of them.
   not the record's `record.voided`, and the 422 names the incident (`incidentId`,
   `incidentRecordNumber`), so a screen puts the message on that link. A link it already has
   stays and the rest of the save goes through. Citations follow the same rule on their create,
-  save, link and unlink (1.25 slice D's PR).
+  save, link and unlink (1.25 slice D's PR). Nor is an arrest taken off an incident whose
+  pseudonym hides something of the arrest's from the caller: 422 `arrest.pseudonym` (a narrative
+  or a file) or `arrest.custody.pseudonym` (`ArrestPseudonyms`).
 - **Delete:** only a draft arrest is deleted (422 `arrest.delete.not-draft`, in `Arrest.Delete`),
   as only a draft incident is (`incident.delete.not-draft`): the owner's rule, fixed, not a
   setting. A restore is not restricted. The citations session adds the same rule for a

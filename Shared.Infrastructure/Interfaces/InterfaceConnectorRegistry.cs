@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Release;
 using Shared.Infrastructure.Interfaces.Connectors;
 using Shared.Infrastructure.Interfaces.Simulators;
 
@@ -58,7 +59,12 @@ public static class InterfaceConnectorRegistration
         services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<CadFileImportConnector>());
         services.TryAddSingleton<CadHttpsConnector>();
         services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<CadHttpsConnector>());
+        // The line to an approved address (PR 13): the host's own name service and trusted certificates.
+        services.TryAddSingleton(_ => new Https.ApprovedAddressHandlers());
+        services.TryAddSingleton<JailHttpsConnector>();
+        services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<JailHttpsConnector>());
         services.TryAddSingleton<IInterfaceConnectorRegistry, InterfaceConnectorRegistry>();
+        services.TryAddSingleton<InterfaceDeliveryWatch>(); // the delivery worker keeps it, the monitor and the alert read it
         return services;
     }
 
@@ -72,6 +78,8 @@ public static class InterfaceConnectorRegistration
             return services;
         services.AddSingleton<NorthlineCadConnector>();
         services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<NorthlineCadConnector>());
+        services.AddSingleton<CountyJailConnector>();
+        services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<CountyJailConnector>());
         return services;
     }
 }
