@@ -1,28 +1,16 @@
 using System.Net;
+using System.Text;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
-using UglyToad.PdfPig;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
 
-// Labels, receipts and the chain of custody over HTTP (roadmap 1.11 PRs 7a and 7b-1, D7, D20 and D21): each a logged PDF attachment, refused with nothing logged. The
-// 401s, the antiforgery token and the module's switch are with every other item route's.
+// Labels, receipts, the chain of custody and the list as CSV over HTTP (roadmap 1.11 PRs 7a and 7b, D7, D20 and D21): each a logged attachment, refused with nothing
+// logged. The prints' 401s, the antiforgery token and the module's switch are with every other item route's.
 public sealed partial class EvidenceItemApiTests
 {
-    /// <summary>The words of a PDF the API answered as an attachment named *.pdf, never stored.</summary>
-    private static async Task<string> PdfAsync(HttpResponseMessage response)
-    {
-        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
-        Assert.Equal("application/pdf", response.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
-        Assert.EndsWith(".pdf", response.Content.Headers.ContentDisposition?.FileNameStar);
-        Assert.True(response.Headers.CacheControl?.NoStore);
-        using var pdf = PdfDocument.Open(await response.Content.ReadAsByteArrayAsync());
-        return string.Join(' ', pdf.GetPages().SelectMany(p => p.GetWords()).Select(w => w.Text));
-    }
-
     [Fact]
     public async Task Labels_and_a_receipt_are_logged_pdfs_whose_access_rows_name_what_was_printed()
     {
@@ -137,5 +125,46 @@ public sealed partial class EvidenceItemApiTests
 
         foreach (var type in (string[])[RecordOutputs.EvidenceLabels, RecordOutputs.EvidenceLocationLabels, RecordOutputs.EvidenceReceipt, RecordOutputs.EvidenceChain])
             Assert.Equal(0, await host.RecordOutputCountAsync(agency.Id, type));
+    }
+
+    /// <summary>The list as a file: for a role that exports, which an evidence technician's does not by default.</summary>
+    [Fact]
+    public async Task The_evidence_list_is_a_logged_csv_of_what_the_body_filters_for_who_may_export()
+    {
+        const string route = "/api/v1/evidence/export";
+        using var agency = await NewAgencyAsync();
+        var shelved = (await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{await AcceptedAsync(agency)}"))).GetProperty("tagNumber").GetString()!;
+        var (_, submitted, _) = await TakeInAsync(agency);
+        var account = await host.CreateUserAsync(RoleNames.Supervisor, agency.Id);
+        using var supervisor = await host.SignedInAsync(account);
+
+        async Task<string[]> LinesAsync(object? body)
+        {
+            var response = await supervisor.PostAsync(route, body);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            Assert.Equal(("text/csv", "attachment"), (response.Content.Headers.ContentType?.MediaType, response.Content.Headers.ContentDisposition?.DispositionType));
+            Assert.Matches(@"^evidence-.*\.csv$", response.Content.Headers.ContentDisposition?.FileNameStar);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            return Encoding.UTF8.GetString(await response.Content.ReadAsByteArrayAsync()).TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        }
+        var all = await LinesAsync(null);
+        Assert.Equal("Tag,Status,Category,Held as,Where,Intake recorded,Due back", all[0]);
+        Assert.Equal([shelved, submitted], all.Skip(1).Take(2).Select(l => l.Split(',')[0]).Order(StringComparer.Ordinal));
+        // Its enumerations are strings, as the list's are, and its page is ignored.
+        var some = await LinesAsync(new { status = "InStorage", custodyReason = "Evidence", locationId = agency.Shelving, sort = "tag", descending = false, page = 9, pageSize = 1 });
+        Assert.StartsWith($"{shelved},In storage,", some[1], StringComparison.Ordinal);
+        Assert.DoesNotContain(submitted, string.Join('\n', some), StringComparison.Ordinal);
+        Assert.Contains(await host.AuditRowsForAsync(account.UserId), r => r.RequestName == "ExportEvidenceListCommand");
+        Assert.Equal(2, await host.RecordOutputCountAsync(agency.Id, RecordOutputs.EvidenceList));
+
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(await supervisor.PostAsync(route, new { sort = "report" }), HttpStatusCode.BadRequest)));
+        Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(await supervisor.SendAsync(HttpMethod.Post, route, new { }, withToken: false), HttpStatusCode.BadRequest)));
+        using var nobody = host.NewClient();
+        Assert.Equal("unauthenticated", Problem.Code(await Problem.ReadAsync(await nobody.PostAsync(route), HttpStatusCode.Unauthorized)));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await agency.Tech.PostAsync(route), HttpStatusCode.Forbidden)));
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency.Id));
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = false, expectedVersion = 0 })).StatusCode);
+        Assert.Equal("module-switched-off", Problem.Code(await Problem.ReadAsync(await supervisor.PostAsync(route), HttpStatusCode.Forbidden)));
+        Assert.Equal(2, await host.RecordOutputCountAsync(agency.Id, RecordOutputs.EvidenceList));
     }
 }

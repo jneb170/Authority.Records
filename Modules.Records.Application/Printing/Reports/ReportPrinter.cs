@@ -197,7 +197,7 @@ internal sealed class ReportPrinter(
         var reservation = await LogAsync(outputType, body.RecordType, body.RecordId, body.RecordNumber,
             body.Printed, recipient, cancellationToken);
         var header = await HeaderAsync(reservation, recipient, body.ContainsJuvenile, cancellationToken);
-        return new RecordReport(header, body.Title, body.RecordLabel, body.Watermark, body.Sections, body.NotIncluded);
+        return new RecordReport(header, body.Title, body.RecordLabel, body.Watermark, body.Sections, body.NotIncluded) { AlsoNames = body.AlsoNames ?? [] };
     }
 
     /// <summary>The page header and footer of a print logged under <paramref name="reservation"/>.</summary>

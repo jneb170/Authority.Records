@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Application.Evidence.Inventories;
@@ -175,6 +176,31 @@ internal static class EvidenceInventoryRules
         .Select(g => g.MaxBy(l => l.Sequence)!)
         .OrderBy(l => l.TagNumber, StringComparer.Ordinal)
         .ToList();
+
+    /// <summary>
+    /// The lines of a count with these sequence numbers, by tag, as the caller may see them: only an item they may see is shown as more than its
+    /// tag (D24).
+    /// </summary>
+    public static async Task<List<EvidenceInventoryLineDto>> LinesAsync(
+        IApplicationDbContext db, Guid agencyId, Guid inventoryId, List<int> sequences, CancellationToken cancellationToken)
+    {
+        var lines = (await db.EvidenceInventoryLines.AsNoTracking()
+                .Where(l => l.EvidenceInventoryId == inventoryId && sequences.Contains(l.Sequence))
+                .ToListAsync(cancellationToken))
+            .OrderBy(l => l.TagNumber, StringComparer.Ordinal)
+            .ToList();
+        var ids = lines.Where(l => l.EvidenceItemId is not null).Select(l => l.EvidenceItemId!.Value).ToList();
+        var seen = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking()
+            .Where(i => ids.Contains(i.Id))
+            .Select(i => new { i.Id, i.CategoryCode, i.Status, i.LocationId, i.LocationPath, i.DisposedKind, i.PendingMissingEventId })
+            .ToDictionaryAsync(i => i.Id, cancellationToken);
+        EvidenceInventoryItemDto? Item(EvidenceInventoryLine line) => line.EvidenceItemId is { } id && seen.TryGetValue(id, out var item)
+            ? new EvidenceInventoryItemDto(id, item.CategoryCode, line.ItemStatus!.Value, line.ItemLocationId, line.ItemLocationPath,
+                item.Status, item.LocationId, item.LocationPath, item.DisposedKind, item.PendingMissingEventId is not null)
+            : null;
+        return lines.Select(l => new EvidenceInventoryLineDto(l.Sequence, l.TagNumber, l.Result,
+            l.ScannedLocationId, l.ScannedLocationPath, l.RecordedAtUtc, l.RecordedByName, Item(l))).ToList();
+    }
 
     /// <summary>How many tags have each outcome.</summary>
     public static EvidenceInventoryTotalsDto Totals(IEnumerable<EvidenceTagLine> lastLines)
