@@ -8,8 +8,8 @@ namespace Modules.Records.Application.Printing;
 /// <summary>
 /// What an internal print or export says when it holds a record under an order of nondisclosure (roadmap 1.20; 3.3 D15): the
 /// record stays in use inside the agency, and the paper has to say that it may not be given to the public. Printed after the
-/// agency's own marking. A paper made to be handed to somebody outside, such as a citation form or an evidence receipt, does not
-/// carry it: it would tell them that the order exists.
+/// agency's own marking. A paper made to be read outside, such as a citation form, an evidence receipt or a chain of custody, does
+/// not carry it: it would tell the reader that the order exists.
 /// </summary>
 internal static class NondisclosureMarking
 {

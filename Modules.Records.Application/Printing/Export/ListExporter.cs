@@ -10,7 +10,8 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Printing.Export;
 
 /// <summary>A record in an export, so the audit trail can say who exported it (1.4, 2.3).</summary>
-public sealed record ExportedRecord(string RecordType, Guid Id, long RecordNumber);
+/// <param name="RecordNumber">Null for a kind of record with no number: an evidence item has a tag, and is named by its id.</param>
+public sealed record ExportedRecord(string RecordType, Guid Id, long? RecordNumber);
 
 /// <summary>
 /// A list exported to CSV (1.7): the file, its counts, the output number it was logged under and the records it

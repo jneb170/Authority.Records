@@ -1,4 +1,3 @@
-using System.Globalization;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +14,7 @@ using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
@@ -74,7 +74,7 @@ public sealed class PrintEvidenceChainHandler(
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         EvidencePrintRules.RequireAny(currentUser, modules, agencyId, "a chain of custody", Permissions.EvidenceRead);
-        var (item, chain) = await ReadAsync(agencyId, request.ItemId, cancellationToken);
+        var (item, chain, shown) = await ReadAsync(agencyId, request.ItemId, cancellationToken);
         await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, [item.Id], new HashSet<Guid>(), cancellationToken);
 
         var check = EvidenceChainFindings.Of(item, chain, await verification.CheckAsync(db, item, chain, cancellationToken));
@@ -86,12 +86,14 @@ public sealed class PrintEvidenceChainHandler(
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
-        var requests = await RequestsAsync(item.Id, cancellationToken);
+        var onRequests = await db.EvidenceDispositionRequests.AsNoTracking().Include(r => r.TermsVersions)
+            .Where(r => r.AgencyId == agencyId && r.Items.Any(i => i.EvidenceItemId == item.Id)).ToListAsync(cancellationToken);
+        var requests = await EvidencePrintRules.WithoutOrderChangesAsync(db, item.JurisdictionId, shown, onRequests, cancellationToken);
         var holds = await HoldsAsync(item.Id, cancellationToken);
         var counts = await CountsAsync(agencyId, item.Id, cancellationToken);
         var reports = await EvidencePrintRules.ReportNumbersAsync(db,
             holds.Where(h => h.OwnerId is not null).Select(h => (h.OwnerType!, h.OwnerId!.Value)).Append((item.OwnerType, item.OwnerId)).Distinct().ToList(), cancellationToken);
-        var (release, pseudonyms, toJuvenile) = await ReleaseAsync(agencyId, item, chain, holds, printer, cancellationToken);
+        var (release, pseudonyms, toJuvenile) = await ReleaseAsync(agencyId, item, chain, onRequests, holds, printer, cancellationToken);
 
         var content = new EvidenceChainContent(item, chain, check, release, toJuvenile, requests, holds, counts, reports,
             await OtherTagsAsync(agencyId, item, cancellationToken),
@@ -109,8 +111,7 @@ public sealed class PrintEvidenceChainHandler(
         await db.SaveChangesAsync(cancellationToken);
 
         return new RecordReport(
-            await printer.HeaderAsync(reservation, request.Recipient, toJuvenile, cancellationToken,
-                restricted: await NondisclosureMarking.ForRecordsAsync(db, reports.Keys.ToList(), cancellationToken)),
+            await printer.HeaderAsync(reservation, request.Recipient, toJuvenile, cancellationToken),
             "Chain of custody", $"Evidence {item.TagNumber}", Watermark: null, sections, NotIncluded(content))
         {
             AlsoNames =
@@ -126,10 +127,12 @@ public sealed class PrintEvidenceChainHandler(
     }
 
     /// <summary>
-    /// The item and its chain as they were at one moment. An act recorded between the two reads would look like a difference between them, so they
-    /// are read again; what still differs then is one.
+    /// The item, its chain and the requests it is or was on, as they were at one moment. An act recorded between the reads would look like a
+    /// difference between the item and its chain, or be done in one section and not in another, so they are read again; what differs while nothing
+    /// is recorded is one.
     /// </summary>
-    private async Task<(EvidenceItem Item, IReadOnlyList<EvidenceCustodyEvent> Chain)> ReadAsync(Guid agencyId, Guid itemId, CancellationToken cancellationToken)
+    private async Task<(EvidenceItem Item, IReadOnlyList<EvidenceCustodyEvent> Chain, IReadOnlyList<EvidenceDispositionDto> Requests)> ReadAsync(
+        Guid agencyId, Guid itemId, CancellationToken cancellationToken)
     {
         const int attempts = 3;
         for (var attempt = 1; ; attempt++)
@@ -137,8 +140,13 @@ public sealed class PrintEvidenceChainHandler(
             var item = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking().FirstOrDefaultAsync(i => i.Id == itemId, cancellationToken)
                 ?? throw new InvalidOperationException(EvidenceItemRules.NotFoundMessage);
             var chain = await EvidenceItemRules.ChainAsync(db, agencyId, itemId, cancellationToken);
-            if (attempt == attempts || (chain.Count > 0 && chain[^1].Sequence == item.LastSequence))
-                return (item, chain);
+            var requests = await RequestsAsync(itemId, cancellationToken);
+            var isUnchanged = item.LastSequence == await EvidenceItemRules.Visible(db, agencyId).AsNoTracking().Where(i => i.Id == itemId)
+                .Select(i => i.LastSequence).FirstOrDefaultAsync(cancellationToken);
+            if (isUnchanged && (attempt >= attempts || (chain.Count > 0 && chain[^1].Sequence == item.LastSequence)))
+                return (item, chain, requests);
+            if (attempt >= attempts)
+                throw new RecordVersionConflictException("item of evidence");
         }
     }
 
@@ -169,7 +177,7 @@ public sealed class PrintEvidenceChainHandler(
             var page = await sender.Send(new GetEvidenceDispositionsPageQuery(ItemId: itemId, SortField: EvidenceDispositionSortFields.Number,
                 SortDescending: false, PageNumber: number, PageSize: ListPaging.MaxPageSize), cancellationToken);
             foreach (var row in page.Items)
-                if (await sender.Send(new GetEvidenceDispositionQuery(row.Id), cancellationToken) is { } request)
+                if (await sender.Send(new GetEvidenceDispositionQuery(row.Id) { IsForPrint = true }, cancellationToken) is { } request)
                     requests.Add(request);
             // By the count, not by a page that is not full: a page past the last answers with the last again.
             if (number >= page.TotalPages)
@@ -202,11 +210,9 @@ public sealed class PrintEvidenceChainHandler(
     /// juvenile on that day, who is marked as every print marks one (1.7).
     /// </summary>
     private async Task<(EvidenceChainRelease? Release, PseudonymSubstitution Pseudonyms, bool ToJuvenile)> ReleaseAsync(
-        Guid agencyId, EvidenceItem item, IReadOnlyList<EvidenceCustodyEvent> chain, IReadOnlyList<EvidenceHoldDto> holds, ReportPrinter printer,
-        CancellationToken cancellationToken)
+        Guid agencyId, EvidenceItem item, IReadOnlyList<EvidenceCustodyEvent> chain, IReadOnlyList<EvidenceDispositionRequest> onRequests,
+        IReadOnlyList<EvidenceHoldDto> holds, ReportPrinter printer, CancellationToken cancellationToken)
     {
-        var onRequests = await db.EvidenceDispositionRequests.AsNoTracking().Include(r => r.TermsVersions)
-            .Where(r => r.AgencyId == agencyId && r.Items.Any(i => i.EvidenceItemId == item.Id)).ToListAsync(cancellationToken);
         var everNamed = await EvidencePrintRules.EverNamedAsync(db, item.JurisdictionId, onRequests, cancellationToken);
         var pseudonyms = await EvidencePrintRules.PseudonymsAsync(db, currentUser,
             await ReportsOfWordsAsync(agencyId, item, chain, onRequests.Select(r => r.Id).ToList(), holds, cancellationToken), everNamed, cancellationToken);
@@ -214,23 +220,9 @@ public sealed class PrintEvidenceChainHandler(
             return (null, pseudonyms, false);
 
         var (recipient, isHidden, areWordsHidden) = await EvidenceRecipients.OfChainAsync(db, currentUser, agencyId, chain, cancellationToken);
-        DateTime? born = recipient is { } id
-            ? await db.Names.AsNoTracking().ReadToDecide(db.Access).Where(n => n.Id == id).Select(n => n.DateOfBirth).FirstOrDefaultAsync(cancellationToken)
-            : null;
-        var victim = recipient is null ? null : pseudonyms.VictimOf(recipient, release.RecipientName, born);
-        if (areWordsHidden)
-        {
-            // What was typed says a victim by the pseudonym. Of anyone else out of the caller's sight, it is left out whole.
-            var unseen = await EvidenceRecipients.UnseenAsync(db, currentUser, item.JurisdictionId, everNamed, cancellationToken);
-            areWordsHidden = recipient is null || unseen.Any(name => pseudonyms.VictimOf(name) is null);
-        }
-        if (victim is null && isHidden)
-            return (new EvidenceChainRelease(null, TakerWithheld: true, areWordsHidden), pseudonyms, false);
-
-        var toJuvenile = Printing.Export.ExportContext.WasJuvenile([born],
-            [AgencyTimeZone.ToAgencyTime(DateTime.SpecifyKind(release.OccurredAtUtc, DateTimeKind.Utc), printer.Zone)], printer.AdultCriminalAge);
-        return (new EvidenceChainRelease(victim?.NameCell ?? release.RecipientName, TakerWithheld: victim is not null || areWordsHidden, areWordsHidden, NamedByPseudonym: victim is not null),
-            pseudonyms, toJuvenile);
+        var (said, toJuvenile) = await EvidencePrintRecipients.SayAsync(db, currentUser, item.JurisdictionId, recipient, release.RecipientName, isHidden, areWordsHidden,
+            everNamed, release.OccurredAtUtc, pseudonyms, printer, cancellationToken);
+        return (said, pseudonyms, toJuvenile);
     }
 
     /// <summary>
@@ -274,6 +266,7 @@ public sealed class PrintEvidenceChainHandler(
             : "Particulars of holds, and holds since lifted (no permission)");
         if (content.Requests.Any(r => r.WordsWithheld))
             left.Add("Part of what was written on a disposition request (no permission)");
+        left.Add("Any order or other basis of a disposition request that this paper does not name, and any change of a request that was only about one");
         left.Add("Whom a disposition request named for a return that was not carried out, and the grounds and notices it gives under the law of the state");
         if (!currentUser.HasPermission(Permissions.EvidenceAudit))
         {

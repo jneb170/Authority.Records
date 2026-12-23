@@ -198,7 +198,7 @@ internal sealed class ReportPrinter(
             body.Printed, recipient, cancellationToken);
         var header = await HeaderAsync(reservation, recipient, body.ContainsJuvenile, cancellationToken,
             restricted: await NondisclosureMarking.ForRecordAsync(db, body.RecordId, cancellationToken));
-        return new RecordReport(header, body.Title, body.RecordLabel, body.Watermark, body.Sections, body.NotIncluded);
+        return new RecordReport(header, body.Title, body.RecordLabel, body.Watermark, body.Sections, body.NotIncluded) { AlsoNames = body.AlsoNames ?? [] };
     }
 
     /// <summary>The page header and footer of a print logged under <paramref name="reservation"/>.</summary>

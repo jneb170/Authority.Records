@@ -211,8 +211,9 @@ internal static class EvidencePrintRules
     }
 
     /// <summary>
-    /// The pseudonyms a print about <paramref name="items"/> names victims by, to everyone, whatever the agency's screens show (1.27): those in force
-    /// on the items' reports, and those that protect anyone the items were, or were to be, given back to (<paramref name="recipients"/>).
+    /// The pseudonyms a print about <paramref name="items"/> names victims by, to everyone (1.27): those in force on the items' reports, whatever the
+    /// agency's screens show, and those that protect anyone the items were, or were to be, given back to (<paramref name="recipients"/>). One of
+    /// these on another incident is found as the name print finds it: only where the agency's screens show pseudonyms.
     /// </summary>
     public static Task<PseudonymSubstitution> PseudonymsAsync(IApplicationDbContext db, ICurrentUserContext user,
         IEnumerable<EvidenceItem> items, IEnumerable<Guid> recipients, CancellationToken cancellationToken) =>
@@ -223,8 +224,12 @@ internal static class EvidencePrintRules
         IEnumerable<(string OwnerType, Guid OwnerId)> reports, IEnumerable<Guid> recipients, CancellationToken cancellationToken)
     {
         var incidents = new List<Guid?>();
-        foreach (var (ownerType, ownerId) in reports.Distinct())
+        var all = reports.Distinct().ToList();
+        foreach (var (ownerType, ownerId) in all)
             incidents.AddRange(await ScreenPseudonyms.IncidentsOfAsync(db, ownerType, ownerId, cancellationToken));
+        // A citation's screens show the true name, so it has none there; what is printed of one goes through the incidents it is linked to, as its own print does.
+        incidents.AddRange((await PrintPseudonyms.IncidentsOfCitationsAsync(db,
+            all.Where(r => r.OwnerType == InvolvementOwnerTypes.Citation).Select(r => r.OwnerId), cancellationToken)).Values.SelectMany(of => of).Cast<Guid?>());
         foreach (var nameId in recipients)
             incidents.AddRange((await ScreenPseudonyms.IncidentsProtectingNameAsync(db, user, nameId, cancellationToken)).Cast<Guid?>());
         return (await PrintPseudonyms.LoadAsync(db, incidents, cancellationToken)).For(incidents);
@@ -236,6 +241,44 @@ internal static class EvidencePrintRules
         (await EvidenceRecipients.SurvivorsAsync(db, jurisdictionId,
             requests.SelectMany(r => r.TermsVersions.Select(t => t.RecipientNameId).Append(r.RecipientNameId)).OfType<Guid>().Distinct().ToList(), cancellationToken))
         .Values.Distinct().ToList();
+
+    /// <summary>
+    /// <paramref name="requests"/> without the changes that were only about an order of the court order register, which a paper that leaves the agency
+    /// tells nobody of: a change that shows nothing changed would tell its reader that there may be one. The terms such a change left as they were
+    /// are said as they were first set, by whoever set them, a recipient's name as it was then included.
+    /// </summary>
+    /// <param name="stored">The same requests with every version of their terms, read after them.</param>
+    public static async Task<IReadOnlyList<EvidenceDispositionDto>> WithoutOrderChangesAsync(IApplicationDbContext db, Guid jurisdictionId,
+        IReadOnlyList<EvidenceDispositionDto> requests, IReadOnlyCollection<EvidenceDispositionRequest> stored, CancellationToken cancellationToken)
+    {
+        // A recipient's record that was merged since is the same person: the version set after the merge names the record they have now.
+        var survivors = await EvidenceRecipients.SurvivorsAsync(db, jurisdictionId,
+            stored.SelectMany(r => r.TermsVersions).Select(t => t.RecipientNameId).OfType<Guid>().Distinct().ToList(), cancellationToken);
+        return requests.Select(request =>
+        {
+            var versions = stored.Single(r => r.Id == request.Id).TermsVersions.ToDictionary(t => t.Version, t => t.Terms);
+            var told = new List<EvidenceDispositionTermsDto>();
+            // Each is compared with the one just before it, told or not: an order named and then taken off again is two changes about an order.
+            EvidenceDispositionTerms? before = null;
+            foreach (var terms in request.EarlierTerms.Append(request.Terms).OrderBy(t => t.Version))
+            {
+                var after = versions[terms.Version];
+                if (before is null || !IsOnlyAboutAnOrder(before, after))
+                    told.Add(terms);
+                before = after;
+            }
+            // Newest first, as the request gives them.
+            told.Reverse();
+            return request with { Terms = told[0], EarlierTerms = told[1..] };
+        }).ToList();
+
+        bool IsOnlyAboutAnOrder(EvidenceDispositionTerms before, EvidenceDispositionTerms after) =>
+            (before.CourtOrderId, before.OrderDirectsDisposition) != (after.CourtOrderId, after.OrderDirectsDisposition) && Rest(before) == Rest(after);
+        EvidenceDispositionTerms Rest(EvidenceDispositionTerms terms) => terms with
+        {
+            CourtOrderId = null, OrderDirectsDisposition = false, RecipientNameId = terms.RecipientNameId is { } id ? survivors[id] : null,
+        };
+    }
 
     /// <summary>An agency user as the paper names them: their name and their badge or staff number.</summary>
     public static string Person(EvidencePerson person) => Named(person.Name, person.Number);
