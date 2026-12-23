@@ -455,21 +455,6 @@ public sealed partial class EvidenceHoldFlowTests
     }
 
     [Fact]
-    public async Task An_agency_that_moved_to_Texas_carries_out_no_more_than_it_offers()
-    {
-        var drop = await RoomAsync();
-        var (held, other) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
-        var request = await ApprovedAsync(held, other);
-        await DestroyAsync(request, other);
-        Assert.True((await ReadAsync(request)).Items.Single(i => i.ItemId == held.Item).CallerMayCarryOut);
-        await SetAsync(ConfigurationKeys.AgencyState, "TX");
-        AsCustodian();
-        Assert.All((await ReadAsync(request)).Items, i => Assert.Equal((false, true), (i.CallerMayCarryOut, i.Blockers.Contains(EvidenceDispositionCodes.NotAvailable))));
-        Assert.Equal(EvidenceDispositionCodes.NotAvailable, await CodeAsync(() => DestroyAsync(request, held)));
-        Assert.Equal(EvidenceDispositionCodes.NotAvailable, await CodeAsync(() => ConfirmsAsync(other)));
-    }
-
-    [Fact]
     public async Task Terms_changed_since_the_approval_stop_it()
     {
         var changed = await ApprovedAsync(await ShelvedItemAsync(await RoomAsync()));

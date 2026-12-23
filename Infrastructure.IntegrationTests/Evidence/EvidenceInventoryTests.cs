@@ -850,7 +850,6 @@ public abstract class EvidenceInventoryScenarios : IDisposable
     public async Task A_large_count_is_read_and_completed_at_once()
     {
         const int Copies = 20_000;
-        StatementSeconds = 5;
         var room = await RoomAsync();
         var item = await ItemAsync("EV-8000", room.Shelf);
         await using (var db = Context(Tech))
@@ -870,6 +869,9 @@ public abstract class EvidenceInventoryScenarios : IDisposable
                 WHERE i."Id" = {item}
                 """);
         }
+
+        // Set after the copies are in: a busy runner can need more than this to insert them. Every context made from here on has it.
+        StatementSeconds = 5;
 
         var count = (await OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Main)).Id;
         await ScanAsync(Auditor, count, room.Shelf, ["COPY-00001", "COPY-00002"]);

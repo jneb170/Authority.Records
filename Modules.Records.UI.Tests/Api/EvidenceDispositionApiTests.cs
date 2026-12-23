@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 using Shared.Infrastructure.Persistence;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
@@ -80,10 +81,10 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
 
     private static object OfficerSigns(Agency agency, int version = 1) => new { kind = "CaseOfficer", termsVersion = version, itemIds = new[] { agency.Item } };
 
-    private static object ProsecutorSigns(Agency agency, int version = 1) => new
+    private static object ProsecutorSigns(Agency agency, int version = 1, bool attestsGround = false) => new
     {
         kind = "Prosecutor", termsVersion = version, itemIds = new[] { agency.Item }, prosecutorName = "Quincy Reyes", prosecutorOffice = "Heliotrope County Attorney",
-        signedOn = "2026-12-01", documentReference = "Letter 26-114",
+        signedOn = "2026-12-01", documentReference = "Letter 26-114", attestsGround,
     };
 
     private static object Decides(Agency agency, bool approve, int version = 1, string? note = null) => new { termsVersion = version, approve, itemIds = new[] { agency.Item }, note };
@@ -143,8 +144,8 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
             Assert.All(rows, r => Assert.DoesNotContain(word, r.Message + r.Payload, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static object CarriesOut(Agency agency, Guid? witness, int version = 1, object? receipt = null, string? reason = null) =>
-        new { termsVersion = version, itemIds = new[] { agency.Item }, witnessUserId = witness, receipt, reason };
+    private static object CarriesOut(Agency agency, Guid? witness, int version = 1, object? receipt = null, string? reason = null, string[]? attestations = null) =>
+        new { termsVersion = version, itemIds = new[] { agency.Item }, witnessUserId = witness, receipt, reason, attestations };
 
     [Fact]
     public async Task A_destruction_is_carried_out_before_a_witness_and_ends_the_items_custody_once_they_confirm_it()
@@ -237,20 +238,74 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
             await agency.Tech.PostAsync(Dispositions, new { kind = "ReturnToOwner", terms = new { reason = "Its owner asked." }, itemIds = new[] { agency.Item } }), HttpStatusCode.UnprocessableEntity));
     }
 
+    /// <summary>
+    /// What a state's own law asks for: the ground and the notices on the terms, the prosecutor's document that says the ground, the first day it
+    /// may be done and what whoever carries it out attests (D18).
+    /// </summary>
     [Fact]
-    public async Task In_Texas_evidence_can_only_be_asked_to_be_kept()
+    public async Task In_Texas_biological_evidence_goes_out_on_a_ground_its_notices_and_what_is_attested()
     {
         using var agency = await NewAgencyAsync("TX");
-        foreach (var kind in Enum.GetNames<Modules.Records.Domain.Evidence.EvidenceDispositionKind>().Where(k => k != "Retain"))
-            Assert.Equal("evidence.disposition.not-available", await CodeAsync(await agency.Tech.PostAsync(Dispositions, new
-            {
-                kind, itemIds = new[] { agency.Item },
-                terms = new { reason = "Marigold is over.", destructionMethodCode = kind == "Destroy" ? "Shredding" : null },
-            }), HttpStatusCode.UnprocessableEntity));
-        var kept = await JsonAsync(await agency.Tech.PostAsync(Dispositions, new { kind = "Retain", terms = new { reason = "Still wanted.", reviewOn = "2027-06-01" }, itemIds = new[] { agency.Item } }), HttpStatusCode.Created);
-        var read = await JsonAsync(await agency.Tech.GetAsync($"{Dispositions}/{kept.GetProperty("id").GetGuid()}"));
-        Assert.Equal("2027-06-01", read.GetProperty("terms").GetProperty("reviewOn").GetString());
-        Assert.Empty(Strings(ItemOf(read).GetProperty("signOffsNeeded")));
+        await ReclassAsync(agency, EvidenceRetentionClasses.Biological);
+        Assert.True((await JsonAsync(await agency.Tech.GetAsync("/api/v1/agency/settings"))).GetProperty("evidenceTakesStateTerms").GetBoolean());
+        Assert.Equal((agency.Tag, "evidence.state"),
+            await RefusalAsync(await agency.Tech.PostAsync(Dispositions, new { kind = "Destroy", terms = Shred, itemIds = new[] { agency.Item } })));
+
+        var state = new { ground = "SentenceServed", defendantNoticeProvedOn = "2026-03-02", attorneyNoticeMailedOn = "2026-03-04", courtNoticeMailedOn = "2026-03-04" };
+        var terms = new { reason = "Marigold is over.", destructionMethodCode = "Incineration", state };
+        var id = (await JsonAsync(await agency.Tech.PostAsync(Dispositions, new { kind = "Destroy", terms, itemIds = new[] { agency.Item } }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var read = await JsonAsync(await agency.Tech.GetAsync($"{Dispositions}/{id}"));
+        Assert.Equal(("SentenceServed", "2026-03-02"), (read.GetProperty("terms").GetProperty("state").GetProperty("ground").GetString(),
+            read.GetProperty("terms").GetProperty("state").GetProperty("defendantNoticeProvedOn").GetString()));
+        // The 91st day after the later of the two notices.
+        Assert.Equal("2026-06-03", ItemOf(read).GetProperty("mayGoOn").GetString());
+        Assert.Contains("art. 38.43", ItemOf(read).GetProperty("prosecutorMustAttest").GetString(), StringComparison.Ordinal);
+        Assert.Equal(["NoObjectionReceived"], Strings(ItemOf(read).GetProperty("attestationsNeeded")));
+
+        await JsonAsync(await agency.CaseOfficer.PostAsync($"{Dispositions}/{id}/sign-offs", OfficerSigns(agency)));
+        await JsonAsync(await agency.OtherTech.PostAsync($"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency)));
+        Assert.Equal((agency.Tag, "evidence.sign-off-required"),
+            await RefusalAsync(await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: true))));
+        await JsonAsync(await agency.OtherTech.PostAsync($"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency, attestsGround: true)));
+        Assert.Equal([false, false, true], ItemOf(await JsonAsync(await agency.Tech.GetAsync($"{Dispositions}/{id}"))).GetProperty("signOffs").EnumerateArray().Select(s => s.GetProperty("attestsGround").GetBoolean()).Order());
+        await JsonAsync(await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: true)));
+
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer, agency.Id);
+        Assert.Equal((agency.Tag, "evidence.disposition.attestation"),
+            await RefusalAsync(await agency.Tech.PostAsync($"{Dispositions}/{id}/carry-out", CarriesOut(agency, officerAccount.UserId))));
+        await JsonAsync(await agency.Tech.PostAsync($"{Dispositions}/{id}/carry-out", CarriesOut(agency, officerAccount.UserId, attestations: ["NoObjectionReceived"])));
+        var chain = await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{agency.Item}/chain"));
+        Assert.Equal(["NoObjectionReceived"], Strings(chain.GetProperty("events").EnumerateArray().Single(e => e.GetProperty("kind").GetString() == "Destroyed").GetProperty("attestations")));
+    }
+
+    [Fact]
+    public async Task An_agency_elsewhere_gives_none_of_what_a_states_law_asks()
+    {
+        using var agency = await NewAgencyAsync();
+        Assert.False((await JsonAsync(await agency.Tech.GetAsync("/api/v1/agency/settings"))).GetProperty("evidenceTakesStateTerms").GetBoolean());
+
+        async Task FieldRefusedAsync(string field, HttpResponseMessage response)
+        {
+            var problem = await Problem.ReadAsync(response, HttpStatusCode.BadRequest);
+            Assert.True(problem.TryGetProperty("errors", out var errors), problem.GetRawText());
+            Assert.Equal([field], errors.EnumerateObject().Select(e => e.Name));
+        }
+        await FieldRefusedAsync("Terms.State", await agency.Tech.PostAsync(Dispositions,
+            new { kind = "Destroy", terms = new { reason = "Marigold is over.", destructionMethodCode = "Shredding", state = new { ground = "SpecimenAcquitted" } }, itemIds = new[] { agency.Item } }));
+        var id = await AskedAsync(agency);
+        await FieldRefusedAsync("Prosecutor.AttestsGround", await agency.OtherTech.PostAsync($"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency, attestsGround: true)));
+        await JsonAsync(await agency.CaseOfficer.PostAsync($"{Dispositions}/{id}/sign-offs", OfficerSigns(agency)));
+        await JsonAsync(await agency.OtherTech.PostAsync($"{Dispositions}/{id}/sign-offs", ProsecutorSigns(agency)));
+        await JsonAsync(await agency.Approver.PostAsync($"{Dispositions}/{id}/decisions", Decides(agency, approve: true)));
+        var witness = await host.CreateUserAsync(RoleNames.Officer, agency.Id);
+        await FieldRefusedAsync("Attestations", await agency.Tech.PostAsync($"{Dispositions}/{id}/carry-out", CarriesOut(agency, witness.UserId, attestations: ["SoldToLicensedDealer"])));
+    }
+
+    private async Task ReclassAsync(Agency agency, string retentionClass)
+    {
+        using var scope = host.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().EvidenceItems.IgnoreQueryFilters().Where(i => i.Id == agency.Item)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.RetentionClass, retentionClass));
     }
 
     [Theory]

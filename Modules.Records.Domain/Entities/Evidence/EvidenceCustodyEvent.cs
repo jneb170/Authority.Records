@@ -1,4 +1,5 @@
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Domain.Entities.Evidence;
 
@@ -77,7 +78,7 @@ public enum EvidenceCustodyKind
     /// <summary>A custodian sets an earlier event aside, with a reason, possibly with the right from and to (D6).</summary>
     Corrected = 21,
 
-    /// <summary>Custody ends: returned to its owner. Its recipient comes with PR 5b, until when no request asks for it.</summary>
+    /// <summary>Custody ends: returned to its owner. Its recipient comes with PR 5b-2, until when no request asks for it.</summary>
     ReleasedToOwner = 22,
 
     /// <summary>Custody ends: destroyed, in the way it records. With a witness named it takes effect on their confirmation (D15).</summary>
@@ -237,7 +238,16 @@ public sealed class EvidenceCustodyEvent : IMultiTenant, IAgencyOwned
     /// <summary>For <see cref="EvidenceCustodyKind.Destroyed"/>, how (a value of the agency's <c>EvidenceDestructionMethod</c> picklist).</summary>
     public string? DestructionMethodCode { get; private set; }
 
+    /// <summary>
+    /// What whoever carried a disposition out said was so, where the state's law asks it of them (<see cref="EvidenceAttestations.Write"/>);
+    /// null where it asks nothing.
+    /// </summary>
+    public string? Attestations { get; private set; }
+
     private EvidenceCustodyEvent() { } // EF Core materialization
+
+    /// <summary><see cref="Attestations"/>, each.</summary>
+    public IReadOnlyList<EvidenceAttestation> Attested => EvidenceAttestations.Read(Attestations);
 
     /// <summary>Where the item came from, as this event records it.</summary>
     public EvidenceEndpoint? From => EvidenceEndpoint.Read(FromLocationId, FromLocationPath, FromUserId, FromUserName, FromUserNumber,
@@ -310,6 +320,7 @@ public sealed class EvidenceCustodyEvent : IMultiTenant, IAgencyOwned
             DispositionRequestId = details.DispositionRequestId,
             ReviewOn = details.ReviewOn,
             DestructionMethodCode = details.DestructionMethodCode,
+            Attestations = EvidenceAttestations.Write(details.Attested),
         };
         row.SetFrom(details.From);
         row.SetTo(details.To);
@@ -412,6 +423,7 @@ internal sealed record EvidenceEventDetails
     public Guid? DispositionRequestId { get; init; }
     public DateOnly? ReviewOn { get; init; }
     public string? DestructionMethodCode { get; init; }
+    public IReadOnlyCollection<EvidenceAttestation> Attested { get; init; } = [];
 }
 
 /// <summary>When an event happened and was recorded, whether that makes it late, and the reason it carries.</summary>

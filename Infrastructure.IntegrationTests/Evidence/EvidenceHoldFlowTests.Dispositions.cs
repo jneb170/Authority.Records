@@ -195,16 +195,14 @@ public sealed partial class EvidenceHoldFlowTests
     }
 
     [Fact]
-    public async Task In_Texas_an_item_can_only_be_kept_with_a_day_to_look_again_which_needs_an_approval_and_no_sign_off()
+    public async Task An_item_on_hold_can_be_kept_with_a_day_to_look_again_which_needs_an_approval_and_no_sign_off()
     {
         var drop = await DropLockerAsync();
         var held = await FreeItemAsync(drop);
         await AlterItemAsync(held.Item, s => s.SetProperty(i => i.Status, EvidenceStatus.InStorage));
         UserAgencies[Custodian] = UserAgencies[Approver] = AgencyA;
-        // On hold too: keeping it is what a hold asks for.
+        // Keeping it is what a hold asks for.
         await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, held.Item));
-        foreach (var kind in Enum.GetValues<EvidenceDispositionKind>().Except([EvidenceDispositionKind.Retain]))
-            Assert.Equal(EvidenceDispositionCodes.NotAvailable, await CodeAsync(() => AskAsync(kind, new EvidenceDispositionTerms("No longer needed."), held.Item)));
 
         var kept = await AskAsync(EvidenceDispositionKind.Retain, new EvidenceDispositionTerms("Civil suit may follow."), held.Item);
         var read = await ReadAsync(kept.Id);
@@ -215,29 +213,6 @@ public sealed partial class EvidenceHoldFlowTests
         AsCommander();
         await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.Prosecutor, held.Item));
         Assert.Equal(EvidenceDispositionStatus.Approved, (await ReadAsync(kept.Id)).Status);
-    }
-
-    [Fact]
-    public async Task A_request_of_an_agency_that_moves_to_Texas_is_approved_no_more_and_can_be_denied()
-    {
-        var held = await OldItemAsync(await RoomAsync());
-        var asked = await AskAsync(held);
-        await BothSignAsync(asked.Id, held);
-        await SetAsync(ConfigurationKeys.AgencyState, "TX");
-        AsApprover();
-        Assert.Equal(EvidenceDispositionCodes.NotAvailable, await CodeAsync(() => ApproveAsync(asked.Id, held)));
-        await DenyAsync(asked.Id, held);
-        Assert.Equal(EvidenceDispositionItemState.Denied, (await ReadAsync(asked.Id)).Items.Single().State);
-    }
-
-    [Fact]
-    public async Task An_agency_that_left_Texas_is_offered_no_more_until_its_rules_end()
-    {
-        var held = await StoredItemAsync(await DropLockerAsync(), 900, 800);
-        await SetAsync(ConfigurationKeys.AgencyState, "OK");
-        Assert.Equal(EvidenceDispositionCodes.NotAvailable, await CodeAsync(() => AskAsync(held)));
-        await DueAsync(ConfigurationKeys.EvidenceFormerStates);
-        await AskAsync(held);
     }
 
     // ---- Asking ----
