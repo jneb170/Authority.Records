@@ -4705,6 +4705,16 @@
               "array"
             ]
           },
+          "identification": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceIdentification"
+              }
+            ]
+          },
           "itemIds": {
             "items": {
               "format": "uuid",
@@ -12100,7 +12110,9 @@
           "NoObjectionReceived",
           "SoldToLicensedDealer",
           "SoldByLicensedDealer",
-          "NotClaimed"
+          "NotClaimed",
+          "StolenCheckMade",
+          "RecipientMayPossessWeapon"
         ]
       },
       "EvidenceBatchRecorded": {
@@ -12239,6 +12251,16 @@
             "format": "uuid",
             "type": "string"
           },
+          "identificationSeen": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceIdentification"
+              }
+            ]
+          },
           "isLateEntry": {
             "type": "boolean"
           },
@@ -12300,6 +12322,21 @@
               "null",
               "string"
             ]
+          },
+          "receivedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientNotShown": {
+            "type": "boolean"
           },
           "recordedAtUtc": {
             "format": "date-time",
@@ -12370,6 +12407,9 @@
               "null",
               "string"
             ]
+          },
+          "wordsWithheld": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -12402,7 +12442,12 @@
           "dispositionRequestId",
           "reviewOn",
           "destructionMethodCode",
-          "attestations"
+          "attestations",
+          "recipientName",
+          "receivedByName",
+          "identificationSeen",
+          "recipientNotShown",
+          "wordsWithheld"
         ],
         "type": "object"
       },
@@ -13080,6 +13125,12 @@
               "string"
             ]
           },
+          "orderCondition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "orderCourt": {
             "type": [
               "null",
@@ -13113,6 +13164,25 @@
               "string"
             ]
           },
+          "recipientMergedSince": {
+            "type": "boolean"
+          },
+          "recipientName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientNotShown": {
+            "type": "boolean"
+          },
           "recordedAtUtc": {
             "format": "date-time",
             "type": "string"
@@ -13123,6 +13193,12 @@
           "recordedByUserId": {
             "format": "uuid",
             "type": "string"
+          },
+          "relinkReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "reviewOn": {
             "format": "date",
@@ -13158,6 +13234,12 @@
           "orderCourt",
           "orderNumber",
           "state",
+          "recipientNameId",
+          "recipientName",
+          "recipientNotShown",
+          "recipientMergedSince",
+          "orderCondition",
+          "relinkReason",
           "recordedByUserId",
           "recordedByName",
           "recordedAtUtc"
@@ -13174,6 +13256,12 @@
             ]
           },
           "destructionMethodCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderCondition": {
             "type": [
               "null",
               "string"
@@ -13210,6 +13298,13 @@
             ]
           },
           "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientNameId": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -13527,6 +13622,18 @@
           "VoidedReport",
           "ProsecutionConcluded",
           "LinkEnded",
+          null
+        ]
+      },
+      "EvidenceIdentification": {
+        "enum": [
+          "DriverLicense",
+          "StateIdentificationCard",
+          "Passport",
+          "MilitaryIdentification",
+          "TribalIdentification",
+          "ForeignIdentification",
+          "OtherPhotoIdentification",
           null
         ]
       },
@@ -14736,6 +14843,7 @@
           "SpecimenNoCharge",
           "SpecimenSentenceServed",
           "SpecimenAcquitted",
+          "NotKept",
           null
         ]
       },
@@ -14877,6 +14985,12 @@
               "string"
             ]
           },
+          "ownershipContested": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "retentionNoticeOn": {
             "format": "date",
             "type": [
@@ -14885,6 +14999,13 @@
             ]
           },
           "returnNoticeOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnRequestedOn": {
             "format": "date",
             "type": [
               "null",
@@ -25462,6 +25583,10 @@
           "description": {
             "type": "string"
           },
+          "isFixed": {
+            "default": false,
+            "type": "boolean"
+          },
           "recordId": {
             "format": "uuid",
             "type": "string"
@@ -25830,6 +25955,13 @@
           },
           "displayName": {
             "type": "string"
+          },
+          "evidenceReturns": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "fieldContacts": {
             "format": "int32",
@@ -60190,7 +60322,7 @@
         ]
       },
       "post": {
-        "description": "entryId is the report's property entry: not a Stolen or Lost one, on a report that is not voided. Submitted into a temporary location (dropOffLocationId, a drop locker) or to a custodian (custodianUserId) who is not you, with the values (a counted amount only for Currency, a gross weight only for Drugs) and, where the agency has the class witnessed, a witness who confirms through /evidence/confirmations. The tag is generated, or under PrePrinted the number on the bag (prePrintedTag). seizureBasis (a firearm or weapon) and isFromPawnshop (an item the agency recorded as stolen) are taken only where the agency's state records them, and required there. occurredAt more than 15 minutes ago is a late entry and needs reason. Answers 201 with the item's id and tag.",
+        "description": "entryId is the report's property entry: not a Stolen or Lost one, on a report that is not voided. Submitted into a temporary location (dropOffLocationId, a drop locker) or to a custodian (custodianUserId) who is not you, with the values (a counted amount only for Currency, a gross weight only for Drugs) and, where the agency has the class witnessed, a witness who confirms through /evidence/confirmations. The tag is generated, or under PrePrinted the number on the bag (prePrintedTag). seizureBasis (a firearm or weapon) and isFromPawnshop (an item the agency recorded as stolen or recovered) are taken only where the agency's state records them, and required there. occurredAt more than 15 minutes ago is a late entry and needs reason. Answers 201 with the item's id and tag.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -60321,7 +60453,7 @@
         ]
       },
       "post": {
-        "description": "Needs evidence.custody. 1 to 500 items by itemIds, tags or both; an item is on one open request at a time. terms.reason (required) says why. partyCode, a value of the agency's EvidenceExternalParty picklist, names who receives the items of a TransferPermanently, KeptByParty (a court or a crime laboratory only) or DeliverForDisposition, and partyReference is theirs for an item they kept; destructionMethodCode (EvidenceDestructionMethod) goes with Destroy; reviewOn goes with Retain, one year from now unless given. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you may read it and it covers every item), and orderDirectsDisposition says that it directs itself what becomes of the items: a destruction or return, which neither the agency's days nor the law's then delay, or another kind, which then meets a law that asks for a court's order. orderCourt and orderNumber name an order without the register, one that covers every item of the request (ask for the others apart): it lifts no hold and shortens no time the item is kept. state is what the law of the agency's state asks for, and a 400 where it asks for nothing (evidenceTakesStateTerms of GET /agency/settings). Terms that do not go together are a 400, and what an item needs and lacks is refused for it, evidence.state: ground, on which kept biological evidence may go, with defendantNoticeProvedOn, attorneyNoticeMailedOn and courtNoticeMailedOn for SentenceServed, and for LimitationExpired where somebody was convicted, and retentionNoticeOn for SpecimenSentenceServed and SpecimenAcquitted; ownerNotice and ownerNoticeOn, how and when the owner of unclaimed property was told (AtRelease: at an arrest for a fine-only offense, with the day of the release; OwnerUnknownLowValue: not at all, with fairMarketValue, and not for a Destroy); fairMarketValue and saleNoticeOn for a Sale; returnNoticeOn, the agency's notice of how a firearm taken in an emergency detention is returned, for its Sale. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. 422 evidence.disposition.not-available for a ReturnToOwner, which is not offered yet. It moves no item: the request waits for its sign-offs and an approval.",
+        "description": "Needs evidence.custody. 1 to 500 items by itemIds, tags or both; an item is on one open request at a time. terms.reason (required) says why. partyCode, a value of the agency's EvidenceExternalParty picklist, names who receives the items of a TransferPermanently, KeptByParty (a court or a crime laboratory only) or DeliverForDisposition, and partyReference is theirs for an item they kept; destructionMethodCode (EvidenceDestructionMethod) goes with Destroy; reviewOn goes with Retain, one year from now unless given. recipientNameId goes with ReturnToOwner: the person or organization of the name index whom the items go back to (a 400 for one you could not find there), and when left out of a new request the one owner the reports record for all of its items. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you may read it and it covers every item), and orderDirectsDisposition says that it directs itself what becomes of the items: a destruction or return, which neither the agency's days nor the law's then delay, or another kind, which then meets a law that asks for a court's order. orderCourt and orderNumber name an order without the register, one that covers every item of the request (ask for the others apart): it lifts no hold and shortens no time the item is kept. orderCondition is what such an order makes a return conditional on (that the item stays available for the prosecution, say); the receipt prints it. state is what the law of the agency's state asks for, and a 400 where it asks for nothing (evidenceTakesStateTerms of GET /agency/settings). Terms that do not go together are a 400, and what an item needs and lacks is refused for it, evidence.state: ground, on which kept biological evidence may go, with defendantNoticeProvedOn, attorneyNoticeMailedOn and courtNoticeMailedOn for SentenceServed, and for LimitationExpired where somebody was convicted, and retentionNoticeOn for SpecimenSentenceServed and SpecimenAcquitted (NotKept, where no law has it kept, takes none, and the prosecutor's document says so); none of them for a ReturnToOwner; ownerNotice and ownerNoticeOn, how and when the owner of unclaimed property was told (AtRelease: at an arrest for a fine-only offense, with the day of the release; OwnerUnknownLowValue: not at all, with fairMarketValue, and not for a Destroy); fairMarketValue and saleNoticeOn for a Sale; returnNoticeOn, the agency's notice of how a firearm taken in an emergency detention is returned, for its Sale; returnRequestedOn, the day of the written request for such a firearm, and ownershipContested, whether anyone contests who owns the item, for a ReturnToOwner. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. It moves no item: the request waits for its sign-offs and an approval.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -60352,7 +60484,7 @@
     },
     "/api/v1/evidence-dispositions/{id}": {
       "get": {
-        "description": "Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on the terms in force, blockers the codes of the rules that would refuse its approval now (of a destruction that waits for its witness, their confirmation: not-approved is then an approval set aside, and the destruction has to be corrected before anyone approves the item again), isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), callerMayDecide that you may approve or deny it, and callerMayCarryOut that it is approved and you may carry it out now. Where the state's law asks for more: mayGoOn is the first day it may be carried out, counted from the notices given, and no bar to approving it before; prosecutorMustAttest what the prosecutor's document must say, or their sign-off is still needed; attestationsNeeded what whoever carries it out confirms. outcome says who carried the item out, when and by which event of its chain; awaitsWitness that it is a destruction whose witness has not confirmed it, so that the item is not disposed of yet. stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class, custody reason or seizure basis, or that it was found after it was missing. It is then given again. partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references, prosecutor's particulars and what the state's law asks for are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it.",
+        "description": "Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on the terms in force, blockers the codes of the rules that would refuse its approval now (of a destruction that waits for its witness, their confirmation: not-approved is then an approval set aside, and the destruction has to be corrected before anyone approves the item again), isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), callerMayDecide that you may approve or deny it, and callerMayCarryOut that it is approved and you may carry it out now. Of a ReturnToOwner, terms.recipientNotShown says that it goes back to someone you may not see, recipientMergedSince that the name record was merged into another since the terms were set, and the blocker evidence.disposition.recipient that it is no longer in the name index. Where the state's law asks for more: mayGoOn is the first day it may be carried out, counted from the notices given, and no bar to approving it before; prosecutorMustAttest what the prosecutor's document must say, or their sign-off is still needed; attestationsNeeded what whoever carries it out confirms. outcome says who carried the item out, when and by which event of its chain; awaitsWitness that it is a destruction whose witness has not confirmed it, so that the item is not disposed of yet. stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class, custody reason or seizure basis, or that it was found after it was missing. It is then given again. partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references, prosecutor's particulars and what the state's law asks for are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it, who may see everyone the request gives, or gave before it was changed, its items back to.",
         "parameters": [
           {
             "in": "path",
@@ -60382,7 +60514,7 @@
         ]
       },
       "put": {
-        "description": "Needs evidence.custody and sight of all of the request (422 evidence.disposition.unseen). It replaces every term; the kind is fixed. Terms that differ make a new version, which sets every sign-off and approval aside. Items are added only while nobody has signed off or decided. Once part of the request was carried out nothing is changed or added (422 evidence.disposition.terms-fixed). 422 evidence.disposition.awaits-witness while a destruction of it waits for its witness, who confirms it, or it is set aside by a correction, first. terms.reason (required) says why. partyCode, a value of the agency's EvidenceExternalParty picklist, names who receives the items of a TransferPermanently, KeptByParty (a court or a crime laboratory only) or DeliverForDisposition, and partyReference is theirs for an item they kept; destructionMethodCode (EvidenceDestructionMethod) goes with Destroy; reviewOn goes with Retain, one year from now unless given. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you may read it and it covers every item), and orderDirectsDisposition says that it directs itself what becomes of the items: a destruction or return, which neither the agency's days nor the law's then delay, or another kind, which then meets a law that asks for a court's order. orderCourt and orderNumber name an order without the register, one that covers every item of the request (ask for the others apart): it lifts no hold and shortens no time the item is kept. state is what the law of the agency's state asks for, and a 400 where it asks for nothing (evidenceTakesStateTerms of GET /agency/settings). Terms that do not go together are a 400, and what an item needs and lacks is refused for it, evidence.state: ground, on which kept biological evidence may go, with defendantNoticeProvedOn, attorneyNoticeMailedOn and courtNoticeMailedOn for SentenceServed, and for LimitationExpired where somebody was convicted, and retentionNoticeOn for SpecimenSentenceServed and SpecimenAcquitted; ownerNotice and ownerNoticeOn, how and when the owner of unclaimed property was told (AtRelease: at an arrest for a fine-only offense, with the day of the release; OwnerUnknownLowValue: not at all, with fairMarketValue, and not for a Destroy); fairMarketValue and saleNoticeOn for a Sale; returnNoticeOn, the agency's notice of how a firearm taken in an emergency detention is returned, for its Sale. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
+        "description": "Needs evidence.custody and sight of all of the request (422 evidence.disposition.unseen). It replaces every term; the kind is fixed. Terms that differ make a new version, which sets every sign-off and approval aside. Items are added only while nobody has signed off or decided. Once part of the request was carried out nothing is changed or added (422 evidence.disposition.terms-fixed). 422 evidence.disposition.awaits-witness while a destruction of it waits for its witness, who confirms it, or it is set aside by a correction, first. terms.reason (required) says why. partyCode, a value of the agency's EvidenceExternalParty picklist, names who receives the items of a TransferPermanently, KeptByParty (a court or a crime laboratory only) or DeliverForDisposition, and partyReference is theirs for an item they kept; destructionMethodCode (EvidenceDestructionMethod) goes with Destroy; reviewOn goes with Retain, one year from now unless given. recipientNameId goes with ReturnToOwner: the person or organization of the name index whom the items go back to (a 400 for one you could not find there), and when left out of a new request the one owner the reports record for all of its items. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you may read it and it covers every item), and orderDirectsDisposition says that it directs itself what becomes of the items: a destruction or return, which neither the agency's days nor the law's then delay, or another kind, which then meets a law that asks for a court's order. orderCourt and orderNumber name an order without the register, one that covers every item of the request (ask for the others apart): it lifts no hold and shortens no time the item is kept. orderCondition is what such an order makes a return conditional on (that the item stays available for the prosecution, say); the receipt prints it. state is what the law of the agency's state asks for, and a 400 where it asks for nothing (evidenceTakesStateTerms of GET /agency/settings). Terms that do not go together are a 400, and what an item needs and lacks is refused for it, evidence.state: ground, on which kept biological evidence may go, with defendantNoticeProvedOn, attorneyNoticeMailedOn and courtNoticeMailedOn for SentenceServed, and for LimitationExpired where somebody was convicted, and retentionNoticeOn for SpecimenSentenceServed and SpecimenAcquitted (NotKept, where no law has it kept, takes none, and the prosecutor's document says so); none of them for a ReturnToOwner; ownerNotice and ownerNoticeOn, how and when the owner of unclaimed property was told (AtRelease: at an arrest for a fine-only offense, with the day of the release; OwnerUnknownLowValue: not at all, with fairMarketValue, and not for a Destroy); fairMarketValue and saleNoticeOn for a Sale; returnNoticeOn, the agency's notice of how a firearm taken in an emergency detention is returned, for its Sale; returnRequestedOn, the day of the written request for such a firearm, and ownershipContested, whether anyone contests who owns the item, for a ReturnToOwner. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
         "parameters": [
           {
             "in": "path",
@@ -60466,7 +60598,7 @@
     },
     "/api/v1/evidence-dispositions/{id}/carry-out": {
       "post": {
-        "description": "Needs evidence.custody and sight of all of the request (422 evidence.disposition.unseen). 1 to 200 items. Whoever approved an item, or recorded the prosecutor's sign-off on it, neither carries it out nor witnesses it (422 evidence.separation-of-duties); whoever asked for it may. Everything is checked again as it is now, against the terms approved: a hold placed since, or a report or case reopened, refuses it, and so does an approval that no longer counts (evidence.disposition.not-approved). A Destroy takes witnessUserId, a user of GET /evidence/people, unless the agency's EvidenceDestructionWitness is NotRequired; the item is disposed of once they confirm it through /evidence/confirmations. A DeliverForDisposition, TransferPermanently or KeptByParty takes receipt: personName, needed unless the item is already with the party, their staff or badge personNumber, and the party's reference (not for KeptByParty, whose terms give it). attestations are those of the items' attestationsNeeded, each confirmed (422 with refusals, evidence.disposition.attestation, without; a 400 for one no item needs), and an item is not carried out before its mayGoOn (evidence.state). A field the kind does not take is a 400. occurredAt more than 15 minutes ago is a late entry and needs reason, and is never before the approval (422 evidence.disposition.before-approval). The request is Completed once nothing is left on it. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.person.cannot-act of a witness who may not see the item), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
+        "description": "Needs evidence.custody and sight of all of the request (422 evidence.disposition.unseen). 1 to 200 items. Whoever approved an item, or recorded the prosecutor's sign-off on it, neither carries it out nor witnesses it (422 evidence.separation-of-duties); whoever asked for it may. Everything is checked again as it is now, against the terms approved: a hold placed since, or a report or case reopened, refuses it, and so does an approval that no longer counts (evidence.disposition.not-approved). A Destroy takes witnessUserId, a user of GET /evidence/people, unless the agency's EvidenceDestructionWitness is NotRequired; the item is disposed of once they confirm it through /evidence/confirmations. A DeliverForDisposition, TransferPermanently or KeptByParty takes receipt: personName, needed unless the item is already with the party, their staff or badge personNumber, and the party's reference (not for KeptByParty, whose terms give it). A ReturnToOwner takes identification, the kind that whoever took the items showed, and never its number; receipt.personName is then who took them, where that was not the recipient (required for an organization); a recipient no longer in the name index is 422 evidence.disposition.recipient. attestations are those of the items' attestationsNeeded, each confirmed (422 with refusals, evidence.disposition.attestation, without; a 400 for one no item needs), and an item is not carried out before its mayGoOn (evidence.state). A field the kind does not take is a 400. occurredAt more than 15 minutes ago is a late entry and needs reason, and is never before the approval (422 evidence.disposition.before-approval). The request is Completed once nothing is left on it. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.person.cannot-act of a witness who may not see the item), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
         "parameters": [
           {
             "in": "path",
@@ -60508,7 +60640,7 @@
     },
     "/api/v1/evidence-dispositions/{id}/decisions": {
       "post": {
-        "description": "Needs evidence.approve-disposition and sight of all of the request (422 evidence.disposition.unseen). Nobody decides an item they asked for, signed off, let go of a hold on, or are named in a custody event of (422 evidence.separation-of-duties), whatever their role. An approval checks holds, retention and the law's floors again and needs every sign-off; a denial needs a note and takes the item off the request. 422 evidence.disposition.awaits-witness while a destruction of it waits for its witness, who confirms it, or it is set aside by a correction, first. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
+        "description": "Needs evidence.approve-disposition and sight of all of the request (422 evidence.disposition.unseen). Nobody decides an item they asked for, signed off, let go of a hold on, or are named in a custody event of (422 evidence.separation-of-duties), whatever their role. An approval checks holds, retention and the law's floors again and needs every sign-off, and whom a return goes back to still to be in the name index (422 evidence.disposition.recipient); a denial needs a note and takes the item off the request. 422 evidence.disposition.awaits-witness while a destruction of it waits for its witness, who confirms it, or it is set aside by a correction, first. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
         "parameters": [
           {
             "in": "path",
@@ -61470,7 +61602,7 @@
     },
     "/api/v1/evidence/receipts": {
       "post": {
-        "description": "handOffs names each item and its CheckedOut or HandedOver event, 1 to 200 items handed over in one act (else 422 evidence.receipt.several). For holders of evidence.custody, and for the person who has the items or recorded handing them over. Printed as a later correction left the hand-off; one withdrawn (evidence.receipt.withdrawn), set aside (evidence.receipt.set-aside) or to nobody else (evidence.receipt.not-a-hand-off) is a 422. The items' reports are named only when you may see them. Answers the PDF.",
+        "description": "handOffs names each item and its CheckedOut or HandedOver event, or the ReleasedToOwner event of a return, 1 to 200 items handed over in one act (else 422 evidence.receipt.several). For holders of evidence.custody, and for the person who has the items or recorded handing them over. Printed as a later correction left the hand-off; one withdrawn (evidence.receipt.withdrawn), set aside (evidence.receipt.set-aside) or to nobody else (evidence.receipt.not-a-hand-off) is a 422. The receipt of a return names whom the items went back to, who took them and what identification they showed: a victim with a pseudonym by the pseudonym, and a juvenile marked as one. It is not printed for someone who may not see another recipient, or one the request named before (422 evidence.disposition.unseen). The items' reports are named only when you may see them. Answers the PDF.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -71043,7 +71175,7 @@
     },
     "/api/v1/names/relink": {
       "post": {
-        "description": "recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty; a party also needs protection-order.write). Needs name.read. The report's snapshot of the person is kept; a NIBRS victim's or offender's age, sex, race and ethnicity become the new person's. A business, financial institution, government, religious organization or other NIBRS victim moves only to another organization and takes nothing from it (422 name.link.organization); an individual or officer victim and an offender only to a person (422 name.link.person). Not from a retired name (422 name.merged).",
+        "description": "recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty, WarrantSubject, FieldContactPerson, EvidenceRecipient; the last four also need protection-order.write, warrant.write, field-contact.write and evidence.custody). An EvidenceRecipient is moved on its disposition request: new terms, signed off and approved again (422 evidence.disposition.unseen without sight of all of it, evidence.disposition.terms-fixed once part was carried out). Needs name.read. The report's snapshot of the person is kept; a NIBRS victim's or offender's age, sex, race and ethnicity become the new person's. A business, financial institution, government, religious organization or other NIBRS victim moves only to another organization and takes nothing from it (422 name.link.organization); an individual or officer victim and an offender only to a person (422 name.link.person). Not from a retired name (422 name.merged).",
         "requestBody": {
           "content": {
             "application/json": {
@@ -72370,7 +72502,7 @@
     },
     "/api/v1/names/{id}/links": {
       "get": {
-        "description": "Arrests, citations, prosecutor filings, report involvements, NIBRS victims and offenders, property owners and protection order parties, each of a type you may read. Needs name.read (the name is read first) and name.merge.",
+        "description": "Arrests, citations, prosecutor filings, report involvements, NIBRS victims and offenders, property owners and protection order parties, warrants' subjects, people of field contacts and the recipients of evidence, each of a type you may read. isFixed says that one cannot be moved any more. Needs name.read (the name is read first) and name.merge.",
         "parameters": [
           {
             "in": "path",

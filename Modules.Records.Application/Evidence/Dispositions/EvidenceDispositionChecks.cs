@@ -65,6 +65,7 @@ internal sealed class EvidenceDispositionChecks
                 .ToListAsync(cancellationToken))
             .ToLookup(s => s.EvidenceItemId, s => s.RecordedByUserId);
         var releasedBy = await ReleasedByAsync(db, agencyId, items, cancellationToken);
+        var stolen = await EvidenceStolenProperty.AmongAsync(db, agencyId, items.Select(i => i.PropertyItemId), cancellationToken);
 
         return new EvidenceDispositionChecks(
             items.ToDictionary(i => i.Id, i => new EvidenceDispositionFacts(
@@ -76,7 +77,7 @@ internal sealed class EvidenceDispositionChecks
                     || chains[i.Id].Any(e => e.OldCustodyReason == EvidenceCustodyReason.Evidence),
                 (holds.GetValueOrDefault(i.Id) ?? []).Select(h => new EvidenceHoldOnItem(h.Reason, h.IsDerived, h.CourtOrderId)).ToList(),
                 standings[i.Id], eligibility.TakenInOn(i), eligibility.Floors, signOffs, eligibility.Today,
-                i.CustodyReason, i.SeizureBasis, laws)),
+                i.CustodyReason, i.SeizureBasis, stolen.Contains(i.PropertyItemId), i.IsFromPawnshop, laws)),
             items.ToDictionary(i => i.Id, i => new EvidenceItemPeople(
                 EvidenceSeparation.HandledBy(chains[i.Id]), signedOff[i.Id].ToHashSet(), releasedBy[i.Id].ToHashSet())));
     }

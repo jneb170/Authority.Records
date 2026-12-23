@@ -238,7 +238,8 @@ public sealed record EvidenceClassification(
     /// <summary>
     /// The classification with codes trimmed, or a refusal: a known reason and class and a category; a seizure basis only where
     /// the state offers it and only on a firearm or weapon, where it is then required; a pawnshop flag only where the state records
-    /// it and only on an item the agency recorded as stolen, where it is then required (D2; the handler says which the item is).
+    /// it and only on an item the agency recorded as stolen, or as recovered, where it is then required (D2; the handler says which the
+    /// item is).
     /// </summary>
     public static EvidenceClassification Checked(EvidenceClassification? value, EvidenceStateRules rules)
     {
@@ -267,7 +268,7 @@ public sealed record EvidenceClassification(
             if (!rules.RecordsPawnshop)
                 throw new DomainException("evidence.pawnshop", "The agency's state does not record whether an item came from a pawnshop.");
             if (!rules.RecordedStolen)
-                throw new DomainException("evidence.pawnshop", "Whether it came from a pawnshop is recorded only for an item recorded as stolen.");
+                throw new DomainException("evidence.pawnshop", "Whether it came from a pawnshop is recorded only for an item recorded as stolen or recovered.");
         }
         else if (rules.RecordsPawnshop && rules.RecordedStolen)
             throw new DomainException("evidence.pawnshop", "Record whether the stolen item came from a pawnshop.");
@@ -279,7 +280,7 @@ public sealed record EvidenceClassification(
 /// <summary>
 /// The facts outside the item that the intake fields depend on (D2): the seizure bases and the pawnshop flag the agency's state
 /// records (<c>StateProfile.EvidenceSeizureBases</c>, <c>StateProfile.RecordsEvidencePawnshopFlag</c>), and whether the agency
-/// recorded the property item as stolen.
+/// recorded the property item as stolen, or as recovered.
 /// </summary>
 public sealed record EvidenceStateRules(IReadOnlyCollection<EvidenceSeizureBasis> SeizureBases, bool RecordsPawnshop, bool RecordedStolen)
 {

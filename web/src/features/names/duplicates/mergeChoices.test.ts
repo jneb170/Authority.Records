@@ -32,6 +32,7 @@ const side = (over: Partial<MergeSide> = {}): MergeSide => ({
   protectionOrders: null,
   warrants: null,
   fieldContacts: null,
+  evidenceReturns: null,
   ...over,
 });
 
@@ -82,6 +83,14 @@ describe('mergeChoices', () => {
     expect(
       linkedCounts(side({ arrests: null, citations: null, filings: null, involvements: null, nibrsSegments: null })),
     ).toBe('');
+    // Evidence to give back to them (roadmap 1.11): said, as 0 too, to who works on it, and to nobody else that there is any.
+    expect(
+      [2, 0, null].map((evidenceReturns) =>
+        linkedCounts(
+          side({ arrests: null, citations: null, filings: null, involvements: null, nibrsSegments: null, evidenceReturns }),
+        ),
+      ),
+    ).toEqual(['2 evidence returns', '0 evidence returns', '']);
     expect(ownCounts(side())).toBe('1 photo, 4 detail rows');
     // The agency's files (roadmap 1.8, D35): said when there are some; none is left unsaid, since the count leaves out
     // files the reviewer may not be told of.

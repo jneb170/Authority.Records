@@ -1,3 +1,5 @@
+using Modules.Records.Application.Evidence.Dispositions;
+using Modules.Records.Application.Release.Pseudonyms;
 using System.Globalization;
 using System.Text;
 using FluentValidation;
@@ -61,6 +63,8 @@ public sealed record EvidenceHandOffInput(Guid ItemId, Guid EventId);
 /// sign. One receipt covers one hand-off, of one item or a batch: the items must have gone together from one person to one receiver.
 /// It prints the hand-off as a later correction left it; one withdrawn or set aside has no receipt. The output of the log names the
 /// events, which is how the receipt's number is found from the hand-off (owner, 9 December 2026: an event cannot carry it, D6).
+/// A return to the owner has one too (D17): whom the items went back to, who took them and what they showed, and the court's order and its
+/// condition where the request names one.
 /// </summary>
 /// <remarks>
 /// Needs, besides <c>records.print</c>, <c>evidence.custody</c>, or to have the item, or to have recorded handing it over: an officer
@@ -375,7 +379,7 @@ public sealed class PrintEvidenceReceiptHandler(
         var given = await db.EvidenceItems.AsNoTracking()
             .Where(i => i.AgencyId == agencyId && itemIds.Contains(i.Id) && db.EvidenceCustodyEvents.Any(e => e.AgencyId == agencyId
                 && e.EvidenceItemId == i.Id && eventIds.Contains(e.Id) && e.RecordedByUserId == me
-                && (e.Kind == EvidenceCustodyKind.CheckedOut || e.Kind == EvidenceCustodyKind.HandedOver)))
+                && (e.Kind == EvidenceCustodyKind.CheckedOut || e.Kind == EvidenceCustodyKind.HandedOver || e.Kind == EvidenceCustodyKind.ReleasedToOwner)))
             .WhereEvidenceReportAllows(db.Access, i => i.OwnerId)
             .ToListAsync(cancellationToken);
         var gave = given.Select(i => i.Id).ToHashSet();
@@ -396,8 +400,13 @@ public sealed class PrintEvidenceReceiptHandler(
             throw new DomainException("evidence.receipt.several", 
                 "One receipt covers items handed over together, to one receiver, for one purpose and due date. Print these separately.");
 
+        var returned = handOff.Event.Kind == EvidenceCustodyKind.ReleasedToOwner ? await ReturnedAsync(agencyId, handOff.Event, items.Values, cancellationToken) : null;
+
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
+        // Marked as the other prints mark a juvenile (1.7), by the recipient's age the day they were given it back.
+        var toJuvenile = returned is not null && Printing.Export.ExportContext.WasJuvenile([returned.RecipientBorn],
+            [AgencyTimeZone.ToAgencyTime(DateTime.SpecifyKind(handOff.Event.OccurredAtUtc, DateTimeKind.Utc), printer.Zone)], printer.AdultCriminalAge);
         var reports = await EvidencePrintRules.ReportsAsync(db, items.Values, cancellationToken);
         var words = await EvidencePrintRules.WordsAsync(db, agencyId, cancellationToken);
 
@@ -408,31 +417,100 @@ public sealed class PrintEvidenceReceiptHandler(
         await db.SaveChangesAsync(cancellationToken);
 
         return new RecordReport(
-            await printer.HeaderAsync(reservation, recipient: null, containsJuvenile: false, cancellationToken),
-            "Evidence hand-off receipt",
+            await printer.HeaderAsync(reservation, recipient: null, containsJuvenile: toJuvenile, cancellationToken),
+            returned is null ? "Evidence hand-off receipt" : "Evidence return receipt",
             handOffs.Count == 1 ? $"Evidence {handOffs[0].Item.TagNumber}" : $"{handOffs.Count} evidence items",
             Watermark: null,
-            Sections(printer, handOff, handOffs.OrderBy(h => h.Item.TagNumber, StringComparer.Ordinal).ToList(), reports, words),
+            Sections(printer, handOff, returned, toJuvenile, returned?.Pseudonyms is { } pseudonyms ? await printer.PseudonymNoteAsync(pseudonyms, cancellationToken) : null,
+                handOffs.OrderBy(h => h.Item.TagNumber, StringComparer.Ordinal).ToList(), reports, words),
             NotIncluded: [])
         {
             AlsoNames = EvidencePrintRules.ReportsNamed(items.Values, reports).ToList(),
         };
     }
 
-    private static IReadOnlyList<ReportSection> Sections(ReportPrinter printer, EvidenceHandOff handOff,
+    /// <summary>A return as its receipt says it: whom it went back to, who took it for them, and the order it was made on.</summary>
+    /// <param name="RecipientBorn">Their date of birth, which only marks the page as a juvenile's; null for an organization.</param>
+    /// <param name="Pseudonyms">The pseudonyms in force that the receipt names a victim by one of; null where it says everything as it was typed.</param>
+    private sealed record Return(
+        string Recipient, string? TakenBy, string? Order, string? Condition, DateTime? RecipientBorn, PseudonymSubstitution? Pseudonyms = null);
+
+    /// <summary>
+    /// What the request says of a return, on the terms it was carried out on. A victim with a pseudonym on a report of the items, or whom the
+    /// name index's screens show by one, is printed by it to everyone, whatever the agency's screens show, as on every print (1.27): the receipt
+    /// names the report beside them. Whoever took it for them is then not named, and what was typed of the order says it neither. Nor does what was
+    /// typed name such a victim the request gave the items back to before it was changed. Of anyone else the caller may not see in the name index,
+    /// the recipient or one before, they print no receipt.
+    /// </summary>
+    private async Task<Return> ReturnedAsync(
+        Guid agencyId, EvidenceCustodyEvent release, IReadOnlyCollection<EvidenceItem> items, CancellationToken cancellationToken)
+    {
+        var request = await db.EvidenceDispositionRequests.AsNoTracking().Include(r => r.TermsVersions)
+            .SingleAsync(r => r.AgencyId == agencyId && r.Id == release.DispositionRequestId, cancellationToken);
+        var terms = request.TermsInForce;
+        var order = request.Terms.NamesAnOrder ? EvidencePrintRules.OneLine($"{terms.OrderCourt}, {terms.OrderNumber}") : null;
+        var condition = terms.OrderCondition is { } text ? EvidencePrintRules.OneLine(text) : null;
+        var incidents = new List<Guid?>();
+        foreach (var (ownerType, ownerId) in items.Select(i => (i.OwnerType, i.OwnerId)).Distinct())
+            incidents.AddRange(await ScreenPseudonyms.IncidentsOfAsync(db, ownerType, ownerId, cancellationToken));
+        // Everyone any version of the terms named, by the record they have now: what was typed may be of one before.
+        var everNamed = (await EvidenceRecipients.SurvivorsAsync(db, request.JurisdictionId,
+            request.TermsVersions.Select(t => t.RecipientNameId).Append(request.RecipientNameId).OfType<Guid>().ToList(), cancellationToken)).Values.Distinct().ToList();
+        foreach (var nameId in everNamed)
+            incidents.AddRange((await ScreenPseudonyms.IncidentsProtectingNameAsync(db, currentUser, nameId, cancellationToken)).Cast<Guid?>());
+        var pseudonyms = (await PrintPseudonyms.LoadAsync(db, incidents, cancellationToken)).For(incidents);
+        var taker = release.ReceivedByName is { } name ? EvidencePrintRules.OneLine(name) : null;
+        var (orderSaid, conditionSaid, takerSaid) = (pseudonyms.Text(order), pseudonyms.Text(condition), pseudonyms.Text(taker));
+        if ((await EvidenceRecipients.UnseenAsync(db, currentUser, request.JurisdictionId, everNamed, cancellationToken)).Any(id => pseudonyms.VictimOf(id) is null))
+            throw new DomainException(EvidenceDispositionAccess.UnseenCode, EvidenceDispositionAccess.UnseenMessage);
+        DateTime? born = null;
+        if (request.RecipientNameId is { } recipientId)
+        {
+            born = await db.Names.AsNoTracking().ReadToDecide(db.Access).Where(n => n.Id == recipientId).Select(n => n.DateOfBirth).FirstOrDefaultAsync(cancellationToken);
+            if (pseudonyms.VictimOf(recipientId, release.RecipientName, born) is { } victim)
+                return new Return(victim.NameCell, null, orderSaid, conditionSaid, born, pseudonyms);
+        }
+        return new Return(EvidencePrintRules.OneLine(release.RecipientName!), takerSaid, orderSaid, conditionSaid, born,
+            (orderSaid, conditionSaid, takerSaid) == (order, condition, taker) ? null : pseudonyms);
+    }
+
+    private static string Shown(EvidenceIdentification? identification) => identification switch
+    {
+        EvidenceIdentification.DriverLicense => "Driver license",
+        EvidenceIdentification.StateIdentificationCard => "State identification card",
+        EvidenceIdentification.Passport => "Passport",
+        EvidenceIdentification.MilitaryIdentification => "Military identification",
+        EvidenceIdentification.TribalIdentification => "Tribal identification",
+        EvidenceIdentification.ForeignIdentification => "Foreign government identification",
+        _ => "Other photo identification",
+    };
+
+    private static IReadOnlyList<ReportSection> Sections(ReportPrinter printer, EvidenceHandOff handOff, Return? returned, bool toJuvenile, ReportNote? pseudonymNote,
         IReadOnlyList<(EvidenceItem Item, EvidenceHandOff HandOff)> items, IReadOnlyDictionary<Guid, string> reports, Func<string, string, string> words)
     {
         var giver = Person(handOff.GivenBy);
-        var (receiver, organisation) = handOff.To.Party is { } party
-            ? (Named(party.PersonName, party.PersonNumber), words(PicklistTypes.EvidenceExternalParty, party.PartyCode))
-            : (Person(handOff.To.User!), printer.Settings.HeaderText);
+        var (receiver, organisation) = returned is not null
+            ? (returned.TakenBy ?? returned.Recipient, returned.TakenBy is null ? null : $"for {returned.Recipient}")
+            : handOff.To!.Party is { } party
+                ? (Named(party.PersonName, party.PersonNumber), words(PicklistTypes.EvidenceExternalParty, party.PartyCode))
+                : (Person(handOff.To.User!), printer.Settings.HeaderText);
         var late = handOff.Event.IsLateEntry ? $" (entered late, {printer.Time(handOff.Event.RecordedAtUtc)})" : "";
 
         return
         [
-            new("hand-off", "Hand-off",
+            new("hand-off", returned is null ? "Hand-off" : "Return",
             [
-                new ReportFields(
+                returned is not null ? new ReportFields(
+                [
+                    new("Returned", printer.Time(handOff.Event.OccurredAtUtc) + late),
+                    new("Items", items.Count.ToString(CultureInfo.InvariantCulture)),
+                    new("From", $"{giver}, {printer.Settings.HeaderText}"),
+                    new("Returned to", returned.Recipient + (toJuvenile ? " (JUVENILE)" : "")),
+                    new("Taken by", returned.TakenBy),
+                    new("Identification shown", Shown(handOff.Event.IdentificationSeen)),
+                    new("Court order", returned.Order),
+                    new("Condition of the order", returned.Condition),
+                ]) : new ReportFields(
                 [
                     new("Handed over", printer.Time(handOff.Event.OccurredAtUtc) + late),
                     new("Items", items.Count.ToString(CultureInfo.InvariantCulture)),
@@ -444,6 +522,7 @@ public sealed class PrintEvidenceReceiptHandler(
                     new("Receiver's reference", handOff.ExternalReference is { } reference ? EvidencePrintRules.OneLine(reference) : null),
                 ]),
                 .. handOff.IsCorrected ? [new ReportNote("Printed as a later correction recorded it.")] : Array.Empty<ReportBlock>(),
+                .. pseudonymNote is not null ? [pseudonymNote] : Array.Empty<ReportBlock>(),
             ]),
             new("items", "Items",
             [

@@ -4,6 +4,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Scopes;
+using Modules.Records.Application.Evidence.Dispositions;
+using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Involvements;
@@ -23,13 +25,18 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
     private readonly ICurrentUserContext _currentUser;
+    private readonly IUserLookupService _userNames;
+    private readonly IAgencyTimeZoneProvider _timeZones;
 
-    public RelinkNameRecordHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser)
+    public RelinkNameRecordHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser,
+        IUserLookupService userNames, IAgencyTimeZoneProvider timeZones)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
         _currentUser = currentUser;
+        _userNames = userNames;
+        _timeZones = timeZones;
     }
 
     public async Task<RelinkNameRecordResult> Handle(RelinkNameRecordCommand request, CancellationToken cancellationToken)
@@ -66,6 +73,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
             NameLinkRecordTypes.ProtectionOrderParty => access.CanReadProtectionOrders,
             NameLinkRecordTypes.WarrantSubject => access.CanReadWarrants,
             NameLinkRecordTypes.FieldContactPerson => access.CanReadFieldContacts,
+            NameLinkRecordTypes.EvidenceRecipient => _currentUser.HasPermission(Permissions.EvidenceRead),
             _ => true, // involvements check their report below
         };
         if (!readable)
@@ -230,6 +238,29 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     contact.Persons.Where(p => p.Id != request.RecordId).Select(p => p.NameId), alreadyThere, cancellationToken);
                 if (contact.MovePerson(request.FromNameId, target.Id, null, reason, userId, lockTimeout) is null)
                     throw new DomainException("name.link.duplicate", alreadyThere);
+                await _db.SaveChangesAsync(cancellationToken);
+                break;
+
+            case NameLinkRecordTypes.EvidenceRecipient:
+                // Relinking changes who a disposition request gives evidence back to (roadmap 1.11, D17), so it needs what changing the request
+                // does: evidence custody, and sight of all of it. The sign-offs and the approval are asked again.
+                if (!_currentUser.HasPermission(Permissions.EvidenceCustody))
+                    throw new UnauthorizedAccessException("You don't have permission to do this.");
+                var evidenceAgencyId = EvidenceItemRules.RequireAgency(_tenantProvider);
+                var disposition = await EvidenceDispositionAccess.FindOrDefaultAsync(
+                    _db, _currentUser, evidenceAgencyId, userId, request.RecordId, cancellationToken);
+                // A recipient the caller may not see is answered as a wrong guess at them is; one before whom they may not see, as any part of the
+                // request out of their sight.
+                if (disposition is null || disposition.Request.RecipientNameId != request.FromNameId
+                    || await EvidenceRecipients.IsUnseenAsync(_db, _currentUser, jurisdictionId, request.FromNameId, cancellationToken))
+                    throw NotFound();
+                disposition.RequireSeesAll();
+                var recipient = await EvidenceRecipients.FindAsync(_db, _currentUser, jurisdictionId, target.Id, cancellationToken)
+                    ?? throw new DomainException("name.link.target", "The name to move the record to was not found.");
+                var now = DateTime.UtcNow;
+                disposition.Request.RelinkRecipient(request.FromNameId, recipient.NameId, recipient.Name, reason,
+                    await EvidenceItemRules.ActorAsync(_tenantProvider, _userNames, cancellationToken), now,
+                    EvidenceItemRules.AgencyDate(_timeZones, evidenceAgencyId, now));
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 

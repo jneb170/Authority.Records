@@ -177,7 +177,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 1,
         ["Names/Merging/Commands/UnmergeName/UnmergeNameHandler.cs"] = 1,
         ["Names/Merging/NameMergeLinkView.cs"] = 1,
-        ["Names/Merging/Queries/GetNameLinks/GetNameLinksHandler.cs"] = 1,
+        // The second read there (roadmap 1.11 PR 5b-2, D17) is of the items on the evidence requests the reader sees an item of: the reports they
+        // were taken in from, read only to decide whether the link is withheld for a victim's pseudonym on one of them (1.27).
+        ["Names/Merging/Queries/GetNameLinks/GetNameLinksHandler.cs"] = 2,
         // The merge preview counts links per agency the way NameMergeLinkView does (D35): through WhereRestrictionsAllow
         // in a helper, and the record ids it reads come from rows filtered by it.
         ["Names/Merging/Queries/GetNameMergePreview/GetNameMergePreviewHandler.cs"] = 5,
@@ -320,6 +322,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Printing/Reports/PrintIncidentReportCommand.cs"] = 1,
         // A name merge moves the person's links on every record (D44); what the reviewer is told is counted as they see it.
         ["Names/Merging/NameMergeLinkView.cs"] = 1,
+        // Whom evidence goes back to (roadmap 1.11 PR 5b-2, D17): the record a name was merged into, and the records merged into it, are followed
+        // past the caller's sight by id only. Whoever is found that way is then looked for as the caller sees names, and nothing of the others is shown.
+        ["Evidence/Dispositions/EvidenceRecipients.cs"] = 2,
         // A court order's record is found to apply the order to it, whatever the clerk may see (roadmap 1.20).
         ["CourtOrderRegister/CourtOrderCommands.cs"] = 1,
         // A vehicle on any agency's field contact is not deleted and keeps an identifier (roadmap 1.17 PR 4a); the refusal is

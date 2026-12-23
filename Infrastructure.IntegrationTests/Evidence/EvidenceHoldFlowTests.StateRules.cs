@@ -308,16 +308,4 @@ public sealed partial class EvidenceHoldFlowTests
         var trail = await db.Set<Shared.Infrastructure.Outbox.OutboxMessage>().Select(m => m.Content).ToListAsync();
         Assert.DoesNotContain(trail, t => t.Contains("SentenceServed", StringComparison.Ordinal) || t.Contains("Zebra", StringComparison.Ordinal) || t.Contains("296th", StringComparison.Ordinal));
     }
-
-    [Fact]
-    public async Task A_return_to_the_owner_is_offered_nowhere_yet()
-    {
-        var held = await OldItemAsync(await RoomAsync());
-        foreach (var state in new[] { "OK", "TX" })
-        {
-            await SetAsync(ConfigurationKeys.AgencyState, state);
-            Assert.Equal(EvidenceDispositionCodes.NotAvailable,
-                await CodeAsync(() => AskAsync(EvidenceDispositionKind.ReturnToOwner, new EvidenceDispositionTerms("Its owner asked."), held.Item)));
-        }
-    }
 }

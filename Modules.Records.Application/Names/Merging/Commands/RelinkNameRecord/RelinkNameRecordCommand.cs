@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 /// <summary>
 /// Moves one of the user's agency's records from one master name to another, when the wrong person
 /// was chosen: an arrest's arrested person, a citation's or filing's defendant, a report
-/// involvement, or a NIBRS victim or offender on an incident. For an arrest, citation, filing or
+/// involvement, a NIBRS victim or offender on an incident, or whom a disposition request gives evidence back to. For an arrest, citation, filing or
 /// involvement, the report's snapshot of the person as recorded at the time is not changed; only
 /// the index link moves. A NIBRS victim's or offender's age, sex, race and ethnicity carried over
 /// from the previous person are replaced by the new person's, which is an edit of the report (see
@@ -30,13 +30,13 @@ public sealed record RelinkNameRecordCommand(
     /// Both names and the record moved, so a row says what was moved from whom to whom, refused or not (1.25 PR 12c: the
     /// route lets a caller name any record). The names come first, so the row is filed under the name moved from. A NIBRS
     /// victim or offender, a property owner and a protection order party are recorded by their own row's id, with no
-    /// record type of their own (<c>Unknown</c>).
+    /// record type of their own (<c>Unknown</c>); whom evidence goes back to, by the disposition request, which the row is found under too.
     /// </summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() =>
     [
         AuditSubject.ById(AuditSubjects.Name, FromNameId),
         AuditSubject.ById(AuditSubjects.Name, ToNameId),
-        AuditSubject.ById(AuditSubjects.FromOwnerType(RecordType), RecordId),
+        AuditSubject.ById(RecordType == NameLinkRecordTypes.EvidenceRecipient ? AuditSubjects.EvidenceDisposition : AuditSubjects.FromOwnerType(RecordType), RecordId),
     ];
 }
 

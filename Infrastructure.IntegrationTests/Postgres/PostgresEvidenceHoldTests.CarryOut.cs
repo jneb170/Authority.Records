@@ -109,7 +109,7 @@ public sealed partial class PostgresEvidenceHoldTests
     {
         await using var db = ActingAs(Custodian, beforeSaving);
         // Nothing here is restricted, so what the witness may see is not asked.
-        var handler = new CarryOutEvidenceDispositionHandler(db, As(Custodian), Names, new OneOfficer(), new DefaultRoles(), null!, new Utc());
+        var handler = new CarryOutEvidenceDispositionHandler(db, As(Custodian), new TestCurrentUser(), Names, new OneOfficer(), new DefaultRoles(), null!, new Utc());
         return await handler.Handle(new CarryOutEvidenceDispositionCommand(request, 1, [itemId], Witness.UserId), CancellationToken.None);
     }
 

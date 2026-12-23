@@ -589,6 +589,11 @@ public sealed partial class EvidenceCustodyFlowTests : MasterIndexHarness, IDisp
         var stolen = Intake(recoveredOn, recovered, locations["MAIN-DROP"]);
         Assert.Equal("evidence.pawnshop", (await Assert.ThrowsAsync<DomainException>(() => TakeInAsync(stolen, Investigator))).Code);
         Assert.True((await ItemOfAsync((await TakeInAsync(stolen with { IsFromPawnshop = true }, Investigator)).Id)).IsFromPawnshop);
+        // So does one it only recovered: it was stolen too, from a victim whose report another agency has.
+        var (onlyRecoveredOn, onlyRecovered) = await IncidentItemAsync(roleValue: NibrsCodes.LossRecovered);
+        var theirs = Intake(onlyRecoveredOn, onlyRecovered, locations["MAIN-DROP"]);
+        Assert.Equal("evidence.pawnshop", (await Assert.ThrowsAsync<DomainException>(() => TakeInAsync(theirs, Investigator))).Code);
+        Assert.False((await ItemOfAsync((await TakeInAsync(theirs with { IsFromPawnshop = false }, Investigator)).Id)).IsFromPawnshop);
 
         // Another state records neither: both are refused, and a firearm goes in without a basis.
         await SetAsync(ConfigurationKeys.AgencyState, "OK");
