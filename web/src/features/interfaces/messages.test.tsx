@@ -700,16 +700,22 @@ it('tells who may not know of court orders that it is not everything, and nothin
   deliveries = { connections: [delivery({ waiting: null })], courtOrdersLeftOut: true, mayListRecords: false };
   monitor();
   const section = await sendingSection();
-  expect(section).toHaveTextContent('Records under a court order are not all told of here, whether or not there are any');
+  expect(section).toHaveTextContent(
+    'Records under a court order are not all told of here, whether or not there are any',
+  );
   expect(section).not.toHaveTextContent('wait');
   expect(section).not.toHaveTextContent('0');
 });
 
 it('sends the records of one failure again once that is confirmed', async () => {
-  deliveries.connections = [delivery({ failures: [refused, { ...refused, reasonKey: 'b', reason: 'Another.', records: 1 }] })];
+  deliveries.connections = [
+    delivery({ failures: [refused, { ...refused, reasonKey: 'b', reason: 'Another.', records: 1 }] }),
+  ];
   post.mockResolvedValue({ records: 2, left: 0 });
   monitor();
-  await userEvent.click(await screen.findByRole('button', { name: 'Send 2 again to County jail: Not one of our codes.' }));
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Send 2 again to County jail: Not one of our codes.' }),
+  );
   const dialog = await screen.findByRole('alertdialog', { name: 'Send 2 records again?' });
   expect(post).not.toHaveBeenCalled();
   await userEvent.click(within(dialog).getByRole('button', { name: 'Send again' }));
@@ -724,7 +730,12 @@ it('sends the records of one failure again once that is confirmed', async () => 
 
 it('says why nothing can be sent again, and offers it to nobody who may not', async () => {
   deliveries.connections = [
-    delivery({ status: 'Paused', waiting: 3, failures: [refused], sendAgainRefusal: 'The connection is paused. Turn it on first.' }),
+    delivery({
+      status: 'Paused',
+      waiting: 3,
+      failures: [refused],
+      sendAgainRefusal: 'The connection is paused. Turn it on first.',
+    }),
   ];
   const first = monitor();
   const section = await sendingSection();

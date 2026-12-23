@@ -87,8 +87,8 @@ export function DeliveriesSection({
       </div>
       {deliveries.data?.courtOrdersLeftOut && shown.length > 0 && (
         <p className={styles.note}>
-          Records under a court order are not all told of here, whether or not there are any: only who carries orders out
-          and reads the register of them is told.
+          Records under a court order are not all told of here, whether or not there are any: only who carries orders
+          out and reads the register of them is told.
         </p>
       )}
       <ul className={styles.groups} aria-busy={deliveries.isPlaceholderData}>
@@ -140,7 +140,8 @@ function DeliveryCard({
   onAsk: (failure: SendFailure) => void;
 }) {
   const isBad = needsAttention(d);
-  const waits = d.status === 'Paused' || (d.waiting ?? 0) > 0;
+  const waiting = d.waiting ?? 0;
+  const waits = d.status === 'Paused' || waiting > 0;
   const Icon = isBad ? AlertTriangle : waits ? Clock : CheckCircle2;
   return (
     <li className={`${styles.group} ${isBad ? styles.groupFailed : ''}`}>
@@ -154,7 +155,11 @@ function DeliveryCard({
             {when(d.problem.nextTryUtc)} to see whether it takes them again.
           </p>
         )}
-        {(d.waiting ?? 0) > 0 && <p>{recordCount(d.waiting!)} {d.waiting === 1 ? 'waits' : 'wait'} to be sent.</p>}
+        {waiting > 0 && (
+          <p>
+            {recordCount(waiting)} {waiting === 1 ? 'waits' : 'wait'} to be sent.
+          </p>
+        )}
         {d.late > 0 && (
           <p>
             {count(d.late)} should have been sent by now. The part of the server that does it may have stopped: tell
