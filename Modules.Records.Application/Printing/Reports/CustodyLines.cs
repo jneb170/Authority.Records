@@ -61,6 +61,8 @@ internal static class CustodyLines
             // Said even when it is not recorded: whoever reviews the report looks for it.
             Add(ArrestCustodyFields.ParentToldAt, Time(juvenile.ParentToldAt) ?? (juvenile.Applies ? "Not recorded" : null));
             Add(ArrestCustodyFields.ParentNote, Relative(juvenile.ParentNote));
+            if (juvenile.NamesWithheld)
+                lines.Add(new ReportField("Relatives' names", PseudonymSubstitution.WithheldCell));
             Add(ArrestCustodyFields.CourtOfficeToldAt, Time(juvenile.CourtOfficeToldAt));
             Add(ArrestCustodyFields.StatementWarnedAt, Time(juvenile.StatementWarnedAt));
             Add(ArrestCustodyFields.StatementWarnedBy, text(juvenile.StatementWarnedBy));

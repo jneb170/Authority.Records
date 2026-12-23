@@ -117,10 +117,11 @@ internal sealed class ArrestReportBuilder(
         var person = arrest.AtTimeOfName;
         var age = PersonAge.On(person?.DateOfBirth, arrest.ArrestedAt.Date);
         // Marked juvenile by the export's fail-safe rule: either known date of birth (the snapshot, else the linked
-        // name's), at the arrest, the primary incident's occurred date or a charge's offense date.
+        // name's), at the arrest, the primary incident's occurred date or a charge's offense date; or restricted as a juvenile's,
+        // which counts every linked incident.
         var facts = new Export.LinkedRecordFacts(db);
         await facts.LoadAsync([arrest.NameId], [], cancellationToken, [arrest.Id]);
-        var juvenile = Export.ExportContext.WasJuvenile(
+        var juvenile = facts.IsRestrictedAsJuvenile(arrest.Id) || Export.ExportContext.WasJuvenile(
             [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.ConductOfArrest(arrest.Id, p.Zone)],
             p.AdultCriminalAge);
         string? location = null;

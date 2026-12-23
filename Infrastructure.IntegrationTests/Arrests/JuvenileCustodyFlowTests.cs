@@ -5,6 +5,7 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Common;
@@ -154,6 +155,16 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
             await db.SaveChangesAsync();
         }
         Assert.True((await ReadAsync(arrestId)).Juvenile!.Applies);
+
+        // Neither the arrest's date nor its primary incident tells it, so the file and the print go by the restriction.
+        Now = ArrestedAt.AddHours(9);
+        Assert.Equal([arrestId], await JuvenileDueAsync());
+        var file = await Send(new ExportArrestListCommand(new GetArrestsPageQuery(JuvenileDue: true)));
+        Assert.DoesNotContain("A26-0001", Encoding.UTF8.GetString(file.Content));
+        Assert.DoesNotContain("A26-0001", Encoding.UTF8.GetString((await Send(new ExportArrestListCommand(new GetArrestsPageQuery()))).Content));
+        var printed = await Send(new PrintArrestReportCommand(arrestId));
+        Assert.Contains(printed.Sections[0].Blocks.OfType<ReportFields>().SelectMany(f => f.Fields),
+            f => f.Label == "Person" && f.Value!.EndsWith("(JUVENILE)", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -187,6 +198,40 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
         Assert.Equal((false, 0), (adult.Juvenile!.Applies, adult.Juvenile.Clocks.Count));
         Assert.NotNull(adult.Juvenile.ParentToldAt);
         Assert.NotNull((await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail))).Juvenile);
+        Assert.Null((await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail, Juvenile: new()))).Juvenile);
+    }
+
+    /// <summary>
+    /// The arrest opens to everybody who reads arrests once it is no juvenile's: a date was corrected, or another person put on it. The names of
+    /// a child's relatives stay with those who may see juveniles' records, and one who was not shown them does not clear them unawares.
+    /// </summary>
+    [Fact]
+    public async Task Once_the_arrest_is_no_juveniles_the_relatives_names_are_shown_to_those_who_may_see_juveniles_only()
+    {
+        var arrestId = await JuvenileAsync();
+        Now = ArrestedAt.AddHours(9);
+        ActWith(Permissions.All.ToHashSet());
+        var names = new JuvenileCustodyInput(ParentName: "Quillon Parentname", ParentRelation: JuvenileAdults.Parent, ParentToldAt: After(1), ParentNote: "Quillon called back.",
+            ReleasedToName: "Quillon Adultname", ReleasedToRelation: JuvenileAdults.Parent);
+        Assert.False((await SaveAsync(arrestId, Home with { ReleasedAt = After(3), Juvenile = names })).Juvenile!.NamesWithheld);
+        await BornAsync(arrestId, new DateTime(1980, 1, 1));
+        Assert.Equal(("Quillon Parentname", false), ((await ReadAsync(arrestId)).Juvenile!.ParentName, (await ReadAsync(arrestId)).Juvenile!.NamesWithheld));
+
+        ActWith(Permissions.All.Except([Permissions.RestrictedJuvenile]).ToHashSet());
+        var read = (await ReadAsync(arrestId)).Juvenile!;
+        Assert.Equal((false, true, null, null, null), (read.Applies, read.NamesWithheld, read.ParentName, read.ParentNote, read.ReleasedToName));
+        Assert.Equal(JuvenileAdults.Parent, read.ParentRelation);
+        var lines = (await Send(new PrintArrestReportCommand(arrestId))).Sections[0].Blocks.OfType<ReportFields>().SelectMany(f => f.Fields).ToList();
+        Assert.Contains(lines, f => f is { Label: "Relatives' names", Value: PseudonymSubstitution.WithheldCell });
+        Assert.DoesNotContain(lines, f => f.Value?.Contains("Quillon", StringComparison.Ordinal) == true);
+        // Sent back as it was shown, with a part cleared; then under another answer, which does not take whom they were released to.
+        await SaveAsync(arrestId, Home with { ReleasedAt = After(3), Juvenile = new(ParentRelation: JuvenileAdults.Parent, ReleasedToRelation: JuvenileAdults.Parent) });
+        Assert.True((await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail, Juvenile: new()))).Juvenile!.NamesWithheld);
+
+        ActWith(Permissions.All.ToHashSet());
+        var kept = (await ReadAsync(arrestId)).Juvenile!;
+        Assert.Equal(("Quillon Parentname", "Quillon called back.", null, null, null),
+            (kept.ParentName, kept.ParentNote, kept.ReleasedToName, kept.ParentRelation, kept.ParentToldAt));
         Assert.Null((await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.Jail, Juvenile: new()))).Juvenile);
     }
 
@@ -435,7 +480,7 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
         var lines = CustodyLines.Of(record, (at, zone) => $"{at} {zone}", _ => null, text => text?.Replace("Quillon", "[Q.D.]", StringComparison.Ordinal), pseudonym: true)
             .ToDictionary(l => l.Label, l => l.Value);
         Assert.All(["Parent or guardian", "How they were told, or what was tried", "Released to"],
-            label => Assert.Equal(Modules.Records.Application.Printing.PseudonymSubstitution.WithheldCell, lines[label]));
+            label => Assert.Equal(PseudonymSubstitution.WithheldCell, lines[label]));
         Assert.Equal(("Parent", "Hon. Ortiz, with [Q.D.]"), (lines["Who that is"], lines["Magistrate who gave the warnings"]));
     }
 }

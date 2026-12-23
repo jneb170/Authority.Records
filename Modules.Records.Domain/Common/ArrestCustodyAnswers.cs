@@ -58,8 +58,12 @@ public static class ArrestCustodyAnswers
     /// What is asked under each answer, beside what is asked of every arrest (<see cref="ArrestCustodyFields.Always"/>). A person
     /// cited and released has no jail; one taken to a hospital first and to jail after has both the medical release and the jail.
     /// </summary>
-    /// <param name="juvenile">A juvenile at a hospital is asked for no magistrate and no way of release: those are an adult's.</param>
-    public static IReadOnlyList<string> FieldsOf(string code, bool juvenile = false) => code switch
+    /// <param name="juvenile">A juvenile at a hospital is asked for no magistrate and no way of release: those are an adult's. And a juvenile's
+    /// answer that stands on what proved to be an adult's arrest asks for no part that is a juvenile's only.</param>
+    public static IReadOnlyList<string> FieldsOf(string code, bool juvenile = false) =>
+        juvenile ? Fields(code, true) : [.. Fields(code, false).Except(ArrestCustodyFields.OfJuvenile)];
+
+    private static IReadOnlyList<string> Fields(string code, bool juvenile) => code switch
     {
         Jail =>
         [

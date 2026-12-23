@@ -25,6 +25,8 @@ namespace Modules.Records.Application.Arrests.Custody;
 /// <param name="CaseHandling">What became of the case, a code of <paramref name="CaseHandlings"/>.</param>
 /// <param name="Clocks">The juvenile's own clocks; the record's others are an adult's and are empty for a juvenile.</param>
 /// <param name="NoticeLaw">The state's law on telling the parent and the juvenile court's office; null where none is on file.</param>
+/// <param name="NamesWithheld">Whether a relative's name or the note is recorded that this reader may not see: the arrest is not, or no longer,
+/// a juvenile's, so its restriction does not keep them, and the reader may not see juveniles' records.</param>
 public sealed record JuvenileCustodyDto(
     bool Applies,
     Guid? ProcessingOfficeId,
@@ -47,7 +49,8 @@ public sealed record JuvenileCustodyDto(
     IReadOnlyList<CustodyChoiceDto> ReleaseRelations,
     IReadOnlyList<CustodyChoiceDto> CaseHandlings,
     IReadOnlyList<ArrestClockDto> Clocks,
-    string? NoticeLaw);
+    string? NoticeLaw,
+    bool NamesWithheld);
 
 public sealed record CustodyChoiceDto(string Code, string Label);
 
@@ -177,12 +180,34 @@ internal static class JuvenileCustody
         return open.Count == 0 ? [] : [.. await OfAsync(db, settings, open, cancellationToken)];
     }
 
+    /// <summary>
+    /// Whether the names of a child's relatives and the note about them are kept from this reader (D11). While the arrest is a juvenile's its
+    /// restriction decides who opens it at all. Once it is not, because a date was corrected or another person was put on it, anybody who reads
+    /// arrests can open it, and those names are still a child's.
+    /// </summary>
+    public static bool WithholdsNames(bool applies, RecordAccess access) => !applies && !access.QualifiesForJuvenile;
+
+    /// <summary>A save by one from whom the names are withheld: they were not shown, so a save that does not name them does not clear them.</summary>
+    public static JuvenileCustodyEntry KeepingNames(JuvenileCustodyEntry typed, JuvenileCustodyEntry? before) => typed with
+    {
+        ParentName = Given(typed.ParentName) ?? before?.ParentName,
+        ParentNote = Given(typed.ParentNote) ?? before?.ParentNote,
+        ReleasedToName = Given(typed.ReleasedToName) ?? before?.ReleasedToName,
+    };
+
+    private static string? Given(string? text) => string.IsNullOrWhiteSpace(text) ? null : text;
+
     public static JuvenileCustodyDto Dto(
-        bool applies, JuvenileCustodyEntry entry, IReadOnlyList<ArrestClockDto> clocks, StateProfile state, Func<DateTime?, CustodyTimeDto?> time) => new(
-        applies, entry.ProcessingOfficeId, time(entry.ProcessingInAtUtc), time(entry.ProcessingOutAtUtc), entry.ParentName, entry.ParentRelation,
-        time(entry.ParentToldAtUtc), entry.ParentNote, time(entry.CourtOfficeToldAtUtc), time(entry.StatementWarnedAtUtc), entry.StatementWarnedBy,
-        entry.ReleasedToName, entry.ReleasedToRelation, entry.ReturnPromised, entry.FacilityId, entry.CaseHandling, time(entry.CaseHandledAtUtc),
-        Parents, Adults, Handlings, clocks, state.JuvenileNoticeAuthority);
+        bool applies, bool withholdsNames, JuvenileCustodyEntry recorded, IReadOnlyList<ArrestClockDto> clocks, StateProfile state,
+        Func<DateTime?, CustodyTimeDto?> time)
+    {
+        var entry = withholdsNames ? recorded with { ParentName = null, ParentNote = null, ReleasedToName = null } : recorded;
+        return new JuvenileCustodyDto(
+            applies, entry.ProcessingOfficeId, time(entry.ProcessingInAtUtc), time(entry.ProcessingOutAtUtc), entry.ParentName, entry.ParentRelation,
+            time(entry.ParentToldAtUtc), entry.ParentNote, time(entry.CourtOfficeToldAtUtc), time(entry.StatementWarnedAtUtc), entry.StatementWarnedBy,
+            entry.ReleasedToName, entry.ReleasedToRelation, entry.ReturnPromised, entry.FacilityId, entry.CaseHandling, time(entry.CaseHandledAtUtc),
+            Parents, Adults, Handlings, clocks, state.JuvenileNoticeAuthority, NamesWithheld: entry != recorded);
+    }
 
     private static readonly IReadOnlyList<CustodyChoiceDto> Adults = [.. JuvenileAdults.All.Select(a => new CustodyChoiceDto(a.Code, a.Label))];
     private static readonly IReadOnlyList<CustodyChoiceDto> Parents = [.. Adults.Where(a => JuvenileAdults.MustBeTold.Contains(a.Code))];

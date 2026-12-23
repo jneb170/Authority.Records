@@ -198,7 +198,8 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
             await WarningAsync(arrest, record, isJuvenile, arrestedAtUtc, settings, cancellationToken),
             record.Answer is { } answer && ArrestCustodyAnswers.Holding.Contains(answer) && record.ReleasedAtUtc is null ? CaseFilings.InCustody : null,
             isJuvenile || record.Juvenile is not null
-                ? JuvenileCustody.Dto(isJuvenile, record.Juvenile ?? JuvenileCustodyEntry.Empty, [.. juvenileClocks.Select(Clock)], settings.State, Time)
+                ? JuvenileCustody.Dto(isJuvenile, JuvenileCustody.WithholdsNames(isJuvenile, db.Access), record.Juvenile ?? JuvenileCustodyEntry.Empty,
+                    [.. juvenileClocks.Select(Clock)], settings.State, Time)
                 : null);
     }
 
@@ -346,6 +347,7 @@ public sealed class SaveArrestCustodyHandler(
             : EnteredRecordTime.Read(typed.At, zone, typed.Choice, entryPolicies, arrest.AgencyId, property)?.Utc;
 
         var answer = string.IsNullOrWhiteSpace(request.Answer) ? null : request.Answer.Trim();
+        var isJuvenile = await JuvenileCustody.IsAsync(db, settings, arrest, cancellationToken);
         var entry = new ArrestCustodyEntry(
             answer, request.FacilityId, request.PlaceName,
             Read(request.BookedAt, before.BookedAtUtc, nameof(request.BookedAt)),
@@ -360,11 +362,12 @@ public sealed class SaveArrestCustodyHandler(
             // A screen that does not know a juvenile's parts sends none: what is recorded of them stays, unless the whole record is taken back.
             request.Juvenile is { } typedOfJuvenile ? OfJuvenile(typedOfJuvenile, before.Juvenile ?? JuvenileCustodyEntry.Empty, Read)
                 : answer is null ? null : before.Juvenile?.Under(answer));
+        if (answer is not null && entry.Juvenile is { } parts && JuvenileCustody.WithholdsNames(isJuvenile, db.Access))
+            entry = entry with { Juvenile = JuvenileCustody.KeepingNames(parts, before.Juvenile?.Under(answer)) };
 
         var custody = stored ?? new ArrestCustody(arrest.JurisdictionId, arrest.AgencyId, arrest.Id);
         var nowUtc = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
-        if (!custody.Set(entry, CustodyTimes.Minute(CustodyTimes.StartOf(arrest, settings)), nowUtc, tenant.GetUserId(),
-                await JuvenileCustody.IsAsync(db, settings, arrest, cancellationToken)))
+        if (!custody.Set(entry, CustodyTimes.Minute(CustodyTimes.StartOf(arrest, settings)), nowUtc, tenant.GetUserId(), isJuvenile))
             return;
         if (stored is null)
             db.ArrestCustodies.Add(custody);

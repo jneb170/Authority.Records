@@ -99,6 +99,26 @@ public sealed class JuvenileCustodyTests
         Assert.Null(_record.Entry.Juvenile);
     }
 
+    /// <summary>A juvenile's own answer that stands on what proved to be an adult's arrest takes no more of a juvenile's parts either.</summary>
+    [Fact]
+    public void A_juveniles_answer_that_stands_on_an_adults_arrest_takes_no_part_that_is_a_juveniles_only()
+    {
+        ArrestCustodyEntry home = new(ArrestCustodyAnswers.ReleasedToAdult, ReleasedAtUtc: Arrested.AddHours(3), Juvenile: new(ReleasedToRelation: JuvenileAdults.Parent));
+        Assert.True(Set(home));
+        Assert.Equal(ArrestCustodyFields.ReleasedToName, Refused(home with { Juvenile = home.Juvenile! with { ReleasedToName = "Pat Doe" } }, juvenile: false));
+        Assert.Equal(ArrestCustodyFields.ReleasedToRelation, Refused(home with { Juvenile = new(ReleasedToRelation: JuvenileAdults.OtherAdult) }, juvenile: false));
+        Assert.Equal(ArrestCustodyFields.ReturnPromised, Refused(home with { Juvenile = home.Juvenile! with { ReturnPromised = true } }, juvenile: false));
+        // What is there stands, a time that an adult's answers have too can be put right, and the rest can be cleared.
+        Assert.True(Set(home with { ReleasedAtUtc = Arrested.AddHours(4) }, juvenile: false));
+        Assert.True(Set(home with { Juvenile = null }, juvenile: false));
+
+        var detained = new ArrestCustody(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        Assert.True(detained.Set(new(ArrestCustodyAnswers.JuvenileFacility), Arrested, Now, User, juvenile: true));
+        Assert.Equal(ArrestCustody.CodePrefix + ArrestCustodyFields.JuvenileFacility, Assert.Throws<DomainException>(() =>
+            detained.Set(new(ArrestCustodyAnswers.JuvenileFacility, Juvenile: new(FacilityId: Guid.NewGuid())), Arrested, Now, User)).Code);
+        Assert.Empty(ArrestCustodyAnswers.All.SelectMany(a => ArrestCustodyAnswers.FieldsOf(a.Code)).Intersect(ArrestCustodyFields.OfJuvenile));
+    }
+
     [Fact]
     public void Parts_that_belong_together_are_asked_for_together()
     {

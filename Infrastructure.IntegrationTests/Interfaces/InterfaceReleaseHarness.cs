@@ -67,8 +67,20 @@ public abstract class InterfaceReleaseHarness : InterfaceMessageHarness
         Guid arrestId;
         await using (var db = CreateDb())
             arrestId = await db.Arrests.Where(a => a.RecordNumber == recordNumber).Select(a => a.Id).SingleAsync();
-        if (answer is not null)
-            await Send(new SaveArrestCustodyCommand(arrestId, null, answer, answer == ArrestCustodyAnswers.Jail ? facility ?? await JailAsync() : null));
+        Guid? jail = answer == ArrestCustodyAnswers.Jail ? facility ?? await JailAsync() : null;
+        if (jail is not null && born > new DateTime(2010, 1, 1))
+        {
+            // A child is not newly recorded at a jail (juvenile custody, D3). One is where the answer was given before their date of birth was
+            // known, and stands (D4): written here as that save wrote it.
+            await using var db = CreateDb();
+            var arrestedAt = await db.Arrests.Where(a => a.Id == arrestId).Select(a => a.ArrestedAtUtc).SingleAsync();
+            var custody = new ArrestCustody(JurisdictionId, AgencyA, arrestId);
+            custody.Set(new ArrestCustodyEntry(answer, jail), arrestedAt!.Value, DateTime.UtcNow, UserA);
+            db.ArrestCustodies.Add(custody);
+            await db.SaveChangesAsync();
+        }
+        else if (answer is not null)
+            await Send(new SaveArrestCustodyCommand(arrestId, null, answer, jail));
         return arrestId;
     }
 

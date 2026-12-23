@@ -1,4 +1,5 @@
 using Modules.Records.Application.Arrests;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.ReadModels;
 using System.Globalization;
 using FluentValidation;
@@ -137,7 +138,8 @@ internal static class ExportShapes
         a => new ExportedRecord("Arrest", a.Id, a.RecordNumber),
         // Juvenile status follows the age at the conduct, not at the arrest (Texas Family Code 51.02(2)): test the
         // arrest date, the primary incident's occurred date and the charges' offense dates, against every date of birth known.
-        (a, ctx) => ctx.WasJuvenile(
+        // An arrest restricted as a juvenile's is one whatever those say: the restriction counts every linked incident.
+        (a, ctx) => facts.IsRestrictedAsJuvenile(a.Id) || ctx.WasJuvenile(
             [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
             [a.ArrestedAt.Date, facts.ConductOfArrest(a.Id, ctx.Zone)]),
         async (rows, ct) =>
@@ -231,11 +233,13 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
     private Dictionary<Guid, (DateTime? On, short? Offset, string? ZoneId)> _occurred = [];
     private Dictionary<Guid, Guid?> _arrestIncidents = [];
     private IReadOnlyDictionary<Guid, DateTime> _arrestOffenses = new Dictionary<Guid, DateTime>();
+    private HashSet<Guid> _juvenileArrests = [];
 
     /// <summary>
     /// Loads the dates for <paramref name="nameIds"/> and <paramref name="incidentIds"/>, and for each of
     /// <paramref name="arrestIds"/> its charges' and its primary incident's, found from the arrest itself: an arrest's page
-    /// and list leave the primary incident out for a reader who cannot read incidents.
+    /// and list leave the primary incident out for a reader who cannot read incidents. And which of them are restricted as a
+    /// juvenile's.
     /// </summary>
     public async Task LoadAsync(
         IEnumerable<Guid?> nameIds, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken,
@@ -251,6 +255,7 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
                 .Select(a => new { a.Id, a.PrimaryIncidentId })
                 .ToDictionaryAsync(a => a.Id, a => a.PrimaryIncidentId, cancellationToken);
             _arrestOffenses = await ArrestOffenseDates.EarliestAsync(db, _arrestIncidents.Keys, cancellationToken);
+            _juvenileArrests = (await ArrestsHeld.JuvenileArrests(db).Where(id => arrests.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
         }
 
         var names = nameIds.OfType<Guid>().Distinct().ToList();
@@ -271,6 +276,12 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
     }
 
     public DateTime? BirthOf(Guid? nameId) => nameId is { } id && _births.TryGetValue(id, out var dob) ? dob : null;
+
+    /// <summary>
+    /// Whether the arrest carries the Juvenile restriction. A file or a print asks it beside the dates it has itself, because the
+    /// restriction counts every incident the arrest is linked to and they count the primary one.
+    /// </summary>
+    public bool IsRestrictedAsJuvenile(Guid arrestId) => _juvenileArrests.Contains(arrestId);
 
     /// <summary>
     /// When what the arrest is for happened, as far as it is known: its primary incident's occurred date (as
