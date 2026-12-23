@@ -16,7 +16,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// </summary>
 public sealed class PostgresArrestCustodyTests
 {
-    private const string Before = "20261223015638_CourtOrderLineInvolvements";
+    private const string Before = "CourtOrderLineInvolvements";
     private static readonly DateTime ArrestedAt = new(2026, 6, 15, 4, 30, 0, DateTimeKind.Utc);
 
     private static async Task<Arrest> ArrestAsync(PostgresTestDatabase database, string number, bool felony = false)
