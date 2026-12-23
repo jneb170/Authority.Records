@@ -155,10 +155,10 @@ internal static class InterfaceReleaseReading
     /// The person does not carry court orders out, or may not read the register: they are not told that an order holds anything back.
     /// An expunction is the custodian's alone (D23), and an order of nondisclosure is the register's readers'.
     /// </summary>
-    public static bool LeavesOutCourtOrders(RecordAccess access) => !IsCustodian(access) || !access.CanReadCourtOrders;
+    public static bool LeavesOutCourtOrders(RecordAccess access) => !CarriesOutOrders(access) || !access.CanReadCourtOrders;
 
     /// <summary>They hold <c>court-order.carry-out</c>, the one permission that opens a record held for an order.</summary>
-    public static bool IsCustodian(RecordAccess access) => !access.HeldRecordsHidden;
+    public static bool CarriesOutOrders(RecordAccess access) => !access.HeldRecordsHidden;
 
     /// <summary>
     /// The facts without what only the register says and the person may not learn. Leaving the record out instead would tell them: it
@@ -173,7 +173,7 @@ internal static class InterfaceReleaseReading
 
     /// <summary>Whether the person may be told, by a count or a number, that the record is there: a mark of a court hides it from their lists too.</summary>
     public static bool MayBeToldOf(RecordAccess access, InterfaceReleaseFacts facts) =>
-        (!facts.HeldForCourtOrder && !facts.Sealed || IsCustodian(access)) && !(facts.MarkedNondisclosed && HidesNondisclosed(access));
+        (!facts.HeldForCourtOrder || CarriesOutOrders(access)) && !(facts.Sealed && access.SealedRecordsHidden) && !(facts.MarkedNondisclosed && HidesNondisclosed(access));
 
     /// <summary>The agency keeps records marked as under nondisclosure to a permission the person does not hold (3.3, D15).</summary>
     public static bool HidesNondisclosed(RecordAccess access) => (access.HiddenWhateverTheirPart & (int)RecordRestrictions.Nondisclosed) != 0;

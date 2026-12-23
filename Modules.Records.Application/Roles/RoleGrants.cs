@@ -54,13 +54,14 @@ public static class RoleGrants
     /// What a stored role holds: its own grants, or its default where it follows the default (with its legacy set on the
     /// legacy basis, D26). Only agency permissions, each
     /// at a scope it may be held at (a grant whose scope cannot be read, or that a release no longer allows on that
-    /// permission, is not held: a hand-edited or out-of-date row fails closed rather than reaching further than it says),
-    /// and always the role's locked permissions, agency-wide.
+    /// permission, is not held: a hand-edited or out-of-date row fails closed rather than reaching further than it says; nor
+    /// is one that another role alone can hold, <see cref="RolePermissions.HeldOnlyBy"/>), and always the role's locked permissions, agency-wide.
     /// </summary>
     public static IReadOnlyDictionary<string, PermissionScope> Held(AgencyRole row)
     {
         var grants = PermissionScopes.Read(row.EffectiveGrants(StoredFallback(row).ToArray()))
-            .Where(g => AgencyPermissions.Contains(g.Key) && PermissionScopes.AllowedFor(g.Key).Contains(g.Value))
+            .Where(g => AgencyPermissions.Contains(g.Key) && PermissionScopes.AllowedFor(g.Key).Contains(g.Value)
+                        && RolePermissions.CanHold(row.RoleName, g.Key))
             .ToDictionary(g => g.Key, g => g.Value, StringComparer.Ordinal);
         foreach (var locked in RolePermissions.LockedFor(row.RoleName))
             grants[locked] = PermissionScope.Agency;

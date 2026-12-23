@@ -110,6 +110,7 @@ public static class PermissionCatalog
         new(Permissions.RestrictedSensitive, "Restricted records", "See records marked Sensitive that you did not take part in; each open is logged"),
         new(Permissions.RestrictedInternal, "Restricted records", "See records marked Internal that you did not take part in; each open is logged"),
         new(Permissions.RestrictedNondisclosure, "Restricted records", "See records a court ordered restricted from the public, where the agency's settings keep them to holders of this permission"),
+        new(Permissions.RestrictedSealed, "Restricted records", "Open records a court sealed, and lift a seal; only the Custodian of records role can hold it"),
         new(Permissions.RecordRestrict, "Restricted records", "Mark a record you can see Sensitive or Internal, lift the mark, and choose who else may see it"),
 
         new(Permissions.CaseRead, "Cases", "View cases"),
@@ -225,6 +226,7 @@ public static class PermissionCatalog
         [RoleNames.InternalAffairs] = "Internal affairs investigator: reads the agency's records, Sensitive and Internal ones included, edits the reports they wrote, and marks records Sensitive or Internal and lifts either.",
         [RoleNames.Analyst] = "Crime analyst: view agency-wide and build reports, with no changes to records.",
         [RoleNames.Auditor] = "Auditor: reads the audit log, audits evidence storage locations and sees the agency's interfaces with other systems and their audit, with no access to reports, arrests or citations.",
+        [RoleNames.CustodianOfRecords] = "Custodian of records: the only people who can open a record a court sealed, and who work the court orders that seal one. Reads no records by itself, so give its members a role that does, normally Records clerk. An agency needs at least one custodian before it can seal a record, and two for one to confirm the other's work.",
     };
 
     /// <summary>What a default role is for; empty for a role without one.</summary>

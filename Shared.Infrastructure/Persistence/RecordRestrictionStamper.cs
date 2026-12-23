@@ -278,6 +278,12 @@ internal static class RecordRestrictionStamper
                     touched.CaseIncidents.Add(task.IncidentId);
                     break;
                 // A person's restriction (the ledger) or the access list (PR 4c): the record's flags and its access-list grants.
+                // A mark written past this stamper (a court order's: sealed, held, nondisclosure) can close the names on its record
+                // or open them again (D15; 3.3 D18). The record's own flags are worked out as they stand.
+                case RestrictedRecord marked:
+                    touched.Add(marked.RecordType, marked.RecordId, contributed: false);
+                    break;
+
                 case RecordRestriction restriction:
                     touched.Add(restriction.RecordType, restriction.RecordId, contributed: false);
                     touched.Ledger.Add(restriction.RecordId);

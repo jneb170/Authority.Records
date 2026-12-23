@@ -167,12 +167,14 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
         if (InterfaceReleaseReading.LeavesOutCourtOrders(access))
             entries = entries.Where(e => e.ReasonNames == null || !e.ReasonNames.Contains(Held));
         var hidden = RecordRestrictions.None;
-        if (!InterfaceReleaseReading.IsCustodian(access))
+        if (access.SealedRecordsHidden)
         {
             // Whatever the record carries now: a seal that was lifted is told of no more than one that stands.
             entries = entries.Where(e => !e.SentBefore || e.ReasonNames == null || !e.ReasonNames.Contains(Sealed));
-            hidden = RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder;
+            hidden |= RecordRestrictions.Sealed;
         }
+        if (!InterfaceReleaseReading.CarriesOutOrders(access))
+            hidden |= RecordRestrictions.HeldForCourtOrder;
         if (InterfaceReleaseReading.HidesNondisclosed(access))
             hidden |= RecordRestrictions.Nondisclosed;
         if (hidden == RecordRestrictions.None || access.RestrictedRecords is not { } restricted)

@@ -51,7 +51,7 @@ public sealed class SetAgencyRoleGrantsValidator : AbstractValidator<SetAgencyRo
             .WithName(nameof(SetAgencyRoleGrantsCommand.Grants))
             .WithMessage(c =>
                 $"The {c.RoleName} role always keeps {string.Join(" and ", RolePermissions.LockedFor(c.RoleName).Order(StringComparer.Ordinal))}, " +
-                "agency-wide, so someone in the agency can always manage users and roles.");
+                $"agency-wide, {RolePermissions.WhyLocked(c.RoleName)}.");
 
         RuleFor(c => c.ExpectedVersion).GreaterThanOrEqualTo(0);
     }
