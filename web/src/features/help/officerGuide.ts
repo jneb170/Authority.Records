@@ -12,7 +12,7 @@ export const officerGuide: Guide = {
       title: 'Get around',
       steps: [
         'Choose a screen in the menu. On a phone or an upright tablet, open it with **Menu**.',
-        'To jump to a screen or a record, press **Ctrl K** or choose **Go to…** at the top.',
+        'To jump to a screen or a record, press **Ctrl K** (**⌘ K** on a Mac) or choose **Go to…** at the top.',
         'Check **Home** at the start of a shift. It lists your recent work, the records you have open and reports returned to you.',
         'Choose **Sign out** when you finish, especially on a shared computer.',
       ],
@@ -64,7 +64,7 @@ export const officerGuide: Guide = {
       notes: [
         'If a vehicle or item is not found, the form has a link to add it. It opens in a new tab: add it there, then find it on the report.',
         'The report keeps a copy of how a person was described at the time.',
-        'Add photos and other files with **Add a file**.',
+        'To add photos and other files, choose **Modify**, then **Add a file**. Choose **Save** when you finish.',
       ],
     },
     {
@@ -82,7 +82,7 @@ export const officerGuide: Guide = {
       id: 'submit-for-review',
       title: 'Submit a report for review',
       steps: [
-        'Finish or cancel any person, vehicle or property form you have open, then choose **Save**.',
+        'Finish or cancel any person, vehicle or property form you have open. If you are still editing, choose **Save**.',
         'In **Supervisor review**, choose **Submit for review**.',
       ],
       notes: [
@@ -118,9 +118,10 @@ export const officerGuide: Guide = {
         'Choose **Citations**, then **New citation**.',
         'Check **Issue date and time**, then choose the **Defendant**, or **New name…** if there is no record.',
         'Add each charge with **Add a charge**, and choose the **Location**.',
-        'Answer **From a motor vehicle stop?** and link the incident if there is one.',
+        'If asked, answer **From a motor vehicle stop?** Link the incident if there is one.',
         'Choose **Create the citation**.',
-        'The **Issue checklist** lists what is still missing, such as the court and the date to appear. Choose **Modify** and fill those in.',
+        'On the citation, read the message under **Before this citation can be issued:**. It lists what is still missing, such as the court and the date to appear. **Ready to issue.** means nothing is.',
+        'Choose **Modify** and fill in anything missing.',
         'While you are still editing, choose **Issue…**. If the message says something is missing, choose **Cancel** and fill it in. Otherwise choose **Issue**.',
         'Print it with **Print citation (letter)** or **Print citation (4-inch)**.',
       ],
