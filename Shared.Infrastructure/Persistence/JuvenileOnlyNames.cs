@@ -59,8 +59,9 @@ internal static class JuvenileOnlyNames
     {
         // The names concerned: those the save linked, unlinked, moved or changed, every name on a record it touched itself,
         // and every name with a row for one of those records (a place the save took away). The other records of a name it
-        // changed are read below, for that name, but their other names are not concerned (Touched.SeedRecords).
-        var records = touched.SeedRecords.ToList();
+        // changed are read below, for that name, but their other names are not concerned (Touched.SeedRecords). A mark the save wrote
+        // on a record itself concerns every name on it (Touched.Marked).
+        var records = touched.SeedRecords.Union(touched.Marked).ToList();
         var seeds = new HashSet<Guid>(touched.NameIds);
         seeds.UnionWith(touched.Names);
         if (records.Count > 0)

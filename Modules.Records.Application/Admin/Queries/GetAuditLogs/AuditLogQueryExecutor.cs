@@ -299,11 +299,12 @@ internal static class AuditLogQueryExecutor
         CancellationToken cancellationToken)
     {
         // A row the page shows as about "a sealed record" (3.3 D25) is found by nothing the page leaves out of it: not its record's
-        // type or number, the act's name or the request it was part of. (Its text is MatchingTextAsync's.)
-        if (reader.SealedRecordsHidden
-            && (request.RecordNumber.HasValue || request.CorrelationId.HasValue || !string.IsNullOrWhiteSpace(request.RecordType)
-                || !string.IsNullOrWhiteSpace(request.ActionType)))
-            query = await WithoutSealedAsync(db, query, reader, cancellationToken);
+        // type or number, the act's name or the request it was part of. (Its text is MatchingTextAsync's.) Nor is it put in order by
+        // one, since the rows beside it would say which it has.
+        var narrow = request.RecordNumber.HasValue || request.CorrelationId.HasValue;
+        if (narrow || !string.IsNullOrWhiteSpace(request.RecordType) || !string.IsNullOrWhiteSpace(request.ActionType)
+            || request.SortField is AuditLogSortFields.RecordType or AuditLogSortFields.ActionType or AuditLogSortFields.EventType)
+            query = await WithoutSealedAsync(db, query, reader, withPayload: narrow, cancellationToken);
 
         if (!string.IsNullOrWhiteSpace(request.Severity))
         {
@@ -432,14 +433,16 @@ internal static class AuditLogQueryExecutor
     {
         // A deleted field contact hides text only where there is one: a reader whose agency does not use the module, or whose
         // role holds no fieldcontact.delete, still searches every row until then. The same for a record held for a court order
-        // (roadmap 1.20, D29) or sealed (3.3 D18), which there hardly ever is.
+        // (roadmap 1.20, D29) or sealed, by any agency (3.3 D18), which there hardly ever is.
         var agencyId = reader.AgencyId;
         var closedToThem = reader.HiddenWhateverTheirPart;
+        var seals = db.RestrictedRecords.SealsClosedTo(reader);
         if (reader.CanSeeDeletedIncidents && !pseudonyms.MayHide
-            && (reader.SeesEveryRestriction
+            && (reader.SeesEverySeal
                 || (reader.QualifiesForEveryCategory && !await db.RestrictedRecords.AsNoTracking()
-                    .Where(r => (r.Restrictions & closedToThem) != 0)
-                    .AnyAsync(r => agencyId == Guid.Empty || r.AgencyId == agencyId || r.RecordType == CourtOrders.NameRecord, cancellationToken)))
+                    .AnyAsync(r => seals.Contains(r.RecordId)
+                                   || ((r.Restrictions & closedToThem) != 0
+                                       && (agencyId == Guid.Empty || r.AgencyId == agencyId || r.RecordType == CourtOrders.NameRecord)), cancellationToken)))
             && (reader.CanSeeDeletedFieldContacts || !await db.FieldContactReadModels.AsNoTracking()
                 .AnyAsync(c => c.IsDeleted && (agencyId == Guid.Empty || c.AgencyId == agencyId), cancellationToken)))
             return query.Where(matches);
@@ -567,7 +570,7 @@ internal static class AuditLogQueryExecutor
         IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, RecordAccess access, AuditLogPseudonyms pseudonyms,
         CancellationToken cancellationToken)
     {
-        if (rows.Count == 0 || (access.SeesEveryRestriction && !pseudonyms.MayHide))
+        if (rows.Count == 0 || (access.SeesEveryRestriction && access.SeesEverySeal && !pseudonyms.MayHide))
             return AuditRowRecords.None;
         var undecided = new HashSet<Guid>();
         var recordOf = new Dictionary<Guid, HashSet<Guid>>();
@@ -854,38 +857,39 @@ internal static class AuditLogQueryExecutor
     }
 
     /// <summary>
-    /// The rows on the page that name a sealed record, of any agency (roadmap 1.20; 3.3 D25), for a reader who is no custodian of
-    /// records: a report, arrest or citation, or a part of one, as <see cref="NamedRecordsAsync"/> finds them.
+    /// The rows on the page that name a sealed record, of any agency (roadmap 1.20; 3.3 D25), for a reader who is not the custodian of
+    /// records of that agency: a report, arrest or citation, or a part of one, as <see cref="NamedRecordsAsync"/> finds them.
     /// </summary>
     private static async Task<HashSet<Guid>> SealedRowsAsync(
         IApplicationDbContext db, AuditRowRecords named, RecordAccess access, CancellationToken cancellationToken)
     {
         var ids = named.Of.Values.SelectMany(v => v).Distinct().ToList();
-        if (!access.SealedRecordsHidden || ids.Count == 0)
+        if (access.SeesEverySeal || ids.Count == 0)
             return [];
-        var sealedRecords = await SealedRecordIds(db).Where(id => ids.Contains(id)).ToHashSetAsync(cancellationToken);
+        var sealedRecords = await db.RestrictedRecords.SealsClosedTo(access).Where(id => ids.Contains(id)).ToHashSetAsync(cancellationToken);
         return sealedRecords.Count == 0 ? [] : named.Of.Where(row => row.Value.Overlaps(sealedRecords)).Select(row => row.Key).ToHashSet();
     }
 
     /// <summary>
-    /// The records of every agency that a court sealed. The table has no query filter; none is lifted here, since that would lift the
-    /// filters of the whole query this is part of.
-    /// </summary>
-    private static IQueryable<Guid> SealedRecordIds(IApplicationDbContext db) =>
-        db.RestrictedRecords.Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0).Select(r => r.RecordId);
-
-    /// <summary>
     /// <paramref name="query"/> without the rows about a sealed record: by its id, by the record they were stamped with when written
-    /// (parts of it included), by its case, and by number for a row written before rows were stamped. A row from before the stamp that
-    /// names it in its content alone is not left out here; the page still shows it as about a sealed record.
+    /// (parts of it included), by its case, and by number for a row written before rows were stamped. A row that names it in its content
+    /// alone, which only one from before the stamp does, is left out <paramref name="withPayload"/>: for a filter that leaves few rows,
+    /// since every row's content is read. Without, the page still shows it as about a sealed record.
     /// </summary>
     private static async Task<IQueryable<AuditLogReadModel>> WithoutSealedAsync(
-        IApplicationDbContext db, IQueryable<AuditLogReadModel> query, RecordAccess access, CancellationToken cancellationToken)
+        IApplicationDbContext db, IQueryable<AuditLogReadModel> query, RecordAccess access, bool withPayload, CancellationToken cancellationToken)
     {
+        if (access.SeesEverySeal)
+            return query;
         // Read first rather than joined in: there are few, and lifting a filter to find them would lift it for the whole query.
-        var ids = await SealedRecordIds(db).ToListAsync(cancellationToken);
+        var ids = await db.RestrictedRecords.SealsClosedTo(access).ToListAsync(cancellationToken);
         if (ids.Count == 0)
             return query;
+        if (withPayload)
+        {
+            var written = ids.Select(id => id.ToString("D")).ToList();
+            query = query.Where(x => x.RestrictedRecordId != null || !written.Any(id => x.Payload.Contains(id)));
+        }
         ids.AddRange(await db.Cases.ReadToDecide(access).Where(c => ids.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken));
         var incidents = await db.Incidents.ReadToDecide(access).Where(i => ids.Contains(i.Id)).Select(i => i.RecordNumber).ToListAsync(cancellationToken);
         var arrests = await db.Arrests.ReadToDecide(access).Where(a => ids.Contains(a.Id)).Select(a => a.RecordNumber).ToListAsync(cancellationToken);

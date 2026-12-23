@@ -100,6 +100,9 @@ public sealed class ReadToDecideCoverageTests
             ["Reports/Public/MediaBlotter.cs"] = (["whole rows: ToList"],
                 "Whole incidents, for IncidentPublicFacts: the flags that drop or reduce a row, and the number printed only on rows "
                 + "of incidents the preparer already sees through WhereVisibleTo on the fact tables (D37)."),
+            ["Names/Profile/ClosedNameDetails.cs"] = ([Open],
+                "The jurisdiction's names as a query, reduced in the same method to the ids of the detail rows learned from a report closed to "
+                + "the reader, which the search and the matcher then leave out (roadmap 1.20; 3.3 D18); nothing of them is shown."),
             ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = ([Open, Open, Open],
                 "Deleted names and the arrest and citation name snapshots, kept as queries and reduced in the next statement to ids "
                 + "and a match profile (Snapshot) for the order's subject; nothing of them is shown."),
@@ -178,9 +181,13 @@ public sealed class ReadToDecideCoverageTests
         new Dictionary<string, (int, string)>(StringComparer.Ordinal)
         {
             // Audit, access and scope.
-            ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = (8,
+            ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = (12,
                 "A typed record number to its ids, a case's incident and assigned unit (a case's own or a case file's, roadmap 1.8 D34): "
-                + "which audit rows the reader sees or has withheld."),
+                + "which audit rows the reader sees or has withheld. And the numbers and cases of sealed records, whose rows a filter by record "
+                + "leaves out for whoever is no custodian (roadmap 1.20; 3.3 D25)."),
+            ["Names/Profile/ClosedNameDetails.cs"] = (1,
+                "The names whose details were learned from a report closed to the reader: which of those details no search or duplicate check "
+                + "uses for them (roadmap 1.20; 3.3 D18)."),
             ["Arrests/Custody/JuvenileCustody.cs"] = (1,
                 "The date of birth in an arrest's copy of the person: whether a restricted arrest is a juvenile's custody, so which answers and clocks it "
                 + "has and whether the list's filter names it (post-MVP item 6, D2)."),

@@ -112,16 +112,29 @@ internal sealed class NameMatchFinder
         IReadOnlyCollection<Guid> otherIds,
         CancellationToken cancellationToken)
     {
-        var results = new List<(Guid, Guid, NameMatchResult)>();
         if (probeIds.Count == 0 || otherIds.Count == 0)
+            return [];
+        return await ScorePairsAsync(jurisdictionId,
+            probeIds.Distinct().SelectMany(probe => otherIds.Distinct().Select(other => (probe, other))).ToList(), cancellationToken);
+    }
+
+    /// <summary>
+    /// How the first name of each of <paramref name="pairs"/> scores against the second, as <see cref="ScorePairAsync"/> would score it,
+    /// read together. A pair with a name that is not in the index as this finder reads it, or is retired by a merge, is left out.
+    /// </summary>
+    public async Task<IReadOnlyList<(Guid ProbeId, Guid OtherId, NameMatchResult Result)>> ScorePairsAsync(
+        Guid jurisdictionId, IReadOnlyCollection<(Guid ProbeId, Guid OtherId)> pairs, CancellationToken cancellationToken)
+    {
+        var results = new List<(Guid, Guid, NameMatchResult)>();
+        if (pairs.Count == 0)
             return results;
-        var ids = probeIds.Concat(otherIds).Distinct().ToList();
+        var ids = pairs.SelectMany(p => new[] { p.ProbeId, p.OtherId }).Distinct().ToList();
         var names = await Names()
             .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id) && n.MergedIntoNameId == null)
             .ToListAsync(cancellationToken);
         var detail = await DetailKeysAsync(names.Select(n => n.Id).ToList(), cancellationToken);
         var profiles = names.ToDictionary(n => n.Id, n => ProfileOf(n, detail[n.Id]));
-        var probes = probeIds.Distinct().Where(profiles.ContainsKey).Select(id => (Id: id, Profile: profiles[id])).ToList();
+        var probes = pairs.Select(p => p.ProbeId).Distinct().Where(profiles.ContainsKey).Select(id => (Id: id, Profile: profiles[id])).ToList();
 
         // One table for every probe: it holds each pair touching a probe's first names or their roots, as each probe's own
         // table would, so it answers each probe as its own does (NicknameTable.AreEquivalent asks only those roots).
@@ -131,10 +144,9 @@ internal sealed class NameMatchFinder
             : await NicknameLookup.LoadForAsync(_db, jurisdictionId,
                 withNicknames.SelectMany(p => p.Profile.Aliases.Select(a => a.FirstName).Prepend(p.Profile.FirstName)), cancellationToken);
 
-        foreach (var (probeId, probe) in probes)
-            foreach (var otherId in otherIds.Distinct())
-                if (otherId != probeId && profiles.TryGetValue(otherId, out var other))
-                    results.Add((probeId, otherId, NameMatcher.Compare(probe, other, UsesNicknames(probe) ? nicknames : NicknameTable.Empty)));
+        foreach (var (probeId, otherId) in pairs)
+            if (otherId != probeId && profiles.TryGetValue(probeId, out var probe) && profiles.TryGetValue(otherId, out var other))
+                results.Add((probeId, otherId, NameMatcher.Compare(probe, other, UsesNicknames(probe) ? nicknames : NicknameTable.Empty)));
         return results;
     }
 

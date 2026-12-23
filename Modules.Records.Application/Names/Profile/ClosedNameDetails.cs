@@ -20,20 +20,44 @@ internal static class ClosedNameDetails
     public static async Task<IReadOnlyList<Guid>> IdsAsync(
         IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, CancellationToken cancellationToken)
     {
+        return nameIds is { Count: 0 } || Rows(db, jurisdictionId, nameIds) is not { } rows
+            ? []
+            : await rows.Select(r => r.Id).ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The names that have such a detail, of the jurisdiction or among <paramref name="nameIds"/>: what the duplicate queue, which is kept
+    /// for the whole jurisdiction and matched on every detail, says of one of them is worked out again for the reader.
+    /// </summary>
+    public static async Task<IReadOnlyList<Guid>> NamesAsync(
+        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, CancellationToken cancellationToken) =>
+        nameIds is { Count: 0 } || Rows(db, jurisdictionId, nameIds) is not { } rows
+            ? []
+            : await rows.Select(r => r.NameId).Distinct().ToListAsync(cancellationToken);
+
+    /// <summary>Null for a reader from whom nothing is closed.</summary>
+    private static IQueryable<ClosedRow>? Rows(IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds)
+    {
         var access = db.Access;
-        if (SystemAccess.IsActive || access.SeesEveryRestriction || nameIds is { Count: 0 })
-            return [];
+        if (SystemAccess.IsActive || access.SeesEverySeal)
+            return null;
         // Read to decide, deleted and hidden names included: only ids leave here, to be left out.
         var names = db.Names.ReadToDecide(access).Where(n => n.JurisdictionId == jurisdictionId);
         if (nameIds is not null)
             names = names.Where(n => nameIds.Contains(n.Id));
-        return await Closed(names.SelectMany(n => n.Aliases))
+        return Closed(names.SelectMany(n => n.Aliases))
             .Concat(Closed(names.SelectMany(n => n.AdditionalDatesOfBirth)))
             .Concat(Closed(names.SelectMany(n => n.Identifiers)))
-            .Concat(Closed(names.SelectMany(n => n.Addresses)))
-            .ToListAsync(cancellationToken);
+            .Concat(Closed(names.SelectMany(n => n.Addresses)));
 
-        IQueryable<Guid> Closed<T>(IQueryable<T> rows) where T : NameProfileItem =>
-            rows.Where(i => i.RemovedAtUtc == null).WhereSourceCloses(access, i => i.SourceOwnerId).Select(i => i.Id);
+        IQueryable<ClosedRow> Closed<T>(IQueryable<T> rows) where T : NameProfileItem =>
+            rows.Where(i => i.RemovedAtUtc == null).WhereSourceCloses(access, i => i.SourceOwnerId)
+                .Select(i => new ClosedRow { Id = i.Id, NameId = i.NameId });
+    }
+
+    private sealed class ClosedRow
+    {
+        public Guid Id { get; init; }
+        public Guid NameId { get; init; }
     }
 }

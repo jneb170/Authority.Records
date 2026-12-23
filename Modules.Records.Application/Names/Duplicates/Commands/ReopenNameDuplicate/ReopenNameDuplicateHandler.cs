@@ -6,6 +6,7 @@ using Modules.Records.Application.Names.Matching;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Matching;
 using Modules.Records.Application.Common.Extensions;
 
 namespace Modules.Records.Application.Names.Duplicates.Commands.ReopenNameDuplicate;
@@ -38,9 +39,12 @@ public sealed class ReopenNameDuplicateHandler : IRequestHandler<ReopenNameDupli
         pair.Reopen(userId, nowUtc);
 
         // The scan only looks again at names that change, and it left the pair alone while it was
-        // dismissed, so score it now: fresh evidence if it still matches, off the queue if not.
-        var result = await new NameMatchFinder(_db)
-            .ScorePairAsync(pair.JurisdictionId, pair.FirstNameId, pair.SecondNameId, cancellationToken);
+        // dismissed, so score it now: fresh evidence if it still matches, off the queue if not. As the scan does, on every detail of
+        // the two, those closed to this reviewer included (3.3 D18): the queue is every reviewer's.
+        NameMatchResult? result;
+        using (SystemAccess.Begin())
+            result = await new NameMatchFinder(_db)
+                .ScorePairAsync(pair.JurisdictionId, pair.FirstNameId, pair.SecondNameId, cancellationToken);
         if (result is null)
             pair.Close(NameDuplicateClosedReasons.NameDeleted);
         else if (ScanNameDuplicatesHandler.Qualifies(result))

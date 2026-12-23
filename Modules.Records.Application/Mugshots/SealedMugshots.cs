@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Mugshots;
@@ -7,7 +8,7 @@ namespace Modules.Records.Application.Mugshots;
 /// <summary>
 /// The photographs of sealed records (roadmap 1.20; 3.3 D18). A photograph is shared by the records it is linked to, an arrest and its
 /// person's name record above all, and is served through any of them; one linked to a sealed record is served to the custodian of
-/// records alone, whatever else it is linked to, and is never the photograph a name's lists show.
+/// records of that record's agency alone, whatever else it is linked to, and is never the photograph a name's lists show.
 /// </summary>
 internal static class SealedMugshots
 {
@@ -19,8 +20,13 @@ internal static class SealedMugshots
 
     /// <summary>Those among <paramref name="mugshotIds"/> the caller may not see: all that are linked to a sealed record, unless they are its custodian.</summary>
     public static async Task<HashSet<Guid>> HiddenAsync(
-        IApplicationDbContext db, IReadOnlyCollection<Guid> mugshotIds, CancellationToken cancellationToken) =>
-        SystemAccess.IsActive || !db.Access.SealedRecordsHidden || mugshotIds.Count == 0
-            ? []
-            : await Ids(db).Where(id => mugshotIds.Contains(id)).ToHashSetAsync(cancellationToken);
+        IApplicationDbContext db, IReadOnlyCollection<Guid> mugshotIds, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        if (SystemAccess.IsActive || access.SeesEverySeal || mugshotIds.Count == 0)
+            return [];
+        var closed = db.RestrictedRecords.SealsClosedTo(access);
+        return await db.MugshotLinks.Where(l => mugshotIds.Contains(l.MugshotId) && closed.Contains(l.OwnerId))
+            .Select(l => l.MugshotId).ToHashSetAsync(cancellationToken);
+    }
 }

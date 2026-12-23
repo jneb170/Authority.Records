@@ -149,6 +149,39 @@ public sealed class PostgresRecordAccessListTests : IDisposable
             await covered.Incidents.Where(i => i.Id == sensitiveOnly || i.Id == alsoInternal).Select(i => i.Id).ToListAsync());
     }
 
+    /// <summary>Roadmap 1.20 PR 7a (3.3 D18; the finding on #509): no list, no part taken and no other permission opens a sealed record.</summary>
+    [PostgresFact]
+    public async Task Only_the_custodians_permission_opens_a_sealed_record_on_postgres()
+    {
+        var sealedId = await SensitiveIncidentAsync(unitListed: true);
+        var openId = await SensitiveIncidentAsync(unitListed: true);
+        await using (var app = Database.CreateAppContext())
+        {
+            app.Set<RecordAccessListEntry>().Add(RecordAccessListEntry.ForUser(
+                Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident, sealedId, Officer, Guid.NewGuid(), DateTime.UtcNow));
+            await app.SaveChangesAsync();
+            var mark = await app.Set<RestrictedRecord>().SingleAsync(r => r.RecordId == sealedId);
+            mark.Set(mark.Flags | RecordRestrictions.Sealed, DateTime.UtcNow);
+            await app.SaveChangesAsync();
+            Assert.Equal(RecordRestrictions.Sensitive | RecordRestrictions.Sealed,
+                (await app.Set<RestrictedRecord>().AsNoTracking().SingleAsync(r => r.RecordId == sealedId)).Flags);
+            Assert.True(await app.Set<RecordAccessGrant>().IgnoreQueryFilters().AnyAsync(g => g.RecordId == sealedId && g.UserId == Officer));
+        }
+
+        async Task<List<Guid>> SeenAsync(Func<string, bool> holds)
+        {
+            var access = RecordAccess.For(Database.AgencyId, Officer, holds, () => [Unit]);
+            await using var db = new AppDbContext(
+                new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,
+                new TestTenantProvider(Database.TenantId, Database.AgencyId), new TestDomainEventDispatcher(), recordAccess: new FixedAccess(access));
+            return await db.Incidents.Where(i => i.Id == sealedId || i.Id == openId).Select(i => i.Id).ToListAsync();
+        }
+
+        Assert.Equal([openId], await SeenAsync(p => p == Permissions.IncidentRead));
+        Assert.Equal([openId], await SeenAsync(p => p != Permissions.RestrictedSealed));
+        Assert.Equal(new[] { sealedId, openId }.Order(), (await SeenAsync(p => p is Permissions.IncidentRead or Permissions.RestrictedSealed)).Order());
+    }
+
     [PostgresFact]
     public async Task A_report_number_taken_in_a_save_that_carries_a_units_default_is_not_answered_as_a_restriction_race_on_postgres()
     {

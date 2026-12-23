@@ -928,6 +928,8 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         AsAdminA();
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, layout.ByA3, retired, witness));
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, layout.ByA2, retired, witness));
+        // And on a report that is open: a name only on reports closed to the merger is one they do not find (3.3 D18).
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, layout.Unowned, retired, witness));
         await SensitiveAsync(layout.ByA2, layout.ByA3);
         await UnitsOnAsync();
         await OfficerHoldsAsync(Permissions.RestrictedSensitive, scope, Permissions.NameMerge);

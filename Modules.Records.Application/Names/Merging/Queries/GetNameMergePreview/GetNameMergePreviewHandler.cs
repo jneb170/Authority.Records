@@ -7,7 +7,9 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
 using Modules.Records.Application.Names.Matching;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -276,13 +278,18 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
         var pair = await _db.NameDuplicateCandidates
             .AsNoTracking()
             .FirstOrDefaultAsync(c => c.JurisdictionId == jurisdictionId && c.FirstNameId == low && c.SecondNameId == high, cancellationToken);
-        if (pair is not null && pair.Status != NameDuplicateStatuses.Merged)
-            return (pair.Id, pair.Score, NameMergeLoading.Evidence(pair.EvidenceCodes).Select(MatchEvidenceDto.From).ToList());
+        var onQueue = pair is not null && pair.Status != NameDuplicateStatuses.Merged;
+        // What the queue holds was matched on every detail of the two: where one is closed to the reviewer (3.3 D18), they are told what
+        // they see, and of the pair only where it is on their queue.
+        var asSeen = !onQueue || (await ClosedNameDetails.NamesAsync(_db, jurisdictionId, [firstId, secondId], cancellationToken)).Count > 0;
+        if (!asSeen)
+            return (pair!.Id, pair.Score, NameMergeLoading.Evidence(pair.EvidenceCodes).Select(MatchEvidenceDto.From).ToList());
 
         var result = await new NameMatchFinder(_db).ScorePairAsync(jurisdictionId, firstId, secondId, cancellationToken);
         return result is null
             ? (null, null, [])
-            : (null, result.Score, result.Evidence.Select(MatchEvidenceDto.From).ToList());
+            : (onQueue && ScanNameDuplicatesHandler.Qualifies(result) ? pair!.Id : null,
+                result.Score, result.Evidence.Select(MatchEvidenceDto.From).ToList());
     }
 
     private static string DisplayName(Name name) =>

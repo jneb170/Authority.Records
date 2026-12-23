@@ -313,6 +313,13 @@ public sealed class RecordAccess
     /// <summary>True when a record a court sealed (roadmap 1.20; 3.3 D18) is closed to the user: they are no custodian of records.</summary>
     public bool SealedRecordsHidden => (UnqualifiedRestrictions & (int)RecordRestrictions.Sealed) != 0;
 
+    /// <summary>
+    /// True when no seal can close anything to the reader: nobody in particular reads, or the context has no such table (design time,
+    /// hand-built test contexts). Never for a user: the custodian of records of one agency is not another's, so what the shared index
+    /// took from a record another agency sealed is closed to them too (<see cref="AgencyScopeExtensions.SealsClosedTo"/>).
+    /// </summary>
+    public bool SeesEverySeal => _everything || RestrictedRecords is null;
+
     /// <summary>The restricted records of the context this snapshot was taken from; null for a context without them.</summary>
     public IQueryable<RestrictedRecord>? RestrictedRecords { get; }
 

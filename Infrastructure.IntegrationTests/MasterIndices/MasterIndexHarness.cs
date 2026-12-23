@@ -281,6 +281,23 @@ public abstract class MasterIndexHarness : IDisposable
         await db.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// Seals a record as a court order's line will (roadmap 1.20 PR 7b; 3.3 D18), or with <paramref name="sealedNow"/> false lifts the
+    /// seal: the mark beside what the record already carries, in a save of its own.
+    /// </summary>
+    protected async Task SealAsync(string recordType, Guid recordId, bool sealedNow = true)
+    {
+        await using var db = CreateDb();
+        var mark = await db.Set<RestrictedRecord>().SingleOrDefaultAsync(r => r.RecordId == recordId);
+        if (mark is null)
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(recordId, JurisdictionId, AgencyA, recordType, RecordRestrictions.Sealed, DateTime.UtcNow));
+        else if (sealedNow || mark.Flags != RecordRestrictions.Sealed)
+            mark.Set(sealedNow ? mark.Flags | RecordRestrictions.Sealed : mark.Flags & ~RecordRestrictions.Sealed, DateTime.UtcNow);
+        else
+            db.Set<RestrictedRecord>().Remove(mark);
+        await db.SaveChangesAsync();
+    }
+
     private int _restrictingOrders;
 
     /// <summary>

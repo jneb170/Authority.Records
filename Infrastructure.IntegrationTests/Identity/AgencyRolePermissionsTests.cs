@@ -86,7 +86,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         using var scope = _provider.CreateScope();
         var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
 
-        Assert.Equal(13, RoleNames.Agency.Count);
+        Assert.Equal(14, RoleNames.Agency.Count);
         foreach (var role in RoleNames.Agency)
         {
             Assert.True(roles.For(agency, role).SetEquals(RolePermissions.For(role)), role);
@@ -342,6 +342,44 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
             RoleNames.Supervisor, [.. supervisor.Permissions, Permissions.ProtectionOrderConfidential], supervisor.Version)));
         Assert.Contains(Permissions.ProtectionOrderConfidential, refused.Message);
+    }
+
+    /// <summary>Roadmap 1.20 PR 7a (3.3 D18): the law leaves a sealed record to the custodian of records, so no other role takes the permission.</summary>
+    [Fact]
+    public async Task Only_the_custodian_of_records_role_holds_what_opens_a_sealed_record_and_it_always_does()
+    {
+        ActAs(RoleNames.Admin, AgencyA);
+        var custodian = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.CustodianOfRecords);
+        Assert.Contains(Permissions.RestrictedSealed, custodian.Permissions);
+        var kept = await Assert.ThrowsAsync<ValidationException>(() => Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.CustodianOfRecords, custodian.Permissions.Where(p => p != Permissions.RestrictedSealed).ToList(), custodian.Version)));
+        Assert.Contains("always keeps restricted.sealed, so someone in the agency can always open a sealed record", kept.Message);
+
+        // An editor who holds it, and may change roles, still gives it to nobody else (D37 would let them give what they hold). A
+        // row written around the command gives another role nothing either.
+        await using (var db = CreateDb())
+        {
+            var editor = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.CustodianOfRecords);
+            editor.SetPermissions([.. RolePermissions.For(RoleNames.CustodianOfRecords), Permissions.AdminRoles], RolePermissions.For(RoleNames.CustodianOfRecords).ToArray());
+            var dispatcher = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Dispatcher);
+            dispatcher.SetPermissions([Permissions.IncidentRead, Permissions.RestrictedSealed], RolePermissions.For(RoleNames.Dispatcher).ToArray());
+            db.AgencyRoles.AddRange(editor, dispatcher);
+            await db.SaveChangesAsync();
+        }
+        using var scope = _provider.CreateScope();
+        var stored = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+        stored.Invalidate(AgencyA);
+        ActAs(RoleNames.CustodianOfRecords, AgencyA);
+        var roles = await Send(new GetAgencyRolesQuery());
+        foreach (var name in new[] { RoleNames.RecordsSupervisor, RoleNames.Records, RoleNames.Command, RoleNames.Admin })
+        {
+            var role = roles.Single(r => r.Name == name);
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetAgencyRolePermissionsCommand(
+                name, [.. role.Permissions, Permissions.RestrictedSealed], role.Version)));
+            Assert.Contains("Only the Custodian of records role can hold restricted.sealed", refused.Message);
+        }
+        Assert.Equal([Permissions.IncidentRead], roles.Single(r => r.Name == RoleNames.Dispatcher).Permissions);
+        Assert.Equal([Permissions.IncidentRead], stored.For(AgencyA, RoleNames.Dispatcher));
     }
 
     [Fact]

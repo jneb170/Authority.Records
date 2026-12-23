@@ -71,6 +71,12 @@ internal static class RecordRestrictionStamper
         /// <summary>Records whose access list changed (PR 4c): their access-list grants are set to the list.</summary>
         public HashSet<Guid> AccessLists { get; } = [];
 
+        /// <summary>
+        /// Records whose marks this save wrote itself, not through this stamper (a court order's: sealed, held, nondisclosure). The names
+        /// on them can be closed by it or opened again (D15; 3.3 D18); the records' own flags are left as they were written.
+        /// </summary>
+        public HashSet<Guid> Marked { get; } = [];
+
         /// <summary>Records this save sealed, or whose seal it took off (roadmap 1.20; 3.3 D18): their photographs are no name's any more, or may be again.</summary>
         public HashSet<Guid> SealChanged { get; } = [];
 
@@ -100,7 +106,7 @@ internal static class RecordRestrictionStamper
 
         public bool Any =>
             Incidents.Count + Arrests.Count + Citations.Count + FieldContacts.Count + Names.Count + Narratives.Count
-            + CaseIncidents.Count + Agencies.Count + Contributed.Count + AccessLists.Count + NameIds.Count > 0;
+            + CaseIncidents.Count + Agencies.Count + Contributed.Count + AccessLists.Count + NameIds.Count + Marked.Count > 0;
 
         /// <summary>The name ids <paramref name="entry"/>'s <paramref name="property"/> holds now and held when it was read.</summary>
         public void AddNameIds(EntityEntry entry, string property)
@@ -280,14 +286,13 @@ internal static class RecordRestrictionStamper
                 case CaseTask task:
                     touched.CaseIncidents.Add(task.IncidentId);
                     break;
-                // A person's restriction (the ledger) or the access list (PR 4c): the record's flags and its access-list grants.
-                // A mark written past this stamper (a court order's: sealed, held, nondisclosure) can close the names on its record
-                // or open them again (D15; 3.3 D18). The record's own flags are worked out as they stand.
+                // A mark written past this stamper (a court order's): the names on its record (Touched.Marked).
                 case RestrictedRecord marked:
-                    touched.Add(marked.RecordType, marked.RecordId, contributed: false);
+                    touched.Marked.Add(marked.RecordId);
                     if (IsSealed(entry, now: true) != IsSealed(entry, now: false))
                         touched.SealChanged.Add(marked.RecordId);
                     break;
+                // A person's restriction (the ledger) or the access list (PR 4c): the record's flags and its access-list grants.
                 case RecordRestriction restriction:
                     touched.Add(restriction.RecordType, restriction.RecordId, contributed: false);
                     touched.Ledger.Add(restriction.RecordId);
@@ -339,7 +344,7 @@ internal static class RecordRestrictionStamper
         var now = DateTime.UtcNow;
         await ExpandAsync(db, touched, cancellationToken);
 
-        await LockRecordsAsync(db, [.. touched.Records], cancellationToken);
+        await LockRecordsAsync(db, [.. touched.Records.Union(touched.Marked)], cancellationToken);
         await EndOrphanedListsAsync(db, touched, userId, now, cancellationToken);
 
         var facts = new FactsCache(db);

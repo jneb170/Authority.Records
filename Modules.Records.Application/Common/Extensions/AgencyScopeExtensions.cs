@@ -533,11 +533,31 @@ internal static class AgencyScopeExtensions
 
     private static Expression<Func<T, bool>>? SourceAllows<T>(RecordAccess access, Expression<Func<T, Guid?>> sourceId)
     {
-        if (RecordAllows(access) is not { } allows)
+        if (SystemAccess.IsActive || access.SeesEverySeal)
             return null;
-        var opened = new ReplaceParameter(allows.Parameters[0], Expression.Property(sourceId.Body, nameof(Nullable<Guid>.Value))).Visit(allows.Body);
-        return Expression.Lambda<Func<T, bool>>(
+        // Not a custodian: the records' own test closes every seal to them. A custodian of records: those of another agency are left.
+        var seals = access.RestrictedRecords!.SealsClosedTo(access);
+        Expression<Func<Guid, bool>> unsealed = id => !seals.Contains(id);
+        var source = Expression.Property(sourceId.Body, nameof(Nullable<Guid>.Value));
+        Expression? opened = access.SealedRecordsHidden ? null : new ReplaceParameter(unsealed.Parameters[0], source).Visit(unsealed.Body);
+        if (RecordAllows(access) is { } allows)
+        {
+            var allowed = new ReplaceParameter(allows.Parameters[0], source).Visit(allows.Body);
+            opened = opened is null ? allowed : Expression.AndAlso(opened, allowed);
+        }
+        return opened is null ? null : Expression.Lambda<Func<T, bool>>(
             Expression.OrElse(Expression.Equal(sourceId.Body, Expression.Constant(null, typeof(Guid?))), opened), sourceId.Parameters[0]);
+    }
+
+    /// <summary>
+    /// Of <paramref name="restricted"/>, the records whose seal closes them to the reader (3.3 D18): every sealed one, less, for a
+    /// custodian of records, those of the agency they are signed in to. For what is shared by the agencies of a jurisdiction (a detail in
+    /// the index, a photograph, the audit log); an agency's own records are never another's to read.
+    /// </summary>
+    internal static IQueryable<Guid> SealsClosedTo(this IQueryable<RestrictedRecord> restricted, RecordAccess access)
+    {
+        var (all, agencyId) = (access.SealedRecordsHidden, access.AgencyId);
+        return restricted.Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && (all || r.AgencyId != agencyId)).Select(r => r.RecordId);
     }
 
     /// <summary>The records' test on a record id (see <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>); null when it lets every record through.</summary>
