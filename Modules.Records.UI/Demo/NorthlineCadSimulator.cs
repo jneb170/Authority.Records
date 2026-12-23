@@ -81,12 +81,14 @@ public sealed class NorthlineCadSimulator(
                 .OrderBy(c => c.Id)
                 .ToListAsync(cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(ex, "The simulated dispatch system could not list its connections. It looks again in {Interval}.", Interval);
             return 0;
         }
 
+        // By the token and not by the kind of exception, here and above: an answer that takes too long ends as a cancelled call too, and
+        // must not end the simulator for good.
         var sent = 0;
         foreach (var connection in connections)
         {
@@ -94,7 +96,7 @@ public sealed class NorthlineCadSimulator(
             {
                 sent += await SendAsync(connection, cancellationToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "The simulated dispatch system could not send to connection {ConnectionId}. It looks again in {Interval}.",
                     connection.Id, Interval);

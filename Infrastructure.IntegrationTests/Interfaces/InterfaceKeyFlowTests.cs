@@ -158,6 +158,18 @@ public sealed class InterfaceKeyFlowTests : InterfaceKeyHarness
         Assert.NotNull(await EndsAsync());
         await Send(new RevokeInterfaceKeyCommand(connection.Id, next.Key.Id));
         Assert.Null(await EndsAsync());
+
+        // Revoked while the one it replaced still works: that one's end is what they are told, before it and after.
+        var old = await MakeAsync(connection, InterfaceKeyMode.Live);
+        var other = await Send(new ReplaceInterfaceKeyCommand(connection.Id, old.Key.Id));
+        Assert.Null(await EndsAsync());
+        await Send(new RevokeInterfaceKeyCommand(connection.Id, other.Key.Id));
+        var ends = await EndsAsync();
+        Assert.InRange(ends!.Value, Now.AddMinutes(1), Now.AddDays(4));
+        Assert.NotNull((await CallAsync(old.Secret)).Call);
+        Time.Advance(TimeSpan.FromDays(5));
+        Assert.Equal(ends, await EndsAsync());
+        Assert.Null((await CallAsync(old.Secret)).Call);
     }
 
     [Fact]

@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { interfaceKeys, type Connection } from './api';
-import { onReplacing, typedNetworks, type ConnectionKey, type ConnectionKeys } from './connectionKeys';
+import { keyStep, onReplacing, typedNetworks, type ConnectionKey, type ConnectionKeys } from './connectionKeys';
 import { aCadConnection, aConnection, aKey, cadFile, cadHttps, signed } from './testConnection';
 
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -137,6 +137,7 @@ describe('Keys', () => {
     expect(screen.getByRole('button', { name: 'Make a live key' })).toBeDisabled();
     await user.click(within(made).getByRole('button', { name: 'Done' }));
     expect(document.body.textContent).not.toContain(secret);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Its keys' })).toHaveFocus());
 
     // The next one starts afresh: "Copied." was about the first.
     makeKey.mockResolvedValue({ secret: secret.replace('test', 'live'), key: aKey({ id: 'k2', mode: 'Live' }) });
@@ -268,6 +269,48 @@ describe('Keys', () => {
 
     await open(cad({ status: 'Live' }), { canMake: ['Live'], keys: [aKey({ state: 'TestingIsOver' })] });
     expect(screen.getByText('It has no live key that works')).toBeInTheDocument();
+  });
+
+  it('says that a replaced key still lets calls in when the one in its place was revoked', async () => {
+    const replaced = aKey({
+      id: 'k0',
+      mode: 'Live',
+      lastFour: '1111',
+      state: 'WorkingUntilReplaced',
+      canReplace: false,
+      stopsUtc: '2026-12-04T15:00:00',
+    });
+    const revoked = aKey({ mode: 'Live', state: 'Revoked', works: false, canReplace: false, canRevoke: false });
+    const { unmount } = await open(cad({ status: 'Live' }), { canMake: ['Live'], keys: [revoked, replaced] });
+    expect(screen.getByText(/^Only its replaced live key still works, until /)).toBeInTheDocument();
+    expect(screen.getByText(/the key ending 1111 is let in until then/)).toBeInTheDocument();
+    expect(screen.queryByText(/no live key that works/)).toBeNull();
+    expect(keyStep(connection, keys, (utc) => utc.slice(0, 10))).toEqual({
+      isDone: false,
+      details: [expect.stringMatching(/^Only the replaced live key ending 1111 still works, until /) as string],
+    });
+    unmount();
+
+    // With its successor in place there is nothing to say, and once it has stopped nothing works.
+    const next = await open(cad({ status: 'Live' }), { keys: [aKey({ mode: 'Live' }), replaced] });
+    expect(screen.queryByText(/still works, until/)).toBeNull();
+    next.unmount();
+    await open(cad({ status: 'Live' }), { keys: [revoked, { ...replaced, state: 'Replaced', works: false }] });
+    expect(screen.getByText('It has no live key that works')).toBeInTheDocument();
+  });
+
+  it('takes a key off the page when it is revoked there', async () => {
+    makeKey.mockResolvedValue({ secret, key: aKey() });
+    revokeKey.mockResolvedValue(aKey({ state: 'Revoked' }));
+    await open(cad(), { canMake: ['Test'], keys: [aKey()] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Make a test key' }));
+    await user.click(screen.getByRole('button', { name: 'Make the key' }));
+    await screen.findByRole('region', { name: 'The new test key' });
+    await user.click(screen.getByRole('button', { name: /^Revoke/ }));
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(await screen.findByText('The test key ending 9f3a is stopped.')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(secret);
   });
 
   it('says that the practice dispatch system has the key already', async () => {

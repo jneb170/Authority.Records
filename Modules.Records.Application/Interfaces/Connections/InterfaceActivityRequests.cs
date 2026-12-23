@@ -28,7 +28,7 @@ namespace Modules.Records.Application.Interfaces.Connections;
 /// <param name="KeyEndsUtc">
 /// When the live key the connection's calls come in with stops, or stopped, by its age or for want of use, once that is within
 /// <see cref="GetInterfaceActivityHandler.KeyNoticeDays"/> days: from then on nothing the other system sends is let in. Null
-/// while there is longer to go, for a connection that is not live or paused, and where a person stopped the key.
+/// while there is longer to go, for a connection that is not live or paused, and where a person revoked the last one that worked.
 /// </param>
 public sealed record InterfaceConnectionActivityDto(
     Guid ConnectionId,
@@ -116,10 +116,10 @@ public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenan
         {
             if (status is not (InterfaceConnectionStatus.Live or InterfaceConnectionStatus.Paused))
                 return null;
-            var newest = liveKeys.Where(k => k.ConnectionId == connectionId).MaxBy(k => k.MadeUtc);
-            return newest is { StopReason: InterfaceKeyStop.None or InterfaceKeyStop.Unused } && newest.EndsUtc <= now.AddDays(KeyNoticeDays)
-                ? newest.EndsUtc
-                : null;
+            // The last to stop, which is not always the newest: a key that was replaced goes on for its grace period, though the one in
+            // its place be revoked meanwhile.
+            var last = liveKeys.Where(k => k.ConnectionId == connectionId).MaxBy(k => k.EndsUtc);
+            return last is not null && last.StopReason != InterfaceKeyStop.Revoked && last.EndsUtc <= now.AddDays(KeyNoticeDays) ? last.EndsUtc : null;
         }
     }
 

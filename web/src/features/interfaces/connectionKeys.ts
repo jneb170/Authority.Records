@@ -78,6 +78,10 @@ export const keyName = (key: ConnectionKey) =>
 export const currentKey = (keys: ConnectionKeys, mode: KeyMode) =>
   keys.keys.find((k) => k.mode === mode && (k.state === 'Working' || k.state === 'WaitingForConnection'));
 
+/** A key of a mode that was replaced and still lets calls in: where its successor was revoked, the only one that does. */
+export const replacedKey = (keys: ConnectionKeys, mode: KeyMode) =>
+  keys.keys.find((k) => k.mode === mode && k.state === 'WorkingUntilReplaced' && k.works);
+
 /**
  * What becomes of the old key when it is replaced, as InterfaceConnection.ReplaceKey does it: no third key ever works. The
  * old one keeps its time, and one replaced before it that still had some stops; but where the old one was never used, it is
@@ -110,8 +114,11 @@ export function keyStep(
     return { isDone: false, details: ['This server allows no real traffic with other systems, so none can be made'] };
   const line = (mode: KeyMode, none: string) => {
     const key = currentKey(keys, mode);
-    return key
-      ? `${keyModeLabels[mode]} key ending ${key.lastFour}, good until ${formatDate(dateOf(key.expiresUtc))}`
+    if (key)
+      return `${keyModeLabels[mode]} key ending ${key.lastFour}, good until ${formatDate(dateOf(key.expiresUtc))}`;
+    const old = replacedKey(keys, mode);
+    return old
+      ? `Only the replaced ${mode === 'Live' ? 'live' : 'test'} key ending ${old.lastFour} still works, until ${formatDate(dateOf(old.stopsUtc ?? old.expiresUtc))}`
       : none;
   };
   const isDone = currentKey(keys, neededMode(connection.status)) !== undefined;

@@ -184,6 +184,13 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
         Assert.Equal((InterfaceCrosswalkDisposition.NotRecorded, InterfaceCrosswalkDisposition.MapTo),
             (badges[DemoOfficers.Ramirez.Badge], badges[DemoOfficers.Chen.Badge]));
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("could not set up the simulated dispatch", StringComparison.Ordinal));
+
+        // An answer that takes longer than the simulator waits is a cancelled call to it: it goes on to the next connection, and its
+        // pass ends as any other, so it looks again. Last, for what it logs is a warning about the dispatch system.
+        var slow = new Slow();
+        using var line = new NorthlineCadLine(slow, () => new Uri("https://localhost"));
+        Assert.Equal(0, await ActivatorUtilities.CreateInstance<NorthlineCadSimulator>(host.Services, line).RunOnceAsync(CancellationToken.None));
+        Assert.Equal(2, slow.Calls);
     }
 
     private async Task AssertSetUpAsync(TestAccount admin, Guid agencyId)
@@ -205,6 +212,18 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
 
     private async Task<int> SimulateAsync() =>
         await ActivatorUtilities.CreateInstance<NorthlineCadSimulator>(host.Services).RunOnceAsync(CancellationToken.None);
+
+    /// <summary>A line whose every call runs out of time, as <see cref="HttpClient"/> reports it.</summary>
+    private sealed class Slow : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 30 seconds elapsing.", new TimeoutException());
+        }
+    }
 
     private void ForgetKeys(params Guid[] connections)
     {

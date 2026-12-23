@@ -214,6 +214,8 @@ databases() { psql_su "SELECT coalesce(string_agg(datname, ' ' ORDER BY datname)
 reset_leftovers() { psql_su "SELECT coalesce(string_agg(datname, ' ' ORDER BY datname), '') FROM pg_database WHERE datname LIKE 'authority%' AND datname NOT LIKE '%\\_predeploy'"; }
 # What Caddy answers a plain http:// call for a host that is not the site's own, as it answers one for a site it serves over https.
 plain_http() { dc exec -T caddy wget -S -T 5 -O /dev/null "http://localhost$1" 2>&1 || true; }
+# What Caddy answers with SITE_ADDRESS=:80, the first smoke test before there is DNS (Caddyfile): a second one beside it, on the same network.
+plain_site() { dc run -T --rm --no-deps -e SITE_ADDRESS=:80 caddy sh -c "caddy start --config /etc/caddy/Caddyfile >/dev/null 2>&1; wget -S -T 5 -O /dev/null http://localhost$1" 2>&1 || true; }
 notes() { psql_su "SELECT string_agg(text, '|' ORDER BY ctid) FROM note" "$1"; }
 owner() { psql_su "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$1'"; }
 stub_tables() { psql_su "SELECT coalesce(string_agg(tablename, ' ' ORDER BY tablename), '') FROM pg_tables WHERE tablename LIKE 'schema_%'" "$1"; }
@@ -276,6 +278,7 @@ check "$(docker network inspect -f '{{.Internal}}' "${project}_data")" true "the
 check_has "$(plain_http '/login?a=1')" "ocation: https://localhost/login?a=1" "plain http:// is sent to https://"
 check_lacks "$(plain_http /api/v1/systems/ping)" "ocation: https" "but not an outside system's call: following the redirect would send its key in the clear again"
 check_has "$(plain_http /api/v1/systems/ping)" "HTTP/1.1 404" "which the app answers"
+check_has "$(plain_site /health)" "HTTP/1.1 200" "with SITE_ADDRESS=:80 the app answers over plain http://, with no redirect"
 [ ! -e "$host/predeploy-for" ] || fail "no snapshot on a first deploy"
 pass "no snapshot on a first deploy"
 

@@ -12,7 +12,7 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { TextField } from '../../components/fields';
-import { focusAfterDialog } from '../../components/focusAfterDialog';
+import { focusAfterDialog, focusWhenPresent } from '../../components/focusAfterDialog';
 import { FormDialog } from '../../components/FormDialog';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -31,6 +31,7 @@ import {
   networksMax,
   onReplacing,
   practiceDispatch,
+  replacedKey,
   replaceKey,
   revokeKey,
   typedNetworks,
@@ -95,6 +96,7 @@ function Keys({
 
   // The key just made, or what became of a change, takes the focus: the button that asked is often gone.
   const outcome = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (made || notice || problem) focusAfterDialog(() => outcome.current);
   }, [made, notice, problem]);
@@ -125,6 +127,7 @@ function Keys({
     setBusy(true);
     try {
       await revokeKey(connection.id, key.id);
+      setMade((shown) => (shown?.key.id === key.id ? undefined : shown)); // nobody is to be given a key that is stopped
       setNotice(`The ${key.mode === 'Live' ? 'live' : 'test'} key ending ${key.lastFour} is stopped.`);
     } catch (error) {
       setProblem(error);
@@ -198,6 +201,7 @@ function Keys({
     });
 
   const missing = currentKey(keys, neededMode(connection.status)) === undefined;
+  const old = replacedKey(keys, neededMode(connection.status));
   return (
     <UnderConnection connection={connection}>
       <PageHeader
@@ -227,7 +231,10 @@ function Keys({
             other={other}
             practice={practice}
             inside={inside}
-            onDone={() => setMade(undefined)}
+            onDone={() => {
+              setMade(undefined);
+              focusWhenPresent(() => list.current); // Done goes with the key
+            }}
           />
         )}
         {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
@@ -250,15 +257,28 @@ function Keys({
         </StatusMessage>
       ) : (
         missing &&
-        connection.status === 'Live' && (
+        connection.status === 'Live' &&
+        (old ? (
+          <StatusMessage
+            kind="warning"
+            title={`Only its replaced live key still works, until ${when(old.stopsUtc ?? old.expiresUtc)}`}
+          >
+            <p>
+              What {other} sends with the key ending {old.lastFour} is let in until then, and nothing after. Make a new
+              key before it stops. If somebody may have seen the old one, revoke it now.
+            </p>
+          </StatusMessage>
+        ) : (
           <StatusMessage kind="warning" title="It has no live key that works">
             <p>Nothing {other} sends is let in until it has one.</p>
           </StatusMessage>
-        )
+        ))
       )}
 
       <section aria-labelledby="keys-title" className={styles.section}>
-        <h2 id="keys-title">Its keys</h2>
+        <h2 id="keys-title" ref={list} tabIndex={-1}>
+          Its keys
+        </h2>
         <p className={styles.note}>
           A test key works while the connection is in test, and stops for good when it is turned on. A live key works
           from then on. A key also stops when nothing has called with it for 90 days.
