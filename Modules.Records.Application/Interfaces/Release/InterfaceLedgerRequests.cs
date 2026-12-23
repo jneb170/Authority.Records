@@ -184,7 +184,7 @@ internal static class InterfaceLedgerReading
     /// <summary>
     /// The entries <paramref name="access"/> may be shown (D23, D33). One held back as sealed is shown to every reader of the ledger,
     /// with no number: that a sealed record was not sent is what the ledger is for. Any other line about a record that is sealed or
-    /// held for an order now is the custodian's, and any line about one that is marked as under nondisclosure is for who may see such
+    /// held for an order now is for who may open such a record, and any line about one that is marked as under nondisclosure is for who may see such
     /// a record. One about an order of nondisclosure is a reader's of the register, and one held back
     /// for an order a custodian's who reads it: the line does not say whether the arrest carried the order's mark or only the register
     /// named it (<see cref="InterfaceReleaseReading.LeavesOutCourtOrders"/>). The dry run, which knows, tells of the mark. Nor is a line shown
@@ -195,7 +195,7 @@ internal static class InterfaceLedgerReading
     {
         if (!access.CanReadCourtOrders)
             entries = entries.Where(e => (e.ReasonNames == null || !e.ReasonNames.Contains(Nondisclosure)) && !e.RepeatsWithoutOrders);
-        else if (InterfaceReleaseReading.LeavesOutCourtOrders(access))
+        else if (InterfaceReleaseReading.LeavesOutCourtOrders(access) || access.SealedRecordsHidden)
             entries = entries.Where(e => !e.RepeatsWithoutHeld);
         if (InterfaceReleaseReading.LeavesOutCourtOrders(access))
             entries = entries.Where(e => e.ReasonNames == null || !e.ReasonNames.Contains(Held));

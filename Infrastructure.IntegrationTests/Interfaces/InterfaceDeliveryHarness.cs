@@ -152,6 +152,8 @@ public abstract class InterfaceDeliveryHarness : InterfaceReleaseHarness
     protected async Task SayItChangedAsync(Guid arrestId)
     {
         using var scope = Provider.CreateScope();
+        // In system mode, as every save and the outbox deliver it: the arrest may be one the user acted as cannot see.
+        using var system = SystemAccess.Begin();
         await scope.ServiceProvider.GetRequiredService<IPublisher>().Publish(new RecordContentChangedDomainEvent<Arrest>(arrestId));
     }
 
