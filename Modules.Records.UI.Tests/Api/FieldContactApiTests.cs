@@ -570,7 +570,8 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var plate = "Q" + Guid.NewGuid().ToString("N")[..7].ToUpperInvariant();
         var refused = await Problem.ReadAsync(await officer.PostAsync($"{Contacts}/search", new { platePattern = plate }), HttpStatusCode.BadRequest);
         Assert.True(refused.GetProperty("errors").TryGetProperty("Purpose", out _), refused.GetRawText());
-        var purpose = "Follow-up " + Guid.NewGuid().ToString("N");
+        // No digits: a run of nine or ten, which a random id can hold, is kept as an SSN's or a phone's token.
+        const string purpose = "Follow-up to the break-ins on Elm Street";
         await JsonAsync(await officer.PostAsync($"{Contacts}/search", new { platePattern = plate, purpose }));
 
         Assert.Equal(1, await host.AuditRowsContainingAsync(purpose));
