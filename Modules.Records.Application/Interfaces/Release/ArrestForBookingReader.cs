@@ -44,14 +44,33 @@ internal sealed record ArrestForBookingState(
 /// </summary>
 internal static class ArrestForBookingReader
 {
-    /// <summary>Order dispositions that take a record away or close it to everyone: such a record leaves no more, from the order's receipt on.</summary>
-    private static readonly string[] TakenAway = [CourtOrders.Remove, CourtOrders.Obliterate, CourtOrders.ReIdentify, CourtOrders.Seal];
+    /// <summary>
+    /// The statuses of what orders nothing: a petition before there is an order, and one closed without an effect. Each list here names
+    /// what does <em>not</em> hold a record back, so a status or a disposition that comes later holds it until somebody decides.
+    /// </summary>
+    private static readonly string[] OrdersNothing =
+        [CourtOrders.Noticed, CourtOrders.NoRecords, CourtOrders.CannotIdentify, CourtOrders.Withdrawn];
 
-    /// <summary>Orders that have not run: received and in hand. A carried out one is still in hand until it is verified.</summary>
-    private static readonly string[] InHand = [CourtOrders.Received, CourtOrders.Scoped, CourtOrders.Confirmed, CourtOrders.CarriedOut];
+    /// <summary>The marks that have a fact of their own; any other is a restriction, which goes nowhere (D19).</summary>
+    private const RecordRestrictions MarksWithAFact = RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder;
 
-    /// <summary>Orders of nondisclosure in force: in hand, or finished, which changes nothing about what they say.</summary>
-    private static readonly string[] InForce = [.. InHand, CourtOrders.Verified];
+    /// <summary>
+    /// Whether an order's line takes the record away or closes it: such a record leaves no more, from the day the order names it until
+    /// the order is finished, when the record is gone or carries its mark. One the order retains is closed (3.3, D16) unless the line says
+    /// that it stays in ordinary use.
+    /// </summary>
+    internal static bool TakesAway(string status, string disposition, bool? retainClosed) =>
+        !OrdersNothing.Contains(status) && status != CourtOrders.Verified
+        && disposition switch
+        {
+            CourtOrders.Restrict or CourtOrders.Exempt => false,
+            CourtOrders.Retain => retainClosed != false,
+            _ => true,
+        };
+
+    /// <summary>Whether an order's line puts the record under nondisclosure: in hand or finished, which changes nothing about what it says.</summary>
+    internal static bool Restricts(string status, string disposition) =>
+        !OrdersNothing.Contains(status) && disposition == CourtOrders.Restrict;
 
     /// <summary>The agency's arrests among <paramref name="arrestIds"/>, deleted ones included.</summary>
     public static async Task<IReadOnlyList<ArrestForBookingState>> StatesAsync(
@@ -79,8 +98,8 @@ internal static class ArrestForBookingReader
             .Where(r => ids.Contains(r.RecordId))
             .ToDictionaryAsync(r => r.RecordId, r => (RecordRestrictions)r.Restrictions, cancellationToken);
         var ordered = (await db.CourtOrders.AsNoTracking()
-                .Where(o => InForce.Contains(o.Status))
-                .SelectMany(o => o.ScopeLines, (o, line) => new { o.Status, line.RecordType, line.RecordId, line.Disposition })
+                .Where(o => !OrdersNothing.Contains(o.Status))
+                .SelectMany(o => o.ScopeLines, (o, line) => new { o.Status, line.RecordType, line.RecordId, line.Disposition, line.RetainClosed })
                 .Where(l => l.RecordType == CourtOrders.ArrestRecord && ids.Contains(l.RecordId))
                 .ToListAsync(cancellationToken))
             .ToLookup(l => l.RecordId);
@@ -102,11 +121,11 @@ internal static class ArrestForBookingReader
                     NamesAnotherChild = false,
                     NamesVictimWithPseudonym = false,
                     NamesChildVictim = false,
-                    RestrictedByAgency = (marks & (RecordRestrictions.Sensitive | RecordRestrictions.Internal)) != 0,
+                    RestrictedByAgency = (marks & ~MarksWithAFact) != 0,
                     Sealed = marks.HasFlag(RecordRestrictions.Sealed),
-                    HeldForCourtOrder = marks.HasFlag(RecordRestrictions.HeldForCourtOrder)
-                                        || ordered[a.Id].Any(l => TakenAway.Contains(l.Disposition) && InHand.Contains(l.Status)),
-                    UnderNondisclosure = ordered[a.Id].Any(l => l.Disposition == CourtOrders.Restrict),
+                    HeldForCourtOrder = marks.HasFlag(RecordRestrictions.HeldForCourtOrder),
+                    OrderedAway = ordered[a.Id].Any(l => TakesAway(l.Status, l.Disposition, l.RetainClosed)),
+                    UnderNondisclosure = ordered[a.Id].Any(l => Restricts(l.Status, l.Disposition)),
                     Approved = !ReviewStatuses.AwaitsApproval(a.ReviewStatus),
                 },
                 a.Version, a.HasName && people.ContainsKey(a.Id), charges.GetValueOrDefault(a.Id), place?.Answer, place?.FacilityId);

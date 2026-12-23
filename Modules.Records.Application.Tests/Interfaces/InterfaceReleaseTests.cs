@@ -34,6 +34,7 @@ public sealed class InterfaceReleaseTests
         RestrictedByAgency = false,
         Sealed = false,
         HeldForCourtOrder = false,
+        OrderedAway = false,
         UnderNondisclosure = false,
         NamesVictimWithPseudonym = false,
         NamesChildVictim = false,
@@ -61,6 +62,7 @@ public sealed class InterfaceReleaseTests
     {
         { Plain with { Deleted = true }, InterfaceWithheldReason.Deleted },
         { Plain with { HeldForCourtOrder = true }, InterfaceWithheldReason.HeldForCourtOrder },
+        { Plain with { OrderedAway = true }, InterfaceWithheldReason.HeldForCourtOrder },
         { Plain with { Sealed = true }, InterfaceWithheldReason.SealedByOrder },
         { Plain with { AboutAChild = true }, InterfaceWithheldReason.AboutAChild },
         { Plain with { AgeKnown = false }, InterfaceWithheldReason.AgeNotKnown },
@@ -110,6 +112,7 @@ public sealed class InterfaceReleaseTests
 
         Assert.False(Decide(Plain with { Sealed = true }, to).Sends);
         Assert.False(Decide(Plain with { HeldForCourtOrder = true }, to).Sends);
+        Assert.False(Decide(Plain with { OrderedAway = true }, to).Sends);
         Assert.False(Decide(Plain with { Deleted = true }, to).Sends);
         // The agency's own mark holds a record back from everyone but the state's crime report, which carries no names (D19).
         Assert.Equal(kind == InterfaceDestinationKind.StateCrimeReporting, Decide(Plain with { RestrictedByAgency = true }, to).Sends);
@@ -214,6 +217,24 @@ public sealed class InterfaceReleaseTests
         Assert.Contains((marked with { OrderMarkField = "no-such-field" }).FieldProblems(), p => p.Contains("order of nondisclosure", StringComparison.Ordinal));
         Assert.Empty(marked.FieldProblems());
         Assert.Contains((Booking with { BirthDateField = "no-such-field" }).FieldProblems(), p => p.Contains("date of birth", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Every status and disposition the register has, so a new one is decided here before it can let a record go: until then it holds.
+    /// </summary>
+    [Fact]
+    public void Each_status_and_disposition_of_a_court_order_holds_an_arrest_back_or_is_named_here_as_one_that_does_not()
+    {
+        string[] ordersNothing = [CourtOrders.Noticed, CourtOrders.NoRecords, CourtOrders.CannotIdentify, CourtOrders.Withdrawn];
+        foreach (var status in CourtOrders.Statuses.Append("a-later-status"))
+            foreach (var disposition in CourtOrders.Dispositions.Append("a-later-disposition"))
+                foreach (var retainClosed in new bool?[] { null, true, false })
+                {
+                    var leavesItInUse = disposition is CourtOrders.Restrict or CourtOrders.Exempt || (disposition == CourtOrders.Retain && retainClosed == false);
+                    Assert.Equal(!ordersNothing.Contains(status) && status != CourtOrders.Verified && !leavesItInUse,
+                        ArrestForBookingReader.TakesAway(status, disposition, retainClosed));
+                    Assert.Equal(!ordersNothing.Contains(status) && disposition == CourtOrders.Restrict, ArrestForBookingReader.Restricts(status, disposition));
+                }
     }
 
     [Fact]

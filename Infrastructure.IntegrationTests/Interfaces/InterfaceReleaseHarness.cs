@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Custody;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Release;
@@ -106,6 +107,18 @@ public abstract class InterfaceReleaseHarness : InterfaceMessageHarness
         else
             db.Set<RestrictedRecord>().Add(new RestrictedRecord(arrestId, JurisdictionId, AgencyA, RestrictableRecordTypes.Arrest, mark, Now));
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>An order in the register that names the arrest, logged by a clerk who may. It puts no mark on the arrest.</summary>
+    protected async Task<Guid> LogOrderAsync(string kind, string disposition, Guid arrestId, bool? retainClosed = null)
+    {
+        ActWith(new HashSet<string>(Permissions.Agency));
+        var order = await Send(new LogCourtOrderCommand(
+            kind, "County Court at Law No. 9 of Example County", "CR-2025-00417", "Example", new DateOnly(2026, 11, 2), null, "Marlowe Quillfeather",
+            new DateOnly(1990, 4, 12), ReceivedOn: new DateOnly(2026, 12, 1), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail));
+        await Send(new AddCourtOrderScopeLineCommand(order.Id, null, CourtOrders.ArrestRecord, arrestId, disposition,
+            Note: disposition == CourtOrders.Retain ? "The order's retention clause." : null, RetainClosed: retainClosed, Instruction: "Adviser: as ordered."));
+        return order.Id;
     }
 
     protected async Task SetSettingAsync(string key, string value)

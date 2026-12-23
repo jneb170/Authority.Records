@@ -117,6 +117,40 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         Assert.DoesNotContain("rder", JsonSerializer.Serialize(rest).Replace(nameof(WouldBeSentDto.CourtOrdersLeftOut), string.Empty));
     }
 
+    /// <summary>
+    /// 3.3, D21: an order in the register puts no mark on the arrest, so everyone still finds it in the list of arrests. An answer that
+    /// left it out, or held it back, would tell who may not read the register that there is an order, and on which arrest.
+    /// </summary>
+    [Theory]
+    [InlineData(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, null)]
+    [InlineData(CourtOrderKinds.TexasExpunction, CourtOrders.Retain, true)]
+    [InlineData(CourtOrderKinds.TexasNondisclosure, CourtOrders.Restrict, null)]
+    public async Task An_order_that_only_the_register_knows_of_changes_nothing_in_the_answer_of_who_may_not_read_it(string kind, string disposition, bool? retainClosed)
+    {
+        var connection = await ConnectionAsync(connectorKey: JailKey);
+        await ArrestAsync("AR-26-0133");
+        var named = await ArrestAsync("AR-26-0134", last: "Named");
+        async Task<string> AskAsAdminAsync()
+        {
+            AsInterfaceAdmin();
+            ActAs(UserB, AgencyA);
+            var answer = await AskAsync(connection);
+            Assert.True(answer.CourtOrdersLeftOut);
+            return JsonSerializer.Serialize(answer);
+        }
+
+        var before = await AskAsAdminAsync();
+        await LogOrderAsync(kind, disposition, named, retainClosed);
+
+        Assert.Equal(before, await AskAsAdminAsync());
+        Assert.Contains("AR-26-0134", before);
+        // Who carries orders out is told, and the decision itself never leaves the order out.
+        AsCustodian();
+        var all = await AskAsync(connection);
+        Assert.Equal((1, 1, false), (all.Sent, all.Withheld, all.CourtOrdersLeftOut));
+        Assert.False((await PrepareAsync(connection, named))!.Release.Sends);
+    }
+
     [Fact]
     public async Task What_would_be_sent_is_asked_of_a_connection_that_sends_the_message_and_of_a_month_at_most()
     {
@@ -216,6 +250,13 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         AsCustodian();
         var all = await LedgerPageAsync();
         Assert.Equal((3, false), (all.TotalCount, all.CourtOrdersLeftOut));
+        // The audit row of this look keeps the reason asked for, so it names no arrest beside it: the audit log has other readers.
+        foreach (var reason in new[] { InterfaceWithheldReason.HeldForCourtOrder, InterfaceWithheldReason.UnderNondisclosure })
+        {
+            var asked = await LedgerPageAsync(reason: reason);
+            Assert.NotNull(Assert.Single(asked.Items).RecordId);
+            Assert.Empty(asked.GetAuditSubjects());
+        }
 
         AsInterfaceAdmin();
         ActAs(UserB, AgencyA);

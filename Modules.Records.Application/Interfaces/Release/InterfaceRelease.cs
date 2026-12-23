@@ -30,13 +30,16 @@ public sealed record InterfaceReleaseFacts
     /// <summary>A court sealed it.</summary>
     public required bool Sealed { get; init; }
 
-    /// <summary>
-    /// A court order is taking it away, or did before a restored backup brought it back: an order in the register that removes,
-    /// seals or re-identifies it and is not finished, or the mark that it is held for one.
-    /// </summary>
+    /// <summary>It carries the mark that it is held for a court order, which hides it from everyone but who carries orders out.</summary>
     public required bool HeldForCourtOrder { get; init; }
 
-    /// <summary>It is under an order of nondisclosure.</summary>
+    /// <summary>
+    /// An order in the register is taking it away, or closing it, and is not finished. Unlike <see cref="HeldForCourtOrder"/> it is no
+    /// mark: people still see the record, and only the register's readers may learn of the order.
+    /// </summary>
+    public required bool OrderedAway { get; init; }
+
+    /// <summary>It is under an order of nondisclosure. As <see cref="OrderedAway"/>, only the register says so.</summary>
     public required bool UnderNondisclosure { get; init; }
 
     /// <summary>It names a victim who has a pseudonym in force.</summary>
@@ -125,7 +128,7 @@ public sealed class InterfaceRelease
         // Ours, for every destination and in every state (D19, D22, D23): no table's cell opens these.
         if (facts.Deleted)
             withheld.Add(InterfaceWithheldReason.Deleted);
-        if (facts.HeldForCourtOrder)
+        if (facts.HeldForCourtOrder || facts.OrderedAway)
             withheld.Add(InterfaceWithheldReason.HeldForCourtOrder);
         // The one exception carries no names, and the state is still told of the crime (D19).
         if (facts.RestrictedByAgency && destination.Kind != InterfaceDestinationKind.StateCrimeReporting)

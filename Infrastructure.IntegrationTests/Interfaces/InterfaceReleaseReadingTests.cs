@@ -25,17 +25,6 @@ public sealed class InterfaceReleaseReadingTests : InterfaceReleaseHarness
     private Task<InterfaceConnection> JailConnectionAsync(InterfaceConnectionStatus status = InterfaceConnectionStatus.Live) =>
         ConnectionAsync(status, connectorKey: JailKey);
 
-    /// <summary>An order in the register that names the arrest, logged by a clerk who may.</summary>
-    private async Task<Guid> LogOrderAsync(string kind, string disposition, Guid arrestId)
-    {
-        ActWith(new HashSet<string>(Permissions.Agency));
-        var order = await Send(new LogCourtOrderCommand(
-            kind, "County Court at Law No. 9 of Example County", "CR-2025-00417", "Example", new DateOnly(2026, 11, 2), null, "Marlowe Quillfeather",
-            new DateOnly(1990, 4, 12), ReceivedOn: new DateOnly(2026, 12, 1), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail));
-        await Send(new AddCourtOrderScopeLineCommand(order.Id, null, CourtOrders.ArrestRecord, arrestId, disposition, Instruction: "Adviser: as ordered."));
-        return order.Id;
-    }
-
     [Fact]
     public async Task An_arrest_on_the_way_to_the_jail_becomes_a_message_that_says_who_what_and_nothing_else()
     {
@@ -124,9 +113,32 @@ public sealed class InterfaceReleaseReadingTests : InterfaceReleaseHarness
         await LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, expunged);
         await HeldAsync(InterfaceWithheldReason.HeldForCourtOrder, expunged);
 
+        // One the order lets the agency keep is closed (3.3, D16) unless the line says that it stays in ordinary use.
+        var retained = await ArrestAsync("AR-26-0024", last: "Retained");
+        await LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Retain, retained, retainClosed: true);
+        await HeldAsync(InterfaceWithheldReason.HeldForCourtOrder, retained);
+        var inUse = await ArrestAsync("AR-26-0025", last: "Inuse");
+        await LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Retain, inUse, retainClosed: false);
+        Assert.True((await PrepareAsync(connection, inUse))!.Release.Sends);
+
         var undisclosed = await ArrestAsync("AR-26-0017", last: "Undisclosed");
         await LogOrderAsync(CourtOrderKinds.TexasNondisclosure, CourtOrders.Restrict, undisclosed);
         await HeldAsync(InterfaceWithheldReason.UnderNondisclosure, undisclosed);
+    }
+
+    /// <summary>Every mark there is, and one there is not yet: none but a child's own rules lets a marked arrest go to another party.</summary>
+    [Fact]
+    public async Task Every_mark_on_an_arrest_holds_it_back_one_that_nobody_has_a_rule_for_too()
+    {
+        var connection = await JailConnectionAsync();
+        var number = 60;
+        foreach (var mark in Enum.GetValues<RecordRestrictions>().Append((RecordRestrictions)(1 << 20)))
+        {
+            var arrestId = await ArrestAsync($"AR-26-00{number++}", last: $"Mark{number}");
+            if (mark != RecordRestrictions.None)
+                await MarkAsync(arrestId, mark);
+            Assert.Equal(mark == RecordRestrictions.None, (await PrepareAsync(connection, arrestId))!.Release.Sends);
+        }
     }
 
     [Fact]

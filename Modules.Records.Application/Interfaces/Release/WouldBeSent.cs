@@ -35,8 +35,10 @@ public sealed record WouldBeSentRecordDto(
 /// <param name="Records">Those the person asking may see, newest first; at most <see cref="GetWouldBeSentHandler.MaxListed"/>.</param>
 /// <param name="NotListed">How many more were counted: past that many, or not theirs to see.</param>
 /// <param name="CourtOrdersLeftOut">
-/// Records held back because of a court order are in none of the counts, because the person asking does not carry orders out. It is
-/// true for such a person whether or not there are any, so that it tells them nothing.
+/// Court orders are left out of it, because the person asking does not carry them out: a record that only an order in the register
+/// holds back is counted as if there were no order, since they can see the record itself and would find it missing here; one that is
+/// sealed or held for an order, which they cannot see, is in none of the counts. True for such a person whether or not there are any,
+/// so that it tells them nothing.
 /// </param>
 public sealed record WouldBeSentDto(
     string MessageType, DateOnly From, DateOnly To, string? ReleaseTable, int Sent, int Withheld, int NotMatched,
@@ -112,7 +114,8 @@ public sealed class GetWouldBeSentHandler(IApplicationDbContext db, ITenantProvi
         var decided = new List<(Guid Id, InterfaceRelease? Release)>(ids.Count);
         foreach (var page in ids.Chunk(PageSize))
         {
-            var states = (await InterfaceOutbound.DecideAsync(db, agencyId, settings.State, connector, type, conditions, page, cancellationToken))
+            var states = (await InterfaceOutbound.DecideAsync(db, agencyId, settings.State, connector, type, conditions, page,
+                    facts => InterfaceReleaseReading.AsToldTo(access, facts), cancellationToken))
                 .ToDictionary(s => s.Arrest.Facts.RecordId);
             decided.AddRange(page.Where(states.ContainsKey).Select(id => states[id])
                 .Where(s => InterfaceReleaseReading.MayBeToldOf(access, s.Arrest.Facts)).Select(s => (s.Arrest.Facts.RecordId, s.Release)));
@@ -147,18 +150,27 @@ public sealed class GetWouldBeSentHandler(IApplicationDbContext db, ITenantProvi
 internal static class InterfaceReleaseReading
 {
     /// <summary>
-    /// The person does not carry court orders out, or may not read the register: what is held back because of an order is left out of
-    /// what they are shown. An expunction is the custodian's alone (D23), and an order of nondisclosure is in the register and
-    /// nowhere else.
+    /// The person does not carry court orders out, or may not read the register: they are not told that an order holds anything back.
+    /// An expunction is the custodian's alone (D23), and an order of nondisclosure is in the register and nowhere else.
     /// </summary>
     public static bool LeavesOutCourtOrders(RecordAccess access) => !IsCustodian(access) || !access.CanReadCourtOrders;
 
     /// <summary>They hold <c>court-order.carry-out</c>, the one permission that opens a record held for an order.</summary>
     public static bool IsCustodian(RecordAccess access) => access.HiddenWhateverTheirPart == 0;
 
-    /// <summary>Whether the person may be told, by a count or a number, that a record with these facts is there.</summary>
+    /// <summary>
+    /// The facts without what only the register says and the person may not learn. Leaving the record out instead would tell them: it
+    /// is in their own list of arrests, so its absence here would name it (3.3, D21).
+    /// </summary>
+    public static InterfaceReleaseFacts AsToldTo(RecordAccess access, InterfaceReleaseFacts facts) => facts with
+    {
+        OrderedAway = facts.OrderedAway && !LeavesOutCourtOrders(access),
+        UnderNondisclosure = facts.UnderNondisclosure && access.CanReadCourtOrders,
+    };
+
+    /// <summary>Whether the person may be told, by a count or a number, that the record is there: a mark of a court hides it from their lists too.</summary>
     public static bool MayBeToldOf(RecordAccess access, InterfaceReleaseFacts facts) =>
-        (!facts.HeldForCourtOrder && !facts.Sealed || IsCustodian(access)) && (!facts.UnderNondisclosure || access.CanReadCourtOrders);
+        !facts.HeldForCourtOrder && !facts.Sealed || IsCustodian(access);
 
     public static IReadOnlyList<InterfaceReasonDto> Reasons(IEnumerable<InterfaceWithheldReason> reasons) =>
         reasons.Select(r => new InterfaceReasonDto(r, InterfaceKindLabels.Of(r))).ToList();

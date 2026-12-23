@@ -53,16 +53,18 @@ public static class InterfaceOutbound
     }
 
     /// <summary>
-    /// The decision on each of the agency's arrests among <paramref name="arrestIds"/>, and whether the message is for it at all.
-    /// Builds nothing.
+    /// The decision on each of the agency's arrests among <paramref name="arrestIds"/>, and whether the message is for it at all, on
+    /// the facts that <paramref name="told"/> leaves of each: what the person asking may be told. Builds nothing.
     /// </summary>
     internal static async Task<IReadOnlyList<(ArrestForBookingState Arrest, InterfaceRelease? Release)>> DecideAsync(
         IApplicationDbContext db, Guid agencyId, StateProfile state, IInterfaceConnector connector, InterfaceMessageType messageType,
-        ArrestForBookingConditions conditions, IReadOnlyCollection<Guid> arrestIds, CancellationToken cancellationToken)
+        ArrestForBookingConditions conditions, IReadOnlyCollection<Guid> arrestIds, Func<InterfaceReleaseFacts, InterfaceReleaseFacts> told,
+        CancellationToken cancellationToken)
     {
         RequireArrestForBooking(connector, messageType);
         using var system = SystemAccess.Begin();
         return (await ArrestForBookingReader.StatesAsync(db, agencyId, arrestIds, cancellationToken))
+            .Select(a => a with { Facts = told(a.Facts) })
             .Select(a => (a, a.Meets(conditions) ? Decide(connector, messageType, state, a.Facts) : null))
             .ToList();
     }

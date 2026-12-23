@@ -24,8 +24,8 @@ public static class InterfaceReleaseApiEndpoints
                 + "the message (messageType: arrest-for-booking) would have carried, how many would have been held back and why, and how many it is "
                 + "not for. trigger is Recorded (the default: an arrest with a charge, bound for the jail) or Approved (once approved as well); "
                 + "facilityId narrows it to one booking facility. records lists at most 200, and only those the caller may see; notListed counts the "
-                + "rest. courtOrdersLeftOut says that what a court order holds back is in none of the counts, because the caller does not carry orders "
-                + "out. 422 interface.release.not-sent when the connection does not send that message.");
+                + "rest. courtOrdersLeftOut says that court orders are not taken into account, because the caller does not carry orders out: what "
+                + "would really go may be less. 422 interface.release.not-sent when the connection does not send that message.");
 
         interfaces.MapGet("/ledger", (
                 Guid? connectionId, InterfaceLedgerOutcome? outcome, InterfaceWithheldReason? reason, DateOnly? from, DateOnly? to,

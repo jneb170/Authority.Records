@@ -41,9 +41,14 @@ public sealed record InterfaceLedgerEntryDto(
     IReadOnlyList<string> Fields,
     string? ReleaseTable) : IAuditSubjects
 {
-    /// <summary>For the audit row of what showed it: the record, when it is shown.</summary>
+    /// <summary>
+    /// For the audit row of what showed it: the record, when it is shown. Never one held back for a court order: beside the reason
+    /// asked for, which the row keeps, it would tell the audit log's readers which records the register names (3.3, D21).
+    /// </summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() =>
-        RecordId is { } id ? [AuditSubject.ById(RecordType, id)] : [];
+        RecordId is { } id && !Reasons.Any(r => r.Reason is InterfaceWithheldReason.HeldForCourtOrder or InterfaceWithheldReason.UnderNondisclosure)
+            ? [AuditSubject.ById(RecordType, id)]
+            : [];
 }
 
 /// <summary>One page of the ledger.</summary>
