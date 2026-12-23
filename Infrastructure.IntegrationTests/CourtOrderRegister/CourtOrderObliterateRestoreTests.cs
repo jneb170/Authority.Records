@@ -179,6 +179,33 @@ public sealed class CourtOrderObliterateRestoreTests : CourtOrderRestoreHarness
             Assert.Empty(await PlacesOfPersonAsync(r, r.ArrestId));
     }
 
+    /// <summary>The same of their row as a victim, whose entry as one went too: with a journal that names another row, the one that is back is theirs by name.</summary>
+    [Fact]
+    public async Task A_victim_row_the_journal_does_not_name_goes_again_with_their_entry_as_one()
+    {
+        var r = await SharedReportAsync();
+        var entry = await PutOnReportAsync(r.IncidentId, r.PersonId, "Victim");
+        (string, object?)[] row = [("IncidentId", r.IncidentId), ("SequenceNumber", 2), ("NameId", r.PersonId), ("VictimType", "I"), ("Relationships", "02ST")];
+        await PlantAsync("IncidentVictims", row);
+        await PlantAsync("IncidentTexasSexOffenses", ("IncidentId", r.IncidentId), ("VictimSequenceNumber", 2), ("OffenderSequenceNumber", 2), ("HasExtended", true),
+            ("VictimAge", "36"), ("OffenderAge", "47"), ("OffenderSex", "M"), ("OffenderRace", "W"), ("Relationship", "ST"));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness, entry);
+        BackUp();
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlAsync($"DELETE FROM \"IncidentVictims\" WHERE \"NameId\" = {r.PersonId}");
+        await PlantAsync("IncidentVictims", row);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 2, 0, 0, 0), await CheckAsync());
+
+        Assert.Empty(await PlacesOfPersonAsync(r, r.ArrestId, entry));
+        await using var after = CreateDb();
+        var incident = await after.Incidents.AsNoTracking().SingleAsync(i => i.Id == r.IncidentId);
+        Assert.Equal(r.VictimId, Assert.Single(incident.Victims).NameId);
+        Assert.Equal([1, 1], incident.TexasSexOffenses.Select(l => l.VictimSequenceNumber));
+    }
+
     /// <summary>The arrest says who the person was, and something stands in its way: the report is not done without it.</summary>
     [Fact]
     public async Task A_report_waits_with_the_arrest_that_says_who_was_on_it()

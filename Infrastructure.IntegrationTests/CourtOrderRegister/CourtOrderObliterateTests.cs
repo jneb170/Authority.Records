@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Attachments.Commands.RemoveAttachment;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
@@ -518,8 +519,10 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
             Assert.Empty(await PlacesOfPersonAsync(r));
     }
 
-    [Fact]
-    public async Task Their_filings_and_the_packets_that_name_them_go_and_the_filing_of_another_stays()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Their_filings_and_the_packets_that_name_them_go_and_the_filing_of_another_stays(bool anothersPacketNamesThem)
     {
         var r = await SharedReportAsync();
         await TellAsync(r.IncidentId, "Report", "Taken from the till.");
@@ -529,7 +532,18 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         await Send(new ExportFilingPacketCommand(others, 1));
         await DeliverOutboxAsync();
         await using (var before = CreateDb())
+        {
             Assert.Equal(2, await before.CaseFilingPackets.CountAsync());
+            if (!anothersPacketNamesThem) // as one that was sent before they were on the report
+            {
+                var sent = await before.CaseFilingPackets.AsNoTracking().SingleAsync(p => p.FilingId == others);
+                var packet = FilingPacket.Deserialize(sent.Content);
+                var number = await before.Names.Where(n => n.Id == r.PersonId).Select(n => n.RecordNumber).SingleAsync();
+                var without = (packet with { Persons = packet.Persons.Where(p => p.NameRecordNumber() != number).ToList() }).Serialize();
+                Assert.NotEqual(sent.Content, without);
+                await before.Database.ExecuteSqlAsync($"UPDATE \"CaseFilingPackets\" SET \"Content\" = {without} WHERE \"Id\" = {sent.Id}");
+            }
+        }
         var orderId = await LogAsync(Today.AddDays(-5));
         await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
         await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.PersonId, r.Suspect, r.Witness);
@@ -545,7 +559,8 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         Assert.Equal(caseId, await db.Cases.Select(c => c.Id).SingleAsync());
         Assert.Equal(others, await db.CaseFilings.Select(f => f.Id).SingleAsync());
         Assert.Equal(1, await db.CaseFilingExports.CountAsync(e => e.FilingId == others)); // that it was sent, and when, stays
-        Assert.Empty(await db.CaseFilingPackets.ToListAsync());
+        Guid[] kept = anothersPacketNamesThem ? [] : [others];
+        Assert.Equal(kept, await db.CaseFilingPackets.Select(p => p.FilingId).ToListAsync());
     }
 
     [Fact]

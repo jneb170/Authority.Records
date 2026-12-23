@@ -184,8 +184,9 @@ internal sealed partial class CourtOrderRemoval
         var isStillOn = unnamed.Count > 0;
         // An entry that was taken off the report before is history of it: an offender's goes always, and any other when nothing of the person is left.
         var left = on.Where(x => !named.Contains(x.Id) && (x.IsLive || (isStillOn && !offenders.Contains(x.RoleId)))).Select(x => x.Id).ToHashSet();
-        // Again, the journal names the victim row that went.
-        var victimGoes = !order.Again && (await RolesOfAsync(named, cancellationToken)).Overlaps(VictimRoles)
+        // Again, the journal says it by the victim row that went as well, which can be there as another one: entered again after the backup.
+        var victimGoes = ((await RolesOfAsync(named, cancellationToken)).Overlaps(VictimRoles)
+                          || (order.Again && line.Journaled!.Rows.Any(r => r.Table == "IncidentVictims")))
                          && !(await RolesOfAsync(on.Where(x => x.IsLive && left.Contains(x.Id)).Select(x => x.Id), cancellationToken)).Overlaps(VictimRoles);
         _reportsCleared[line.RecordId] = new ClearedReport(line.Id, line.RecordId, people, left, isStillOn, victimGoes, wasOffender);
         if (order.Again)
@@ -322,7 +323,7 @@ internal sealed partial class CourtOrderRemoval
                     Convert.ToInt32(r[2], CultureInfo.InvariantCulture), r.ElementAtOrDefault(3) as string, r.ElementAtOrDefault(4) as string)).ToList();
         }
 
-        // Again, the journal names the row, which the backup can hold as it was before somebody said whose it is.
+        // Again, the journal names rows, which the backup can hold as they were before somebody said whose they are.
         var offenders = await RowsAsync("IncidentOffenders");
         var gone = offenders.Where(o => (o.Name is { } name && report.People.Contains(name)) || _taken.Has("IncidentOffenders", o.Id)).ToList();
         found.Rows.AddRange(gone.Select(o => ("IncidentOffenders", o.Id)));
@@ -332,7 +333,7 @@ internal sealed partial class CourtOrderRemoval
             found.OfNobodyNamed += offenders.Count(o => o.Name is null && o.Number != IncidentOffender.UnknownSequenceNumber);
 
         var victims = await RowsAsync("IncidentVictims", "Relationships", "VictimType");
-        var victimsGone = report.VictimGoes ? victims.Where(v => v.Name is { } name && report.People.Contains(name)).ToList() : [];
+        var victimsGone = victims.Where(v => (report.VictimGoes && v.Name is { } name && report.People.Contains(name)) || _taken.Has("IncidentVictims", v.Id)).ToList();
         found.Rows.AddRange(victimsGone.Select(v => ("IncidentVictims", v.Id)));
         if (report.VictimGoes && victimsGone.Count == 0)
             found.OfNobodyNamed += victims.Count(v => v.Name is null && NibrsCodes.PersonVictimTypes.Contains(v.Type ?? string.Empty));
