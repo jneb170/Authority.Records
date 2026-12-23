@@ -488,7 +488,7 @@ describe('a picklist', () => {
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Items' })).toHaveFocus());
   });
 
-  it('says when somebody else had added the default items, and shows a refusal as it comes', async () => {
+  it('says when there was nothing left to add, and shows a refusal as it comes, keeping the focus in the page', async () => {
     const u = userEvent.setup();
     mock.lists.mockResolvedValue([
       list('ArrestType', { missingDefaults: [{ value: 'TurnedSelfIn', label: 'Turned self in' }] }),
@@ -504,10 +504,14 @@ describe('a picklist', () => {
     show(<PicklistItemsScreen type="ArrestType" />);
     await u.click(await screen.findByRole('button', { name: 'Add these items' }));
     expect(
-      await screen.findByText('Nothing was added: ArrestType already has every default item.'),
+      await screen.findByText('Nothing was added: ArrestType has no default items left to add.'),
     ).toBeInTheDocument();
+    // The region has locked the list since: the offer goes, and the focus moves to the items.
+    mock.lists.mockResolvedValue([list('ArrestType', { fromRegion: true, regionLocked: true })]);
+    mock.region.mockResolvedValue({ published: true, locked: true, items: [] } satisfies PicklistRegion);
     await u.click(screen.getByRole('button', { name: 'Add these items' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Your region has locked the Arrest Type list.');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Items' })).toHaveFocus());
   });
 
   it('offers the default items only to who may change the list', async () => {

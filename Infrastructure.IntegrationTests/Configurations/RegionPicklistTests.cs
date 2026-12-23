@@ -425,6 +425,24 @@ public sealed class RegionPicklistTests : MasterIndexHarness
         }
     }
 
+    [Fact]
+    public async Task The_defaults_an_agency_lacks_are_the_regions_to_give_before_its_list_is_copied_too()
+    {
+        // The region's list is stored, and copying it to this agency failed.
+        const string arrests = PicklistTypes.ArrestType;
+        await using (var db = CreateDb())
+        {
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, arrests, "Custodial", "Custodial", 0));
+            await db.SaveChangesAsync();
+        }
+        await StoreRegionListAsync(arrests, On("OnView", "On view"));
+
+        ActAs(UserA, AgencyA);
+        Assert.Empty((await Send(new GetPicklistListsQuery())).Single(l => l.Type == arrests).MissingDefaults);
+        Assert.Empty((await Send(new AddMissingPicklistDefaultsCommand(arrests))).Added);
+        Assert.Equal(["Custodial"], await LabelsAsync(AgencyA, arrests));
+    }
+
     private static RegionPicklistEntry On(string value, string label) => new(value, label, true);
     private static RegionPicklistEntry Off(string value, string label) => new(value, label, false);
 

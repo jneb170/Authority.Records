@@ -171,16 +171,16 @@ function PicklistItems({ list }: { list: PicklistList }) {
   };
 
   const addDefaults = async () => {
-    const done = await run('defaults', 'Could not add the default items', async () => {
+    await run('defaults', 'Could not add the default items', async () => {
       const { added } = await addMissingDefaults(list.type);
       setNotice(
         added.length > 0
           ? `Added to ${list.displayName}: ${added.map((d) => d.label).join(', ')}.`
-          : `Nothing was added: ${list.displayName} already has every default item.`,
+          : `Nothing was added: ${list.displayName} has no default items left to add.`,
       );
     });
-    // The button goes with what it offered: the items it added are the next thing to look at.
-    if (done) focusIfLost(() => document.getElementById('items-heading'));
+    // The button goes with what it offered, or with a lock the region has set since: the items are the next thing to look at.
+    focusIfLost(() => document.getElementById('items-heading'));
   };
 
   const shown = items.data ? matchingItems(items.data, filter) : [];
@@ -273,7 +273,7 @@ function PicklistItems({ list }: { list: PicklistList }) {
           </ul>
           <p>
             They are added after your own items, and nothing you have is changed or switched on. If two items then mean
-            the same, switch off the one you do not use.
+            the same, switch off the one you do not use. Adding any other item to the list adds these too.
           </p>
           {list.type === 'ArrestType' && (
             <p className={styles.note}>

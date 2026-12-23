@@ -289,6 +289,8 @@ not have, with their codes, and "Add these items" adds them after its own.
   (`missingDefaults` on `GET /admin/picklists`) and the change (`POST /admin/picklists/{type}/missing-defaults`, `admin.picklists`). A type
   is held when any item of the agency's has its code, switched off or not and in any letter case, so nothing is switched back on, renamed or
   doubled. Two types that mean the same under different codes ("Probable cause" and "On view") are the agency's to tell apart: the page says so.
+- **Adding any item to the list still adds every missing default first**, as it does for every list (`CreatePicklistItemHandler`), and the
+  page says so. That seeding compares codes with their case, so an agency with its own `ONVIEW` gets `OnView` beside it that way.
 - **A region's list** (3.11 PR 12) is not added to: a locked one refuses with `picklist.region-locked`, and one the region publishes unlocked,
   or gave the agency before it stopped, has nothing missing, since what the region left out does not come back. An agency may still add an item of its own.
 - **Only the arrest types.** Their defaults changed in PR 3 and agencies already running were not given the new ones. Another list needs one entry in
