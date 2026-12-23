@@ -1,12 +1,12 @@
 # Arrest to court PR 3: the custody section and the arrest types, on the server
 
 **Spec:** [Arrest to court](../specs/arrest-to-court.md), Progress line "PR 3: the custody section and the arrest types"
-**Base:** `ddc1ff3d` (22 December 2026)
+**Base:** arrest to court PR 2 (#873, 22 December 2026)
 **Risk, model, effort:** a migration, statutory clocks and a NIBRS mapping, all on the `next-steps` skill's `xhigh` list → Opus `xhigh`
 **Review:** up to three rounds: Sonnet `high`, then Opus `xhigh`, whose brief has a section on the clocks and on what an agency outside Texas is shown; `security-review` first
 **Size:** L
-**Depends on:** arrest to court PR 1. Not PR 2: it may start beside it
-**Collides with:** arrest to court PR 2 in the files its packet names (both only add: the second to merge takes in `master` and runs `scripts/regen-snapshots.sh`); `SettingsCatalog` and `ConfigurationKeys` with every build that adds a setting; `PicklistDefaults.cs`; the interface engine's PRs 12 to 20 (1G.0), which read the custody answer. Items 6 (juvenile custody) and 12 (probable cause affidavit) build on this one
+**Depends on:** arrest to court PRs 1 and 2, both built
+**Collides with:** `SettingsCatalog` and `ConfigurationKeys` with every build that adds a setting; `PicklistDefaults.cs`; the interface engine's PRs 12 to 20 (1G.0), which read the custody answer. Items 6 (juvenile custody) and 12 (probable cause affidavit) build on this one
 
 ## Scope
 Findings P8 and P9 of the Patrol review.
@@ -23,13 +23,22 @@ Findings P8 and P9 of the Patrol review.
 - `Modules.Records.Domain/Common/AgencyStates.cs` (`StateProfile`): where a state's hours go.
 - `Modules.Records.Application/Arrests/Commands/SaveArrestPage/SaveArrestPageHandler.cs:125-150` (`EnteredRecordTime`): every typed time here is read the same way, in the arrest's zone, and must not come before the arrest or after now.
 
+- `Modules.Records.Application/Arrests/Tracking/ArrestsLackingNumber.cs` (PR 2), whole: one rule asked three ways (the list's filter, the flag on its rows, the day on the arrest's page), a setting that switches it on, and why an archived arrest is not asked.
+- `ArrestReportDays` in `SettingsCatalog.cs` (area "Arrests", which the hours here join) and in `StateProfile` (`ArrestReportDays`, `ArrestReportAuthority`): a bound with a value in Texas and none elsewhere, stricter allowed and looser refused.
+
+## From PR 2, as built
+- A setting bounded by the state (`StricterIs`) with no value in a state is allowed (`SettingDefinition.RegionCounts`); the catalog tests skip the comparison there.
+- A new property on `ArrestDto` moves the counts in `CourtOrderReturnPackageContentTests`, which asks whether the court's copy shows it.
+- State wording comes from the server (`labels` on the tracking answer), so the screens hold no Texas word. Send the clocks' names, limits and the law they rest on the same way: PR 4 shows them.
+- The section's save takes no lock and has its own version. On a conflict the form keeps what was typed, so answer the `concurrency` code and one code per field, as `arrest.tracking.*` does.
+
 ## Files
 **Create**
 - `Modules.Records.Domain/Entities/ArrestCustody.cs` (new), its event, its configuration, `Modules.Records.Application/Arrests/Custody/ArrestCustodyRequests.cs` (new).
 **Change**
 - What PR 1 changed for `ArrestTracking`: `IApplicationDbContext`, `AppDbContext`, five test contexts, `DeletedRecordCatalog`, `CourtOrderStoreCatalog`, `ReviewFreezeCoverageTests`, `RecordRemainderBuilder` (the court's copy), the arrest print, the filing packet (custody at filing can start from the answer), `CourtOrderExecutorHarness`.
 - `PicklistTypes`, `PicklistDefaults`, `NibrsSettings`, `ConfigurationKeys`, `SettingsCatalog`, `StateProfile`; `Modules.Records.UI/Api/ArrestApiEndpoints.cs` (`GET` and `PUT /arrests/{id}/custody`, and the list's two filters).
-- `Modules.Records.Application/Arrests/Queries/GetArrestsPage/` (the query and `GetArrestsPageHandler.cs:25-60`, where `StopDataMissing` is the filter to follow) and `Modules.Records.UI/Api/OutputApiEndpoints.cs` (the export takes the same filters).
+- `Modules.Records.Application/Arrests/Queries/GetArrestsPage/` (the query and `GetArrestsPageHandler.cs:25-60`, where `TrackingMissing` is the filter to follow) and `Modules.Records.UI/Api/OutputApiEndpoints.cs` (the export takes the same filters).
 
 ## Settle in the spec first
 1. **Is the answer part of the report?** Recommended: no, as the numbers are not (D4), because it is known hours after the report and changes; but it raises its own event with the old and new answer, since the jail is told by it.

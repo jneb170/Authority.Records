@@ -1,4 +1,6 @@
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Roles;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Admin;
@@ -131,7 +133,7 @@ public static class SettingsCatalog
         Key = key,
         Area = SettingAreas.KeyboardShortcuts,
         Title = $"Shortcut: {action}",
-        Description = $"The keys that {does}. A person may choose their own over them, unless the region has locked them.",
+        Description = $"The keys that {does}. A person may choose their own over them, unless the agency or its region has locked them.",
         Kind = SettingKind.KeyCombination,
         Purpose = SettingPurpose.Experience,
         Layers = SettingLayers.Region | SettingLayers.Agency | SettingLayers.User,
@@ -140,6 +142,19 @@ public static class SettingsCatalog
         Check = HotkeyRules.Problem,
         ResolveWith = (stored, _) => stored ?? defaultValue,
     };
+
+    /// <summary>
+    /// The permissions that each open one of the menu's record lists (<c>web/src/layout/navigation.tsx</c>). Not <c>case.read</c>,
+    /// which opens none alone: the list of cases asks for <c>incident.read</c> too.
+    /// </summary>
+    private static IReadOnlyList<string> RecordListReads =>
+    [
+        Abstractions.Permissions.IncidentRead, Abstractions.Permissions.CallRead,
+        Abstractions.Permissions.ArrestRead, Abstractions.Permissions.CitationRead, Abstractions.Permissions.NameRead,
+        Abstractions.Permissions.LocationRead, Abstractions.Permissions.PropertyRead, Abstractions.Permissions.EvidenceRead,
+        Abstractions.Permissions.VehicleRead, Abstractions.Permissions.ProtectionOrderRead, Abstractions.Permissions.WarrantRead,
+        Abstractions.Permissions.FieldContactRead,
+    ];
 
     private static Func<string, string?> FormatCheck(string key) =>
         v => IncidentNumFormatter.Problem(v) is { } problem ? $"{key}: {problem}" : null;
@@ -645,6 +660,39 @@ public static class SettingsCatalog
             Check = ChoiceCheck(ConfigurationKeys.MustCloseAllArrests, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
         },
 
+        // ---- Arrests (post-MVP item 5, Documents/specs/arrest-to-court.md) ----
+        new()
+        {
+            Key = ConfigurationKeys.ArrestReportDays,
+            Area = SettingAreas.Arrests,
+            Title = "Days to report an arrest to the state",
+            Description = "How many days after an arrest its report is due at the state's criminal history file. The arrests list and the " +
+                          "arrest's page then show which arrests still lack the state's tracking number, and when it is due. It is asked of an " +
+                          "arrest for a felony or a misdemeanor, but of a Class C misdemeanor only when it involves family violence. Not set: " +
+                          "no arrest is shown as lacking one.",
+            Kind = SettingKind.WholeNumber,
+            // Reported sooner than the law asks is stricter; later is not offered.
+            StricterIs = Stricter.Lower,
+            Minimum = ConfigurationKeys.MinArrestReportDays,
+            Maximum = ConfigurationKeys.MaxArrestReportDays,
+            DefaultFor = s => s.ArrestReportDays?.ToString(),
+            UnsetMeans = "Not set: no arrest is shown as lacking a state tracking number.",
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinArrestReportDays, ConfigurationKeys.MaxArrestReportDays,
+                $"ArrestReportDays must be a whole number of days between {ConfigurationKeys.MinArrestReportDays} and {ConfigurationKeys.MaxArrestReportDays}."),
+            CheckForAgency = (v, ctx) => ctx.State.ArrestReportDays is { } most && int.TryParse(v.Trim(), out var days) && days > most
+                ? $"ArrestReportDays must be at most {most} for an agency in {ctx.State.Name}" +
+                  (ctx.State.ArrestReportAuthority is { } law ? $" ({law})." : ".")
+                : null,
+            LegalBasisFor = s => s.ArrestReportAuthority is { } law
+                ? $"The arresting agency reports the arrest within {s.ArrestReportDays} days after it ({law})."
+                : null,
+            // A longer time stored before the agency was in a state that sets one is read as the state's.
+            ResolveWith = (stored, s) =>
+                stored is not null && IsWhole(stored, ConfigurationKeys.MinArrestReportDays, ConfigurationKeys.MaxArrestReportDays, out var days)
+                    ? Math.Min(days, s.ArrestReportDays ?? days).ToString()
+                    : s.ArrestReportDays?.ToString(),
+        },
         // ---- Names ----
         new()
         {
@@ -2479,6 +2527,52 @@ public static class SettingsCatalog
             DefaultFor = _ => DisplayDensities.Default,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.Density, DisplayDensities.All),
+        },
+
+        // ---- By role (roadmap 3.11, D20 to D22): what an agency gives the people of a role, and whose settings somebody with several gets ----
+        new()
+        {
+            Key = ConfigurationKeys.StartingScreen,
+            Area = SettingAreas.Display,
+            Title = "Starting screen",
+            Description = "Where a person starts after signing in: the home page, the first record list they can read, or search. A screen the " +
+                          "person can't open is passed over for them. An agency may set it for everyone or for a role, and a person may choose " +
+                          "their own unless it is locked.",
+            Kind = SettingKind.Choice,
+            Purpose = SettingPurpose.Experience,
+            Layers = SettingLayers.Agency | SettingLayers.Role | SettingLayers.User,
+            AllowedValues = Choices(
+                (StartingScreens.Home, "Home"), (StartingScreens.FirstList, "First list they can read"), (StartingScreens.Search, "Search")),
+            OpenedBy = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+            {
+                [StartingScreens.Home] = [Abstractions.Permissions.RecordsRead],
+                [StartingScreens.FirstList] = RecordListReads,
+                [StartingScreens.Search] = [Abstractions.Permissions.RecordsRead],
+            },
+            DefaultFor = _ => StartingScreens.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.StartingScreen, StartingScreens.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.RoleOrder,
+            Area = SettingAreas.Display,
+            Title = "Role order",
+            Description = "The agency's roles from the highest-ranked down. Somebody who holds several gets the settings of the first of them, " +
+                          "such as its starting screen. It decides nothing about access: what a person may do comes from all their roles, " +
+                          "whatever the order. Roles left out come after those listed.",
+            Kind = SettingKind.ChoiceList,
+            Ordered = true,
+            Purpose = SettingPurpose.Experience,
+            Permission = Abstractions.Permissions.AdminRoles,
+            AllowedValues = RoleNames.Agency.Select(r => new SettingChoice(r, RoleNames.DisplayName(r))).ToList(),
+            DefaultFor = _ => RoleOrder.DefaultValue,
+            ToCanonical = RoleOrder.Canonical,
+            Check = RoleOrder.Problem,
+            CheckForAgency = (v, ctx) => RoleOrder.Unknown(v, ctx.Roles, ctx.AgencyId) is { Count: > 0 } unknown
+                ? $"RoleOrder: {string.Join(", ", unknown)} {(unknown.Count == 1 ? "is not a role" : "are not roles")} of this agency."
+                : null,
+            PartUsableHere = (v, ctx) => RoleOrder.KnownHere(v, ctx.Roles, ctx.AgencyId),
         },
 
         // ---- Audit: the audit log's own settings (roadmap 1.4, D6 and D20), changed only through SetAuditSettingsCommand ----

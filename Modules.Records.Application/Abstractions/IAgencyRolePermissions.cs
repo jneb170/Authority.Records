@@ -20,12 +20,19 @@ public interface IAgencyRolePermissions
 
     /// <summary>
     /// The agency's active roles (roadmap 1.3R, R12): its default roles that are not retired, in <see cref="RoleNames.Agency"/>
-    /// order, then its custom roles that are not retired, by key. Every check that walks roles walks these, not the code's
+    /// order, then its custom roles that are not retired, as they were created. Every check that walks roles walks these, not the code's
     /// list. Every agency role when there is no agency (<see cref="Guid.Empty"/>). This default implementation answers every
     /// default role, which is what an agency without custom or retired roles has; <c>AgencyRolePermissions</c> reads the
     /// agency's.
     /// </summary>
     IReadOnlyList<string> ActiveRoles(Guid agencyId) => RoleNames.Agency;
+
+    /// <summary>
+    /// Whether <paramref name="role"/> is one of the agency's roles, retired or not (roadmap 3.11, D21): a default role, or a
+    /// custom one it made. It says nothing about what the role grants. This default implementation knows the default roles
+    /// alone; <c>AgencyRolePermissions</c> reads the agency's.
+    /// </summary>
+    bool HasRole(Guid agencyId, string role) => RoleNames.Agency.Contains(role);
 
     /// <summary>
     /// What people read for <paramref name="role"/> in <paramref name="agencyId"/> (roadmap 1.3R, R4): the name the agency gave

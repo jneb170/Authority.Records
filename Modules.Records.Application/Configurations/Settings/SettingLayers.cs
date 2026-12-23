@@ -76,6 +76,12 @@ public enum SettingSource
     /// <summary>The agency's own stored value, as its reader takes it.</summary>
     Agency,
 
+    /// <summary>
+    /// The value the agency gave the person's highest-ranked role (D20 to D22): an experience setting only, read through
+    /// <see cref="MySettings"/>.
+    /// </summary>
+    Role,
+
     /// <summary>The signed-in user's own (D20, D25): an experience setting only, read through <see cref="MySettings"/>.</summary>
     User,
 }
@@ -85,6 +91,12 @@ public sealed record SettingInUse(string? Value, SettingSource Source);
 
 /// <summary>A region's value of a setting, as stored, and whether it stops an agency's own (roadmap 3.11, D7 and D11).</summary>
 public sealed record RegionSetting(string Key, string Value, bool Locked = false);
+
+/// <summary>
+/// An agency's value of an experience setting for one of its roles, as stored, and whether it stops a person's own (roadmap
+/// 3.11, D20 and D22).
+/// </summary>
+public sealed record RoleSetting(string Key, string Value, bool Locked = false);
 
 /// <summary>
 /// What a region's lock on a setting means for an agency's own value (roadmap 3.11, D7 and D8). A string in the API.

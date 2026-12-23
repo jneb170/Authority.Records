@@ -489,6 +489,14 @@ public abstract class MasterIndexHarness : IDisposable
         _actor.Scopes = null;
     }
 
+    /// <summary>Acts in several roles at once, holding exactly <paramref name="permissions"/>, each agency-wide.</summary>
+    protected void ActInRoles(IReadOnlySet<string> permissions, params string[] roles)
+    {
+        _actor.Roles = roles.ToHashSet(StringComparer.Ordinal);
+        _actor.Permissions = permissions;
+        _actor.Scopes = null;
+    }
+
     /// <summary>Another user's access from <see cref="UserRoles"/>, with their units from the harness's organisation, if any.</summary>
     private sealed class RoleMapRecordAccess(Dictionary<Guid, string> roles, IUserOrganization? organization) : IUserRecordAccess
     {

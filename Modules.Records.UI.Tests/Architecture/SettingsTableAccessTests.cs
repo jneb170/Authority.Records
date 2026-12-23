@@ -26,6 +26,7 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Configurations/Commands/SetAgencyConfiguration/SetAgencyConfigurationHandler.cs"] = "Writes: sets a value.",
         ["Modules.Records.Application/Configurations/Commands/ResetAgencySetting/ResetAgencySettingCommand.cs"] = "Writes: resets a value.",
         ["Modules.Records.Application/Hotkeys/AgencyHotkeyRequests.cs"] = "Writes: an agency's own shortcuts.",
+        ["Modules.Records.Application/Configurations/ByRole/RoleOrderCommands.cs"] = "Writes: resets the order of the agency's roles.",
         ["Modules.Records.Application/Configurations/Commands/DeleteAgencyConfiguration/DeleteAgencyConfigurationHandler.cs"] = "Writes: deletes a row.",
         ["Modules.Records.Application/Admin/Commands/SetAuditSettings/SetAuditSettingsCommand.cs"] = "Writes: sets the audit log's settings.",
         ["Modules.Records.Application/Configurations/Transfer/ImportAgencyConfigurationCommand.cs"] = "Writes: imports a configuration.",
@@ -104,6 +105,37 @@ public sealed partial class SettingsTableAccessTests
     };
 
     /// <summary>
+    /// The files that may name the table of what an agency gave the people of a role (D22): the one reader, the one writer, and what
+    /// declares it. A role's row read on its own would pass over a lock above it, and a rule must never read one (D3, D24).
+    /// </summary>
+    private static readonly Dictionary<string, string> RoleTableFiles = new(StringComparer.Ordinal)
+    {
+        ["Modules.Records.Application/Configurations/Settings/MySettings.cs"] = "The reader.",
+        ["Modules.Records.Application/Configurations/ByRole/RoleSettingCommands.cs"] = "The writer: sets and resets a role's value.",
+
+        ["Modules.Records.Application/Abstractions/IApplicationDbContext.cs"] = "Declares the table.",
+        ["Shared.Infrastructure/Persistence/AppDbContext.cs"] = "Declares the table.",
+        ["Shared.Infrastructure/Persistence/Configurations/AgencyRoleSettingConfiguration.cs"] = "Maps the table.",
+        ["Modules.Records.Application/CourtOrderRegister/CourtOrderStoreCatalog.cs"] = "Names every table, to say this one holds no person's data.",
+    };
+
+    /// <summary>
+    /// The files that may name the order of the agency's roles (D21). It decides whose settings somebody with several roles gets
+    /// and nothing about access, so nothing that grants, checks or assigns a role may read it.
+    /// </summary>
+    private static readonly Dictionary<string, string> RoleOrderFiles = new(StringComparer.Ordinal)
+    {
+        ["Modules.Records.Domain/Common/ConfigurationKeys.cs"] = "Its key.",
+        ["Modules.Records.Application/Configurations/Settings/SettingsCatalog.cs"] = "Declares it.",
+        ["Modules.Records.Application/Configurations/Settings/SettingLayerRules.cs"] = "Why it has a permission of its own.",
+        ["Modules.Records.Application/Roles/RoleOrder.cs"] = "Its rules.",
+        ["Modules.Records.Application/Configurations/Settings/MySettings.cs"] = "Whose settings a person gets.",
+        ["Modules.Records.Application/Configurations/ByRole/RoleOrderCommands.cs"] = "Changes it.",
+        ["Modules.Records.Application/Configurations/ByRole/GetRoleSettingsQuery.cs"] = "Shows it.",
+        ["Shared.Infrastructure/Audit/AuditLogEntryFactory.cs"] = "Says a change of it in the audit trail.",
+    };
+
+    /// <summary>
     /// The files that may read an experience setting (D19): only what shows a person their own screens. A validator, a
     /// permission check or a record's handler here would make a rule depend on who asks.
     /// </summary>
@@ -123,6 +155,8 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Configurations/Mine/OwnSettings.cs"] = "What a lock or another shortcut leaves a person to choose.",
         ["Modules.Records.Application/Hotkeys/AgencyHotkeyRequests.cs"] = "The agency's keyboard shortcuts, on the page that sets them.",
         ["Modules.Records.Application/Hotkeys/AgencyShortcuts.cs"] = "Whether two of an agency's shortcuts would be the same keys.",
+        ["Modules.Records.Application/Configurations/ByRole/RoleSettingCommands.cs"] = "Whether a lock above would keep a role's value out of use.",
+        ["Modules.Records.Application/Configurations/ByRole/GetRoleSettingsQuery.cs"] = "What the people of each role have, for the screen that sets it.",
         ["Modules.Records.Application/Configurations/Region/RegionAgencies.cs"] = "Which agencies use the region's shortcuts, on the region's page.",
     };
 
@@ -142,6 +176,7 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.cs"] = "Compares the agency's own rows with the file's.",
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationTarget.cs"] = "Fingerprints the agency's own rows, to see a change since the preview.",
         ["Modules.Records.Application/Configurations/Settings/SettingWaits.cs"] = "Compares the agency's own row with the value to store.",
+        ["Modules.Records.Application/Configurations/ByRole/RoleOrderCommands.cs"] = "Compares the agency's own order with the one to store.",
         ["Modules.Records.Application/Reports/Queries/GetAnalyticsHotSpotsQuery.cs"] =
             "Asks whether the agency set a map start at all: the default, the middle of the country, would size its squares wrongly.",
     };
@@ -163,6 +198,14 @@ public sealed partial class SettingsTableAccessTests
     [Fact]
     public void Only_the_listed_files_touch_the_table_of_peoples_own_settings() =>
         AssertOnly(UserTableFiles, UserTable(), "read a person's setting through MySettings.ReadMineAsync, and change it through SetMySettingsCommand");
+
+    [Fact]
+    public void Only_the_listed_files_touch_the_table_of_roles_settings() =>
+        AssertOnly(RoleTableFiles, RoleTable(), "read the value in use through MySettings, and change a role's through SetRoleSettingCommand");
+
+    [Fact]
+    public void Nothing_that_decides_access_names_the_order_of_the_roles() =>
+        AssertOnly(RoleOrderFiles, RoleOrderName(), "leave the order of the roles out of it: what a person may do comes from all their roles, whatever their order (D21, D24)");
 
     /// <summary>
     /// The table people's own shortcuts were in before <c>UserSettings</c> held them (PR 9a). It has left the model and a later
@@ -280,6 +323,13 @@ public sealed partial class SettingsTableAccessTests
 
     [GeneratedRegex(@"\bUserSettings\b|<\s*(global::)?([\w.]+\.)?UserSetting\s*>")]
     private static partial Regex UserTable();
+
+    [GeneratedRegex(@"\bAgencyRoleSettings\b|<\s*(global::)?([\w.]+\.)?AgencyRoleSetting\s*>")]
+    private static partial Regex RoleTable();
+
+    // Not the RoleOrder(role) methods that sort officers of record and case assignees by the part they played.
+    [GeneratedRegex(@"\bRoleOrder\b(?!\()|\bOrderOf\b")]
+    private static partial Regex RoleOrderName();
 
     [GeneratedRegex(@"\bUserHotkeyOverrides?\b")]
     private static partial Regex OldUserTable();

@@ -149,7 +149,8 @@ a row has a `Kind` (`Default`, or `Custom` for a role the agency made, keyed `cu
 which always stores its grants and never follows a default), a name and description of the agency's own, a `BasedOn`
 default, `RetiredAtUtc` (a retired role grants nothing) and `DefaultsSeen`; the checks walk the agency's active roles
 (`IAgencyRolePermissions.ActiveRoles`), not `RoleNames.All`, and nobody holds a custom role until 1.3R PR 5b gives
-roles by assignment. The grants and reset requests over the API take custom roles and refuse a change that gives
+roles by assignment. The order of the roles (`RoleOrder`) and what an agency gives a role of the settings of how the product
+starts (`AgencyRoleSettings`, roadmap 3.11 PR 10) decide nothing about access: `SettingsTableAccessTests` lists who may read them. The grants and reset requests over the API take custom roles and refuse a change that gives
 restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess` (R10; the Blazor
 page asks none). Since its second part an administrator creates a role (empty, or a copy, which is a grant held to D37,
 the separation rules and R10), names and describes any role (R4: no default's key or code name nor `Super`, unique in
@@ -402,11 +403,11 @@ MediatR pipeline and enforces `[RequiresPermission(...)]` on request types (issu
 and A3b; `Permissions.Retired` keeps a retired name out of stored and imported roles). Every command and query carries
 `RequiresPermission`, and `CommandAuthorizationCoverageTests` fails the build's tests when a new one
 does not, names an unknown permission, or admits `Super` to agency records. The exceptions, a closed list in that test,
-are a person's own theme, density and shortcuts (`GetMySettingsQuery`, `SetMySettingsCommand`): `[OwnAccountRequest]` asks only
+are a person's own theme, density, shortcuts and starting screen (`GetMySettingsQuery`, `SetMySettingsCommand`): `[OwnAccountRequest]` asks only
 that somebody is signed in; and what an outside system sends with its connection's key (`PingInterfaceQuery`): `[InterfaceCallerRequest]`, which no person may send.
 
 `Dispatcher` holds only the reads. `Super` and users with no role are refused every command and
-every records query, their own theme, density and shortcuts aside. The record pages hide what the server would refuse, asking the same permission:
+every records query, their own theme, density, shortcuts and starting screen aside. The record pages hide what the server would refuse, asking the same permission:
 `<AuthorizeView Policy="@Permissions.X">` in markup, and `ICurrentUserContext.HasPermission` (injected as
 `CurrentUser`) in code paths (shortcuts, `?autoModify`, the list actions column). Never ask the
 `ClaimsPrincipal` or `RolePermissions` directly in the UI: only the agency's roles give the right answer. Hiding is a convenience; `AuthorizationBehavior` remains the guard. Never branch on a

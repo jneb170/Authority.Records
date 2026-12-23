@@ -1,7 +1,7 @@
 // The new-arrest screen with its API replaced: what is sent, and that nothing is ever created twice.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -274,6 +274,42 @@ describe('a new arrest', () => {
     expect(screen.queryByText(/Not in effect/)).toBeNull();
     setDateTime('Arrested at', '2026-11-21T10:00');
     expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
+  });
+
+  it('sends the charges with their counts and dates in the second step, checked before anything is created', async () => {
+    mount();
+    await chooseArrestee();
+    setDateTime('Arrested at', '2026-11-20T10:00');
+    for (let i = 0; i < 2; i++) {
+      // The second time, it is on the arrest already with that offense date: nothing is added.
+      await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'theft');
+      await screen.findByRole('option', { name: /Theft/ });
+      await userEvent.keyboard('{ArrowDown}{Enter}');
+    }
+    expect(screen.getAllByRole('textbox', { name: 'Counts' })).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Add again Theft, charge 1, for another offense date' }));
+    const dates = () => screen.getAllByLabelText('Offense date') as [HTMLElement, HTMLElement];
+    fireEvent.change(dates()[1], { target: { value: '2026-11-21' } });
+    await userEvent.type((screen.getAllByRole('textbox', { name: 'Counts' }) as [HTMLElement])[0], '{Backspace}2');
+    await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+    expect(
+      await screen.findByRole('link', {
+        name: 'Charge 2, Theft, offense date: The offense date cannot be after the date of the arrest.',
+      }),
+    ).toBeInTheDocument();
+    expect(posted).toHaveLength(0);
+    fireEvent.change(dates()[1], { target: { value: '2026-11-19' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Move up Theft, charge 2' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(posted).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      charges: [
+        { chargeId: 'c2', lineId: null, counts: 1, offenseDate: '2026-11-19', familyViolence: null },
+        { chargeId: 'c2', lineId: null, counts: 2, offenseDate: null, familyViolence: null },
+      ],
+      chargeIdsToAdd: [],
+    });
   });
 
   it('never sends the create again when it gets no answer, and says how to check', async () => {

@@ -68,7 +68,7 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
             }
             else if (stored is not null && Accepted(definition, stored, context) is { } own)
             {
-                exported.Add(new ExportedSetting(definition.Key, own));
+                exported.Add(new ExportedSetting(definition.Key, own, SettingLayerRules.AgencyMayLock(definition) ? settings.Row(definition)!.Locked : null));
             }
         }
 
