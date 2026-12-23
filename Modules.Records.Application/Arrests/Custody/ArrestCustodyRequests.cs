@@ -36,11 +36,13 @@ public sealed record GetArrestCustodyQuery(Guid ArrestId) : IRequest<ArrestCusto
 /// <param name="Version">Names this record in a save; null while the arrest has none.</param>
 /// <param name="TimeZoneId">The zone the times are shown in, the arrest's own: send it back as the save's entry zone.</param>
 /// <param name="Answers">Every answer, with the fields asked under it; the fields of <paramref name="AlwaysAsked"/> are asked under all.</param>
-/// <param name="Clocks">The clocks of a person the agency holds or held; empty for any other, and for a juvenile's arrest, whose custody
-/// has its own rules.</param>
-/// <param name="Warning">Where the arrest's type and the record say different things, what to look at: the type and the answer, or a finding of
-/// probable cause before an arrest whose type is not made on a warrant. Nothing is changed or refused for it.</param>
+/// <param name="Clocks">The clocks of a person the agency holds or held; empty for any other, and for a juvenile's arrest, which has its own
+/// (<paramref name="Juvenile"/>).</param>
+/// <param name="Warning">Where the arrest and the record say different things, or something is missing, what to look at: the type and the
+/// answer, a finding of probable cause before an arrest whose type is not made on a warrant, or a juvenile at an adult's place. Nothing is
+/// changed or refused for it.</param>
 /// <param name="AtFiling">What the answer says of the defendant's custody on a prosecutor filing, a code of that form's list; null when it does not say.</param>
+/// <param name="Juvenile">What is asked only of a juvenile taken into custody; null for any other arrest.</param>
 public sealed record ArrestCustodyDto(
     string? Answer,
     Guid? FacilityId,
@@ -64,32 +66,35 @@ public sealed record ArrestCustodyDto(
     ConsularNoticeDto ConsularNotice,
     IReadOnlyList<ArrestClockDto> Clocks,
     string? Warning,
-    string? AtFiling);
+    string? AtFiling,
+    JuvenileCustodyDto? Juvenile);
 
 /// <summary>A time of the custody record: the clock in the arrest's zone, that zone's label at the time ("CDT"), and the instant.</summary>
 public sealed record CustodyTimeDto(DateTime At, string Zone, DateTime AtUtc);
 
 /// <param name="Fields">The fields asked under this answer: <c>facility</c>, <c>place</c>, <c>booked-at</c>, <c>medical-release-at</c>,
-/// <c>magistrate-at</c>, <c>magistrate-name</c>, <c>probable-cause-at</c>, <c>released-at</c>, <c>release-method</c>. A save that gives
-/// another is refused.</param>
+/// <c>magistrate-at</c>, <c>magistrate-name</c>, <c>probable-cause-at</c>, <c>released-at</c>, <c>release-method</c>, and for a juvenile's
+/// arrest <c>released-to-name</c>, <c>released-to-relation</c>, <c>return-promised</c>, <c>juvenile-facility</c>. A save that gives another
+/// is refused.</param>
 public sealed record ArrestCustodyAnswerDto(string Code, string Label, IReadOnlyList<string> Fields);
 
 /// <summary>What the State Department asks of an agency that arrests a foreign national, and where its list of countries is.</summary>
 public sealed record ConsularNoticeDto(string Text, string Url);
 
-/// <param name="Kind"><c>magistrate</c> or <c>release</c>.</param>
+/// <param name="Kind"><c>magistrate</c> or <c>release</c>; of a juvenile <c>processing</c>, <c>parent-told</c> or <c>referral</c>.</param>
 /// <param name="State"><c>waiting</c> (not running until the hospital releases the person), <c>running</c>, <c>due</c>, <c>past</c>,
 /// <c>met</c> or <c>metLate</c>.</param>
 /// <param name="FromDayStart">The clock counts from the start of the arrest's day, because its time of day is not known: the hours are "up to".
 /// False for one that counts from a medical release.</param>
-/// <param name="LimitHours">The agency's limit; null where it has none, and only the hours gone are to be shown.</param>
+/// <param name="LimitHours">The agency's limit; null where it has none, and only the hours gone are to be shown, and for one in days.</param>
 /// <param name="DueAt">When the limit is reached.</param>
 /// <param name="WarnAt">From when it is <c>due</c>.</param>
 /// <param name="EndedAt">When what it waits for happened.</param>
 /// <param name="Law">The state's law the limit rests on, with the law's own hours; null where none is on file.</param>
+/// <param name="LimitDays">The limit of a clock that counts days (<c>referral</c>); null for the others.</param>
 public sealed record ArrestClockDto(
     string Kind, string Label, string State, CustodyTimeDto? StartedAt, bool FromDayStart, int? LimitHours, CustodyTimeDto? DueAt,
-    CustodyTimeDto? WarnAt, CustodyTimeDto? EndedAt, string? Law);
+    CustodyTimeDto? WarnAt, CustodyTimeDto? EndedAt, string? Law, int? LimitDays);
 
 /// <summary>
 /// Records what became of the arrested person, all of it: a part left out is cleared, and no answer clears the whole record. It is no
@@ -98,6 +103,8 @@ public sealed record ArrestClockDto(
 /// </summary>
 /// <param name="ExpectedVersion">The version the record was read with; null when the arrest had none.</param>
 /// <param name="EntryTimeZoneId">The zone the times were typed in, as the read gave it; the arrest's own when left out.</param>
+/// <param name="Juvenile">A juvenile's own parts, all of them. Left out, those recorded stay as they are, but for what the new answer no
+/// longer asks.</param>
 [RequiresPermission(Permissions.ArrestWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
 public sealed record SaveArrestCustodyCommand(
@@ -119,7 +126,8 @@ public sealed record SaveArrestCustodyCommand(
     [property: AuditRedact(AuditMask.Omit)] Guid? CountryId = null,
     CustodyTime? ConsularRightsAt = null,
     CustodyTime? ConsulateToldAt = null,
-    string? EntryTimeZoneId = null) : IRequest, ITargetsRecords
+    string? EntryTimeZoneId = null,
+    JuvenileCustodyInput? Juvenile = null) : IRequest, ITargetsRecords
 {
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId)];
 }
@@ -146,8 +154,13 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
 
     private const string ConsularUrl = "https://travel.state.gov/content/travel/en/consularnotification.html";
 
-    private static readonly IReadOnlyList<ArrestCustodyAnswerDto> Answers =
-        [.. ArrestCustodyAnswers.All.Select(a => new ArrestCustodyAnswerDto(a.Code, a.Label, ArrestCustodyAnswers.FieldsOf(a.Code)))];
+    /// <summary>The answers to choose from, with the one recorded where it is no longer among them.</summary>
+    private static IReadOnlyList<ArrestCustodyAnswerDto> Answers(bool juvenile, string? recorded)
+    {
+        IEnumerable<string> codes = ArrestCustodyAnswers.For(juvenile).Select(a => a.Code);
+        return [.. (recorded is null ? codes : codes.Append(recorded).Distinct())
+            .Select(code => new ArrestCustodyAnswerDto(code, ArrestCustodyAnswers.Label(code), ArrestCustodyAnswers.FieldsOf(code, juvenile)))];
+    }
 
     public async Task<ArrestCustodyDto?> Handle(GetArrestCustodyQuery request, CancellationToken cancellationToken)
     {
@@ -165,24 +178,43 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
 
         var nowUtc = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
         var arrestedAtUtc = CustodyTimes.StartOf(arrest, settings);
+        ArrestClockDto Clock(ArrestClock c) => Dto(c, arrest.ArrestedAtTimeUnknown && c.StartedAtUtc == arrestedAtUtc, settings.State, Time);
         var clocks = await ArrestsHeld.ClocksAsync(db, arrest.AgencyId, settings, arrest.Id, arrest.Status, arrest.ArrestTypeId,
             arrestedAtUtc, record, nowUtc, cancellationToken);
+        var isJuvenile = await JuvenileCustody.IsAsync(db, settings, arrest, cancellationToken);
+        IReadOnlyList<ArrestClock> juvenileClocks = [];
+        if (isJuvenile)
+        {
+            var (_, notHeld) = await ArrestsHeld.TypesAsync(db, arrest.AgencyId, settings, cancellationToken);
+            juvenileClocks = JuvenileCustody.Clocks(
+                settings, arrest.Status, arrest.ArrestTypeId is { } type && notHeld.Contains(type), arrestedAtUtc, zone, record, nowUtc);
+        }
         return new ArrestCustodyDto(
             record.Answer, record.FacilityId, record.PlaceName, Time(record.BookedAtUtc), Time(record.MedicalReleaseAtUtc), Time(record.MagistrateAtUtc),
             record.MagistrateName, Time(record.ProbableCauseAtUtc), Time(record.ReleasedAtUtc), record.ReleaseMethodId, record.AffidavitWritten,
             record.ForeignNational, record.CountryId, Time(record.ConsularRightsAtUtc), Time(record.ConsulateToldAtUtc),
-            stored?.CustodyVersion, AgencyTimeZone.IanaId(zone), Answers, ArrestCustodyFields.Always, new ConsularNoticeDto(ConsularText, ConsularUrl),
-            [.. clocks.Select(c => Dto(c, arrest.ArrestedAtTimeUnknown && c.StartedAtUtc == arrestedAtUtc, settings.State, Time))],
-            await WarningAsync(arrest, record, arrestedAtUtc, settings, cancellationToken),
-            record.Answer is { } answer && ArrestCustodyAnswers.Holding.Contains(answer) && record.ReleasedAtUtc is null ? CaseFilings.InCustody : null);
+            stored?.CustodyVersion, AgencyTimeZone.IanaId(zone), Answers(isJuvenile, record.Answer), ArrestCustodyFields.AlwaysFor(isJuvenile),
+            new ConsularNoticeDto(ConsularText, ConsularUrl), [.. clocks.Select(Clock)],
+            await WarningAsync(arrest, record, isJuvenile, arrestedAtUtc, settings, cancellationToken),
+            record.Answer is { } answer && ArrestCustodyAnswers.Holding.Contains(answer) && record.ReleasedAtUtc is null ? CaseFilings.InCustody : null,
+            isJuvenile || record.Juvenile is not null
+                ? JuvenileCustody.Dto(isJuvenile, record.Juvenile ?? JuvenileCustodyEntry.Empty, [.. juvenileClocks.Select(Clock)], settings.State, Time)
+                : null);
     }
 
     private static ArrestClockDto Dto(ArrestClock clock, bool fromDayStart, StateProfile state, Func<DateTime?, CustodyTimeDto?> time)
     {
-        var release = clock.Kind == ArrestClockKind.Release;
+        var (kind, label) = clock.Kind switch
+        {
+            ArrestClockKind.Magistrate => ("magistrate", "Seen by a magistrate"),
+            ArrestClockKind.Release => ("release", "Release, if no magistrate finds probable cause"),
+            ArrestClockKind.Processing => ("processing", "Out of the juvenile processing office"),
+            ArrestClockKind.ParentTold => ("parent-told", "Parent or guardian told"),
+            ArrestClockKind.Referral => ("referral", "Referred to juvenile court, or handled in another way"),
+            _ => throw new ArgumentOutOfRangeException(nameof(clock), clock.Kind, null),
+        };
         return new ArrestClockDto(
-            release ? "release" : "magistrate",
-            release ? "Release, if no magistrate finds probable cause" : "Seen by a magistrate",
+            kind, label,
             clock.State switch
             {
                 ArrestClockState.Waiting => "waiting",
@@ -193,13 +225,16 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
                 _ => "metLate",
             },
             time(clock.StartedAtUtc), fromDayStart, clock.LimitHours, time(clock.DueAtUtc), time(clock.WarnAtUtc), time(clock.EndedAtUtc),
-            Law(clock, state));
+            Law(clock, state), clock.LimitDays);
     }
 
     /// <summary>The law of the agency's own state, with the hours the law sets: the agency's limit may be shorter.</summary>
     private static string? Law(ArrestClock clock, StateProfile state) =>
         (clock.Kind, clock.Felony) switch
         {
+            (ArrestClockKind.Processing, _) => Cited(state.JuvenileProcessingAuthority, state.JuvenileProcessingHours),
+            (ArrestClockKind.ParentTold, _) => state.JuvenileNoticeAuthority is { } notice ? $"{notice}: promptly" : null,
+            (ArrestClockKind.Referral, _) => state.JuvenileReferralAuthority is { } referral ? $"{referral}: {state.JuvenileReferralDays} days" : null,
             (ArrestClockKind.Magistrate, _) => Cited(state.ArrestMagistrateAuthority, state.ArrestMagistrateHours),
             (_, true) => Cited(state.ArrestFelonyReleaseAuthority, state.ArrestFelonyReleaseHours),
             _ => Cited(state.ArrestMisdemeanorReleaseAuthority, state.ArrestMisdemeanorReleaseHours),
@@ -212,12 +247,17 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
     /// does the answer. Where the two disagree the report to the state would be wrong, so it is said; which one is wrong is the officer's to know.
     /// So is a finding of probable cause before the arrest, which stops the release limit, where the type is not one made on a warrant.
     /// </summary>
-    private async Task<string?> WarningAsync(Arrest arrest, ArrestCustodyEntry record, DateTime arrestedAtUtc, AgencySettings settings, CancellationToken cancellationToken)
+    private async Task<string?> WarningAsync(
+        Arrest arrest, ArrestCustodyEntry record, bool juvenile, DateTime arrestedAtUtc, AgencySettings settings, CancellationToken cancellationToken)
     {
         var type = arrest.ArrestTypeId is not { } typeId ? null
             : await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(p => p.Id == typeId && p.AgencyId == arrest.AgencyId).Select(p => new { p.Value, p.Label }).FirstOrDefaultAsync(cancellationToken);
-        string?[] warnings = [Disagreement(type?.Value, type?.Label, record.Answer, settings), FoundBefore(type?.Value, record, arrestedAtUtc, settings)];
+        string?[] warnings =
+        [
+            Disagreement(type?.Value, type?.Label, record.Answer, settings),
+            .. juvenile ? OfJuvenile(record, arrest.NibrsJuvenileDisposition) : [FoundBefore(type?.Value, record, arrestedAtUtc, settings)],
+        ];
         return warnings.Any(w => w is not null) ? string.Join(" ", warnings.Where(w => w is not null)) : null;
     }
 
@@ -228,12 +268,32 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
             return null;
         return (code == NibrsCodes.SummonedOrCited, answer) switch
         {
-            (true, ArrestCustodyAnswers.Jail or ArrestCustodyAnswers.Hospital) =>
+            (true, ArrestCustodyAnswers.Jail or ArrestCustodyAnswers.Hospital or ArrestCustodyAnswers.ProcessingOffice or ArrestCustodyAnswers.JuvenileFacility) =>
                 $"The arrest type \"{label}\" is for a person who was not taken into custody, but this says they were.",
             (false, ArrestCustodyAnswers.CitedAndReleased) =>
                 $"The arrest type \"{label}\" is for a person taken into custody, but this says they were cited and released.",
             _ => null,
         };
+    }
+
+    /// <summary>What a juvenile's record says that cannot stand, or leaves out (post-MVP item 6, D4, D6 and D8).</summary>
+    private static IEnumerable<string?> OfJuvenile(ArrestCustodyEntry record, string? reportedDisposition)
+    {
+        if (record.Answer is not { } answer)
+            yield break;
+        if (ArrestCustodyAnswers.ForJuvenile.All(a => a.Code != answer))
+            yield return $"This is a juvenile's arrest, and \"{ArrestCustodyAnswers.Label(answer)}\" is for an adult's. Correct where they went.";
+        if (JuvenileCustodyClocks.LeftUnrecorded(record))
+            yield return "The juvenile was at the processing office. Say when they left it.";
+        // NIBRS data element 52: H is handled within the department, R referred to other authorities, a local court among them.
+        var expected = record.Juvenile?.CaseHandling switch
+        {
+            JuvenileCaseHandlings.Referred or JuvenileCaseHandlings.LocalCourt => NibrsCodes.JuvenileReferred,
+            JuvenileCaseHandlings.Informal => NibrsCodes.JuvenileHandledWithin,
+            _ => null,
+        };
+        if (expected is not null && reportedDisposition is { Length: > 0 } reported && reported != expected)
+            yield return $"The case is recorded here as \"{JuvenileCaseHandlings.Label(record.Juvenile!.CaseHandling!)}\", but the crime report's juvenile disposition says otherwise.";
     }
 
     private static string? FoundBefore(string? type, ArrestCustodyEntry record, DateTime arrestedAtUtc, AgencySettings settings)
@@ -271,6 +331,10 @@ public sealed class SaveArrestCustodyHandler(
         await EnsureChoiceAsync(arrest.AgencyId, PicklistTypes.BookingFacility, request.FacilityId, before.FacilityId, ArrestCustodyFields.Facility, "jail", cancellationToken);
         await EnsureChoiceAsync(arrest.AgencyId, PicklistTypes.CustodyReleaseMethod, request.ReleaseMethodId, before.ReleaseMethodId, ArrestCustodyFields.ReleaseMethod, "way of release", cancellationToken);
         await EnsureChoiceAsync(arrest.AgencyId, PicklistTypes.Country, request.CountryId, before.CountryId, ArrestCustodyFields.Country, "country", cancellationToken);
+        await EnsureChoiceAsync(arrest.AgencyId, PicklistTypes.JuvenileProcessingOffice, request.Juvenile?.ProcessingOfficeId, before.Juvenile?.ProcessingOfficeId,
+            ArrestCustodyFields.ProcessingOffice, "processing office", cancellationToken);
+        await EnsureChoiceAsync(arrest.AgencyId, PicklistTypes.JuvenileFacility, request.Juvenile?.FacilityId, before.Juvenile?.FacilityId,
+            ArrestCustodyFields.JuvenileFacility, "juvenile facility", cancellationToken);
 
         var settings = await AgencySettings.ReadAsync(db, arrest.AgencyId, cancellationToken);
         var zone = EntryTimeZone.Resolve(request.EntryTimeZoneId, () => null) ?? CustodyTimes.ZoneOf(arrest, settings);
@@ -281,8 +345,9 @@ public sealed class SaveArrestCustodyHandler(
             : was is { } kept && typed.Choice is null && AgencyLocalTime.FromUtc(kept, zone).Local == typed.At ? kept
             : EnteredRecordTime.Read(typed.At, zone, typed.Choice, entryPolicies, arrest.AgencyId, property)?.Utc;
 
+        var answer = string.IsNullOrWhiteSpace(request.Answer) ? null : request.Answer.Trim();
         var entry = new ArrestCustodyEntry(
-            string.IsNullOrWhiteSpace(request.Answer) ? null : request.Answer.Trim(), request.FacilityId, request.PlaceName,
+            answer, request.FacilityId, request.PlaceName,
             Read(request.BookedAt, before.BookedAtUtc, nameof(request.BookedAt)),
             Read(request.MedicalReleaseAt, before.MedicalReleaseAtUtc, nameof(request.MedicalReleaseAt)),
             Read(request.MagistrateAt, before.MagistrateAtUtc, nameof(request.MagistrateAt)),
@@ -291,16 +356,33 @@ public sealed class SaveArrestCustodyHandler(
             Read(request.ReleasedAt, before.ReleasedAtUtc, nameof(request.ReleasedAt)),
             request.ReleaseMethodId, request.AffidavitWritten, request.ForeignNational, request.CountryId,
             Read(request.ConsularRightsAt, before.ConsularRightsAtUtc, nameof(request.ConsularRightsAt)),
-            Read(request.ConsulateToldAt, before.ConsulateToldAtUtc, nameof(request.ConsulateToldAt)));
+            Read(request.ConsulateToldAt, before.ConsulateToldAtUtc, nameof(request.ConsulateToldAt)),
+            // A screen that does not know a juvenile's parts sends none: what is recorded of them stays, unless the whole record is taken back.
+            request.Juvenile is { } typedOfJuvenile ? OfJuvenile(typedOfJuvenile, before.Juvenile ?? JuvenileCustodyEntry.Empty, Read)
+                : answer is null ? null : before.Juvenile?.Under(answer));
 
         var custody = stored ?? new ArrestCustody(arrest.JurisdictionId, arrest.AgencyId, arrest.Id);
         var nowUtc = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
-        if (!custody.Set(entry, CustodyTimes.Minute(CustodyTimes.StartOf(arrest, settings)), nowUtc, tenant.GetUserId()))
+        if (!custody.Set(entry, CustodyTimes.Minute(CustodyTimes.StartOf(arrest, settings)), nowUtc, tenant.GetUserId(),
+                await JuvenileCustody.IsAsync(db, settings, arrest, cancellationToken)))
             return;
         if (stored is null)
             db.ArrestCustodies.Add(custody);
         await db.SaveChangesAsync(cancellationToken);
     }
+
+    private static JuvenileCustodyEntry OfJuvenile(
+        JuvenileCustodyInput typed, JuvenileCustodyEntry before, Func<CustodyTime?, DateTime?, string, DateTime?> read) => new(
+        typed.ProcessingOfficeId,
+        read(typed.ProcessingInAt, before.ProcessingInAtUtc, $"{nameof(SaveArrestCustodyCommand.Juvenile)}.{nameof(typed.ProcessingInAt)}"),
+        read(typed.ProcessingOutAt, before.ProcessingOutAtUtc, $"{nameof(SaveArrestCustodyCommand.Juvenile)}.{nameof(typed.ProcessingOutAt)}"),
+        typed.ParentName, typed.ParentRelation,
+        read(typed.ParentToldAt, before.ParentToldAtUtc, $"{nameof(SaveArrestCustodyCommand.Juvenile)}.{nameof(typed.ParentToldAt)}"),
+        typed.ParentNote,
+        read(typed.CourtOfficeToldAt, before.CourtOfficeToldAtUtc, $"{nameof(SaveArrestCustodyCommand.Juvenile)}.{nameof(typed.CourtOfficeToldAt)}"),
+        read(typed.StatementWarnedAt, before.StatementWarnedAtUtc, $"{nameof(SaveArrestCustodyCommand.Juvenile)}.{nameof(typed.StatementWarnedAt)}"),
+        typed.StatementWarnedBy, typed.ReleasedToName, typed.ReleasedToRelation, typed.ReturnPromised, typed.FacilityId, typed.CaseHandling,
+        read(typed.CaseHandledAt, before.CaseHandledAtUtc, $"{nameof(SaveArrestCustodyCommand.Juvenile)}.{nameof(typed.CaseHandledAt)}"));
 
     /// <summary>An active item of the arrest's agency's list, or the one stored, which may have been switched off since.</summary>
     private async Task EnsureChoiceAsync(

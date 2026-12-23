@@ -13,8 +13,8 @@ namespace Modules.Records.Application.Arrests.Custody;
 /// (<see cref="ArrestCustodyClocks"/>). It counts a person the agency holds: taken to jail or held at a hospital, and not released. While
 /// nobody has said where the person went, it counts an arrest of the last <see cref="UnansweredDays"/> days as held, unless its type
 /// says that they were not taken into custody here, so that a forgotten answer does not hide a person who is waiting; older ones are
-/// from before the custody record, or were never answered. A juvenile's custody has its own rules (post-MVP item 6), and an archived
-/// arrest can no longer be answered: neither is counted.
+/// from before the custody record, or were never answered. A juvenile's custody has its own rules (<see cref="JuvenileCustody"/>), and an
+/// archived arrest can no longer be answered: neither is counted.
 /// </summary>
 internal static class ArrestsHeld
 {
@@ -86,7 +86,7 @@ internal static class ArrestsHeld
             .Select(h => h.Arrest.Id);
     }
 
-    /// <summary>One arrest's clocks as they stand now; the caller has read the arrest as its reader may see it.</summary>
+    /// <summary>One arrest's clocks as they stand now, none for a juvenile's; the caller has read the arrest as its reader may see it.</summary>
     public static async Task<IReadOnlyList<ArrestClock>> ClocksAsync(
         IApplicationDbContext db, Guid agencyId, AgencySettings settings, Guid arrestId, RecordStatus status, Guid? arrestTypeId, DateTime arrestedAtUtc,
         ArrestCustodyEntry? custody, DateTime nowUtc, CancellationToken cancellationToken)
@@ -139,7 +139,7 @@ internal static class ArrestsHeld
     /// arrest, and an arrest on another agency's warrant may be theirs to report while the person is held here, so a type made on a
     /// warrant is never among the second.
     /// </summary>
-    private static async Task<(IReadOnlyList<Guid> OnWarrant, IReadOnlyList<Guid> NotHeld)> TypesAsync(
+    internal static async Task<(IReadOnlyList<Guid> OnWarrant, IReadOnlyList<Guid> NotHeld)> TypesAsync(
         IApplicationDbContext db, Guid agencyId, AgencySettings settings, CancellationToken cancellationToken)
     {
         var warrantTypes = ArrestWarrantTypes.FromSetting(settings.Effective(ConfigurationKeys.ArrestWarrantTypes));
@@ -161,7 +161,7 @@ internal static class ArrestsHeld
                     || (c.OffenseLevel == null && c.ChargeLevel.ToLower() == Felony))))
             .Select(l => l.ArrestId);
 
-    private static IQueryable<Guid> JuvenileArrests(IApplicationDbContext db) =>
+    internal static IQueryable<Guid> JuvenileArrests(IApplicationDbContext db) =>
         db.RestrictedRecords
             .Where(r => r.RecordType == RestrictableRecordTypes.Arrest && (r.Restrictions & (int)RecordRestrictions.Juvenile) != 0)
             .Select(r => r.RecordId);

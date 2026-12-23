@@ -142,7 +142,9 @@ internal sealed class ArrestReportBuilder(
         // file: as the other identifiers, it is not on this report, but in the filing packet and a court order's return package.
         var tracking = await sender.Send(new GetArrestTrackingQuery(arrest.Id), cancellationToken);
         var custody = await sender.Send(new GetArrestCustodyQuery(arrest.Id), cancellationToken);
-        var custodyLabel = await ReportParts.LabelsAsync(db, tenant, [custody?.FacilityId, custody?.ReleaseMethodId, custody?.CountryId], cancellationToken);
+        var custodyLabel = await ReportParts.LabelsAsync(db, tenant,
+            [custody?.FacilityId, custody?.ReleaseMethodId, custody?.CountryId, custody?.Juvenile?.ProcessingOfficeId, custody?.Juvenile?.FacilityId],
+            cancellationToken);
         ReportField[] Number(string label, string? value) =>
             value is null ? [] : [new ReportField(label, personPseudonym is null ? value : PseudonymSubstitution.WithheldCell)];
 

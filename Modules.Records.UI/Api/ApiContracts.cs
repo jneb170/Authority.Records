@@ -1223,9 +1223,10 @@ public sealed record ArrestTrackingRequest(
 /// </summary>
 /// <param name="ExpectedVersion">The <c>version</c> the record was read with, null while the arrest had none. A save over a newer one is
 /// a 409 <c>concurrency</c>.</param>
-/// <param name="Answer">Where the person went: Jail, CitedAndReleased, ReleasedWithoutCharges, Hospital or OtherAgency.</param>
+/// <param name="Answer">Where the person went: Jail, CitedAndReleased, ReleasedWithoutCharges, Hospital or OtherAgency; for a juvenile's
+/// arrest ProcessingOffice, ReleasedToAdult, JuvenileFacility, School, Hospital, CitedAndReleased or OtherAgency.</param>
 /// <param name="FacilityId">The jail, an item of the agency's BookingFacility picklist.</param>
-/// <param name="PlaceName">The hospital, or the agency the person was turned over to, up to 200 characters.</param>
+/// <param name="PlaceName">The hospital, the school, or the agency the person was turned over to, up to 200 characters.</param>
 /// <param name="MedicalReleaseAt">When the hospital let the person go, where they were taken to one before a magistrate saw them.</param>
 /// <param name="MagistrateName">Up to 100 characters, with <paramref name="MagistrateAt"/>.</param>
 /// <param name="ProbableCauseAt">When a magistrate found probable cause: on the papers, on seeing the person, or before the arrest, on a warrant.</param>
@@ -1235,6 +1236,7 @@ public sealed record ArrestTrackingRequest(
 /// <param name="CountryId">An item of the agency's Country picklist.</param>
 /// <param name="ConsularRightsAt">When the person was told that their consulate can be told of the arrest.</param>
 /// <param name="EntryTimeZoneId">The IANA zone the times were typed in: the read's <c>timeZoneId</c>, which is used when left out.</param>
+/// <param name="Juvenile">What only a juvenile's record has, all of it. Left out, what is recorded stays, less what the new answer no longer asks.</param>
 public sealed record ArrestCustodyRequest(
     Guid? ExpectedVersion = null,
     string? Answer = null,
@@ -1252,12 +1254,51 @@ public sealed record ArrestCustodyRequest(
     Guid? CountryId = null,
     CustodyTimeRequest? ConsularRightsAt = null,
     CustodyTimeRequest? ConsulateToldAt = null,
-    string? EntryTimeZoneId = null)
+    string? EntryTimeZoneId = null,
+    JuvenileCustodyRequest? Juvenile = null)
 {
     public Modules.Records.Application.Arrests.Custody.SaveArrestCustodyCommand ToCommand(Guid arrestId) => new(
         arrestId, ExpectedVersion, Answer, FacilityId, PlaceName, BookedAt?.ToTime(), MedicalReleaseAt?.ToTime(), MagistrateAt?.ToTime(), MagistrateName,
         ProbableCauseAt?.ToTime(), ReleasedAt?.ToTime(), ReleaseMethodId, AffidavitWritten, ForeignNational, CountryId, ConsularRightsAt?.ToTime(),
-        ConsulateToldAt?.ToTime(), EntryTimeZoneId);
+        ConsulateToldAt?.ToTime(), EntryTimeZoneId, Juvenile?.ToInput());
+}
+
+/// <summary>What only the custody record of a person taken into custody as a juvenile has (post-MVP item 6): a field left out is cleared.</summary>
+/// <param name="ProcessingOfficeId">An item of the agency's JuvenileProcessingOffice picklist.</param>
+/// <param name="ProcessingOutAt">When they left it, with <paramref name="ProcessingInAt"/>.</param>
+/// <param name="ParentName">The parent, guardian or adult the juvenile lives with, told or not, up to 100 characters.</param>
+/// <param name="ParentRelation">Parent, Guardian or Custodian (the read's <c>juvenile.parentRelations</c>).</param>
+/// <param name="ParentNote">How they were told, or what was tried, up to 500 characters.</param>
+/// <param name="CourtOfficeToldAt">When the office the juvenile court takes notice through was told.</param>
+/// <param name="StatementWarnedAt">When a magistrate gave the warnings a juvenile's statement needs.</param>
+/// <param name="StatementWarnedBy">That magistrate, up to 100 characters, with <paramref name="StatementWarnedAt"/>.</param>
+/// <param name="ReleasedToName">Up to 100 characters, with the record's <c>releasedAt</c>.</param>
+/// <param name="ReleasedToRelation">Parent, Guardian, Custodian or OtherAdult (<c>juvenile.releaseRelations</c>).</param>
+/// <param name="ReturnPromised">Whether that adult promised to bring the juvenile to court; null while not answered.</param>
+/// <param name="FacilityId">Where they were detained, an item of the agency's JuvenileFacility picklist.</param>
+/// <param name="CaseHandling">Referred, LocalCourt, Informal or FirstOffender (<c>juvenile.caseHandlings</c>), with <paramref name="CaseHandledAt"/>.</param>
+public sealed record JuvenileCustodyRequest(
+    Guid? ProcessingOfficeId = null,
+    CustodyTimeRequest? ProcessingInAt = null,
+    CustodyTimeRequest? ProcessingOutAt = null,
+    string? ParentName = null,
+    string? ParentRelation = null,
+    CustodyTimeRequest? ParentToldAt = null,
+    string? ParentNote = null,
+    CustodyTimeRequest? CourtOfficeToldAt = null,
+    CustodyTimeRequest? StatementWarnedAt = null,
+    string? StatementWarnedBy = null,
+    string? ReleasedToName = null,
+    string? ReleasedToRelation = null,
+    bool? ReturnPromised = null,
+    Guid? FacilityId = null,
+    string? CaseHandling = null,
+    CustodyTimeRequest? CaseHandledAt = null)
+{
+    public Modules.Records.Application.Arrests.Custody.JuvenileCustodyInput ToInput() => new(
+        ProcessingOfficeId, ProcessingInAt?.ToTime(), ProcessingOutAt?.ToTime(), ParentName, ParentRelation, ParentToldAt?.ToTime(), ParentNote,
+        CourtOfficeToldAt?.ToTime(), StatementWarnedAt?.ToTime(), StatementWarnedBy, ReleasedToName, ReleasedToRelation, ReturnPromised, FacilityId,
+        CaseHandling, CaseHandledAt?.ToTime());
 }
 
 /// <summary>A time on the clock of the zone the save names, with no offset.</summary>

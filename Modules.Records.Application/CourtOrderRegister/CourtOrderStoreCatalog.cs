@@ -159,8 +159,10 @@ public static class CourtOrderStoreCatalog
         // The booking number, the state tracking number and the SID, and each charge's number within it (post-MVP item 5).
         Row("ArrestTrackings", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
         Row("ArrestChargeSuffixes", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestTrackingId", "ArrestTrackings").GoesWith("ArrestChargeLinkId", "ArrestChargeLinks"),
-        // Where the arrested person went, the jail, the magistrate, the release and the consulate (post-MVP item 5).
-        Row("ArrestCustodies", CourtOrderStoreClass.PartOf, Arrests, "PlaceName", "MagistrateName").GoesWith("ArrestId"),
+        // Where the arrested person went, the jail, the magistrate, the release and the consulate (post-MVP item 5), and of a juvenile the
+        // parent told and the adult they were released to (item 6).
+        Row("ArrestCustodies", CourtOrderStoreClass.PartOf, Arrests,
+            "PlaceName", "MagistrateName", "ParentName", "ParentNote", "StatementWarnedBy", "ReleasedToName").GoesWith("ArrestId"),
         // The arrest report's review (roadmap 1.1 PR 7): its submissions with their return comments, and who changed it.
         Row("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments").GoesWith("ArrestId"),
         Row("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),

@@ -189,13 +189,19 @@ public static class ArrestApiEndpoints
                 + "Times are the clock in the arrest's own zone (timeZoneId) with its instant. clocks holds the magistrate's clock and, for an "
                 + "arrest without a warrant where the agency sets a release limit, the release clock, worked out now: a client counts on from "
                 + "dueAt.atUtc. law cites the agency's own state's law, and only where it is on file. There are none for a person cited, let go or "
-                + "turned over, for a juvenile, or for an arrest of more than seven days ago that nobody has answered for.");
+                + "turned over, for a juvenile, or for an arrest of more than seven days ago that nobody has answered for. The arrest of a person "
+                + "taken into custody as a juvenile has other answers and fields, and juvenile: what only a juvenile's record has, the choices for "
+                + "it, and the juvenile's own clocks (the processing office, the parent told, the referral). juvenile is null for any other arrest.");
         arrests.MapPut("/{id:guid}/custody", SaveCustodyAsync).Produces<ArrestCustodyDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record what became of the arrested person (needs no lock, and changes no approval)")
             .WithDescription("Known hours after the report and from the jail, so it is not part of the report: any arrest but an archived one takes it. "
                 + "Every field is sent, and one left out is cleared; no answer clears the whole record. Needs arrest.write. Refusals are 422s named "
                 + "for the field: arrest.custody.answer, .facility, .place, .booked-at, .medical-release-at, .magistrate-at, .magistrate-name, "
-                + ".probable-cause-at, .released-at, .release-method, .country, .consular-rights-at, .consulate-told-at, and arrest.custody.archived. "
+                + ".probable-cause-at, .released-at, .release-method, .country, .consular-rights-at, .consulate-told-at, and arrest.custody.archived; "
+                + "for a juvenile also .released-to-name, .released-to-relation, .return-promised, .juvenile-facility, .processing-office, "
+                + ".processing-in-at, .processing-out-at, .parent-name, .parent-relation, .parent-told-at, .parent-note, .court-office-told-at, "
+                + ".statement-warned-at, .statement-warned-by, .case-handling and .case-handled-at. juvenile is sent whole as the rest is, but left "
+                + "out it stays as recorded, less what the new answer no longer asks. "
                 + "A time that happens twice or never when the clocks change is a 400 on its field, answered with its choice, as arrestedAt is.");
         arrests.MapGet("/{id:guid}/incidents", ListIncidentsAsync).Produces<IReadOnlyList<IncidentArrestLinkDto>>()
             .WithSummary("The incidents the arrest is linked to")
@@ -230,7 +236,8 @@ public static class ArrestApiEndpoints
             parameters.StopDataMissing ?? false,
             parameters.TrackingMissing ?? false,
             parameters.MagistrateDue ?? false,
-            parameters.PastCustodyLimit ?? false), ct);
+            parameters.PastCustodyLimit ?? false,
+            parameters.JuvenileDue ?? false), ct);
         return page with { Items = page.Items.Select(ApiSnapshots.Mask).ToList() };
     }
 
@@ -478,7 +485,10 @@ public static class ArrestApiEndpoints
 /// magistrate has seen, within the agency's warning hours of its limit or past it; none in an agency that sets no limit. Not asked of
 /// deleted arrests.</param>
 /// <param name="PastCustodyLimit">Only those of such a person past the magistrate limit, or past a release limit with no finding of probable
-/// cause; none in an agency that sets no limit. Not asked of deleted arrests.</param>
+/// cause, and those of a juvenile past the limit for the processing office; none in an agency that sets no limit. Not asked of deleted
+/// arrests.</param>
+/// <param name="JuvenileDue">Only those of a juvenile that need someone: near the end of their time in the processing office or past it, no
+/// parent told in the agency's time, or near the day by which the case is referred or past it. Not asked of deleted arrests.</param>
 public sealed record ArrestListParameters(
     string? SuspectContains = null,
     DateOnly? ArrestedFrom = null,
@@ -491,4 +501,5 @@ public sealed record ArrestListParameters(
     bool? StopDataMissing = null,
     bool? TrackingMissing = null,
     bool? MagistrateDue = null,
-    bool? PastCustodyLimit = null);
+    bool? PastCustodyLimit = null,
+    bool? JuvenileDue = null);
