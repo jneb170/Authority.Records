@@ -168,21 +168,12 @@ describe('the arrest list filters', () => {
     }
   });
 
-  it('offers "Juvenile needs someone" only to one who may see juveniles’ records, and filters by it', async () => {
-    const elsewhere = mount({ ...params, juvenileDue: true });
-    expect(await screen.findByRole('button', { name: /^Clear/ })).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: 'Juvenile needs someone' })).toBeNull();
-    elsewhere.unmount();
-    const before = permissions;
-    permissions = [...before, 'restricted.juvenile'];
-    try {
-      mount();
-      await userEvent.click(await screen.findByRole('checkbox', { name: 'Juvenile needs someone' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
-      expect(asked().at(-1)?.url).toMatchObject({ juvenileDue: true, page: 1 });
-    } finally {
-      permissions = before;
-    }
+  it('offers "Juvenile needs someone" to every reader, an officer without restricted.juvenile among them, and filters by it', async () => {
+    expect(permissions).not.toContain('restricted.juvenile');
+    mount();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Juvenile needs someone' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(asked().at(-1)?.url).toMatchObject({ juvenileDue: true, page: 1 });
   });
 
   it('applies the suspect text after a pause: the first pause adds a history entry, the next ones replace it', async () => {

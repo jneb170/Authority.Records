@@ -294,8 +294,6 @@ function Filters({
   // Offered where the agency holds an arrest to such a limit: its state's law gives one, or its own setting.
   const hasMagistrateLimit = settings?.arrestMagistrateLimitSet ?? false;
   const hasCustodyLimit = settings?.arrestLimitsSet ?? false;
-  // Whoever may not see juveniles' records finds none by it, so it would only puzzle them.
-  const seesJuveniles = hasPermission(useCurrentUser(), Permissions.restrictedJuvenile);
   const [values, setValues] = useState<FilterValues>({
     q: params.q,
     status: params.status,
@@ -434,19 +432,18 @@ function Filters({
       {hasCustodyLimit && (
         <CheckboxField
           label="Held past a limit"
-          help={`People held past the limit to see a magistrate, or past the limit to be released when no magistrate has found probable cause.${seesJuveniles ? ' Juveniles kept in the processing office past its limit too.' : ''}`}
+          help="People held past the limit to see a magistrate, or past the limit to be released when no magistrate has found probable cause. Juveniles kept in the processing office past its limit too."
           isSelected={values.pastCustodyLimit ?? false}
           onChange={(on) => setValues((v) => ({ ...v, pastCustodyLimit: on || undefined }))}
         />
       )}
-      {seesJuveniles && (
-        <CheckboxField
-          label="Juvenile needs someone"
-          help="Juveniles’ arrests with something close to its limit or past it: out of the processing office, a parent or guardian told, the case referred or handled."
-          isSelected={values.juvenileDue ?? false}
-          onChange={(on) => setValues((v) => ({ ...v, juvenileDue: on || undefined }))}
-        />
-      )}
+      {/* For every reader: an officer finds the juveniles' arrests they took part in, whatever else they may see. */}
+      <CheckboxField
+        label="Juvenile needs someone"
+        help="Juveniles’ arrests with something close to its limit or past it: out of the processing office, a parent or guardian told, the case referred or handled."
+        isSelected={values.juvenileDue ?? false}
+        onChange={(on) => setValues((v) => ({ ...v, juvenileDue: on || undefined }))}
+      />
       <div className={styles.filterActions}>
         <Button type="submit" variant="secondary">
           <Search aria-hidden="true" />

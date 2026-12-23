@@ -89,8 +89,6 @@ export const Permissions = {
   // (record.restrict, a Supervisor's by default, not the Admin's); and the categories, each needed to set, change or clear
   // that category.
   recordRestrict: 'record.restrict',
-  // Who may see juveniles' records; the server marks them by the dates on file (post-MVP item 6 uses it for the list's filter).
-  restrictedJuvenile: 'restricted.juvenile',
   restrictedSensitive: 'restricted.sensitive',
   restrictedInternal: 'restricted.internal',
   // The interface engine (roadmap 1G.0): see the connections and what became of their messages; set one up; turn one on,

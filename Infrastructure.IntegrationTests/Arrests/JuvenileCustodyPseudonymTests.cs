@@ -195,14 +195,52 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         Assert.False(await db.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrestId));
     }
 
+    /// <summary>
+    /// Unlinked, the primary incident stays the arrest's and its pseudonyms with it. A save that sets another or none is then what takes the arrest
+    /// off the incident, with no link to remove.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_primary_incident_with_no_link_is_left_as_a_linked_one_is(bool forAnother)
+    {
+        var (arrestId, _) = await ReleasedToTheVictimAsync();
+        Guid incidentId;
+        await using (var db = CreateDb())
+            incidentId = await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).SingleAsync();
+        Guid? other = forAnother ? await CreateIncidentAsync(number: NextIncidentNumber("26-JCP")) : null;
+        await SavePageAsync(arrestId, incidentId);
+        await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
+
+        ActWith(NonHolder);
+        var loaded = await ReadAsync(arrestId);
+        Assert.Equal("[A.B.]", loaded.Juvenile!.ParentName);
+        Assert.Equal(JuvenileCustody.LinkHeldCode, (await Assert.ThrowsAsync<DomainException>(() => SavePageAsync(arrestId, other))).Code);
+        await SavePageAsync(arrestId, incidentId);
+        Assert.Equal("[A.B.]", (await ReadAsync(arrestId)).Juvenile!.ParentName);
+
+        ActWith(Holder);
+        await SavePageAsync(arrestId, other);
+        ActWith(NonHolder);
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
+            Send(Home("[A.B.]", "Reached [A.B.] at work.", "[A.B.]") with { ArrestId = arrestId, ExpectedVersion = loaded.Version }));
+        Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
+    }
+
+    private async Task SavePageAsync(Guid arrestId, Guid? primaryIncidentId, params Guid[] remove)
+    {
+        await using var db = CreateDb();
+        var arrest = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrestId);
+        await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty,
+            PrimaryIncidentId: primaryIncidentId, IncidentIdsToRemove: remove, ExpectedVersion: arrest.ContentVersion));
+    }
+
     private async Task UnlinkAsync(Guid arrestId, bool byThePage)
     {
         await using var db = CreateDb();
         var incidentId = await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).SingleAsync();
-        var arrest = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrestId);
         if (byThePage)
-            await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty,
-                IncidentIdsToRemove: [incidentId], ExpectedVersion: arrest.ContentVersion));
+            await SavePageAsync(arrestId, null, incidentId);
         else
             await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
     }

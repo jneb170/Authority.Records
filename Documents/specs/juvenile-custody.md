@@ -129,7 +129,8 @@ charges' offense dates) make them one (`isJuvenileArrest`, the rule of `Juvenile
 facility or the school under the answer. The incident's own dates are not on the form, so the server can still know better: its refusal then opens the
 custody section, as before, without the answer it refused.
 
-**The arrest list** has "Juvenile needs someone" for holders of `restricted.juvenile`; anybody else finds nothing by it.
+**The arrest list** has "Juvenile needs someone" for everybody who reads arrests: an officer without `restricted.juvenile` finds the
+juveniles' arrests they took part in, and nothing else.
 
 **The API.** `juvenile.victimWithheldIn` names the texts shown with a victim's details replaced; a save sends them back as shown and they stay as recorded,
 any other text is a 400 on its field, a right guess and an emptied one alike, and the record cannot be taken back over them, nor "Released to" by another

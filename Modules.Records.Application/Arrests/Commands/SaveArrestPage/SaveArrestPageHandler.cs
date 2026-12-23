@@ -70,6 +70,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             ?? throw new InvalidOperationException("Arrest not found.");
         var storedArrestTypeId = arrest.ArrestTypeId;
         var storedLocationId = arrest.LocationId;
+        var storedPrimaryIncidentId = arrest.PrimaryIncidentId;
 
         // A reader who cannot read incidents (roadmap 1.3) is shown none on the arrest, so the arrest keeps the primary
         // incident and the links it has, whatever the page sends, and asking to change the links is refused.
@@ -223,6 +224,12 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             besideChanged |= snapshot is null || Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot)) != before;
         }
 
+        // The incidents the arrest is no longer on after this save. The primary one counts without a link too, which unlinking it leaves behind.
+        var incidentsLeft = new List<Guid>();
+        if (storedPrimaryIncidentId is { } was && was != primaryIncidentId
+            && !await _dbContext.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrest.Id && l.IncidentId == was, cancellationToken))
+            incidentsLeft.Add(was);
+
         if (incidentIdsToRemove.Count > 0)
         {
             var linksToRemove = await _dbContext.IncidentArrestLinks
@@ -232,7 +239,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             // Not from a voided or archived incident (1.25 PR 8).
             await IncidentLinkRules.EndLinksAsync(_dbContext, _linkHolds, InvolvementOwnerTypes.Arrest, arrest.Id,
                 linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
-            await JuvenileCustody.LeaveIncidentsAsync(_dbContext, _currentUser, arrest.Id, [.. linksToRemove.Select(l => l.IncidentId)], cancellationToken);
+            incidentsLeft.AddRange(linksToRemove.Select(l => l.IncidentId));
 
             foreach (var link in linksToRemove)
             {
@@ -243,6 +250,8 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             besideChanged |= linksToRemove.Count > 0;
             linksChanged |= linksToRemove.Count > 0;
         }
+
+        await JuvenileCustody.LeaveIncidentsAsync(_dbContext, _currentUser, arrest.Id, incidentsLeft, cancellationToken);
 
         if (incidentIdsToAdd.Count > 0)
         {
