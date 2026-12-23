@@ -13,7 +13,8 @@ public interface IAuditOrigin
     /// <summary>The client's IP address, after the forwarded-headers middleware. Null when there is none.</summary>
     string? ClientAddress { get; }
 
-    /// <summary>The signed-in session's <c>sid</c> claim. Null for background work or a session issued before it existed.</summary>
+    /// <summary>The signed-in session's <c>sid</c> claim. For an outside
+    /// system's call its key's identifier (roadmap 1G.0). Null for background work or a session issued before it existed.</summary>
     string? SessionId { get; }
 
     /// <summary>

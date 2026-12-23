@@ -440,7 +440,7 @@ Moved to `Documents/architecture/identity-and-access.md#authorization-authorizat
 
 ### Multi-Tenancy
 
-Every `AggregateRoot` that implements `IMultiTenant` has a `JurisdictionId` property. EF Core global query filters automatically scope all queries to `WHERE JurisdictionId = @CurrentTenantId`. The current tenant is resolved from the `jurisdiction` cookie claim: by `BlazorTenantProvider` for pages and circuits, by `HttpTenantProvider` for `/api` requests. The agency filters ask `ITenantProvider.GetAgencyId()`: for `/api` the session's active agency (classic B0), for pages and circuits the classic header's choice.
+Every `AggregateRoot` that implements `IMultiTenant` has a `JurisdictionId` property. EF Core global query filters automatically scope all queries to `WHERE JurisdictionId = @CurrentTenantId`. The current tenant is resolved from the `jurisdiction` cookie claim: by `BlazorTenantProvider` for pages and circuits, by `HttpTenantProvider` for `/api` requests; an outside system's request (`/api/v1/systems`, roadmap 1G.0) has its key's, by `SystemsTenantProvider`. The agency filters ask `ITenantProvider.GetAgencyId()`: for `/api` the session's active agency (classic B0), for pages and circuits the classic header's choice.
 
 ### Pessimistic Record Locking
 
