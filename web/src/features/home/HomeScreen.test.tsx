@@ -328,6 +328,12 @@ describe('the home page', () => {
     expect(screen.getByText('Demo Visitor 4041')).toBeInTheDocument();
     for (const area of ['Incidents', 'Arrests', 'Citations', 'Names'])
       expect(screen.getByRole('heading', { level: 3, name: area })).toBeInTheDocument();
+    // All of them, whatever filter the user's own list starts with (roadmap 3.11 PR 9b).
+    for (const area of ['incidents', 'arrests', 'citations'])
+      expect(screen.getByRole('link', { name: `View all ${area}` })).toHaveAttribute(
+        'href',
+        `/app/${area}?everything=true`,
+      );
     expect(screen.getByRole('link', { name: 'New citation' })).toHaveAttribute('href', '/app/citations/new');
     expect(screen.getByRole('link', { name: 'New arrest' })).toHaveAttribute('href', '/app/arrests/new');
     expect(await screen.findByRole('heading', { name: 'Reports needing you' })).toBeInTheDocument();

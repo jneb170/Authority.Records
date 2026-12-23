@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Shared.Infrastructure.Identity;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
@@ -43,7 +44,10 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var mine = await ReadAsync(officer);
 
         Assert.True(mine.GetProperty("canSave").GetBoolean());
-        Assert.Equal(["Density", "HotkeyModify", "HotkeyNew", "HotkeyRelease", "HotkeySave", "StartingScreen", "Theme"], mine.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("key").GetString()).Order(StringComparer.Ordinal));
+        string[] known = ["Density", "HotkeyModify", "HotkeyNew", "HotkeyRelease", "HotkeySave", "StartingScreen", "Theme"];
+        Assert.Equal(
+            known.Concat(ListSettings.All.SelectMany(l => new[] { l.ColumnsKey, l.FilterKey }).OfType<string>()).Order(StringComparer.Ordinal),
+            mine.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("key").GetString()).Order(StringComparer.Ordinal));
         Assert.Equal(("system", "Default"), Setting(mine, ConfigurationKeys.Theme));
         Assert.Equal(("auto", "Default"), Setting(mine, ConfigurationKeys.Density));
         Assert.Equal(("Alt+S", "Default"), Setting(mine, ConfigurationKeys.HotkeySave));
@@ -241,6 +245,47 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.Equal((JsonValueKind.Null, "dark"), (changed.GetProperty("Screen theme").GetProperty("From").ValueKind, changed.GetProperty("Screen theme").GetProperty("To").GetString()));
         var back = JsonDocument.Parse(rows[1].Payload).RootElement.GetProperty("Changed").GetProperty("Screen theme");
         Assert.Equal(("dark", JsonValueKind.Null), (back.GetProperty("From").GetString(), back.GetProperty("To").ValueKind));
+    }
+
+    // ---- Lists (PR 9b) ----
+
+    /// <summary>The columns are kept once each in the list's order, a list as the product has it keeps no row, and the filter is one of its own.</summary>
+    [Fact]
+    public async Task A_list_keeps_the_columns_left_out_and_the_filter_it_starts_with()
+    {
+        const string columns = ConfigurationKeys.IncidentListColumns, filter = ConfigurationKeys.IncidentListFilter;
+        var account = await host.CreateUserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(account);
+        Assert.Equal(("None", "Default"), Setting(await ReadAsync(officer), columns));
+        Assert.Equal(("All", "Default"), Setting(await ReadAsync(officer), filter));
+
+        var saved = await SaveAsync(officer, (columns, " created, lock,created"), (filter, "Open"));
+        Assert.Equal(("lock,created", "User"), Setting(saved, columns));
+        Assert.Equal(("Open", "User"), Setting(saved, filter));
+
+        // Everything shown, and the list's own start, are no choice of theirs (D36).
+        var back = await SaveAsync(officer, (columns, "None"), (filter, "All"));
+        Assert.Equal(("None", "Default"), Setting(back, columns));
+        Assert.Equal(("All", "Default"), Setting(back, filter));
+
+        var rows = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.EventType == "UserSettingsChanged").OrderBy(r => r.OccurredOnUtc).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, r => Assert.Equal("Own settings changed: Incident list columns left out, Incident list starting filter.", r.Message));
+    }
+
+    /// <summary>What names a row, its status and a caution can't be left out; a starting filter that would hide active warrants is none.</summary>
+    [Theory]
+    [InlineData(ConfigurationKeys.WarrantListColumns, "received,cautions")]
+    [InlineData(ConfigurationKeys.WarrantListColumns, "status")]
+    [InlineData(ConfigurationKeys.NameListColumns, "dob")]
+    [InlineData(ConfigurationKeys.WarrantListFilter, "Served")]
+    [InlineData(ConfigurationKeys.ProtectionOrderListFilter, "Expired")]
+    [InlineData(ConfigurationKeys.IncidentListFilter, "Garcia")]
+    public async Task A_column_or_filter_the_list_does_not_offer_is_refused(string key, string value)
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        await Problem.ReadAsync(await officer.PutAsync(Route, Body((key, value))), HttpStatusCode.BadRequest);
+        Assert.Equal("Default", Setting(await ReadAsync(officer), key).Item2);
     }
 
     // ---- The demo (D27) ----

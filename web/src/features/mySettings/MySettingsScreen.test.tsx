@@ -393,3 +393,120 @@ describe('the starting screen', () => {
     expect(await start()).toHaveTextContent('What my agency gives me: Home');
   });
 });
+
+describe('the lists', () => {
+  const lists = async () => within(await screen.findByRole('region', { name: 'Lists' }));
+  const row = async (name: string) => {
+    const item = (await lists()).getByText(name).closest('li');
+    return within(item as HTMLElement);
+  };
+
+  it('offers the lists the user can open, in the menu’s order, and says what each shows', async () => {
+    mock.permissions = ['records.read', 'incident.read', 'name.read', 'warrant.read'];
+    mock.read.mockResolvedValue(mySettingsOf({ IncidentListColumns: 'lock,created', IncidentListFilter: 'Open' }));
+    const { container } = show();
+    const items = (await lists()).getAllByRole('listitem').map((li) => li.textContent);
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatch(/^IncidentsWithout Lock, Created\. Starts with: Open/);
+    expect(items[1]).toMatch(/^NamesEvery column/);
+    expect(items[2]).toMatch(/^WarrantsEvery column/);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('saves the columns left out in the list’s order and the filter chosen, in one change', async () => {
+    mock.permissions = ['incident.read', 'arrest.read'];
+    show();
+    await user.click((await row('Incidents')).getByRole('button', { name: 'Change the Incidents list' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Your Incidents list' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Created' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'ID' }));
+    await user.click(dialog.getByRole('button', { name: /Start with/ }));
+    await user.click(await screen.findByRole('option', { name: 'Draft' }));
+    mock.save.mockResolvedValue(
+      mySettingsOf({ IncidentListColumns: 'recordNumber,created', IncidentListFilter: 'Draft' }),
+    );
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Your Incidents list is saved.')).toBeInTheDocument();
+    expect(mock.save.mock.calls).toEqual([
+      [
+        [
+          { key: 'IncidentListColumns', value: 'recordNumber,created' },
+          { key: 'IncidentListFilter', value: 'Draft' },
+        ],
+      ],
+    ]);
+    expect((await row('Incidents')).getByText('Without ID, Created. Starts with: Draft')).toBeInTheDocument();
+  });
+
+  it('leaves out of the dialog a column the user is not shown, and keeps that it was left out', async () => {
+    mock.permissions = ['incident.read'];
+    mock.read.mockResolvedValue(mySettingsOf({ IncidentListColumns: 'arrests' }));
+    show();
+    const incidents = await row('Incidents');
+    expect(incidents.getByText('Every column')).toBeInTheDocument();
+    await user.click(incidents.getByRole('button', { name: 'Change the Incidents list' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.queryByRole('checkbox', { name: 'Arrests' })).toBeNull();
+    await user.click(dialog.getByRole('checkbox', { name: 'Lock' }));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mock.save).toHaveBeenCalled());
+    // The filter was not changed here, so it is not sent: another device may have changed it since.
+    expect(mock.save.mock.calls[0]?.[0]).toEqual([{ key: 'IncidentListColumns', value: 'arrests,lock' }]);
+  });
+
+  it('leaves another list’s dialog open when the save of a cancelled one lands', async () => {
+    mock.permissions = ['incident.read', 'name.read'];
+    let land: (saved: ReturnType<typeof mySettingsOf>) => void = () => {};
+    mock.save.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    show();
+    await user.click((await row('Incidents')).getByRole('button', { name: 'Change the Incidents list' }));
+    const first = within(await screen.findByRole('dialog', { name: 'Your Incidents list' }));
+    await user.click(first.getByRole('checkbox', { name: 'Lock' }));
+    await user.click(first.getByRole('button', { name: 'Save' }));
+    await user.click(first.getByRole('button', { name: 'Cancel' }));
+    await user.click((await row('Names')).getByRole('button', { name: 'Change the Names list' }));
+    const second = within(await screen.findByRole('dialog', { name: 'Your Names list' }));
+    await user.click(second.getByRole('checkbox', { name: 'Photo' }));
+    land(mySettingsOf({ IncidentListColumns: 'lock' }));
+    expect(await screen.findByText('Without Lock')).toBeInTheDocument();
+    expect(second.getByRole('checkbox', { name: 'Photo' })).not.toBeChecked();
+    expect(screen.getByRole('dialog', { name: 'Your Names list' })).toBeInTheDocument();
+  });
+
+  it('goes back to the standard list by taking both of the user’s own away', async () => {
+    mock.permissions = ['name.read', 'warrant.read'];
+    mock.read.mockResolvedValue(mySettingsOf({ WarrantListFilter: 'All', NameListColumns: 'photo' }));
+    show();
+    await user.click((await row('Warrants')).getByRole('button', { name: 'Use the standard list for Warrants' }));
+    expect(await screen.findByText('Warrants is the standard list again.')).toBeInTheDocument();
+    // The names list has no starting filter to take away.
+    mock.save.mockClear();
+    mock.read.mockResolvedValue(mySettingsOf({ NameListColumns: 'photo' }));
+    expect((await row('Names')).queryByText(/Starts with/)).toBeNull();
+  });
+
+  it('keeps the dialog open with what was chosen when the save is refused', async () => {
+    mock.permissions = ['name.read'];
+    mock.save.mockRejectedValue(new ApiProblem(503, { status: 503, title: 'Unavailable' }));
+    show();
+    await user.click((await row('Names')).getByRole('button', { name: 'Change the Names list' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.queryByRole('button', { name: /Start with/ })).toBeNull();
+    await user.click(dialog.getByRole('checkbox', { name: 'Photo' }));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText(/Could not save your list/)).toBeInTheDocument();
+    expect(dialog.getByRole('checkbox', { name: 'Photo' })).not.toBeChecked();
+  });
+
+  it('can’t be changed on the shared demo account, and is not shown to somebody with no list', async () => {
+    mock.permissions = ['name.read'];
+    mock.read.mockResolvedValue(mySettingsOf({}, false));
+    const { unmount } = show();
+    expect((await row('Names')).getByRole('button', { name: 'Change the Names list' })).toBeDisabled();
+    unmount();
+    mock.permissions = ['super.jurisdictions'];
+    show();
+    expect(await screen.findByRole('group', { name: 'Theme' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Lists' })).toBeNull();
+  });
+});
