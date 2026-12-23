@@ -9,9 +9,8 @@ namespace Modules.Records.Application.Configurations.Commands;
 
 /// <summary>
 /// One region's rows of the settings a command writes (roadmap 3.11, D11), reset (soft-deleted) ones included, since the
-/// unique index still holds them: the one place a region's row is written, for its commands and for the start-up step that
-/// copied the old columns. A command saves through <see cref="SaveAsync"/>, its change row in the same save; the step
-/// saves with its own mark.
+/// unique index still holds them: the one place a region's row is written. A command saves through <see cref="SaveAsync"/>,
+/// its change row in the same save.
 /// </summary>
 public sealed class RegionSettingRows
 {
@@ -32,8 +31,7 @@ public sealed class RegionSettingRows
     }
 
     /// <summary>
-    /// The rows of <paramref name="keys"/> of the named jurisdiction, which need not be the signed-in user's: the start-up
-    /// step has none.
+    /// The rows of <paramref name="keys"/> of the named jurisdiction, past the filter that keeps to the signed-in user's.
     /// </summary>
     public static async Task<RegionSettingRows> LoadAsync(
         IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<string> keys, CancellationToken cancellationToken)

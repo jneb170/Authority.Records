@@ -1,0 +1,160 @@
+﻿using System;
+using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace Shared.Infrastructure.Persistence.Migrations.Postgres
+{
+    /// <summary>
+    /// Roadmap 3.11 PR 4b-2: deletes what two earlier releases stopped using and left in the database. Eight columns of
+    /// JurisdictionConfigurations go (StopUsingRegionSettingColumns; the Maps key stays), and the table UserHotkeyOverrides
+    /// (StopUsingUserHotkeyOverrides). Written by hand, since neither is in the model any more. The image before this one runs
+    /// without them; one from before either release refuses to start, and is put back with the backup taken before the upgrade.
+    ///
+    /// Deleting is for good, so it first checks that every value was copied to where it is kept now (<see cref="Check"/>), and
+    /// otherwise stops with what to do about it. The check and the deletes are one transaction: stopped, nothing is deleted.
+    /// </summary>
+    public partial class DropRegionSettingColumnsAndUserHotkeyOverrides : Migration
+    {
+        private static readonly string[] Shortcuts = ["HotkeyNew", "HotkeyModify", "HotkeySave", "HotkeyRelease"];
+
+        private static readonly string[] Switches =
+        [
+            "AutoLinkNamesOnDefinitiveIdentifier",
+            "MustCloseAllArrests",
+            "MustCloseAllCitations",
+            "MustCloseArrestsBeforeIncidentClose",
+        ];
+
+        /// <summary>
+        /// Two start-up steps copied the values, and each left its mark in CompletedDataSteps. This version no longer has them, and
+        /// migrations run before start-up steps, so an installation that comes from before them has to stop at a version that has
+        /// them. All that is wrong is said at once, with the way out. A region is named by its id and its settings by their titles
+        /// on the page; no value and no person is, since this ends up in a log.
+        /// <para>
+        /// A region's value counts where it is not the product's default, compared as the copy did. Without the copy's mark any such
+        /// value stops this. With it, one the region has never had a row for does, a reset row counted: it was too long to copy, or was
+        /// changed on a version from before the copy that was put back after it. Values are not compared, because the rows have changed
+        /// since and the columns have not. MustCloseAllCitations is not asked for then, since no page can set it, nor
+        /// MustCloseArrestsBeforeIncidentClose at all: nothing ever read it.
+        /// </para>
+        /// <para>
+        /// A person's shortcut counts where the copy has not run, or where it was set after it, on such a version put back. Some of the
+        /// earlier ones were left out on purpose: of two choices for one action, the older.
+        /// </para>
+        /// The settings' names, titles and defaults are written out as they are today: this has to do the same for ever.
+        /// </summary>
+        private const string Check =
+            """
+            LOCK TABLE "JurisdictionConfigurations", "UserHotkeyOverrides" IN ACCESS EXCLUSIVE MODE;
+            DO $check$
+            DECLARE
+                region_copied CONSTANT boolean := EXISTS (SELECT 1 FROM "CompletedDataSteps" WHERE "Key" = '3.11/region-settings-copy');
+                people_copied CONSTANT timestamptz := (SELECT "CompletedAtUtc" FROM "CompletedDataSteps" WHERE "Key" = '3.11/own-shortcuts-copy');
+                regions text;
+                shortcuts bigint;
+                people bigint;
+                problems text := '';
+            BEGIN
+                SELECT string_agg(format('region %s: %s', lost.region, lost.settings), '; ' ORDER BY lost.region) INTO regions
+                FROM (
+                    SELECT c."JurisdictionId" AS region, string_agg(s.title, ', ' ORDER BY s.place) AS settings
+                    FROM "JurisdictionConfigurations" AS c
+                    CROSS JOIN LATERAL (VALUES
+                        (1, 'HotkeyNew', 'Shortcut: New', c."HotkeyNew" ~ '\S' AND c."HotkeyNew" <> 'Alt+N'),
+                        (2, 'HotkeyModify', 'Shortcut: Modify', c."HotkeyModify" ~ '\S' AND c."HotkeyModify" <> 'F2'),
+                        (3, 'HotkeySave', 'Shortcut: Save', c."HotkeySave" ~ '\S' AND c."HotkeySave" <> 'Alt+S'),
+                        (4, 'HotkeyRelease', 'Shortcut: Release', c."HotkeyRelease" ~ '\S' AND c."HotkeyRelease" <> 'Escape'),
+                        (5, 'AutoLinkNamesOnDefinitiveIdentifier', 'Link a new person with a matching FBI number', c."AutoLinkNamesOnDefinitiveIdentifier"),
+                        (6, 'MustCloseAllArrests', 'Arrests closed before the incident', c."MustCloseAllArrests"),
+                        (7, 'MustCloseAllCitations', 'Citation close rule', c."MustCloseAllCitations" AND NOT region_copied)
+                    ) AS s(place, key, title, chosen)
+                    WHERE s.chosen AND NOT (region_copied AND EXISTS (
+                        SELECT 1 FROM "JurisdictionSettings" AS r WHERE r."JurisdictionId" = c."JurisdictionId" AND r."Key" = s.key))
+                    GROUP BY c."JurisdictionId"
+                ) AS lost;
+
+                SELECT count(*), count(DISTINCT (o."JurisdictionId", o."UserId")) INTO shortcuts, people
+                FROM "UserHotkeyOverrides" AS o
+                WHERE people_copied IS NULL OR o."UpdatedAtUtc" > people_copied;
+
+                IF regions IS NOT NULL THEN
+                    problems := problems || E'\n- Region settings ' || CASE WHEN region_copied
+                        THEN 'left out of the copy, as too long or as changed on an older version after it'
+                        ELSE 'never copied' END || ' (' || regions || ').';
+                END IF;
+                IF shortcuts > 0 THEN
+                    problems := problems || format(E'\n- Keyboard shortcuts people chose for themselves, %s (shortcuts: %s; people: %s).',
+                        CASE WHEN people_copied IS NULL THEN 'never copied' ELSE 'set on an older version after the copy' END, shortcuts, people);
+                END IF;
+                IF problems = '' THEN
+                    RETURN;
+                END IF;
+
+                problems := problems || E'\nWhat to do: ';
+                IF shortcuts > 0 AND people_copied IS NOT NULL THEN
+                    problems := problems || 'In the records database, run DELETE FROM "CompletedDataSteps" WHERE "Key" = ''3.11/own-shortcuts-copy''; '
+                        'so that they are copied again. ';
+                END IF;
+                problems := problems || 'Install the version that comes just before this one (any since revision 567c9fc3 of 23 December 2026 will do) and '
+                    'start it once: it copies what was not copied. ';
+                IF regions IS NOT NULL AND region_copied THEN
+                    problems := problems || 'There, as the region''s administrator, open Region settings and give each setting named above a value other '
+                        'than the standard one; if the region does not want it, reset it afterwards. ';
+                END IF;
+                RAISE EXCEPTION USING
+                    MESSAGE = 'This version deletes the old places of the region''s settings and of people''s own keyboard shortcuts, and some of what they '
+                        'hold is nowhere else. It has not started, and nothing was deleted (roadmap 3.11 PR 4b-2).' || problems || 'Then install this version again.';
+            END
+            $check$;
+            """;
+
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.Sql(Check);
+
+            foreach (var column in (string[])[.. Shortcuts, .. Switches])
+                migrationBuilder.DropColumn(name: column, table: "JurisdictionConfigurations");
+
+            migrationBuilder.DropTable(name: "UserHotkeyOverrides");
+        }
+
+        /// <summary>The columns and the table as they were, and empty: what they held is in a backup or nowhere.</summary>
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            foreach (var column in Shortcuts)
+                migrationBuilder.AddColumn<string>(name: column, table: "JurisdictionConfigurations", type: "text", nullable: true);
+            foreach (var column in Switches)
+                migrationBuilder.AddColumn<bool>(name: column, table: "JurisdictionConfigurations", type: "boolean", nullable: false, defaultValue: false);
+
+            migrationBuilder.CreateTable(
+                name: "UserHotkeyOverrides",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
+                    AgencyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    UserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    Action = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                    Binding = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
+                    UpdatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_UserHotkeyOverrides", x => x.Id);
+                });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserHotkeyOverrides_JurisdictionId_AgencyId",
+                table: "UserHotkeyOverrides",
+                columns: new[] { "JurisdictionId", "AgencyId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UserHotkeyOverrides_UserId_AgencyId_Action",
+                table: "UserHotkeyOverrides",
+                columns: new[] { "UserId", "AgencyId", "Action" },
+                unique: true);
+        }
+    }
+}

@@ -2,8 +2,7 @@
 
 /// <summary>
 /// What a region keeps that is not a setting: its Google Maps key, a credential (roadmap 3.11, D13). Its shortcuts, name
-/// auto-linking and close rules were columns here and are rows of <c>JurisdictionSettings</c> now (D12). The table still has
-/// those columns, unused, until PR 4b-2 drops them.
+/// auto-linking and close rules were columns here and are rows of <c>JurisdictionSettings</c> now (D12).
 /// </summary>
 public sealed class JurisdictionConfiguration
 {
