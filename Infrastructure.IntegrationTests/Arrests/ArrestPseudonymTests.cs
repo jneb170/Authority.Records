@@ -56,12 +56,17 @@ public sealed class ArrestPseudonymTests : ArrestCustodyHarness, IAsyncLifetime
     private async Task<(Guid ArrestId, Guid IncidentId)> OnTheReportAsync()
     {
         var arrestId = await ArrestAsync();
+        return (arrestId, await LinkedWithVictimAsync(arrestId, "Pseudovictim", "Alma", "A.B."));
+    }
+
+    private async Task<Guid> LinkedWithVictimAsync(Guid arrestId, string last, string first, string pseudonym)
+    {
         var incidentId = await LinkedAsync(arrestId);
-        var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
+        var victim = await CreateNameAsync(last, first, new DateTime(1980, 6, 1));
         var involvement = await Send(new LinkNameInvolvementCommand(
             InvolvementOwnerTypes.Incident, incidentId, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
-        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 6, 10)));
-        return (arrestId, incidentId);
+        await Send(new RecordVictimPseudonymCommand(involvement, pseudonym, VictimPseudonyms.SexOffense, null, new DateOnly(2026, 6, 10)));
+        return incidentId;
     }
 
     private async Task<Guid> LinkedAsync(Guid arrestId)
@@ -162,6 +167,38 @@ public sealed class ArrestPseudonymTests : ArrestCustodyHarness, IAsyncLifetime
         Assert.Equal(Written, (await NarrativeAsync(naming)).Content);
         await Send(new UpdateNarrativeContentCommand(other, loadedOther.Title, "Taken to the city jail.", loadedOther.Version));
         Assert.Equal("Taken to the city jail.", (await NarrativeAsync(other)).Content);
+    }
+
+    /// <summary>
+    /// A name is shown only to one who may see it on every incident of the arrest with a pseudonym, so leaving one can show them the victim
+    /// of another. It names nobody on the incident it leaves, so whoever may change the arrest takes it off.
+    /// </summary>
+    [Fact]
+    public async Task A_form_is_stale_too_when_it_hid_the_victim_of_an_incident_the_arrest_stays_on()
+    {
+        ActAs(UserB, AgencyA);
+        var (arrestId, _) = await OnTheReportAsync();
+        ActAs(UserA, AgencyA);
+        var left = await LinkedWithVictimAsync(arrestId, "Othervictim", "Nora", "C.D.");
+        var id = await NarrativeAsync(arrestId, "Arrest", Written);
+
+        // Whoever may see the names on their own reports alone.
+        var ownOnly = new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own };
+        ActAs(UserB, AgencyA);
+        ActWith(Holder, ownOnly);
+        await Send(new AcquireNarrativeLockCommand(id));
+        var loaded = await NarrativeAsync(id);
+        Assert.Equal(Shown, loaded.Content);
+
+        ActAs(UserA, AgencyA);
+        ActWith(NonHolder);
+        await Send(new UnlinkArrestFromIncidentCommand(arrestId, left));
+
+        ActAs(UserB, AgencyA);
+        ActWith(Holder, ownOnly);
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
+            Send(new UpdateNarrativeContentCommand(id, loaded.Title, loaded.Content, loaded.Version)));
+        Assert.Equal(Written, (await NarrativeAsync(id)).Content);
     }
 
     [Theory]

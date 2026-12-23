@@ -2,9 +2,11 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Arrests;
 
@@ -12,7 +14,8 @@ namespace Modules.Records.Application.Arrests;
 /// Victim pseudonyms on an arrest that leaves an incident (roadmap 1.27). What an arrest holds is shown under the pseudonyms of the
 /// incidents it is linked to: its narratives and a juvenile's custody record with the victim's details replaced, its files not at all. Off
 /// the incident it is shown in full, so one from whom something is kept may not take it off, as with a field contact
-/// (<c>FieldContactPseudonyms.EnsureMayUnlinkAsync</c>). Every request that takes an arrest off an incident asks here.
+/// (<c>FieldContactPseudonyms.EnsureMayUnlinkAsync</c>). Both requests that take an arrest off an incident ask here, the arrest's page and
+/// the unlink; a court order that removes the incident itself does not (roadmap 1.20).
 /// </summary>
 /// <remarks>
 /// Asked of what the arrest holds, not of the incident alone: an arrest that holds nothing of the victim's is taken off by whoever may
@@ -50,14 +53,16 @@ internal static class ArrestPseudonyms
             return;
 
         var caller = user ?? throw new InvalidOperationException("Who takes the arrest off the incident is not known.");
-        var incidents = incidentIds.Select(id => (Guid?)id).ToList();
-        var screen = (await ScreenPseudonyms.LoadAsync(db, caller, incidents, cancellationToken)).For(incidents);
+        // As recorded before the caller's save, so with those it leaves.
+        var before = (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [arrestId], cancellationToken))[arrestId].Concat(incidentIds).Cast<Guid?>().ToList();
+        var screens = await ScreenPseudonyms.LoadAsync(db, caller, before, cancellationToken);
+        var screen = screens.For(incidentIds.Cast<Guid?>());
         // With no pseudonym on them, nothing was replaced and no form is stale.
         if (!screen.IsNothing)
         {
             if (custodyNames is not null)
                 await JuvenileCustody.LeaveAsync(db, screen, arrestId, custodyNames, cancellationToken);
-            await LeaveNarrativesAsync(db, screen, narrativeIds, cancellationToken);
+            await LeaveNarrativesAsync(db, screen, screens.For(before), narrativeIds, cancellationToken);
         }
 
         // No code reads a name in a file, so each is withheld while an incident has a pseudonym: what would withhold one added to the
@@ -72,21 +77,26 @@ internal static class ArrestPseudonyms
     }
 
     /// <summary>
-    /// The narratives whose title or text names a victim: a new version for each, which the caller saves, or refused where the caller is
-    /// shown the replacement. A deleted one too: whoever may delete it may restore it.
+    /// Refused where a narrative's title or text names a victim of the incidents left (<paramref name="screen"/>) and the caller is shown
+    /// the replacement. Otherwise a new version, which the caller saves, for each that names a victim of any incident the arrest was on
+    /// (<paramref name="before"/>): a name is shown only to one who may see it on all of them, so leaving one can show them the victim of
+    /// another. A deleted one too: whoever may delete it may restore it.
     /// </summary>
     private static async Task LeaveNarrativesAsync(
-        IApplicationDbContext db, ScreenSubstitution screen, IReadOnlyCollection<Guid> narrativeIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, ScreenSubstitution screen, ScreenSubstitution before, IReadOnlyCollection<Guid> narrativeIds,
+        CancellationToken cancellationToken)
     {
         if (narrativeIds.Count == 0)
             return;
         // Whatever this caller can read: a narrative carries no visibility filter of its own, and the tenant filters stay.
-        var naming = (await db.Narratives.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .Where(n => narrativeIds.Contains(n.Id)).ToListAsync(cancellationToken))
-            .Where(n => screen.MatchesText(n.Title) || screen.MatchesText(n.Content)).ToList();
-        if (naming.Count > 0 && !screen.SeesTrueName)
+        var narratives = await db.Narratives.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(n => narrativeIds.Contains(n.Id)).ToListAsync(cancellationToken);
+        if (!screen.SeesTrueName && narratives.Exists(n => Names(screen, n)))
             throw new DomainException(HeldCode, NarrativeHeldMessage);
-        foreach (var narrative in naming)
+        foreach (var narrative in narratives.Where(n => Names(screen, n) || Names(before, n)))
             narrative.MarkContentChanged();
     }
+
+    private static bool Names(ScreenSubstitution screen, Narrative narrative) =>
+        screen.MatchesText(narrative.Title) || screen.MatchesText(narrative.Content);
 }
