@@ -18,8 +18,9 @@ Items 6 (juvenile custody) and 12 (probable cause affidavit) build on this one, 
 - [x] **PR 3: the custody section and the arrest types, on the server.** Where the arrested person went, the jail,
       magistrate, release and consulate, kept beside the arrest; the clocks that run from it, by the agency's limits; two
       list filters; the arrest types a new agency starts with. One additive migration. Opus `xhigh`, 3 rounds.
-- [ ] **PR 4: the custody and arrest type screens.** Packet
-      [arrest-to-court-pr4.md](../build-packets/arrest-to-court-pr4.md). Opus `high`, 2 rounds.
+- [x] **PR 4: the custody and arrest type screens.** The custody section with its clocks and warnings; the list's two
+      filters; where the person went on the new-arrest form and in "Custody now" on a new filing; what each arrest type is;
+      the demo's custody records. Opus `high`, 2 rounds.
 
 The order: PR 2 needs PR 1. PR 3 needs PR 1 (its table stands beside the tracking numbers) and may start before PR 2
 merges. PR 4 needs PRs 2 and 3.
@@ -78,7 +79,7 @@ Builder decisions; the owner may change any of them.
 
 ## Design
 
-Later PRs' design is in their packets. What was built is below.
+What was built is below.
 
 ## As built
 
@@ -235,3 +236,43 @@ protected victim's name in the hospital's or the magistrate's text is replaced a
 return package holds the whole report, it holds the whole record. The table is in the court order catalog as part of the
 arrest, and its two typed texts are among those the free-text review reads. A release copy has none of it.
 
+### PR 4: the custody and arrest type screens
+
+**The section.** `ArrestCustody.tsx` is on the arrest after "Booking and tracking numbers" and built as it is: its own Edit and
+Save, offered to `arrest.write` on any arrest that is not archived, without Modify and while the arrest is being edited.
+`custodyForm.ts` holds what is typed. The questions come from the read (`answers[].fields`, `alwaysAsked`), and the country and
+the two consulate times are asked only for a foreign national.
+
+- What a changed answer would clear is named beside the answer before the save. It stays typed until then, so changing the
+  answer back loses nothing.
+- The magistrate's time and the finding of probable cause stand side by side. With the first and not the second, a button gives
+  the finding the magistrate's time, and a line says that the release limit still runs where there is one (D19).
+- A refusal goes to its field by its code. A stale save keeps what was typed, read only, until "Show the newest record".
+- An agency that has named no jail is told where to (the Booking Facility picklist, which has no defaults).
+
+**The clocks.** `custodyClocks.ts` puts each in a sentence, with "Due soon" or "Past the limit" before it and the law under it. A
+limit met in time is gone, and one met late stays as a plain line. Where the state has no limit on file there are only the hours
+since the arrest: no due time, color or law.
+
+- **The page counts on with its own clock and does not read the record again when a limit passes** (the packet said it would). A
+  timer that called the API would keep an idle session alive, which the front end's rules forbid. What the server said is never
+  taken back by a computer whose clock is slow, and coming back to the page reads the record again.
+
+**The list.** "Magistrate due" is offered where the agency has that limit and "Held past a limit" where it has any, and the
+export takes both. In a state with neither, a saved address that filters by one still filters and can be cleared.
+
+**A new arrest** asks where the person went, and the jail or the hospital or agency (`custodyAnswers`, which tests on both
+sides hold to the server's list through `custodyAnswers.json`; CI skips the server's on a PR that changes only `web/`). It is saved by itself after the arrest is created, whether or not the type and charges could be. If it could not
+be saved, the arrest opens with the custody form filled in and the reason. The rest is recorded on the arrest.
+
+**A new filing** starts "Custody now" as "In custody" while the record says the agency holds the person. When it says they were
+released or never held, the question is left to be answered with what the record says beside it, since the record does not tell
+bond from at large. It follows the arrest chosen until the user answers it. A draft and a refile keep what they say.
+
+**Arrest types.** The field's help says what each of the agency's types is (`arrestTypes.ts`), for those that keep a standard code. A
+type the agency made, or kept from before ("Custodial"), is not described. **Limit:** an agency gets the default types it lacks when
+an administrator adds any item to the list; there is no button that only does that.
+
+**The demo.** Every arrest has a custody record, with times counted from the seeding (`DemoDataset.Custody.cs`). The robbery's clocks
+run. The burglary's is past: he is in jail and nobody recorded a magistrate. The history covers the other answers, all released. Its
+shoplifting and disorderly conduct arrests are now "Summons or citation", and a person no jail took has no booking number.

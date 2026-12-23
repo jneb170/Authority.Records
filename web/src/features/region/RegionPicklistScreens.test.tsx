@@ -95,6 +95,8 @@ const screenOf = async (list: Partial<RegionPicklist> = {}) => {
   return view;
 };
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
+/** A dialog that is done gives the focus back some frames later: waited for, or it lands in the next test's screen. */
+const focusGivenBack = () => waitFor(() => expect(button('Review and publish')).toHaveFocus());
 
 beforeEach(() => {
   Object.values(mock).forEach((m) => m.mockReset());
@@ -177,6 +179,7 @@ it('publishes what was edited, in order, only from a review that names what chan
     ['Fixed', 'Hospital', true],
   ]);
   expect(screen.queryByText('Your changes are not saved until you publish the list.')).not.toBeInTheDocument();
+  await focusGivenBack();
 });
 
 it('offers to remove only an item no agency has, and to switch off only one that can be', async () => {
@@ -213,6 +216,7 @@ it('says what a lock means before it is placed, and lets the list go only as a w
   await user.click(within(stop).getByRole('button', { name: 'Stop publishing' }));
   expect(await screen.findByText(/The region no longer publishes Booking Facility/)).toBeInTheDocument();
   expect(mock.withdraw).toHaveBeenCalledWith('BookingFacility', 3);
+  await focusGivenBack();
 });
 
 it('never publishes over a newer list, and offers to load it', async () => {
@@ -254,6 +258,7 @@ it('confirms the edition that was reviewed, whatever has loaded since', async ()
   expect(await screen.findAllByText('Newer County jail')).not.toHaveLength(0);
   await user.click(within(dialog).getByRole('button', { name: 'Stop publishing' }));
   expect(mock.withdraw).toHaveBeenCalledWith('BookingFacility', 3);
+  await focusGivenBack();
 });
 
 it('can switch on, or remove, an item of a list that was never published', async () => {

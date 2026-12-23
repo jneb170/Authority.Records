@@ -6,15 +6,18 @@
 //     checks lock ownership only past Draft), so none is taken. The PUT replaces every field, so the rest comes from
 //     the POST's answer, which carries the number the agency generated for a blank one; the snapshot is left out
 //     (atTimeOfName null), so the server keeps the one it copied.
+//  3. Only when where the person went was answered, PUT the custody record, which is no part of the report and has a
+//     version of its own (arrest to court, D12). It is sent whether or not the second step went through.
 // The POST is never repeated: whatever happens after it, the arrest exists.
 import { yesNoValue } from '../../components/ChoiceField';
 import { z } from 'zod';
 import type { AgencySettings } from '../../api/agency';
 import type { components } from '../../api/schema.gen';
 import { resolveLocal, toLocalInput } from '../../time/zonedTime';
-import type { Arrest, UpdateArrestRequest } from './api';
+import type { Arrest, SaveArrestCustody, UpdateArrestRequest } from './api';
 import { AmbiguousChoice } from './arrestForm';
 import { toChargeInputs, type ChargeLine } from './chargeLines';
+import { custodyAnswers, custodyLimits } from './custodyForm';
 import type { IncidentRef } from './links';
 
 export type CreateArrestRequest = components['schemas']['CreateArrestRequest'];
@@ -41,6 +44,10 @@ export const newArrestSchema = (ctx: { zone: string; modes: TimeModes }) =>
       arrestedAtChoice: z.enum(['earlier', 'later']).optional(),
       /** From a motor vehicle stop (1.17, A5): 'yes', 'no' or '' while not answered. */
       fromMotorVehicleStop: z.string(),
+      /** Where the person went (custodyAnswers), '' while not known, with the jail or the hospital or agency it asks for. */
+      custodyAnswer: z.string(),
+      custodyFacilityId: z.string(),
+      custodyPlace: z.string().max(custodyLimits.place, `Must be ${custodyLimits.place} characters or fewer.`),
     })
     .superRefine((v, issue) => {
       const add = (path: 'arrestedAt' | 'arrestedAtChoice', message: string) =>
@@ -81,6 +88,9 @@ export const newArrestLabels: Record<keyof NewArrestValues, string> = {
   arrestedAt: 'Arrested at',
   arrestedAtChoice: 'Which time',
   fromMotorVehicleStop: 'From a motor vehicle stop',
+  custodyAnswer: 'Where the person went',
+  custodyFacilityId: 'Jail',
+  custodyPlace: 'Hospital or agency',
 };
 
 /** CreateArrestCommandValidator's and SaveArrestPageCommandValidator's names, lower-cased last segment. */
@@ -104,6 +114,9 @@ export const newArrestDefaults = (zone: string, now = Date.now()): NewArrestValu
   arrestedAt: toLocalInput(now, zone),
   arrestedAtChoice: undefined,
   fromMotorVehicleStop: '',
+  custodyAnswer: '',
+  custodyFacilityId: '',
+  custodyPlace: '',
 });
 
 /**
@@ -190,23 +203,38 @@ export function toFollowUpRequest(
   } satisfies Required<UpdateArrestRequest>;
 }
 
+/** The third step's PUT: where the person went, and the one thing asked under that answer here; nothing when not answered. */
+export function toCustodyRequest(v: NewArrestValues, zone: string): SaveArrestCustody | undefined {
+  const answer = custodyAnswers.find((a) => a.code === v.custodyAnswer);
+  if (!answer) return undefined;
+  return {
+    expectedVersion: null,
+    answer: answer.code,
+    facilityId: (answer.asks === 'facility' && v.custodyFacilityId) || null,
+    placeName: (answer.asks === 'place' && v.custodyPlace.trim()) || null,
+    affidavitWritten: false,
+    entryTimeZoneId: zone,
+  };
+}
+
 export type CreateOutcome =
-  /** Created, and everything entered was saved. */
-  | { kind: 'created'; arrest: Arrest }
+  /** Created, and the type and charges entered were saved; `custodyProblem` when where the person went was not. */
+  | { kind: 'created'; arrest: Arrest; custodyProblem?: unknown }
   /** Created, but the follow-up save failed: the arrest exists; the type and charges are not saved yet. */
-  | { kind: 'partly-saved'; arrest: Arrest; problem: unknown }
+  | { kind: 'partly-saved'; arrest: Arrest; problem: unknown; custodyProblem?: unknown }
   /** Created, but the role may not read arrests: only the record number is known, and nothing more can be saved. */
   | { kind: 'no-id'; recordNumber: number };
 
 export interface CreateApi {
   create: (body: CreateArrestRequest) => Promise<Arrest | { recordNumber: number }>;
   save: (id: string, body: UpdateArrestRequest) => Promise<Arrest | undefined>;
+  saveCustody: (id: string, body: SaveArrestCustody) => Promise<unknown>;
 }
 
 const isArrest = (r: Arrest | { recordNumber: number }): r is Arrest => 'id' in r && typeof r.id === 'string';
 
 /**
- * Creates the arrest, then saves the type and charges when they were entered. A failed create throws (nothing was
+ * Creates the arrest, then saves the type and charges, and where the person went, when they were entered. A failed create throws (nothing was
  * created, or the caller cannot tell); anything after it is an outcome, never a throw, so the caller never creates
  * twice.
  */
@@ -219,13 +247,22 @@ export async function createArrest(
 ): Promise<CreateOutcome> {
   const created = await api.create(toCreateRequest(v, picks, zone, modes));
   if (!isArrest(created)) return { kind: 'no-id', recordNumber: created.recordNumber };
-  if (!needsFollowUpSave(v, picks)) return { kind: 'created', arrest: created };
-  try {
-    const saved = await api.save(created.id, toFollowUpRequest(v, picks, created, zone));
-    return { kind: 'created', arrest: saved ?? created };
-  } catch (problem) {
-    return { kind: 'partly-saved', arrest: created, problem };
-  }
+  let outcome: Exclude<CreateOutcome, { kind: 'no-id' }> = { kind: 'created', arrest: created };
+  if (needsFollowUpSave(v, picks))
+    try {
+      const saved = await api.save(created.id, toFollowUpRequest(v, picks, created, zone));
+      outcome = { kind: 'created', arrest: saved ?? created };
+    } catch (problem) {
+      outcome = { kind: 'partly-saved', arrest: created, problem };
+    }
+  const custody = toCustodyRequest(v, zone);
+  if (custody)
+    try {
+      await api.saveCustody(created.id, custody);
+    } catch (custodyProblem) {
+      outcome = { ...outcome, custodyProblem };
+    }
+  return outcome;
 }
 
 /** The incidents asked for that the create did not link (not found in the agency), by their labels. */
