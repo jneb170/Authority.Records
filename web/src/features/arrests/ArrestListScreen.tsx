@@ -207,6 +207,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
           params.trackingMissing,
           params.magistrateDue,
           params.pastCustodyLimit,
+          params.juvenileDue,
         ])}
         params={params}
         onApply={(f, replace) => update({ ...f, page: 1 }, replace)}
@@ -255,13 +256,22 @@ function hasFilters(p: ArrestListParams) {
     p.stopDataMissing ||
     p.trackingMissing ||
     p.magistrateDue ||
-    p.pastCustodyLimit,
+    p.pastCustodyLimit ||
+    p.juvenileDue,
   );
 }
 
 type FilterValues = Pick<
   ArrestListParams,
-  'q' | 'status' | 'from' | 'to' | 'stopDataMissing' | 'trackingMissing' | 'magistrateDue' | 'pastCustodyLimit'
+  | 'q'
+  | 'status'
+  | 'from'
+  | 'to'
+  | 'stopDataMissing'
+  | 'trackingMissing'
+  | 'magistrateDue'
+  | 'pastCustodyLimit'
+  | 'juvenileDue'
 >;
 
 /**
@@ -284,6 +294,8 @@ function Filters({
   // Offered where the agency holds an arrest to such a limit: its state's law gives one, or its own setting.
   const hasMagistrateLimit = settings?.arrestMagistrateLimitSet ?? false;
   const hasCustodyLimit = settings?.arrestLimitsSet ?? false;
+  // Whoever may not see juveniles' records finds none by it, so it would only puzzle them.
+  const seesJuveniles = hasPermission(useCurrentUser(), Permissions.restrictedJuvenile);
   const [values, setValues] = useState<FilterValues>({
     q: params.q,
     status: params.status,
@@ -293,6 +305,7 @@ function Filters({
     trackingMissing: params.trackingMissing,
     magistrateDue: params.magistrateDue,
     pastCustodyLimit: params.pastCustodyLimit,
+    juvenileDue: params.juvenileDue,
   });
   // The suspect text this form last asked for, whether that came from a pause in typing, and when: the history entry
   // answers asynchronously, so only a value it did not ask for (Back, Forward) replaces what is in the box.
@@ -337,6 +350,7 @@ function Filters({
           trackingMissing: params.trackingMissing,
           magistrateDue: params.magistrateDue,
           pastCustodyLimit: params.pastCustodyLimit,
+          juvenileDue: params.juvenileDue,
         },
         sameBurst(asked, now),
       );
@@ -360,6 +374,7 @@ function Filters({
       trackingMissing: undefined,
       magistrateDue: undefined,
       pastCustodyLimit: undefined,
+      juvenileDue: undefined,
     };
     setValues(empty);
     setAsked({ q: undefined, byPause: false, at: 0 });
@@ -419,9 +434,17 @@ function Filters({
       {hasCustodyLimit && (
         <CheckboxField
           label="Held past a limit"
-          help="People held past the limit to see a magistrate, or past the limit to be released when no magistrate has found probable cause."
+          help={`People held past the limit to see a magistrate, or past the limit to be released when no magistrate has found probable cause.${seesJuveniles ? ' Juveniles kept in the processing office past its limit too.' : ''}`}
           isSelected={values.pastCustodyLimit ?? false}
           onChange={(on) => setValues((v) => ({ ...v, pastCustodyLimit: on || undefined }))}
+        />
+      )}
+      {seesJuveniles && (
+        <CheckboxField
+          label="Juvenile needs someone"
+          help="Juveniles’ arrests with something close to its limit or past it: out of the processing office, a parent or guardian told, the case referred or handled."
+          isSelected={values.juvenileDue ?? false}
+          onChange={(on) => setValues((v) => ({ ...v, juvenileDue: on || undefined }))}
         />
       )}
       <div className={styles.filterActions}>

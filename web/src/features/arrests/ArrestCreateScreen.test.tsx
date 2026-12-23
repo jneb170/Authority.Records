@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import { setDateTime } from '../../test/dateTime';
+import { juvenileCustodyAnswers } from './custodyForm';
 
 const settings = {
   agencyId: 'a',
@@ -19,6 +20,7 @@ const settings = {
   lockTimeoutSeconds: 600,
   narrativeLockTimeoutSeconds: 600,
   hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
+  juvenileCustodyUnderAge: 17,
 };
 let user = { userId: 'me', permissions: [] as string[] };
 const navigate = vi.fn();
@@ -28,6 +30,8 @@ const posted: unknown[] = [];
 const saved: unknown[] = [];
 const custodySaved: unknown[] = [];
 let custodyAnswer: unknown;
+/** The date of birth of the one person the name search finds. */
+let bornOn: string | null = null;
 let postAnswer: unknown;
 let saveAnswer: unknown;
 /** The agency's own jails (BookingFacility). */
@@ -75,7 +79,15 @@ vi.mock('./api', async (original) => ({
     queryKey: ['names', 'search', term],
     queryFn: () =>
       Promise.resolve({
-        items: [{ id: created.nameId, recordNumber: 10050, lastOrBusinessName: 'Roe', firstName: 'Rick' }],
+        items: [
+          {
+            id: created.nameId,
+            recordNumber: 10050,
+            lastOrBusinessName: 'Roe',
+            firstName: 'Rick',
+            dateOfBirth: bornOn,
+          },
+        ],
       }),
     enabled: term.length > 0,
   }),
@@ -172,6 +184,7 @@ describe('a new arrest', () => {
     saved.length = 0;
     custodySaved.length = 0;
     custodyAnswer = undefined;
+    bornOn = null;
     jails = [{ id: 'jail-1', value: 'City', label: 'Plano City Jail' }];
     navigate.mockClear();
     postAnswer = created;
@@ -315,6 +328,79 @@ describe('a new arrest', () => {
       unsavedCustody: { answer: 'Hospital', facilityId: '', placeName: 'Medical City', problem: custodyAnswer },
     });
     expect(posted).toHaveLength(1);
+  });
+
+  it('offers a juvenile’s own answers by the dates entered, and drops an answer that is not among them', async () => {
+    bornOn = '2011-03-01';
+    const { container } = mount();
+    const where = () => screen.getByRole('button', { name: /Where the person went/ });
+    await userEvent.click(where());
+    await userEvent.click(await screen.findByRole('option', { name: 'Taken to jail' }));
+    await chooseArrestee();
+    setDateTime('Arrested at', '2026-11-20T14:30');
+    expect(
+      await screen.findByText(/this is a juvenile’s arrest, so jail is not among the answers/),
+    ).toBeInTheDocument();
+    expect(where()).toHaveTextContent('Not known yet');
+    expect(screen.queryByRole('button', { name: /Jail$/ })).toBeNull();
+    await userEvent.click(where());
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+      'Not known yet',
+      ...juvenileCustodyAnswers.map((a) => a.label),
+    ]);
+    await userEvent.click(screen.getByRole('option', { name: 'At the juvenile processing office' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Juvenile processing office$/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'On view' }));
+    expect((await axe(container)).violations).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+    await waitFor(() => expect(custodySaved).toHaveLength(1));
+    expect(custodySaved[0]).toMatchObject({
+      answer: 'ProcessingOffice',
+      facilityId: null,
+      juvenile: { processingOfficeId: 't1', facilityId: null },
+    });
+  });
+
+  it('keeps an answer both have when the arrestee proves to be a juvenile', async () => {
+    bornOn = '2011-03-01';
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: /Where the person went/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Held at a hospital' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Hospital' }), 'Medical City');
+    await chooseArrestee();
+    expect(await screen.findByText(/this is a juvenile’s arrest/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Hospital' })).toHaveValue('Medical City');
+  });
+
+  it('keeps the answer while the date of the arrest is retyped, an adult’s and a juvenile’s', async () => {
+    bornOn = '1990-03-01';
+    mount();
+    const where = () => screen.getByRole('button', { name: /Where the person went/ });
+    await chooseArrestee();
+    await userEvent.click(where());
+    await userEvent.click(await screen.findByRole('option', { name: 'Taken to jail' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Jail$/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Plano City Jail' }));
+    // The first digit of a year typed over the one there: the browser gives the year 2.
+    setDateTime('Arrested at', '0002-11-20T14:30');
+    expect(where()).toHaveTextContent('Not known yet');
+    setDateTime('Arrested at', '2025-11-20T14:30');
+    expect(where()).toHaveTextContent('Taken to jail');
+    expect(screen.getByRole('button', { name: /Jail$/ })).toHaveTextContent('Plano City Jail');
+  });
+
+  it('does not send an answer that is not among those offered', async () => {
+    bornOn = '2011-03-01';
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: /Where the person went/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Taken to jail' }));
+    await chooseArrestee();
+    setDateTime('Arrested at', '2026-11-20T14:30');
+    expect(await screen.findByText(/this is a juvenile’s arrest/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(posted).toHaveLength(1);
+    expect(custodySaved).toHaveLength(0);
   });
 
   it('says who names the jails where the agency has none yet', async () => {

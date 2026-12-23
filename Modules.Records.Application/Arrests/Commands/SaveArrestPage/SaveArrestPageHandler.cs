@@ -13,6 +13,7 @@ using Modules.Records.Application.Charges;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Evidence.Holds;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -238,6 +239,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             }
 
             _dbContext.IncidentArrestLinks.RemoveRange(linksToRemove);
+            // As UnlinkArrestFromIncident: a custody form that shows a pseudonym of such an incident is stale.
+            if (linksToRemove.Count > 0)
+                await ScreenPseudonyms.MoveCustodyVersionsAsync(_dbContext, [arrest.Id], cancellationToken);
             besideChanged |= linksToRemove.Count > 0;
             linksChanged |= linksToRemove.Count > 0;
         }

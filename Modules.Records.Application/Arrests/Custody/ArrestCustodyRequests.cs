@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -21,7 +22,14 @@ namespace Modules.Records.Application.Arrests.Custody;
 /// </summary>
 [RequiresPermission(Permissions.ArrestRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
-public sealed record GetArrestCustodyQuery(Guid ArrestId) : IRequest<ArrestCustodyDto?>;
+public sealed record GetArrestCustodyQuery(Guid ArrestId) : IRequest<ArrestCustodyDto?>
+{
+    /// <summary>
+    /// As recorded, with no victim pseudonym honoured (roadmap 1.27): for the arrest report's print, which substitutes them itself and shows
+    /// no true name to anybody. Set only from this assembly.
+    /// </summary>
+    internal bool AsRecorded { get; init; }
+}
 
 /// <param name="Answer">Where the person went, a code of <paramref name="Answers"/>; null while nobody has said.</param>
 /// <param name="FacilityId">The jail, an item of the BookingFacility picklist.</param>
@@ -147,7 +155,8 @@ public sealed class SaveArrestCustodyValidator : AbstractValidator<SaveArrestCus
     }
 }
 
-public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvider? clock = null) : IRequestHandler<GetArrestCustodyQuery, ArrestCustodyDto?>
+public sealed class GetArrestCustodyHandler(IApplicationDbContext db, ICurrentUserContext user, TimeProvider? clock = null)
+    : IRequestHandler<GetArrestCustodyQuery, ArrestCustodyDto?>
 {
     private const string ConsularText =
         "Tell the person without delay that their consulate can be told of the arrest, and tell it without delay if they ask. For some " +
@@ -201,6 +210,8 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
             juvenileClocks = JuvenileCustody.Clocks(
                 settings, arrest.Status, arrest.ArrestTypeId is { } type && notHeld.Contains(type), arrestedAtUtc, zone, record, nowUtc);
         }
+        // A child's parent can be a victim whom the linked report protects: their name is shown here as in a narrative of the arrest.
+        var screen = request.AsRecorded ? ScreenSubstitution.Nothing : await JuvenileCustody.ScreenAsync(db, user, arrest.Id, record.Juvenile, cancellationToken);
         return new ArrestCustodyDto(
             record.Answer, record.FacilityId, record.PlaceName, Time(record.BookedAtUtc), Time(record.MedicalReleaseAtUtc), Time(record.MagistrateAtUtc),
             record.MagistrateName, Time(record.ProbableCauseAtUtc), Time(record.ReleasedAtUtc), record.ReleaseMethodId, record.AffidavitWritten,
@@ -210,7 +221,7 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
             await WarningAsync(arrest, record, isJuvenile, arrestedAtUtc, settings, cancellationToken),
             record.Answer is { } answer && ArrestCustodyAnswers.Holding.Contains(answer) && record.ReleasedAtUtc is null ? CaseFilings.InCustody : null,
             isJuvenile || record.Juvenile is not null
-                ? JuvenileCustody.Dto(isJuvenile, JuvenileCustody.WithholdsNames(isJuvenile, db.Access), record.Juvenile ?? JuvenileCustodyEntry.Empty,
+                ? JuvenileCustody.Dto(isJuvenile, JuvenileCustody.WithholdsNames(isJuvenile, db.Access), record.Juvenile ?? JuvenileCustodyEntry.Empty, screen,
                     [.. juvenileClocks.Select(Clock)], settings.State, Time)
                 : null);
     }
@@ -331,7 +342,7 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
 }
 
 public sealed class SaveArrestCustodyHandler(
-    IApplicationDbContext db, ITenantProvider tenant, ILocalTimeEntryPolicyProvider? entryPolicies = null, TimeProvider? clock = null)
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext user, ILocalTimeEntryPolicyProvider? entryPolicies = null, TimeProvider? clock = null)
     : IRequestHandler<SaveArrestCustodyCommand>
 {
     public const string ArchivedCode = ArrestCustody.CodePrefix + "archived";
@@ -385,6 +396,12 @@ public sealed class SaveArrestCustodyHandler(
                 : answer is null ? null : before.Juvenile?.Under(answer));
         if (JuvenileCustody.WithholdsNames(isJuvenile, db.Access))
             entry = entry with { Juvenile = JuvenileCustody.WithNamesKept(request.Juvenile, entry, before) };
+        else
+            entry = entry with
+            {
+                Juvenile = JuvenileCustody.WithVictimsKept(
+                    await JuvenileCustody.ScreenAsync(db, user, arrest.Id, before.Juvenile, cancellationToken), request.Juvenile, entry, before),
+            };
 
         var custody = stored ?? new ArrestCustody(arrest.JurisdictionId, arrest.AgencyId, arrest.Id);
         var nowUtc = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;

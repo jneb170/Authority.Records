@@ -5,6 +5,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Evidence.Holds;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
@@ -54,6 +55,8 @@ public sealed class UnlinkArrestFromIncidentHandler : IRequestHandler<UnlinkArre
 
         link.Unlink(userId);
         _dbContext.IncidentArrestLinks.Remove(link);
+        // The incident's pseudonyms no longer replace a name in the custody record: a form that shows one is stale.
+        await ScreenPseudonyms.MoveCustodyVersionsAsync(_dbContext, [arrest.Id], cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

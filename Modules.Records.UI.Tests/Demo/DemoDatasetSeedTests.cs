@@ -107,7 +107,8 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Equal(weeksIncidents.Sum(p => p.Value.Assisting.Length),
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Assisting));
 
-        Assert.Equal(weeksArrests.Count,
+        // And the juvenile's, which is no arrest of the weeks (DemoJuvenileCustody).
+        Assert.Equal(weeksArrests.Count + 1,
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Arrest && o.Role == OfficerOfRecordRoles.Arresting && ids.Contains(o.UserId!.Value)));
         Assert.Equal(2, named.Count(o => o.OwnerType == RestrictableRecordTypes.Arrest && o.Role == OfficerOfRecordRoles.Transporting));
 
@@ -170,6 +171,30 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
             .Where(p => p.PicklistType == PicklistTypes.BookingFacility && !p.IsDeleted).Select(p => p.Id).ToListAsync();
         Assert.Equal(2, jails.Count);
         Assert.All(arrests.Take(3), a => Assert.Contains(custody[a.Id].FacilityId!.Value, jails));
+    }
+
+    [Fact]
+    public async Task One_juvenile_is_at_the_processing_office_with_nobody_told_yet()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var person = await db.Names.IgnoreQueryFilters().AsNoTracking().SingleAsync(n => n.LastOrBusinessName == DemoJuvenileCustody.LastName);
+        var arrest = await db.Arrests.IgnoreQueryFilters().AsNoTracking().SingleAsync(a => a.NameId == person.Id);
+        // After the four the demo's guides name, and restricted by the person's age.
+        Assert.True(arrest.RecordNumber > 10003);
+        Assert.Equal(RecordStatus.Open, arrest.Status);
+        Assert.Equal(RecordRestrictions.Juvenile, (await db.RestrictedRecords.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.RecordId == arrest.Id)).Flags);
+
+        var custody = (await db.ArrestCustodies.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.ArrestId == arrest.Id)).Entry;
+        Assert.Equal(ArrestCustodyAnswers.ProcessingOffice, custody.Answer);
+        Assert.Equal(PicklistTypes.JuvenileProcessingOffice,
+            (await db.PicklistItems.IgnoreQueryFilters().AsNoTracking().SingleAsync(p => p.Id == custody.Juvenile!.ProcessingOfficeId)).PicklistType);
+        // As it was three hours after the arrest, whenever this runs: the office's and the referral's time runs, and nobody was told in two hours.
+        var clocks = JuvenileCustodyClocks.For(custody, arrest.ArrestedAtUtc!.Value, AgencyTimeZone.FromConfigValue(ConfigurationKeys.DefaultTimeZoneId),
+            new(6, 1, 2, 10, 3), arrest.ArrestedAtUtc.Value.AddHours(3));
+        Assert.Equal(
+            [(ArrestClockKind.Processing, ArrestClockState.Running), (ArrestClockKind.ParentTold, ArrestClockState.Past), (ArrestClockKind.Referral, ArrestClockState.Running)],
+            clocks.Select(c => (c.Kind, c.State)));
     }
 
     [Fact]

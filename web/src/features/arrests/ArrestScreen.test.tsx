@@ -1648,7 +1648,14 @@ describe('the arrest record', () => {
       handOver(c, id, {
         recordNumber: 30001,
         dropped: [],
-        unsavedCustody: { answer: 'CitedAndReleased', facilityId: '', placeName: '', problem: new Error('offline') },
+        unsavedCustody: {
+          answer: 'CitedAndReleased',
+          facilityId: '',
+          processingOfficeId: '',
+          juvenileFacilityId: '',
+          placeName: '',
+          problem: new Error('offline'),
+        },
       }),
     );
     const link = await screen.findByRole('link', { name: 'Save it under Custody' });

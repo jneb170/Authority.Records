@@ -8186,6 +8186,10 @@
             },
             "type": "array"
           },
+          "juvenileCustodyUnderAge": {
+            "format": "int32",
+            "type": "integer"
+          },
           "lockTimeoutSeconds": {
             "format": "int32",
             "type": "integer"
@@ -8238,7 +8242,8 @@
           "organizationRequiredFields",
           "arrestNumberAsked",
           "arrestLimitsSet",
-          "arrestMagistrateLimitSet"
+          "arrestMagistrateLimitSet",
+          "juvenileCustodyUnderAge"
         ],
         "type": "object"
       },
@@ -23236,6 +23241,12 @@
               "null",
               "string"
             ]
+          },
+          "victimWithheldIn": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -23261,7 +23272,8 @@
           "caseHandlings",
           "clocks",
           "noticeLaw",
-          "namesWithheld"
+          "namesWithheld",
+          "victimWithheldIn"
         ],
         "type": "object"
       },
@@ -54723,7 +54735,7 @@
     },
     "/api/v1/arrests/{id}/custody": {
       "get": {
-        "description": "answers holds the answers to choose from, each with the fields asked under it; alwaysAsked those asked under every one. Times are the clock in the arrest's own zone (timeZoneId) with its instant. clocks holds the magistrate's clock and, for an arrest without a warrant where the agency sets a release limit, the release clock, worked out now: a client counts on from dueAt.atUtc. law cites the agency's own state's law, and only where it is on file. There are none for a person cited, let go or turned over, for a juvenile, or for an arrest of more than seven days ago that nobody has answered for. The arrest of a person taken into custody as a juvenile has other answers and fields, and juvenile: what only a juvenile's record has, the choices for it, and the juvenile's own clocks (the processing office, the parent told, the referral). juvenile is null for any other arrest, but where parts of a juvenile's are still recorded on it: then applies is false, and they can be read and cleared.",
+        "description": "answers holds the answers to choose from, each with the fields asked under it; alwaysAsked those asked under every one. Times are the clock in the arrest's own zone (timeZoneId) with its instant. clocks holds the magistrate's clock and, for an arrest without a warrant where the agency sets a release limit, the release clock, worked out now: a client counts on from dueAt.atUtc. law cites the agency's own state's law, and only where it is on file. There are none for a person cited, let go or turned over, for a juvenile, or for an arrest of more than seven days ago that nobody has answered for. The arrest of a person taken into custody as a juvenile has other answers and fields, and juvenile: what only a juvenile's record has, the choices for it, and the juvenile's own clocks (the processing office, the parent told, the referral). juvenile is null for any other arrest, but where parts of a juvenile's are still recorded on it: then applies is false, and they can be read and cleared. juvenile.namesWithheld says that relatives' names are recorded and kept from you. juvenile.victimWithheldIn names the texts shown with a pseudonym in place of a victim's details, since you may not see those: they are sent back as shown.",
         "parameters": [
           {
             "in": "path",
@@ -54753,7 +54765,7 @@
         ]
       },
       "put": {
-        "description": "Known hours after the report and from the jail, so it is not part of the report: any arrest but an archived one takes it. Every field is sent, and one left out is cleared; no answer clears the whole record. Needs arrest.write. Refusals are 422s named for the field: arrest.custody.answer, .facility, .place, .booked-at, .medical-release-at, .magistrate-at, .magistrate-name, .probable-cause-at, .released-at, .release-method, .country, .consular-rights-at, .consulate-told-at, and arrest.custody.archived; for a juvenile also .released-to-name, .released-to-relation, .return-promised, .juvenile-facility, .processing-office, .processing-in-at, .processing-out-at, .parent-name, .parent-relation, .parent-told-at, .parent-note, .court-office-told-at, .statement-warned-at, .statement-warned-by, .case-handling and .case-handled-at. juvenile is sent whole as the rest is, but left out it stays as recorded, less what the new answer no longer asks. A time that happens twice or never when the clocks change is a 400 on its field, answered with its choice, as arrestedAt is.",
+        "description": "Known hours after the report and from the jail, so it is not part of the report: any arrest but an archived one takes it. Every field is sent, and one left out is cleared; no answer clears the whole record. Needs arrest.write. Refusals are 422s named for the field: arrest.custody.answer, .facility, .place, .booked-at, .medical-release-at, .magistrate-at, .magistrate-name, .probable-cause-at, .released-at, .release-method, .country, .consular-rights-at, .consulate-told-at, and arrest.custody.archived; for a juvenile also .released-to-name, .released-to-relation, .return-promised, .juvenile-facility, .processing-office, .processing-in-at, .processing-out-at, .parent-name, .parent-relation, .parent-told-at, .parent-note, .court-office-told-at, .statement-warned-at, .statement-warned-by, .case-handling and .case-handled-at. juvenile is sent whole as the rest is, but left out it stays as recorded, less what the new answer no longer asks. A text juvenile.victimWithheldIn names is sent back as shown and stays as recorded: any other is a 400 on its field. A time that happens twice or never when the clocks change is a 400 on its field, answered with its choice, as arrestedAt is.",
         "parameters": [
           {
             "in": "path",

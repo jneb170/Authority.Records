@@ -1,0 +1,206 @@
+using FluentValidation;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
+using Modules.Records.Application.Arrests.Custody;
+using Modules.Records.Application.Configurations.Queries.GetClientSettings;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.Arrests;
+
+/// <summary>
+/// Post-MVP item 6, PR 2: a juvenile's parent who is also a protected victim of the report the arrest is linked to. A reader without
+/// <c>records.pseudonym</c> sees them in the custody section as in a narrative of the arrest, and a save of what they were shown changes nothing.
+/// </summary>
+public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
+{
+    private const string Mother = "Alma Pseudovictim";
+    private const string Note = "Reached Alma Pseudovictim at work.";
+    private static readonly IReadOnlySet<string> Holder = Permissions.All.ToHashSet();
+    private static readonly IReadOnlySet<string> NonHolder = Permissions.All.Except([Permissions.RecordsPseudonym]).ToHashSet();
+
+    private readonly CapturingAuditWriter _audit = new();
+
+    public JuvenileCustodyPseudonymTests() => ActWith(Holder);
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddSingleton<IAuditWriter>(_audit);
+    }
+
+    /// <summary>A juvenile's arrest linked to the report on which their mother is a victim with the pseudonym "A.B.", released to her.</summary>
+    private async Task<(Guid ArrestId, Guid PseudonymId)> ReleasedToTheVictimAsync()
+    {
+        var arrestId = await ArrestAsync(born: new DateTime(2012, 3, 1));
+        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-JCP"));
+        await using (var db = CreateDb())
+        {
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incidentId, arrestId, UserA));
+            await db.SaveChangesAsync();
+        }
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
+        var involvement = await Send(new LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incidentId, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        var pseudonymId = await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 6, 10)));
+        Now = ArrestedAt.AddHours(5);
+        await SaveAsync(arrestId, Home(Mother, Note, Mother));
+        return (arrestId, pseudonymId);
+    }
+
+    private static SaveArrestCustodyCommand Home(string? parent, string? note, string? releasedTo, bool? promised = null) =>
+        new(Guid.Empty, null, ArrestCustodyAnswers.ReleasedToAdult, ReleasedAt: At(ArrestedAt.AddHours(3)), Juvenile: new(
+            ParentName: parent, ParentRelation: JuvenileAdults.Parent, ParentNote: note, ReleasedToName: releasedTo, ReleasedToRelation: JuvenileAdults.Parent,
+            ReturnPromised: promised));
+
+    private async Task<(string? Parent, string? Note, string? ReleasedTo)> StoredAsync(Guid arrestId)
+    {
+        await using var db = CreateDb();
+        var c = await db.ArrestCustodies.AsNoTracking().SingleAsync(x => x.ArrestId == arrestId);
+        return (c.ParentName, c.ParentNote, c.ReleasedToName);
+    }
+
+    private bool TrueNameRecorded(string request, Guid pseudonymId) =>
+        _audit.Entries.Any(e => e.RequestName == request && e.Subjects.Contains(AuditSubject.ById(AuditSubjects.VictimPseudonym, pseudonymId)));
+
+    [Fact]
+    public async Task A_parent_who_is_a_protected_victim_is_shown_by_the_pseudonym_and_their_true_name_to_a_holder_is_audited()
+    {
+        var (arrestId, pseudonymId) = await ReleasedToTheVictimAsync();
+
+        var held = (await ReadAsync(arrestId)).Juvenile!;
+        Assert.Equal((Mother, Note, Mother), (held.ParentName, held.ParentNote, held.ReleasedToName));
+        Assert.Empty(held.VictimWithheldIn);
+        // Not cleared before: this read repeats the one the save ended with, so one row stands for both.
+        Assert.True(TrueNameRecorded(nameof(GetArrestCustodyQuery), pseudonymId));
+
+        _audit.Clear();
+        ActWith(NonHolder);
+        var shown = (await ReadAsync(arrestId)).Juvenile!;
+        Assert.Equal(("[A.B.]", "Reached [A.B.] at work.", "[A.B.]"), (shown.ParentName, shown.ParentNote, shown.ReleasedToName));
+        Assert.Equal([ArrestCustodyFields.ParentName, ArrestCustodyFields.ParentNote, ArrestCustodyFields.ReleasedToName], shown.VictimWithheldIn);
+        Assert.False(shown.NamesWithheld);
+        Assert.False(TrueNameRecorded(nameof(GetArrestCustodyQuery), pseudonymId));
+    }
+
+    [Fact]
+    public async Task What_was_shown_is_sent_back_and_stays_as_recorded_and_any_other_text_is_refused_alike()
+    {
+        var (arrestId, _) = await ReleasedToTheVictimAsync();
+        ActWith(NonHolder);
+
+        // Another part of the record is changed, with the texts as they were shown.
+        var saved = await SaveAsync(arrestId, Home("[A.B.]", "Reached [A.B.] at work.", "[A.B.]", promised: true));
+        Assert.True(saved.Juvenile!.ReturnPromised);
+        Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
+
+        foreach (var guess in (string?[])[Mother, "Somebody Else", null])
+        {
+            async Task<string> RefusedAsync(SaveArrestCustodyCommand what)
+            {
+                var failure = Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(arrestId, what))).Errors);
+                Assert.Equal(PseudonymScreens.TextWithheldMessage, failure.ErrorMessage);
+                return failure.PropertyName;
+            }
+            Assert.Equal("Juvenile.ParentName", await RefusedAsync(Home(guess, "Reached [A.B.] at work.", "[A.B.]")));
+            Assert.Equal("Juvenile.ParentNote", await RefusedAsync(Home("[A.B.]", guess, "[A.B.]")));
+            Assert.Equal("Juvenile.ReleasedToName", await RefusedAsync(Home("[A.B.]", "Reached [A.B.] at work.", guess)));
+        }
+        Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
+
+        // The record is not taken back with the victim in it; a save that says nothing of a juvenile's parts leaves them.
+        Assert.Equal("arrest.custody.answer", (await Assert.ThrowsAsync<DomainException>(() => SaveAsync(arrestId, new(arrestId, null, null)))).Code);
+        await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.ReleasedToAdult, ReleasedAt: At(ArrestedAt.AddHours(4))));
+        Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
+
+        // Whom the juvenile was released to goes with the answer that asks it.
+        await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.ProcessingOffice, Juvenile: new(ParentName: "[A.B.]", ParentNote: "Reached [A.B.] at work.")));
+        Assert.Equal((Mother, Note, null), await StoredAsync(arrestId));
+    }
+
+    [Fact]
+    public async Task A_name_that_is_no_victims_is_changed_as_before()
+    {
+        var (arrestId, _) = await ReleasedToTheVictimAsync();
+        await SaveAsync(arrestId, Home("Cole Grandfather", "Left a message.", Mother));
+        ActWith(NonHolder);
+        Assert.Equal([ArrestCustodyFields.ReleasedToName], (await ReadAsync(arrestId)).Juvenile!.VictimWithheldIn);
+        await SaveAsync(arrestId, Home("Cole Grandfather Sr", null, "[A.B.]"));
+        Assert.Equal(("Cole Grandfather Sr", null, Mother), await StoredAsync(arrestId));
+    }
+
+    /// <summary>Loaded while the pseudonym was in force, a form holds "[A.B.]", which would be saved as the name once nothing is replaced.</summary>
+    [Fact]
+    public async Task A_form_loaded_before_the_pseudonym_was_withdrawn_is_refused_as_stale()
+    {
+        var (arrestId, pseudonymId) = await ReleasedToTheVictimAsync();
+        ActWith(NonHolder);
+        var loaded = (await ReadAsync(arrestId)).Version;
+        ActWith(Holder);
+        await Send(new WithdrawVictimPseudonymCommand(pseudonymId, null, "Recorded in error."));
+        ActWith(NonHolder);
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
+            Send(Home("[A.B.]", "Reached [A.B.] at work.", "[A.B.]") with { ArrestId = arrestId, ExpectedVersion = loaded }));
+        Assert.Equal(Mother, (await ReadAsync(arrestId)).Juvenile!.ParentName);
+    }
+
+    /// <summary>Taken off the incident, the arrest is shown under none of its pseudonyms, as after a withdrawal.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_form_loaded_before_the_arrest_was_unlinked_is_refused_as_stale(bool byThePage)
+    {
+        var (arrestId, _) = await ReleasedToTheVictimAsync();
+        ActWith(NonHolder);
+        var loaded = (await ReadAsync(arrestId)).Version;
+        ActWith(Holder);
+        await using (var db = CreateDb())
+        {
+            var incidentId = await db.IncidentArrestLinks.Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).SingleAsync();
+            var arrest = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrestId);
+            if (byThePage)
+                await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty,
+                    IncidentIdsToRemove: [incidentId], ExpectedVersion: arrest.ContentVersion));
+            else
+                await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
+        }
+        ActWith(NonHolder);
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
+            Send(Home("[A.B.]", "Reached [A.B.] at work.", "[A.B.]") with { ArrestId = arrestId, ExpectedVersion = loaded }));
+        Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
+    }
+
+    /// <summary>The print puts the pseudonym in itself, for everybody, so nobody is recorded as shown the true name by it.</summary>
+    [Fact]
+    public async Task The_arrest_report_prints_the_pseudonym_for_a_holder_and_records_no_view_of_the_name()
+    {
+        var (arrestId, pseudonymId) = await ReleasedToTheVictimAsync();
+        _audit.Clear();
+        async Task<List<string?>> PrintedAsync() => (await Send(new PrintArrestReportCommand(arrestId))).Sections[0].Blocks
+            .OfType<ReportFields>().SelectMany(f => f.Fields).Select(f => f.Value).ToList();
+
+        var held = await PrintedAsync();
+        Assert.DoesNotContain(held, v => v?.Contains("Pseudovictim", StringComparison.Ordinal) == true);
+        Assert.Contains("[A.B.]", held);
+        Assert.False(TrueNameRecorded(nameof(PrintArrestReportCommand), pseudonymId));
+        ActWith(NonHolder);
+        Assert.Equal(held, await PrintedAsync());
+    }
+
+    [Fact]
+    public async Task The_new_arrest_form_is_told_the_laws_age_and_not_the_one_the_agency_keeps_records_by()
+    {
+        Assert.Equal(17, (await Send(new GetClientSettingsQuery())).JuvenileCustodyUnderAge);
+        await SettingAsync(ConfigurationKeys.AdultCriminalAge, "18");
+        Assert.Equal(17, (await Send(new GetClientSettingsQuery())).JuvenileCustodyUnderAge);
+    }
+}

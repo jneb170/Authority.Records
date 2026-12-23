@@ -5,6 +5,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Export;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -28,6 +29,9 @@ namespace Modules.Records.Application.Arrests.Custody;
 /// <param name="NoticeLaw">The state's law on telling the parent and the juvenile court's office; null where none is on file.</param>
 /// <param name="NamesWithheld">Whether a relative's name or the note is recorded that this reader may not see: the arrest is not, or no longer,
 /// a juvenile's, so its restriction does not keep them, and the reader may not see juveniles' records.</param>
+/// <param name="VictimWithheldIn">The fields (<c>parent-name</c>, <c>parent-note</c>, <c>released-to-name</c>) whose text names a victim with a pseudonym
+/// on a report the arrest is linked to, shown with their details replaced because the reader may not see them. Sent back as shown, the text
+/// stays as recorded; any other is refused.</param>
 public sealed record JuvenileCustodyDto(
     bool Applies,
     Guid? ProcessingOfficeId,
@@ -51,7 +55,8 @@ public sealed record JuvenileCustodyDto(
     IReadOnlyList<CustodyChoiceDto> CaseHandlings,
     IReadOnlyList<ArrestClockDto> Clocks,
     string? NoticeLaw,
-    bool NamesWithheld);
+    bool NamesWithheld,
+    IReadOnlyList<string> VictimWithheldIn);
 
 public sealed record CustodyChoiceDto(string Code, string Label);
 
@@ -94,6 +99,12 @@ internal static class JuvenileCustody
 
     private static int? Whole(AgencySettings settings, string key) => settings.Effective(key) is null ? null : settings.EffectiveInt(key);
 
+    /// <summary>
+    /// Under which age a person is a child for what they did: the law's own where it is on file, since an agency that keeps the records of
+    /// older persons as a juvenile's does not make them children.
+    /// </summary>
+    public static int UnderAge(AgencySettings settings) => settings.State.LegalAdultCriminalAge ?? settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge);
+
     /// <summary>Whether the arrest is of a person taken into custody as a juvenile.</summary>
     public static async Task<bool> IsAsync(IApplicationDbContext db, AgencySettings settings, Arrest arrest, CancellationToken cancellationToken) =>
         (await OfAsync(db, settings, [new Taken(arrest.Id, arrest.NameId, arrest.ArrestedAt)], cancellationToken)).Count > 0;
@@ -105,8 +116,7 @@ internal static class JuvenileCustody
     private static async Task<IReadOnlySet<Guid>> OfAsync(
         IApplicationDbContext db, AgencySettings settings, IReadOnlyCollection<Taken> arrests, CancellationToken cancellationToken)
     {
-        // The law's own age where it is on file: an agency that keeps the records of older persons as a juvenile's does not make them children.
-        var childUnder = settings.State.LegalAdultCriminalAge ?? settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge);
+        var childUnder = UnderAge(settings);
         return (await RestrictedAsync(db, settings, arrests, cancellationToken))
             .Where(r => JuvenileRule.IsInCustodyAsOne(r.Births, r.Conduct, r.Arrest.ArrestedAt, childUnder)).Select(r => r.Arrest.Id).ToHashSet();
     }
@@ -248,18 +258,76 @@ internal static class JuvenileCustody
             : entry.Juvenile;
     }
 
+    /// <summary>
+    /// What this reader is shown of a victim with a pseudonym on a report the arrest is linked to (roadmap 1.27), who can be the juvenile's own
+    /// parent: as a narrative of the arrest shows them. Nothing is read where no name is recorded.
+    /// </summary>
+    public static async Task<ScreenSubstitution> ScreenAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid arrestId, JuvenileCustodyEntry? recorded, CancellationToken cancellationToken)
+    {
+        if (recorded is null || !HasNames(recorded))
+            return ScreenSubstitution.Nothing;
+        var incidents = await ScreenPseudonyms.IncidentsOfAsync(db, InvolvementOwnerTypes.Arrest, arrestId, cancellationToken);
+        return (await ScreenPseudonyms.LoadAsync(db, user, incidents, cancellationToken)).For(incidents);
+    }
+
+    /// <summary>
+    /// The juvenile's parts of a save by one who was shown a victim's details replaced: the text they send back as shown stays as recorded, and any
+    /// other is refused, a right guess and an emptied field alike (<see cref="ScreenPseudonyms.TextToSave"/>). So is a save that takes the
+    /// whole record back. Whom the juvenile was released to goes with the answer that asks it.
+    /// </summary>
+    public static JuvenileCustodyEntry? WithVictimsKept(
+        ScreenSubstitution screen, JuvenileCustodyInput? typed, ArrestCustodyEntry entry, ArrestCustodyEntry before)
+    {
+        if (screen.IsNothing || screen.SeesTrueName || before.Juvenile is not { } recorded)
+            return entry.Juvenile;
+        if (entry.Answer is null)
+            return VictimIn(screen, recorded).Count == 0
+                ? entry.Juvenile
+                : throw new DomainException(ArrestCustody.CodePrefix + ArrestCustodyFields.Answer,
+                    "This record names a victim who has a pseudonym, so only a user who may see the victim's name can take it back.");
+        // Left out, the parts recorded stay as they are.
+        if (typed is null)
+            return entry.Juvenile;
+        string? Kept(string? stored, string? sent, string property) =>
+            ScreenPseudonyms.TextToSave(screen, stored, sent, $"{nameof(SaveArrestCustodyCommand.Juvenile)}.{property}");
+        var stands = recorded.Under(entry.Answer);
+        var juvenile = entry.Juvenile ?? JuvenileCustodyEntry.Empty;
+        return juvenile with
+        {
+            ParentName = Kept(stands.ParentName, juvenile.ParentName, nameof(juvenile.ParentName)),
+            ParentNote = Kept(stands.ParentNote, juvenile.ParentNote, nameof(juvenile.ParentNote)),
+            ReleasedToName = Kept(stands.ReleasedToName, juvenile.ReleasedToName, nameof(juvenile.ReleasedToName)),
+        };
+    }
+
+    /// <summary>The fields whose text holds a victim's details that <paramref name="screen"/> replaces.</summary>
+    private static IReadOnlyList<string> VictimIn(ScreenSubstitution screen, JuvenileCustodyEntry entry)
+    {
+        (string Field, string? Text)[] texts =
+        [
+            (ArrestCustodyFields.ParentName, entry.ParentName),
+            (ArrestCustodyFields.ParentNote, entry.ParentNote),
+            (ArrestCustodyFields.ReleasedToName, entry.ReleasedToName),
+        ];
+        return [.. texts.Where(x => !string.Equals(screen.Text(x.Text), x.Text, StringComparison.Ordinal)).Select(x => x.Field)];
+    }
+
     private static bool HasNames(JuvenileCustodyEntry entry) => (entry.ParentName ?? entry.ParentNote ?? entry.ReleasedToName) is not null;
 
     public static JuvenileCustodyDto Dto(
-        bool applies, bool withholdsNames, JuvenileCustodyEntry recorded, IReadOnlyList<ArrestClockDto> clocks, StateProfile state,
+        bool applies, bool withholdsNames, JuvenileCustodyEntry recorded, ScreenSubstitution screen, IReadOnlyList<ArrestClockDto> clocks, StateProfile state,
         Func<DateTime?, CustodyTimeDto?> time)
     {
         var entry = withholdsNames ? recorded with { ParentName = null, ParentNote = null, ReleasedToName = null } : recorded;
+        // Asked once, and of what is shown only: a true name shown to one who may see it is recorded on the request's audit row.
+        var shown = entry with { ParentName = screen.Text(entry.ParentName), ParentNote = screen.Text(entry.ParentNote), ReleasedToName = screen.Text(entry.ReleasedToName) };
         return new JuvenileCustodyDto(
-            applies, entry.ProcessingOfficeId, time(entry.ProcessingInAtUtc), time(entry.ProcessingOutAtUtc), entry.ParentName, entry.ParentRelation,
-            time(entry.ParentToldAtUtc), entry.ParentNote, time(entry.CourtOfficeToldAtUtc), time(entry.StatementWarnedAtUtc), entry.StatementWarnedBy,
-            entry.ReleasedToName, entry.ReleasedToRelation, entry.ReturnPromised, entry.FacilityId, entry.CaseHandling, time(entry.CaseHandledAtUtc),
-            Parents, Adults, Handlings, clocks, state.JuvenileNoticeAuthority, NamesWithheld: entry != recorded);
+            applies, entry.ProcessingOfficeId, time(entry.ProcessingInAtUtc), time(entry.ProcessingOutAtUtc), shown.ParentName, entry.ParentRelation,
+            time(entry.ParentToldAtUtc), shown.ParentNote, time(entry.CourtOfficeToldAtUtc), time(entry.StatementWarnedAtUtc), entry.StatementWarnedBy,
+            shown.ReleasedToName, entry.ReleasedToRelation, entry.ReturnPromised, entry.FacilityId, entry.CaseHandling, time(entry.CaseHandledAtUtc),
+            Parents, Adults, Handlings, clocks, state.JuvenileNoticeAuthority, NamesWithheld: entry != recorded,
+            VictimWithheldIn: shown == entry ? [] : VictimIn(screen, entry));
     }
 
     private static readonly IReadOnlyList<CustodyChoiceDto> Adults = [.. JuvenileAdults.All.Select(a => new CustodyChoiceDto(a.Code, a.Label))];
