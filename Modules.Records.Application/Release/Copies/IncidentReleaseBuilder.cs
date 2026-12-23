@@ -1021,11 +1021,12 @@ internal sealed class ReleaseProtections
         else if (incidentNondisclosed)
         {
             // Whom the order keeps from the public has to be somebody the report has. One it no longer has can be on it under a
-            // name record of another, whom the copy would show.
+            // name record of another, whom the copy would show. The person of an arrest under an order of its own does not answer for
+            // the report's.
             var onReport = involvements.Select(x => x.NameId).Concat(onRecords.Select(x => x.NameId))
                 .Concat(arrests.Select(a => a.NameId).OfType<Guid>()).Concat(citations.Select(c => c.DefendantNameId).OfType<Guid>())
                 .Select(Person).ToHashSet();
-            if (!nondisclosed.Overlaps(onReport) || onOrders.Any(x => x.OfReport && !onReport.Contains(Person(x.NameId))))
+            if (!onOrders.Any(x => onReport.Contains(Person(x.NameId))) || onOrders.Any(x => x.OfReport && !onReport.Contains(Person(x.NameId))))
                 result.Refusal ??= ReleaseRefusals.Nondisclosed;
         }
         return result;

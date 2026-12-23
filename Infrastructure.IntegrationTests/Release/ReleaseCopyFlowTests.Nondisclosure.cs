@@ -313,6 +313,17 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.Equal((code, ReleaseRefusals.Message(code)), (shown.Refusal, shown.RefusalText));
     }
 
+    /// <summary>An arrest under an order says whom that order is about, not whom the report's own mark is.</summary>
+    [Fact]
+    public async Task A_restricted_arrest_does_not_answer_for_the_mark_of_its_report()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await RestrictFromPublicAsync(CourtOrders.ArrestRecord, await ArrestAsync(report, Adult, "AR-26-ND11"));
+        await MarkAsync(RestrictableRecordTypes.Incident, report.IncidentId, RecordRestrictions.Nondisclosed);
+
+        Assert.Equal(ReleaseRefusals.Nondisclosed, (await Assert.ThrowsAsync<DomainException>(() => CopyAsync(report))).Code);
+    }
+
     /// <summary>
     /// The order names somebody the report no longer has (the report's own entry was put on another name record since, say): whom the
     /// copy would show in their place is not known, so there is none. A line on the case alone can be about somebody the report never
