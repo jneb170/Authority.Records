@@ -60,8 +60,7 @@ internal static class ArrestsHeld
         var felonies = FelonyArrests(db);
 
         // Each half as ArrestCustodyClocks says it: "past" is after the limit, not at it.
-        return rows.Where(r => r.MagistrateAtUtc == null
-                && ((magistrate
+        return rows.Where(r => (magistrate && r.MagistrateAtUtc == null
                         && ((r.ArrestedAtUtc != null && r.ArrestedAtUtc < magistrateAt) || (r.ArrestedAtUtc == null && r.ArrestedAt < magistrateLocal)))
                     || (r.ProbableCauseAtUtc == null
                         && (r.ArrestTypeId == null || !onWarrant.Contains(r.ArrestTypeId.Value))
@@ -72,7 +71,7 @@ internal static class ArrestsHeld
                             || (misdemeanor && !felonies.Contains(r.Id)
                                 && ((fromHospital && r.MedicalReleaseAtUtc != null && r.MedicalReleaseAtUtc < misdemeanorAt)
                                     || ((!fromHospital || (r.MedicalReleaseAtUtc == null && r.Answer != ArrestCustodyAnswers.Hospital))
-                                        && ((r.ArrestedAtUtc != null && r.ArrestedAtUtc < misdemeanorAt) || (r.ArrestedAtUtc == null && r.ArrestedAt < misdemeanorLocal)))))))))
+                                        && ((r.ArrestedAtUtc != null && r.ArrestedAtUtc < misdemeanorAt) || (r.ArrestedAtUtc == null && r.ArrestedAt < misdemeanorLocal))))))))
             .Select(r => r.Id);
     }
 

@@ -112,7 +112,7 @@ public sealed record SaveArrestCustodyCommand(
     CustodyTime? ReleasedAt = null,
     Guid? ReleaseMethodId = null,
     bool AffidavitWritten = false,
-    // What a person's nationality is, is not kept in the audit log: that it was given is.
+    // Whether the person is a foreign national, and of which country, is not kept in the audit log.
     [property: AuditRedact(AuditMask.Omit)] bool? ForeignNational = null,
     [property: AuditRedact(AuditMask.Omit)] Guid? CountryId = null,
     CustodyTime? ConsularRightsAt = null,

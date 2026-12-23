@@ -118,7 +118,7 @@ public sealed class ArrestCustody : AggregateRoot, IMultiTenant, IAgencyOwned
 
         CustodyVersion = Guid.NewGuid();
         AddDomainEvent(new ArrestCustodyUpdatedDomainEvent(
-            Id, ArrestId, JurisdictionId, AgencyId, before.Answer, Answer, changed.Select(ArrestCustodyFields.Label).ToList(), userId));
+            Id, ArrestId, JurisdictionId, AgencyId, before.Answer, Answer, changed.Select(ArrestCustodyFields.ChangeLabel).Distinct().ToList(), userId));
         return true;
     }
 

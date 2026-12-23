@@ -85,6 +85,17 @@ public sealed class ArrestCustodyClocksTests
         Assert.Equal(ArrestClockState.Past, Clock(ArrestClockKind.Magistrate, 50, found)!.State);
     }
 
+    // CCP 17.033(a) and (b) ask whether a magistrate has determined probable cause, not whether one has seen the person.
+    [Fact]
+    public void A_magistrate_who_saw_the_person_stops_the_release_clock_only_with_a_finding()
+    {
+        var seen = Jailed with { MagistrateAtUtc = Arrested.AddHours(10) };
+        Assert.Equal(ArrestClockState.Met, Clock(ArrestClockKind.Magistrate, 30, seen)!.State);
+        Assert.Equal((ArrestClockState.Past, null), (Clock(ArrestClockKind.Release, 30, seen)!.State, Clock(ArrestClockKind.Release, 30, seen)!.EndedAtUtc));
+        Assert.Equal(ArrestClockState.Met, Clock(ArrestClockKind.Release, 30, seen with { ProbableCauseAtUtc = Arrested.AddHours(10) })!.State);
+        Assert.Equal(ArrestClockState.MetLate, Clock(ArrestClockKind.Release, 30, seen with { ProbableCauseAtUtc = Arrested.AddHours(26) })!.State);
+    }
+
     [Fact]
     public void In_Texas_a_hospital_stay_holds_the_release_clock_and_not_the_magistrates()
     {

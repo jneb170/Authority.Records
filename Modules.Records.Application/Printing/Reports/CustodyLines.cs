@@ -12,9 +12,10 @@ internal static class CustodyLines
 {
     /// <param name="wallClock">The report's own way to write a time, with its zone (<see cref="ReportPrinter.WallClock"/>).</param>
     /// <param name="labels">The labels of the picklist items named (<see cref="ReportParts.LabelsAsync"/>).</param>
+    /// <param name="text">What replaces a protected victim's name in typed text (<see cref="PseudonymSubstitution.Text"/>).</param>
     /// <param name="pseudonym">Whether a pseudonym stands for the person: the country would help to say who they are.</param>
     public static IReadOnlyList<ReportField> Of(
-        ArrestCustodyDto custody, Func<DateTime, string, string> wallClock, Func<Guid?, string?> labels, bool pseudonym)
+        ArrestCustodyDto custody, Func<DateTime, string, string> wallClock, Func<Guid?, string?> labels, Func<string?, string?> text, bool pseudonym)
     {
         var lines = new List<ReportField>();
         string? Time(CustodyTimeDto? time) => time is null ? null : wallClock(time.At, time.Zone);
@@ -26,11 +27,11 @@ internal static class CustodyLines
 
         Add(ArrestCustodyFields.Answer, ArrestCustodyAnswers.Label(custody.Answer!));
         Add(ArrestCustodyFields.Facility, labels(custody.FacilityId));
-        Add(ArrestCustodyFields.Place, custody.PlaceName);
+        Add(ArrestCustodyFields.Place, text(custody.PlaceName));
         Add(ArrestCustodyFields.BookedAt, Time(custody.BookedAt));
         Add(ArrestCustodyFields.MedicalReleaseAt, Time(custody.MedicalReleaseAt));
         Add(ArrestCustodyFields.MagistrateAt, Time(custody.MagistrateAt));
-        Add(ArrestCustodyFields.MagistrateName, custody.MagistrateName);
+        Add(ArrestCustodyFields.MagistrateName, text(custody.MagistrateName));
         Add(ArrestCustodyFields.ProbableCauseAt, Time(custody.ProbableCauseAt));
         Add(ArrestCustodyFields.ReleasedAt, Time(custody.ReleasedAt));
         Add(ArrestCustodyFields.ReleaseMethod, labels(custody.ReleaseMethodId));

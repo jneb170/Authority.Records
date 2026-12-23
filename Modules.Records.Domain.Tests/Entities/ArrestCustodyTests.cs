@@ -138,7 +138,7 @@ public sealed class ArrestCustodyTests
         Assert.NotEqual(version, _record.CustodyVersion);
         var told = Assert.IsType<ArrestCustodyUpdatedDomainEvent>(Assert.Single(_record.DomainEvents));
         Assert.Equal((ArrestCustodyAnswers.Hospital, ArrestCustodyAnswers.Jail, User), (told.PreviousAnswer, told.Answer, told.UserId));
-        Assert.Equal(["Where the person went", "Jail", "Hospital or agency", "Foreign national", "Country"], told.ChangedFields);
+        Assert.Equal(["Where the person went", "Jail", "Hospital or agency", "Nationality and consulate"], told.ChangedFields);
 
         // Saving what is there says nothing and keeps the version.
         _record.ClearDomainEvents();
@@ -146,6 +146,24 @@ public sealed class ArrestCustodyTests
         Assert.False(Set(_record.Entry));
         Assert.Empty(_record.DomainEvents);
         Assert.Equal(version, _record.CustodyVersion);
+    }
+
+    [Fact]
+    public void A_change_does_not_tell_whether_the_person_is_a_foreign_national()
+    {
+        IReadOnlyList<string> Told(ArrestCustodyEntry entry)
+        {
+            _record.ClearDomainEvents();
+            Assert.True(Set(entry));
+            return Assert.IsType<ArrestCustodyUpdatedDomainEvent>(Assert.Single(_record.DomainEvents)).ChangedFields;
+        }
+        Assert.True(Set(new(ArrestCustodyAnswers.Jail)));
+
+        var no = Told(new(ArrestCustodyAnswers.Jail, ForeignNational: false));
+        var yes = Told(new(ArrestCustodyAnswers.Jail, ForeignNational: true, CountryId: Guid.NewGuid(), ConsularRightsAtUtc: Arrested, ConsulateToldAtUtc: Arrested));
+
+        Assert.Equal(["Nationality and consulate"], no);
+        Assert.Equal(no, yes);
     }
 
     [Fact]

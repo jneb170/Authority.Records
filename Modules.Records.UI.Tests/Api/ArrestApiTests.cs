@@ -867,7 +867,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
                 .Select(a => a.GetProperty("id").GetGuid()));
 
         var rows = await host.AuditRowsForAsync(account.UserId);
-        Assert.Equal("Where the arrested person went: \"Taken to jail\" (before: not recorded). Custody record changed: Booked at, Probable cause affidavit, Foreign national.",
+        Assert.Equal("Where the arrested person went: \"Taken to jail\" (before: not recorded). Custody record changed: Booked at, Probable cause affidavit, Nationality and consulate.",
             Assert.Single(rows, r => r.ActionType == "CustodyUpdated").Message);
         var requests = rows.Where(r => r.RequestName == "SaveArrestCustodyCommand" && r.AggregateId == id).ToList();
         Assert.NotEmpty(requests);

@@ -10,7 +10,7 @@
 
 ## Scope
 - **A "Custody" section** on the arrest, beside "Booking and tracking numbers" and built as it is (its own Edit and Save, no lock): where the person went, the jail, booked at, magistrate, release, affidavit, foreign national and consulate. Only the questions the answer needs are shown: a person cited and released has no jail. Changing the answer clears what the new one does not ask, and says so before the save, because the server refuses a field the answer does not take.
-- **The clocks**: "Magistrate by 14:20 on 23 December (31 hours left)", turning amber (`due`) and red (`past`) as the server's `state` says, in words as well as color, gone once met; the law (`law`) beside it where there is one. While the arrest's time is not known (`fromDayStart`) the hours are "up to". Without a limit, only the hours since the arrest. On the arrests list, the filters "Magistrate due" (`magistrateDue`) and "Held past a limit" (`pastCustodyLimit`), in the export too, offered only where `arrestLimitsSet` is true in the client settings.
+- **The clocks**: "Magistrate by 14:20 on 23 December (31 hours left)", turning amber (`due`) and red (`past`) as the server's `state` says, in words as well as color, gone once met; the law (`law`) beside it where there is one. While the arrest's time is not known (`fromDayStart`) the hours are "up to". Without a limit, only the hours since the arrest. On the arrests list, the filters "Magistrate due" (`magistrateDue`) and "Held past a limit" (`pastCustodyLimit`), in the export too, the first offered only where `arrestMagistrateLimitSet` is true in the client settings and the second where `arrestLimitsSet` is.
 - **The warnings**: `warning` (the arrest's type and the answer disagree) and, for a foreign national, `consularNotice` with its link, where the person and the consulate were not both told.
 - **The filing form** starts "custody at filing" from `atFiling`.
 - **On the arrest create screen**, where the person went, since the officer knows it then and a booking message waits on it.
@@ -36,7 +36,8 @@
 - Every save sends the whole record, and one with no answer clears it. Send a time back as it was read and it stays the same instant.
 - A person moved to another jail is a change of the jail, not a release: say so in the help text of "Released at".
 - `BookingFacility` has no defaults, so an agency with none has an empty list: the field says where to add one. An agency from before PR 3 has no release methods until it loads the defaults on its picklists page.
-- `arrestLimitsSet` is new in the client settings, beside `arrestNumberAsked`, which the list's other filter is offered by.
+- `arrestLimitsSet` and `arrestMagistrateLimitSet` are new in the client settings, beside `arrestNumberAsked`, which the list's other filter is offered by.
+- A magistrate's time alone does not stop the release clock (D19); "Probable cause found" does. Ask for the two side by side, offer the magistrate's time as the finding's, and where the first is there without the second say that the release limit still runs.
 
 ## Owner rulings
 - None. The builder's decisions D11 to D18 wait for the owner's word.

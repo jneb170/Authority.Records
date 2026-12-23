@@ -65,15 +65,15 @@ Builder decisions; the owner may change any of them.
 | D8 | **The same TRN on two arrests is shown, not refused.** One person's one arrest has one TRN, but two reports of it can exist, and refusing would tell a user that an arrest they may not see holds it. The answer lists the other arrests the reader may see |
 | D9 | **What another system sends back stays an outside reference** (the interface engine's D24), shown beside these. When a jail or Livescan connection sends a number, a person still types or accepts it here |
 | D10 | **The filing packet carries the numbers to the prosecutor**: booking number, TRN and SID on the cover, the TRS and offense dates with each charge. The filing form's charges start from the arrest's counts (the form does so from PR 2). A packet already sent keeps the copy that was sent |
-
 | D11 | **Where the person went is one of five fixed answers**: taken to jail, cited and released, released without charges, held at a hospital, turned over to another agency. Not a picklist, because the message that tells a jail of an arrest reads it (1G.0, D26). Each answer takes its own fields, and a field it does not take is refused: a person cited and released has no jail. A record without an answer says nothing, so taking the answer back clears it |
 | D12 | **The custody record is not part of the officer's report**, as the numbers are not (D4): no lock, no amendment, no new approval, its own version, in every status but archived. It raises its own event with the old and the new answer |
 | D13 | **The limits are settings with the state's law as default.** An agency may set fewer hours than its state's law, not more. Where no law is on file there is no default, no law is cited and only the hours gone are shown. The clocks are worked out when asked for and never stored |
 | D14 | **An arrest with no charge yet, or one whose level is not on file, counts as a misdemeanor**: the shorter limit is the safe one to be wrong by. Which arrest types were made on a warrant is a setting (`Warrant; WarrantOtherAgency`); a person who turned themself in is not among them, because not all are wanted on one, and a clock shown for nothing is seen while a missing one is not |
-| D15 | **Whom the clocks count**: a person in jail or at a hospital, not released. An arrest nobody has answered for counts for seven days, unless its type says that the agency holds nobody (a summons, another agency's arrest), so that a forgotten answer does not hide a person who waits. After that it is taken for one from before the custody record. A juvenile's arrest does not count (post-MVP item 6 has their rules), nor does an archived one |
-| D16 | **Foreign nationals**: whether, of which country, and when the person and the consulate were told. The list of countries that must be told in every case is not stored, because it changes and carries no date: the general rule is shown with a link. The nationality is on the arrest report, which stays with those who work the case, and on nothing released to the public. The audit log and the event say that it was given, never what it is |
+| D15 | **Whom the clocks count**: a person in jail or at a hospital, not released. An arrest nobody has answered for counts for seven days, unless its type says that the agency holds nobody (a summons, another agency's arrest), so that a forgotten answer does not hide a person who waits. After that it is taken for one from before the custody record. A juvenile's arrest does not count (post-MVP item 6 has their rules), nor does an archived one. Which arrest is a juvenile's goes by the record's own restriction, so by the age at the conduct: an adult arrested for what they did as a child is among them |
+| D16 | **Foreign nationals**: whether, of which country, and when the person and the consulate were told. The list of countries that must be told in every case is not stored, because it changes and carries no date: the general rule is shown with a link. The nationality is on the arrest report, which stays with those who work the case, and on nothing released to the public. The audit log and the event say that "Nationality and consulate" changed, never which of its parts, because only a foreign national has a country or a consulate to tell |
 | D17 | **The arrest's type and the answer can disagree** (a summons, and taken to jail). It is said, and nothing is changed or refused: only the officer knows which one is wrong |
 | D18 | **Arrest types say how the arrest came about**, so a new agency starts with on view, warrant, warrant from another agency, turned self in, summons or citation, other agency. An agency that has "Custodial" and "Probable cause" keeps them; no row is changed or switched off |
+| D19 | **A magistrate who saw the person does not stop the release clock; a finding of probable cause does.** Art. 17.033 asks whether a magistrate has determined probable cause, and an appearance recorded without a finding is either an incomplete record or a person who must be let go. Both are worth seeing |
 
 ## Design
 
@@ -203,9 +203,10 @@ save that gives an answer. `ArrestCustodyAnswers.FieldsOf` says what each answer
 same question in the database for the list. A test reads every kind of arrest at every edge both ways.
 
 - **Seen by a magistrate**: from the arrest; stops at the magistrate or the release. Shown in every state.
-- **Release, if no magistrate finds probable cause**: only without a warrant and only with a limit; stops at the finding, the
-  magistrate or the release. In Texas it counts from the medical release where there is one, and waits while the person is
-  at the hospital without one (`StateProfile.ReleaseCountsFromMedicalRelease`). The magistrate's clock does not wait.
+- **Release, if no magistrate finds probable cause**: only without a warrant and only with a limit; stops at the finding or
+  the release, not at a magistrate who only saw the person (D19). In Texas it counts from the medical release where there is
+  one, and waits while the person is at the hospital without one (`StateProfile.ReleaseCountsFromMedicalRelease`). The
+  magistrate's clock does not wait.
 - **At the limit is in time, a second after is past.** "Due" starts the agency's warning hours before it (24 before the
   magistrate's limit, 6 before a release limit). Hours are elapsed hours, so a change to or from daylight saving time adds
   or takes none.
@@ -216,7 +217,7 @@ same question in the database for the list. A test reads every kind of arrest at
 
 **The settings** (area "Arrests"): hours to see a magistrate (48 in Texas), hours to release without probable cause for a
 misdemeanor (24) and a felony (48), the two warnings, and the types made on a warrant. Client settings say whether any limit is
-set (`arrestLimitsSet`), for PR 4 to offer the filters.
+set (`arrestLimitsSet`) and whether the magistrate's is (`arrestMagistrateLimitSet`), for PR 4 to offer the two filters.
 
 **The list.** `magistrateDue` (not seen, within the warning hours or past) and `pastCustodyLimit` (past the magistrate's or a release
 limit) on `GET /arrests` and the export. Like `trackingMissing` they are not asked of deleted arrests, and they leave out
@@ -226,7 +227,8 @@ what the reader may not see.
 is read for an agency that has set none, and its two new entries name values that no agency had by default. The demo's
 "Probable cause" arrests are "On view" on a fresh database.
 
-**Prints.** The arrest report prints what is recorded, without the clocks, and withholds the country under a pseudonym. As the
-court order return package holds the whole report, it holds the whole record. The table is in the court order catalog as part
-of the arrest, and its two typed texts are among those the free-text review reads. A release copy has none of it.
+**Prints.** The arrest report prints what is recorded, without the clocks, and withholds the country under a pseudonym; a
+protected victim's name in the hospital's or the magistrate's text is replaced as in any typed text. As the court order
+return package holds the whole report, it holds the whole record. The table is in the court order catalog as part of the
+arrest, and its two typed texts are among those the free-text review reads. A release copy has none of it.
 
