@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Tests.ReadModels;
@@ -185,6 +186,32 @@ public sealed class GetAuditLogsHandlerTests
             Message = $"{category} row.",
         }, userDisplayName: null);
 
+    /// <summary>
+    /// The digest of a content that was removed (roadmap 1.20 PR 9) is for the checks of the chains: of an entry that said little more than a record's
+    /// number, trying them all would tell which it was.
+    /// </summary>
+    [Fact]
+    public async Task What_backs_a_removed_content_is_listed_without_its_digests()
+    {
+        await using var db = AuditLogTestDbContext.Create();
+        const string payload = """{"contentDigest":"5c1e"}""";
+        AuditLogReadModel Row(string action) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = AuditCategories.Integrity, ActionType = action, EventType = "AuditTombstoner", Outcome = AuditOutcomes.Succeeded, Severity = "Information",
+            OccurredOnUtc = DateTime.UtcNow, Source = AuditSources.System, Subjects = [AuditSubject.ById(AuditSubjects.AuditEntry, Guid.NewGuid())],
+            Message = "The content of an audit entry was removed.", Payload = payload,
+        }, null);
+        db.AuditLogReadModels.AddRange(Row(IntegrityActions.Redaction), Row(IntegrityActions.RetentionApplied));
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        var result = await new GetSuperAuditLogsHandler(db, new FakeUserLookupService(), new RolesUser(RoleNames.Super))
+            .Handle(new GetSuperAuditLogsQuery(new AuditLogSearchRequest()), CancellationToken.None);
+
+        Assert.Equal([(IntegrityActions.Redaction, string.Empty), (IntegrityActions.RetentionApplied, payload)],
+            result.Items.Select(i => (i.ActionType, i.Payload)).OrderBy(i => i.ActionType, StringComparer.Ordinal));
+        Assert.All(result.Items, i => Assert.Equal("The content of an audit entry was removed.", i.Message));
+    }
+
     private sealed class RolesUser(params string[] roles) : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => roles.Contains(roleName);
@@ -334,6 +361,8 @@ public sealed class GetAuditLogsHandlerTests
         public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
         public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
         public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
+        public DbSet<JurisdictionPicklist> JurisdictionPicklists => throw new NotImplementedException();
+        public DbSet<JurisdictionPicklistCopy> JurisdictionPicklistCopies => throw new NotImplementedException();
         public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
         public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();
         public DbSet<LocationInvolvement> LocationInvolvements => throw new NotImplementedException();
@@ -365,6 +394,7 @@ public sealed class GetAuditLogsHandlerTests
 
             modelBuilder.Ignore<NameProposedUpdate>();
             modelBuilder.Ignore<CourtOrderLineInvolvement>();
+            modelBuilder.Ignore<CourtOrderLineRowDecision>();
             modelBuilder.Entity<IncidentReadModel>(builder =>
             {
                 builder.HasKey(x => x.Id);

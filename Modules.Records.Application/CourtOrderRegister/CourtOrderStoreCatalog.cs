@@ -332,8 +332,8 @@ public static class CourtOrderStoreCatalog
         // ---- Logs ----
         Row("OutboxMessages", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Searched),
         Row("DeadLetterMessages", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Searched),
-        Row("AuditTrailEntries", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.NotCleared),
-        Row("AuditEntrySubjects", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.NotCleared),
+        Row("AuditTrailEntries", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Emptied),
+        Row("AuditEntrySubjects", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Emptied),
         Row("RecordOutputs", CourtOrderStoreClass.Log).GoesWith("SubjectId", Subjects),
         // Which evidence items, storage locations and custody events a print of several covers (1.11 PR 7a): ids only.
         Row("RecordOutputSubjects", CourtOrderStoreClass.Log).GoesWith("RecordOutputId", "RecordOutputs").Stops("RecordId", Subjects),
@@ -400,7 +400,7 @@ public static class CourtOrderStoreCatalog
         // them through the checked exemption of D6, after the physical item is dealt with. Every agency user an event names is
         // kept by name in it (owner, 9 December 2026).
         Row("EvidenceItems", CourtOrderStoreClass.OtherRecord, null, "Notes", "Description", "HolderPartyPersonName").Stops("OwnerId", Reports),
-        Row("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName")
+        Row("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName", "RecipientName", "ReceivedByName")
             .GoesWith("EvidenceItemId"),
         // A field contact (roadmap 1.17, D27) names the people on it, whom an order can cover ("all records relating to the
         // person"). It is not a scope line yet, so these entries say where it holds a person and typed text; whoever disposes of
@@ -428,9 +428,11 @@ public static class CourtOrderStoreCatalog
         // A request to dispose of evidence (roadmap 1.11, D14) names no report: its items name evidence items by id, which keep their report
         // from being removed, and its typed words can name a person. Its terms can name the court order that is their basis, which the
         // register never deletes. Insert-only or never deleted, as the chain of custody is: the exemption that takes the chain takes them (PR 4d).
-        new("EvidenceDispositionRequests", CourtOrderStoreClass.OtherRecord, null, "CancelReason"),
-        Row("EvidenceDispositionTerms", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests", "Reason", "PartyReference", "OrderNumber")
-            .GoesWith("EvidenceDispositionRequestId"),
+        // A return names whom the items go back to (D17), by their name record and by name: that record is not removed while a request holds it.
+        Row("EvidenceDispositionRequests", CourtOrderStoreClass.OtherRecord, null, "CancelReason").RefersTo("RecipientNameId"),
+        Row("EvidenceDispositionTerms", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests",
+                "Reason", "PartyReference", "OrderNumber", "OrderCondition", "RecipientName", "RelinkReason")
+            .GoesWith("EvidenceDispositionRequestId").RefersTo("RecipientNameId"),
         Row("EvidenceDispositionItems", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests")
             .GoesWith("EvidenceDispositionRequestId").GoesWith("EvidenceItemId", "EvidenceItems"),
         Row("EvidenceSignOffs", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests", "DocumentReference")
@@ -477,6 +479,8 @@ public static class CourtOrderStoreCatalog
         new("CourtOrderScopeLines", CourtOrderStoreClass.Register, "CourtOrders"),
         // Which entries of a person's on a report a line takes off it (PR 5b): ids that name nothing any more once it is carried out.
         new("CourtOrderLineInvolvements", CourtOrderStoreClass.Register, "CourtOrderScopeLines"),
+        // What was decided of each detail learned from a record a wrongly named person is taken off (PR 8a): the row's id, the decision and a digest.
+        new("CourtOrderLineRowDecisions", CourtOrderStoreClass.Register, "CourtOrderScopeLines"),
         new("CourtOrderSetAsides", CourtOrderStoreClass.Register, "CourtOrders"),
         // What carrying an order out leaves on it (1.20 PR 4b): the rows cleared per table (D27), the copies that left the
         // agency (D30), which name an incident only while it is there to be opened, and the files still to delete (D31).
@@ -490,6 +494,9 @@ public static class CourtOrderStoreCatalog
         new("Charges", CourtOrderStoreClass.NoPersonData),
         new("PicklistItems", CourtOrderStoreClass.NoPersonData),
         new("PicklistSettings", CourtOrderStoreClass.NoPersonData),
+        new("JurisdictionPicklists", CourtOrderStoreClass.NoPersonData),
+        new("JurisdictionPicklistItems", CourtOrderStoreClass.NoPersonData),
+        new("JurisdictionPicklistCopies", CourtOrderStoreClass.NoPersonData),
         new("JurisdictionConfigurations", CourtOrderStoreClass.NoPersonData),
         new("JurisdictionSettings", CourtOrderStoreClass.NoPersonData),
         new("AgencyConfigurations", CourtOrderStoreClass.NoPersonData),
@@ -551,6 +558,37 @@ public static class CourtOrderStoreCatalog
 
     /// <summary>The catalog row of <paramref name="table"/>, or null for a table that is not classified.</summary>
     public static CourtOrderStore? Find(string table) => ByTable.GetValueOrDefault(table);
+
+    /// <summary>
+    /// The changes whose audit message is the application's own words, statuses, counts and dates, and quotes nothing a person typed
+    /// or that comes from a name. When a person is taken out of a record that stays, the record's change rows from before then lose
+    /// their contents, and keep their message only when it is one of these (roadmap 3.3, "What each disposition does to every
+    /// store"). Any other loses it too, so an event added later is safe before anybody lists it.
+    /// </summary>
+    public static readonly IReadOnlySet<string> PlainAuditMessages = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "IncidentCreated", "IncidentDetailsUpdated", "IncidentStatusChanged", "IncidentReopened", "IncidentSoftDeleted", "IncidentRestored",
+        "IncidentAmended", "IncidentRecordContentChanged", "IncidentLockAcquired", "IncidentLockReleased",
+        "IncidentReviewSubmitted", "IncidentReviewWithdrawn", "IncidentReviewReturned", "IncidentReviewApproved",
+        "IncidentReopenRequestApproved", "IncidentReopenRequestDeclined", "IncidentReopenRequestWithdrawn",
+        "CallLinkedToIncident", "InterfaceSuggestionApplied", "InterfaceSuggestionUndone",
+        "IncidentChargeLinked", "IncidentChargeUnlinked", "IncidentArrestLinkReportingChanged", "IncidentCitationLinkReportingChanged",
+        "SupplementReviewSubmitted", "SupplementReviewWithdrawn", "SupplementReviewReturned", "SupplementReviewApproved",
+        "ArrestCreated", "ArrestDetailsUpdated", "ArrestFinalized", "ArrestAmended", "ArrestSoftDeleted", "ArrestRestored",
+        "ArrestReviewSubmitted", "ArrestReviewWithdrawn", "ArrestReviewReturned", "ArrestReviewApproved",
+        "ArrestChargeLinked", "ArrestChargeChanged", "ArrestChargeUnlinked", "ArrestLinkedToIncident", "ArrestUnlinkedFromIncident",
+        "CitationCreated", "CitationDetailsUpdated", "CitationIssued", "CitationSoftDeleted", "CitationRestored",
+        "CitationChargeLinked", "CitationChargeUnlinked", "CitationLinkedToIncident", "CitationUnlinkedFromIncident",
+        "CaseOpened", "CaseAssigned", "CaseUnassigned", "CaseScreened", "CaseActivityStruck", "CaseTaskChanged", "CaseTaskCompleted", "CaseTaskCancelled",
+        "CaseFilingDrafted", "CaseFilingChanged", "CaseFilingDiscarded", "CaseFilingDisclosed", "CaseFilingPacketExported",
+        "InvolvementLinked", "InvolvementUpdated", "InvolvementUnlinked", "PropertyInvolvementDetailsUpdated", "VehicleInvolvementDetailsUpdated",
+        "ReportPersonDetailsUpdated", "ReportPersonSnapshotRefreshed", "ReportPropertySnapshotRefreshed", "ReportVehicleSnapshotRefreshed",
+        "NarrativeCreated", "NarrativeContentUpdated", "NarrativeLinkedToOwner", "NarrativeUnlinkedFromOwner", "NarrativeSoftDeleted", "NarrativeRestored",
+        "AttachmentDetailsChanged", "AttachmentRestored",
+        "PropertyItemCreated", "PropertyItemDetailsUpdated", "PropertyItemSoftDeleted", "PropertyItemRestored",
+        "VehicleCreated", "VehicleDetailsUpdated", "VehicleSoftDeleted", "VehicleRestored",
+        "FieldContactCreated", "FieldContactSubmitted", "FieldContactReturned", "FieldContactReviewed", "FieldContactSoftDeleted", "FieldContactRestored",
+    };
 
     /// <summary>
     /// Column names that point at a subject record or at a master-index entry. A table classed

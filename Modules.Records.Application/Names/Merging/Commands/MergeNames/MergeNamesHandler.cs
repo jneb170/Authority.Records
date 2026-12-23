@@ -166,6 +166,18 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
                 merge.Record(NameMergeEntryKinds.FieldContactPerson, movedLine, contact.Id.ToString("D"));
         }
 
+        // Whom evidence goes back to (roadmap 1.11, D17), on every agency's requests, open or closed, and as little counted: the request
+        // may be another agency's. It is the same person or organization, so nothing signed off or approved is set aside, and a request
+        // has no edit lock to wait for.
+        foreach (var disposition in await _db.EvidenceDispositionRequests
+                     .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                     .Where(r => r.JurisdictionId == jurisdictionId && r.RecipientNameId == retiredId)
+                     .ToListAsync(cancellationToken))
+        {
+            if (disposition.MoveRecipient(retiredId, survivorId))
+                merge.Record(NameMergeEntryKinds.EvidenceRecipient, disposition.Id);
+        }
+
         // Current involvements only: unlinked ones are history of what the report once said.
         var involvements = await _db.NameInvolvements
             .IgnoreQueryFilters([QueryFilterNames.Agency])

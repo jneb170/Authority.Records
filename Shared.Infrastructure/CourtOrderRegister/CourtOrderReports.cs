@@ -51,6 +51,9 @@ internal sealed partial class CourtOrderRemoval
         var records = new Dictionary<Guid, Guid>(removed);
         foreach (var report in _reportsCleared.Values)
             records.TryAdd(report.Incident, report.Line);
+        // Nor what a blotter printed of an arrest or a citation that is somebody else's now.
+        foreach (var identity in OfAnother())
+            records.TryAdd(identity.Record, identity.Line.Id);
         if (records.Count == 0)
             return;
 
@@ -101,7 +104,8 @@ internal sealed partial class CourtOrderRemoval
             _edits.Add(new CourtOrderEdit(prepared.Name, output.Id, line, [column],
                 new Dictionary<string, object?> { [column] = PublicOutputContent.Serialize(left) }));
             // What was answered about them, unless another report on the blotter still asks it.
-            var people = _reportsCleared.Values.Where(r => !r.IsStillOn && (on.Contains(r.Incident) || on.Exists(id => askedOn[id].Contains(r)))).SelectMany(r => r.People).ToList();
+            var people = _reportsCleared.Values.Where(r => !r.IsStillOn && (on.Contains(r.Incident) || on.Exists(id => askedOn[id].Contains(r)))).SelectMany(r => r.People)
+                .Concat(OfAnother().Where(i => on.Contains(i.Record)).SelectMany(i => i.People.Append(i.Record))).ToList();
             foreach (var decision in output.Decisions.Where(d => CourtOrderGather.IsAbout(d.Key, people) && !left.Rows.Any(r => r.HeldPeople.Any(p => p.Key == d.Key))))
                 _taken.Add("PreparedPublicOutputDecisions", decision.Id, line);
         }
@@ -121,21 +125,23 @@ internal sealed partial class CourtOrderRemoval
     /// The state's crime reports (D24 as A1 changed it). A report of the removed record that the state holds, or that waits for
     /// its answer, refuses the order: deleting it here would delete the only keys a response could be matched by, or a delete be
     /// sent with. So does one in a file made and not sent, which would still carry the record to the state. A report of an
-    /// incident that stays is cut to its keys, so that the next check builds it again from what is left.
+    /// incident that stays is cut to its keys, so that the next check builds it again from what is left. So is the report of an arrest or a citation
+    /// that is somebody else's now: the state's copy says the wrong person, and only by those keys can it be sent another in its place.
     /// </summary>
     private async Task TakeStateReportsAsync(CancellationToken cancellationToken)
     {
         var removed = new[] { "Arrests", "Citations", "Incidents" }
             .SelectMany(t => _taken.Ids(t).Select(id => (Id: id, Line: _taken.LineOf(t, id)))).ToDictionary(x => x.Id, x => x.Line);
-        if (removed.Count == 0 && _reportsCleared.Count == 0)
+        var changed = OfAnother().ToDictionary(i => i.Record, i => i.Line.Id);
+        if (removed.Count == 0 && _reportsCleared.Count == 0 && changed.Count == 0)
             return;
-        var ids = removed.Keys.ToList();
+        var ids = removed.Keys.Concat(changed.Keys).ToList();
         var written = ids.Select(id => id.ToString("D")).ToList();
         var staying = _incidents.Keys.ToList();
         var submissions = db.NibrsSubmissions.IgnoreQueryFilters().AsNoTracking().Where(s => s.AgencyId == order.AgencyId);
 
         if (await CourtOrderGather.PreparingAsync(db, order.AgencyId, cancellationToken))
-            foreach (var line in removed.Values.Concat(_reportsCleared.Values.Select(r => r.Line)).Distinct())
+            foreach (var line in removed.Values.Concat(changed.Values).Concat(_reportsCleared.Values.Select(r => r.Line)).Distinct())
                 Refuse(line, "A monthly report to the state is being prepared. Try again when it is done.");
 
         var items = await submissions
@@ -150,17 +156,21 @@ internal sealed partial class CourtOrderRemoval
         var ownItems = new Dictionary<Guid, Guid>();
         var ownNumbers = new Dictionary<(Guid, string), Guid>();
         var cut = _incidents.ToDictionary(i => i.Key, i => i.Value.First());
+        // The reports of arrests and citations that stay: of a changed one, and of another in which it is told of as one of the same apprehension.
+        var cutOfArrestee = new Dictionary<Guid, Guid>(changed);
         foreach (var i in items)
         {
             var contributed = NibrsContributingRecord.Split(i.ContributingRecords).Where(r => removed.ContainsKey(r.Id)).ToList();
+            var isOfChanged = NibrsContributingRecord.Split(i.ContributingRecords).Where(r => changed.ContainsKey(r.Id)).Select(r => (Guid?)changed[r.Id]).FirstOrDefault();
             var own = i.SourceId is { } source && removed.ContainsKey(source);
-            var line = own ? removed[i.SourceId!.Value] : contributed.Count > 0 ? removed[contributed[0].Id] : cut[i.SourceId!.Value];
+            var line = own ? removed[i.SourceId!.Value] : contributed.Count > 0 ? removed[contributed[0].Id]
+                : isOfChanged ?? (cut.TryGetValue(i.SourceId!.Value, out var ofIncident) ? ofIncident : changed[i.SourceId.Value]);
             if (!i.Held)
                 reached.TryAdd(i.SubmissionId, line);
             if (!i.Held && i.Status == NibrsSubmissionStatus.Prepared)
                 Refuse(line, $"It is in a monthly report to the state that was made and not sent. {(order.Again ? "Discard" : "Send or discard")} that one first.");
 
-            if (own || i.SourceKind != NibrsReportSourceKind.Incident)
+            if (own || (i.SourceKind != NibrsReportSourceKind.Incident && contributed.Count > 0))
             {
                 // The record's own report, or another record's of the same apprehension that this one is part of. What the state
                 // held of its own was settled before the order was carried out the first time.
@@ -169,10 +179,10 @@ internal sealed partial class CourtOrderRemoval
                 else if (!own && i.Outcome is NibrsSubmissionOutcome.Accepted or NibrsSubmissionOutcome.AcceptedWithWarnings)
                     Refuse(line, HeldByState);
             }
-            else if (i.SourceId is { } incident)
+            else if (i.SourceId is { } ofSource)
             {
                 // The arrest was on the incident when it was reported, and may have been taken off it since.
-                cut.TryAdd(incident, line);
+                (i.SourceKind == NibrsReportSourceKind.Incident ? cut : cutOfArrestee).TryAdd(ofSource, line);
             }
 
             var set = new Dictionary<string, object?>(StringComparer.Ordinal);
@@ -200,8 +210,10 @@ internal sealed partial class CourtOrderRemoval
                             : null;
                 if (!string.IsNullOrEmpty(i.Projection))
                 {
-                    var shape = i.SourceKind == NibrsReportSourceKind.Incident ? ShapeOf(i.Projection) : null;
-                    if (shape is null && i.SourceKind == NibrsReportSourceKind.Incident)
+                    // Another's report that a removed record was part of holds no more than that record's apprehension.
+                    var isCut = i.SourceKind == NibrsReportSourceKind.Incident || contributed.Count == 0;
+                    var shape = isCut ? ShapeOf(i.Projection) : null;
+                    if (shape is null && isCut)
                         Refuse(line, UnreadableReport);
                     set[nameof(NibrsSubmissionItem.Projection)] = shape;
                 }
@@ -221,7 +233,8 @@ internal sealed partial class CourtOrderRemoval
                 _taken.Add("NibrsSubmissionResults", r.Id, line);
 
         // The clerk's own additions to a preparation name the report by its record.
-        foreach (var s in await submissions.Where(s => s.IncludedReports != null && written.Any(w => s.IncludedReports!.Contains(w)))
+        var writtenRemoved = removed.Keys.Select(id => id.ToString("D")).ToList();
+        foreach (var s in await submissions.Where(s => s.IncludedReports != null && writtenRemoved.Any(w => s.IncludedReports!.Contains(w)))
                      .Select(s => new { s.Id, s.IncludedReports }).ToListAsync(cancellationToken))
         {
             var sources = NibrsReportSource.Split(s.IncludedReports);
@@ -234,7 +247,7 @@ internal sealed partial class CourtOrderRemoval
 
         await FindFormerReportsAsync(cut, cancellationToken);
         _reported.UnionWith(cut.Keys);
-        var reported = ids.Concat(cut.Keys).ToList();
+        var reported = ids.Concat(cut.Keys).Concat(cutOfArrestee.Keys).ToList();
         foreach (var s in await db.NibrsReportStates.IgnoreQueryFilters().AsNoTracking().Where(s => reported.Contains(s.SourceId))
                      .Select(s => new { s.Id, s.SourceId, s.DeletedOn, s.AcceptedProjection }).ToListAsync(cancellationToken))
         {
@@ -245,14 +258,15 @@ internal sealed partial class CourtOrderRemoval
                     Refuse(own, HeldByState);
                 continue;
             }
+            var line = cut.TryGetValue(s.SourceId, out var ofIncident) ? ofIncident : cutOfArrestee[s.SourceId];
             var set = new Dictionary<string, object?> { [nameof(NibrsReportState.ChangeSummary)] = null, [nameof(NibrsReportState.CurrentFingerprint)] = null };
             if (s.AcceptedProjection.Length > 0)
             {
                 set[nameof(NibrsReportState.AcceptedProjection)] = ShapeOf(s.AcceptedProjection);
                 if (set[nameof(NibrsReportState.AcceptedProjection)] is null)
-                    Refuse(cut[s.SourceId], UnreadableReport);
+                    Refuse(line, UnreadableReport);
             }
-            Edit("NibrsReportStates", s.Id, cut[s.SourceId], set);
+            Edit("NibrsReportStates", s.Id, line, set);
         }
 
         // The file as it was sent and the state's answers cannot be changed and still be what they are (A1): named as not cleared.
@@ -271,14 +285,15 @@ internal sealed partial class CourtOrderRemoval
     /// </summary>
     private async Task FindFormerReportsAsync(Dictionary<Guid, Guid> cut, CancellationToken cancellationToken)
     {
-        var arrests = _taken.Ids("Arrests");
-        var citations = _taken.Ids("Citations");
+        var changed = OfAnother().ToDictionary(i => i.Record, i => i.Line.Id);
+        var arrests = _taken.Ids("Arrests").Union(OfAnother("Arrests").Select(i => i.Record)).ToList();
+        var citations = _taken.Ids("Citations").Union(OfAnother("Citations").Select(i => i.Record)).ToList();
         var numbers = (await db.Arrests.IgnoreQueryFilters().AsNoTracking().Where(a => arrests.Contains(a.Id))
                 .Select(a => new { a.Id, Number = a.ArrestNum }).ToListAsync(cancellationToken))
-            .Select(a => (Line: _taken.LineOf("Arrests", a.Id), a.Number))
+            .Select(a => (Line: changed.TryGetValue(a.Id, out var line) ? line : _taken.LineOf("Arrests", a.Id), a.Number))
             .Concat((await db.Citations.IgnoreQueryFilters().AsNoTracking().Where(c => citations.Contains(c.Id))
                     .Select(c => new { c.Id, Number = c.CitationNum }).ToListAsync(cancellationToken))
-                .Select(c => (Line: _taken.LineOf("Citations", c.Id), c.Number)))
+                .Select(c => (Line: changed.TryGetValue(c.Id, out var line) ? line : _taken.LineOf("Citations", c.Id), c.Number)))
             .Where(x => !string.IsNullOrWhiteSpace(x.Number));
         foreach (var (line, number) in numbers)
         {
@@ -324,10 +339,17 @@ internal sealed partial class CourtOrderRemoval
 
     /// <summary>
     /// An incident's report cut to its shape (A1): its keys, and whether it was a standalone Texas Segment 9, which the state's
-    /// delete record has to say. Nothing of an offender, a victim or an arrestee. Null when the report cannot be read.
+    /// delete record has to say. Nothing of an offender, a victim or an arrestee. An arrest's own report is cut to the number and the date the state knows
+    /// it by. Null when the report cannot be read.
     /// </summary>
     internal static string? ShapeOf(string projection)
     {
+        if (NibrsReportJson.TryReadAnyVersion(projection) is NibrsGroupBArrestReport arrest)
+            return NibrsReportJson.Serialize(arrest with
+            {
+                Arrestee = new NibrsArresteeSegment(
+                    arrest.Arrestee.SequenceNumber, arrest.Arrestee.TransactionNumber, arrest.Arrestee.ArrestDate, null, null, null, [], null, null, null, null, null, null),
+            });
         if (NibrsReportJson.TryReadAnyVersion(projection) is not NibrsIncidentReport report)
             return null;
         return NibrsReportJson.Serialize(report with

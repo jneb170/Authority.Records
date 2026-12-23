@@ -70,7 +70,7 @@ public sealed class CourtOrderRestoreStatus
 /// </remarks>
 public sealed class CourtOrderRestoreCheck(
     IServiceScopeFactory scopes, ICourtOrderJournalStore store, CourtOrderAfterCommit afterCommit, CourtOrderRestoreStatus status,
-    AuditAlertBook alerts, ILogger<CourtOrderRestoreCheck> logger)
+    AuditAlertBook alerts, IAuditTombstones tombstones, ILogger<CourtOrderRestoreCheck> logger)
 {
     /// <summary>The <c>EventType</c> of the audit rows.</summary>
     public const string Writer = "CourtOrderRestoreCheck";
@@ -185,7 +185,7 @@ public sealed class CourtOrderRestoreCheck(
             foreach (var entry in journal.Where(e => carriedOut.Contains(e.Id)))
                 (IsUnderstood(entry, tables) ? known : unknown).Add(entry);
         }
-        var back = await CameBackAsync(known, cancellationToken);
+        var (back, rowsBack) = await CameBackAsync(known, cancellationToken);
         var toFinish = apply ? await AwaitedAsync(known.Where(e => !doubted.Contains(e.Id)), cancellationToken) : [];
 
         // One entry in doubt, or not understood, keeps the others of its order too: they were removed as one, and a part removed now would
@@ -215,7 +215,7 @@ public sealed class CourtOrderRestoreCheck(
                     + "this version does not understand it, or the register of court orders says otherwise. Nothing is deleted on its word (runbook, \"After a restore\").", order.Key);
             else
             {
-                (var removed, left) = await RepeatAsync(left, back, cancellationToken);
+                (var removed, left) = await RepeatAsync(left, back, rowsBack, cancellationToken);
                 again += removed;
             }
             // What could not be finished with nothing back is not back either: the log says why, and the next check tries again.
@@ -229,6 +229,10 @@ public sealed class CourtOrderRestoreCheck(
         foreach (var order in unknown.Where(e => e.Copies.Count > 0).GroupBy(e => e.Copies[0].OrderId).Select(g => g.ToList()))
             if (await HideAsync(order, isBack: false) is { AnyBack: true } kept)
                 (unresolved, held) = (unresolved + order.Count, held + kept.Hidden);
+        // Those whose records are gone as they should be: the audit trail can say of them what it did, as after a restore of it alone, or
+        // when they went before the trail could be emptied (D27).
+        unresolved += await EmptyTrailAsync(
+            known.GroupBy(e => e.Entry!.OrderId).Where(o => CanRepeat(o) && !o.Any(e => back.Contains(e.Id))), apply, cancellationToken);
         // An entry nobody can read may name any record, and so may one that only a home that was not read has.
         if (copyBack && !journal.Any(e => e.Copies.Count == 0))
             await ShowAgainAsync(known.Where(e => CanRepeat([e]) && !hidden.Contains(e.Content!.RecordId)), cancellationToken);
@@ -258,7 +262,7 @@ public sealed class CourtOrderRestoreCheck(
 
     /// <summary>
     /// The entries that the register of court orders contradicts: the order is another agency's, was closed for good with nothing
-    /// removed, or was carried out without such a line. An order the register does not have, or has as it was earlier, contradicts nothing: that is
+    /// removed, or was carried out without such a line, or with one that puts somebody else in the person's place. An order the register does not have, or has as it was earlier, contradicts nothing: that is
     /// what a backup is. And the entries of one line that contradict each other: one says that its record went, another that it stayed without
     /// a person.
     /// </summary>
@@ -270,7 +274,7 @@ public sealed class CourtOrderRestoreCheck(
                 .Select(o => new
                 {
                     o.Id, o.JurisdictionId, o.AgencyId, o.Status, IsCarriedOut = o.CarriedOutAtUtc != null,
-                    Lines = o.ScopeLines.Select(l => new { l.Id, l.RecordType, l.RecordId, l.Disposition }).ToList(),
+                    Lines = o.ScopeLines.Select(l => new { l.Id, l.RecordType, l.RecordId, l.Disposition, l.IdentityBasis, l.SubstituteNameId }).ToList(),
                 }).ToListAsync(cancellationToken))
             .ToDictionary(o => o.Id);
         var doubted = carriedOut.Where(e => e.Entry is not null).GroupBy(e => e.Entry!.LineId)
@@ -279,7 +283,9 @@ public sealed class CourtOrderRestoreCheck(
                                      && (order.JurisdictionId != entry.JurisdictionId || order.AgencyId != entry.AgencyId
                                          || CourtOrders.FinalOutcomes.Contains(order.Status)
                                          || (order.IsCarriedOut && !order.Lines.Any(l =>
-                                             l.Id == entry.LineId && l.Disposition == entry.Disposition && (e.Content is not { } content || (l.RecordType == content.RecordType && l.RecordId == content.RecordId))))))
+                                             l.Id == entry.LineId && l.Disposition == entry.Disposition && (e.Content is not { } content || (l.RecordType == content.RecordType && l.RecordId == content.RecordId
+                                                 && (l.IdentityBasis == null || content.Identity is not { } identity
+                                                     || (identity.Basis == l.IdentityBasis && identity.SubstituteNameId == l.SubstituteNameId))))))))
             .Select(e => e.Id));
         return doubted;
     }
@@ -334,14 +340,15 @@ public sealed class CourtOrderRestoreCheck(
         entry is { Entry.Disposition: { } disposition, Content: { } content } && CourtOrderJournalForm.IsKnown(disposition, content, tables);
 
     /// <summary>
-    /// The entries of which a row or a file is there again. A file that this records database says is still to be deleted was never
+    /// The entries of which a row or a file is there again, or whose arrest or citation names somebody else than the order left on it. A file that this records database says is still to be deleted was never
     /// gone: <see cref="CourtOrderAfterCommit"/> goes on trying, and says so.
     /// </summary>
-    private async Task<HashSet<Guid>> CameBackAsync(IReadOnlyList<CourtOrderJournaled> known, CancellationToken cancellationToken)
+    /// <returns>Those entries, and which of them have a row or a text there again.</returns>
+    private async Task<(HashSet<Guid> Back, HashSet<Guid> Rows)> CameBackAsync(IReadOnlyList<CourtOrderJournaled> known, CancellationToken cancellationToken)
     {
         var back = new HashSet<Guid>();
         if (known.Count == 0)
-            return back;
+            return (back, []);
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await using (await db.Database.BeginTransactionAsync(cancellationToken))
@@ -357,7 +364,9 @@ public sealed class CourtOrderRestoreCheck(
                     back.UnionWith(entries[CourtOrderTables.ToGuid(row[^1])]);
             }
             back.UnionWith(await TextsCameBackAsync(tables, known, cancellationToken));
+            back.UnionWith(await PeopleCameBackAsync(db, known, cancellationToken));
         }
+        var rows = back.ToHashSet();
         var orders = known.Select(e => e.Entry!.OrderId).Distinct().ToList();
         var waiting = (await db.CourtOrderPendingFiles.IgnoreQueryFilters().AsNoTracking().Where(f => orders.Contains(f.OrderId))
             .Select(f => new { f.Store, f.Key }).ToListAsync(cancellationToken)).Select(f => new CourtOrderJournalFile(f.Store, f.Key)).ToHashSet();
@@ -377,7 +386,55 @@ public sealed class CourtOrderRestoreCheck(
                 logger.LogError(exception, "Whether a file that court order {OrderId} removed is back cannot be told.", entry.Entry!.OrderId);
                 back.Add(entry.Id);
             }
-        return back;
+        return (back, rows);
+    }
+
+    /// <summary>
+    /// The entries of a mistaken identity whose arrest or citation names somebody who is not whom the order put there, in a backup from before the order: one
+    /// that has it as it was before it was carried out, or does not have it. An arrest that somebody was linked to since the order is what it should be, so
+    /// a backup from after the order says nothing here; nor does one in which this check, or a later order, has settled it.
+    /// </summary>
+    private static async Task<HashSet<Guid>> PeopleCameBackAsync(AppDbContext db, IReadOnlyList<CourtOrderJournaled> known, CancellationToken cancellationToken)
+    {
+        var asked = known.Where(e => e.Content is { Identity: not null, RecordType: CourtOrders.ArrestRecord or CourtOrders.CitationRecord } content
+                && content.Emptied.Any(c => c.Table == CourtOrderRemoval.TableOf(content.RecordType) && c.Column is nameof(Arrest.NameId) or nameof(Citation.DefendantNameId))
+                && !known.Any(later => later.Content!.RecordId == content.RecordId && later.Entry!.WrittenAtUtc > e.Entry!.WrittenAtUtc)).ToList();
+        if (asked.Count == 0)
+            return [];
+        var records = asked.Select(e => e.Content!.RecordId).ToList();
+        var named = (await db.Arrests.IgnoreQueryFilters().AsNoTracking().Where(a => records.Contains(a.Id) && a.NameId != null)
+                .Select(a => new { a.Id, NameId = a.NameId!.Value }).ToListAsync(cancellationToken))
+            .Concat(await db.Citations.IgnoreQueryFilters().AsNoTracking().Where(c => records.Contains(c.Id) && c.DefendantNameId != null)
+                .Select(c => new { c.Id, NameId = c.DefendantNameId!.Value }).ToListAsync(cancellationToken))
+            .ToDictionary(r => r.Id, r => r.NameId);
+        var other = asked.Where(e => named.TryGetValue(e.Content!.RecordId, out var name) && name != e.Content.Identity!.SubstituteNameId).ToList();
+        var orders = other.Select(e => e.Entry!.OrderId).Distinct().ToList();
+        var lines = (await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id))
+                .Select(o => new { o.Id, IsCarriedOut = o.CarriedOutAtUtc != null, Lines = o.ScopeLines.Select(l => new { l.Id, IsDone = l.JournalEntryId != null }).ToList() })
+                .ToListAsync(cancellationToken)).ToDictionary(o => o.Id, o => o.Lines.Where(l => o.IsCarriedOut || l.IsDone).Select(l => l.Id).ToHashSet());
+        // Of an order the backup does not have, only this check's own rows say how many of its lines were done again: with one left out, none is taken as settled.
+        var doneAgain = (await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                .Where(a => a.EventType == Writer && a.ActionType == IntegrityActions.RestoredRecordsRemoved && orders.Contains(a.AggregateId))
+                .Select(a => new { a.AggregateId, a.Payload }).ToListAsync(cancellationToken))
+            .GroupBy(a => a.AggregateId).ToDictionary(g => g.Key, g => g.Sum(a => LinesIn(a.Payload)));
+        bool IsSettled(CourtOrderJournalEntry entry) => lines.TryGetValue(entry.OrderId, out var done)
+            ? done.Contains(entry.LineId)
+            : doneAgain.GetValueOrDefault(entry.OrderId) >= known.Where(e => e.Entry!.OrderId == entry.OrderId).Select(e => e.Entry!.LineId).Distinct().Count();
+        return other.Where(e => !IsSettled(e.Entry!)).Select(e => e.Id).ToHashSet();
+
+        static int LinesIn(string? payload)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(payload ?? "{}");
+                return document.RootElement is { ValueKind: JsonValueKind.Object } root
+                       && root.TryGetProperty("lines", out var count) && count.TryGetInt32(out var number) ? number : 0;
+            }
+            catch (JsonException)
+            {
+                return 0;
+            }
+        }
     }
 
     /// <summary>
@@ -447,15 +504,25 @@ public sealed class CourtOrderRestoreCheck(
     /// left out and the others are planned again without it: a court ordered each of them destroyed.
     /// </summary>
     /// <param name="back">The entries of which something is there again. None are when all that is left is to finish the order (<see cref="AwaitedAsync"/>).</param>
+    /// <param name="rowsBack">Those of them of which it is more than a file.</param>
     /// <returns>How many lines were done, and the entries of those that were not.</returns>
     private async Task<(int Removed, List<CourtOrderJournaled> Blocked)> RepeatAsync(
-        List<CourtOrderJournaled> entries, HashSet<Guid> back, CancellationToken cancellationToken)
+        List<CourtOrderJournaled> entries, HashSet<Guid> back, HashSet<Guid> rowsBack, CancellationToken cancellationToken)
     {
         var order = entries[0].Entry!;
         // A line carried out, restored and carried out again by hand has two entries: what either says went, goes.
         var lines = entries.GroupBy(e => e.Entry!.LineId).Select(g => new CourtOrderSubjectLine(
             g.Key, g.Last().Content!.RecordType, g.Last().Content!.RecordId, g.Last().Entry!.Disposition,
-            new CourtOrderJournaledLine(g.Last().Id, g.Select(e => e.Content!).ToList()))).ToList();
+            new CourtOrderJournaledLine(g.Last().Id, g.Select(e => e.Content!).ToList()))
+        {
+            IsBack = g.Any(e => back.Contains(e.Id)), AreRowsBack = g.Any(e => rowsBack.Contains(e.Id)),
+            Identity = g.Last().Content!.Identity is { } identity
+                ? new CourtOrderSubjectIdentity(identity.Basis, identity.SubstituteNameId, ProtectionOrderNamedWrongPerson: false)
+                {
+                    Moved = g.SelectMany(e => e.Content!.Identity!.Moved).SelectMany(t => t.Value.Select(id => (t.Key, Guid.Parse(id)))).ToHashSet(),
+                }
+                : null,
+        }).ToList();
         var blocked = new HashSet<Guid>();
         using var noRebuild = CourtOrderRepeat.TryHoldRebuilds(order.JurisdictionId);
         if (noRebuild is null)
@@ -509,7 +576,7 @@ public sealed class CourtOrderRestoreCheck(
         // Nobody in particular: every record of the order's agency, as the executor reads in system mode.
         var access = RecordAccess.AllOf(of.AgencyId);
         await using var removal = new CourtOrderRemoval(
-            db, await db.Database.BeginTransactionAsync(cancellationToken), of, scopes, store, afterCommit, logger);
+            db, await db.Database.BeginTransactionAsync(cancellationToken), of, scopes, store, afterCommit, tombstones, logger);
 
         var order = await CourtOrderRepeat.FindAsync(db, access, of.OrderId, all.ToDictionary(l => l.Id, l => l.Disposition),
             scope.ServiceProvider.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(of.AgencyId), cancellationToken);
@@ -557,9 +624,89 @@ public sealed class CourtOrderRestoreCheck(
             "Records that court order {OrderId} removed were back, as after a restored backup, and were removed again ({Rows} rows, {Files} files). "
             + "The order is in the register as it should be: {OrderStands}. Texts of other records to read: {Texts}.",
             of.OrderId, removal.RowsDeleted, files, orderStands, removal.TextsToRead);
-        afterCommit.RemovedAgain(of.OrderId, of.Lines.Select(l => l.Id), DateTime.UtcNow);
+        if (of.Lines.Any(l => l.AreRowsBack))
+            afterCommit.RemovedAgain(of.OrderId, of.Lines.Where(l => l.AreRowsBack).Select(l => l.Id), DateTime.UtcNow);
         await AlertAsync(of.JurisdictionId, "Records a court order had removed were back and were removed again. The audit entry says what is left to do.", cancellationToken);
         return ([], true);
+    }
+
+    /// <summary>
+    /// Empties what the audit trail says again of the records of carried-out orders, by the journal, and counts it on the order where that
+    /// says the trail was not cleared.
+    /// </summary>
+    /// <returns>How many lines have such entries still: those of a look, and of an order that failed.</returns>
+    private async Task<int> EmptyTrailAsync(IEnumerable<IEnumerable<CourtOrderJournaled>> orders, bool apply, CancellationToken cancellationToken)
+    {
+        var left = 0;
+        foreach (var order in orders.Select(o => o.OrderBy(e => e.Entry!.WrittenAtUtc).ToList()))
+        {
+            var of = order[^1].Entry!;
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(of.JurisdictionId);
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+                var tables = new CourtOrderTables(db);
+                var lines = order.Select(e => new CourtOrderTrail.Line(e.Entry!.LineId, e.Entry.Disposition, e.Content!)).ToList();
+                var (people, allKnown) = await CourtOrderTrail.PeopleAsync(db, of.AgencyId, of.OrderId, lines, cancellationToken);
+                var request = new AuditTombstoneRequest(of.JurisdictionId)
+                {
+                    Removed = await CourtOrderTrail.GoneAsync(tables, CourtOrderTrail.RowsOf(lines), cancellationToken),
+                    Changed = await CourtOrderTrail.ChangedAsync(db, new CourtOrderWalk(tables), of.OrderId, lines, cancellationToken),
+                    People = people,
+                    ChangedBeforeUtc = of.WrittenAtUtc,
+                    PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
+                    WithWhatWasAsked = true,
+                };
+                // What a request that was running then has written since is for the second look, while that is to come: nothing was restored. Where a
+                // restored trail has such an entry, it has older ones.
+                var isRecent = DateTime.UtcNow - of.WrittenAtUtc < CourtOrderAfterCommit.SweepAgainWithin;
+                if (!await CourtOrderTrail.IsThereAsync(db, request, isRecent ? of.WrittenAtUtc - CourtOrderAfterCommit.LongestRequest : of.WrittenAtUtc, cancellationToken))
+                    continue;
+                if (!apply)
+                {
+                    left += order.DistinctBy(e => e.Entry!.LineId).Count();
+                    continue;
+                }
+
+                var emptied = await tombstones.ReplaceAsync(db, request, cancellationToken);
+                await CountTrailAsync(db, of.OrderId, emptied, cancellationToken);
+                // Told as records removed again are: nothing was removed here, and an entry of the journal that no order wrote would end up here.
+                db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredEntriesEmptied, of.OrderId, of.JurisdictionId, of.AgencyId,
+                    "The audit trail said again, or still, what a court order had removed, and those entries were emptied."
+                    + (allKnown ? string.Empty : " Nothing says any more whom the order took out of a record that stays: entries that name both can be left."),
+                    new { entries = emptied.Sum(e => e.Entries), listed = emptied.Sum(e => e.Subjects), peopleKnown = allKnown }));
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                logger.LogWarning(
+                    "The audit trail still said, or said again, what court order {OrderId} removed. {Count} entries were emptied.",
+                    of.OrderId, emptied.Sum(e => e.Entries));
+                await AlertAsync(of.JurisdictionId, "The audit trail said again what a court order had removed, and was emptied of it. The audit entry says how much.", cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                left += order.DistinctBy(e => e.Entry!.LineId).Count();
+                logger.LogError(exception, "Audit entries that say what court order {OrderId} removed could not be emptied. The next check tries again.", of.OrderId);
+            }
+        }
+        return left;
+    }
+
+    /// <summary>The order's own counts, where they say that the trail was found and not cleared. One that says it was cleared stays as it is.</summary>
+    private static async Task CountTrailAsync(
+        AppDbContext db, Guid orderId, IReadOnlyList<AuditTombstoneCount> emptied, CancellationToken cancellationToken)
+    {
+        if (!await db.CourtOrders.IgnoreQueryFilters().AnyAsync(o => o.Id == orderId && o.CarriedOutAtUtc != null, cancellationToken))
+            return;
+        var counts = await db.CourtOrderStoreCounts.IgnoreQueryFilters()
+            .Where(c => c.OrderId == orderId && (c.Store == CourtOrderTrail.Entries || c.Store == CourtOrderTrail.Listed)).ToListAsync(cancellationToken);
+        db.CourtOrderStoreCounts.RemoveRange(counts.Where(c => c.Cleared < c.Found));
+        var stand = counts.Where(c => c.Cleared == c.Found).Select(c => (c.LineId, c.Store)).ToHashSet();
+        foreach (var of in emptied)
+            foreach (var (store, count) in new[] { (CourtOrderTrail.Entries, of.Entries), (CourtOrderTrail.Listed, of.Subjects) })
+                if (count > 0 && !stand.Contains((of.Key, store)))
+                    db.CourtOrderStoreCounts.Add(new CourtOrderStoreCount(orderId, of.Key, store, count, count));
     }
 
     /// <summary>What was found of the whole records some entries name.</summary>
@@ -654,13 +801,13 @@ public sealed class CourtOrderRestoreCheck(
     }
 
     /// <summary>
-    /// Shows a report or a case again that an earlier check hid, now that the person is out of it as the order left it: that record stays,
+    /// Shows a record again that an earlier check hid, now that the person is out of it as the order left it: that record stays,
     /// so its mark would never go by itself.
     /// </summary>
     /// <param name="entries">Entries that can be relied on, and whose record nothing in this check asks to hide.</param>
     private async Task ShowAgainAsync(IEnumerable<CourtOrderJournaled> entries, CancellationToken cancellationToken)
     {
-        foreach (var order in entries.Where(e => e.Entry!.Disposition == CourtOrders.Obliterate).GroupBy(e => e.Entry!.OrderId))
+        foreach (var order in entries.Where(e => CourtOrders.TakesPersonOut(e.Entry!.Disposition)).GroupBy(e => e.Entry!.OrderId))
         {
             var of = order.First().Entry!;
             try

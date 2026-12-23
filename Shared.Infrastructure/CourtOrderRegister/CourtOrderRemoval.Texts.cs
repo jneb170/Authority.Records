@@ -21,12 +21,8 @@ internal sealed partial class CourtOrderRemoval
 
     private static readonly CourtOrderKeyRule[] Holds = [CourtOrderKeyRule.GoesWith, CourtOrderKeyRule.Stops];
 
-    /// <summary>The records a reader opens as one: who may open them is who may read the texts of what belongs to them.</summary>
-    private static readonly HashSet<string> OpenedWhole =
-        ["Incidents", "Arrests", "Citations", "Cases", "Warrants", "ProtectionOrders", "FieldContacts", "ReleaseRequests", "CallsForService"];
-
     /// <summary>The records a text is said to belong to. An evidence item has readers of its own beside the report's.</summary>
-    private static readonly HashSet<string> Belonging = [.. OpenedWhole, "EvidenceItems"];
+    private static readonly HashSet<string> Belonging = [.. CourtOrderGather.OpenedWhole, "EvidenceItems"];
 
     private List<(string Table, Guid Id, Guid Line)> _textSeeds = [];
     private List<CourtOrderText>? _texts;
@@ -197,28 +193,7 @@ internal sealed partial class CourtOrderRemoval
         IEnumerable<(string Table, Guid Id)> rows, CancellationToken cancellationToken)
     {
         var asked = rows.Distinct().ToList();
-        var owners = asked.ToDictionary(r => r, _ => new List<(string Table, Guid Id)>());
-        var next = asked;
-        while (next.Count > 0)
-        {
-            var found = new List<(string Table, Guid Id)>();
-            foreach (var group in next.Where(r => !OpenedWhole.Contains(r.Table)).GroupBy(r => r.Table).ToList())
-            {
-                var ids = group.Select(r => r.Id).ToList();
-                // A narrative belongs to the reports that link to it.
-                var links = group.Key == "Narratives"
-                    ? (await db.NarrativeLinks.IgnoreQueryFilters().AsNoTracking().Where(l => ids.Contains(l.NarrativeId))
-                        .Select(l => new { l.NarrativeId, l.Id }).ToListAsync(cancellationToken)).Select(l => (Id: l.NarrativeId, Of: "NarrativeLinks", OfId: l.Id)).ToList()
-                    : await _walk.OwnersAsync(group.Key, ids, cancellationToken);
-                foreach (var (id, of, ofId) in links)
-                {
-                    owners[(group.Key, id)].Add((of, ofId));
-                    if (owners.TryAdd((of, ofId), []))
-                        found.Add((of, ofId));
-                }
-            }
-            next = found;
-        }
+        var owners = await CourtOrderGather.OwnersAsync(db, _walk, asked, cancellationToken);
 
         HashSet<(string Table, Guid Id)> Reach((string Table, Guid Id) row, Func<(string Table, Guid Id), bool> through)
         {
@@ -275,7 +250,8 @@ internal sealed partial class CourtOrderRemoval
         var copied = await db.ReleaseCopies.IgnoreQueryFilters().AsNoTracking().Where(c => c.RequestId == requestId).Select(c => c.RecordId)
             .ToListAsync(cancellationToken);
         return about.Count > 0 && about.Concat(copied)
-            .All(id => _taken.Has("Arrests", id) || _taken.Has("Citations", id) || _taken.Has("Incidents", id) || _reportsCleared.ContainsKey(id));
+            .All(id => _taken.Has("Arrests", id) || _taken.Has("Citations", id) || _taken.Has("Incidents", id) || _reportsCleared.ContainsKey(id)
+                       || _identities.ContainsKey(id));
     }
 
     /// <summary>

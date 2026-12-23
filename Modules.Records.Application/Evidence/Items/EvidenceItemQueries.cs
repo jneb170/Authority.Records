@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
@@ -209,7 +210,7 @@ public sealed class GetEvidenceItemHandler(IApplicationDbContext db, ITenantProv
     }
 }
 
-public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
     : IRequestHandler<GetEvidenceChainQuery, EvidenceChainDto?>
 {
     public async Task<EvidenceChainDto?> Handle(GetEvidenceChainQuery request, CancellationToken cancellationToken)
@@ -223,6 +224,9 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
             return null;
 
         var events = await EvidenceItemRules.ChainAsync(db, agencyId, item.Id, cancellationToken);
+        var (recipient, hidden, wordsHidden) = await EvidenceRecipients.OfChainAsync(db, currentUser, agencyId, events, cancellationToken);
+        if (recipient is { } person && !hidden)
+            await EvidenceRecipients.RecordShownAsync(db, currentUser, [person], cancellationToken);
         // An event is corrected at most once (the replay refuses a second correction of it).
         var correctedBy = events.Where(e => e.CorrectsEventId is not null).ToDictionary(e => e.CorrectsEventId!.Value, e => e.Id);
         return new EvidenceChainDto(item.Id, item.TagNumber, events.Select(e => new EvidenceCustodyEventDto(
@@ -233,8 +237,12 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
             EvidenceValuesDto.Of(e.OldPackage), EvidenceValuesDto.Of(e.NewPackage),
             EvidenceClassificationDto.Of(e.OldClassification), EvidenceClassificationDto.Of(e.NewClassification),
             e.WitnessUserId, e.WitnessName, e.WitnessNumber, e.RefersToEventId, e.CorrectsEventId,
-            correctedBy.TryGetValue(e.Id, out var by) ? by : null, e.Reason,
-            e.DispositionRequestId, e.ReviewOn, e.DestructionMethodCode, e.Attested)).ToList());
+            correctedBy.TryGetValue(e.Id, out var by) ? by : null,
+            // Why a return was recorded late, and who took it, may name whom it went back to, or was to before.
+            wordsHidden && e.RecipientName is not null ? null : e.Reason,
+            e.DispositionRequestId, e.ReviewOn, e.DestructionMethodCode, e.Attested,
+            hidden ? null : e.RecipientName, wordsHidden ? null : e.ReceivedByName, e.IdentificationSeen, RecipientNotShown: hidden && e.RecipientName is not null,
+            WordsWithheld: wordsHidden && e.RecipientName is not null)).ToList());
     }
 }
 

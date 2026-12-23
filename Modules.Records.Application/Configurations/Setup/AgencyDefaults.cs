@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Transfer;
+using Modules.Records.Application.Picklists.Region;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -57,7 +58,8 @@ public sealed record AgencyDefaultsResult(
 /// without it (its region's value, its state's or the product's default: roadmap 3.11, D17); every other setting is left
 /// unset, so it follows that;</item>
 /// <item>the default items of each picklist that is not an official code table and has no items in the agency yet (the
-/// rule the picklists already follow when first read), so a list the agency has shaped is never added to;</item>
+/// rule the picklists already follow when first read), or its region's items where the region publishes the list (roadmap
+/// 3.11, D31), so a list the agency has shaped is never added to;</item>
 /// <item>for a new agency, the starter evidence storage locations (roadmap 1.11, D10); an existing agency adds them with
 /// <c>evidence.manage</c> (<see cref="Evidence.Locations.SeedEvidenceDefaultsCommand"/>), as its locations are its evidence
 /// custodians' to shape;</item>
@@ -136,7 +138,8 @@ public static class AgencyDefaults
                 stateRow = row;
         }
 
-        var seeded = await SeedPicklistsAsync(db, jurisdictionId, agencyId, cancellationToken);
+        var agencyState = stateRow is { IsDeleted: false } ? StateProfile.FromConfigValue(stateRow.Value) : chosenState;
+        var seeded = await SeedPicklistsAsync(db, jurisdictionId, agencyId, agencyState, cancellationToken);
         var locations = 0;
         if (newAgency && !await db.EvidenceStorageLocations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .AnyAsync(l => l.JurisdictionId == jurisdictionId && l.AgencyId == agencyId, cancellationToken))
@@ -184,8 +187,11 @@ public static class AgencyDefaults
         PicklistTypes.All.Where(t => !OfficialPicklists.Contains(t) && PicklistDefaults.For(t).Count > 0);
 
     private static async Task<List<string>> SeedPicklistsAsync(
-        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, StateProfile state, CancellationToken cancellationToken)
     {
+        var regionLists = await db.JurisdictionPicklists.AsNoTracking().Include(l => l.Items)
+            .Where(l => l.JurisdictionId == jurisdictionId)
+            .ToDictionaryAsync(l => l.PicklistType, StringComparer.Ordinal, cancellationToken);
         var withItems = (await db.PicklistItems
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(p => p.JurisdictionId == jurisdictionId && p.AgencyId == agencyId)
@@ -195,13 +201,10 @@ public static class AgencyDefaults
             .ToHashSet(StringComparer.Ordinal);
 
         var seeded = new List<string>();
-        foreach (var type in SeededPicklists().Where(t => !withItems.Contains(t)))
-        {
-            var sortOrder = 0;
-            foreach (var (value, label) in PicklistDefaults.For(type))
-                db.PicklistItems.Add(new PicklistItem(jurisdictionId, agencyId, type, value, label, sortOrder++, isSystemDefault: true));
-            seeded.Add(type);
-        }
+        // Each list starts from the region's where it publishes one (roadmap 3.11, D31), those with no default items included.
+        foreach (var type in SeededPicklists().Union(regionLists.Keys).Where(t => !withItems.Contains(t)))
+            if (RegionPicklists.Start(db, jurisdictionId, agencyId, type, PicklistDefaults.For(type, state), state, regionLists.GetValueOrDefault(type)) > 0)
+                seeded.Add(type);
         return seeded;
     }
 }

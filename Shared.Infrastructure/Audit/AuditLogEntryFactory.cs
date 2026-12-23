@@ -320,6 +320,8 @@ internal static partial class AuditLogEntryFactory
         EvidenceDispositionChanges.ProsecutorSignOffRecorded => "prosecutor's sign-off recorded",
         EvidenceDispositionChanges.WitnessAwaited => "destruction recorded, waiting for its witness",
         EvidenceDispositionChanges.CarriedOut => "carried out",
+        EvidenceDispositionChanges.RecipientRelinked => "recipient's name record corrected",
+        EvidenceDispositionChanges.RecipientMoved => "recipient's name record followed a merge of names or its undo",
         _ => change.ToLowerInvariant(),
     };
 
@@ -913,6 +915,7 @@ internal static partial class AuditLogEntryFactory
             return new AuditLogMetadata(
                 disposing.Change is EvidenceDispositionChanges.Approved or EvidenceDispositionChanges.Denied or EvidenceDispositionChanges.Cancelled
                     or EvidenceDispositionChanges.WitnessAwaited or EvidenceDispositionChanges.CarriedOut
+                    or EvidenceDispositionChanges.RecipientMoved or EvidenceDispositionChanges.RecipientRelinked
                     ? "Warning" : "Information",
                 "EvidenceDisposition", disposing.Change,
                 Truncate($"Evidence disposition ({disposing.Kind}): {DispositionAct(disposing.Change)}, {disposing.EvidenceItemIds.Count} item(s).", AuditMessageMaxLength));

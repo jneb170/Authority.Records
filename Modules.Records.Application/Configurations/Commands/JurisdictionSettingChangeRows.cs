@@ -31,8 +31,10 @@ internal static class JurisdictionSettingChangeRows
     public static string Kept(string value, IAuditIdentifierTokenizer tokenizer) =>
         AuditCriteria.ScrubFreeText(value.Length <= MaxValueKept ? value : value[..MaxValueKept], tokenizer);
 
+    /// <param name="agencyId">The one agency the row is about, for its own trail; none for what every agency of the region uses.</param>
     public static AuditLogReadModel Create(
-        Guid jurisdictionId, Guid rowId, ITenantProvider tenant, string eventType, string severity, string message, object payload)
+        Guid jurisdictionId, Guid rowId, ITenantProvider tenant, string eventType, string severity, string message, object payload,
+        Guid? agencyId = null)
     {
         var userId = tenant.GetUserId();
         return AuditLogReadModel.Create(
@@ -49,6 +51,6 @@ internal static class JurisdictionSettingChangeRows
             userId: userId == Guid.Empty ? null : userId,
             message: message,
             payload: JsonSerializer.Serialize(payload),
-            agencyId: null);
+            agencyId: agencyId);
     }
 }

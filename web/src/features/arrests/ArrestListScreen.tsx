@@ -199,8 +199,15 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
       {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore; the suspect text
           follows the history entry inside, so typing is never interrupted. */}
       <Filters
-        key={JSON.stringify([params.status, params.from, params.to, params.stopDataMissing, params.trackingMissing])}
-
+        key={JSON.stringify([
+          params.status,
+          params.from,
+          params.to,
+          params.stopDataMissing,
+          params.trackingMissing,
+          params.magistrateDue,
+          params.pastCustodyLimit,
+        ])}
         params={params}
         onApply={(f, replace) => update({ ...f, page: 1 }, replace)}
       />
@@ -240,10 +247,22 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
 }
 
 function hasFilters(p: ArrestListParams) {
-  return Boolean(p.q || p.status || p.from || p.to || p.stopDataMissing || p.trackingMissing);
+  return Boolean(
+    p.q ||
+    p.status ||
+    p.from ||
+    p.to ||
+    p.stopDataMissing ||
+    p.trackingMissing ||
+    p.magistrateDue ||
+    p.pastCustodyLimit,
+  );
 }
 
-type FilterValues = Pick<ArrestListParams, 'q' | 'status' | 'from' | 'to' | 'stopDataMissing' | 'trackingMissing'>;
+type FilterValues = Pick<
+  ArrestListParams,
+  'q' | 'status' | 'from' | 'to' | 'stopDataMissing' | 'trackingMissing' | 'magistrateDue' | 'pastCustodyLimit'
+>;
 
 /**
  * The suspect filter applies on a typing pause and on Enter; the others on Search (or Enter). A term shaped like an
@@ -262,6 +281,9 @@ function Filters({
   // Offered where the agency says how soon an arrest is reported to the state (none does by default outside Texas).
   const { data: settings } = useAgencySettings();
   const asksForNumber = settings?.arrestNumberAsked ?? false;
+  // Offered where the agency holds an arrest to such a limit: its state's law gives one, or its own setting.
+  const hasMagistrateLimit = settings?.arrestMagistrateLimitSet ?? false;
+  const hasCustodyLimit = settings?.arrestLimitsSet ?? false;
   const [values, setValues] = useState<FilterValues>({
     q: params.q,
     status: params.status,
@@ -269,6 +291,8 @@ function Filters({
     to: params.to,
     stopDataMissing: params.stopDataMissing,
     trackingMissing: params.trackingMissing,
+    magistrateDue: params.magistrateDue,
+    pastCustodyLimit: params.pastCustodyLimit,
   });
   // The suspect text this form last asked for, whether that came from a pause in typing, and when: the history entry
   // answers asynchronously, so only a value it did not ask for (Back, Forward) replaces what is in the box.
@@ -311,6 +335,8 @@ function Filters({
           to: params.to,
           stopDataMissing: params.stopDataMissing,
           trackingMissing: params.trackingMissing,
+          magistrateDue: params.magistrateDue,
+          pastCustodyLimit: params.pastCustodyLimit,
         },
         sameBurst(asked, now),
       );
@@ -332,6 +358,8 @@ function Filters({
       to: undefined,
       stopDataMissing: undefined,
       trackingMissing: undefined,
+      magistrateDue: undefined,
+      pastCustodyLimit: undefined,
     };
     setValues(empty);
     setAsked({ q: undefined, byPause: false, at: 0 });
@@ -378,6 +406,22 @@ function Filters({
           label="Tracking number missing"
           isSelected={values.trackingMissing ?? false}
           onChange={(on) => setValues((v) => ({ ...v, trackingMissing: on || undefined }))}
+        />
+      )}
+      {hasMagistrateLimit && (
+        <CheckboxField
+          label="Magistrate due"
+          help="People held who no magistrate has seen, close to the agency's limit or past it."
+          isSelected={values.magistrateDue ?? false}
+          onChange={(on) => setValues((v) => ({ ...v, magistrateDue: on || undefined }))}
+        />
+      )}
+      {hasCustodyLimit && (
+        <CheckboxField
+          label="Held past a limit"
+          help="People held past the limit to see a magistrate, or past the limit to be released when no magistrate has found probable cause."
+          isSelected={values.pastCustodyLimit ?? false}
+          onChange={(on) => setValues((v) => ({ ...v, pastCustodyLimit: on || undefined }))}
         />
       )}
       <div className={styles.filterActions}>

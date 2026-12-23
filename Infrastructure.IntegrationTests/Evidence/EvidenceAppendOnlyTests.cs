@@ -468,19 +468,24 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         bare.ScrubPayload(payload => RemoveStamp(payload));
         Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[1], read, bare));
 
-        // A version this build does not know (a newer image's row, after a rollback) could not be checked; none below 1 exists.
+        // A version this build does not know (a newer image's row, after a rollback) is said to be that; none below 1 exists.
         var newer = rows[chain[2].Id];
         var stamped = CustodyDigest.Read(newer.Payload)!;
         newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamped with { Version = CustodyDigest.CurrentVersion + 1 }));
-        Assert.Equal(CustodyDigestCheck.CouldNotBeChecked, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+        Assert.Equal(CustodyDigestCheck.KeyOrFormUnknown, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
         newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamped with { Version = 0 }));
         Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
 
-        // An event digested before the review day, the method of destruction or the attestations were columns is checked under its own
-        // version, and one of them set on it since, which that version does not cover, is no less a change.
+        // An event digested before the review day, the method of destruction, the attestations or a return's recipient were columns is
+        // checked under its own version, and one of them set on it since, which that version does not cover, is no less a change.
         var (review, method, attested) = ((nameof(EvidenceCustodyEvent.ReviewOn), (object)new DateOnly(2027, 1, 4)), (nameof(EvidenceCustodyEvent.DestructionMethodCode), (object)"Shredding"),
             (nameof(EvidenceCustodyEvent.Attestations), (object)nameof(EvidenceAttestation.SoldToLicensedDealer)));
-        foreach (var (version, uncovered) in new[] { (1, new[] { review, method, attested }), (2, [attested]) })
+        var returned = new[]
+        {
+            (nameof(EvidenceCustodyEvent.RecipientName), (object)"Brooks, Hannah"), (nameof(EvidenceCustodyEvent.ReceivedByName), (object)"Theo Brooks"),
+            (nameof(EvidenceCustodyEvent.IdentificationSeen), (object)EvidenceIdentification.Passport),
+        };
+        foreach (var (version, uncovered) in new (int, (string, object)[])[] { (1, [review, method, attested, .. returned]), (2, [attested, .. returned]), (3, returned) })
         {
             newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, new CustodyDigestStamp(key.Mac(CustodyDigest.Canonical(chain[2], read, version)), key.Id, version)));
             Assert.Equal(CustodyDigestCheck.Matches, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
@@ -645,11 +650,11 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
             checks.Add(await CustodyDigest.CheckAsync(Keys.Ring, e, read, rows[e.Id]));
         Assert.Equal([CustodyDigestCheck.CouldNotBeChecked, CustodyDigestCheck.CouldNotBeChecked, CustodyDigestCheck.Matches], checks);
 
-        // A key no key of the installation has: could not be checked, never verified.
+        // A key id no key of the installation has: said to be that, never verified.
         var row = rows[chain[2].Id];
         var stamp = CustodyDigest.Read(row.Payload)!;
         row.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamp with { KeyId = Guid.NewGuid() }));
-        Assert.Equal(CustodyDigestCheck.CouldNotBeChecked, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, row));
+        Assert.Equal(CustodyDigestCheck.KeyOrFormUnknown, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, row));
     }
 
     public async Task A_context_without_the_custody_key_saves_no_custody_event()

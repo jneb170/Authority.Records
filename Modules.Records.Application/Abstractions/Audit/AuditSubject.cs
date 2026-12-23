@@ -135,6 +135,9 @@ public static class AuditSubjects
     /// <summary>A call for service from dispatch (roadmap 1G.0, D11), by its id.</summary>
     public const string CallForService = "CallForService";
 
+    /// <summary>An entry of the audit trail itself: what a <see cref="IntegrityActions.Redaction"/> row is about.</summary>
+    public const string AuditEntry = "AuditEntry";
+
     /// <summary>A suggestion an outside system's message made (roadmap 1G.0, D14), by its id.</summary>
     public const string InterfaceSuggestion = "InterfaceSuggestion";
 

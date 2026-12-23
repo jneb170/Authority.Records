@@ -37,7 +37,8 @@ public enum EvidenceDispositionStatus
 /// <para>
 /// <b>What an approval covers.</b> The kind never changes. The rest of what is asked for is a row of its own for each version
 /// (<see cref="EvidenceDispositionTermsVersion"/>), and a sign-off and a decision name the version they are about. A change makes a new
-/// version, so whatever was signed or approved before it no longer stands, and the request waits again. An act names the version its
+/// version, so whatever was signed or approved before it no longer stands, and the request waits again: whom a return goes back to included,
+/// but not a merge of their name records (<see cref="MoveRecipient"/>). An act names the version its
 /// caller read, and is refused when another has come since: nobody approves terms they have not seen. Once an item has been carried out the
 /// terms are fixed: they say what was done.
 /// </para>
@@ -70,6 +71,7 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     public const string TermsFixedCode = "evidence.disposition.terms-fixed";
     public const string NotApprovedCode = "evidence.disposition.not-approved";
     public const string BeforeApprovalCode = "evidence.disposition.before-approval";
+    public const string RecipientCode = "evidence.disposition.recipient";
 
     private readonly List<EvidenceDispositionTermsVersion> _termsVersions = [];
     private readonly List<EvidenceDispositionItem> _items = [];
@@ -89,6 +91,12 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     /// <summary>The version of the terms in force: sign-offs and decisions on an earlier one are set aside.</summary>
     public int TermsVersion { get; private set; }
 
+    /// <summary>
+    /// Whom a return gives the items back to (D17), by their name record as it is now: null for any other kind. A column of its own, as the terms'
+    /// rows never change and a merge of names moves this (<see cref="MoveRecipient"/>).
+    /// </summary>
+    public Guid? RecipientNameId { get; private set; }
+
     public Guid RequestedByUserId { get; private set; }
     public string RequestedByName { get; private set; } = string.Empty;
     public DateTime RequestedAtUtc { get; private set; }
@@ -104,8 +112,11 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     public IReadOnlyCollection<EvidenceDispositionDecision> Decisions => _decisions.AsReadOnly();
     public IReadOnlyCollection<EvidenceDispositionOutcome> Outcomes => _outcomes.AsReadOnly();
 
-    /// <summary>What is asked for now.</summary>
-    public EvidenceDispositionTerms Terms => _termsVersions.Single(t => t.Version == TermsVersion).Terms;
+    /// <summary>What is asked for now, with the recipient by the record they have now.</summary>
+    public EvidenceDispositionTerms Terms => TermsInForce.Terms with { RecipientNameId = RecipientNameId };
+
+    /// <summary>The version of the terms in force, as it was set.</summary>
+    public EvidenceDispositionTermsVersion TermsInForce => _termsVersions.Single(t => t.Version == TermsVersion);
 
     public bool IsClosed => Status is EvidenceDispositionStatus.Denied or EvidenceDispositionStatus.Cancelled or EvidenceDispositionStatus.Completed;
 
@@ -121,8 +132,9 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     /// (<see cref="EvidenceDispositionRules"/>) and that none is open on another request.
     /// </summary>
     /// <param name="today">The agency's date now.</param>
+    /// <param name="recipientName">The name on the record of whom a return goes back to.</param>
     public static EvidenceDispositionRequest Open(Guid jurisdictionId, Guid agencyId, EvidenceDispositionKind kind,
-        IReadOnlyCollection<Guid> itemIds, EvidenceDispositionTerms terms, EvidencePerson by, DateTime nowUtc, DateOnly today)
+        IReadOnlyCollection<Guid> itemIds, EvidenceDispositionTerms terms, EvidencePerson by, DateTime nowUtc, DateOnly today, string? recipientName = null)
     {
         if (jurisdictionId == Guid.Empty || agencyId == Guid.Empty)
             throw new ArgumentException("A disposition request belongs to an agency.");
@@ -140,7 +152,7 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
             RequestedByName = by.Name,
             RequestedAtUtc = nowUtc,
         };
-        request.SetTerms(terms, by, nowUtc, today);
+        request.SetTerms(terms, recipientName, relinkReason: null, by, nowUtc, today);
         request.Put(itemIds, by, nowUtc);
         request.Record(EvidenceDispositionChanges.Requested, request.OpenItemIds);
         return request;
@@ -150,18 +162,64 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     /// Changes what is asked for: a new version of the terms, which sets every sign-off and decision aside and returns the request to
     /// <see cref="EvidenceDispositionStatus.Requested"/>. The same terms again change nothing.
     /// </summary>
+    /// <param name="recipientName">The name on the record of whom a return goes back to.</param>
     /// <returns>Whether anything changed.</returns>
-    public bool ChangeTerms(int readVersion, EvidenceDispositionTerms terms, EvidencePerson by, DateTime nowUtc, DateOnly today)
+    public bool ChangeTerms(int readVersion, EvidenceDispositionTerms terms, EvidencePerson by, DateTime nowUtc, DateOnly today, string? recipientName = null)
     {
         RequireChangeable(readVersion);
         RequirePerson(by);
         if (terms.Trimmed() == Terms)
             return false;
-        SetTerms(terms, by, nowUtc, today);
+        SetTerms(terms, recipientName, relinkReason: null, by, nowUtc, today);
         Status = EvidenceDispositionStatus.Requested;
         Record(EvidenceDispositionChanges.TermsChanged, OpenItemIds);
         return true;
     }
+
+    /// <summary>
+    /// Corrects whom a return goes back to from the name index (D17): another person or organization, so it is a change of the terms like any
+    /// other, and what was signed off and approved is asked again.
+    /// </summary>
+    /// <param name="from">The recipient as the caller saw them.</param>
+    /// <param name="reason">Why: kept with the new version of the terms.</param>
+    public void RelinkRecipient(Guid from, Guid to, string recipientName, string? reason, EvidencePerson by, DateTime nowUtc, DateOnly today)
+    {
+        RequireChangeable(TermsVersion);
+        RequirePerson(by);
+        if (RecipientNameId is null || RecipientNameId != from)
+            throw new DomainException(RecipientCode, "The items no longer go back to that person or organization. Read the request again.");
+        if (from == to)
+            throw new DomainException(RecipientCode, "The items already go back to that person or organization.");
+        var why = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (why?.Length > EvidenceDispositionTerms.ReasonMaxLength)
+            throw new DomainException(RecipientCode, $"The reason cannot be longer than {EvidenceDispositionTerms.ReasonMaxLength} characters.");
+        SetTerms(Terms with { RecipientNameId = to }, recipientName, why, by, nowUtc, today);
+        Status = EvidenceDispositionStatus.Requested;
+        Record(EvidenceDispositionChanges.RecipientRelinked, OpenItemIds);
+    }
+
+    /// <summary>
+    /// The recipient's record was merged into another (D17): the request follows, closed or not, and nothing is set aside, as it is the same
+    /// person or organization. The terms' rows keep the record and the name they were approved with.
+    /// </summary>
+    /// <returns>Whether the request named the retired record.</returns>
+    public bool MoveRecipient(Guid retired, Guid survivor)
+    {
+        if (RecipientNameId != retired || retired == survivor)
+            return false;
+        RecipientNameId = survivor;
+        Record(EvidenceDispositionChanges.RecipientMoved, []);
+        return true;
+    }
+
+    /// <summary>
+    /// The merge was undone: the request goes back to the restored record where that is whom its terms name, by that record or by one merged
+    /// into it. Changed since the merge, to the survivor or to someone merged into the survivor too, it stays.
+    /// </summary>
+    /// <param name="mergedIntoRestored">The records merged into the restored one, at any link of the chain.</param>
+    /// <returns>Whether it went back.</returns>
+    public bool MoveRecipientBack(Guid survivor, Guid restored, IReadOnlySet<Guid> mergedIntoRestored) =>
+        TermsInForce.RecipientNameId is { } named && (named == restored || mergedIntoRestored.Contains(named)) && MoveRecipient(survivor, restored);
 
     /// <summary>Puts more items on the request: refused once anyone signed off or decided any of it, set aside since or not (D14).</summary>
     public void AddItems(int readVersion, IReadOnlyCollection<Guid> itemIds, EvidencePerson by, DateTime nowUtc)
@@ -457,12 +515,21 @@ public sealed class EvidenceDispositionRequest : AggregateRoot, IMultiTenant, IA
     private EvidenceDispositionItem? RowOf(Guid itemId) => _items.Where(i => i.EvidenceItemId == itemId)
         .MaxBy(i => (i.State == EvidenceDispositionItemState.Open, i.AddedAtUtc));
 
-    private void SetTerms(EvidenceDispositionTerms terms, EvidencePerson by, DateTime nowUtc, DateOnly today)
+    private void SetTerms(EvidenceDispositionTerms terms, string? recipientName, string? relinkReason, EvidencePerson by, DateTime nowUtc, DateOnly today)
     {
         if (terms.ProblemFor(Kind, today) is { } problem)
             throw new DomainException(TermsCode, problem.Message);
+        var name = string.IsNullOrWhiteSpace(recipientName) ? null : recipientName.Trim();
+        if ((terms.RecipientNameId is null) != (name is null) || name?.Length > EvidenceDispositionTermsVersion.RecipientNameMaxLength)
+            throw new ArgumentException("The name on the recipient's record goes with it.", nameof(recipientName));
+        var kept = terms.Trimmed();
+        // Moved by a merge since and not named again: the record they were named by, with its own name, so that undoing the merge finds them and
+        // a change of something else never puts another name into the terms.
+        if (TermsVersion > 0 && RecipientNameId is not null && kept.RecipientNameId == RecipientNameId && TermsInForce.RecipientNameId != RecipientNameId)
+            (kept, name) = (kept with { RecipientNameId = TermsInForce.RecipientNameId }, TermsInForce.RecipientName);
+        RecipientNameId = terms.RecipientNameId;
         TermsVersion++;
-        _termsVersions.Add(EvidenceDispositionTermsVersion.Create(this, TermsVersion, terms.Trimmed(), by, nowUtc));
+        _termsVersions.Add(EvidenceDispositionTermsVersion.Create(this, TermsVersion, kept, name, relinkReason, by, nowUtc));
     }
 
     private void Put(IReadOnlyCollection<Guid> itemIds, EvidencePerson by, DateTime nowUtc)

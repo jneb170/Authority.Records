@@ -24,7 +24,7 @@ public sealed class EvidenceDispositionLawTests
     private static readonly EvidenceDispositionFacts Item = new(
         EvidenceStatus.InStorage, null, HasPendingAct: false, EvidenceRetentionClasses.General, EverHeldAsEvidence: false, [],
         new EvidenceRetentionStanding(TakenIn, StillCounting: false, OnSignOff: false, CloseTimeUnknown: false), TakenIn, StateProfile.Texas.EvidenceRetentionFloors, [], Today,
-        EvidenceCustodyReason.FoundProperty, null, Texas);
+        EvidenceCustodyReason.FoundProperty, null, RecordedStolen: false, IsFromPawnshop: null, Texas);
 
     private static readonly EvidenceDispositionTerms Plain = new("Nobody came for it.");
     private static readonly EvidenceDispositionTerms Ordered = Plain with { OrderCourt = "County Court at Law 2", OrderNumber = "26-114" };
@@ -352,9 +352,6 @@ public sealed class EvidenceDispositionLawTests
         var verdict = Check(Destroy, Plain with { CourtOrderId = Order, OrderDirectsDisposition = true }, swab);
         GoesFrom(null, verdict);
         Assert.Null(verdict.ProsecutorAttests);
-        // A return asks for no ground yet, so no passing of time frees the evidence for one.
-        Assert.Equal([EvidenceDispositionCodes.NotEligible], Check(EvidenceDispositionKind.ReturnToOwner, With(new() { Ground = EvidenceReleaseGround.LimitationExpired }),
-            Of(EvidenceRetentionClasses.Biological) with { TakenInOn = new DateOnly(1950, 1, 5) }).Problems.Select(p => p.Code));
     }
 
     [Theory]

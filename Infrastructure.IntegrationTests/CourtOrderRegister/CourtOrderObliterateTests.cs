@@ -336,6 +336,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         if (withoutAnEntry) // arrested, listed for the state, and never entered as a suspect
             await using (var before = CreateDb())
             {
+                await before.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.AggregateId == r.Suspect).ExecuteDeleteAsync();
                 await before.InvolvementReadModels.Where(x => x.OwnerId == r.IncidentId && x.Id == r.Suspect).ExecuteDeleteAsync();
                 await before.NameInvolvements.Where(x => x.Id == r.Suspect).ExecuteDeleteAsync();
             }
@@ -459,6 +460,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         await using (var unmoved = CreateDb()) // as an entry that the merge did not move
             await unmoved.Database.ExecuteSqlAsync($"UPDATE \"NameInvolvements\" SET \"NameId\" = {second} WHERE \"Id\" = {entry}");
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness, entry);
+        await ReadTextsAsync(orderId); // why the records were merged, since the merge loses what it says of the report
 
         await CarryOutAsync(orderId);
 
@@ -467,6 +469,35 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         await using var db = CreateDb();
         Assert.False(await db.NameInvolvements.IgnoreQueryFilters().AnyAsync(x => x.OwnerId == r.IncidentId && (x.NameId == second || x.NameId == r.PersonId)));
         Assert.Equal(r.OtherId, Assert.Single((await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == r.IncidentId)).Offenders).NameId);
+    }
+
+    /// <summary>
+    /// What a merge of the person's name records says it moved from the one to the other goes as what it moved does: that they were an offender and drove, always; that they
+    /// were a witness and whose the vehicle was, only when they are on the report no more.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_merge_of_their_name_records_says_of_the_report_only_what_it_still_says_of_them(bool isStillOn)
+    {
+        var r = await SharedReportAsync();
+        var survivor = await CreateNameAsync("Quillfether", "Marlow", new DateTime(1990, 4, 21));
+        await Send(new MergeNamesCommand(survivor, r.PersonId, [], "The same person."));
+        await DeliverOutboxAsync();
+        string[] onReport = [NameMergeEntryKinds.IncidentOffender, NameMergeEntryKinds.Involvement, NameMergeEntryKinds.VehicleDriver, NameMergeEntryKinds.VehicleOwner];
+        async Task<List<string>> SaidAsync()
+        {
+            await using var db = CreateDb();
+            return (await db.NameMerges.SelectMany(m => m.Entries).Select(e => e.Kind).ToListAsync()).Where(onReport.Contains).Order(StringComparer.Ordinal).ToList();
+        }
+        Assert.Equal([NameMergeEntryKinds.IncidentOffender, NameMergeEntryKinds.Involvement, NameMergeEntryKinds.Involvement, NameMergeEntryKinds.VehicleDriver,
+            NameMergeEntryKinds.VehicleOwner], await SaidAsync());
+        var orderId = await OrderedAsync(r with { PersonId = survivor }, isStillOn ? [r.Suspect] : [r.Suspect, r.Witness]);
+        await ReadTextsAsync(orderId); // why the records were merged
+
+        await CarryOutAsync(orderId);
+
+        Assert.Equal(isStillOn ? [NameMergeEntryKinds.Involvement, NameMergeEntryKinds.VehicleOwner] : [], await SaidAsync());
     }
 
     /// <summary>
@@ -615,7 +646,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         await ReadTextsAsync(orderId, "Marlowe Quillfeather, the heron man,", "the heron man");
         await CarryOutAsync(orderId);
 
-        Assert.Equal(["AuditTrailEntries.Payload"], await TracesAsync(["heron man"]));
+        Assert.Empty(await TracesAsync(["heron man"]));
         await using var db = CreateDb();
         Assert.Equal("[redacted] hid in the shed. Orson Vexley ran.", await db.Narratives.Select(n => n.Content).SingleAsync());
     }

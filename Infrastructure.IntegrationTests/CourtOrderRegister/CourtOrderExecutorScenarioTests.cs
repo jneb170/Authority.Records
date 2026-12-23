@@ -25,7 +25,7 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// <summary>Orders over the situations a records unit meets (roadmap 1.20 PR 4b), beside the plain arrest of the other tests.</summary>
 public sealed class CourtOrderExecutorScenarioTests : CourtOrderExecutorHarness
 {
-    /// <summary>Tables that name a removed record until something else reaches them: the trail, and the orders themselves.</summary>
+    /// <summary>Tables that name a removed record by design: the orders themselves.</summary>
     private static readonly string[] Reached = [.. MayNameIt, "CourtOrderSetAsides"];
 
     [Fact]
@@ -53,8 +53,8 @@ public sealed class CourtOrderExecutorScenarioTests : CourtOrderExecutorHarness
 
         object[] gone = [r.ArrestId, r.IncidentId, citation, caseId, r.NameId, filing, "AR-26-CO1", "CT-26-CO1", "from the till", "Larkspur"];
         Assert.Empty(await TracesAsync(gone, Reached));
-        // The person's name is left where the order keeps it, and in the trail; nowhere else.
-        Assert.Equal(["CourtOrders.SubjectName"], await TracesAsync(["Quillfeather"], "AuditTrailEntries", "AuditEntrySubjects"));
+        // The person's name is left where the order keeps it, and nowhere else.
+        Assert.Equal(["CourtOrders.SubjectName"], await TracesAsync(["Quillfeather"]));
         Assert.Empty(RecordFiles.Files);
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
         await Send(new RebuildReadModelsCommand());

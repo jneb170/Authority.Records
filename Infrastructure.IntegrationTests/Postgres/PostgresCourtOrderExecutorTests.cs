@@ -10,6 +10,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -19,6 +20,7 @@ using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Evidence;
 using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.Persistence;
 
@@ -51,7 +53,7 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
         services.AddScoped<AppDbContext>(sp => ActivatorUtilities.CreateInstance<AppDbContext>(sp,
             new DbContextOptionsBuilder<AppDbContext>()
                 .UseNpgsql(_database.ConnectionString, npgsql => npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)) // as in production
-                .AddInterceptors(new AuditInterceptor(sp.GetRequiredService<IModificationContext>())).Options));
+                .AddInterceptors([new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), .. sp.GetServices<AuditRowMacInterceptor>()]).Options));
     }
 
     protected override void BackUpRecords() => _database!.BackUp();
@@ -376,6 +378,67 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
         Assert.NotNull(await Send(new GetIncidentByIdQuery(r.IncidentId)));
         Assert.Equal(new CourtOrderRestoreReport(3, 0, 0, 0, 0), await CheckAsync());
+    }
+
+    /// <summary>
+    /// An arrest stays without the person it named wrongly (PR 8b), and whoever was arrested has what was theirs: their copy, their entries, a detail of every kind,
+    /// the filing. And has it again once a restored backup has put the other back.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_mistaken_identity_is_put_right_on_postgres_and_again_after_a_restore()
+    {
+        var r = await SharedReportAsync();
+        await TellAsync(r.IncidentId, "Shed", "Marlowe Quillfeather, the heron man, hid. Orson Vexley ran.");
+        var real = await CreateNameAsync("Larkwright", "Tobin", new DateTime(1988, 8, 8));
+        await LearnEverythingAsync(r.ArrestId, r.OtherId, r.VictimId);
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, r.ArrestId, r.PersonId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await FileAsync(caseId, r.PersonId, r.ArrestId);
+        await IssueReleaseCopyAsync(await DraftReleaseCopyAsync(r.IncidentId));
+        await IssueBlotterAsync(r.ArrestId);
+        await DeliverOutboxAsync();
+        var orderId = await MistakenAsync();
+        var arrest = await LineAsync(orderId, r.ArrestId, r.PersonId, real);
+        await DecideAsync(orderId, arrest, [.. (await RowsAsync(orderId, arrest)).Rows.Select(d =>
+            (d.RowId, d.Kind == NameProfileItemKinds.OrganizationContact ? CourtOrders.KeepRow : CourtOrders.MoveRow))]);
+        var report = await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.ReIdentify, r.PersonId,
+            Instruction: "Adviser: do.", InvolvementIds: [r.Suspect, r.Witness], IdentityBasis: CourtOrders.GivenFalsely, SubstituteNameId: real));
+        await DecideAsync(orderId, report, [.. (await RowsAsync(orderId, report)).Rows.Select(d => (d.RowId, CourtOrders.KeepRow))]);
+        await LineAsync(orderId, caseId, r.PersonId, real, CourtOrders.CaseRecord, instruction: "Adviser: do.");
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId, "Marlowe Quillfeather, the heron man,");
+        BackUp();
+
+        await CarryOutAsync(orderId);
+
+        await IsPutRightAsync();
+        await RestoreAsync();
+        Assert.NotEmpty(await PlacesOfPersonAsync(r));
+
+        Assert.Equal(new CourtOrderRestoreReport(Entries: 3, RemovedAgain: 3, Unresolved: 0, Held: 0, Damaged: 0), await CheckAsync());
+
+        await IsPutRightAsync();
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        Assert.Equal(new CourtOrderRestoreReport(3, 0, 0, 0, 0), await CheckAsync());
+
+        async Task IsPutRightAsync()
+        {
+            Assert.Empty(await PlacesOfPersonAsync(r));
+            await using var db = CreateDb();
+            Assert.Equal((Guid?)real, (await db.Arrests.SingleAsync(a => a.Id == r.ArrestId)).NameId);
+            var copy = await db.ArrestNameSnapshots.SingleAsync(s => s.ArrestId == r.ArrestId);
+            Assert.Equal(("Larkwright", (DateTime?)new DateTime(1988, 8, 8)), (copy.LastOrBusinessName, copy.DateOfBirth));
+            Assert.Equal(3, await db.NameInvolvements.CountAsync(x => x.NameId == real)); // on the arrest, and twice on the report
+            Assert.Equal(real, (await db.CaseFilings.SingleAsync()).DefendantNameId);
+            var learned = await db.Names.Where(n => n.Id == real).Select(n => new
+            {
+                Names = n.Aliases.Count, Dates = n.AdditionalDatesOfBirth.Count, Numbers = n.Identifiers.Count, Marks = n.ScarsMarksTattoos.Count,
+                Addresses = n.Addresses.Count, Emails = n.Emails.Count, Employers = n.Employers.Count, Descriptions = n.DescriptorHistory.Count,
+            }).SingleAsync();
+            Assert.Equal(new { Names = 1, Dates = 1, Numbers = 1, Marks = 1, Addresses = 1, Emails = 1, Employers = 1, Descriptions = 1 }, learned);
+            Assert.Equal([real], await db.VehiclePersonLinks.Select(l => l.NameId).ToListAsync());
+            Assert.Equal("[redacted] hid. Orson Vexley ran.", await db.Narratives.Select(n => n.Content).SingleAsync());
+        }
     }
 
     [PostgresFact]

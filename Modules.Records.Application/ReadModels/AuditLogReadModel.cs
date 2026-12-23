@@ -78,7 +78,8 @@ public sealed class AuditLogReadModel
     /// narrative, a person or item on a report, a photo) was on then. One record: a search or export that names several
     /// is stamped with its first, as the row itself names it. Null for a row about no such record. The audit viewers
     /// withhold the row's text from a reader who may not see that record, whatever its restrictions are when it is read, so
-    /// the row is withheld even after the part that led to it is unlinked or moved. Never changed once written.
+    /// the row is withheld even after the part that led to it is unlinked or moved. Never changed once written,
+    /// but emptied when the record itself is gone (roadmap 1.20 PR 9).
     /// </summary>
     public Guid? RestrictedRecordId { get; private set; }
 
@@ -154,6 +155,23 @@ public sealed class AuditLogReadModel
             return;
         OccurredOnUtc = new DateTime(OccurredOnUtc.Ticks - OccurredOnUtc.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
         (ContentDigest, RowMac, RowMacKeyId) = mac(this);
+    }
+
+    /// <summary>
+    /// Puts the tombstone in place of <paramref name="parts"/> of the content (roadmap 1.20 PR 9). <see cref="ContentDigest"/> and
+    /// <see cref="RowMac"/> stay those of what was written, which is what an integrity row that backs the replacement leads back to. Only
+    /// what the digest is to be made of: the row in the database is changed by <see cref="IAuditTombstones"/> and nothing else.
+    /// </summary>
+    public void Empty(AuditContentParts parts)
+    {
+        if (parts.HasFlag(AuditContentParts.Message))
+            Message = AuditTombstone.Message;
+        if (parts.HasFlag(AuditContentParts.Payload))
+            Payload = AuditTombstone.Payload;
+        if (parts.HasFlag(AuditContentParts.Record))
+            (AggregateId, RecordNumber) = (Guid.Empty, null);
+        if (parts.HasFlag(AuditContentParts.RestrictedRecord))
+            RestrictedRecordId = null;
     }
 
     /// <summary>An access row's first subject when it is an incident, arrest, citation or field contact named by id; null otherwise.</summary>

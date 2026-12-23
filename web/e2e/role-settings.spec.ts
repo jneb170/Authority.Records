@@ -92,7 +92,7 @@ test('the roles are put in another order by the buttons and by keyboard, and bac
   const rows = page.getByRole('grid', { name: 'Roles, the highest first' }).getByRole('row');
   const names = async () => (await rows.allInnerTexts()).map((t) => t.replace(/^\d+\s*/, '').trim());
   const before = await names();
-  const [first, second, third] = before as [string, string, string];
+  const [first, second, third, fourth] = before as [string, string, string, string];
 
   await page.getByRole('button', { name: `Move ${second} up`, exact: true }).click();
   await expect(rows.first()).toContainText(second);
@@ -105,7 +105,17 @@ test('the roles are put in another order by the buttons and by keyboard, and bac
   await expect(page.getByRole('heading', { name: 'Order of the roles' })).toBeFocused();
   for (const key of ['Tab', 'Home', 'ArrowDown', 'ArrowDown', 'Tab']) await page.keyboard.press(key);
   await expect(page.getByRole('button', { name: `Drag ${third}` })).toBeFocused();
-  for (const key of ['Enter', 'ArrowUp', 'ArrowUp', 'Enter']) await page.keyboard.press(key);
+  // The list takes the arrows from the first frame after the pick-up, so each key waits for the place the one before it
+  // chose: on a slow machine an arrow pressed sooner is lost.
+  const place = (above: string, below: string) =>
+    expect(page.getByRole('button', { name: `Insert between ${above} and ${below}`, exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await place(third, fourth);
+  await page.keyboard.press('ArrowUp');
+  await place(second, third);
+  await page.keyboard.press('ArrowUp');
+  await place(first, second);
+  await page.keyboard.press('Enter');
   await expect.poll(async () => (await names()).indexOf(third)).toBe(1);
 
   await page.getByRole('button', { name: 'Save the order' }).click();

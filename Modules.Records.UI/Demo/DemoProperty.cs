@@ -22,7 +22,9 @@ namespace Modules.Records.UI.Demo;
 /// <item>the pickup truck taken from the storage lot, its VIN on the vehicle record it names, and its owner;</item>
 /// <item>the cash taken in the 7-Eleven robbery, stolen and then recovered from the suspect;</item>
 /// <item>the marijuana seized in Haggard Park, with its NIBRS drug line;</item>
-/// <item>the duffel bag from the burglary footage, kept as evidence.</item>
+/// <item>the duffel bag from the burglary footage, kept as evidence;</item>
+/// <item>the ring of keys found in the hallway and the expired pepper spray, both handed over at the welfare check, for the property room's
+/// return and destruction (<see cref="DemoEvidence"/>).</item>
 /// </list>
 /// Everything goes through the same commands a user's entry does, so every rule applies. Runs once
 /// per jurisdiction: when the index already has an item, it is left as it is, so a visitor's changes
@@ -54,6 +56,7 @@ internal static class DemoProperty
             var seeding = new Seeding(sender, db);
             await seeding.RunAsync(logger);
             await seeding.RunNibrsPropertyAsync(logger);
+            await seeding.RunHandedOverAsync(logger);
         }
         catch (Exception ex)
         {
@@ -186,6 +189,44 @@ internal static class DemoProperty
                 await LinkAsync(incident, bag, evidence, null, new()
                 {
                     Remarks = "Matches the bag in the store footage. Seized when the burglary warrant was served."
+                });
+            });
+        }
+
+        /// <summary>What the resident handed over at the welfare check (roadmap 1.11 PR 5b-2): no crime's, so NIBRS takes neither.</summary>
+        public async Task RunHandedOverAsync(ILogger logger)
+        {
+            await TryAsync(logger, "26-004298", "the found keys", async incident =>
+            {
+                var found = await RoleAsync("FOUND", incident);
+                var brooks = await NameAsync("Brooks", "Hannah");
+                var keys = await CreateAsync(new PropertyItemDetailsInput
+                {
+                    PropertyDescriptionCode = "77",
+                    IsIdentifiable = true,
+                    SerialNumberState = PropertySerialStates.None,
+                    Description = "Ring of four house keys with a name tag."
+                });
+                await LinkAsync(incident, keys, found, null, new()
+                {
+                    OwnerNameId = brooks, Remarks = "Found in the hallway by the resident. The name on the tag is the owner's."
+                });
+            });
+
+            await TryAsync(logger, "26-004298", "the pepper spray", async incident =>
+            {
+                var kept = await RoleAsync("SAFEKEEPING", incident);
+                var whitaker = await NameAsync("Whitaker", "Eleanor");
+                var spray = await CreateAsync(new PropertyItemDetailsInput
+                {
+                    PropertyDescriptionCode = "77",
+                    IsIdentifiable = false,
+                    SerialNumberState = PropertySerialStates.None,
+                    Description = "Expired canister of pepper spray."
+                });
+                await LinkAsync(incident, spray, kept, null, new()
+                {
+                    OwnerNameId = whitaker, Remarks = "The owner gave it up to be destroyed."
                 });
             });
         }

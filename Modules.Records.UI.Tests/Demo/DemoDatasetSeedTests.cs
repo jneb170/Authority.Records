@@ -144,6 +144,34 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Contains(arrests, a => a.NibrsArrestee.TypeOfArrest is not null && a.NibrsArrestee.ArrestOffenseCode is not null);
     }
 
+    /// <summary>Post-MVP item 5, PR 4: a visitor always meets a clock that runs and one that is past, whenever the demo was reset.</summary>
+    [Fact]
+    public async Task The_seeded_arrests_say_where_each_person_went_one_clock_running_and_one_past()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var custody = await db.ArrestCustodies.IgnoreQueryFilters().AsNoTracking().ToDictionaryAsync(c => c.ArrestId);
+        var arrests = await db.Arrests.IgnoreQueryFilters().AsNoTracking().OrderBy(a => a.RecordNumber).Take(4).ToListAsync();
+        var texas = new ArrestCustodyLimits(48, 24, 48, 24, 6, ReleaseCountsFromMedicalRelease: true);
+
+        var clocks = arrests.Select((a, i) => ArrestCustodyClocks.For(
+            custody[a.Id].Entry, a.ArrestedAtUtc!.Value, felony: i < 2, onWarrant: i == 0, texas, DateTime.UtcNow)).ToList();
+
+        Assert.Equal(
+            [ArrestCustodyAnswers.Jail, ArrestCustodyAnswers.Jail, ArrestCustodyAnswers.Jail, ArrestCustodyAnswers.ReleasedWithoutCharges],
+            arrests.Select(a => custody[a.Id].Answer));
+        // The burglary warrant's: nobody recorded that a magistrate saw him.
+        Assert.Equal(ArrestClockState.Past, clocks[0].Single(c => c.Kind == ArrestClockKind.Magistrate).State);
+        // The robbery's, six hours old, for both limits.
+        Assert.Equal([ArrestClockState.Running, ArrestClockState.Running], clocks[1].Select(c => c.State));
+        Assert.All(clocks[2], c => Assert.Equal(ArrestClockState.Met, c.State));
+        Assert.Empty(clocks[3]);
+        var jails = await db.PicklistItems.IgnoreQueryFilters().AsNoTracking()
+            .Where(p => p.PicklistType == PicklistTypes.BookingFacility && !p.IsDeleted).Select(p => p.Id).ToListAsync();
+        Assert.Equal(2, jails.Count);
+        Assert.All(arrests.Take(3), a => Assert.Contains(custody[a.Id].FacilityId!.Value, jails));
+    }
+
     [Fact]
     public async Task The_stolen_pickup_names_its_vehicle_record_which_holds_its_VIN()
     {

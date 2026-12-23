@@ -19,6 +19,7 @@ using Modules.Records.Application.Names.Organizations;
 using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
+using Modules.Records.Application.Picklists.Region;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
@@ -687,6 +688,31 @@ public sealed record PreviewRegionSettingRequest(string? Value, bool? Locked)
     public PreviewRegionSettingQuery ToQuery(string key) => new(key, Value, Locked);
 }
 
+/// <summary>One item of a region's picklist as a request sends it; its place is its position in the list.</summary>
+public sealed record RegionPicklistItemRequest(string? Value, string? Label, bool? IsActive)
+{
+    /// <summary>A missing <c>isActive</c> is a switched-on item: the list is sent whole, and a new item is one to offer.</summary>
+    internal RegionPicklistEntry ToEntry() => new(Value ?? string.Empty, Label ?? string.Empty, IsActive ?? true);
+}
+
+/// <summary>
+/// Body of <c>PUT /api/v1/region/picklists/{type}</c> (roadmap 3.11, D31): the whole list in order, whether it is locked,
+/// which is asked for and never assumed, and the edition the list was read at.
+/// </summary>
+public sealed record PublishRegionPicklistRequest(IReadOnlyList<RegionPicklistItemRequest>? Items, bool? Locked, int? Edition)
+{
+    public PublishRegionPicklistCommand ToCommand(string type) => new(type, Entries(Items) ?? [], Locked, Edition);
+
+    internal static IReadOnlyList<RegionPicklistEntry>? Entries(IReadOnlyList<RegionPicklistItemRequest>? items) =>
+        items is null ? null : [.. items.Select(i => i?.ToEntry() ?? new RegionPicklistEntry(string.Empty, string.Empty, true))];
+}
+
+/// <summary>Body of <c>POST /api/v1/region/picklists/{type}/preview</c>: the list to preview, or no items for withdrawing it.</summary>
+public sealed record PreviewRegionPicklistRequest(IReadOnlyList<RegionPicklistItemRequest>? Items, bool? Locked)
+{
+    public PreviewRegionPicklistQuery ToQuery(string type) => new(type, PublishRegionPicklistRequest.Entries(Items), Locked);
+}
+
 /// <summary>Body of <c>PUT /api/v1/modules/{key}</c>. <paramref name="ExpectedVersion"/> is the version the list returned.</summary>
 public sealed record SetAgencyModuleRequest(bool Enabled, long ExpectedVersion);
 
@@ -789,6 +815,9 @@ public sealed record PrintEvidenceLocationLabelsRequest(IReadOnlyList<Guid>? Loc
 /// <summary>Body of <c>POST /api/v1/evidence/receipts</c>: each item handed over and its checkout or hand-over event.</summary>
 public sealed record PrintEvidenceReceiptRequest(
     IReadOnlyList<Modules.Records.Application.Evidence.Prints.EvidenceHandOffInput>? HandOffs = null);
+
+/// <summary>Optional body of <c>POST /api/v1/evidence/{id}/print</c>: who the copy is for, printed on it and logged.</summary>
+public sealed record PrintEvidenceChainRequest(string? Recipient = null);
 
 /// <summary>Body of <c>POST /api/v1/evidence/confirmations</c>: the item and the act waiting for you (a hand-off to receive, an act to witness).</summary>
 public sealed record ConfirmEvidenceActRequest(Guid ItemId, Guid EventId, DateTimeOffset? OccurredAt = null, string? Reason = null);
@@ -897,7 +926,8 @@ public sealed record EvidenceDispositionListParameters(
 
 /// <summary>
 /// What a disposition request asks for besides its kind (roadmap 1.11, D14): why, who receives the items, how they are destroyed, when a
-/// kept item is reviewed again, and the court's order that is the basis; and, in a state whose law asks for more, <paramref name="State"/>.
+/// kept item is reviewed again, whom a return gives the items back to (D17), and the court's order that is the basis, with the condition it sets
+/// a return; and, in a state whose law asks for more, <paramref name="State"/>.
 /// </summary>
 public sealed record EvidenceDispositionTermsRequest(
     string? Reason,
@@ -909,10 +939,13 @@ public sealed record EvidenceDispositionTermsRequest(
     bool? OrderDirectsDisposition = null,
     string? OrderCourt = null,
     string? OrderNumber = null,
-    Modules.Records.Domain.Evidence.EvidenceStateTerms? State = null)
+    Modules.Records.Domain.Evidence.EvidenceStateTerms? State = null,
+    Guid? RecipientNameId = null,
+    string? OrderCondition = null)
 {
     public Modules.Records.Domain.Entities.Evidence.EvidenceDispositionTerms ToTerms() => new(
-        Reason ?? "", PartyCode, PartyReference, DestructionMethodCode, ReviewOn, CourtOrderId, OrderDirectsDisposition ?? false, OrderCourt, OrderNumber, State);
+        Reason ?? "", PartyCode, PartyReference, DestructionMethodCode, ReviewOn, CourtOrderId, OrderDirectsDisposition ?? false, OrderCourt, OrderNumber, State,
+        RecipientNameId, OrderCondition);
 }
 
 /// <summary>Body of <c>POST /api/v1/evidence-dispositions</c>: the kind, its terms, and up to 500 items by id, by tag or both.</summary>
@@ -949,8 +982,8 @@ public sealed record DecideEvidenceDispositionRequest(int TermsVersion, bool? Ap
 
 /// <summary>
 /// Body of <c>POST /api/v1/evidence-dispositions/{id}/carry-out</c> (roadmap 1.11, D14 to D16): the approved items; for a destruction the
-/// witness, and for items that go to an outside party who took them; when it was done, if not now, and then why it is recorded late; and what
-/// the state's law has whoever does it confirm.
+/// witness, for items that go to an outside party who took them, and for a return the kind of identification that was shown and who took it,
+/// where that was not the recipient; when it was done, if not now, and then why it is recorded late; and what whoever does it has to confirm.
 /// </summary>
 public sealed record CarryOutEvidenceDispositionRequest(
     int TermsVersion,
@@ -959,7 +992,8 @@ public sealed record CarryOutEvidenceDispositionRequest(
     EvidencePartyReceiptRequest? Receipt = null,
     DateTimeOffset? OccurredAt = null,
     string? Reason = null,
-    IReadOnlyList<Modules.Records.Domain.Evidence.EvidenceAttestation>? Attestations = null);
+    IReadOnlyList<Modules.Records.Domain.Evidence.EvidenceAttestation>? Attestations = null,
+    Modules.Records.Domain.Evidence.EvidenceIdentification? Identification = null);
 
 /// <summary>Who took an item for the outside party: their name and staff or badge number, never a government identity document's, and the party's reference.</summary>
 public sealed record EvidencePartyReceiptRequest(string? PersonName, string? PersonNumber = null, string? Reference = null)

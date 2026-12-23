@@ -40,7 +40,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - charges
 - agency settings (1.26) and the settings and user names the React screens read
 - the notice for every agency (1.6 PR 5: `/installation/maintenance-notice`, and Super's `/installation/maintenance-notice/setting`)
-- the region's settings (3.11 PR 5: `/region/settings`, `/region/settings/{key}` and its `/preview`; a jurisdiction admin only)
+- the region's settings (3.11 PR 5: `/region/settings`, `/region/settings/{key}` and its `/preview`) and its picklists (3.11 PR 12: `/region/picklists`, `/region/picklists/{type}` and its `/preview`; an agency's change to a list the region locked is a 422 `picklist.region-locked`); a jurisdiction admin only
 - the agency's modules
 - the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`; 1.3R PR 3a: custom and retired roles, `?includeRetired=`, `POST /roles`, `PUT /roles/{role}`, `/roles/{role}/retire` and `/reinstate`, `confirmRestrictedAccess` and the `confirmation-required`, `role-retired` and `role-in-use` codes; 3.11 PR 10: the order of the roles and the settings of a role, `/roles/settings`, `/roles/order`, `/roles/{role}/settings/{key}`)
 - the record prints and list exports
@@ -61,7 +61,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - user administration (classic B1a: `/users`, `/users/options`, `/users/{id}` with `password-reset`, `unlock` and `mfa-reset`, over the user service; the React Users screen's, classic B1b)
 - user roles (1.3 PR 7b: `/users/{id}/roles`, over the role writer, with the last-administrator rule; Super's `/agencies/{agencyId}/roles/{role}/reset`)
 - separation of duties (1.3 PR 7c: `/separation-rules`, `/separation-rules/{id}`, `/separation-rules/{id}/users`, `/permission-conflicts`, `/permission-conflicts/{id}`; 403 `separation-of-duties` with `rule`)
-- the court order register (1.20 and 3.3 PR 3: `/court-orders`, `/court-orders/kinds`, an order's `/matters`, `/candidates`, `/scope`, `/set-aside`, `/confirm`, `/hold`, `/receipt`, `/due-date`, `/close`)
+- the court order register (1.20 and 3.3 PR 3: `/court-orders`, `/court-orders/kinds`, an order's `/matters`, `/candidates`, `/scope` and a line's `/rows`, `/set-aside`, `/confirm`, `/hold`, `/receipt`, `/due-date`, `/close`)
 - the search across indices (1.14 PR 4: `POST /search`, two at once for a user, 429 `search-busy`, 503 `search-timeout` and `search-rebuilding`)
 - attachments (1.8 PR 5: `/{incidents|arrests|citations|cases}/{id}/attachments`, the list with `newFilesWithheld` and the multipart upload; `/attachments/{id}` with PATCH, DELETE, `content`, `download` and `restore`; 429 `upload-busy`, 400 `invalid-upload`, 408 `upload-timeout`, 413 `too-large`, 415 `attachment-kind-not-allowed`, 422 `attachment-limit-reached`, 500 `attachment-integrity`)
 - charge, picklist and nickname administration and the read-model rebuild (1.25 PR 14: `/admin/charges` with `dps-offense-codes`, `dps-nibrs-mapping` and `states` (the agency's state, its DPS list and each state's offense levels, since classic B5b), `/admin/picklists` (the types with their names, groups and NCIC tables, since classic B5), `/admin/picklists/{type}/items`, `/setting`, `/ncic-import`, `/admin/picklist-items/{id}`, `/admin/nicknames`, `/admin/read-models/rebuild`, 409 `read-models.rebuild.running` while one runs for the jurisdiction; 422 `dps-file-refused`)

@@ -245,6 +245,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public IQueryable<JuvenileOnlyNameRecord> JuvenileOnlyNameRecords => Set<JuvenileOnlyNameRecord>();
 
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();
+    public DbSet<JurisdictionPicklist> JurisdictionPicklists => Set<JurisdictionPicklist>();
+    public DbSet<JurisdictionPicklistCopy> JurisdictionPicklistCopies => Set<JurisdictionPicklistCopy>();
     public DbSet<PicklistSetting> PicklistSettings => Set<PicklistSetting>();
 
     public void Detach<TEntity>(TEntity entity) where TEntity : class

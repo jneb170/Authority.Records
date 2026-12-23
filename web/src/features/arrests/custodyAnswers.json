@@ -1,0 +1,44 @@
+[
+  {
+    "code": "Jail",
+    "label": "Taken to jail",
+    "fields": [
+      "facility",
+      "booked-at",
+      "medical-release-at",
+      "magistrate-at",
+      "magistrate-name",
+      "probable-cause-at",
+      "released-at",
+      "release-method"
+    ]
+  },
+  {
+    "code": "CitedAndReleased",
+    "label": "Cited and released",
+    "fields": ["released-at"]
+  },
+  {
+    "code": "ReleasedWithoutCharges",
+    "label": "Released without charges",
+    "fields": ["released-at"]
+  },
+  {
+    "code": "Hospital",
+    "label": "Held at a hospital",
+    "fields": [
+      "place",
+      "medical-release-at",
+      "magistrate-at",
+      "magistrate-name",
+      "probable-cause-at",
+      "released-at",
+      "release-method"
+    ]
+  },
+  {
+    "code": "OtherAgency",
+    "label": "Turned over to another agency",
+    "fields": ["place", "released-at"]
+  }
+]

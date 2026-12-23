@@ -129,6 +129,7 @@ public static class EvidenceApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<EvidenceReleaseGround>());
         options.Converters.Add(new JsonStringEnumConverter<EvidenceOwnerNotice>());
         options.Converters.Add(new JsonStringEnumConverter<EvidenceAttestation>());
+        options.Converters.Add(new JsonStringEnumConverter<EvidenceIdentification>());
     }
 
     private static void MapDigitalEvidence(RouteGroupBuilder references)
@@ -246,13 +247,16 @@ public static class EvidenceApiEndpoints
     {
         const string terms = "terms.reason (required) says why. partyCode, a value of the agency's EvidenceExternalParty picklist, names who receives the items of a "
             + "TransferPermanently, KeptByParty (a court or a crime laboratory only) or DeliverForDisposition, and partyReference is theirs for an item they kept; destructionMethodCode (EvidenceDestructionMethod) goes with Destroy; "
-            + "reviewOn goes with Retain, one year from now unless given. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you "
+            + "reviewOn goes with Retain, one year from now unless given. recipientNameId goes with ReturnToOwner: the person or organization of the name index whom the items go back to (a 400 for one you could not find there), and when left out of a new request "
+            + "the one owner the reports record for all of its items. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you "
             + "may read it and it covers every item), and orderDirectsDisposition says that it directs itself what becomes of the items: a destruction or return, which neither the agency's days nor the law's then delay, or another kind, which then meets a law that asks for a court's order. "
             + "orderCourt and orderNumber name an order without the register, one that covers every item of the request (ask for the others apart): it lifts no hold and shortens no time the item is kept. "
+            + "orderCondition is what such an order makes a return conditional on (that the item stays available for the prosecution, say); the receipt prints it. "
             + "state is what the law of the agency's state asks for, and a 400 where it asks for nothing (evidenceTakesStateTerms of GET /agency/settings). Terms that do not go together are a 400, and what an item needs and lacks is refused for it, evidence.state: "
-            + "ground, on which kept biological evidence may go, with defendantNoticeProvedOn, attorneyNoticeMailedOn and courtNoticeMailedOn for SentenceServed, and for LimitationExpired where somebody was convicted, and retentionNoticeOn for SpecimenSentenceServed and SpecimenAcquitted; "
+            + "ground, on which kept biological evidence may go, with defendantNoticeProvedOn, attorneyNoticeMailedOn and courtNoticeMailedOn for SentenceServed, and for LimitationExpired where somebody was convicted, and retentionNoticeOn for SpecimenSentenceServed and SpecimenAcquitted (NotKept, where no law has it kept, takes none, and the prosecutor's document says so); none of them for a ReturnToOwner; "
             + "ownerNotice and ownerNoticeOn, how and when the owner of unclaimed property was told (AtRelease: at an arrest for a fine-only offense, with the day of the release; OwnerUnknownLowValue: not at all, with fairMarketValue, and not for a Destroy); fairMarketValue and saleNoticeOn for a Sale; "
-            + "returnNoticeOn, the agency's notice of how a firearm taken in an emergency detention is returned, for its Sale. ";
+            + "returnNoticeOn, the agency's notice of how a firearm taken in an emergency detention is returned, for its Sale; returnRequestedOn, the day of the written request for such a firearm, "
+            + "and ownershipContested, whether anyone contests who owns the item, for a ReturnToOwner. ";
         const string rules = "All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), "
             + "evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day";
         const string never = "), never a report or an order. ";
@@ -271,12 +275,14 @@ public static class EvidenceApiEndpoints
             .WithSummary("One request to dispose of evidence: its terms, its items, what each still needs, its sign-offs and decisions, and what was carried out")
             .WithDescription("Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on "
                 + "the terms in force, blockers the codes of the rules that would refuse its approval now (of a destruction that waits for its witness, their confirmation: not-approved is then an approval set aside, and the destruction has to be corrected before anyone approves the item again), isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), callerMayDecide that you may approve or deny it, and callerMayCarryOut that it is approved and you may carry it out now. "
+                + "Of a ReturnToOwner, terms.recipientNotShown says that it goes back to someone you may not see, recipientMergedSince that the name record was merged into another since the terms were set, and the blocker evidence.disposition.recipient that it is no longer in the name index. "
                 + "Where the state's law asks for more: mayGoOn is the first day it may be carried out, counted from the notices given, and no bar to approving it before; prosecutorMustAttest what the prosecutor's document must say, or their sign-off is still needed; "
                 + "attestationsNeeded what whoever carries it out confirms. "
                 + "outcome says who carried the item out, when and by which event of its chain; awaitsWitness that it is a destruction whose witness has not confirmed it, so that the item is not disposed of yet. "
                 + "stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class, custody reason or seizure basis, or that it was found after it was missing. It is then given again. "
                 + "partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references, "
-                + "prosecutor's particulars and what the state's law asks for are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it.");
+                + "prosecutor's particulars and what the state's law asks for are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it, "
+                + "who may see everyone the request gives, or gave before it was changed, its items back to.");
         dispositions.MapPost("/", async (RequestEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
             {
                 var opened = await sender.Send(new RequestEvidenceDispositionCommand(
@@ -285,7 +291,7 @@ public static class EvidenceApiEndpoints
             })
             .WithSummary("Ask to dispose of evidence, or to keep it: 201 with the request's id, its number and the items on it")
             .WithDescription($"Needs evidence.custody. 1 to {EvidenceDispositionRequest.MaxItems} items by itemIds, tags or both; an item is on one open request at a time. " + terms + refused
-                + "422 evidence.disposition.not-available for a ReturnToOwner, which is not offered yet. It moves no item: the request waits for "
+                + "It moves no item: the request waits for "
                 + "its sign-offs and an approval.");
         dispositions.MapPut("/{id:guid}", (Guid id, ChangeEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new ChangeDispositionRequestCommand(id, body.TermsVersion, Terms(body.Terms), body.AddItemIds, body.AddTags), ct))
@@ -310,17 +316,17 @@ public static class EvidenceApiEndpoints
                 sender.Send(new DecideEvidenceDispositionCommand(id, body.TermsVersion, Required(body.Approve, "approve"), body.ItemIds ?? [], body.Note), ct))
             .WithSummary("Approve or deny items of a request")
             .WithDescription("Needs evidence.approve-disposition and sight of all of the request (422 evidence.disposition.unseen). Nobody decides an item they asked for, signed off, let go of a hold on, or are named in a custody event of "
-                + "(422 evidence.separation-of-duties), whatever their role. An approval checks holds, retention and the law's floors again and needs every sign-off; a denial needs a note and takes the item off the "
+                + "(422 evidence.separation-of-duties), whatever their role. An approval checks holds, retention and the law's floors again and needs every sign-off, and whom a return goes back to still to be in the name index (422 evidence.disposition.recipient); a denial needs a note and takes the item off the "
                 + "request. " + awaits + refused + version);
         dispositions.MapPost("/{id:guid}/carry-out", (Guid id, CarryOutEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new CarryOutEvidenceDispositionCommand(id, body.TermsVersion, body.ItemIds ?? [], body.WitnessUserId, body.Receipt?.ToReceipt(),
-                    body.OccurredAt?.UtcDateTime, body.Reason, body.Attestations), ct))
+                    body.OccurredAt?.UtcDateTime, body.Reason, body.Attestations, body.Identification), ct))
             .WithSummary("Carry out approved items of a request: their custody ends, or a Retain keeps them until its day")
             .WithDescription($"Needs evidence.custody and sight of all of the request (422 evidence.disposition.unseen). 1 to {CarryOutEvidenceDispositionCommand.MaxItems} items. Whoever approved an item, or recorded the prosecutor's sign-off on it, neither carries it out "
                 + "nor witnesses it (422 evidence.separation-of-duties); whoever asked for it may. Everything is checked again as it is now, against the terms approved: a hold placed since, or a report or case reopened, refuses it, and so does an approval that no longer "
                 + "counts (evidence.disposition.not-approved). A Destroy takes witnessUserId, a user of GET /evidence/people, unless the agency's EvidenceDestructionWitness is NotRequired; the item is disposed of once they confirm it through "
                 + "/evidence/confirmations. A DeliverForDisposition, TransferPermanently or KeptByParty takes receipt: personName, needed unless the item is already with the party, their staff or badge personNumber, and the party's reference (not for KeptByParty, whose "
-                + "terms give it). attestations are those of the items' attestationsNeeded, each confirmed (422 with refusals, evidence.disposition.attestation, without; a 400 for one no item needs), and an item is not carried out before its mayGoOn (evidence.state). A field the kind does not take is a 400. occurredAt more than 15 minutes ago is a late entry and needs reason, and is never before the approval (422 evidence.disposition.before-approval). "
+                + "terms give it). A ReturnToOwner takes identification, the kind that whoever took the items showed, and never its number; receipt.personName is then who took them, where that was not the recipient (required for an organization); a recipient no longer in the name index is 422 evidence.disposition.recipient. attestations are those of the items' attestationsNeeded, each confirmed (422 with refusals, evidence.disposition.attestation, without; a 400 for one no item needs), and an item is not carried out before its mayGoOn (evidence.state). A field the kind does not take is a 400. occurredAt more than 15 minutes ago is a late entry and needs reason, and is never before the approval (422 evidence.disposition.before-approval). "
                 + "The request is Completed once nothing is left on it. " + rules + ", evidence.person.cannot-act of a witness who may not see the item" + never + version);
         dispositions.MapPost("/{id:guid}/cancel", (Guid id, CancelEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new CancelEvidenceDispositionCommand(id, body.Reason ?? ""), ct))
@@ -406,11 +412,26 @@ public static class EvidenceApiEndpoints
             })
             .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
             .WithSummary("Print the receipt of a recorded hand-off, for both to sign (records.print)")
-            .WithDescription("handOffs names each item and its CheckedOut or HandedOver event, 1 to "
+            .WithDescription("handOffs names each item and its CheckedOut or HandedOver event, or the ReleasedToOwner event of a return, 1 to "
                 + $"{RecordOutputs.MaxSubjects} items handed over in one act (else 422 evidence.receipt.several). For holders of evidence.custody, and for the person "
                 + "who has the items or recorded handing them over. Printed as a later correction left the hand-off; one withdrawn "
                 + "(evidence.receipt.withdrawn), set aside (evidence.receipt.set-aside) or to nobody else (evidence.receipt.not-a-hand-off) is a 422. "
-                + "The items' reports are named only when you may see them. Answers the PDF.");
+                + "The receipt of a return names whom the items went back to, who took them and what identification they showed: a victim with a pseudonym by "
+                + "the pseudonym, and a juvenile marked as one. It is not printed for someone who may not see another recipient, or one the request named before "
+                + "(422 evidence.disposition.unseen). The items' reports are named only when you may see them. Answers the PDF.");
+        items.MapPost("/{id:guid}/print", async (Guid id, PrintEvidenceChainRequest? body, ISender sender, CancellationToken ct) =>
+            {
+                var chain = await sender.Send(new PrintEvidenceChainCommand(id, body?.Recipient), ct);
+                return TypedResults.File(new RecordReportPdfDocument(chain).GeneratePdf(), Pdf, chain.FileName);
+            })
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
+            .WithSummary("Print an evidence item's chain of custody for court (records.print and evidence.read)")
+            .WithDescription("Its intake description, the values fixed at acceptance and what changed them, every entry of the chain with corrections and "
+                + "late entries marked, its holds, disposition requests with their sign-offs and decisions, and the completed audits and inventories that "
+                + "covered it. It first says whether the chain agrees with the tamper-evident audit trail, checked as it is printed: verified, not "
+                + "verified with each entry that failed, or could not be checked. It is printed whatever the answer. Everything is as its own page "
+                + "shows it to you; what you may not see is named as left out, and a victim with a pseudonym is named by it. The optional recipient, who "
+                + $"the copy is for, is at most {RecordOutputs.RecipientMaxLength} characters. Answers the PDF, logged under the output number it carries.");
     }
 
     private static void MapItems(RouteGroupBuilder items)
@@ -438,8 +459,8 @@ public static class EvidenceApiEndpoints
                 + "temporary location (dropOffLocationId, a drop locker) or to a custodian (custodianUserId) who is not you, with the values "
                 + "(a counted amount only for Currency, a gross weight only for Drugs) and, where the agency has the class witnessed, a witness "
                 + "who confirms through /evidence/confirmations. The tag is generated, or under PrePrinted the number on the bag (prePrintedTag). "
-                + "seizureBasis (a firearm or weapon) and isFromPawnshop (an item the agency recorded as stolen) are taken only where the "
-                + "agency's state records them, and required there. occurredAt more than 15 minutes ago is a late entry and needs reason. "
+                + "seizureBasis (a firearm or weapon) and isFromPawnshop (an item the agency recorded as stolen or recovered) are taken only "
+                + "where the agency's state records them, and required there. occurredAt more than 15 minutes ago is a late entry and needs reason. "
                 + "Answers 201 with the item's id and tag.");
         items.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetEvidenceItemQuery(id), ct) is { } item ? Results.Ok(item) : ApiProblems.NotFound("evidence item"))

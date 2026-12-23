@@ -206,6 +206,12 @@ public sealed class ReadToDecideCoverageTests
             ["Evidence/Dispositions/EvidenceDispositionChecks.cs"] = (8,
                 "Who the case officer of an item is (roadmap 1.11, D15), by the case, the officer of record or the author of the report it was taken "
                 + "in from: whether the caller may sign off, and which open requests they may read to do so. No answer names the officer or the report."),
+            ["Evidence/Prints/EvidencePrintRequests.cs"] = (1,
+                "The date of birth of whom an item went back to (roadmap 1.11, D17): whether they are a victim with a pseudonym on the item's "
+                + "report, so that the receipt prints the pseudonym. The receipt prints no date of birth."),
+            ["Evidence/Prints/PrintEvidenceChain.cs"] = (1,
+                "The date of birth of whom the chain says an item went back to (roadmap 1.11, D21): the pseudonym, as on the receipt, and whether the "
+                + "print is marked as naming a juvenile. The chain prints no date of birth."),
             ["Evidence/Items/EvidenceReportGuard.cs"] = (3,
                 "Whether the report an item written off was taken in from is still there: the item is refused as found, in words that name no report "
                 + "(roadmap 1.11, D16)."),
@@ -234,12 +240,20 @@ public sealed class ReadToDecideCoverageTests
             ["CourtOrderRegister/CourtOrderRepeat.cs"] = (2,
                 "The person of each arrest and citation the order takes away, now or again after a restore: whose filings and waiting proposals go with it. "
                 + "Nothing of it goes out: a refusal names the line and never the record (D25)."),
-            ["CourtOrderRegister/CourtOrderEvidence.cs"] = (1,
-                "Which incident a case on the order is about: whether its evidence is held refuses the order, and nothing of either goes out."),
+            ["CourtOrderRegister/CourtOrderEvidence.cs"] = (2,
+                "Which incident a case on the order is about, and which one an arrest on it was made on: whether evidence is held refuses the order, and nothing of either goes out."),
             ["CourtOrderRegister/CourtOrderInvolvements.cs"] = (3,
                 "The person's entries on a report the clerk can open, and which name records are the person: "
                 + "which entries a line takes off it, or that it is refused. Only the ids of the person's own entries are kept, on the line. And which "
                 + "report a case is of: whether a victim on it is kept from the clerk, so that they decide nothing about it."),
+            ["CourtOrderRegister/CourtOrderIdentities.cs"] = (6,
+                "Whether the person a line names is on its arrest or citation, still when the scope is declared or confirmed, and whether the name record to take "
+                + "their place still stands and is a person: the line is refused, or a line where either changed since is counted. No value of a name goes out."),
+            ["CourtOrderRegister/CourtOrderSourcedRows.cs"] = (9,
+                "Every detail of a name record learned from a line's arrest or citation, whoever's it stands on: how many wait for a decision, "
+                + "and their digests. A detail's words go out only for a name record, an address and a contact the reader can open "
+                + "(ShownAsync), and only with name.read; the rest are counted. One on a deleted name record goes out as well, since the order reaches it, "
+                + "without that record's number and name for a reader who may not see deleted names."),
             ["CourtOrderRegister/CourtOrderPersonTerms.cs"] = (1,
                 "The person's names, dates and numbers (ReleaseDecideReads), and what a report they are taken out of copied of them: which places "
                 + "are marked in a text the clerk can already open, for a reader of name records only, and whether they made a records request. "

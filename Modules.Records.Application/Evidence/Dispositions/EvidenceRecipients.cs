@@ -1,0 +1,218 @@
+using FluentValidation;
+using FluentValidation.Results;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Names.Merging;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+
+namespace Modules.Records.Application.Evidence.Dispositions;
+
+/// <summary>Whom a return goes back to, as the name index has them now.</summary>
+/// <param name="NameId">Their record: the one a merge left, where it was merged since.</param>
+/// <param name="Name">Their name, as the index lists it.</param>
+/// <param name="IsOrganization">Someone else takes the item for it.</param>
+internal sealed record EvidenceRecipient(Guid NameId, string Name, bool IsOrganization);
+
+/// <summary>
+/// Whom a return of evidence goes back to (roadmap 1.11, D17): a person or an organization of the name index the caller can find there, by
+/// default the owner the report records. A victim whose pseudonym the screens show (1.27) is found, and shown, only where the caller may see
+/// the true name.
+/// </summary>
+internal static class EvidenceRecipients
+{
+    private const string NotFoundMessage = "That person or organization was not found in the name index.";
+
+    internal const string GoneMessage = "Whom the items go back to is no longer in the name index. Restore the record, or change who they go back to.";
+
+    /// <summary>The recipient as the caller may name them, or a refusal in the words of one that does not exist.</summary>
+    public static async Task<EvidenceRecipient> RequireAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, Guid nameId, CancellationToken cancellationToken) =>
+        await FindAsync(db, user, jurisdictionId, nameId, cancellationToken)
+        ?? throw new ValidationException([new ValidationFailure($"Terms.{nameof(EvidenceDispositionTerms.RecipientNameId)}", NotFoundMessage)]);
+
+    /// <summary>The recipient, by the record theirs was merged into, or null for one the caller cannot find.</summary>
+    public static async Task<EvidenceRecipient?> FindAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, Guid nameId, CancellationToken cancellationToken)
+    {
+        if (!db.Access.CanReadNames || await ActiveNames.FindAsync(db, nameId, jurisdictionId, cancellationToken) is not { } name
+            || await IsHiddenAsync(db, user, name.Id, cancellationToken))
+            return null;
+        return new EvidenceRecipient(name.Id, Display(name), name.NameType == NameTypes.Business);
+    }
+
+    /// <summary>
+    /// The one owner recorded for all of <paramref name="items"/> on the reports they were taken in from, or null: none recorded, more than one,
+    /// or one the caller would not find, which reads the same.
+    /// </summary>
+    public static async Task<Guid?> OwnerOnReportsAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid agencyId, Guid jurisdictionId, IReadOnlyCollection<EvidenceItem> items,
+        CancellationToken cancellationToken)
+    {
+        if (items.Count == 0 || !db.Access.CanReadProperty)
+            return null;
+        var reports = items.Select(i => (i.OwnerType, i.OwnerId)).Distinct().ToList();
+        var visible = await EvidenceItemViews.VisibleReportsAsync(db, reports, cancellationToken);
+        if (reports.Any(r => !visible.Contains(r.OwnerId)))
+            return null;
+        var (reportIds, propertyIds) = (reports.Select(r => r.OwnerId).ToList(), items.Select(i => i.PropertyItemId).Distinct().ToList());
+        var owners = (await db.PropertyInvolvements.AsNoTracking()
+                .Where(p => p.AgencyId == agencyId && reportIds.Contains(p.OwnerId) && propertyIds.Contains(p.PropertyItemId))
+                .Select(p => new { p.OwnerId, p.PropertyItemId, p.OwnerNameId })
+                .ToListAsync(cancellationToken))
+            .ToLookup(p => (p.OwnerId, p.PropertyItemId), p => p.OwnerNameId);
+        // An entry with no owner on any of them says that nobody recorded who that one goes back to.
+        var named = items.SelectMany(i => owners[(i.OwnerId, i.PropertyItemId)].DefaultIfEmpty()).Distinct().ToList();
+        return named is [{ } owner] ? (await FindAsync(db, user, jurisdictionId, owner, cancellationToken))?.NameId : null;
+    }
+
+    /// <summary>
+    /// Whether the recipient is out of the caller's sight: they read no names, may not see this one, or the screens hide the victim it is. One
+    /// deleted from the index is not: the request itself says who they were.
+    /// </summary>
+    public static async Task<bool> IsUnseenAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, Guid nameId, CancellationToken cancellationToken) =>
+        (await UnseenAsync(db, user, jurisdictionId, [nameId], cancellationToken)).Contains(nameId);
+
+    /// <summary>Which of <paramref name="nameIds"/> are out of the caller's sight, as <see cref="IsUnseenAsync"/> says of one.</summary>
+    public static async Task<IReadOnlySet<Guid>> UnseenAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        if (nameIds.Count == 0)
+            return new HashSet<Guid>();
+        if (!db.Access.CanReadNames)
+            return nameIds.ToHashSet();
+        var ids = nameIds.Distinct().ToList();
+        // The visibility filter alone decides here: a deleted name keeps who may see it.
+        var visible = await db.Names.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
+            .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id))
+            .Select(n => n.Id)
+            .ToListAsync(cancellationToken);
+        var unseen = ids.Except(visible).ToHashSet();
+        foreach (var id in visible)
+            if (await IsHiddenAsync(db, user, id, cancellationToken))
+                unseen.Add(id);
+        return unseen;
+    }
+
+    /// <summary>
+    /// Which of <paramref name="requestIds"/> give, or in an earlier version gave, their items back to someone out of the caller's sight. What was
+    /// typed on those (a reason, a note, a condition) may name that person, so it is withheld whole.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> RequestsWithUnseenAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, IReadOnlyCollection<Guid> requestIds, CancellationToken cancellationToken)
+    {
+        if (requestIds.Count == 0)
+            return new HashSet<Guid>();
+        var agencyId = db.Access.AgencyId;
+        var named = (await db.EvidenceDispositionRequests.AsNoTracking()
+                .Where(r => r.AgencyId == agencyId && requestIds.Contains(r.Id) && r.RecipientNameId != null)
+                .SelectMany(r => r.TermsVersions, (r, t) => new { r.Id, r.RecipientNameId, Named = t.RecipientNameId })
+                .ToListAsync(cancellationToken))
+            .SelectMany(r => new[] { (r.Id, Name: r.RecipientNameId), (r.Id, Name: r.Named) })
+            .Where(r => r.Name is not null).Select(r => (r.Id, Name: r.Name!.Value)).Distinct().ToList();
+        var survivors = await SurvivorsAsync(db, jurisdictionId, named.Select(r => r.Name).ToList(), cancellationToken);
+        var unseen = await UnseenAsync(db, user, jurisdictionId, survivors.Values.Distinct().ToList(), cancellationToken);
+        return named.Where(r => unseen.Contains(survivors[r.Name])).Select(r => r.Id).ToHashSet();
+    }
+
+    /// <summary>
+    /// Whom the item of a chain went back to (D17), by the name record its request has now, and whether the caller may see them. It goes back
+    /// once, so one answer does for the chain.
+    /// </summary>
+    /// <returns>That person, null when it went back to nobody or nobody can be found; whether they are hidden from the caller; and whether what was
+    /// typed of the return is, as anyone its request ever named is.</returns>
+    public static async Task<(Guid? Recipient, bool IsHidden, bool AreWordsHidden)> OfChainAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid agencyId, IReadOnlyList<EvidenceCustodyEvent> events, CancellationToken cancellationToken)
+    {
+        if (events.FirstOrDefault(e => e.Kind == EvidenceCustodyKind.ReleasedToOwner)?.DispositionRequestId is not { } requestId)
+            return (null, false, false);
+        var recipient = await db.EvidenceDispositionRequests.AsNoTracking()
+            .Where(r => r.AgencyId == agencyId && r.Id == requestId)
+            .Select(r => new { r.JurisdictionId, r.RecipientNameId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (recipient?.RecipientNameId is not { } nameId)
+            return (null, true, true);
+        // By the record it was merged into, as for the words, should the request not have followed a merge.
+        var person = (await SurvivorsAsync(db, recipient.JurisdictionId, [nameId], cancellationToken))[nameId];
+        return await IsUnseenAsync(db, user, recipient.JurisdictionId, person, cancellationToken)
+            ? (person, true, true)
+            : (person, false, (await RequestsWithUnseenAsync(db, user, recipient.JurisdictionId, [requestId], cancellationToken)).Count > 0);
+    }
+
+    /// <summary>Records on the request's audit row that the true names of victims with a pseudonym among <paramref name="shown"/> were shown (1.27).</summary>
+    public static Task RecordShownAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyCollection<Guid> shown, CancellationToken cancellationToken) =>
+        shown.Count == 0 ? Task.CompletedTask : ScreenPseudonyms.PeopleAsync(db, user, shown, cancellationToken);
+
+    /// <summary>
+    /// The record each of <paramref name="nameIds"/> was merged into, at the end of the chain, or itself. Read past the caller's sight, to decide
+    /// with (<see cref="UnseenAsync"/>).
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, Guid>> SurvivorsAsync(
+        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        var survivors = nameIds.Distinct().ToDictionary(id => id, id => id);
+        for (var link = 0; link < ActiveNames.MaxChain && survivors.Count > 0; link++)
+        {
+            var at = survivors.Values.Distinct().ToList();
+            var merged = await db.Names.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).AsNoTracking()
+                .Where(n => n.JurisdictionId == jurisdictionId && at.Contains(n.Id) && n.MergedIntoNameId != null)
+                .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value })
+                .ToDictionaryAsync(n => n.Id, n => n.Into, cancellationToken);
+            if (merged.Count == 0)
+                break;
+            foreach (var (id, survivor) in survivors.ToList())
+                if (merged.TryGetValue(survivor, out var into))
+                    survivors[id] = into;
+        }
+        return survivors;
+    }
+
+    /// <summary>
+    /// The requests of the caller's agency to give evidence back to <paramref name="nameId"/>, open or closed, with an item they see; null for
+    /// someone who does not work on such requests, who is never told that there are any.
+    /// </summary>
+    public static IQueryable<EvidenceDispositionRequest>? RequestsTo(IApplicationDbContext db, ICurrentUserContext user, Guid nameId)
+    {
+        var agencyId = db.Access.AgencyId;
+        if (agencyId == Guid.Empty || !user.HasPermission(Permissions.EvidenceRead)
+            || !(user.HasPermission(Permissions.EvidenceCustody) || user.HasPermission(Permissions.EvidenceApproveDisposition)))
+            return null;
+        var visible = EvidenceItemRules.Visible(db, agencyId).Select(i => i.Id);
+        return db.EvidenceDispositionRequests.AsNoTracking()
+            .Where(r => r.AgencyId == agencyId && r.RecipientNameId == nameId && r.Items.Any(i => visible.Contains(i.EvidenceItemId)));
+    }
+
+    /// <summary>The records merged into <paramref name="nameId"/>, at any link of the chain, read past the caller's sight.</summary>
+    public static async Task<IReadOnlySet<Guid>> MergedIntoAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid nameId, CancellationToken cancellationToken)
+    {
+        var all = new HashSet<Guid>();
+        var into = new List<Guid> { nameId };
+        for (var link = 0; link < ActiveNames.MaxChain && into.Count > 0; link++)
+        {
+            var next = await db.Names.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).AsNoTracking()
+                .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId != null && into.Contains(n.MergedIntoNameId.Value))
+                .Select(n => n.Id)
+                .ToListAsync(cancellationToken);
+            into = next.Where(all.Add).ToList();
+        }
+        return all;
+    }
+
+    /// <summary>The screens show them to this caller by a pseudonym, on whichever incident the victim has it.</summary>
+    private static async Task<bool> IsHiddenAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid nameId, CancellationToken cancellationToken) =>
+        await ScreenPseudonyms.ForNameAsync(db, user, nameId, cancellationToken) is { Hide: true };
+
+    /// <summary>As the name index lists them: last name first.</summary>
+    internal static string Display(Name name) =>
+        name.NameType == NameTypes.Business || string.IsNullOrWhiteSpace($"{name.FirstName}{name.MiddleName}")
+            ? name.LastOrBusinessName.Trim()
+            : $"{name.LastOrBusinessName.Trim()}, {string.Join(' ', new[] { name.FirstName, name.MiddleName }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()))}";
+}

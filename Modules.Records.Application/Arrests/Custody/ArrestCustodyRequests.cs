@@ -236,12 +236,16 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, TimeProvid
         };
     }
 
-    private static string? FoundBefore(string? type, ArrestCustodyEntry record, DateTime arrestedAtUtc, AgencySettings settings) =>
-        record.ProbableCauseAtUtc < CustodyTimes.Minute(arrestedAtUtc)
-        && !(type is not null && ArrestWarrantTypes.FromSetting(settings.Effective(ConfigurationKeys.ArrestWarrantTypes)).Contains(type))
-            ? "Probable cause is recorded as found before the arrest, as it is for a warrant, so no release limit runs. If there was no warrant, " +
-              "correct that time."
-            : null;
+    private static string? FoundBefore(string? type, ArrestCustodyEntry record, DateTime arrestedAtUtc, AgencySettings settings)
+    {
+        if (!(record.ProbableCauseAtUtc < CustodyTimes.Minute(arrestedAtUtc))
+            || (type is not null && ArrestWarrantTypes.FromSetting(settings.Effective(ConfigurationKeys.ArrestWarrantTypes)).Contains(type)))
+            return null;
+        // Only an agency that has a release limit is told that none runs.
+        var limits = ArrestsHeld.Limits(settings);
+        var none = (limits.MisdemeanorReleaseHours ?? limits.FelonyReleaseHours) is null ? "" : ", so no release limit runs";
+        return $"Probable cause is recorded as found before the arrest, as it is for a warrant{none}. If there was no warrant, correct that time.";
+    }
 }
 
 public sealed class SaveArrestCustodyHandler(

@@ -417,6 +417,207 @@ public sealed class CourtOrderTests
             order.AddScopeLine(CourtOrders.NameRecord, Guid.NewGuid(), 5, CourtOrders.Restrict, null, null, null, Clerk, Now)));
     }
 
+    // ---- Mistaken identity (D17) ----
+
+    private static readonly CourtOrderIdentity GaveAName = new(CourtOrders.GivenFalsely);
+    private static readonly string Read = new('a', CourtOrders.DigestLength);
+
+    /// <summary>An order for mistaken identity with one line, on which <paramref name="person"/> was wrongly named.</summary>
+    private static (CourtOrder Order, CourtOrderScopeLine Line) Mistaken(
+        Guid person, CourtOrderIdentity? identity = null, string recordType = CourtOrders.ArrestRecord)
+    {
+        var order = Log(CourtOrderKinds.TexasExpunctionIdentity);
+        order.AddScopeLine(recordType, Guid.NewGuid(), 41, CourtOrders.ReIdentify, person, null, null, Clerk, Now,
+            involvementIds: recordType == CourtOrders.IncidentRecord ? [Guid.NewGuid()] : null, identity: identity ?? GaveAName);
+        return (order, Assert.Single(order.ScopeLines));
+    }
+
+    private static CourtOrderRowChoice Choice(Guid row, string decision, char read = 'a') => new(row, new string(read, CourtOrders.DigestLength), decision);
+
+    [Fact]
+    public void Taking_a_wrongly_named_person_off_a_record_says_whom_and_how_it_happened()
+    {
+        var order = Log(CourtOrderKinds.TexasExpunctionIdentity);
+        void Add(Guid? person, CourtOrderIdentity? identity) => order.AddScopeLine(
+            CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.ReIdentify, person, null, null, Clerk, Now, identity: identity);
+
+        Assert.Equal("court-order.person", Code(() => Add(null, GaveAName)));
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => Add(Guid.NewGuid(), null)));
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => Add(Guid.NewGuid(), new CourtOrderIdentity(null))));
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => Add(Guid.NewGuid(), new CourtOrderIdentity("Unknown"))));
+        Assert.Empty(order.ScopeLines);
+
+        foreach (var basis in CourtOrders.IdentityBases)
+            Add(Guid.NewGuid(), new CourtOrderIdentity(basis));
+        Assert.Equal(CourtOrders.IdentityBases, order.ScopeLines.Select(l => l.IdentityBasis));
+        Assert.All(order.ScopeLines, l => Assert.Null(l.SubstituteNameId)); // nobody knows who it was: the place is left empty
+    }
+
+    [Fact]
+    public void Whoever_takes_the_persons_place_is_somebody_else()
+    {
+        var person = Guid.NewGuid();
+        Assert.Equal(CourtOrders.SubstituteCode, Code(() => Mistaken(person, GaveAName with { SubstituteNameId = person })));
+        Assert.Equal(CourtOrders.SubstituteCode, Code(() => Mistaken(person, GaveAName with { SubstituteNameId = Guid.Empty })));
+
+        var substitute = Guid.NewGuid();
+        var (order, line) = Mistaken(person, GaveAName with { SubstituteNameId = substitute });
+        Assert.Equal(substitute, line.SubstituteNameId);
+        Assert.Equal(CourtOrders.SubstituteCode, Code(() => order.ChangeScopeLine(
+            line.Id, CourtOrders.ReIdentify, substitute, null, null, identity: GaveAName with { SubstituteNameId = substitute })));
+        Assert.Equal(person, line.PersonNameId);
+    }
+
+    [Fact]
+    public void A_name_record_the_order_removes_cannot_take_the_persons_place()
+    {
+        var (person, substitute) = (Guid.NewGuid(), Guid.NewGuid());
+        var (order, line) = Mistaken(person);
+        order.AddScopeLine(CourtOrders.NameRecord, substitute, 88, CourtOrders.Remove, null, null, null, Clerk, Now);
+
+        Assert.True(order.RemovesName(substitute));
+        Assert.False(order.RemovesName(person));
+        Assert.Equal(CourtOrders.SubstituteCode, Code(() => order.ChangeScopeLine(
+            line.Id, CourtOrders.ReIdentify, person, null, null, identity: GaveAName with { SubstituteNameId = substitute })));
+        Assert.Null(line.SubstituteNameId);
+    }
+
+    [Fact]
+    public void Only_an_arrest_says_whether_its_protection_order_named_the_wrong_person()
+    {
+        var said = GaveAName with { ProtectionOrderNamedWrongPerson = true };
+        Assert.True(Mistaken(Guid.NewGuid(), said).Line.ProtectionOrderNamedWrongPerson);
+        Assert.Null(Mistaken(Guid.NewGuid(), said, CourtOrders.CitationRecord).Line.ProtectionOrderNamedWrongPerson);
+        Assert.Null(Mistaken(Guid.NewGuid(), said, CourtOrders.IncidentRecord).Line.ProtectionOrderNamedWrongPerson);
+    }
+
+    [Fact]
+    public void Nothing_of_a_mistaken_identity_stays_on_a_line_of_another_disposition()
+    {
+        // No kind of today has both, so the line is one of another disposition from the start.
+        var order = Log();
+        order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Remove, null, null, null, Clerk, Now,
+            identity: new CourtOrderIdentity(CourtOrders.ClericalError, Guid.NewGuid(), true));
+
+        var line = Assert.Single(order.ScopeLines);
+        Assert.Equal((null, null, null), (line.IdentityBasis, line.SubstituteNameId, line.ProtectionOrderNamedWrongPerson));
+        Assert.Equal(CourtOrders.RowsCode, Code(() => order.DecideRows(line.Id, [Choice(Guid.NewGuid(), CourtOrders.KeepRow)])));
+    }
+
+    [Fact]
+    public void A_wrongly_named_person_is_taken_off_a_report_entry_by_entry()
+    {
+        var order = Log(CourtOrderKinds.TexasExpunctionIdentity);
+        Assert.Equal(CourtOrders.InvolvementCode, Code(() => order.AddScopeLine(
+            CourtOrders.IncidentRecord, Guid.NewGuid(), 9, CourtOrders.ReIdentify, Guid.NewGuid(), null, null, Clerk, Now, identity: GaveAName)));
+        var (entry, line) = (Guid.NewGuid(), Guid.Empty);
+        line = order.AddScopeLine(CourtOrders.IncidentRecord, Guid.NewGuid(), 9, CourtOrders.ReIdentify, Guid.NewGuid(), null, null, Clerk, Now,
+            involvementIds: [entry], identity: GaveAName);
+        Assert.Equal(entry, Assert.Single(order.ScopeLines.Single(l => l.Id == line).Involvements).InvolvementId);
+    }
+
+    [Fact]
+    public void Each_detail_is_named_once_with_what_was_read_and_moves_only_to_somebody()
+    {
+        var person = Guid.NewGuid();
+        var (order, line) = Mistaken(person);
+        var row = Guid.NewGuid();
+        void Refused(params CourtOrderRowChoice[] choices) => Assert.Equal(CourtOrders.RowsCode, Code(() => order.DecideRows(line.Id, choices)));
+
+        Refused();
+        Refused(Choice(Guid.Empty, CourtOrders.KeepRow));
+        Refused(new CourtOrderRowChoice(row, "abc", CourtOrders.KeepRow));
+        Refused(Choice(row, CourtOrders.KeepRow), Choice(row, CourtOrders.DeleteRow));
+        Refused(Choice(row, "Hide"));
+        Refused(Choice(row, CourtOrders.MoveRow)); // the line names nobody to move it to
+        Refused([.. Enumerable.Range(0, CourtOrders.MaxLineRows + 1).Select(_ => Choice(Guid.NewGuid(), CourtOrders.KeepRow))]);
+        Assert.Empty(line.RowDecisions);
+
+        order.ChangeScopeLine(line.Id, CourtOrders.ReIdentify, person, null, null, identity: GaveAName with { SubstituteNameId = Guid.NewGuid() });
+        order.DecideRows(line.Id, [Choice(row, CourtOrders.MoveRow)]);
+        var decided = Assert.Single(line.RowDecisions);
+        Assert.Equal((line.Id, row, CourtOrders.MoveRow, Read), (decided.LineId, decided.RowId, decided.Decision, decided.Digest));
+
+        order.DecideRows(line.Id, [Choice(row, CourtOrders.DeleteRow, read: 'b')]); // the last word holds, for the content it was given on
+        Assert.Same(decided, Assert.Single(line.RowDecisions));
+        Assert.Equal((CourtOrders.DeleteRow, 'b'), (decided.Decision, decided.Digest[0]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Deciding_a_detail_opens_a_scope_the_second_person_has_or_would_have_confirmed(bool confirmed)
+    {
+        var (order, line) = Mistaken(Guid.NewGuid());
+        var row = Guid.NewGuid();
+        order.DecideRows(line.Id, [Choice(row, CourtOrders.KeepRow)]);
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        if (confirmed)
+            order.Confirm(order.ScopeVersion, Supervisor, anotherUserRequired: true, Now, undecidedCandidates: 0);
+        var (status, scope) = (order.Status, order.ScopeVersion);
+
+        order.DecideRows(line.Id, [Choice(row, CourtOrders.KeepRow)]); // said already: nothing to confirm again
+        Assert.Equal((status, scope), (order.Status, order.ScopeVersion));
+
+        order.DecideRows(line.Id, [Choice(row, CourtOrders.DeleteRow)]);
+        Assert.Equal(CourtOrders.Received, order.Status);
+        Assert.NotEqual(scope, order.ScopeVersion);
+        Assert.Null(order.ConfirmedByUserId);
+    }
+
+    [Fact]
+    public void What_was_decided_about_the_details_holds_only_for_the_same_people_and_the_same_mistake()
+    {
+        var (person, substitute) = (Guid.NewGuid(), Guid.NewGuid());
+        var identity = GaveAName with { SubstituteNameId = substitute };
+
+        int LeftAfter(Guid thenPerson, CourtOrderIdentity thenIdentity, string? note = null)
+        {
+            var (order, line) = Mistaken(person, identity);
+            order.DecideRows(line.Id, [Choice(Guid.NewGuid(), CourtOrders.MoveRow)]);
+            order.ChangeScopeLine(line.Id, CourtOrders.ReIdentify, thenPerson, note, null, identity: thenIdentity);
+            return line.RowDecisions.Count;
+        }
+
+        Assert.Equal(1, LeftAfter(person, identity, "Told the court clerk."));
+        Assert.Equal(1, LeftAfter(person, identity with { ProtectionOrderNamedWrongPerson = true }));
+        Assert.Equal(0, LeftAfter(Guid.NewGuid(), identity));
+        Assert.Equal(0, LeftAfter(person, identity with { Basis = CourtOrders.ClericalError }));
+        Assert.Equal(0, LeftAfter(person, identity with { SubstituteNameId = Guid.NewGuid() }));
+        Assert.Equal(0, LeftAfter(person, identity with { SubstituteNameId = null }));
+    }
+
+    [Fact]
+    public void A_line_from_before_the_question_was_asked_has_to_answer_it_before_anybody_approves_it()
+    {
+        var (order, line) = Mistaken(Guid.NewGuid());
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        Unsay(line);
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => order.Confirm(order.ScopeVersion, Supervisor, anotherUserRequired: true, Now, undecidedCandidates: 0)));
+
+        order.ReopenScope();
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0)));
+        // Nor is a detail decided before: the answer would clear it again.
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => order.DecideRows(line.Id, [Choice(Guid.NewGuid(), CourtOrders.KeepRow)])));
+        order.ChangeScopeLine(line.Id, CourtOrders.ReIdentify, line.PersonNameId, null, null, identity: GaveAName);
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        Assert.Equal(CourtOrders.Scoped, order.Status);
+
+        // As the database holds a line of PR 2, which had no such column.
+        static void Unsay(CourtOrderScopeLine line) =>
+            typeof(CourtOrderScopeLine).GetProperty(nameof(CourtOrderScopeLine.IdentityBasis))!.SetValue(line, null);
+    }
+
+    [Fact]
+    public void A_closed_order_decides_no_more_details()
+    {
+        var (order, line) = Mistaken(Guid.NewGuid());
+        order.ProposeClose(CourtOrders.Withdrawn, "The court set it aside.", Clerk, Now, undecidedCandidates: 0);
+        order.ConfirmClose(CourtOrders.Withdrawn, Supervisor, anotherUserRequired: true, Now, undecidedCandidates: 0);
+
+        Assert.Equal("court-order.status", Code(() => order.DecideRows(line.Id, [Choice(Guid.NewGuid(), CourtOrders.KeepRow)])));
+    }
+
     // ---- Two people (D6, D32) ----
 
     private static CourtOrder Scoped()

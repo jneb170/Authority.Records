@@ -620,6 +620,8 @@ public sealed class GetRecordRelationshipsHandlerTests
         public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
         public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
         public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
+        public DbSet<JurisdictionPicklist> JurisdictionPicklists => throw new NotImplementedException();
+        public DbSet<JurisdictionPicklistCopy> JurisdictionPicklistCopies => throw new NotImplementedException();
         public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
         public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();
         public DbSet<LocationInvolvement> LocationInvolvements => throw new NotImplementedException();
@@ -649,6 +651,7 @@ public sealed class GetRecordRelationshipsHandlerTests
 
             modelBuilder.Ignore<NameProposedUpdate>();
             modelBuilder.Ignore<CourtOrderLineInvolvement>();
+            modelBuilder.Ignore<CourtOrderLineRowDecision>();
             // Victim pseudonyms (roadmap 1.27): read by the incident's screens; mapped as in AppDbContext.
             modelBuilder.Entity<VictimPseudonym>(b =>
             {

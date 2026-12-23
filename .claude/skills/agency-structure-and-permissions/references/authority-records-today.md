@@ -96,8 +96,8 @@ with a reason, `.delete` deletes and restores, and nothing asks `.manage` before
 `audit.read`, `audit.manage` (1.4 PR 5c: the audit settings, and the audit-read and integrity rows of the log; Admin
 only by default, not Command), `super.audit-read`, `super.audit-manage` (the same for the Super log)
 and `super.jurisdictions` for the Super role, and
-`jurisdiction.agency-setup` (1.26) and `jurisdiction.settings` (3.11: the region's own setting values and locks, name
-auto-linking and the Google Maps key) for a jurisdiction admin: the Admin role of a user with no home agency,
+`jurisdiction.agency-setup` (1.26) and `jurisdiction.settings` (3.11: the region's own setting values and locks, the
+picklists it publishes to its agencies, name auto-linking and the Google Maps key) for a jurisdiction admin: the Admin role of a user with no home agency,
 whatever agency they are working in (`RolePermissions.IsGrantedInJurisdiction`). The jurisdiction-level ones
 (`Permissions.IsJurisdictionLevel`: `super.*` and `jurisdiction.*`) are in no module and no agency role.
 `RolePermissions` is the default role set: since 1.3 PR 6, thirteen agency roles (Admin, Command, Supervisor, Officer,
@@ -464,7 +464,7 @@ settings (D20, CJIS AU-9(4)).
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No alerting or audit search yet (1.4 PR 5e and 6) | Every request, refusal, sign-in and account change is recorded and MAC-chained, and access rows are kept for the agency's retention, but a break is found only in the logs and the Integrity rows, with no banner, alert or search screen yet |
 | `Admin` doubles as "sees everything" only where an agency lets it | The Admin default holds no restricted access, and `user-admin-restricted` lists (Warn) or refuses (Enforce) a role or user that administers users or roles and holds restricted access |
-| Evidence custody is partly built | 1.11 has the `evidence.*` permissions, the `EvidenceTechnician` role's custody grants, the `evidence` module, the evidence item with its chain, holds and retention, and a disposal asked for, signed off, approved and carried out with the separation rules of D15 (by user id, with no exception for a role: `EvidenceSeparation`, `EvidenceDispositionRequest.CarryOutProblems`); the state's rules and the return to the owner come with PR 5b, the disposal screens with PR 10 |
+| Evidence custody is partly built | 1.11 has the `evidence.*` permissions, the `EvidenceTechnician` role's custody grants, the `evidence` module, the evidence item with its chain, holds and retention, and a disposal asked for, signed off, approved and carried out with the separation rules of D15 (by user id, with no exception for a role: `EvidenceSeparation`, `EvidenceDispositionRequest.CarryOutProblems`), the state's rules and the return to the owner included; whoever may not see the person an item goes back to (`EvidenceRecipients`) neither changes, approves nor carries out the request. The disposal screens come with PR 10 |
 
 The demo signs visitors in as `Supervisor`. Any change here must keep the public demo
 usable: seed the demo role bundle with enough permissions to explore, and none of the

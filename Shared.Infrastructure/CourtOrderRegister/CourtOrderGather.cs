@@ -16,6 +16,41 @@ internal static class CourtOrderGather
 {
     private static readonly CourtOrderKeyRule[] Follows = [CourtOrderKeyRule.GoesWith];
 
+    /// <summary>The records a reader opens as one: who may open them is who may read the texts of what belongs to them.</summary>
+    internal static readonly IReadOnlySet<string> OpenedWhole = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Incidents", "Arrests", "Citations", "Cases", "Warrants", "ProtectionOrders", "FieldContacts", "ReleaseRequests", "CallsForService",
+    };
+
+    /// <summary>What each of <paramref name="rows"/> belongs to, and what that does, up to the records a reader opens as one.</summary>
+    public static async Task<Dictionary<(string Table, Guid Id), List<(string Table, Guid Id)>>> OwnersAsync(
+        AppDbContext db, CourtOrderWalk walk, IReadOnlyCollection<(string Table, Guid Id)> rows, CancellationToken cancellationToken)
+    {
+        var owners = rows.ToDictionary(r => r, _ => new List<(string Table, Guid Id)>());
+        var next = rows;
+        while (next.Count > 0)
+        {
+            var found = new List<(string Table, Guid Id)>();
+            foreach (var group in next.Where(r => !OpenedWhole.Contains(r.Table)).GroupBy(r => r.Table).ToList())
+            {
+                var ids = group.Select(r => r.Id).ToList();
+                // A narrative belongs to the reports that link to it.
+                var links = group.Key == "Narratives"
+                    ? (await db.NarrativeLinks.IgnoreQueryFilters().AsNoTracking().Where(l => ids.Contains(l.NarrativeId))
+                        .Select(l => new { l.NarrativeId, l.Id }).ToListAsync(cancellationToken)).Select(l => (Id: l.NarrativeId, Of: "NarrativeLinks", OfId: l.Id)).ToList()
+                    : await walk.OwnersAsync(group.Key, ids, cancellationToken);
+                foreach (var (id, of, ofId) in links)
+                {
+                    owners[(group.Key, id)].Add((of, ofId));
+                    if (owners.TryAdd((of, ofId), []))
+                        found.Add((of, ofId));
+                }
+            }
+            next = found;
+        }
+        return owners;
+    }
+
     /// <summary>
     /// Narratives and photographs live while a link to them does. A narrative goes with its last link. A photograph goes when it
     /// was the removed arrest's and no other arrest's, with its link to the person's name record; one that is another arrest's

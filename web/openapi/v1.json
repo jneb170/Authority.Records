@@ -241,6 +241,12 @@
               "string"
             ]
           },
+          "identityBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "instruction": {
             "type": [
               "null",
@@ -270,6 +276,12 @@
               "string"
             ]
           },
+          "protectionOrderNamedWrongPerson": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "recordId": {
             "format": "uuid",
             "type": [
@@ -287,6 +299,13 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "substituteNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
             ]
           }
         },
@@ -615,6 +634,55 @@
           "isSwitchedOn",
           "isEnabled",
           "version"
+        ],
+        "type": "object"
+      },
+      "AgencyRegionItemDto": {
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "ownLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "itemId",
+          "label",
+          "isActive",
+          "ownLabel"
+        ],
+        "type": "object"
+      },
+      "AgencyRegionPicklistDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgencyRegionItemDto"
+            },
+            "type": "array"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "published": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "published",
+          "locked",
+          "items"
         ],
         "type": "object"
       },
@@ -4659,6 +4727,16 @@
               "array"
             ]
           },
+          "identification": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceIdentification"
+              }
+            ]
+          },
           "itemIds": {
             "items": {
               "format": "uuid",
@@ -6491,6 +6569,12 @@
               "string"
             ]
           },
+          "identityBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "instruction": {
             "type": [
               "null",
@@ -6520,10 +6604,23 @@
               "string"
             ]
           },
+          "protectionOrderNamedWrongPerson": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "retainClosed": {
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "substituteNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
             ]
           }
         },
@@ -9133,6 +9230,146 @@
         ],
         "type": "object"
       },
+      "CourtOrderLineRowBody": {
+        "properties": {
+          "decision": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "digest": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "rowId",
+          "digest",
+          "decision"
+        ],
+        "type": "object"
+      },
+      "CourtOrderLineRowDto": {
+        "properties": {
+          "allowedDecisions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "decision": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "digest": {
+            "type": "string"
+          },
+          "isNameDeleted": {
+            "type": "boolean"
+          },
+          "isRemoved": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "rowId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "suggestedDecision": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rowId",
+          "kind",
+          "nameId",
+          "nameRecordNumber",
+          "name",
+          "isNameDeleted",
+          "text",
+          "isRemoved",
+          "recordedAtUtc",
+          "digest",
+          "allowedDecisions",
+          "suggestedDecision",
+          "decision"
+        ],
+        "type": "object"
+      },
+      "CourtOrderLineRowsDto": {
+        "properties": {
+          "goWithThePerson": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "hidden": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "hiddenUndecided": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderLineRowDto"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "goWithThePerson",
+          "hidden",
+          "hiddenUndecided",
+          "rows"
+        ],
+        "type": "object"
+      },
       "CourtOrderListItemDto": {
         "properties": {
           "daysLeft": {
@@ -9425,6 +9662,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "identityBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "instruction": {
             "type": [
               "null",
@@ -9449,6 +9692,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "protectionOrderNamedWrongPerson": {
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "readable": {
@@ -9479,6 +9728,20 @@
               "null",
               "boolean"
             ]
+          },
+          "substituteNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "undecidedRows": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -9495,7 +9758,11 @@
           "allowedDispositions",
           "addedAtUtc",
           "addedByName",
-          "involvementIds"
+          "involvementIds",
+          "identityBasis",
+          "substituteNameId",
+          "protectionOrderNamedWrongPerson",
+          "undecidedRows"
         ],
         "type": "object"
       },
@@ -11279,6 +11546,30 @@
         ],
         "type": "object"
       },
+      "DecideCourtOrderLineRowsBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderLineRowBody"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "type": "object"
+      },
       "DecideEvidenceDispositionRequest": {
         "properties": {
           "approve": {
@@ -12054,7 +12345,9 @@
           "NoObjectionReceived",
           "SoldToLicensedDealer",
           "SoldByLicensedDealer",
-          "NotClaimed"
+          "NotClaimed",
+          "StolenCheckMade",
+          "RecipientMayPossessWeapon"
         ]
       },
       "EvidenceBatchRecorded": {
@@ -12193,6 +12486,16 @@
             "format": "uuid",
             "type": "string"
           },
+          "identificationSeen": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceIdentification"
+              }
+            ]
+          },
           "isLateEntry": {
             "type": "boolean"
           },
@@ -12254,6 +12557,21 @@
               "null",
               "string"
             ]
+          },
+          "receivedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientNotShown": {
+            "type": "boolean"
           },
           "recordedAtUtc": {
             "format": "date-time",
@@ -12324,6 +12642,9 @@
               "null",
               "string"
             ]
+          },
+          "wordsWithheld": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -12356,7 +12677,12 @@
           "dispositionRequestId",
           "reviewOn",
           "destructionMethodCode",
-          "attestations"
+          "attestations",
+          "recipientName",
+          "receivedByName",
+          "identificationSeen",
+          "recipientNotShown",
+          "wordsWithheld"
         ],
         "type": "object"
       },
@@ -13034,6 +13360,12 @@
               "string"
             ]
           },
+          "orderCondition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "orderCourt": {
             "type": [
               "null",
@@ -13067,6 +13399,25 @@
               "string"
             ]
           },
+          "recipientMergedSince": {
+            "type": "boolean"
+          },
+          "recipientName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientNotShown": {
+            "type": "boolean"
+          },
           "recordedAtUtc": {
             "format": "date-time",
             "type": "string"
@@ -13077,6 +13428,12 @@
           "recordedByUserId": {
             "format": "uuid",
             "type": "string"
+          },
+          "relinkReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "reviewOn": {
             "format": "date",
@@ -13112,6 +13469,12 @@
           "orderCourt",
           "orderNumber",
           "state",
+          "recipientNameId",
+          "recipientName",
+          "recipientNotShown",
+          "recipientMergedSince",
+          "orderCondition",
+          "relinkReason",
           "recordedByUserId",
           "recordedByName",
           "recordedAtUtc"
@@ -13128,6 +13491,12 @@
             ]
           },
           "destructionMethodCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderCondition": {
             "type": [
               "null",
               "string"
@@ -13164,6 +13533,13 @@
             ]
           },
           "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientNameId": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -13481,6 +13857,18 @@
           "VoidedReport",
           "ProsecutionConcluded",
           "LinkEnded",
+          null
+        ]
+      },
+      "EvidenceIdentification": {
+        "enum": [
+          "DriverLicense",
+          "StateIdentificationCard",
+          "Passport",
+          "MilitaryIdentification",
+          "TribalIdentification",
+          "ForeignIdentification",
+          "OtherPhotoIdentification",
           null
         ]
       },
@@ -14690,6 +15078,7 @@
           "SpecimenNoCharge",
           "SpecimenSentenceServed",
           "SpecimenAcquitted",
+          "NotKept",
           null
         ]
       },
@@ -14831,6 +15220,12 @@
               "string"
             ]
           },
+          "ownershipContested": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "retentionNoticeOn": {
             "format": "date",
             "type": [
@@ -14839,6 +15234,13 @@
             ]
           },
           "returnNoticeOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnRequestedOn": {
             "format": "date",
             "type": [
               "null",
@@ -25574,6 +25976,10 @@
           "description": {
             "type": "string"
           },
+          "isFixed": {
+            "default": false,
+            "type": "boolean"
+          },
           "recordId": {
             "format": "uuid",
             "type": "string"
@@ -25942,6 +26348,13 @@
           },
           "displayName": {
             "type": "string"
+          },
+          "evidenceReturns": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "fieldContacts": {
             "format": "int32",
@@ -32212,6 +32625,9 @@
           "displayName": {
             "type": "string"
           },
+          "fromRegion": {
+            "type": "boolean"
+          },
           "groupDescription": {
             "type": "string"
           },
@@ -32234,6 +32650,9 @@
               }
             ]
           },
+          "regionLocked": {
+            "type": "boolean"
+          },
           "type": {
             "type": "string"
           }
@@ -32246,7 +32665,9 @@
           "groupName",
           "groupDescription",
           "groupTag",
-          "ncicTable"
+          "ncicTable",
+          "fromRegion",
+          "regionLocked"
         ],
         "type": "object"
       },
@@ -32926,6 +33347,30 @@
         ],
         "type": "object"
       },
+      "PreviewRegionPicklistRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RegionPicklistItemRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "locked"
+        ],
+        "type": "object"
+      },
       "PreviewRegionSettingRequest": {
         "properties": {
           "locked": {
@@ -32945,6 +33390,17 @@
           "value",
           "locked"
         ],
+        "type": "object"
+      },
+      "PrintEvidenceChainRequest": {
+        "properties": {
+          "recipient": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "PrintEvidenceLabelsRequest": {
@@ -35986,6 +36442,38 @@
         ],
         "type": "object"
       },
+      "PublishRegionPicklistRequest": {
+        "properties": {
+          "edition": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RegionPicklistItemRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "locked",
+          "edition"
+        ],
+        "type": "object"
+      },
       "ReasonRequest": {
         "properties": {
           "reason": {
@@ -37360,6 +37848,280 @@
           "Fixed",
           "Limit"
         ]
+      },
+      "RegionPicklistAgencyDto": {
+        "properties": {
+          "agencyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/RegionPicklistEffect"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agencyId",
+          "name",
+          "effect"
+        ],
+        "type": "object"
+      },
+      "RegionPicklistDto": {
+        "properties": {
+          "agencies": {
+            "items": {
+              "$ref": "#/components/schemas/RegionPicklistAgencyDto"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "edition": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RegionPicklistItemDto"
+            },
+            "type": "array"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "description",
+          "published",
+          "locked",
+          "edition",
+          "items",
+          "agencies"
+        ],
+        "type": "object"
+      },
+      "RegionPicklistEffect": {
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "hasList": {
+            "type": "boolean"
+          },
+          "keepsOwnLabel": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "keptOff": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "notForItsState": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ownItems": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ownItemsStop": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ownResumes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ownStops": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "stillOffered": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "switchedOff": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "hasList",
+          "added",
+          "changed",
+          "switchedOff",
+          "keepsOwnLabel",
+          "stillOffered",
+          "keptOff",
+          "notForItsState",
+          "ownStops",
+          "ownItems",
+          "ownItemsStop",
+          "ownResumes"
+        ],
+        "type": "object"
+      },
+      "RegionPicklistItemDto": {
+        "properties": {
+          "cannotBeSwitchedOff": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "isActive",
+          "published",
+          "cannotBeSwitchedOff"
+        ],
+        "type": "object"
+      },
+      "RegionPicklistItemRequest": {
+        "properties": {
+          "isActive": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "isActive"
+        ],
+        "type": "object"
+      },
+      "RegionPicklistPublishedDto": {
+        "properties": {
+          "copiedTo": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "edition": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notCopiedTo": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "edition",
+          "copiedTo",
+          "notCopiedTo"
+        ],
+        "type": "object"
+      },
+      "RegionPicklistSummaryDto": {
+        "properties": {
+          "agenciesWithout": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "groupKey": {
+            "type": "string"
+          },
+          "groupName": {
+            "type": "string"
+          },
+          "itemCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "description",
+          "groupKey",
+          "groupName",
+          "published",
+          "locked",
+          "itemCount",
+          "agenciesWithout"
+        ],
+        "type": "object"
       },
       "RegionSettingDto": {
         "properties": {
@@ -51629,7 +52391,7 @@
     },
     "/api/v1/admin/picklists": {
       "get": {
-        "description": "In group order, then by name. ncicTable names the NCIC code table that can be loaded into the list (POST /admin/picklists/{type}/ncic-import), or is null. The same for every agency. Needs picklist.read, as the lookups do.",
+        "description": "In group order, then by name. ncicTable names the NCIC code table that can be loaded into the list (POST /admin/picklists/{type}/ncic-import), or is null. fromRegion says the agency's region publishes the list, regionLocked that it has locked its items. Needs picklist.read, as the lookups do.",
         "responses": {
           "200": {
             "content": {
@@ -51750,6 +52512,37 @@
           }
         },
         "summary": "Load the NCIC code table into one of the agency's picklists",
+        "tags": [
+          "Picklist administration"
+        ]
+      }
+    },
+    "/api/v1/admin/picklists/{type}/region": {
+      "get": {
+        "description": "published is false where the region publishes no such list, and items is then empty. Each item is one the region gave, by the agency's item id: label and isActive are the region's, which the agency's own may differ from; ownLabel is the agency's label a lock keeps out of use, back when it is lifted. While locked is true, adding, changing, switching on or off an item of the list is a 422 with the code picklist.region-locked. Needs picklist.read, as the lookups do.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencyRegionPicklistDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What the agency's region gave this picklist, and whether the region has locked it",
         "tags": [
           "Picklist administration"
         ]
@@ -59011,7 +59804,7 @@
     },
     "/api/v1/court-orders/{id}": {
       "get": {
-        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person), or that names a person on an incident or a case with a victim whose name a pseudonym keeps from you, has readable false and nothing of it but its id and who added it. canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. Audited as a view of the order.",
+        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person), or that names a person on an incident, its case or its arrest with a victim whose name a pseudonym keeps from you, or somebody in a wrongly named person's place whose name record is closed to you, has readable false and nothing of it but its id and who added it. canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. Audited as a view of the order.",
         "operationId": "api.v1.court-orders.get",
         "parameters": [
           {
@@ -59087,7 +59880,7 @@
     },
     "/api/v1/court-orders/{id}/candidates": {
       "get": {
-        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role. Deleted records are proposed too. Beside them, otherRecords lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, or by the name recorded on the contact), which no scope line can carry: each is shown to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order reaches it and the agency deals with it outside the register). Each candidate has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case with a victim whose name a pseudonym keeps from you, unless the order shows you what was decided on it; a sealed record is neither shown nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote. Audited as a view of the order; the records are not named in the trail.",
+        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role. Deleted records are proposed too. Beside them, otherRecords lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, or by the name recorded on the contact), which no scope line can carry: each is shown to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order reaches it and the agency deals with it outside the register). Each candidate has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, unless the order shows you what was decided on it; a sealed record is neither shown nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote. Audited as a view of the order; the records are not named in the trail.",
         "parameters": [
           {
             "in": "path",
@@ -59259,7 +60052,7 @@
     },
     "/api/v1/court-orders/{id}/confirm": {
       "post": {
-        "description": "Needs court-order.confirm and court-order.read. scopeVersion (required) is the order's scopeVersion as you read it; a scope changed since is a 422 court-order.scope.stale. Refused while the order is on hold, for the person who declared it complete unless the agency allows the same user to confirm (court-order.second-person), when the scope holds a record you cannot open, in it or set aside (court-order.scope.unreadable), and while a candidate entered since is undecided.",
+        "description": "Needs court-order.confirm and court-order.read. scopeVersion (required) is the order's scopeVersion as you read it; a scope changed since is a 422 court-order.scope.stale. Refused while the order is on hold, for the person who declared it complete unless the agency allows the same user to confirm (court-order.second-person), when the scope holds a record you cannot open, in it or set aside, or decides a detail you cannot read (court-order.scope.unreadable), and while a candidate or a detail entered since is undecided.",
         "parameters": [
           {
             "in": "path",
@@ -59583,7 +60376,7 @@
     },
     "/api/v1/court-orders/{id}/scope": {
       "post": {
-        "description": "Needs court-order.write. recordType is one of Arrest, Citation, Incident, Case, Name; the record must be one you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's effect allows on the record (Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt; the candidates list each record's). personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable): 422 court-order.note. instruction, the adviser's instruction, is required on any line that needs it whatever its disposition, and a note does not stand for it (a known juvenile's record under a Texas expunction; removing whole a report that concerns someone else; removing an arrest, a citation or a name record that is not the person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line lacks one it needs. For Obliterate on an incident involvementIds says which of the person's entries on the report are taken off it: left out, those in an offender's role; given, it holds every one of those and only the person's own (422 court-order.involvement). An empty list says that none of their entries goes: an arrest, a citation or the crime data alone makes them an offender there. On a case the person has to be on it or on its report. An incident or a case with a victim whose name a pseudonym keeps from you is not yours to decide on, whatever the disposition: 422 court-order.pseudonym. Taking out someone the name index does not match to the order's subject needs the instruction too. retainClosed says whether a retained record is closed. A record set aside before is taken out of the set-asides. Read the order for its new version.",
+        "description": "Needs court-order.write. recordType is one of Arrest, Citation, Incident, Case, Name; the record must be one you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's effect allows on the record (Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt; the candidates list each record's). personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable): 422 court-order.note. instruction, the adviser's instruction, is required on any line that needs it whatever its disposition, and a note does not stand for it (a known juvenile's record under a Texas expunction; removing whole a report that concerns someone else; removing an arrest, a citation or a name record that is not the person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line lacks one it needs. For Obliterate on an incident involvementIds says which of the person's entries on the report are taken off it: left out, those in an offender's role; given, it holds every one of those and only the person's own (422 court-order.involvement). An empty list says that none of their entries goes: an arrest, a citation or the crime data alone makes them an offender there. On a case the person has to be on it or on its report. An incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you is not yours to decide on, whatever the disposition: 422 court-order.pseudonym. Taking out someone the name index does not match to the order's subject needs the instruction too. retainClosed says whether a retained record is closed. ReIdentify (a mistaken identity: the record stays and the person is taken off it) needs identityBasis, one of GivenFalsely, ClericalError (422 court-order.identity), and on an arrest or a citation a person who is on it (422 court-order.person); an instruction for someone the index does not match to the subject, and involvementIds on an incident, as for Obliterate. substituteNameId is who takes the person's place, left out when nobody knows: a standing name record of another person that this order does not remove (422 court-order.substitute; a name record added to the order later holds the scope instead). protectionOrderNamedWrongPerson, on an arrest, says that a protection order that arose from it named the wrong person too. Then decide the details learned from the record (GET /court-orders/{id}/scope/{lineId}/rows). A record set aside before is taken out of the set-asides. Read the order for its new version.",
         "parameters": [
           {
             "in": "path",
@@ -59625,7 +60418,7 @@
     },
     "/api/v1/court-orders/{id}/scope/complete": {
       "post": {
-        "description": "Needs court-order.write. The order is Received, has at least one line (or a warrant or protection order set aside as HandledByHand) and one matter, and every candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided), and no line lacks the adviser's instruction it needs now (422 court-order.instruction). With no line, every set-aside must be one you can open (422 court-order.scope.unreadable).",
+        "description": "Needs court-order.write. The order is Received, has at least one line (or a warrant or protection order set aside as HandledByHand) and one matter, and every candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided), and no line lacks the adviser's instruction it needs now (422 court-order.instruction). Of a ReIdentify line the basis is said (422 court-order.identity), the person is still on the arrest or the citation (422 court-order.person), the substitute's name record still stands (422 court-order.substitute) and every detail learned from the record is decided, those you cannot read included (422 court-order.rows). With no line, every set-aside must be one you can open (422 court-order.scope.unreadable).",
         "parameters": [
           {
             "in": "path",
@@ -59776,7 +60569,7 @@
         ]
       },
       "put": {
-        "description": "Needs court-order.write and the line's record readable by you, as when adding it (otherwise a 422). Replaces the line's disposition, person, note, instruction, retainClosed and involvementIds, which follow the rules of adding a line.",
+        "description": "Needs court-order.write and the line's record readable by you, as when adding it (otherwise a 422). Replaces the line's disposition, person, note, instruction, retainClosed, involvementIds, identityBasis, substituteNameId and protectionOrderNamedWrongPerson, which follow the rules of adding a line. What was decided about the details learned from the record is kept while the person, identityBasis and substituteNameId stay the same, and is cleared otherwise.",
         "parameters": [
           {
             "in": "path",
@@ -59823,6 +60616,99 @@
           }
         },
         "summary": "Change what is to happen to a record in the scope; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/scope/{lineId}/rows": {
+      "get": {
+        "description": "Needs court-order.read, and the line's record and name records readable by you (otherwise a 404). For a ReIdentify line: every alias, date of birth, number, address and other detail (Alias, AdditionalDateOfBirth, Identifier, ScarMarkTattoo, Address, Email, Employer, OrganizationContact, Descriptor, VehicleLink) whose source is the line's record and that is on a name record other than the wrongly named person's, one removed since among them. Each has the content in words, its digest, what may be decided (allowedDecisions), a suggestion (Delete where it repeats the person's name, date of birth or a number of theirs; it decides nothing) and the decision, null while there is none or since the detail changed. goWithThePerson counts those on the person's own name records, which go with the order; one you decided to keep or move and that a merge has put there since is listed again, for Delete alone. nameRecordNumber and name are null for a deleted name record (isNameDeleted) unless you may see deleted names. Those you cannot read (the name record, an address without location.read, a vehicle without vehicle.read) are counted in hidden. Any other line has none. Audited as a view of the order; the details are not named in the trail.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lineId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderLineRowsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The details learned from a record a wrongly named person is taken off, which are on somebody else's name record",
+        "tags": [
+          "Court orders"
+        ]
+      },
+      "post": {
+        "description": "Needs court-order.write and the line's record readable by you. rows are up to 500, each with rowId and digest as they were shown and a decision (Keep, Move, Delete): Keep leaves the detail on the name record it is on, Move takes it to substituteNameId's, Delete deletes it as the wrongly named person's, all when the order is carried out. One that is not among those you were shown, that changed since, or that cannot be moved is a 422 court-order.rows, and nothing is decided. expectedVersion is required, since the line can name somebody else by now. It is a change to the scope: a declared or confirmed scope is opened again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lineId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideCourtOrderLineRowsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Decide details learned from the record: whether each is the wrongly named person's; 200 with the order",
         "tags": [
           "Court orders"
         ]
@@ -60050,7 +60936,7 @@
         ]
       },
       "post": {
-        "description": "entryId is the report's property entry: not a Stolen or Lost one, on a report that is not voided. Submitted into a temporary location (dropOffLocationId, a drop locker) or to a custodian (custodianUserId) who is not you, with the values (a counted amount only for Currency, a gross weight only for Drugs) and, where the agency has the class witnessed, a witness who confirms through /evidence/confirmations. The tag is generated, or under PrePrinted the number on the bag (prePrintedTag). seizureBasis (a firearm or weapon) and isFromPawnshop (an item the agency recorded as stolen) are taken only where the agency's state records them, and required there. occurredAt more than 15 minutes ago is a late entry and needs reason. Answers 201 with the item's id and tag.",
+        "description": "entryId is the report's property entry: not a Stolen or Lost one, on a report that is not voided. Submitted into a temporary location (dropOffLocationId, a drop locker) or to a custodian (custodianUserId) who is not you, with the values (a counted amount only for Currency, a gross weight only for Drugs) and, where the agency has the class witnessed, a witness who confirms through /evidence/confirmations. The tag is generated, or under PrePrinted the number on the bag (prePrintedTag). seizureBasis (a firearm or weapon) and isFromPawnshop (an item the agency recorded as stolen or recovered) are taken only where the agency's state records them, and required there. occurredAt more than 15 minutes ago is a late entry and needs reason. Answers 201 with the item's id and tag.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -60181,7 +61067,7 @@
         ]
       },
       "post": {
-        "description": "Needs evidence.custody. 1 to 500 items by itemIds, tags or both; an item is on one open request at a time. terms.reason (required) says why. partyCode, a value of the agency's EvidenceExternalParty picklist, names who receives the items of a TransferPermanently, KeptByParty (a court or a crime laboratory only) or DeliverForDisposition, and partyReference is theirs for an item they kept; destructionMethodCode (EvidenceDestructionMethod) goes with Destroy; reviewOn goes with Retain, one year from now unless given. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you may read it and it covers every item), and orderDirectsDisposition says that it directs itself what becomes of the items: a destruction or return, which neither the agency's days nor the law's then delay, or another kind, which then meets a law that asks for a court's order. orderCourt and orderNumber name an order without the register, one that covers every item of the request (ask for the others apart): it lifts no hold and shortens no time the item is kept. state is what the law of the agency's state asks for, and a 400 where it asks for nothing (evidenceTakesStateTerms of GET /agency/settings). Terms that do not go together are a 400, and what an item needs and lacks is refused for it, evidence.state: ground, on which kept biological evidence may go, with defendantNoticeProvedOn, attorneyNoticeMailedOn and courtNoticeMailedOn for SentenceServed, and for LimitationExpired where somebody was convicted, and retentionNoticeOn for SpecimenSentenceServed and SpecimenAcquitted; ownerNotice and ownerNoticeOn, how and when the owner of unclaimed property was told (AtRelease: at an arrest for a fine-only offense, with the day of the release; OwnerUnknownLowValue: not at all, with fairMarketValue, and not for a Destroy); fairMarketValue and saleNoticeOn for a Sale; returnNoticeOn, the agency's notice of how a firearm taken in an emergency detention is returned, for its Sale. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. 422 evidence.disposition.not-available for a ReturnToOwner, which is not offered yet. It moves no item: the request waits for its sign-offs and an approval.",
+        "description": "Needs evidence.custody. 1 to 500 items by itemIds, tags or both; an item is on one open request at a time. terms.reason (required) says why. partyCode, a value of the agency's EvidenceExternalParty picklist, names who receives the items of a TransferPermanently, KeptByParty (a court or a crime laboratory only) or DeliverForDisposition, and partyReference is theirs for an item they kept; destructionMethodCode (EvidenceDestructionMethod) goes with Destroy; reviewOn goes with Retain, one year from now unless given. recipientNameId goes with ReturnToOwner: the person or organization of the name index whom the items go back to (a 400 for one you could not find there), and when left out of a new request the one owner the reports record for all of its items. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you may read it and it covers every item), and orderDirectsDisposition says that it directs itself what becomes of the items: a destruction or return, which neither the agency's days nor the law's then delay, or another kind, which then meets a law that asks for a court's order. orderCourt and orderNumber name an order without the register, one that covers every item of the request (ask for the others apart): it lifts no hold and shortens no time the item is kept. orderCondition is what such an order makes a return conditional on (that the item stays available for the prosecution, say); the receipt prints it. state is what the law of the agency's state asks for, and a 400 where it asks for nothing (evidenceTakesStateTerms of GET /agency/settings). Terms that do not go together are a 400, and what an item needs and lacks is refused for it, evidence.state: ground, on which kept biological evidence may go, with defendantNoticeProvedOn, attorneyNoticeMailedOn and courtNoticeMailedOn for SentenceServed, and for LimitationExpired where somebody was convicted, and retentionNoticeOn for SpecimenSentenceServed and SpecimenAcquitted (NotKept, where no law has it kept, takes none, and the prosecutor's document says so); none of them for a ReturnToOwner; ownerNotice and ownerNoticeOn, how and when the owner of unclaimed property was told (AtRelease: at an arrest for a fine-only offense, with the day of the release; OwnerUnknownLowValue: not at all, with fairMarketValue, and not for a Destroy); fairMarketValue and saleNoticeOn for a Sale; returnNoticeOn, the agency's notice of how a firearm taken in an emergency detention is returned, for its Sale; returnRequestedOn, the day of the written request for such a firearm, and ownershipContested, whether anyone contests who owns the item, for a ReturnToOwner. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. It moves no item: the request waits for its sign-offs and an approval.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -60212,7 +61098,7 @@
     },
     "/api/v1/evidence-dispositions/{id}": {
       "get": {
-        "description": "Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on the terms in force, blockers the codes of the rules that would refuse its approval now (of a destruction that waits for its witness, their confirmation: not-approved is then an approval set aside, and the destruction has to be corrected before anyone approves the item again), isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), callerMayDecide that you may approve or deny it, and callerMayCarryOut that it is approved and you may carry it out now. Where the state's law asks for more: mayGoOn is the first day it may be carried out, counted from the notices given, and no bar to approving it before; prosecutorMustAttest what the prosecutor's document must say, or their sign-off is still needed; attestationsNeeded what whoever carries it out confirms. outcome says who carried the item out, when and by which event of its chain; awaitsWitness that it is a destruction whose witness has not confirmed it, so that the item is not disposed of yet. stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class, custody reason or seizure basis, or that it was found after it was missing. It is then given again. partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references, prosecutor's particulars and what the state's law asks for are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it.",
+        "description": "Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on the terms in force, blockers the codes of the rules that would refuse its approval now (of a destruction that waits for its witness, their confirmation: not-approved is then an approval set aside, and the destruction has to be corrected before anyone approves the item again), isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), callerMayDecide that you may approve or deny it, and callerMayCarryOut that it is approved and you may carry it out now. Of a ReturnToOwner, terms.recipientNotShown says that it goes back to someone you may not see, recipientMergedSince that the name record was merged into another since the terms were set, and the blocker evidence.disposition.recipient that it is no longer in the name index. Where the state's law asks for more: mayGoOn is the first day it may be carried out, counted from the notices given, and no bar to approving it before; prosecutorMustAttest what the prosecutor's document must say, or their sign-off is still needed; attestationsNeeded what whoever carries it out confirms. outcome says who carried the item out, when and by which event of its chain; awaitsWitness that it is a destruction whose witness has not confirmed it, so that the item is not disposed of yet. stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class, custody reason or seizure basis, or that it was found after it was missing. It is then given again. partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references, prosecutor's particulars and what the state's law asks for are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it, who may see everyone the request gives, or gave before it was changed, its items back to.",
         "parameters": [
           {
             "in": "path",
@@ -60242,7 +61128,7 @@
         ]
       },
       "put": {
-        "description": "Needs evidence.custody and sight of all of the request (422 evidence.disposition.unseen). It replaces every term; the kind is fixed. Terms that differ make a new version, which sets every sign-off and approval aside. Items are added only while nobody has signed off or decided. Once part of the request was carried out nothing is changed or added (422 evidence.disposition.terms-fixed). 422 evidence.disposition.awaits-witness while a destruction of it waits for its witness, who confirms it, or it is set aside by a correction, first. terms.reason (required) says why. partyCode, a value of the agency's EvidenceExternalParty picklist, names who receives the items of a TransferPermanently, KeptByParty (a court or a crime laboratory only) or DeliverForDisposition, and partyReference is theirs for an item they kept; destructionMethodCode (EvidenceDestructionMethod) goes with Destroy; reviewOn goes with Retain, one year from now unless given. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you may read it and it covers every item), and orderDirectsDisposition says that it directs itself what becomes of the items: a destruction or return, which neither the agency's days nor the law's then delay, or another kind, which then meets a law that asks for a court's order. orderCourt and orderNumber name an order without the register, one that covers every item of the request (ask for the others apart): it lifts no hold and shortens no time the item is kept. state is what the law of the agency's state asks for, and a 400 where it asks for nothing (evidenceTakesStateTerms of GET /agency/settings). Terms that do not go together are a 400, and what an item needs and lacks is refused for it, evidence.state: ground, on which kept biological evidence may go, with defendantNoticeProvedOn, attorneyNoticeMailedOn and courtNoticeMailedOn for SentenceServed, and for LimitationExpired where somebody was convicted, and retentionNoticeOn for SpecimenSentenceServed and SpecimenAcquitted; ownerNotice and ownerNoticeOn, how and when the owner of unclaimed property was told (AtRelease: at an arrest for a fine-only offense, with the day of the release; OwnerUnknownLowValue: not at all, with fairMarketValue, and not for a Destroy); fairMarketValue and saleNoticeOn for a Sale; returnNoticeOn, the agency's notice of how a firearm taken in an emergency detention is returned, for its Sale. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
+        "description": "Needs evidence.custody and sight of all of the request (422 evidence.disposition.unseen). It replaces every term; the kind is fixed. Terms that differ make a new version, which sets every sign-off and approval aside. Items are added only while nobody has signed off or decided. Once part of the request was carried out nothing is changed or added (422 evidence.disposition.terms-fixed). 422 evidence.disposition.awaits-witness while a destruction of it waits for its witness, who confirms it, or it is set aside by a correction, first. terms.reason (required) says why. partyCode, a value of the agency's EvidenceExternalParty picklist, names who receives the items of a TransferPermanently, KeptByParty (a court or a crime laboratory only) or DeliverForDisposition, and partyReference is theirs for an item they kept; destructionMethodCode (EvidenceDestructionMethod) goes with Destroy; reviewOn goes with Retain, one year from now unless given. recipientNameId goes with ReturnToOwner: the person or organization of the name index whom the items go back to (a 400 for one you could not find there), and when left out of a new request the one owner the reports record for all of its items. courtOrderId names an order of the register that is the basis (422 evidence.disposition.order unless you may read it and it covers every item), and orderDirectsDisposition says that it directs itself what becomes of the items: a destruction or return, which neither the agency's days nor the law's then delay, or another kind, which then meets a law that asks for a court's order. orderCourt and orderNumber name an order without the register, one that covers every item of the request (ask for the others apart): it lifts no hold and shortens no time the item is kept. orderCondition is what such an order makes a return conditional on (that the item stays available for the prosecution, say); the receipt prints it. state is what the law of the agency's state asks for, and a 400 where it asks for nothing (evidenceTakesStateTerms of GET /agency/settings). Terms that do not go together are a 400, and what an item needs and lacks is refused for it, evidence.state: ground, on which kept biological evidence may go, with defendantNoticeProvedOn, attorneyNoticeMailedOn and courtNoticeMailedOn for SentenceServed, and for LimitationExpired where somebody was convicted, and retentionNoticeOn for SpecimenSentenceServed and SpecimenAcquitted (NotKept, where no law has it kept, takes none, and the prosecutor's document says so); none of them for a ReturnToOwner; ownerNotice and ownerNoticeOn, how and when the owner of unclaimed property was told (AtRelease: at an arrest for a fine-only offense, with the day of the release; OwnerUnknownLowValue: not at all, with fairMarketValue, and not for a Destroy); fairMarketValue and saleNoticeOn for a Sale; returnNoticeOn, the agency's notice of how a firearm taken in an emergency detention is returned, for its Sale; returnRequestedOn, the day of the written request for such a firearm, and ownershipContested, whether anyone contests who owns the item, for a ReturnToOwner. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
         "parameters": [
           {
             "in": "path",
@@ -60326,7 +61212,7 @@
     },
     "/api/v1/evidence-dispositions/{id}/carry-out": {
       "post": {
-        "description": "Needs evidence.custody and sight of all of the request (422 evidence.disposition.unseen). 1 to 200 items. Whoever approved an item, or recorded the prosecutor's sign-off on it, neither carries it out nor witnesses it (422 evidence.separation-of-duties); whoever asked for it may. Everything is checked again as it is now, against the terms approved: a hold placed since, or a report or case reopened, refuses it, and so does an approval that no longer counts (evidence.disposition.not-approved). A Destroy takes witnessUserId, a user of GET /evidence/people, unless the agency's EvidenceDestructionWitness is NotRequired; the item is disposed of once they confirm it through /evidence/confirmations. A DeliverForDisposition, TransferPermanently or KeptByParty takes receipt: personName, needed unless the item is already with the party, their staff or badge personNumber, and the party's reference (not for KeptByParty, whose terms give it). attestations are those of the items' attestationsNeeded, each confirmed (422 with refusals, evidence.disposition.attestation, without; a 400 for one no item needs), and an item is not carried out before its mayGoOn (evidence.state). A field the kind does not take is a 400. occurredAt more than 15 minutes ago is a late entry and needs reason, and is never before the approval (422 evidence.disposition.before-approval). The request is Completed once nothing is left on it. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.person.cannot-act of a witness who may not see the item), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
+        "description": "Needs evidence.custody and sight of all of the request (422 evidence.disposition.unseen). 1 to 200 items. Whoever approved an item, or recorded the prosecutor's sign-off on it, neither carries it out nor witnesses it (422 evidence.separation-of-duties); whoever asked for it may. Everything is checked again as it is now, against the terms approved: a hold placed since, or a report or case reopened, refuses it, and so does an approval that no longer counts (evidence.disposition.not-approved). A Destroy takes witnessUserId, a user of GET /evidence/people, unless the agency's EvidenceDestructionWitness is NotRequired; the item is disposed of once they confirm it through /evidence/confirmations. A DeliverForDisposition, TransferPermanently or KeptByParty takes receipt: personName, needed unless the item is already with the party, their staff or badge personNumber, and the party's reference (not for KeptByParty, whose terms give it). A ReturnToOwner takes identification, the kind that whoever took the items showed, and never its number; receipt.personName is then who took them, where that was not the recipient (required for an organization); a recipient no longer in the name index is 422 evidence.disposition.recipient. attestations are those of the items' attestationsNeeded, each confirmed (422 with refusals, evidence.disposition.attestation, without; a 400 for one no item needs), and an item is not carried out before its mayGoOn (evidence.state). A field the kind does not take is a 400. occurredAt more than 15 minutes ago is a late entry and needs reason, and is never before the approval (422 evidence.disposition.before-approval). The request is Completed once nothing is left on it. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.person.cannot-act of a witness who may not see the item), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
         "parameters": [
           {
             "in": "path",
@@ -60368,7 +61254,7 @@
     },
     "/api/v1/evidence-dispositions/{id}/decisions": {
       "post": {
-        "description": "Needs evidence.approve-disposition and sight of all of the request (422 evidence.disposition.unseen). Nobody decides an item they asked for, signed off, let go of a hold on, or are named in a custody event of (422 evidence.separation-of-duties), whatever their role. An approval checks holds, retention and the law's floors again and needs every sign-off; a denial needs a note and takes the item off the request. 422 evidence.disposition.awaits-witness while a destruction of it waits for its witness, who confirms it, or it is set aside by a correction, first. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
+        "description": "Needs evidence.approve-disposition and sight of all of the request (422 evidence.disposition.unseen). Nobody decides an item they asked for, signed off, let go of a hold on, or are named in a custody event of (422 evidence.separation-of-duties), whatever their role. An approval checks holds, retention and the law's floors again and needs every sign-off, and whom a return goes back to still to be in the name index (422 evidence.disposition.recipient); a denial needs a note and takes the item off the request. 422 evidence.disposition.awaits-witness while a destruction of it waits for its witness, who confirms it, or it is set aside by a correction, first. All or nothing: 422 with refusals, one for each item refused, naming its tag and the rule (evidence.on-hold, evidence.not-eligible, evidence.state (where the item is, or what the state's law asks), evidence.sign-off-required, evidence.separation-of-duties, evidence.unlawful-return, evidence.disposition.order, evidence.disposition.review-day, evidence.disposition.already-requested), never a report or an order. termsVersion is the version you read: 409 evidence.disposition.terms-changed when another has come since.",
         "parameters": [
           {
             "in": "path",
@@ -61330,7 +62216,7 @@
     },
     "/api/v1/evidence/receipts": {
       "post": {
-        "description": "handOffs names each item and its CheckedOut or HandedOver event, 1 to 200 items handed over in one act (else 422 evidence.receipt.several). For holders of evidence.custody, and for the person who has the items or recorded handing them over. Printed as a later correction left the hand-off; one withdrawn (evidence.receipt.withdrawn), set aside (evidence.receipt.set-aside) or to nobody else (evidence.receipt.not-a-hand-off) is a 422. The items' reports are named only when you may see them. Answers the PDF.",
+        "description": "handOffs names each item and its CheckedOut or HandedOver event, or the ReleasedToOwner event of a return, 1 to 200 items handed over in one act (else 422 evidence.receipt.several). For holders of evidence.custody, and for the person who has the items or recorded handing them over. Printed as a later correction left the hand-off; one withdrawn (evidence.receipt.withdrawn), set aside (evidence.receipt.set-aside) or to nobody else (evidence.receipt.not-a-hand-off) is a 422. The receipt of a return names whom the items went back to, who took them and what identification they showed: a victim with a pseudonym by the pseudonym, and a juvenile marked as one. It is not printed for someone who may not see another recipient, or one the request named before (422 evidence.disposition.unseen). The items' reports are named only when you may see them. Answers the PDF.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -61590,6 +62476,54 @@
           }
         },
         "summary": "Change an evidence item's notes",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/{id}/print": {
+      "post": {
+        "description": "Its intake description, the values fixed at acceptance and what changed them, every entry of the chain with corrections and late entries marked, its holds, disposition requests with their sign-offs and decisions, and the completed audits and inventories that covered it. It first says whether the chain agrees with the tamper-evident audit trail, checked as it is printed: verified, not verified with each entry that failed, or could not be checked. It is printed whatever the answer. Everything is as its own page shows it to you; what you may not see is named as left out, and a victim with a pseudonym is named by it. The optional recipient, who the copy is for, is at most 120 characters. Answers the PDF, logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintEvidenceChainRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print an evidence item's chain of custody for court (records.print and evidence.read)",
         "tags": [
           "Evidence"
         ]
@@ -71073,7 +72007,7 @@
     },
     "/api/v1/names/relink": {
       "post": {
-        "description": "recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty; a party also needs protection-order.write). Needs name.read. The report's snapshot of the person is kept; a NIBRS victim's or offender's age, sex, race and ethnicity become the new person's. A business, financial institution, government, religious organization or other NIBRS victim moves only to another organization and takes nothing from it (422 name.link.organization); an individual or officer victim and an offender only to a person (422 name.link.person). Not from a retired name (422 name.merged).",
+        "description": "recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty, WarrantSubject, FieldContactPerson, EvidenceRecipient; the last four also need protection-order.write, warrant.write, field-contact.write and evidence.custody). An EvidenceRecipient is moved on its disposition request: new terms, signed off and approved again (422 evidence.disposition.unseen without sight of all of it, evidence.disposition.terms-fixed once part was carried out). Needs name.read. The report's snapshot of the person is kept; a NIBRS victim's or offender's age, sex, race and ethnicity become the new person's. A business, financial institution, government, religious organization or other NIBRS victim moves only to another organization and takes nothing from it (422 name.link.organization); an individual or officer victim and an offender only to a person (422 name.link.person). Not from a retired name (422 name.merged).",
         "requestBody": {
           "content": {
             "application/json": {
@@ -72400,7 +73334,7 @@
     },
     "/api/v1/names/{id}/links": {
       "get": {
-        "description": "Arrests, citations, prosecutor filings, report involvements, NIBRS victims and offenders, property owners and protection order parties, each of a type you may read. Needs name.read (the name is read first) and name.merge.",
+        "description": "Arrests, citations, prosecutor filings, report involvements, NIBRS victims and offenders, property owners and protection order parties, warrants' subjects, people of field contacts and the recipients of evidence, each of a type you may read. isFixed says that one cannot be moved any more. Needs name.read (the name is read first) and name.merge.",
         "parameters": [
           {
             "in": "path",
@@ -76875,6 +77809,181 @@
         "summary": "Lift Sensitive or Internal from a record, with the reason",
         "tags": [
           "Restrictions"
+        ]
+      }
+    },
+    "/api/v1/region/picklists": {
+      "get": {
+        "description": "Every list but the official code tables (NCIC and NIBRS), in group order, then by name. itemCount counts the published items that are switched on. agenciesWithout counts the active agencies whose own list does not have what the region published: publish it again to finish them.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegionPicklistSummaryDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every picklist the region may publish, and which it does",
+        "tags": [
+          "Region"
+        ]
+      }
+    },
+    "/api/v1/region/picklists/{type}": {
+      "delete": {
+        "description": "Each agency keeps its items and gets back what a lock had put aside, and a new agency starts from the product's defaults again. The region's list is kept for publishing it again. edition is the one it was read at. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "edition",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionPicklistPublishedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Stop publishing a picklist, and lift its lock",
+        "tags": [
+          "Region"
+        ]
+      },
+      "get": {
+        "description": "A list the region never published comes with edition 0 and the default items its agencies started with; one it stopped publishing with its last items. An item with published true may be switched off but not left out of the next publish; one with cannotBeSwitchedOff may only be relabelled. agencies says, by the region's own labels, what publishing the list as it stands would still do to each (hasList is true when nothing is left) and what each keeps of its own. What an agency's own labels and items are is never shown, only how many.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionPicklistDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One picklist as the region publishes it, with what each agency has of it",
+        "tags": [
+          "Region"
+        ]
+      },
+      "put": {
+        "description": "Send the whole list in order (at most 500 items, at least one switched on), whether it is locked, and the edition it was read at. In each active agency, items it lacks are added, matched by code in any letter case; a label or place it has not changed follows the region's; its own changes and items stay. An item switched off here is switched off in an agency only where the list is locked. A locked list is the same in every agency: their own labels are put aside and their own items switched off, coming back when the lock is lifted, and an agency's changes to it are refused. Nothing is deleted. Each agency is saved on its own: notCopiedTo names those that could not be, and the same request, with the new edition, finishes them. An edition that has moved on is a 409; an item left out that was published, or a fixed item switched off, is a 422. Audited: once for the region, for every agency to see, and each changed item in its agency's trail.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishRegionPicklistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionPicklistPublishedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Publish a picklist: keep it as the region's, and copy it into each agency's own list",
+        "tags": [
+          "Region"
+        ]
+      }
+    },
+    "/api/v1/region/picklists/{type}/preview": {
+      "post": {
+        "description": "Send items and locked as PUT takes them, or no items to preview withdrawing the list. Items are named by the region's labels: added, changed, switchedOff, keepsOwnLabel, stillOffered (switched off by the region, still on in the agency), keptOff (switched off by the agency itself), notForItsState (for agencies of another state), ownStops (the agency's own label, or its switching the item off, put aside by the lock). ownItems counts the agency's items the region's list does not have that it goes on offering, ownItemsStop those a lock switches off, and ownResumes the items that lifting one gives back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRegionPicklistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegionPicklistAgencyDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What publishing a picklist, locked or not, would do to each agency's list, without changing anything",
+        "tags": [
+          "Region"
         ]
       }
     },

@@ -115,6 +115,13 @@ public sealed class DemoHistoryTests : IClassFixture<DemoHistoryTests.HistoryHos
             .Where(a => a.Status == RecordStatus.Closed && a.ArrestedAtUtc < DateTime.UtcNow.AddDays(-DemoHistory.NewestDaysAgo + 1))
             .CountAsync();
         Assert.Equal(planned.Count(p => p.Arrest is not null), arrests);
+
+        // Everyone arrested in the history has left custody since: none of them is held past a limit (post-MVP item 5).
+        var held = await db.ArrestCustodies.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => db.Arrests.IgnoreQueryFilters().Any(a => a.Id == c.ArrestId && a.ArrestedAtUtc < DateTime.UtcNow.AddDays(-DemoHistory.NewestDaysAgo + 1)))
+            .ToListAsync();
+        Assert.Equal(arrests, held.Count);
+        Assert.All(held, c => Assert.NotNull(c.ReleasedAtUtc));
     }
 
     [Fact]

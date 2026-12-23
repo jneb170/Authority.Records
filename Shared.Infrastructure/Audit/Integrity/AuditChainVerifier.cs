@@ -366,6 +366,7 @@ public sealed class AuditChainVerifier(
             if (page.Count == 0)
                 break;
             var subjects = await AuditIntegrityReads.SubjectsAsync(db, page.Where(p => p.Row is not null).Select(p => p.Id).ToList(), cancellationToken);
+            var contents = await AuditRowContents.ReadAsync(db, keys, page.Select(p => p.Row).OfType<AuditLogReadModel>().ToList(), subjects, cancellationToken);
 
             foreach (var (id, sequence, row) in page)
             {
@@ -398,7 +399,7 @@ public sealed class AuditChainVerifier(
                 // what it cannot check. One naming another key had its key columns changed to escape the check.
                 var sealedThisEpoch = head is not null && sequence >= head.FirstSequence;
                 var (unavailable, unknown, hashChecks) = await CheckRowAsync(
-                    run, chainId, row, subjects.GetValueOrDefault(row.Id, []), unavailableRun, unknownRun, unauthenticatedRun, sealedThisEpoch,
+                    run, chainId, row, contents[row.Id], unavailableRun, unknownRun, unauthenticatedRun, sealedThisEpoch,
                     runRecords, cancellationToken);
                 unavailableRun = unavailable;
                 unknownRun = unknown;
@@ -482,7 +483,7 @@ public sealed class AuditChainVerifier(
     /// can be checked (not when the hash failed, or its key cannot be read or is unknown).
     /// </summary>
     private async Task<(bool Unavailable, bool Unknown, bool HashChecks)> CheckRowAsync(
-        Run run, string chainId, AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects, bool unavailableRun,
+        Run run, string chainId, AuditLogReadModel row, AuditRowContent content, bool unavailableRun,
         bool unknownRun, bool unauthenticatedRun, bool sealedThisEpoch, IReadOnlySet<(string Kind, long Sequence)> runRecords,
         CancellationToken cancellationToken)
     {
@@ -504,7 +505,12 @@ public sealed class AuditChainVerifier(
         if (!string.Equals(AuditChains.For(row.Category, row.JurisdictionId, row.AgencyId), chainId, StringComparison.Ordinal))
             await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} is not in the chain its own columns name.", AuditBreakKinds.AlteredRow, cancellationToken);
 
-        if (!AuditCanonical.Same(AuditCanonical.Sha256(AuditCanonical.Content(row, subjects)), row.ContentDigest))
+        // As it was written, or replaced since by the application, which says so in the never-purged chain (1.20 PR 9). When the
+        // key of what says so is gone, whether it was cannot be told, as for the row itself: a row of an earlier epoch. One
+        // sealed in this epoch was replaced after that, under keys this epoch reads.
+        if (content.KeyUnavailable && !sealedThisEpoch)
+            unavailable = true;
+        else if (!content.IsAsWritten(row))
             await FoundAsync(run, chainId, sequence, $"The content of entry {row.Id:D} does not match its digest.", AuditBreakKinds.AlteredContent, cancellationToken);
 
         var (macState, macKey) = await keys.FindAsync(row.RowMacKeyId, cancellationToken);
@@ -567,7 +573,7 @@ public sealed class AuditChainVerifier(
         var fingerprint = kind is AuditBreakKinds.AlteredRow or AuditBreakKinds.AlteredContent or AuditBreakKinds.UnauthenticatedInsert
                               or AuditBreakKinds.KeyUnavailable
                           && run.Db is { } db && string.Equals(run.ChainId, chainId, StringComparison.Ordinal)
-            ? await AuditIntegrityReads.FingerprintAtAsync(db, chainId, sequence, cancellationToken)
+            ? await AuditIntegrityReads.FingerprintAtAsync(db, keys, chainId, sequence, cancellationToken)
             : null;
         var report = await breaks.ReportAsync(chainId, run.Epoch, sequence, kind, detail, cancellationToken, through, fingerprint);
         switch (report)

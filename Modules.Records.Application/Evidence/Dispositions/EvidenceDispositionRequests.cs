@@ -18,9 +18,9 @@ namespace Modules.Records.Application.Evidence.Dispositions;
 
 /// <summary>
 /// Asks to dispose of evidence, or to keep it (roadmap 1.11, D14): one kind, up to 500 items named by id or tag. All or nothing: each item
-/// is checked against its state, holds, retention and the law's floors, and a refusal of any records none and names each item refused
+/// is checked against its state, holds, retention and what the law asks, and a refusal of any records none and names each item refused
 /// (<see cref="EvidenceBatchRefusedException"/>), one already on another open request included. It moves nothing: the items wait for their
-/// sign-offs and an approval.
+/// sign-offs and an approval. A return with nobody named goes back to the one owner the items' reports record, where the caller sees them there (D17).
 /// </summary>
 [RequiresPermission(Permissions.EvidenceCustody)]
 [Audited(AuditKind.Change)]
@@ -117,8 +117,10 @@ public sealed record DecideEvidenceDispositionCommand(
 /// </summary>
 /// <param name="WitnessUserId">For a destruction: the second person who watched it, needed unless the agency's
 /// <c>EvidenceDestructionWitness</c> says otherwise.</param>
-/// <param name="Receipt">For an item that goes to an outside party: who took it for them. Left out for one already with the party.</param>
-/// <param name="Attestations">What the state's law has whoever does it say is so (<see cref="EvidenceDispositionItemDto.AttestationsNeeded"/>).</param>
+/// <param name="Receipt">For an item that goes to an outside party: who took it for them, left out for one already with the party. For a return:
+/// who took it, where that is not whom it goes back to, with neither a number nor a reference; an organization always has someone take it.</param>
+/// <param name="Attestations">What whoever does it says is so (<see cref="EvidenceDispositionItemDto.AttestationsNeeded"/>).</param>
+/// <param name="Identification">For a return: the kind of identification whoever took it showed, never its number (D7).</param>
 [RequiresPermission(Permissions.EvidenceCustody)]
 [Audited(AuditKind.Change)]
 public sealed record CarryOutEvidenceDispositionCommand(
@@ -127,7 +129,8 @@ public sealed record CarryOutEvidenceDispositionCommand(
     [property: AuditRedact(AuditMask.Omit)] EvidencePartyReceipt? Receipt = null,
     DateTime? OccurredAtUtc = null,
     [property: AuditRedact(AuditMask.Omit)] string? Reason = null,
-    IReadOnlyList<EvidenceAttestation>? Attestations = null) : IRequest<EvidenceDispositionActed>, IAuditSubjectSource
+    IReadOnlyList<EvidenceAttestation>? Attestations = null,
+    [property: AuditRedact(AuditMask.Omit)] EvidenceIdentification? Identification = null) : IRequest<EvidenceDispositionActed>, IAuditSubjectSource
 {
     /// <summary>The most items one act carries out: each is a custody act (D9).</summary>
     public const int MaxItems = RecordCustodyEventsCommand.MaxItems;
@@ -274,6 +277,7 @@ public sealed class CarryOutEvidenceDispositionValidator : AbstractValidator<Car
             .WithMessage($"Name 1 to {CarryOutEvidenceDispositionCommand.MaxItems} items.");
         RuleForEach(c => c.ItemIds).NotEmpty();
         RuleForEach(c => c.Attestations).IsInEnum();
+        RuleFor(c => c.Identification).IsInEnum();
         RuleFor(c => c.WitnessUserId).NotEqual(Guid.Empty).WithMessage("Name the witness.");
         RuleFor(c => c.Receipt!.PersonName).NotEmpty().When(c => c.Receipt?.PersonNumber is not null)
             .WithMessage("Name the person the number is of.");
@@ -317,18 +321,12 @@ internal static class EvidenceDispositionBatch
         foreach (var item in items.Where(i => open.ContainsKey(i.Id)))
             refusals.Add(new EvidenceBatchRefusal(item.TagNumber, AlreadyRequestedCode, $"The item is already on disposition request {open[item.Id]}."));
     }
-
-    /// <summary>A kind that is not offered yet is refused before anything else is asked.</summary>
-    public static void RequireAvailable(EvidenceDispositionKind kind)
-    {
-        if (EvidenceDispositionRules.NotAvailable(kind) is { } problem)
-            throw new DomainException(problem.Code, problem.Message);
-    }
 }
 
 public sealed class RequestEvidenceDispositionHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
+    ICurrentUserContext currentUser,
     IUserLookupService userNames,
     IAgencyTimeZoneProvider timeZones) : IRequestHandler<RequestEvidenceDispositionCommand, EvidenceDispositionOpened>
 {
@@ -337,12 +335,16 @@ public sealed class RequestEvidenceDispositionHandler(
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        EvidenceDispositionBatch.RequireAvailable(request.Kind);
         var now = DateTime.UtcNow;
         var today = EvidenceItemRules.AgencyDate(timeZones, agencyId, now);
-        var terms = await EvidenceDispositionTermsCheck.CheckedAsync(db, settings, agencyId, request.Kind, request.Terms, null, today, cancellationToken);
 
         var (items, refusals) = await EvidenceItemRules.NamedAsync(db, agencyId, request.ItemIds, request.Tags, cancellationToken);
+        var asked = request.Terms;
+        // A return with nobody named goes back to the owner the report records (D17).
+        if (request.Kind == EvidenceDispositionKind.ReturnToOwner && asked.RecipientNameId is null)
+            asked = asked with { RecipientNameId = await EvidenceRecipients.OwnerOnReportsAsync(db, currentUser, agencyId, tenant.GetJurisdictionId(), items, cancellationToken) };
+        var (terms, recipientName) = await EvidenceDispositionTermsCheck.CheckedAsync(db, currentUser, settings, agencyId, tenant.GetJurisdictionId(), request.Kind, asked, null,
+            today, cancellationToken);
         await refusals.RefuseRequestedAsync(db, agencyId, items, cancellationToken);
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, items, cancellationToken);
         foreach (var item in items)
@@ -350,7 +352,7 @@ public sealed class RequestEvidenceDispositionHandler(
         refusals.ThrowIfRefused(items);
 
         var disposition = EvidenceDispositionRequest.Open(tenant.GetJurisdictionId(), agencyId, request.Kind, items.Select(i => i.Id).ToList(),
-            terms, actor, now, today);
+            terms, actor, now, today, recipientName);
         db.EvidenceDispositionRequests.Add(disposition);
         await db.SaveChangesAsync(cancellationToken);
         return new EvidenceDispositionOpened(disposition.Id, disposition.RecordNumber, disposition.TermsVersion, items.Select(i => i.Id).ToList());
@@ -360,6 +362,7 @@ public sealed class RequestEvidenceDispositionHandler(
 public sealed class ChangeDispositionRequestHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
+    ICurrentUserContext currentUser,
     IUserLookupService userNames,
     IAgencyTimeZoneProvider timeZones) : IRequestHandler<ChangeDispositionRequestCommand, EvidenceDispositionChanged>
 {
@@ -367,16 +370,16 @@ public sealed class ChangeDispositionRequestHandler(
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
-        var access = await EvidenceDispositionAccess.FindAsync(db, agencyId, actor.UserId, request.RequestId, cancellationToken);
+        var access = await EvidenceDispositionAccess.FindAsync(db, currentUser, agencyId, actor.UserId, request.RequestId, cancellationToken);
         access.Request.RequireChangeable(request.TermsVersion);
         access.RequireSeesAll();
         access.RequireNoneAwaitWitness();
         var disposition = access.Request;
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        EvidenceDispositionBatch.RequireAvailable(disposition.Kind);
         var now = DateTime.UtcNow;
         var today = EvidenceItemRules.AgencyDate(timeZones, agencyId, now);
-        var terms = await EvidenceDispositionTermsCheck.CheckedAsync(db, settings, agencyId, disposition.Kind, request.Terms, disposition.Terms, today, cancellationToken);
+        var (terms, recipientName) = await EvidenceDispositionTermsCheck.CheckedAsync(db, currentUser, settings, agencyId, tenant.GetJurisdictionId(), disposition.Kind, request.Terms,
+            disposition.Terms, today, cancellationToken);
 
         var (added, refusals) = await EvidenceItemRules.NamedAsync(db, agencyId, request.AddItemIds, request.AddTags, cancellationToken);
         await refusals.RefuseRequestedAsync(db, agencyId, added, cancellationToken);
@@ -391,20 +394,21 @@ public sealed class ChangeDispositionRequestHandler(
         var addedIds = added.Select(i => i.Id).ToList();
         if (addedIds.Count > 0)
             disposition.AddItems(request.TermsVersion, addedIds, actor, now);
-        if (disposition.ChangeTerms(request.TermsVersion, terms, actor, now, today) || addedIds.Count > 0)
+        if (disposition.ChangeTerms(request.TermsVersion, terms, actor, now, today, recipientName) || addedIds.Count > 0)
             await db.SaveChangesAsync(cancellationToken);
         return new EvidenceDispositionChanged(disposition.Id, disposition.RecordNumber, disposition.Status, disposition.TermsVersion, addedIds);
     }
 }
 
-public sealed class RemoveDispositionItemsHandler(IApplicationDbContext db, ITenantProvider tenant, IUserLookupService userNames)
+public sealed class RemoveDispositionItemsHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IUserLookupService userNames)
     : IRequestHandler<RemoveDispositionItemsCommand, EvidenceDispositionActed>
 {
     public async Task<EvidenceDispositionActed> Handle(RemoveDispositionItemsCommand request, CancellationToken cancellationToken)
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
-        var access = await EvidenceDispositionAccess.FindAsync(db, agencyId, actor.UserId, request.RequestId, cancellationToken);
+        var access = await EvidenceDispositionAccess.FindAsync(db, currentUser, agencyId, actor.UserId, request.RequestId, cancellationToken);
         access.Request.RequireOpen();
         var refusals = new List<EvidenceBatchRefusal>();
         var items = access.Named(request.ItemIds, refusals);
@@ -429,7 +433,7 @@ public sealed class CancelEvidenceDispositionHandler(
         if (!currentUser.HasPermission(Permissions.EvidenceCustody) && !currentUser.HasPermission(Permissions.EvidenceApproveDisposition))
             throw PermissionRefusal.For(modules, agencyId, Permissions.EvidenceCustody);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
-        var access = await EvidenceDispositionAccess.FindAsync(db, agencyId, actor.UserId, request.RequestId, cancellationToken);
+        var access = await EvidenceDispositionAccess.FindAsync(db, currentUser, agencyId, actor.UserId, request.RequestId, cancellationToken);
         access.Request.RequireOpen();
         access.RequireNoneAwaitWitness();
         access.Request.Cancel(request.Reason, actor, DateTime.UtcNow);
@@ -451,7 +455,7 @@ public sealed class SignOffAsCaseOfficerHandler(
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
-        var access = await EvidenceDispositionAccess.FindAsync(db, agencyId, actor.UserId, request.RequestId, cancellationToken);
+        var access = await EvidenceDispositionAccess.FindAsync(db, currentUser, agencyId, actor.UserId, request.RequestId, cancellationToken);
         access.Request.RequireOpen(request.TermsVersion);
         var refusals = new List<EvidenceBatchRefusal>();
         var items = access.Named(request.ItemIds, refusals);
@@ -525,6 +529,7 @@ internal sealed class EvidenceCaseOfficerStandIn(IApplicationDbContext db, ICurr
 public sealed class RecordProsecutorSignOffHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
+    ICurrentUserContext currentUser,
     IUserLookupService userNames,
     IAgencyTimeZoneProvider timeZones) : IRequestHandler<RecordProsecutorSignOffCommand, EvidenceDispositionActed>
 {
@@ -535,13 +540,16 @@ public sealed class RecordProsecutorSignOffHandler(
         DateOnly DateOf(DateTime atUtc) => EvidenceItemRules.AgencyDate(timeZones, agencyId, atUtc);
         if (request.Prosecutor.Problem(DateOf(DateTime.UtcNow)) is { } problem)
             throw new ValidationException([new ValidationFailure($"{nameof(request.Prosecutor)}.{problem.Field}", problem.Message)]);
-        if (request.Prosecutor.AttestsGround && (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).EvidenceDispositionLaws.Count == 0)
-            throw new ValidationException([new ValidationFailure($"{nameof(request.Prosecutor)}.{nameof(request.Prosecutor.AttestsGround)}",
-                "The law of the agency's state asks nothing more of the prosecutor's document.")]);
-        var access = await EvidenceDispositionAccess.FindAsync(db, agencyId, actor.UserId, request.RequestId, cancellationToken);
+        var access = await EvidenceDispositionAccess.FindAsync(db, currentUser, agencyId, actor.UserId, request.RequestId, cancellationToken);
         access.Request.RequireOpen(request.TermsVersion);
         var refusals = new List<EvidenceBatchRefusal>();
         var items = access.Named(request.ItemIds, refusals);
+        // A state's law asks more of the document than a signature; and any agency has it say that drugs may go back to whom they go.
+        if (request.Prosecutor.AttestsGround && refusals.Count == 0
+            && !(access.Request.Kind == EvidenceDispositionKind.ReturnToOwner && items.Any(i => i.RetentionClass == EvidenceRetentionClasses.Drugs))
+            && (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).EvidenceDispositionLaws.Count == 0)
+            throw new ValidationException([new ValidationFailure($"{nameof(request.Prosecutor)}.{nameof(request.Prosecutor.AttestsGround)}",
+                "The law of the agency's state asks nothing more of the prosecutor's document.")]);
         foreach (var item in items.Where(i => access.Request.IsOldDocument(i.Id, request.Prosecutor, DateOf)))
             refusals.Refuse(item, [new EvidenceDispositionProblem(EvidenceDispositionCodes.OldDocument, EvidenceDispositionRequest.OldDocumentMessage)]);
         refusals.ThrowIfRefused(items);
@@ -554,6 +562,7 @@ public sealed class RecordProsecutorSignOffHandler(
 public sealed class DecideEvidenceDispositionHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
+    ICurrentUserContext currentUser,
     IUserLookupService userNames,
     IAgencyTimeZoneProvider timeZones) : IRequestHandler<DecideEvidenceDispositionCommand, EvidenceDispositionActed>
 {
@@ -561,16 +570,18 @@ public sealed class DecideEvidenceDispositionHandler(
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
-        var access = await EvidenceDispositionAccess.FindAsync(db, agencyId, actor.UserId, request.RequestId, cancellationToken);
+        var access = await EvidenceDispositionAccess.FindAsync(db, currentUser, agencyId, actor.UserId, request.RequestId, cancellationToken);
         access.Request.RequireOpen(request.TermsVersion);
         access.RequireSeesAll();
         var disposition = access.Request;
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        if (request.Approve)
-            EvidenceDispositionBatch.RequireAvailable(disposition.Kind);
 
         var refusals = new List<EvidenceBatchRefusal>();
         var items = access.Named(request.ItemIds, refusals);
+        // Nobody approves a return to someone the index no longer has.
+        if (request.Approve && disposition.RecipientNameId is { } nameId
+            && await EvidenceRecipients.FindAsync(db, currentUser, tenant.GetJurisdictionId(), nameId, cancellationToken) is null)
+            throw new DomainException(EvidenceDispositionRequest.RecipientCode, EvidenceRecipients.GoneMessage);
         // After the items, which were read tracked: a hold that starts from here on moves an item's token, and the save below fails.
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, items, cancellationToken);
         var decided = new Dictionary<Guid, (EvidenceDispositionVerdict Verdict, EvidenceItemPeople People)>();
@@ -597,6 +608,7 @@ public sealed class DecideEvidenceDispositionHandler(
 public sealed class CarryOutEvidenceDispositionHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
+    ICurrentUserContext currentUser,
     IUserLookupService userNames,
     IUserDirectory directory,
     IAgencyRolePermissions roles,
@@ -607,13 +619,20 @@ public sealed class CarryOutEvidenceDispositionHandler(
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
-        var access = await EvidenceDispositionAccess.FindAsync(db, agencyId, actor.UserId, request.RequestId, cancellationToken);
+        var access = await EvidenceDispositionAccess.FindAsync(db, currentUser, agencyId, actor.UserId, request.RequestId, cancellationToken);
         access.Request.RequireOpen(request.TermsVersion);
         access.RequireSeesAll();
         var disposition = access.Request;
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        EvidenceDispositionBatch.RequireAvailable(disposition.Kind);
-        RequireFields(request, disposition.Kind, EvidenceDestructionWitness.IsRequired(settings.Effective(ConfigurationKeys.EvidenceDestructionWitness)));
+        // Who it goes back to must still be in the index, as they are named and shown now.
+        var recipient = disposition.RecipientNameId is not { } nameId ? null
+            : await EvidenceRecipients.FindAsync(db, currentUser, tenant.GetJurisdictionId(), nameId, cancellationToken)
+              ?? throw new DomainException(EvidenceDispositionRequest.RecipientCode, EvidenceRecipients.GoneMessage);
+        RequireFields(request, disposition.Kind, EvidenceDestructionWitness.IsRequired(settings.Effective(ConfigurationKeys.EvidenceDestructionWitness)),
+            toAnOrganization: recipient?.IsOrganization == true);
+        // By the name approved: a merge since may have changed the one on their record.
+        var release = recipient is null ? null
+            : new EvidenceRelease(disposition.TermsInForce.RecipientName!, request.Identification!.Value, request.Receipt?.PersonName);
 
         var act = new EvidenceAct(actor, DateTime.UtcNow, EvidenceItemRules.OccurredUtc(request.OccurredAtUtc), request.Reason);
         var doneAt = act.OccurredAtUtc ?? act.NowUtc;
@@ -630,9 +649,9 @@ public sealed class CarryOutEvidenceDispositionHandler(
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, items, cancellationToken);
         var verdicts = items.ToDictionary(i => i.Id, i => checks.Verdict(i.Id, disposition.Kind, disposition.Terms));
         var attested = request.Attestations ?? [];
-        // Only what the law asks of an item is said of it, and nothing it asks of none of them is silently dropped.
+        // Only what is asked of an item is said of it, and nothing asked of none of them is silently dropped.
         if (refusals.Count == 0 && attested.Except(verdicts.Values.SelectMany(v => v.Attestations)).Any())
-            throw new ValidationException([new ValidationFailure(nameof(request.Attestations), "The law asks for no such confirmation of these items.")]);
+            throw new ValidationException([new ValidationFailure(nameof(request.Attestations), "No such confirmation is asked of these items.")]);
         var acts = new List<EvidenceCarriedOut>();
         foreach (var item in items)
         {
@@ -648,7 +667,7 @@ public sealed class CarryOutEvidenceDispositionHandler(
                 if (witness is not null)
                     await people.EnsureCanSeeAsync(witness, EvidenceNamedRole.Witness, item.OwnerId, cancellationToken);
                 acts.Add(new EvidenceCarriedOut(
-                    item.CarryOut(disposition.Id, disposition.Kind, disposition.Terms, request.Receipt, witness, act, [.. verdict.Attestations]),
+                    item.CarryOut(disposition.Id, disposition.Kind, disposition.Terms, release is null ? request.Receipt : null, witness, act, [.. verdict.Attestations], release),
                     null, verdict, handled, doneOn));
             }
             catch (DomainException refusal)
@@ -666,16 +685,24 @@ public sealed class CarryOutEvidenceDispositionHandler(
     }
 
     /// <summary>What this kind of disposition takes, and nothing it does not, so a field sent with the wrong one is never silently dropped.</summary>
-    private static void RequireFields(CarryOutEvidenceDispositionCommand request, EvidenceDispositionKind kind, bool witnessRequired)
+    private static void RequireFields(CarryOutEvidenceDispositionCommand request, EvidenceDispositionKind kind, bool witnessRequired, bool toAnOrganization)
     {
+        var isReturn = kind == EvidenceDispositionKind.ReturnToOwner;
         var toAParty = EvidenceDisposals.GoesToAParty(EvidenceDisposals.KindOf(kind));
         var wrong = (Field: string.Empty, Message: string.Empty);
         if (request.WitnessUserId is not null && kind != EvidenceDispositionKind.Destroy)
             wrong = (nameof(request.WitnessUserId), "Only a destruction names a witness.");
         else if (request.WitnessUserId is null && kind == EvidenceDispositionKind.Destroy && witnessRequired)
             wrong = (nameof(request.WitnessUserId), "The agency has evidence destroyed before a witness: name the second person present.");
-        else if (request.Receipt is not null && !toAParty)
-            wrong = (nameof(request.Receipt), "Only an item that goes to an outside party names who took it.");
+        else if (request.Receipt is not null && !toAParty && !isReturn)
+            wrong = (nameof(request.Receipt), "Only an item that goes to an outside party or back to its owner names who took it.");
+        else if (isReturn && request.Receipt is { } taken && (taken.PersonNumber is not null || taken.Reference is not null))
+            wrong = (nameof(request.Receipt), "Give only the name of who took it. The number of their identification is never kept.");
+        else if (toAnOrganization && string.IsNullOrWhiteSpace(request.Receipt?.PersonName))
+            wrong = ($"{nameof(request.Receipt)}.{nameof(EvidencePartyReceipt.PersonName)}", "Name the person who took it for the organization.");
+        else if (isReturn != request.Identification is not null)
+            wrong = (nameof(request.Identification), isReturn
+                ? "Say what identification whoever took it showed." : "Only a return records the identification that was shown.");
         else if (request.Receipt?.Reference is not null && kind == EvidenceDispositionKind.KeptByParty)
             wrong = ($"{nameof(request.Receipt)}.{nameof(EvidencePartyReceipt.Reference)}", "The party's reference is the one the request was approved with.");
         if (wrong.Message.Length > 0)
@@ -721,7 +748,6 @@ internal sealed class EvidenceDestructionConfirmation
         var request = await EvidenceDispositionAccess.LoadAsync(db, agencyId, destruction.DispositionRequestId ?? Guid.Empty, cancellationToken)
             ?? throw new InvalidOperationException(EvidenceDispositionAccess.NotFoundMessage);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        EvidenceDispositionBatch.RequireAvailable(request.Kind);
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, [item], cancellationToken);
         return new EvidenceDestructionConfirmation(request, checks.VerdictAtConfirmation(item.Id, request.Kind, request.Terms), checks.People[item.Id],
             EvidenceItemRules.AgencyDate(timeZones, agencyId, destruction.OccurredAtUtc),

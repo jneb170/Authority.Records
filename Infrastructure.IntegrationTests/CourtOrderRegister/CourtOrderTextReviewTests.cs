@@ -122,8 +122,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
 
         await CarryOutAsync(orderId);
 
-        // But in the trail, which says what was typed when it was typed: PR 9 reaches that.
-        Assert.Equal(["AuditTrailEntries.Payload"], await TracesAsync(["heron man"]));
+        Assert.Empty(await TracesAsync(["heron man"]));
         await using var db = CreateDb();
         Assert.Equal("[redacted] was seen at 2 a.m.", await db.Incidents.Where(i => i.Id == r.IncidentId).Select(i => i.Description).SingleAsync());
         foreach (var texts in new[]

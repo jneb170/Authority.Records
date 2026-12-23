@@ -590,11 +590,7 @@ public sealed class RequestReclassificationHandler(
             "evidence.category", "Choose the item's category from the agency's evidence categories.", cancellationToken);
 
         var retentionClass = await ClassOfAsync(item, settings, category, EvidenceRetentionClasses.Find(request.RetentionClass), cancellationToken);
-        var stolenRoles = db.PicklistItems
-            .Where(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.PropertyInvolvementRole && p.Value == NibrsCodes.LossStolen)
-            .Select(p => p.Id);
-        var recordedStolen = await db.PropertyInvolvements.AnyAsync(
-            x => x.AgencyId == agencyId && x.PropertyItemId == item.PropertyItemId && stolenRoles.Contains(x.RoleId), cancellationToken);
+        var recordedStolen = (await EvidenceStolenProperty.AmongAsync(db, agencyId, [item.PropertyItemId], cancellationToken)).Count > 0;
 
         var e = item.RequestReclassification(
             new EvidenceClassification(request.CustodyReason, category, retentionClass, request.SeizureBasis, request.IsFromPawnshop),

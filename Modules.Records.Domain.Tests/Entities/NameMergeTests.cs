@@ -202,6 +202,15 @@ public sealed class NameMergeTests
         Assert.Equal("name.merge.field", ex.Code);
     }
 
+    // Roadmap 1.11, D17: whoever merges is never told that another agency has evidence to give back to the person.
+    [Fact]
+    public void WhomEvidenceGoesBackTo_IsRecordedAndNeverCounted()
+    {
+        Assert.True(NameMergeEntryKinds.IsSupported(NameMergeEntryKinds.EvidenceRecipient));
+        Assert.False(NameMergeEntryKinds.IsCounted(NameMergeEntryKinds.EvidenceRecipient));
+        Assert.DoesNotContain(NameMergeEntryKinds.EvidenceRecipient, NameMergeEntryKinds.ReportLinks);
+    }
+
     // Roadmap 1.13, D14: an organization's type and closed date are merge fields of an organization only.
     [Fact]
     public void OrganizationFields_AreAnOrganizationsOnly()

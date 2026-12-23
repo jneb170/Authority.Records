@@ -150,8 +150,8 @@ public sealed record StateProfile(string Code)
         [EvidenceSeizureBasis.WeaponOffense, EvidenceSeizureBasis.EmergencyDetention, EvidenceSeizureBasis.Other];
 
     /// <summary>
-    /// Whether an item the agency recorded as stolen records if it came from a pawnshop (roadmap 1.11, D2): in Texas a return of
-    /// such an item needs a court order (CCP art. 47.01(a), Finance Code ch. 371). False where no such rule is on file.
+    /// Whether an item the agency recorded as stolen or recovered records if it came from a pawnshop (roadmap 1.11, D2): in Texas a
+    /// return of such an item needs a court order (CCP art. 47.01(a), Finance Code ch. 371). False where no such rule is on file.
     /// </summary>
     public bool RecordsEvidencePawnshopFlag => IsTexas;
 

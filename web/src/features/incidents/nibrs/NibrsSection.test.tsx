@@ -740,7 +740,10 @@ describe('the exceptional clearance', () => {
     show({ permissions: ['incident.read', 'incident.clear'] });
     for (let i = 0; i < 2; i++) {
       await userEvent.click(await screen.findByRole('button', { name: /Clear exceptionally/ }));
-      await userEvent.click(screen.getByRole('button', { name: /Reason \(DE 4\)/ }));
+      const reason = screen.getByRole('button', { name: /Reason \(DE 4\)/ });
+      // The form takes the focus a frame after it opens, which would close a list opened before then.
+      await waitFor(() => expect(reason).toHaveFocus());
+      await userEvent.click(reason);
       await userEvent.click(await screen.findByRole('option', { name: /Victim Refused/ }));
       await userEvent.click(screen.getByText('All four conditions are met'));
       await userEvent.type(screen.getByRole('textbox', { name: /What the conditions rest on/ }), 'Declined.');

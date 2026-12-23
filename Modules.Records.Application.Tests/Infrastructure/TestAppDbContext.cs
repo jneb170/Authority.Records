@@ -110,6 +110,8 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
     public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
     public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
     public DbSet<PicklistItem>                  PicklistItems                  => throw new NotImplementedException();
+    public DbSet<JurisdictionPicklist> JurisdictionPicklists => throw new NotImplementedException();
+    public DbSet<JurisdictionPicklistCopy> JurisdictionPicklistCopies => throw new NotImplementedException();
     public DbSet<PicklistSetting>               PicklistSettings               => throw new NotImplementedException();
     public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();
     public DbSet<LocationInvolvement> LocationInvolvements => throw new NotImplementedException();
@@ -139,6 +141,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
 
         modelBuilder.Ignore<NameProposedUpdate>();
         modelBuilder.Ignore<CourtOrderLineInvolvement>();
+        modelBuilder.Ignore<CourtOrderLineRowDecision>();
         modelBuilder.Entity<Location>(b =>
         {
             b.HasKey(l => l.Id);

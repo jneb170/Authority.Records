@@ -89,7 +89,7 @@ public sealed class EvidenceDispositionRequestTests
         var plain = new EvidenceDispositionTerms("No longer needed.");
         var order = Guid.NewGuid();
         var data = new TheoryData<EvidenceDispositionKind, EvidenceDispositionTerms, string?>();
-        foreach (var kind in new[] { EvidenceDispositionKind.ReturnToOwner, EvidenceDispositionKind.Sale, EvidenceDispositionKind.ConvertToAgencyUse, EvidenceDispositionKind.WriteOff })
+        foreach (var kind in new[] { EvidenceDispositionKind.Sale, EvidenceDispositionKind.ConvertToAgencyUse, EvidenceDispositionKind.WriteOff })
         {
             data.Add(kind, plain, null);
             data.Add(kind, plain with { Reason = null }, nameof(plain.Reason));
@@ -100,6 +100,23 @@ public sealed class EvidenceDispositionRequestTests
             data.Add(kind, plain with { DestructionMethodCode = "Shredding" }, nameof(plain.DestructionMethodCode));
             data.Add(kind, plain with { ReviewOn = Today.AddDays(9) }, nameof(plain.ReviewOn));
         }
+        // Whom a return goes back to is a record of the name index, and a condition is one of an order named by its court and number.
+        var returned = plain with { RecipientNameId = Guid.NewGuid() };
+        var ordered = returned with { OrderCourt = "County Court at Law 2", OrderNumber = "26-114" };
+        data.Add(EvidenceDispositionKind.ReturnToOwner, returned, null);
+        data.Add(EvidenceDispositionKind.ReturnToOwner, plain, nameof(plain.RecipientNameId));
+        data.Add(EvidenceDispositionKind.ReturnToOwner, plain with { RecipientNameId = Guid.Empty }, nameof(plain.RecipientNameId));
+        data.Add(EvidenceDispositionKind.Sale, returned, nameof(plain.RecipientNameId));
+        data.Add(EvidenceDispositionKind.ReturnToOwner, returned with { PartyCode = "Court" }, nameof(plain.PartyCode));
+        data.Add(EvidenceDispositionKind.ReturnToOwner, returned with { DestructionMethodCode = "Shredding" }, nameof(plain.DestructionMethodCode));
+        data.Add(EvidenceDispositionKind.ReturnToOwner, returned with { CourtOrderId = order, OrderDirectsDisposition = true }, null);
+        data.Add(EvidenceDispositionKind.ReturnToOwner, ordered with { OrderCondition = "Kept available for the trial." }, null);
+        data.Add(EvidenceDispositionKind.ReturnToOwner, ordered with { OrderCondition = " " }, null);
+        data.Add(EvidenceDispositionKind.ReturnToOwner, ordered with { OrderCondition = new string('x', EvidenceDispositionTerms.ReasonMaxLength + 1) }, nameof(plain.OrderCondition));
+        data.Add(EvidenceDispositionKind.ReturnToOwner, returned with { OrderCondition = "Kept available for the trial." }, nameof(plain.OrderCondition));
+        // The receipt prints the condition, and never names an order of the register.
+        data.Add(EvidenceDispositionKind.ReturnToOwner, returned with { CourtOrderId = order, OrderCondition = "Kept available for the trial." }, nameof(plain.OrderCondition));
+        data.Add(EvidenceDispositionKind.Sale, ordered with { RecipientNameId = null, OrderCondition = "Kept available for the trial." }, nameof(plain.OrderCondition));
         data.Add(EvidenceDispositionKind.Destroy, plain, nameof(plain.DestructionMethodCode));
         data.Add(EvidenceDispositionKind.Destroy, Terms with { CourtOrderId = order, OrderDirectsDisposition = true }, null);
         data.Add(EvidenceDispositionKind.Destroy, Terms with { OrderDirectsDisposition = true }, nameof(plain.OrderDirectsDisposition));
@@ -133,7 +150,8 @@ public sealed class EvidenceDispositionRequestTests
     public void Each_kind_asks_for_its_own_terms_and_takes_no_others(EvidenceDispositionKind kind, EvidenceDispositionTerms terms, string? wrong)
     {
         Assert.Equal(wrong, terms.ProblemFor(kind, Today)?.Term);
-        var asking = () => EvidenceDispositionRequest.Open(Jurisdiction, Agency, kind, [_knife], terms, Custodian, Now, Today);
+        var asking = () => EvidenceDispositionRequest.Open(Jurisdiction, Agency, kind, [_knife], terms, Custodian, Now, Today,
+            terms.RecipientNameId is null ? null : "Brooks, Hannah");
         if (wrong is null)
             asking();
         else
@@ -643,8 +661,12 @@ public sealed class EvidenceDispositionRequestTests
         var sale = new EvidenceStateTerms(FairMarketValue: 750.5m, SaleNoticeOn: Today.AddDays(-4), ReturnNoticeOn: Today.AddDays(-3));
         var sold = EvidenceDispositionRequest.Open(Jurisdiction, Agency, EvidenceDispositionKind.Sale, [_knife], new("Never claimed.", State: sale), Custodian, Now, Today);
         Assert.Equal(sale, sold.Terms.State);
+
+        var returned = Returned with { OrderCourt = " County Court 2 ", OrderNumber = "26-114", OrderCondition = " Kept available for the trial. ",
+            State = new(ReturnRequestedOn: Today.AddDays(-2), OwnershipContested: false) };
+        Assert.Equal(returned with { OrderCourt = "County Court 2", OrderCondition = "Kept available for the trial." }, OpenReturn(returned).Terms);
         // Every one of them was used above, so a term added later and not kept fails here.
-        Assert.Equal(10, typeof(EvidenceStateTerms).GetConstructors().Max(c => c.GetParameters().Length));
+        Assert.Equal(12, typeof(EvidenceStateTerms).GetConstructors().Max(c => c.GetParameters().Length));
     }
 
     [Fact]
@@ -688,6 +710,140 @@ public sealed class EvidenceDispositionRequestTests
         Assert.Equal((destroyed.Act.Id, at, (Guid?)Witness.UserId, "Officer Wade", (DateTime?)at.AddDays(1), at.AddDays(1)),
             (outcome.EvidenceCustodyEventId, outcome.CarriedOutAtUtc, outcome.WitnessUserId, outcome.WitnessName, outcome.WitnessConfirmedAtUtc, outcome.RecordedAtUtc));
         Assert.Equal((EvidenceDispositionStatus.Completed, EvidenceDispositionChanges.CarriedOut), (request.Status, Last(request).Change));
+    }
+
+    // ---- Whom a return goes back to (D17) ----
+
+    private static readonly Guid Owner = Guid.NewGuid();
+    private static readonly EvidenceDispositionTerms Returned = new("The owner asked for it.", RecipientNameId: Owner);
+
+    private EvidenceDispositionRequest OpenReturn(EvidenceDispositionTerms? terms = null, params Guid[] items) => EvidenceDispositionRequest.Open(
+        Jurisdiction, Agency, EvidenceDispositionKind.ReturnToOwner, items.Length > 0 ? items : [_knife, _coat], terms ?? Returned, Custodian, Now, Today, " Brooks, Hannah ");
+
+    /// <summary>Signed off by both and approved, for every item.</summary>
+    private EvidenceDispositionRequest ApprovedReturn()
+    {
+        var request = OpenReturn();
+        SignAs(request, Detective, _knife, _coat);
+        ProsecutorSigns(request, _knife, _coat);
+        Decide(request, approve: true, Approver, Both, _knife, _coat);
+        Assert.Equal(EvidenceDispositionStatus.Approved, request.Status);
+        return request;
+    }
+
+    [Fact]
+    public void A_return_keeps_whom_it_goes_back_to_by_record_and_by_name_and_its_event_names_neither()
+    {
+        var request = OpenReturn();
+        Assert.Equal((Owner, (Guid?)Owner, "Brooks, Hannah"), (request.RecipientNameId, request.TermsInForce.RecipientNameId, request.TermsInForce.RecipientName));
+        var raised = System.Text.Json.JsonSerializer.Serialize(Last(request));
+        Assert.DoesNotContain("Brooks", raised, StringComparison.Ordinal);
+        Assert.DoesNotContain(Owner.ToString(), raised, StringComparison.OrdinalIgnoreCase);
+
+        // The name goes with the record, whichever is left out.
+        Assert.Throws<ArgumentException>(() => EvidenceDispositionRequest.Open(Jurisdiction, Agency, EvidenceDispositionKind.ReturnToOwner, [_knife], Returned, Custodian, Now, Today));
+        Assert.Throws<ArgumentException>(() => EvidenceDispositionRequest.Open(Jurisdiction, Agency, EvidenceDispositionKind.Destroy, [_knife], Terms, Custodian, Now, Today, "Brooks, Hannah"));
+        Assert.Null(Open().RecipientNameId);
+    }
+
+    [Fact]
+    public void Another_recipient_sets_everything_aside_and_a_merge_of_their_record_sets_nothing_aside()
+    {
+        var (survivor, other) = (Guid.NewGuid(), Guid.NewGuid());
+        var request = ApprovedReturn();
+        Assert.False(request.MoveRecipient(other, survivor));
+        Assert.True(request.MoveRecipient(Owner, survivor));
+        Assert.Equal((survivor, survivor, 1, EvidenceDispositionStatus.Approved), (request.RecipientNameId, request.Terms.RecipientNameId, request.TermsVersion, request.Status));
+        Assert.NotNull(request.StandingDecision(_knife));
+        Assert.Empty(Missing(request, _knife));
+        var moved = Last(request);
+        Assert.Equal((EvidenceDispositionChanges.RecipientMoved, 0), (moved.Change, moved.EvidenceItemIds.Count));
+        Assert.DoesNotContain(survivor.ToString(), System.Text.Json.JsonSerializer.Serialize(moved), StringComparison.OrdinalIgnoreCase);
+        // The row keeps what was approved. The terms as they read now are the terms again: no change.
+        Assert.Equal(((Guid?)Owner, "Brooks, Hannah"), (request.TermsInForce.RecipientNameId, request.TermsInForce.RecipientName));
+        Assert.False(request.ChangeTerms(1, Returned with { RecipientNameId = survivor }, Custodian, Now, Today, "Brooks, Hannah L"));
+
+        Assert.True(request.ChangeTerms(1, Returned with { RecipientNameId = other }, Custodian, Now, Today, "Kim, Jason"));
+        Assert.Equal((other, 2, EvidenceDispositionStatus.Requested, "Kim, Jason"), (request.RecipientNameId, request.TermsVersion, request.Status, request.TermsInForce.RecipientName));
+        Assert.Null(request.StandingDecision(_knife));
+        Assert.Equal(EvidenceDispositionSignOffs.Default, Missing(request, _knife));
+    }
+
+    [Fact]
+    public void An_undone_merge_takes_the_request_back_to_the_record_its_terms_name_and_leaves_one_that_names_another()
+    {
+        var (survivor, older) = (Guid.NewGuid(), Guid.NewGuid());
+        var none = new HashSet<Guid>();
+
+        var request = OpenReturn();
+        request.MoveRecipient(Owner, survivor);
+        Assert.False(request.MoveRecipientBack(survivor, older, none));
+        Assert.True(request.MoveRecipientBack(survivor, Owner, none));
+        Assert.Equal(Owner, request.RecipientNameId);
+
+        // Terms changed after the merge, but for the same recipient, still name the record of before it.
+        request.MoveRecipient(Owner, survivor);
+        request.ChangeTerms(1, Returned with { RecipientNameId = survivor, Reason = "They asked again." }, Custodian, Now, Today, "Vance, Maria");
+        // The name goes with the record: a change of the reason alone never puts the other record's name into what is approved.
+        Assert.Equal(((Guid?)Owner, "Brooks, Hannah"), (request.TermsInForce.RecipientNameId, request.TermsInForce.RecipientName));
+        Assert.True(request.MoveRecipientBack(survivor, Owner, none));
+
+        // Merged twice, and the later merge undone: back to the record in between, which the first one's was merged into.
+        request.MoveRecipient(Owner, older);
+        request.MoveRecipient(older, survivor);
+        Assert.True(request.MoveRecipientBack(survivor, older, new HashSet<Guid> { Owner }));
+        Assert.Equal(older, request.RecipientNameId);
+
+        // Named by the survivor's record since: it was never the retired one's.
+        var renamed = OpenReturn();
+        renamed.MoveRecipient(Owner, survivor);
+        renamed.ChangeTerms(1, Returned with { RecipientNameId = Guid.NewGuid() }, Custodian, Now, Today, "Kim, Jason");
+        renamed.ChangeTerms(2, Returned with { RecipientNameId = survivor }, Custodian, Now, Today, "Brooks, Hannah L");
+        Assert.False(renamed.MoveRecipientBack(survivor, Owner, none));
+        Assert.Equal(survivor, renamed.RecipientNameId);
+
+        // One that is not where the merge put it stays too.
+        var elsewhere = OpenReturn();
+        Assert.False(elsewhere.MoveRecipientBack(survivor, Owner, none));
+        Assert.False(Open().MoveRecipientBack(survivor, Owner, none));
+    }
+
+    [Fact]
+    public void A_corrected_name_record_is_a_new_version_with_its_reason_and_is_refused_once_part_was_carried_out()
+    {
+        var other = Guid.NewGuid();
+        var request = ApprovedReturn();
+        Assert.Equal(EvidenceDispositionRequest.RecipientCode, Refused(() => request.RelinkRecipient(other, Owner, "Brooks, Hannah", "Twin", Custodian2, Now, Today)));
+        Assert.Equal(EvidenceDispositionRequest.RecipientCode, Refused(() => request.RelinkRecipient(Owner, Owner, "Brooks, Hannah", "Twin", Custodian2, Now, Today)));
+        Assert.Equal(EvidenceDispositionRequest.RecipientCode, Refused(() => request.RelinkRecipient(
+            Owner, other, "Brooks, Hanna", new string('x', EvidenceDispositionTerms.ReasonMaxLength + 1), Custodian2, Now, Today)));
+        Assert.Equal((1, EvidenceDispositionStatus.Approved), (request.TermsVersion, request.Status));
+
+        request.RelinkRecipient(Owner, other, "Brooks, Hanna", " Twin ", Custodian2, Now, Today);
+        Assert.Equal((other, 2, EvidenceDispositionStatus.Requested), (request.RecipientNameId, request.TermsVersion, request.Status));
+        var row = request.TermsInForce;
+        Assert.Equal(("Brooks, Hanna", "Twin", Returned.Reason, Custodian2.UserId), (row.RecipientName, row.RelinkReason, row.Reason, row.RecordedByUserId));
+        Assert.Null(request.TermsVersions.Single(t => t.Version == 1).RelinkReason);
+        Assert.Equal((EvidenceDispositionChanges.RecipientRelinked, 2), (Last(request).Change, Last(request).EvidenceItemIds.Count));
+        Assert.Null(request.StandingDecision(_knife));
+
+        var (keys, phone) = (Stored("EV-1"), Stored("EV-2"));
+        var given = OpenReturn(null, keys.Id, phone.Id);
+        Decide(given, approve: true, Approver, NoSignOffs, keys.Id, phone.Id);
+        var at = Now.AddHours(1);
+        EvidenceCarriedOut GiveBack(EvidenceItem item) => new(item.CarryOut(given.Id, given.Kind, given.Terms, null, null, new EvidenceAct(Custodian, at),
+            release: new EvidenceRelease("Brooks, Hannah", EvidenceIdentification.Passport)), null, NoSignOffs, Nobody, Today);
+        given.CarryOut(1, [GiveBack(keys)], at);
+        Assert.Equal(EvidenceDispositionRequest.TermsFixedCode, Refused(() => given.RelinkRecipient(Owner, other, "Brooks, Hanna", "Twin", Custodian2, at, Today)));
+        // A merge moves it all the same: it is who they are, not what was decided.
+        Assert.True(given.MoveRecipient(Owner, other));
+        given.CarryOut(1, [GiveBack(phone)], at);
+        Assert.Equal(EvidenceDispositionStatus.Completed, given.Status);
+        Assert.Equal(EvidenceDispositionRequest.ClosedCode, Refused(() => given.RelinkRecipient(other, Owner, "Brooks, Hannah", "Twin", Custodian2, at, Today)));
+        Assert.True(given.MoveRecipientBack(other, Owner, new HashSet<Guid>()));
+        Assert.Equal((Owner, EvidenceDispositionStatus.Completed), (given.RecipientNameId, given.Status));
+
+        Assert.Equal(EvidenceDispositionRequest.RecipientCode, Refused(() => Open().RelinkRecipient(Owner, other, "Brooks, Hanna", "Twin", Custodian2, Now, Today)));
     }
 
     // ---- Closed ----

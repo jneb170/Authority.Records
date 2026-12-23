@@ -10,12 +10,13 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { CurrentUser } from '../../auth/session';
-import type { NcicImportResult, PicklistItem, PicklistList } from './api';
+import type { NcicImportResult, PicklistItem, PicklistList, PicklistRegion } from './api';
 
 const mock = vi.hoisted(() => ({
   lists: vi.fn(),
   items: vi.fn(),
   setting: vi.fn(),
+  region: vi.fn(),
   add: vi.fn(),
   update: vi.fn(),
   active: vi.fn(),
@@ -63,6 +64,10 @@ vi.mock('./api', async (original) => ({
     queryKey: ['picklists', type, 'setting'],
     queryFn: () => mock.setting(type) as unknown,
   }),
+  picklistRegionQuery: (type: string) => ({
+    queryKey: ['picklists', 'admin', 'region', type],
+    queryFn: () => mock.region(type) as unknown,
+  }),
   addPicklistItem: (...args: unknown[]) => mock.add(...args) as unknown,
   updatePicklistItem: (...args: unknown[]) => mock.update(...args) as unknown,
   setPicklistItemActive: (...args: unknown[]) => mock.active(...args) as unknown,
@@ -82,6 +87,8 @@ const list = (type: string, over: Partial<PicklistList> = {}): PicklistList => (
   groupDescription: 'Person descriptors.',
   groupTag: 'MNI',
   ncicTable: null,
+  fromRegion: false,
+  regionLocked: false,
   ...over,
 });
 
@@ -134,6 +141,7 @@ beforeEach(() => {
   mock.active.mockReset().mockResolvedValue(undefined);
   mock.required.mockReset().mockResolvedValue(undefined);
   mock.ncic.mockReset();
+  mock.region.mockReset();
 });
 
 describe('the picklists list', () => {
@@ -148,6 +156,7 @@ describe('the picklists list', () => {
         .map((l) => l.textContent),
     ).toEqual(['Eye Color', 'Race']);
     expect(names).toHaveTextContent('NCIC EYE');
+    expect(names).not.toHaveTextContent(/region/i);
     expect(screen.getByText('3 picklists in 2 groups.')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
   });
@@ -196,6 +205,49 @@ describe('a picklist', () => {
     expect(within(rows[2] as HTMLElement).getByRole('button', { name: 'Switch on MAR eyes' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Eye Color' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Picklists');
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says which items came from the region, and what it calls one the agency calls something else', async () => {
+    const given: PicklistRegion = {
+      published: true,
+      locked: false,
+      items: [
+        { itemId: 'id-BLU', label: 'Region blue', isActive: true, ownLabel: null },
+        { itemId: 'id-BRO', label: 'BRO eyes', isActive: true, ownLabel: null },
+      ],
+    };
+    mock.lists.mockResolvedValue([list('EyeColor', { displayName: 'Eye Color', fromRegion: true })]);
+    mock.region.mockResolvedValue(given);
+    show(<PicklistItemsScreen type="EyeColor" />);
+    expect(await screen.findByText(/Your region publishes this list/)).toBeInTheDocument();
+    const rows = within(await screen.findByRole('grid', { name: 'Items' }))
+      .getAllByRole('row')
+      .slice(1);
+    await waitFor(() => expect(rows[0]).toHaveTextContent('Region: Region blue'));
+    expect(rows[1]).toHaveTextContent('From the region');
+    expect(rows[1]).not.toHaveTextContent('Region:');
+    expect(rows[2]).not.toHaveTextContent('From the region');
+    expect(screen.getByRole('button', { name: /Add item/ })).toBeInTheDocument();
+  });
+
+  it('shows a list the region has locked without the ways to change it, and what the lock put aside', async () => {
+    mock.lists.mockResolvedValue([
+      list('EyeColor', { displayName: 'Eye Color', fromRegion: true, regionLocked: true }),
+    ]);
+    mock.region.mockResolvedValue({
+      published: true,
+      locked: true,
+      items: [{ itemId: 'id-BLU', label: 'BLU eyes', isActive: true, ownLabel: 'Our blue' }],
+    } satisfies PicklistRegion);
+    const { container } = show(<PicklistItemsScreen type="EyeColor" />);
+    expect(await screen.findByText('Locked by your region')).toBeInTheDocument();
+    expect(await screen.findByText(/“Our blue” for BLU eyes/)).toBeInTheDocument();
+    await screen.findByRole('grid', { name: 'Items' });
+    for (const name of [/Add item/, /^Change/, /^Switch/])
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    // Whether a value is required is still the agency's.
+    expect(await screen.findByRole('checkbox', { name: /Required on the record pages/ })).toBeEnabled();
     expect((await axe(container)).violations).toEqual([]);
   });
 

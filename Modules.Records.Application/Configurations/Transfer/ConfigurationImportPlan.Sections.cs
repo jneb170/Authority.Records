@@ -193,6 +193,15 @@ internal static partial class ConfigurationImportPlan
                     now ? "Required" : "Optional", required ? "Required" : "Optional", null));
             }
 
+            // The region's lock on the list (roadmap 3.11, D31) holds for a file as it does on the Picklists page; whether a value is
+            // required is still the agency's, above.
+            if (target.LockedPicklists.Contains(type))
+            {
+                rows.Add(new ImportRow(ConfigurationSections.Picklists, $"{type}: items", $"{type}: its items", ImportRowKind.Skipped, null, null,
+                    "Locked by the region: every agency uses the region's items, so the file's are not imported."));
+                continue;
+            }
+
             var stored = target.PicklistItems.Where(i => i.Type == type).ToList();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in picklist.Items ?? [])
@@ -250,6 +259,8 @@ internal static partial class ConfigurationImportPlan
             var type = picklist.Type.Trim();
             if (picklist.Required is { } isRequired && byKey.GetValueOrDefault(type) == ImportRowKind.Change)
                 required.Add(new PicklistRequiredChange(type, isRequired));
+            if (target.LockedPicklists.Contains(type))
+                continue;
 
             var stored = target.PicklistItems.Where(i => i.Type == type).ToList();
             foreach (var item in picklist.Items ?? [])

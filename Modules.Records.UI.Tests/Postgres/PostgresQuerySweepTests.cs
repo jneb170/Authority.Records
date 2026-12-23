@@ -64,6 +64,11 @@ using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
+using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
+using Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement;
+using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
 using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Warrants;
@@ -856,6 +861,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             await ReadOkAsync(await tech.PostAsync("/api/v1/evidence/custody-events",
                 new { kind = "Accepted", itemIds = new[] { id }, locationId = locations["MAIN-GEN"], sealIntact = true }), "Accepted");
             await SweepDispositionsAsync(tech, writer, id);
+            await SweepReturnAsync(tech, writer, id, entry);
             await ReadOkAsync(await tech.PostAsync("/api/v1/evidence/custody-events", new
             {
                 kind = "CheckedOut", tags = new[] { tag }, party = new { partyCode = "CrimeLaboratory", personName = "Analyst Sweep" },
@@ -891,6 +897,12 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             await GetOkAsync(writer, "/api/v1/evidence/mine");
             Assert.Equal("CheckedOut", (await GetOkAsync(tech, $"/api/v1/evidence/{id}")).GetProperty("status").GetString());
             Assert.Equal(3, (await GetOkAsync(tech, $"/api/v1/evidence/{id}/chain")).GetProperty("events").GetArrayLength());
+            // The chain for court (PR 7b-1), whose check reads the accounts database as well.
+            using (var printed = await tech.PostAsync($"/api/v1/evidence/{id}/print", new { recipient = "Sweep County District Attorney" }))
+            {
+                Assert.True(printed.StatusCode == HttpStatusCode.OK, $"POST /api/v1/evidence/{{id}}/print answered {(int)printed.StatusCode}.");
+                Assert.Equal("application/pdf", printed.Content.Headers.ContentType?.MediaType);
+            }
             // The recordings the report names (PR 8): one withdrawn and one in force, both read.
             foreach (var recording in new[] { "SWEEP-1", "SWEEP-2" })
                 await ReadOkAsync(await writer.PostAsync($"/api/v1/incidents/{incident}/digital-evidence",
@@ -967,6 +979,35 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         output.WriteLine($"Evidence dispositions: {runs + 4} requests.");
 
         static JsonElement ItemOf(JsonElement request) => Assert.Single(request.GetProperty("items").EnumerateArray());
+    }
+
+    /// <summary>
+    /// A return to the owner the report records (roadmap 1.11 PR 5b-2), read as two merges move its recipient to another name, as a relink
+    /// corrects it and as a merge is undone; then cancelled, so that the item is free again.
+    /// </summary>
+    private async Task SweepReturnAsync(ApiClient tech, ApiClient writer, Guid itemId, Guid entry)
+    {
+        const string dispositions = "/api/v1/evidence-dispositions";
+        var (first, second, third) = (await CreateNameAsync(writer, "Returnsweepa"), await CreateNameAsync(writer, "Returnsweepb"), await CreateNameAsync(writer, "Returnsweepc"));
+        await SendAsync(OfficerEmail, new UpdatePropertyInvolvementCommand(entry, new ReportPropertyFactsInput { OwnerNameId = first }));
+        var request = (await ReadOkAsync(await tech.PostAsync(dispositions, new { kind = "ReturnToOwner", terms = new { reason = "Swept." }, itemIds = new[] { itemId } }),
+            "a return", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        async Task<Guid> RecipientAsync() => (await GetOkAsync(tech, $"{dispositions}/{request}")).GetProperty("terms").GetProperty("recipientNameId").GetGuid();
+        Assert.Equal(first, await RecipientAsync());
+
+        await SendAsync(DemoEmail, new MergeNamesCommand(second, first, [], "Swept."));
+        var merge = await SendAsync(DemoEmail, new MergeNamesCommand(third, second, [], "Swept."));
+        Assert.Equal(third, await RecipientAsync());
+        Assert.Single(await SendAsync(DemoEmail, new GetNameLinksQuery(third)), l => l.RecordType == NameLinkRecordTypes.EvidenceRecipient);
+        var numbers = await ReadAsync(db => db.Names.AsNoTracking().IgnoreQueryFilters().Where(n => n.MergedIntoNameId == null)
+            .OrderByDescending(n => n.Id == third).Select(n => n.RecordNumber).Take(2).ToListAsync());
+        Assert.Equal(1, (await SendAsync(DemoEmail, new GetNameMergePreviewQuery(numbers[0], numbers[1])))!.First.EvidenceReturns);
+        await SendAsync(DemoEmail, new UnmergeNameCommand(merge.MergeId, "Swept."));
+        Assert.Equal(second, await RecipientAsync());
+        await SendAsync(DemoEmail, new RelinkNameRecordCommand(NameLinkRecordTypes.EvidenceRecipient, request, second, third, "Swept."));
+        Assert.Equal(third, await RecipientAsync());
+        Assert.Equal("Cancelled", (await ReadOkAsync(await tech.PostAsync($"{dispositions}/{request}/cancel", new { reason = "Swept." }), "cancel")).GetProperty("status").GetString());
+        output.WriteLine("Evidence returns: 13 requests.");
     }
 
     /// <summary>

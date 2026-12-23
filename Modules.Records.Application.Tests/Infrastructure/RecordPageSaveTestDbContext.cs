@@ -108,6 +108,8 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
     public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
     public DbSet<PicklistItem> PicklistItems { get; set; } = null!;
+    public DbSet<JurisdictionPicklist> JurisdictionPicklists { get; set; } = null!;
+    public DbSet<JurisdictionPicklistCopy> JurisdictionPicklistCopies { get; set; } = null!;
     public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
     public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();
     public DbSet<LocationInvolvement> LocationInvolvements => throw new NotImplementedException();
@@ -145,6 +147,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
 
         modelBuilder.Ignore<NameProposedUpdate>();
         modelBuilder.Ignore<CourtOrderLineInvolvement>();
+        modelBuilder.Ignore<CourtOrderLineRowDecision>();
         ConfigureEntity<Incident>(modelBuilder);
         ConfigureEntity<Arrest>(modelBuilder);
         ConfigureEntity<ArrestNameSnapshot>(modelBuilder);

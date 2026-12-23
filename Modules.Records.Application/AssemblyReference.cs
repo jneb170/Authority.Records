@@ -66,6 +66,8 @@ namespace Modules.Records.Application
             services.TryAddSingleton<Abstractions.Audit.IAuditIdentifierTokenizer, Abstractions.Audit.NoAuditIdentifierTokenizer>();
             // The audit trail's integrity status, verification and alert acknowledgement (roadmap 1.4 PR 5e): the host's.
             services.TryAddScoped<Abstractions.Audit.IAuditIntegrity, Abstractions.Audit.NoAuditIntegrity>();
+            // The check of an item's chain of custody against the trail, for its print (roadmap 1.11, D21): the host's.
+            services.TryAddSingleton<Abstractions.Audit.IEvidenceChainVerification, Abstractions.Audit.NoEvidenceChainVerification>();
             services.TryAddSingleton<Admin.Commands.VerifyAuditIntegrity.AuditVerificationThrottle>();
             // Each user's identifier lookups in the audit log this hour (AuditIdentifierLookupsPerHour, roadmap 1.4 PR 6b2).
             services.TryAddSingleton<Admin.Queries.GetAuditLogs.AuditIdentifierLookupLimiter>();

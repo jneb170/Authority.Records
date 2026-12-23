@@ -100,6 +100,11 @@ vi.mock('./api', async (original) => ({
             ],
       ),
   }),
+  arrestCustodyQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id, 'custody'],
+    queryFn: async () => (await import('./custodyFixtures')).custodyRecord(),
+  }),
+  saveArrestCustody: () => Promise.resolve(undefined),
   arrestTrackingQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'tracking'],
     queryFn: () =>
@@ -1636,6 +1641,23 @@ describe('the arrest record', () => {
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ arrestTypeId: 'type-1', charges: [{ chargeId: 'c2', counts: 1 }] });
+  });
+
+  it('leads to where the person went when that was not saved, and stops saying so once it is', async () => {
+    mount((c) =>
+      handOver(c, id, {
+        recordNumber: 30001,
+        dropped: [],
+        unsavedCustody: { answer: 'CitedAndReleased', facilityId: '', placeName: '', problem: new Error('offline') },
+      }),
+    );
+    const link = await screen.findByRole('link', { name: 'Save it under Custody' });
+    // Not followed: a change of the address would ask to throw away what the custody form holds.
+    expect(fireEvent.click(link)).toBe(false);
+    expect(screen.getByRole('heading', { name: 'Custody' })).toHaveFocus();
+    await userEvent.click(await screen.findByRole('button', { name: 'Save the custody record' }));
+    expect(await screen.findByText('The custody record is saved.')).toBeInTheDocument();
+    expect(screen.queryByText(/Where the person went is not saved yet/)).toBeNull();
   });
 });
 

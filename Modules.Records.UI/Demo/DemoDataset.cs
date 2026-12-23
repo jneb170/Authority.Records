@@ -710,7 +710,8 @@ internal static partial class DemoDataset
             "oak22", Days(15) + Hours(2), [],
             "Dispatch received a call from the resident's daughter, who had been unable to reach her mother by phone for two days. " +
             "I (Sgt. L. Thompson #108) responded to Pioneer Place Senior Housing, 1928 K Ave, apartment 105, and made contact with Eleanor Whitaker at her door.\n\n" +
-            "Mrs. Whitaker was alert and in good health and explained that her phone had stopped working. I let her use my phone to call her daughter and provided the number for the senior services line. No further action required.",
+            "Mrs. Whitaker was alert and in good health and explained that her phone had stopped working. I let her use my phone to call her daughter and provided the number for the senior services line. " +
+            "She also gave me a ring of keys she had found in the hallway, and an expired canister of pepper spray she wanted destroyed. Both went to the property room. No further action required.",
             RecordStatus.Closed),
 
         new("robbery", "26-004588", "CFS-26-019127",
@@ -938,6 +939,8 @@ internal static partial class DemoDataset
                 FakeNameData.States.Select((s, i) => (s.Value, s.Label, i + 1)).ToArray());
             // Courts are agency-defined; citations need one (issue #124).
             await EnsurePicklistAsync(PicklistTypes.Court, [(CourtCode, CourtLabel, 1)]);
+            // So are the jails (post-MVP item 5).
+            await EnsurePicklistAsync(PicklistTypes.BookingFacility, Jails);
         }
 
         private async Task EnsurePicklistAsync(string type, (string Value, string Label, int SortOrder)[] defaults)
@@ -968,6 +971,7 @@ internal static partial class DemoDataset
                          PicklistTypes.State, PicklistTypes.StreetType, PicklistTypes.Direction,
                          PicklistTypes.Country, PicklistTypes.ArrestType,
                          PicklistTypes.Ethnicity, PicklistTypes.Court, PicklistTypes.ViolationSourceType,
+                         PicklistTypes.BookingFacility, PicklistTypes.CustodyReleaseMethod,
                      })
             {
                 _picklistIds[type] = (await _picklists.GetItemsAsync(type, activeOnly: false))
@@ -1225,8 +1229,11 @@ internal static partial class DemoDataset
             if (s.Narrative is not null)
                 await _sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", s.Narrative));
 
+            var custody = CustodySeeds.GetValueOrDefault(s.Key) ?? HistoryCustody(s.ArrestType, recordNumber);
             if (s.Key != ArrestWithoutNumbers)
-                await Step($"record the numbers of arrest {s.Key}", () => RecordArrestNumbersAsync(arrest.Id, recordNumber, nameId, arrestedAt));
+                await Step($"record the numbers of arrest {s.Key}",
+                    () => RecordArrestNumbersAsync(arrest.Id, recordNumber, nameId, arrestedAt, booked: custody.Booked is not null));
+            await Step($"record the custody of arrest {s.Key}", () => RecordCustodyAsync(arrest.Id, custody, s.Ago));
 
             // The arresting and transporting officers, in a save that changes nothing else (as on the incident above).
             if (DemoOfficers.ForArrests.TryGetValue(s.Key, out var named)
@@ -1249,9 +1256,10 @@ internal static partial class DemoDataset
         /// <summary>
         /// The numbers the jail and the Livescan station give an arrest (post-MVP item 5), made up in the forms Texas DPS uses: a
         /// booking number, a TRN with its check digit, the person's SID (the same on each of their arrests) and a TRS for each
-        /// charge. The newest arrest is left without them, so the demo shows one whose tracking number is missing.
+        /// charge. A person no jail took has no booking number. The newest arrest is left without any, so the demo shows one whose
+        /// tracking number is missing.
         /// </summary>
-        private async Task RecordArrestNumbersAsync(Guid arrestId, long recordNumber, Guid nameId, DateTime arrestedAt)
+        private async Task RecordArrestNumbersAsync(Guid arrestId, long recordNumber, Guid nameId, DateTime arrestedAt, bool booked)
         {
             // From the record numbers, so no two arrests, or people, have the same: the demo's year of history is seeded apart.
             var person = await db.Names.AsNoTracking().Where(n => n.Id == nameId).Select(n => n.RecordNumber).SingleAsync();
@@ -1259,7 +1267,7 @@ internal static partial class DemoDataset
                 .OrderBy(l => l.Sequence).Select(l => l.Id).ToListAsync();
             await _sender.Send(new SaveArrestTrackingCommand(
                 arrestId, ExpectedVersion: null,
-                BookingNumber: $"{arrestedAt:yy}-{recordNumber:00000}",
+                BookingNumber: booked ? $"{arrestedAt:yy}-{recordNumber:00000}" : null,
                 StateTrackingNumber: TrackingNumber(900_000_000 + recordNumber),
                 StateIdNumber: $"{90_000_000 + person}",
                 lines.Select((id, i) => new ArrestChargeNumbersInput(id, [$"A{i + 1:000}"])).ToList()));

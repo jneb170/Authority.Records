@@ -68,6 +68,46 @@ public sealed class CourtOrderLineInvolvement
     internal CourtOrderLineInvolvement(Guid lineId, Guid involvementId) => (LineId, InvolvementId) = (lineId, involvementId);
 }
 
+/// <summary>What a line of a mistaken identity says besides whom it concerns (D17).</summary>
+/// <param name="Basis">One of <see cref="CourtOrders.IdentityBases"/>.</param>
+/// <param name="SubstituteNameId">Who was really arrested or cited, or should have been; null when nobody knows.</param>
+/// <param name="ProtectionOrderNamedWrongPerson">Of an arrest: whether the protection order that arose from it named the wrong person too.</param>
+public sealed record CourtOrderIdentity(string? Basis, Guid? SubstituteNameId = null, bool? ProtectionOrderNamedWrongPerson = null);
+
+/// <summary>What was decided about one detail learned from a record (D17), and which content of it was read.</summary>
+/// <param name="Decision">One of <see cref="CourtOrders.RowDecisions"/>.</param>
+public sealed record CourtOrderRowChoice(Guid RowId, string Digest, string Decision);
+
+/// <summary>
+/// The decision about one detail of a name record, or one vehicle link, that was learned from the line's record and stands on the name
+/// record of somebody other than the wrongly named person (D17). It holds for the content that was read, whose digest it keeps: a row
+/// that was changed or moved since is undecided again.
+/// </summary>
+public sealed class CourtOrderLineRowDecision
+{
+    public Guid LineId { get; private set; }
+
+    /// <summary>The row, in whichever table of name details or vehicle links: only its own id is kept.</summary>
+    public Guid RowId { get; private set; }
+
+    /// <summary>One of <see cref="CourtOrders.RowDecisions"/>.</summary>
+    public string Decision { get; private set; } = string.Empty;
+
+    public string Digest { get; private set; } = string.Empty;
+
+    private CourtOrderLineRowDecision() { }
+
+    internal CourtOrderLineRowDecision(Guid lineId, Guid rowId) => (LineId, RowId) = (lineId, rowId);
+
+    internal bool Decide(string decision, string digest)
+    {
+        if (Decision == decision && Digest == digest)
+            return false;
+        (Decision, Digest) = (decision, digest);
+        return true;
+    }
+}
+
 /// <summary>
 /// One record a person decided the order covers, and what is to happen to it (decisions D8, D11). Carrying the order out
 /// is the carrying out of its lines; nothing happens to a record that is not on one.
@@ -92,6 +132,26 @@ public sealed class CourtOrderScopeLine
     public Guid? PersonNameId { get; private set; }
 
     private readonly List<CourtOrderLineInvolvement> _involvements = [];
+
+    /// <summary>For <see cref="CourtOrders.ReIdentify"/>: how the person came to be named on the record, one of <see cref="CourtOrders.IdentityBases"/>.</summary>
+    public string? IdentityBasis { get; private set; }
+
+    /// <summary>
+    /// For <see cref="CourtOrders.ReIdentify"/>: the name record of whoever was really arrested or cited, who takes the person's place on the
+    /// record. Null when nobody knows: the place is then left empty.
+    /// </summary>
+    public Guid? SubstituteNameId { get; private set; }
+
+    /// <summary>
+    /// For <see cref="CourtOrders.ReIdentify"/> on an arrest: true when the clerk says that a protection order which arose from it named the
+    /// wrong person too, so that it no longer points at the arrest. It is the court's order, so left unsaid nothing of it changes.
+    /// </summary>
+    public bool? ProtectionOrderNamedWrongPerson { get; private set; }
+
+    private readonly List<CourtOrderLineRowDecision> _rowDecisions = [];
+
+    /// <summary>For <see cref="CourtOrders.ReIdentify"/>: what was decided about each detail learned from the record that is on somebody else's name record.</summary>
+    public IReadOnlyList<CourtOrderLineRowDecision> RowDecisions => _rowDecisions.AsReadOnly();
 
     /// <summary>For an incident the person is taken out of: which of their entries on it go (<see cref="CourtOrders.NeedsInvolvements"/>). Empty otherwise.</summary>
     public IReadOnlyList<CourtOrderLineInvolvement> Involvements => _involvements.AsReadOnly();
@@ -151,10 +211,17 @@ public sealed class CourtOrderScopeLine
     }
 
     internal void Decide(
-        string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction, IReadOnlyCollection<Guid> involvementIds)
+        string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction, IReadOnlyCollection<Guid> involvementIds,
+        CourtOrderIdentity? identity)
     {
+        // Whose a detail is was judged for these people and this mistake: another of any is judged anew.
+        if (personNameId != PersonNameId || identity?.Basis != IdentityBasis || identity?.SubstituteNameId != SubstituteNameId)
+            _rowDecisions.Clear();
         Disposition = disposition;
         PersonNameId = personNameId;
+        IdentityBasis = identity?.Basis;
+        SubstituteNameId = identity?.SubstituteNameId;
+        ProtectionOrderNamedWrongPerson = identity?.ProtectionOrderNamedWrongPerson;
         _involvements.RemoveAll(i => !involvementIds.Contains(i.InvolvementId));
         _involvements.AddRange(involvementIds.Except(_involvements.Select(i => i.InvolvementId)).Select(id => new CourtOrderLineInvolvement(Id, id)));
         Note = note;
@@ -162,11 +229,26 @@ public sealed class CourtOrderScopeLine
         Instruction = instruction;
     }
 
+    /// <returns>False when each was decided so already.</returns>
+    internal bool DecideRows(IReadOnlyCollection<CourtOrderRowChoice> choices)
+    {
+        var changed = false;
+        foreach (var choice in choices)
+        {
+            var decision = _rowDecisions.FirstOrDefault(d => d.RowId == choice.RowId);
+            if (decision is null)
+                _rowDecisions.Add(decision = new CourtOrderLineRowDecision(Id, choice.RowId));
+            changed |= decision.Decide(choice.Decision, choice.Digest);
+        }
+        return changed;
+    }
+
     internal void Done(CourtOrderLineRemoval? removal, DateTime nowUtc)
     {
         DoneAtUtc = nowUtc;
         JournalEntryId = removal?.JournalEntryId;
         WasRestricted = removal?.WasRestricted ?? false;
+        ForgetRows();
     }
 
     /// <summary>
@@ -178,7 +260,13 @@ public sealed class CourtOrderScopeLine
         DoneAtUtc = atUtc;
         JournalEntryId = removal.JournalEntryId;
         WasRestricted |= removal.WasRestricted;
+        ForgetRows();
     }
+
+    /// <summary>
+    /// Each was dealt with as decided, so nothing is left to decide; and the digest of a short detail, such as a date of birth, can be guessed.
+    /// </summary>
+    private void ForgetRows() => _rowDecisions.Clear();
 
     internal void FoundRestricted() => WasRestricted = true;
 }
@@ -557,10 +645,14 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// The person's entries on the report that are taken off it (<see cref="CourtOrders.NeedsInvolvements"/>). The application checks that each
     /// is theirs and on that report, which the aggregate does not hold.
     /// </param>
+    /// <param name="identity">
+    /// For <see cref="CourtOrders.ReIdentify"/>: which mistake it was and who takes the person's place. The application checks that the
+    /// substitute is a standing name record of somebody else, which the aggregate does not hold.
+    /// </param>
     public Guid AddScopeLine(
         string recordType, Guid recordId, long? recordNumber, string disposition, Guid? personNameId, string? note,
         bool? retainClosed, Guid byUserId, DateTime nowUtc, string? instructionNeededBecause = null, string? instruction = null,
-        IReadOnlyCollection<Guid>? involvementIds = null)
+        IReadOnlyCollection<Guid>? involvementIds = null, CourtOrderIdentity? identity = null)
     {
         EnsureBeforeCarryOut();
         if (recordId == Guid.Empty || !CourtOrders.RecordTypes.Contains(recordType))
@@ -571,7 +663,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             throw new DomainException("court-order.record", $"An order holds at most {CourtOrders.MaxScopeLines} records.");
 
         var line = new CourtOrderScopeLine(Id, recordType, recordId, recordNumber, byUserId, nowUtc);
-        Decide(line, disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause, involvementIds);
+        Decide(line, disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause, involvementIds, identity);
         _scopeLines.Add(line);
         // A candidate set aside and then put in the scope is decided once, the second way.
         _setAsides.RemoveAll(a => a.RecordType == recordType && a.RecordId == recordId);
@@ -582,13 +674,45 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// <param name="instructionNeededBecause">As for <see cref="AddScopeLine"/>.</param>
     /// <param name="instruction">As for <see cref="AddScopeLine"/>: the line's decision is replaced whole.</param>
     /// <param name="involvementIds">As for <see cref="AddScopeLine"/>.</param>
+    /// <param name="identity">
+    /// As for <see cref="AddScopeLine"/>. What was decided about the details learned from the record is kept only while the person, the
+    /// mistake and the substitute stay the same.
+    /// </param>
     public void ChangeScopeLine(
         Guid lineId, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instructionNeededBecause = null,
-        string? instruction = null, IReadOnlyCollection<Guid>? involvementIds = null)
+        string? instruction = null, IReadOnlyCollection<Guid>? involvementIds = null, CourtOrderIdentity? identity = null)
     {
         EnsureBeforeCarryOut();
-        Decide(Line(lineId), disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause, involvementIds);
+        Decide(Line(lineId), disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause, involvementIds, identity);
         ScopeChanged("scope line changed");
+    }
+
+    /// <summary>
+    /// Decides details learned from a line's record that are on somebody else's name record (D17): each stays, goes to the one who takes the
+    /// person's place, or is deleted as the wrongly named person's. It is part of the scope, so like any change to it, it opens a scope that
+    /// was declared or confirmed: the second person confirms these too (D32). The application checks that each is such a row, and that its
+    /// content is the one that was read, which the aggregate does not hold.
+    /// </summary>
+    public void DecideRows(Guid lineId, IReadOnlyCollection<CourtOrderRowChoice> choices)
+    {
+        EnsureBeforeCarryOut();
+        var line = Line(lineId);
+        if (line.Disposition != CourtOrders.ReIdentify)
+            throw new DomainException(CourtOrders.RowsCode, "Only on a record a wrongly named person is taken off are the details learned from it decided one by one.");
+        // Saying it later would clear what is decided here.
+        if (line.IdentityBasis is null)
+            throw new DomainException(CourtOrders.IdentityCode, IdentityUnsaid);
+        if (choices.Count == 0 || choices.Any(c => c.RowId == Guid.Empty || c.Digest.Length != CourtOrders.DigestLength)
+            || choices.DistinctBy(c => c.RowId).Count() != choices.Count)
+            throw new DomainException(CourtOrders.RowsCode, "Name each detail once, with what was read of it.");
+        if (choices.Any(c => !CourtOrders.RowDecisions.Contains(c.Decision)))
+            throw new DomainException(CourtOrders.RowsCode, $"Use one of: {string.Join(", ", CourtOrders.RowDecisions)}.");
+        if (line.SubstituteNameId is null && choices.Any(c => c.Decision == CourtOrders.MoveRow))
+            throw new DomainException(CourtOrders.RowsCode, "The line names nobody who takes the person's place, so there is no name record to move a detail to.");
+        if (line.RowDecisions.Select(d => d.RowId).Union(choices.Select(c => c.RowId)).Count() > CourtOrders.MaxLineRows)
+            throw new DomainException(CourtOrders.RowsCode, $"At most {CourtOrders.MaxLineRows} details are decided on one record.");
+        if (line.DecideRows(choices))
+            ScopeChanged("scope line changed");
     }
 
     public void RemoveScopeLine(Guid lineId)
@@ -672,6 +796,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         if (_matters.Count == 0)
             throw new DomainException("court-order.matter", "List the arrest or conduct the order covers before declaring its scope complete.");
         EnsureCandidatesDecided(undecidedCandidates);
+        EnsureIdentitiesSaid();
         SetStatus(CourtOrders.Scoped);
         ScopedAtUtc = nowUtc;
         ScopedByUserId = byUserId;
@@ -703,6 +828,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         if (anotherUserRequired && byUserId == ScopedByUserId)
             throw new DomainException("court-order.second-person", "The scope must be confirmed by someone other than the person who declared it complete.");
         EnsureCandidatesDecided(undecidedCandidates);
+        EnsureIdentitiesSaid();
         SetStatus(CourtOrders.Confirmed);
         ConfirmedAtUtc = nowUtc;
         ConfirmedByUserId = byUserId;
@@ -1032,6 +1158,15 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         _scopeLines.FirstOrDefault(l => l.Id == lineId)
         ?? throw new DomainException("court-order.record", "That record is not on this order.");
 
+    private const string IdentityUnsaid = "A line in this scope does not say how the person came to be named on the record. Change the line and say so.";
+
+    /// <summary>A line that was added before it was asked which mistake it is about has to say so before anybody approves it (D17).</summary>
+    public void EnsureIdentitiesSaid()
+    {
+        if (_scopeLines.Any(l => CourtOrders.NeedsIdentityBasis(l.Disposition) && l.IdentityBasis is null))
+            throw new DomainException(CourtOrders.IdentityCode, IdentityUnsaid);
+    }
+
     private CourtOrderSetAside SetAsideOf(Guid setAsideId) =>
         _setAsides.FirstOrDefault(a => a.Id == setAsideId)
         ?? throw new DomainException("court-order.record", "That record is not set aside on this order.");
@@ -1167,16 +1302,25 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         return matter;
     }
 
-    private void Decide(
-        CourtOrderScopeLine line, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction,
-        string? instructionNeededBecause, IReadOnlyCollection<Guid>? involvementIds)
+    /// <summary>
+    /// Refuses a disposition that the order's effect does not allow on a record of this type. The application asks it before it looks at who is on
+    /// the record: what is refused anyway must not tell that on the way.
+    /// </summary>
+    public void EnsureDispositionAllowed(string recordType, string disposition)
     {
-        var allowed = CourtOrders.AllowedDispositions(Effect, line.RecordType, ReturnOnly);
+        var allowed = CourtOrders.AllowedDispositions(Effect, recordType, ReturnOnly);
         if (!allowed.Contains(disposition))
             throw new DomainException("court-order.disposition",
                 allowed.Count == 0
                     ? "This kind of order does not reach that kind of record."
                     : $"For this record, use one of: {string.Join(", ", allowed)}.");
+    }
+
+    private void Decide(
+        CourtOrderScopeLine line, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction,
+        string? instructionNeededBecause, IReadOnlyCollection<Guid>? involvementIds, CourtOrderIdentity? identity)
+    {
+        EnsureDispositionAllowed(line.RecordType, disposition);
 
         var needsPerson = CourtOrders.NeedsPerson(disposition, line.RecordType);
         if (needsPerson && (personNameId is null || personNameId == Guid.Empty))
@@ -1207,8 +1351,32 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         if (involvements.Count > CourtOrders.MaxLineInvolvements)
             throw new DomainException(CourtOrders.InvolvementCode, $"A line takes at most {CourtOrders.MaxLineInvolvements} entries off a report.");
 
+        var mistake = CourtOrders.NeedsIdentityBasis(disposition) ? Identity(line, personNameId!.Value, identity) : null;
+        if (mistake?.SubstituteNameId is { } substitute && RemovesName(substitute))
+            throw new DomainException(CourtOrders.SubstituteCode,
+                "This order removes the name record of whoever takes the person's place on a record. Pick another, or leave that name record out of the order.");
+
         line.Decide(disposition, needsPerson ? personNameId : null, text, disposition == CourtOrders.Retain ? retainClosed : null,
-            instructionText, involvements);
+            instructionText, involvements, mistake);
+    }
+
+    /// <summary>
+    /// Whether the order removes this name record, which then cannot take a wrongly named person's place on one of its lines (D17). A name record that is
+    /// put on the order after it was picked is not refused, since that would tell whoever adds it what a line says that they may not read: the
+    /// scope waits instead, as for a name record that was deleted.
+    /// </summary>
+    public bool RemovesName(Guid nameId) =>
+        _scopeLines.Any(l => l.RecordType == CourtOrders.NameRecord && l.RecordId == nameId && l.Disposition == CourtOrders.Remove);
+
+    /// <summary>D17: which mistake it was, always said; who takes the person's place, or that nobody knows; and of an arrest, whether a protection order is wrong too.</summary>
+    private static CourtOrderIdentity Identity(CourtOrderScopeLine line, Guid personNameId, CourtOrderIdentity? identity)
+    {
+        if (identity?.Basis is not { } basis || !CourtOrders.IdentityBases.Contains(basis))
+            throw new DomainException(CourtOrders.IdentityCode,
+                $"Say how the person came to be named on this record: {string.Join(", ", CourtOrders.IdentityBases)}.");
+        if (identity.SubstituteNameId == Guid.Empty || identity.SubstituteNameId == personNameId)
+            throw new DomainException(CourtOrders.SubstituteCode, CourtOrders.SamePersonNote);
+        return line.RecordType == CourtOrders.ArrestRecord ? identity : identity with { ProtectionOrderNamedWrongPerson = null };
     }
 
     private void ScopeChanged(string what)

@@ -144,7 +144,7 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
     }
 
     /// <summary>Files the case on the defendant with one charge and sends it: disclosure 1, with its packet.</summary>
-    protected async Task<Guid> FileAsync(Guid caseId, Guid defendantId, Guid arrestId)
+    protected async Task<Guid> FileAsync(Guid caseId, Guid defendantId, Guid? arrestId)
     {
         var filingId = await DraftFilingAsync(caseId, defendantId, arrestId);
         await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413"));
@@ -152,7 +152,7 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
     }
 
     /// <summary>A filing on the defendant with one charge, not sent.</summary>
-    protected async Task<Guid> DraftFilingAsync(Guid caseId, Guid defendantId, Guid arrestId)
+    protected async Task<Guid> DraftFilingAsync(Guid caseId, Guid defendantId, Guid? arrestId)
     {
         await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.ProsecutorOffice));
         Guid officeId;

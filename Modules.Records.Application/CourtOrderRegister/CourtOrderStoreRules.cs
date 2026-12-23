@@ -26,6 +26,12 @@ public enum CourtOrderStoreEffect
     /// <summary>The row stays; what points at a removed record in it is emptied, and what it says in prose waits for a review.</summary>
     Stays,
 
+    /// <summary>
+    /// The audit trail: its rows stay, with who did what kind of thing and when, and what they say of the record is replaced
+    /// (<c>IAuditTombstones</c>).
+    /// </summary>
+    Emptied,
+
     /// <summary>It can hold the record and is not reached: counted, and named on the certificate as not cleared (D27).</summary>
     NotCleared,
 }
@@ -42,8 +48,9 @@ public static class CourtOrderStoreRules
         disposition switch
         {
             CourtOrders.Remove => OfRemove(store),
-            // The person is taken out of a record that stays (D14): what goes, goes as with a removed record, and no whole record does.
-            CourtOrders.Obliterate => store.Class == CourtOrderStoreClass.Subject ? CourtOrderStoreEffect.Stays : OfRemove(store),
+            // The person is taken out of a record that stays (D14, D17): what goes, goes as with a removed record, and no whole record does. What a
+            // mistaken identity moves to somebody else goes as well, and is there again under them as a row of its own.
+            CourtOrders.Obliterate or CourtOrders.ReIdentify => store.Class == CourtOrderStoreClass.Subject ? CourtOrderStoreEffect.Stays : OfRemove(store),
             CourtOrders.Retain when retainClosed == false => CourtOrderStoreEffect.LeftAlone,
             _ => null,
         };

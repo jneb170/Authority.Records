@@ -543,6 +543,8 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
     public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
     public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
+    public DbSet<JurisdictionPicklist> JurisdictionPicklists => throw new NotImplementedException();
+    public DbSet<JurisdictionPicklistCopy> JurisdictionPicklistCopies => throw new NotImplementedException();
     public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
     public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();
     public DbSet<LocationInvolvement> LocationInvolvements => throw new NotImplementedException();
@@ -572,6 +574,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
 
         modelBuilder.Ignore<NameProposedUpdate>();
         modelBuilder.Ignore<CourtOrderLineInvolvement>();
+        modelBuilder.Ignore<CourtOrderLineRowDecision>();
         modelBuilder.Entity<IncidentReadModel>().HasKey(x => x.Id);
         modelBuilder.Entity<ArrestReadModel>().HasKey(x => x.Id);
         modelBuilder.Entity<CitationReadModel>().HasKey(x => x.Id);
