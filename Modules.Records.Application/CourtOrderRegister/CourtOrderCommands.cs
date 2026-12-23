@@ -113,7 +113,8 @@ public sealed record RemoveCourtOrderMatterCommand(Guid Id, Guid? ExpectedVersio
 /// </param>
 /// <param name="InvolvementIds">
 /// For <c>Obliterate</c> on an incident: which of the person's entries on it are taken off. Left out, those in an offender's role; a list
-/// has to hold every one of those, and the others are the caller's to add.
+/// has to hold every one of those, and the others are the caller's to add. An empty list says that none goes, of a person on the report as an
+/// offender by an arrest, a citation or the crime data alone.
 /// </param>
 /// <remarks>
 /// The record and the person are left out of the audit trail like the subject (D21): the trail shows that the order was
@@ -340,7 +341,7 @@ internal static class CourtOrderRules
     /// all (another order removed it, for one): otherwise nobody could, and the order could only be withdrawn.
     /// </param>
     public static async Task RequireLineRecordReadableAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, Guid lineId, CancellationToken cancellationToken,
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, Guid lineId, CancellationToken cancellationToken,
         bool orGone = false)
     {
         if (order.ScopeLines.FirstOrDefault(l => l.Id == lineId) is not { } line)
@@ -352,6 +353,20 @@ internal static class CourtOrderRules
         if (orGone && !await RecordExistsAsync(db, line.RecordType, line.RecordId, cancellationToken))
             return;
         await RecordNumberAsync(db, access, line.RecordType, line.RecordId, cancellationToken);
+        if ((await WithheldLinesAsync(db, user, [line], cancellationToken)).Count > 0)
+            throw new InvalidOperationException("Record not found.");
+    }
+
+    /// <summary>
+    /// Of <paramref name="lines"/>, those that take a person out of a report with a victim whose name is kept from the caller (1.27): who is on such
+    /// a report, and as what, is not theirs to know.
+    /// </summary>
+    private static async Task<IReadOnlySet<Guid>> WithheldLinesAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
+    {
+        var takingOut = lines.Where(l => CourtOrders.NeedsInvolvements(l.Disposition, l.RecordType)).ToList();
+        var withheld = await CourtOrderInvolvements.WithheldAsync(db, user, takingOut.Select(l => l.RecordId).ToList(), cancellationToken);
+        return takingOut.Where(l => withheld.Contains(l.RecordId)).Select(l => l.Id).ToHashSet();
     }
 
     /// <summary>
@@ -402,13 +417,14 @@ internal static class CourtOrderRules
     /// The lines of <paramref name="order"/> whose record the caller could have put on it: the record type's read
     /// permission and the record in reach, as <see cref="RecordNumberAsync"/> asks. The register's read permission
     /// does not open the records an order names (D8: counted, never shown), so the order page hides the others and a
-    /// scope that holds one cannot be confirmed by that caller.
+    /// scope that holds one cannot be confirmed by that caller. <see cref="WithheldLinesAsync"/> are hidden as well.
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> ReadableLinesAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
     {
         var readable = new HashSet<Guid>();
-        foreach (var group in order.ScopeLines.GroupBy(l => l.RecordType))
+        var withheld = await WithheldLinesAsync(db, user, order.ScopeLines, cancellationToken);
+        foreach (var group in order.ScopeLines.Where(l => !withheld.Contains(l.Id)).GroupBy(l => l.RecordType))
         {
             var set = await ReadableIdsAsync(db, access, group.Key, group.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
             // A line that names a person is readable only by someone who can read name records.
@@ -601,14 +617,16 @@ internal static class CourtOrderRules
 
     /// <summary>
     /// A record already on a line the caller cannot read (one that names a person, for a caller who cannot read name
-    /// records) is answered as not found, as the line is on the order page: otherwise "already on this order" or "in this
-    /// order's scope" would tell them which record the hidden line is on.
+    /// records, or <see cref="WithheldLinesAsync"/>) is answered as not found, as the line is on the order page: otherwise "already on this
+    /// order" or "in this order's scope" would tell them which record the hidden line is on.
     /// </summary>
-    public static void RequireNoHiddenLineOn(RecordAccess access, CourtOrder order, string recordType, Guid recordId)
+    public static async Task RequireNoHiddenLineOnAsync(
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, string recordType, Guid recordId,
+        CancellationToken cancellationToken)
     {
         RequireNameRead(access);
-        if (!access.CanReadNames
-            && order.ScopeLines.Any(l => l.RecordType == recordType && l.RecordId == recordId && l.PersonNameId is not null))
+        var on = order.ScopeLines.Where(l => l.RecordType == recordType && l.RecordId == recordId).ToList();
+        if ((await WithheldLinesAsync(db, user, on, cancellationToken)).Count > 0)
             throw new InvalidOperationException("Record not found.");
     }
 
@@ -642,9 +660,9 @@ internal static class CourtOrderRules
     /// aside from it (D8, D32). Refused otherwise, naming no record.
     /// </summary>
     public static async Task RequireAllReadableAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, string what, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, string what, CancellationToken cancellationToken)
     {
-        var lines = await ReadableLinesAsync(db, access, order, cancellationToken);
+        var lines = await ReadableLinesAsync(db, user, access, order, cancellationToken);
         var setAsides = await ReadableSetAsidesAsync(db, access, order, cancellationToken);
         if (lines.Count != order.ScopeLines.Count || setAsides.Count != order.SetAsides.Count)
             throw new DomainException("court-order.scope.unreadable",
@@ -996,7 +1014,8 @@ public sealed class RemoveCourtOrderMatterHandler(IApplicationDbContext db, ITen
     }
 }
 
-public sealed class AddCourtOrderScopeLineHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+public sealed class AddCourtOrderScopeLineHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
     : IRequestHandler<AddCourtOrderScopeLineCommand, Guid>
 {
     public async Task<Guid> Handle(AddCourtOrderScopeLineCommand request, CancellationToken cancellationToken)
@@ -1006,12 +1025,12 @@ public sealed class AddCourtOrderScopeLineHandler(IApplicationDbContext db, ITen
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
         var number = await CourtOrderRules.RecordNumberAsync(db, access, request.RecordType, request.RecordId, cancellationToken);
-        CourtOrderRules.RequireNoHiddenLineOn(access, order, request.RecordType, request.RecordId);
+        await CourtOrderRules.RequireNoHiddenLineOnAsync(db, currentUser, access, order, request.RecordType, request.RecordId, cancellationToken);
         await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
         var instructionNeeded = await CourtOrderRules.InstructionNeededBecauseAsync(
             db, access, tenant, zones, agencyId, order, request.RecordType, request.RecordId, request.Disposition, request.PersonNameId, cancellationToken);
         var involvements = await CourtOrderInvolvements.ToTakeOffAsync(
-            db, access, request.Disposition, request.RecordType, request.RecordId, request.PersonNameId, request.InvolvementIds, cancellationToken);
+            db, currentUser, access, request.Disposition, request.RecordType, request.RecordId, request.PersonNameId, request.InvolvementIds, cancellationToken);
         var id = order.AddScopeLine(request.RecordType, request.RecordId, number, request.Disposition, request.PersonNameId,
             request.Note, request.RetainClosed, tenant.GetUserId(), DateTime.UtcNow, instructionNeeded, request.Instruction, involvements);
         await db.SaveChangesAsync(cancellationToken);
@@ -1019,7 +1038,8 @@ public sealed class AddCourtOrderScopeLineHandler(IApplicationDbContext db, ITen
     }
 }
 
-public sealed class ChangeCourtOrderScopeLineHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+public sealed class ChangeCourtOrderScopeLineHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
     : IRequestHandler<ChangeCourtOrderScopeLineCommand>
 {
     public async Task Handle(ChangeCourtOrderScopeLineCommand request, CancellationToken cancellationToken)
@@ -1028,7 +1048,7 @@ public sealed class ChangeCourtOrderScopeLineHandler(IApplicationDbContext db, I
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
         var access = db.Access;
-        await CourtOrderRules.RequireLineRecordReadableAsync(db, access, order, request.LineId, cancellationToken);
+        await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, access, order, request.LineId, cancellationToken);
         if (order.ScopeLines.Any(l => l.Id == request.LineId))
             CourtOrderRules.RequireNameRead(access);
         await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
@@ -1039,7 +1059,7 @@ public sealed class ChangeCourtOrderScopeLineHandler(IApplicationDbContext db, I
             instructionNeeded = await CourtOrderRules.InstructionNeededBecauseAsync(
                 db, access, tenant, zones, agencyId, order, line.RecordType, line.RecordId, request.Disposition, request.PersonNameId, cancellationToken);
             involvements = await CourtOrderInvolvements.ToTakeOffAsync(
-                db, access, request.Disposition, line.RecordType, line.RecordId, request.PersonNameId, request.InvolvementIds, cancellationToken);
+                db, currentUser, access, request.Disposition, line.RecordType, line.RecordId, request.PersonNameId, request.InvolvementIds, cancellationToken);
         }
         order.ChangeScopeLine(request.LineId, request.Disposition, request.PersonNameId, request.Note, request.RetainClosed,
             instructionNeeded, request.Instruction, involvements);
@@ -1047,7 +1067,7 @@ public sealed class ChangeCourtOrderScopeLineHandler(IApplicationDbContext db, I
     }
 }
 
-public sealed class RemoveCourtOrderScopeLineHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class RemoveCourtOrderScopeLineHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
     : IRequestHandler<RemoveCourtOrderScopeLineCommand>
 {
     public async Task Handle(RemoveCourtOrderScopeLineCommand request, CancellationToken cancellationToken)
@@ -1055,13 +1075,14 @@ public sealed class RemoveCourtOrderScopeLineHandler(IApplicationDbContext db, I
         CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
-        await CourtOrderRules.RequireLineRecordReadableAsync(db, db.Access, order, request.LineId, cancellationToken, orGone: true);
+        await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, db.Access, order, request.LineId, cancellationToken, orGone: true);
         order.RemoveScopeLine(request.LineId);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
 
-public sealed class SetAsideCourtOrderCandidatesHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+public sealed class SetAsideCourtOrderCandidatesHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
     : IRequestHandler<SetAsideCourtOrderCandidatesCommand>
 {
     public async Task Handle(SetAsideCourtOrderCandidatesCommand request, CancellationToken cancellationToken)
@@ -1082,7 +1103,7 @@ public sealed class SetAsideCourtOrderCandidatesHandler(IApplicationDbContext db
                 records.Add(numbers.TryGetValue(r.RecordId, out var number)
                     ? new CourtOrderRecordRef(r.RecordType, r.RecordId, number)
                     : throw new InvalidOperationException("Record not found."));
-                CourtOrderRules.RequireNoHiddenLineOn(access, order, r.RecordType, r.RecordId);
+                await CourtOrderRules.RequireNoHiddenLineOnAsync(db, currentUser, access, order, r.RecordType, r.RecordId, cancellationToken);
             }
         }
         var found = await CourtOrderCandidateSearch.RunAsync(
@@ -1110,7 +1131,8 @@ public sealed class RemoveCourtOrderSetAsideHandler(IApplicationDbContext db, IT
     }
 }
 
-public sealed class DeclareCourtOrderScopeCompleteHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+public sealed class DeclareCourtOrderScopeCompleteHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
     : IRequestHandler<DeclareCourtOrderScopeCompleteCommand>
 {
     public async Task Handle(DeclareCourtOrderScopeCompleteCommand request, CancellationToken cancellationToken)
@@ -1122,7 +1144,7 @@ public sealed class DeclareCourtOrderScopeCompleteHandler(IApplicationDbContext 
         // record the order reaches): the declarer must be able to open each, or the answer would tell them the reason of
         // one they cannot (D25).
         if (order.Status == CourtOrders.Received && order.ScopeLines.Count == 0)
-            await CourtOrderRules.RequireAllReadableAsync(db, db.Access, order, "declare it complete", cancellationToken);
+            await CourtOrderRules.RequireAllReadableAsync(db, currentUser, db.Access, order, "declare it complete", cancellationToken);
         var undecided = order.Status == CourtOrders.Received
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)
             : 0;
@@ -1146,7 +1168,8 @@ public sealed class ReopenCourtOrderScopeHandler(IApplicationDbContext db, ITena
     }
 }
 
-public sealed class ConfirmCourtOrderScopeHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+public sealed class ConfirmCourtOrderScopeHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
     : IRequestHandler<ConfirmCourtOrderScopeCommand>
 {
     public async Task Handle(ConfirmCourtOrderScopeCommand request, CancellationToken cancellationToken)
@@ -1156,7 +1179,7 @@ public sealed class ConfirmCourtOrderScopeHandler(IApplicationDbContext db, ITen
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
         // An approval names what it approves: a scope with a record the confirmer cannot open, in it or set aside from it,
         // is not theirs to confirm.
-        await CourtOrderRules.RequireAllReadableAsync(db, db.Access, order, "confirm it", cancellationToken);
+        await CourtOrderRules.RequireAllReadableAsync(db, currentUser, db.Access, order, "confirm it", cancellationToken);
         var undecided = order.Status == CourtOrders.Scoped
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)
             : 0;
@@ -1193,7 +1216,8 @@ public sealed class ReleaseCourtOrderHoldHandler(IApplicationDbContext db, ITena
     }
 }
 
-public sealed class ProposeCourtOrderCloseHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+public sealed class ProposeCourtOrderCloseHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
     : IRequestHandler<ProposeCourtOrderCloseCommand>
 {
     public async Task Handle(ProposeCourtOrderCloseCommand request, CancellationToken cancellationToken)
@@ -1205,7 +1229,7 @@ public sealed class ProposeCourtOrderCloseHandler(IApplicationDbContext db, ITen
         // the proposer, like the confirmer, must be able to open each, or the answer would tell them the reason of one they
         // cannot (D25).
         if (request.Outcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify && order.Status == CourtOrders.Received)
-            await CourtOrderRules.RequireAllReadableAsync(db, db.Access, order, "close it this way", cancellationToken);
+            await CourtOrderRules.RequireAllReadableAsync(db, currentUser, db.Access, order, "close it this way", cancellationToken);
         // "No records" and "cannot identify" need a search that leaves nothing undecided (D8); a withdrawal does not.
         var undecided = request.Outcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify && order.Status == CourtOrders.Received
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)
@@ -1228,7 +1252,8 @@ public sealed class CancelCourtOrderCloseHandler(IApplicationDbContext db, ITena
     }
 }
 
-public sealed class ConfirmCourtOrderCloseHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+public sealed class ConfirmCourtOrderCloseHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
     : IRequestHandler<ConfirmCourtOrderCloseCommand>
 {
     public async Task Handle(ConfirmCourtOrderCloseCommand request, CancellationToken cancellationToken)
@@ -1239,7 +1264,7 @@ public sealed class ConfirmCourtOrderCloseHandler(IApplicationDbContext db, ITen
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
         // A withdrawal can end an order with records in its scope, with nothing done to them, and "no records" rests on the
         // candidates set aside: as for the scope, the second person must be able to open what they let go.
-        await CourtOrderRules.RequireAllReadableAsync(db, db.Access, order, "confirm its close", cancellationToken);
+        await CourtOrderRules.RequireAllReadableAsync(db, currentUser, db.Access, order, "confirm its close", cancellationToken);
         var undecided = order.ProposedOutcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify && order.Status == CourtOrders.Received
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)
             : 0;

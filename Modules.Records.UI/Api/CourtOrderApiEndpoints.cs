@@ -456,7 +456,7 @@ public sealed record AddCourtOrderMatterBody(
 /// <param name="Note">For Retain the order's clause, for Exempt why, for Obliterate why removal is impracticable.</param>
 /// <param name="RetainClosed">For Retain: true when the retained record is closed to ordinary use.</param>
 /// <param name="Instruction">The adviser's instruction, where the line needs one whatever its disposition (the note does not stand for it).</param>
-/// <param name="InvolvementIds">For Obliterate on an incident: which of the person's entries on it are taken off. Left out, those in an offender's role.</param>
+/// <param name="InvolvementIds">For Obliterate on an incident: which of the person's entries on it are taken off. Left out, those in an offender's role; an empty list, none.</param>
 public sealed record AddCourtOrderScopeLineBody(
     string? RecordType, Guid? RecordId, string? Disposition, Guid? PersonNameId = null, string? Note = null, bool? RetainClosed = null,
     Guid? ExpectedVersion = null, string? Instruction = null, IReadOnlyList<Guid>? InvolvementIds = null);

@@ -131,7 +131,9 @@ internal sealed partial class CourtOrderRemoval(
             throw new InvalidOperationException($"No rule says what removing a record does to {string.Join(", ", without)}. Nothing was deleted.");
     }
 
-    private void Refuse(Guid line, string reason) => _obstacles.Add(new CourtOrderObstacle(line, reason));
+    /// <param name="about">Which other records the reason tells of (<see cref="CourtOrderObstacle.About"/>).</param>
+    private void Refuse(Guid line, string reason, params (string RecordType, Guid RecordId)[] about) =>
+        _obstacles.Add(new CourtOrderObstacle(line, reason) { About = about });
 
     /// <summary>
     /// Holds each record against other writers until the end, and checks that it is there and the agency's own. A name record is

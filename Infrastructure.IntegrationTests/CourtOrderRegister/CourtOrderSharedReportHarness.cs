@@ -1,3 +1,4 @@
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.CourtOrderRegister;
@@ -98,6 +99,8 @@ public abstract class CourtOrderSharedReportHarness : CourtOrderExecutorHarness
         await db.InvolvementReadModels.Where(x => x.OwnerId == r.IncidentId && x.IndexEntryId == r.PersonId).ExecuteDeleteAsync();
         await db.NameInvolvements.Where(x => x.OwnerId == r.IncidentId && x.NameId == r.PersonId).ExecuteDeleteAsync();
         await db.Database.ExecuteSqlAsync($"DELETE FROM \"IncidentOffenders\" WHERE \"IncidentId\" = {r.IncidentId} AND \"NameId\" = {r.PersonId}");
+        await db.Database.ExecuteSqlAsync($"DELETE FROM \"IncidentTexasSexOffenses\" WHERE \"IncidentId\" = {r.IncidentId} AND \"OffenderSequenceNumber\" = 1");
+        await db.Database.ExecuteSqlAsync($"UPDATE \"IncidentVictims\" SET \"Relationships\" = '02ST' WHERE \"IncidentId\" = {r.IncidentId}");
     }
 
     protected async Task TellAsync(Guid incidentId, string title, string content) =>
@@ -124,6 +127,8 @@ public abstract class CourtOrderSharedReportHarness : CourtOrderExecutorHarness
         var review = await TextsAsync(orderId);
         var ids = goes.Select(id => CourtOrderTextReview.IdOf(orderId, "Attachments", id, nameof(Attachment.StorageKey))).ToHashSet();
         foreach (var file in review.Texts.Where(t => t is { IsFile: true, Decision: null }))
-            await Send(new DecideCourtOrderFileCommand(orderId, review.ScopeVersion, file.ItemId, file.Digest, file.DecisionVersion, ids.Contains(file.ItemId)));
+            await Send(ids.Contains(file.ItemId)
+                ? new DeleteCourtOrderFileCommand(orderId, review.ScopeVersion, file.ItemId, file.Digest, file.DecisionVersion)
+                : (IRequest)new KeepCourtOrderFileCommand(orderId, review.ScopeVersion, file.ItemId, file.Digest, file.DecisionVersion));
     }
 }

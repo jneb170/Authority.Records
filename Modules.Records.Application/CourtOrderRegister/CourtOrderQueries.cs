@@ -63,7 +63,8 @@ public sealed record CourtOrderMatterDto(
 
 /// <param name="Readable">
 /// False when the caller could not have put this record on the order (no read permission for its type, the record out
-/// of their reach, or a person named and no read of name records): the line is counted and nothing of it is shown
+/// of their reach, a person named and no read of name records, or a person taken out of a report with a victim whose name is
+/// kept from the caller): the line is counted and nothing of it is shown
 /// (D8), so every other value but <paramref name="Id"/> and who added it is null or empty.
 /// </param>
 /// <param name="RecordType">Null on a line the caller cannot read, like the record, the disposition, the person, the note and the instruction.</param>
@@ -358,7 +359,7 @@ public sealed class GetCourtOrdersHandler(IApplicationDbContext db, ITenantProvi
 }
 
 public sealed class GetCourtOrderHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, IUserLookupService users)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, IUserLookupService users, ICurrentUserContext currentUser)
     : IRequestHandler<GetCourtOrderQuery, CourtOrderDto?>
 {
     public async Task<CourtOrderDto?> Handle(GetCourtOrderQuery request, CancellationToken cancellationToken)
@@ -390,7 +391,7 @@ public sealed class GetCourtOrderHandler(
 
         var callerId = tenant.GetUserId();
         var access = db.Access;
-        var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
+        var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
         var readableSetAsides = await CourtOrderRules.ReadableSetAsidesAsync(db, access, order, cancellationToken);
         var allReadable = readable.Count == order.ScopeLines.Count && readableSetAsides.Count == order.SetAsides.Count;
         // Counted only where it decides a confirmation: the scope's, or a close that rests on the candidates. A line that

@@ -229,8 +229,8 @@ public sealed class CourtOrderRestoreCheck(
         foreach (var order in unknown.Where(e => e.Copies.Count > 0).GroupBy(e => e.Copies[0].OrderId).Select(g => g.ToList()))
             if (await HideAsync(order, isBack: false) is { AnyBack: true } kept)
                 (unresolved, held) = (unresolved + order.Count, held + kept.Hidden);
-        // An entry nobody can read may name any record.
-        if (apply && !journal.Any(e => e.Copies.Count == 0))
+        // An entry nobody can read may name any record, and so may one that only a home that was not read has.
+        if (copyBack && !journal.Any(e => e.Copies.Count == 0))
             await ShowAgainAsync(known.Where(e => CanRepeat([e]) && !hidden.Contains(e.Content!.RecordId)), cancellationToken);
         return new CourtOrderRestoreReport(journal.Count, again, unresolved, held, journal.Count(e => e.Damaged));
     }
@@ -483,6 +483,10 @@ public sealed class CourtOrderRestoreCheck(
                         "A record that court order {OrderId} removed is back from a restored backup and cannot be removed again by the system until "
                         + "somebody has dealt with what stands in the way. {Reasons}", order.OrderId, string.Join(' ', reasons.Select(o => o.Reason).Distinct()));
                 }
+                // With the arrests and the citations gone nothing would say any more who was on such a report, and without them there is nobody to look for.
+                var together = lines.Where(l => l.IsNamedByOthers || l.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord).ToList();
+                if (together.Exists(l => l.IsNamedByOthers) && together.Exists(l => blocked.Contains(l.Id)))
+                    blocked.UnionWith(together.Select(l => l.Id));
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

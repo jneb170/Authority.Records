@@ -3,9 +3,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Attachments.Commands.RemoveAttachment;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -132,7 +135,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         var r = await SharedReportAsync();
         var orderId = await OrderedAsync(r);
         await PutOnReportAsync(r.IncidentId, r.PersonId, "Arrestee");
-        Assert.Contains("in an offender's role since", await RefusedForAsync(orderId), StringComparison.Ordinal);
+        Assert.Contains("was put on the report since this line was decided", await RefusedForAsync(orderId), StringComparison.Ordinal);
 
         await using (var db = CreateDb())
             foreach (var entry in await EntriesOf(db, r.IncidentId, r.PersonId, except: r.Witness).ToListAsync())
@@ -163,7 +166,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         var orderId = await OrderedAsync(r);
         Assert.Empty((await GetAsync(orderId)).ScopeLines.Single(l => l.RecordType == CourtOrders.IncidentRecord).InvolvementIds!);
         await PutOnReportAsync(r.IncidentId, r.PersonId, "Witness");
-        Assert.Contains("names none of the person's entries", await RefusedForAsync(orderId), StringComparison.Ordinal);
+        Assert.Contains("was put on the report since this line was decided", await RefusedForAsync(orderId), StringComparison.Ordinal);
         await WithoutEntriesAsync(r);
 
         await CarryOutAsync(orderId);
@@ -187,6 +190,150 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
 
         Assert.Contains("An arrest or a citation of the person that stays is on this report", refused, StringComparison.Ordinal);
         Assert.Contains("for an arrest that this order leaves", refused, StringComparison.Ordinal);
+
+        // That there is such an arrest is told to nobody who may not open it (D25): neither here, nor when a line is written.
+        await RestrictAsync(r.ArrestId);
+        ActAs(UserB, AgencyA); // whoever wrote the arrest may open it
+        ActWith(Without(Permissions.RestrictedSensitive));
+        refused = await RefusedForAsync(orderId);
+        Assert.Contains("Something stands in its way", refused, StringComparison.Ordinal);
+        Assert.DoesNotContain("arrest", refused, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static HashSet<string> Without(string permission) => [.. Clerk.Except([permission])];
+
+    private async Task RestrictAsync(Guid arrestId) =>
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, arrestId, RestrictionCategories.Sensitive, "Officer involved."));
+
+    [Fact]
+    public async Task A_person_only_an_arrest_the_clerk_may_not_open_puts_on_the_report_is_not_on_it_for_them()
+    {
+        var r = await SharedReportAsync();
+        await WithoutEntriesAsync(r);
+        await RestrictAsync(r.ArrestId);
+        var nobody = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1960, 1, 1));
+        var orderId = await LogAsync(Today.AddDays(-5));
+        ActAs(UserB, AgencyA); // whoever wrote the arrest may open it
+        ActWith(Without(Permissions.RestrictedSensitive));
+
+        var refused = new List<string>();
+        foreach (var person in new[] { r.PersonId, nobody })
+            foreach (var entries in new Guid[]?[] { null, [] })
+                refused.Add((await Assert.ThrowsAsync<DomainException>(() => TakeOutOfReportAsync(orderId, r, person, entries))).Message);
+
+        Assert.Equal("The person named is not on this report.", Assert.Single(refused.Distinct()));
+        ActWith(Clerk);
+        await TakeOutOfReportAsync(orderId, r, r.PersonId, null);
+    }
+
+    private Task<Guid> TakeOutOfReportAsync(Guid orderId, SharedReport r, Guid person, IReadOnlyList<Guid>? entries) =>
+        Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.Obliterate, person, "Shared.",
+            Instruction: "Adviser: take them out.", InvolvementIds: entries));
+
+    /// <summary>
+    /// 1.27: who is on a report with a victim whose name is kept from the clerk, and as what, is not for them to find out by naming somebody, nor to
+    /// read off a line that somebody else wrote.
+    /// </summary>
+    [Fact]
+    public async Task A_guess_at_a_victim_with_a_pseudonym_is_answered_as_any_other_and_the_line_is_hidden()
+    {
+        var r = await SharedReportAsync();
+        var nobody = await CreateNameAsync("Nobody", "Nell", new DateTime(1960, 1, 1));
+        var orderId = await LogAsync(Today.AddDays(-5));
+        ActWith(Without(Permissions.RecordsPseudonym));
+        var refused = new List<(string, string)>();
+        foreach (var person in new[] { r.VictimId, r.PersonId, nobody })
+            foreach (var entries in new IReadOnlyList<Guid>?[] { null, [], [r.VictimEntry], [r.Suspect], [Guid.NewGuid()] })
+            {
+                var answer = await Assert.ThrowsAsync<DomainException>(() => TakeOutOfReportAsync(orderId, r, person, entries));
+                refused.Add((answer.Code, answer.Message));
+            }
+        Assert.Equal(CourtOrders.InvolvementCode, Assert.Single(refused.Distinct()).Item1);
+
+        ActWith(Clerk);
+        var line = await TakeOutOfReportAsync(orderId, r, r.PersonId, null);
+        await Send(new SetAsideCourtOrderCandidatesCommand(orderId, null, (await Send(new GetCourtOrderCandidatesQuery(orderId)))!.Candidates
+            .Where(c => c.Decision == GetCourtOrderCandidatesHandler.Undecided).Select(c => new CourtOrderCandidateRef(c.RecordType, c.RecordId)).ToList(), CourtOrders.DifferentPerson));
+        var shown = await LineAsync();
+        Assert.Equal((true, (Guid?)r.PersonId), (shown.Readable, shown.PersonNameId));
+        ActWith(Without(Permissions.RecordsPseudonym));
+        var hidden = await LineAsync();
+        Assert.Equal((false, (Guid?)null, (Guid?)null, 0), (hidden.Readable, hidden.PersonNameId, hidden.RecordId, hidden.InvolvementIds.Count));
+        foreach (var command in new Func<Task>[]
+                 {
+                     () => Send(new ChangeCourtOrderScopeLineCommand(orderId, null, line, CourtOrders.Obliterate, r.VictimId, "Shared.", Instruction: "Adviser: do.")),
+                     () => Send(new RemoveCourtOrderScopeLineCommand(orderId, null, line)),
+                     () => TakeOutOfReportAsync(orderId, r, r.OtherId, null),
+                 })
+            Assert.Equal("Record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(command)).Message);
+        await Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null));
+        var scope = Guid.Parse((await GetAsync(orderId)).ScopeVersion);
+        ActAs(Supervisor, AgencyA);
+        Assert.Equal("court-order.scope.unreadable",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(orderId, scope)))).Code);
+
+        async Task<CourtOrderScopeLineDto> LineAsync() => Assert.Single((await GetAsync(orderId)).ScopeLines);
+    }
+
+    /// <summary>Somebody who turned out to have only seen it: their entry as a suspect ended, and they are on the report as a witness now.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Who_was_a_suspect_and_is_only_a_witness_stays_as_one_and_what_said_otherwise_goes(bool withoutAnEntry)
+    {
+        var r = await SharedReportAsync();
+        if (withoutAnEntry) // arrested, listed for the state, and never entered as a suspect
+            await using (var before = CreateDb())
+            {
+                await before.InvolvementReadModels.Where(x => x.OwnerId == r.IncidentId && x.Id == r.Suspect).ExecuteDeleteAsync();
+                await before.NameInvolvements.Where(x => x.Id == r.Suspect).ExecuteDeleteAsync();
+            }
+        else
+            await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, r.Suspect));
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        if (withoutAnEntry)
+        {
+            // Nobody can tell from the report that the witness is meant to stay: somebody says it.
+            Assert.Contains("in no offender's role", (await Assert.ThrowsAsync<DomainException>(() => TakeOutOfReportAsync(orderId, r, r.PersonId, null))).Message,
+                StringComparison.Ordinal);
+            await TakeOutOfReportAsync(orderId, r, r.PersonId, []);
+        }
+        else
+            await TakeOutOfReportAsync(orderId, r, r.PersonId, null);
+        Guid[] named = withoutAnEntry ? [] : [r.Suspect];
+        Assert.Equal(named, (await GetAsync(orderId)).ScopeLines.Single(l => l.RecordType == CourtOrders.IncidentRecord).InvolvementIds);
+        await ConfirmAsync(orderId);
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        Assert.Equal([r.Witness], await db.NameInvolvements.IgnoreQueryFilters().Where(x => x.OwnerId == r.IncidentId && x.NameId == r.PersonId).Select(x => x.Id).ToListAsync());
+        Assert.False(await db.Incidents.AnyAsync(i => i.Offenders.Any(o => o.NameId == r.PersonId)));
+        Assert.Empty(await TracesAsync([r.Suspect], [.. MayNameIt, "CourtOrderLineInvolvements"]));
+    }
+
+    /// <summary>
+    /// What the report tells the state of an unknown offender is nobody's, and stays. Of one it has no row for, nobody can say whether it is the
+    /// person: the order waits until somebody has said who it is.
+    /// </summary>
+    [Fact]
+    public async Task What_the_crime_data_says_of_an_offender_the_report_does_not_list_is_not_erased_on_a_guess()
+    {
+        var r = await SharedReportAsync();
+        foreach (var (number, age) in new[] { (0, "30"), (7, "61") })
+            await PlantAsync("IncidentTexasSexOffenses", ("IncidentId", r.IncidentId), ("VictimSequenceNumber", 1), ("OffenderSequenceNumber", number), ("HasExtended", true),
+                ("VictimAge", "55"), ("OffenderAge", age), ("OffenderSex", "M"), ("OffenderRace", "W"), ("Relationship", "ST"));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+
+        Assert.Contains("describes an offender it does not list", await RefusedForAsync(orderId), StringComparison.Ordinal);
+
+        await PlantAsync("IncidentOffenders", ("IncidentId", r.IncidentId), ("SequenceNumber", 7), ("NameId", null), ("Age", "61"), ("Sex", "M"), ("Race", "W"));
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        var lines = (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == r.IncidentId)).TexasSexOffenses.OrderBy(l => l.OffenderSequenceNumber);
+        Assert.Equal([(0, "30"), (1, null), (2, "47"), (7, "61")], lines.Select(l => (l.OffenderSequenceNumber, l.OffenderAge)));
     }
 
     [Fact]
@@ -297,10 +444,84 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         await DecideFilesAsync(orderId, theirs);
         await CarryOutAsync(orderId);
 
+        await using (var trail = CreateDb())
+        {
+            // That one goes and one stays is on the trail; which, is not.
+            var rows = await trail.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking()
+                .Where(a => a.RequestName == nameof(KeepCourtOrderFileCommand) || a.RequestName == nameof(DeleteCourtOrderFileCommand)).ToListAsync();
+            Assert.Equal([nameof(DeleteCourtOrderFileCommand), nameof(KeepCourtOrderFileCommand)], rows.Select(a => a.RequestName!).Order(StringComparer.Ordinal));
+            Assert.All(rows, a => Assert.Equal(((Guid?)orderId, 0), (a.AggregateId, a.Subjects.Count)));
+        }
         await using var after = CreateDb();
         Assert.Equal(door, await after.Attachments.IgnoreQueryFilters().Select(a => a.Id).SingleAsync());
         Assert.False(RecordFiles.Files.ContainsKey(key));
         Assert.Single(RecordFiles.Files);
+    }
+
+    /// <summary>A file that was taken off the report is still kept, and is opened only by somebody who may see such files.</summary>
+    [Fact]
+    public async Task A_file_that_was_taken_off_the_report_waits_for_somebody_who_can_open_it()
+    {
+        var r = await SharedReportAsync();
+        var file = await AddFileAsync(AttachmentOwnerTypes.Incident, r.IncidentId);
+        await Send(new RemoveAttachmentCommand(file, "Added to the wrong report."));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        await ReadTextsAsync(orderId);
+
+        ActWith(Without(Permissions.RecordsDelete));
+        var review = await TextsAsync(orderId);
+        Assert.DoesNotContain(review.Texts, t => t.IsFile);
+        Assert.Equal(1, review.HiddenUnread);
+
+        ActWith(Clerk);
+        Assert.Equal((Guid?)file, Assert.Single((await TextsAsync(orderId)).Texts, t => t.IsFile).AttachmentId);
+        await DecideFilesAsync(orderId, file);
+        await CarryOutAsync(orderId);
+        await using var db = CreateDb();
+        Assert.Empty(await db.Attachments.IgnoreQueryFilters().ToListAsync());
+        Assert.Empty(RecordFiles.Files);
+    }
+
+    /// <summary>1.27: a file can show a protected victim whatever it is called, so whoever is shown one on the report saw who they are.</summary>
+    [Fact]
+    public async Task Files_of_a_report_with_a_protected_victim_are_on_the_trail_as_shown()
+    {
+        var r = await SharedReportAsync();
+        await TellAsync(r.IncidentId, "Shed", "Orson Vexley ran.");
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        Assert.False(await IsVictimOnTrailAsync()); // no text says who the victim is
+
+        await AddFileAsync(AttachmentOwnerTypes.Incident, r.IncidentId);
+        Assert.True(await IsVictimOnTrailAsync());
+
+        async Task<bool> IsVictimOnTrailAsync()
+        {
+            await using var db = CreateDb();
+            await db.AuditLogReadModels.ExecuteDeleteAsync();
+            Assert.NotEmpty((await TextsAsync(orderId)).Texts);
+            var pseudonym = await db.VictimPseudonyms.Select(p => p.Id).SingleAsync();
+            var rows = await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking().ToListAsync();
+            return rows.Where(x => x.EventType == nameof(GetIncidentByIdQuery)).Any(x => x.Subjects.Any(s => s.RecordId == pseudonym));
+        }
+    }
+
+    /// <summary>D23: a request the person themselves made about nothing but the report they are taken out of goes whole, with the copies made for it.</summary>
+    [Fact]
+    public async Task A_request_the_person_made_about_the_report_goes_whole_with_its_copies()
+    {
+        var r = await SharedReportAsync();
+        await IssueReleaseCopyAsync(await DraftReleaseCopyAsync(r.IncidentId, requester: "Marlowe Quillfeather"));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        var request = Assert.Single((await TextsAsync(orderId)).Texts, t => t.CanDeleteRequest);
+
+        await Send(new DeleteCourtOrderTextRequestCommand(orderId, (await TextsAsync(orderId)).ScopeVersion, request.ItemId, request.Digest, null));
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+
+        Assert.Equal(["CourtOrderCopiesLeft.Recipient"], await PlacesOfPersonAsync(r)); // whom a copy went to is on the order's own list (D30)
+        await using var db = CreateDb();
+        Assert.Equal((0, 0), (await db.ReleaseRequests.IgnoreQueryFilters().CountAsync(), await db.ReleaseCopies.IgnoreQueryFilters().CountAsync()));
+        Assert.Contains((await CopiesAsync(orderId)).Copies, c => c.Kind == CourtOrders.ReleasedCopy);
     }
 
     [Fact]

@@ -4,10 +4,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
 using Shared.Infrastructure.CourtOrderRegister;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
@@ -85,6 +87,77 @@ public sealed class CourtOrderObliterateRestoreTests : CourtOrderRestoreHarness
 
         Assert.Empty(await PlacesOfPersonAsync(r, r.ArrestId));
         Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0), await CheckAsync());
+    }
+
+    /// <summary>
+    /// The arrests that are back are of two people, and only one of them was taken out of the report: nobody is taken for the other. The report
+    /// waits with the arrests, which are all that says who was on it.
+    /// </summary>
+    [Fact]
+    public async Task Where_the_arrests_of_two_people_are_back_nobody_is_taken_off_the_report_on_a_guess()
+    {
+        var r = await SharedReportAsync();
+        await WithoutEntriesAsync(r);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        foreach (var arrest in new[] { r.ArrestId, r.OtherArrestId })
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.PersonId);
+        await ConfirmAsync(orderId);
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+
+        for (var time = 0; time < 2; time++)
+        {
+            var report = await CheckAsync();
+            Assert.Equal((0, 3, 3), (report.RemovedAgain, report.Unresolved, report.Held));
+            await using var db = CreateDb();
+            Assert.True(await db.Incidents.IgnoreQueryFilters().AnyAsync(i => i.Id == r.IncidentId && i.Offenders.Any(o => o.NameId == r.OtherId)));
+            Assert.Equal(2, await db.Arrests.IgnoreQueryFilters().CountAsync());
+            Assert.True((await MarksOfAsync(r.IncidentId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+        }
+    }
+
+    /// <summary>The arrest says who the person was, and something stands in its way: the report is not done without it.</summary>
+    [Fact]
+    public async Task A_report_waits_with_the_arrest_that_says_who_was_on_it()
+    {
+        var (r, orderId) = await TakenOutAsync(_ => [], WithoutEntriesAsync);
+        await RestoreAsync();
+        await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", r.ArrestId),
+            ("PropertyItemId", await PlantAsync("PropertyItems", ("RecordNumber", 7002L), ("Status", RecordStatus.Open))),
+            ("Status", EvidenceStatus.InStorage), ("TagNumber", "E-7002"));
+
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 0, Unresolved: 2, Held: 2, 0), await CheckAsync());
+        Assert.True((await MarksOfAsync(r.IncidentId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+
+        await using (var db = CreateDb())
+            await db.EvidenceItems.IgnoreQueryFilters().ExecuteDeleteAsync();
+        Assert.Equal(new CourtOrderRestoreReport(2, 2, 0, 0, 0), await CheckAsync());
+        Assert.Empty(await PlacesOfPersonAsync(r, r.ArrestId));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.IncidentId));
+    }
+
+    /// <summary>With one home of the journal unread, an entry only that one has may be what the report is hidden for.</summary>
+    [Fact]
+    public async Task Nothing_is_shown_again_while_a_home_of_the_journal_cannot_be_read()
+    {
+        var (r, _) = await TakenOutAsync(r => [r.Suspect, r.Witness]);
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(r.IncidentId, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident,
+                RecordRestrictions.HeldForCourtOrder, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        Executor.JournalUnreadable = new UnauthorizedAccessException("The volume is somebody else's.");
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CheckAsync());
+        Assert.Equal(RecordRestrictions.HeldForCourtOrder, await MarksOfAsync(r.IncidentId));
+
+        Executor.JournalUnreadable = null;
+        await CheckAsync();
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.IncidentId));
     }
 
     [Fact]

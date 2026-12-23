@@ -21,8 +21,9 @@ internal sealed partial class CourtOrderRemoval
     /// <param name="Left">The person's entries on the report that stay: nobody said that they go, and none is in an offender's role.</param>
     /// <param name="IsStillOn">One of those is there now: the report still lists the person, as its victim or a witness.</param>
     /// <param name="VictimGoes">An entry as a victim goes, and none stays: the report's victim row of the person is that entry's.</param>
+    /// <param name="WasOffender">Something says that they are on the report as an offender, or were: an entry, an arrest, a citation or its crime data.</param>
     private sealed record ClearedReport(
-        Guid Line, Guid Incident, IReadOnlySet<Guid> People, IReadOnlySet<Guid> Left, bool IsStillOn, bool VictimGoes);
+        Guid Line, Guid Incident, IReadOnlySet<Guid> People, IReadOnlySet<Guid> Left, bool IsStillOn, bool VictimGoes, bool WasOffender);
 
     /// <summary>The reports a person is taken out of, by id. Of a removal repeated, only those that are back as they were.</summary>
     private readonly Dictionary<Guid, ClearedReport> _reportsCleared = [];
@@ -42,6 +43,9 @@ internal sealed partial class CourtOrderRemoval
         public List<(string Table, Guid Id)> Rows { get; } = [];
         public List<(string Table, Guid Id, Dictionary<string, object?> Set)> Edits { get; } = [];
         public bool Any => Rows.Count > 0 || Edits.Count > 0;
+
+        /// <summary>Lines that describe an offender the report does not list: the person, or somebody else. Nothing says which.</summary>
+        public int OfNobodyListed { get; set; }
     }
 
     /// <returns>Who each line is about, with those that only the journal's rows say.</returns>
@@ -82,6 +86,11 @@ internal sealed partial class CourtOrderRemoval
             await _walk.FollowAsync(_taken, found.Rows.Select(r => (r.Table, r.Id, report.Line)), null, Follows, cancellationToken);
             foreach (var (table, id, set) in found.Edits.Where(e => !_taken.Has(e.Table, e.Id)))
                 Edit(table, id, report.Line, set);
+            if (report.WasOffender && order.Again)
+                TextsToRead += found.OfNobodyListed;
+            else if (report.WasOffender && found.OfNobodyListed > 0)
+                Refuse(report.Line, "The report's crime data for the state describes an offender it does not list, who may be this person or somebody else. "
+                                    + "List that offender on the report, or clear the description.");
             if (!_incidents.TryGetValue(report.Incident, out var lines))
                 _incidents[report.Incident] = lines = [];
             lines.Add(report.Line); // its report to the state is cut, and checked again
@@ -108,10 +117,16 @@ internal sealed partial class CourtOrderRemoval
                     names.Add(CourtOrderTables.ToGuid(name));
         }
         // Who had no entry of their own was on the report by an arrest or a citation, which the order took too.
-        if (line.RecordType == CourtOrders.IncidentRecord && !line.Journaled!.Rows.Any(r => r.Table is "NameInvolvements" or "IncidentOffenders"))
-            names.UnionWith(await ConcernedAsync(line.RecordId, null, _taken.Has, cancellationToken));
-        return (await CourtOrderInvolvements.PeopleAsync(db, RecordAccess.AllOf(order.AgencyId), names, cancellationToken))
-            .SelectMany(p => p).ToHashSet();
+        if (line.IsNamedByOthers)
+            names.UnionWith((await ConcernedAsync(line.RecordId, null, cancellationToken)).Where(c => _taken.Has(TableOf(c.RecordType), c.RecordId)).Select(c => c.Name));
+        var people = await CourtOrderInvolvements.PeopleAsync(db, RecordAccess.AllOf(order.AgencyId), names, cancellationToken);
+        // Those can be of others too, whom the order took nothing else of: nobody is taken off a report on a guess.
+        if (line.IsNamedByOthers && people.Select(p => p.Min()).Distinct().Count() > 1)
+        {
+            Refuse(line.Id, "The order removed records of more than one person on this report, and nothing says which of them it took out of it.");
+            return new HashSet<Guid>();
+        }
+        return people.SelectMany(p => p).ToHashSet();
     }
 
     /// <summary>Settles which of the person's entries on the report go, and refuses the line where that is not what somebody decided.</summary>
@@ -119,50 +134,54 @@ internal sealed partial class CourtOrderRemoval
     {
         var on = await db.NameInvolvements.IgnoreQueryFilters().AsNoTracking()
             .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && x.OwnerId == line.RecordId && people.Contains(x.NameId))
-            .Select(x => new { x.Id, x.RoleId, IsLive = x.UnlinkedAtUtc == null && !x.IsDeleted }).ToListAsync(cancellationToken);
+            .Select(x => new { x.Id, x.RoleId, x.LinkedAtUtc, x.UnlinkedAtUtc, IsLive = x.UnlinkedAtUtc == null && !x.IsDeleted }).ToListAsync(cancellationToken);
         var offenders = await CourtOrderInvolvements.OffenderRolesAsync(db, on.Select(x => x.RoleId).Distinct().ToList(), cancellationToken);
         var named = order.Again
             ? line.Journaled!.Rows.Where(r => r.Table == "NameInvolvements").Select(r => r.Id).ToHashSet()
             : line.Involvements.ToHashSet();
-        // An entry ends when its role is changed, and another begins: with that one there, nobody decided on the person as they are on it now.
+        var concerned = await ConcernedAsync(line.RecordId, people, cancellationToken);
+        var wasOffender = on.Any(x => offenders.Contains(x.RoleId)) || concerned.Count > 0 || await HasRowAsync("IncidentOffenders", line.RecordId, people, cancellationToken);
+        // An entry ends when its role is changed, and another begins: with that done since the scope was confirmed, nobody decided on the person as
+        // they are on the report now. One that ended before is history of it, which can be an offender's while the person stays as a witness.
+        bool IsSince(DateTime? at) => order.ConfirmedAtUtc is { } confirmed && at > confirmed;
         var isGone = CourtOrderInvolvements.IsGone(on.Where(x => x.IsLive).Select(x => x.Id), named);
-        if (!order.Again && named.Except(on.Where(x => x.IsLive || isGone).Select(x => x.Id)).Any())
+        var unnamed = on.Where(x => x.IsLive && !named.Contains(x.Id)).ToList();
+        var asOffender = unnamed.Count(x => offenders.Contains(x.RoleId));
+        if (order.Again)
+            TextsToRead += asOffender; // added since the backup: not what the order took
+        else if (named.Except(on.Where(x => x.IsLive || isGone || (offenders.Contains(x.RoleId) && !IsSince(x.UnlinkedAtUtc))).Select(x => x.Id)).Any())
             Refuse(line.Id, "An entry this line takes off the report is not the person's there any more. Say again on the line which of their entries go.");
-        // As an offender every entry goes. One added since the line was decided is somebody's to decide on, and one added since a backup is not
-        // what the order took.
-        var unnamed = on.Count(x => x.IsLive && offenders.Contains(x.RoleId) && !named.Contains(x.Id));
-        if (unnamed > 0 && order.Again)
-            TextsToRead += unnamed;
-        else if (named.Count == 0 && on.Count > 0 && !order.Again)
+        else if (asOffender > 0 || unnamed.Exists(x => IsSince(x.LinkedAtUtc)))
+            Refuse(line.Id, "The person was put on the report since this line was decided. Say again on the line which of their entries go.");
+        else if (named.Count == 0 && unnamed.Count > 0 && !wasOffender)
             Refuse(line.Id, "The line names none of the person's entries on the report, and they have some. Say on the line which of them go.");
-        else if (unnamed > 0)
-            Refuse(line.Id, "The person was put on the report in an offender's role since this line was decided. Say again on the line which of their entries go.");
 
-        var isStillOn = on.Any(x => x.IsLive && !named.Contains(x.Id));
+        var isStillOn = unnamed.Count > 0;
         // An entry that was taken off the report before is history of it: an offender's goes always, and any other when nothing of the person is left.
         var left = on.Where(x => !named.Contains(x.Id) && (x.IsLive || (isStillOn && !offenders.Contains(x.RoleId)))).Select(x => x.Id).ToHashSet();
         // Again, the journal names the victim row that went.
         var victimGoes = !order.Again && (await RolesOfAsync(named, cancellationToken)).Overlaps(VictimRoles)
                          && !(await RolesOfAsync(on.Where(x => x.IsLive && left.Contains(x.Id)).Select(x => x.Id), cancellationToken)).Overlaps(VictimRoles);
-        _reportsCleared[line.RecordId] = new ClearedReport(line.Id, line.RecordId, people, left, isStillOn, victimGoes);
+        _reportsCleared[line.RecordId] = new ClearedReport(line.Id, line.RecordId, people, left, isStillOn, victimGoes, wasOffender);
         if (order.Again)
             return;
 
-        if (!isStillOn && !victimGoes && await IsVictimRowAsync(line.RecordId, people, cancellationToken))
+        if (!isStillOn && !victimGoes && await HasRowAsync("IncidentVictims", line.RecordId, people, cancellationToken))
             Refuse(line.Id, "The report's crime data lists the person as a victim, and no entry of theirs that this line names is as one. Take them off there first.");
-        if (await StillConcernedAsync(line.RecordId, people, cancellationToken))
+        foreach (var c in concerned.Where(IsLeft))
             Refuse(line.Id, "An arrest or a citation of the person that stays is on this report, so they cannot be taken out of it. Take it off the report, "
-                            + "put it on the order, or decide the report another way.");
+                            + "put it on the order, or decide the report another way.", (c.RecordType, c.RecordId));
         foreach (var (store, key) in CourtOrderWalk.Naming("Incidents", CourtOrderKeyRule.Stops).Where(x => x.Store.Table.StartsWith("Evidence", StringComparison.Ordinal)))
             if ((await _tables.SelectAsync(_tables[store.Table], _tables[store.Table].Column(key.Column), [line.RecordId], [], cancellationToken)).Count > 0)
                 Refuse(line.Id, StopReason(store.Table));
     }
 
-    private async Task<bool> IsVictimRowAsync(Guid incident, IReadOnlySet<Guid> people, CancellationToken cancellationToken)
+    /// <summary>Whether the report's crime data lists the person in <paramref name="name"/>, its victims or its offenders.</summary>
+    private async Task<bool> HasRowAsync(string name, Guid incident, IReadOnlySet<Guid> people, CancellationToken cancellationToken)
     {
-        var victims = _tables["IncidentVictims"];
-        return (await _tables.SelectAsync(victims, victims.Column("IncidentId"), [incident], [victims.Column("NameId")], cancellationToken))
-            .Exists(row => row[^1] is { } name && people.Contains(CourtOrderTables.ToGuid(name)));
+        var table = _tables[name];
+        return (await _tables.SelectAsync(table, table.Column("IncidentId"), [incident], [table.Column("NameId")], cancellationToken))
+            .Exists(row => row[^1] is { } person && people.Contains(CourtOrderTables.ToGuid(person)));
     }
 
     private static readonly IReadOnlySet<string> VictimRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Victim", "Deceased" };
@@ -174,13 +193,12 @@ internal sealed partial class CourtOrderRemoval
             .Join(db.PicklistItems.IgnoreQueryFilters(), x => x.RoleId, p => p.Id, (_, p) => p.Value).ToListAsync(cancellationToken)).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>Whether an arrest or a citation of the person that this order leaves is on the report.</summary>
-    private async Task<bool> StillConcernedAsync(Guid incident, IReadOnlySet<Guid> people, CancellationToken cancellationToken) =>
-        (await ConcernedAsync(incident, people, (table, id) => !_taken.Has(table, id), cancellationToken)).Count > 0;
+    /// <summary>Whether this order leaves an arrest or a citation.</summary>
+    private bool IsLeft((string RecordType, Guid RecordId, Guid Name) record) => !_taken.Has(TableOf(record.RecordType), record.RecordId);
 
-    /// <summary>Whom those arrests and citations on the report are of that <paramref name="isOne"/> says: of <paramref name="people"/>, or of anybody.</summary>
-    private async Task<IReadOnlySet<Guid>> ConcernedAsync(
-        Guid incident, IReadOnlySet<Guid>? people, Func<string, Guid, bool> isOne, CancellationToken cancellationToken)
+    /// <summary>The arrests and the citations on the report, each with whom it is of: of <paramref name="people"/>, or of anybody.</summary>
+    private async Task<List<(string RecordType, Guid RecordId, Guid Name)>> ConcernedAsync(
+        Guid incident, IReadOnlySet<Guid>? people, CancellationToken cancellationToken)
     {
         var arrests = await db.Arrests.IgnoreQueryFilters().AsNoTracking()
             .Where(a => a.NameId != null
@@ -189,8 +207,8 @@ internal sealed partial class CourtOrderRemoval
         var citations = await db.Citations.IgnoreQueryFilters().AsNoTracking()
             .Where(c => c.DefendantNameId != null && db.IncidentCitationLinks.IgnoreQueryFilters().Any(l => l.CitationId == c.Id && l.IncidentId == incident))
             .Select(c => new { c.Id, Name = c.DefendantNameId!.Value }).ToListAsync(cancellationToken);
-        return arrests.Where(a => isOne("Arrests", a.Id)).Concat(citations.Where(c => isOne("Citations", c.Id)))
-            .Select(x => x.Name).Where(name => people is null || people.Contains(name)).ToHashSet();
+        return arrests.Select(a => (CourtOrders.ArrestRecord, a.Id, a.Name)).Concat(citations.Select(c => (CourtOrders.CitationRecord, c.Id, c.Name)))
+            .Where(c => people is null || people.Contains(c.Name)).ToList();
     }
 
     /// <summary>The cases of the reports: those the order keeps are left as they are, by somebody's decision.</summary>
@@ -210,7 +228,8 @@ internal sealed partial class CourtOrderRemoval
             {
                 if (order.SetAside.Contains(c.Id)
                     && await db.CaseFilings.IgnoreQueryFilters().AnyAsync(f => f.CaseId == c.Id && report.People.Contains(f.DefendantNameId), cancellationToken))
-                    Refuse(report.Line, "The case on this report was set aside from the order and has a filing against the person. Put the case on the order.");
+                    Refuse(report.Line, "The case on this report was set aside from the order and has a filing against the person. Put the case on the order.",
+                        (CourtOrders.CaseRecord, c.Id));
             }
             else if (!_taken.Has("Cases", c.Id))
                 _casesCleared[c.Id] = (report.Line, report.People);
@@ -306,10 +325,13 @@ internal sealed partial class CourtOrderRemoval
             var number = Convert.ToInt32(row[2], CultureInfo.InvariantCulture);
             if (victimsGone.Exists(v => v.Number == Convert.ToInt32(row[1], CultureInfo.InvariantCulture)))
                 found.Rows.Add((texas.Name, id));
-            // A line whose offender is on no row describes one who was taken off the report before: nobody can say it is not this person.
-            else if ((numbers.Contains(number) || !offenders.Exists(o => o.Number == number))
-                     && (row[3] is string { Length: > 0 } || row.Skip(4).Any(v => v is string { Length: > 0 })))
+            else if (!row.Skip(3).Any(v => v is string { Length: > 0 }))
+                continue; // it describes nobody
+            else if (numbers.Contains(number))
                 found.Edits.Add((texas.Name, id, new Dictionary<string, object?>(offender.ToDictionary(c => c, _ => (object?)null)) { ["OffenderSuspectedOfUsing"] = string.Empty }));
+            // One the report says is unknown is nobody's. A number that no row has can be of an offender taken off it before, this one or another.
+            else if (number != IncidentOffender.UnknownSequenceNumber && !offenders.Exists(o => o.Number == number))
+                found.OfNobodyListed++;
         }
     }
 
@@ -366,7 +388,8 @@ internal sealed partial class CourtOrderRemoval
             if (_taken.Has("CaseFilings", f.Id) || !people.Contains(f.DefendantNameId))
                 continue;
             if (f.ArrestId is { } arrest && !_taken.Has("Arrests", arrest))
-                Refuse(line, "A filing against the person is for an arrest that this order leaves, so they cannot be taken out of the case.");
+                Refuse(line, "A filing against the person is for an arrest that this order leaves, so they cannot be taken out of the case.",
+                    (CourtOrders.CaseRecord, f.CaseId), (CourtOrders.ArrestRecord, arrest));
             else
                 own.Add(("CaseFilings", f.Id, line));
         }
@@ -482,26 +505,26 @@ internal sealed partial class CourtOrderRemoval
                 _taken.Add(AttachmentStore, file.Id, file.Line);
             _fileDecisions.Add(new CourtOrderText(
                 file.Line, AttachmentStore, file.Id, FileField, file.Name, file.Digest, MaxLength: null, CanRedact: false, CanDeleteRequest: false,
-                [file.Owner], AlsoOn: [], reviewed, IsFile: true));
+                [file.Owner], AlsoOn: [], reviewed, IsFile: true, file.IsRemoved));
         }
     }
 
     private const string AttachmentStore = "Attachments";
     private const string FileField = nameof(Attachment.StorageKey);
 
-    private async Task<List<(Guid Id, Guid Line, (string Table, Guid Id) Owner, string Name, string Digest)>> FilesOnClearedAsync(
+    private async Task<List<(Guid Id, Guid Line, (string Table, Guid Id) Owner, string Name, string Digest, bool IsRemoved)>> FilesOnClearedAsync(
         bool hold, CancellationToken cancellationToken)
     {
         var owners = _reportsCleared.Values.Select(r => (Table: "Incidents", Id: r.Incident, r.Line))
             .Concat(_casesCleared.Select(c => (Table: "Cases", Id: c.Key, c.Value.Line))).ToDictionary(o => o.Id);
         var table = _tables[AttachmentStore];
         return (await _tables.SelectAsync(table, table.Column(nameof(Attachment.OwnerId)), owners.Keys,
-                [table.Column(nameof(Attachment.OwnerId)), nameof(Attachment.OriginalFileName), nameof(Attachment.Sha256), FileField], cancellationToken, forUpdate: hold))
+                [table.Column(nameof(Attachment.OwnerId)), nameof(Attachment.RemovedAtUtc), nameof(Attachment.OriginalFileName), nameof(Attachment.Sha256), FileField], cancellationToken, forUpdate: hold))
             .Select(row =>
             {
-                var owner = owners[CourtOrderTables.ToGuid(row[^4])];
+                var owner = owners[CourtOrderTables.ToGuid(row[^5])];
                 return (CourtOrderTables.ToGuid(row[0]), owner.Line, (owner.Table, owner.Id), row[^3] as string ?? string.Empty,
-                    CourtOrderTexts.DigestOfFile(row[^1] as string ?? string.Empty, row[^2] as string ?? string.Empty));
+                    CourtOrderTexts.DigestOfFile(row[^1] as string ?? string.Empty, row[^2] as string ?? string.Empty), row[^4] is not null);
             }).ToList();
     }
 
@@ -536,7 +559,7 @@ internal sealed partial class CourtOrderRemoval
     {
         foreach (var report in _reportsCleared.Values)
             if ((await FindOnReportAsync(report, cancellationToken)).Any
-                || (!order.Again && await StillConcernedAsync(report.Incident, report.People, cancellationToken)))
+                || (!order.Again && (await ConcernedAsync(report.Incident, report.People, cancellationToken)).Exists(IsLeft)))
                 return true;
         var prepared = _tables["PreparedPublicOutputs"];
         if ((await _tables.SearchAsync(prepared, prepared.Column(nameof(PreparedPublicOutput.ContentJson)), null, _reportsCleared.Keys, cancellationToken)).Count > 0)

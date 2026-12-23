@@ -178,9 +178,10 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
     }
 
     /// <summary>A draft copy of the incident's report for a newspaper, everything not protected left in, or only what <paramref name="included"/> says.</summary>
-    protected async Task<Guid> DraftReleaseCopyAsync(Guid incidentId, Func<string, bool>? included = null)
+    protected async Task<Guid> DraftReleaseCopyAsync(
+        Guid incidentId, Func<string, bool>? included = null, string requester = "Quentin Requesterly")
     {
-        var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", "The Daily Example", null, ReleaseRequests.Media,
+        var request = await Send(new LogReleaseRequestCommand(requester, "The Daily Example", null, ReleaseRequests.Media,
             ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [incidentId]));
         var copyId = await Send(new CreateReleaseCopyCommand(request.Id, incidentId, ReleaseCopies.Report));
         var copy = (await Send(new GetReleaseCopyQuery(copyId)))!;
