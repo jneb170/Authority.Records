@@ -75,7 +75,7 @@ public sealed class OwnSettingsTests : MasterIndexHarness
 
     /// <summary>
     /// D25: keys an agency gives already, chosen by a person who works there, are their choice for the other agencies too, which
-    /// give others. Sent back as they are kept, by a page that sends all four, they are no less theirs.
+    /// give others. Sent back as they are kept, with another change, they are no less theirs.
     /// </summary>
     [Fact]
     public async Task Keys_the_agency_gives_already_are_the_persons_choice_for_the_others()
@@ -92,7 +92,7 @@ public sealed class OwnSettingsTests : MasterIndexHarness
         Assert.Equal(("Alt+P", SettingSource.User), await InUseAsync(Save));
 
         ActAs(UserA, AgencyB);
-        await Send(new SetMyHotkeysCommand("Alt+B", null, "Alt+P", null));
+        await SetAsync((New, "Alt+B"), (Save, "Alt+P"));
         Assert.Equal([(New, "Alt+B"), (Save, "Alt+P")], await ShortcutsAsync());
     }
 
@@ -113,15 +113,11 @@ public sealed class OwnSettingsTests : MasterIndexHarness
 
         Assert.Equal(new MySettingDto(Save, "Alt+G", SettingSource.Region, SettingSource.Region, "Alt+P", "Alt+G", SettingSource.Region, null), await SettingAsync(Save));
         Assert.Equal(new ClientHotkeysDto("Alt+B", "F2", "Alt+G", "Escape"), (await Send(new GetClientSettingsQuery())).Hotkeys);
-        // The older route shows the same: what is kept, and what is pressed.
-        var older = await Send(new GetMyHotkeysQuery());
-        Assert.Equal(("Alt+P", "Alt+G", "Alt+G"), (older.Overrides.Save, older.Effective.Save, older.Agency.Save));
 
         const string refusal = "Your region has set \"Shortcut: Save\" to Alt+G and locked it, so you can't choose your own.";
         Assert.Equal([refusal], await RefusedAsync((Save, "Alt+Q")));
-        Assert.Equal([refusal], Messages(await Assert.ThrowsAsync<ValidationException>(() => Send(new SetMyHotkeysCommand("Alt+B", null, "Alt+Q", null)))));
-        // The older route sends all four: the kept one, sent as it is kept, does not stop another's change.
-        await Send(new SetMyHotkeysCommand("Alt+M", null, "Alt+P", null));
+        // The kept one, sent as it is kept, does not stop another's change.
+        await SetAsync((New, "Alt+M"), (Save, "Alt+P"));
         Assert.Equal([(New, "Alt+M"), (Save, "Alt+P")], await ShortcutsAsync());
         // The keys the region locked for Save are Save's.
         Assert.Equal(["Alt+G is already used for Save. Choose another shortcut."], await RefusedAsync((New, "Alt+G")));

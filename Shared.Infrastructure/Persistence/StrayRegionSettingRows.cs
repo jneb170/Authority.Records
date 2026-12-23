@@ -14,7 +14,7 @@ namespace Shared.Infrastructure.Persistence;
 /// <para>
 /// Each is reset as the settings page resets one: soft-deleted, with its change row, by the system, in the agency's own log.
 /// Once (<see cref="CompletedDataStep"/>, through <see cref="OneTimeDataStep"/>), so a value an agency sets from now on stays.
-/// Like the region's copy (<see cref="RegionSettingsCopy"/>) a failure stops the start: a close rule that switched itself on,
+/// Unlike most one-time steps, a failure stops the start: a close rule that switched itself on,
 /// or off, is worse than an upgrade that does not start. No schema change, and the previous image never read these rows.
 /// </para>
 /// </summary>

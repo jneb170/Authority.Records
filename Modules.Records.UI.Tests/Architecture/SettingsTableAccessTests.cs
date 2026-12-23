@@ -59,7 +59,7 @@ public sealed partial class SettingsTableAccessTests
     private static readonly Dictionary<string, string> RegionTableFiles = new(StringComparer.Ordinal)
     {
         ["Modules.Records.Application/Configurations/Settings/AgencySettings.cs"] = "The reader.",
-        ["Modules.Records.Application/Configurations/Commands/RegionSettingRows.cs"] = "The writer: the region's commands and the start-up copy go through it.",
+        ["Modules.Records.Application/Configurations/Commands/RegionSettingRows.cs"] = "The writer: the region's commands go through it.",
         ["Modules.Records.Application/Abstractions/Permissions.cs"] = "Declares the permission of the same name; no table here.",
 
         ["Modules.Records.Application/Abstractions/IApplicationDbContext.cs"] = "Declares the table.",
@@ -69,13 +69,11 @@ public sealed partial class SettingsTableAccessTests
     };
 
     /// <summary>
-    /// The files that may name the region's old table, whose seven columns moved to rows (D12) and are used by nothing since
-    /// PR 4b-1; PR 4b-2 drops them (D14). The Maps key stays there, being a credential.
+    /// The files that may name the region's old table. It holds the Maps key alone, which stays there, being a credential (D13):
+    /// its other columns moved to rows (D12) and are gone.
     /// </summary>
     private static readonly Dictionary<string, string> OldRegionTableFiles = new(StringComparer.Ordinal)
     {
-        ["Shared.Infrastructure/Persistence/RegionSettingsCopy.cs"] = "Start-up step: copies the seven values once.",
-
         ["Modules.Records.Application/Configurations/Commands/UpdateJurisdictionGoogleMapsApiKey/UpdateJurisdictionGoogleMapsApiKeyHandler.cs"] = "The Maps key.",
         ["Modules.Records.Application/Locations/Queries/GetLocationMapSettings/GetLocationMapSettingsQuery.cs"] = "The Maps key.",
         ["Modules.Records.UI/Services/GoogleMapsConfigService.cs"] = "The Maps key.",
@@ -96,7 +94,6 @@ public sealed partial class SettingsTableAccessTests
     {
         ["Modules.Records.Application/Configurations/Settings/MySettings.cs"] = "The reader.",
         ["Modules.Records.Application/Configurations/Mine/OwnSettings.cs"] = "The writer: a person's own commands go through it.",
-        ["Shared.Infrastructure/Persistence/OwnShortcutsCopy.cs"] = "Start-up step: copies the shortcuts people had chosen, once.",
 
         ["Modules.Records.Application/Abstractions/IApplicationDbContext.cs"] = "Declares the table.",
         ["Shared.Infrastructure/Persistence/AppDbContext.cs"] = "Declares the table.",
@@ -151,7 +148,7 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Configurations/Transfer/ExportAgencyConfigurationQuery.cs"] = "The values an export lists as the region's.",
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.cs"] = "Which of a file's values the region's lock keeps out.",
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.Layers.cs"] = "Where a file's agency and this one differ by their regions.",
-        ["Modules.Records.Application/Hotkeys/HotkeyRequests.cs"] = "A person's keyboard shortcuts, for the older route.",
+        ["Modules.Records.Application/Hotkeys/MyHotkeys.cs"] = "The keys a person presses, for the screens that listen for them.",
         ["Modules.Records.Application/Configurations/Mine/MySettingRequests.cs"] = "A person's own settings, on their page.",
         ["Modules.Records.Application/Configurations/Mine/OwnSettings.cs"] = "What a lock or another shortcut leaves a person to choose.",
         ["Modules.Records.Application/Hotkeys/AgencyHotkeyRequests.cs"] = "The agency's keyboard shortcuts, on the page that sets them.",
@@ -194,7 +191,7 @@ public sealed partial class SettingsTableAccessTests
 
     [Fact]
     public void Only_the_listed_files_touch_the_regions_old_table() =>
-        AssertOnly(OldRegionTableFiles, OldRegionTable(), "read the region's values through AgencySettings or MySettings: this table is for the Maps key alone, and its old columns are used by nothing");
+        AssertOnly(OldRegionTableFiles, OldRegionTable(), "read the region's values through AgencySettings or MySettings: this table is for the Maps key alone");
 
     [Fact]
     public void Only_the_listed_files_touch_the_table_of_peoples_own_settings() =>
@@ -207,16 +204,6 @@ public sealed partial class SettingsTableAccessTests
     [Fact]
     public void Nothing_that_decides_access_names_the_order_of_the_roles() =>
         AssertOnly(RoleOrderFiles, RoleOrderName(), "leave the order of the roles out of it: what a person may do comes from all their roles, whatever their order (D21, D24)");
-
-    /// <summary>
-    /// The table people's own shortcuts were in before <c>UserSettings</c> held them (PR 9a). It has left the model and a later
-    /// release drops it, so only the step that copies out of it may name it.
-    /// </summary>
-    [Fact]
-    public void Only_the_copy_names_the_old_table_of_peoples_shortcuts() =>
-        AssertOnly(
-            new() { ["Shared.Infrastructure/Persistence/OwnShortcutsCopy.cs"] = "Start-up step: copies what people had chosen, once." },
-            OldUserTable(), "read a person's shortcut through MySettings.ReadMineAsync: the old table is no longer written");
 
     [Fact]
     public void Only_the_listed_files_read_an_experience_setting() =>
@@ -331,9 +318,6 @@ public sealed partial class SettingsTableAccessTests
     // Not the RoleOrder(role) methods that sort officers of record and case assignees by the part they played.
     [GeneratedRegex(@"\bRoleOrder\b(?!\()|\bOrderOf\b")]
     private static partial Regex RoleOrderName();
-
-    [GeneratedRegex(@"\bUserHotkeyOverrides?\b")]
-    private static partial Regex OldUserTable();
 
     [GeneratedRegex(@"\bMySettings\b|\bAgencyLayers\b|\bLayersByState\b")]
     private static partial Regex ExperienceReader();
