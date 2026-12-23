@@ -1,5 +1,5 @@
-// The evidence list (roadmap 1.11 PR 9; GET /api/v1/evidence): every item the user may see, the items they hold, or the
-// checkouts past their due date, as tabs; filtered by status, reason held and storage location (with the locations beneath
+// The evidence list (roadmap 1.11 PRs 9 and 10a; GET /api/v1/evidence): every item the user may see, the items they hold, the
+// checkouts past their due date, or the items confirmed missing, as tabs; filtered by status, reason held and storage location (with the locations beneath
 // it), or by the report it was taken in from; sorted by intake, tag or due date. The tab, filters, sort and page are in the
 // URL (codes and ids only). The server applies evidence.read's scope and the restricted reports' rules.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -11,6 +11,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
+import { ExportCsvButton } from '../../components/DownloadButtons';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -20,6 +21,7 @@ import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   EvidenceSort,
   evidenceListQuery,
+  exportEvidence,
   locationsQuery,
   type EvidenceListItem,
   type EvidenceListParams,
@@ -32,12 +34,19 @@ import { hasFilters, noFilters, type EvidenceFilters, type EvidenceListSearch } 
 import { reasonLabels, reasons, statusLabels, statuses, type CustodyReason, type EvidenceStatus } from './labels';
 import styles from './evidence.module.css';
 
-const tabLabels: Record<EvidenceTab, string> = { all: 'All evidence', mine: 'Held by me', overdue: 'Overdue' };
+const tabLabels: Record<EvidenceTab, string> = {
+  all: 'All evidence',
+  mine: 'Held by me',
+  overdue: 'Overdue',
+  missing: 'Missing',
+};
 
 const tabDescriptions: Record<EvidenceTab, string> = {
   all: 'Every item you may see, newest intake first.',
   mine: 'The items in your hands: checked out to you, sent back to you, or on their way from you to someone else.',
   overdue: 'Checkouts and hand-offs past their due date, the longest overdue first.',
+  missing:
+    'Items confirmed missing. One reported missing keeps its status until a second person confirms it, and says so under Where.',
 };
 
 export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
@@ -47,6 +56,11 @@ export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
   const { data: page, error, isFetching } = useQuery(evidenceListQuery(params));
   const labels = useEvidenceLabels();
   const canAct = hasPermission(user, Permissions.evidenceCustody) || hasPermission(user, Permissions.evidenceIntake);
+  // The counts are for those who run them and those who answer for what they find; the server decides which each may read.
+  const readsCounts =
+    hasPermission(user, Permissions.evidenceCustody) ||
+    hasPermission(user, Permissions.evidenceAudit) ||
+    hasPermission(user, Permissions.evidenceApproveDisposition);
 
   useEffect(() => {
     document.title = 'Evidence — Authority Records';
@@ -93,6 +107,20 @@ export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
             <Link className={styles.secondaryLink} to="/evidence/mine">
               My evidence
             </Link>
+            <Link className={styles.secondaryLink} to="/evidence/locations">
+              Locations
+            </Link>
+            {readsCounts && (
+              <Link className={styles.secondaryLink} to="/evidence/inventories" search={{}}>
+                Inventories and audits
+              </Link>
+            )}
+            <ExportCsvButton
+              user={user}
+              readPermission={Permissions.evidenceRead}
+              exportList={exportEvidence(params)}
+              fallbackName="evidence.csv"
+            />
             {canAct && (
               <Link className={styles.primaryLink} to="/evidence/scan">
                 <ScanLine aria-hidden="true" />
@@ -115,6 +143,8 @@ export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
             page: undefined,
             sort: undefined,
             desc: undefined,
+            // The Missing tab is a status itself.
+            ...(key === 'missing' ? { status: undefined } : {}),
           })
         }
       >
@@ -169,6 +199,8 @@ export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
                     'You hold no evidence.'
                   ) : params.tab === 'overdue' ? (
                     'Nothing is overdue.'
+                  ) : params.tab === 'missing' ? (
+                    'Nothing is missing.'
                   ) : (
                     'No evidence is recorded yet. An item is taken in from a report’s Property section.'
                   )
@@ -273,12 +305,14 @@ function Filters({ params, onApply }: { params: EvidenceListParams; onApply: (f:
   ];
   return (
     <form role="search" aria-label="Filter evidence" className={styles.filters} onSubmit={submit}>
-      <SelectField
-        label="Status"
-        options={[{ id: '', label: 'Every status' }, ...statuses.map((s) => ({ id: s, label: statusLabels[s] }))]}
-        selectedKey={values.status ?? ''}
-        onSelectionChange={(s) => set({ status: (s || undefined) as EvidenceStatus | undefined })}
-      />
+      {params.tab !== 'missing' && (
+        <SelectField
+          label="Status"
+          options={[{ id: '', label: 'Every status' }, ...statuses.map((s) => ({ id: s, label: statusLabels[s] }))]}
+          selectedKey={values.status ?? ''}
+          onSelectionChange={(s) => set({ status: (s || undefined) as EvidenceStatus | undefined })}
+        />
+      )}
       <SelectField
         label="Held as"
         options={[{ id: '', label: 'Every reason' }, ...reasons.map((r) => ({ id: r, label: reasonLabels[r] }))]}

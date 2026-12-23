@@ -32,18 +32,17 @@ export interface ActTimeCheck {
   message: string;
 }
 
-/** What is wrong with the time typed and the reason given, for their fields; undefined when they can be sent. */
-export function checkActTime(
+/** What is wrong with a time typed, which may not be in the future; undefined when it can be sent, or is blank. */
+export function checkPastTime(
   local: string,
   occurrence: Occurrence,
-  reason: string,
   zone: string,
   modes: TimeModes,
   now: number = Date.now(),
 ): ActTimeCheck | undefined {
   if (!local) return undefined;
   const r = resolveLocal(local, zone);
-  if (!r) return { field: 'when', message: 'Enter a date and time, or leave both blank for now.' };
+  if (!r) return { field: 'when', message: 'Enter a date and time.' };
   if (r.kind === 'nonexistent' && (modes.nonexistentLocalTime ?? 'Reject') === 'Reject')
     return {
       field: 'when',
@@ -56,6 +55,24 @@ export function checkActTime(
   // The field is to the minute: the current minute is not in the future.
   if (instant > Math.floor(now / 60_000) * 60_000 + 59_999)
     return { field: 'when', message: 'It cannot be in the future.' };
+  return undefined;
+}
+
+/** What is wrong with the time typed and the reason given, for their fields; undefined when they can be sent. */
+export function checkActTime(
+  local: string,
+  occurrence: Occurrence,
+  reason: string,
+  zone: string,
+  modes: TimeModes,
+  now: number = Date.now(),
+): ActTimeCheck | undefined {
+  if (!local) return undefined;
+  if (!resolveLocal(local, zone))
+    return { field: 'when', message: 'Enter a date and time, or leave both blank for now.' };
+  const wrong = checkPastTime(local, occurrence, zone, modes, now);
+  if (wrong) return wrong;
+  const instant = instantOf(local, occurrence, zone, modes)?.instant ?? now;
   if (now - instant > lateEntryMinutes * 60_000 && !reason.trim())
     return {
       field: 'reason',

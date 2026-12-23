@@ -1,9 +1,10 @@
-// An evidence item's page (roadmap 1.11 PR 9; GET /api/v1/evidence/{id} and its chain): what it is as taken in, its values,
+// An evidence item's page (roadmap 1.11 PRs 9 and 10a; GET /api/v1/evidence/{id} and its chain): what it is as taken in, its values,
 // where it is and what waits on it, the chain of custody oldest first with corrections and late entries marked, and the acts
 // the user may record (by their permissions and the item's state; the server decides). A receiver or witness confirms here,
-// in their own session (D5, D7). Printed from the browser, the page prints only a pointer (PrintPointer): prints of evidence
+// in their own session (D5, D7). A custodian corrects an event where it stands in the chain (D6) and asks for a
+// reclassification, which someone else answers (D2). Printed from the browser, the page prints only a pointer (PrintPointer): prints of evidence
 // are their own logged outputs. A tag's address (/evidence/by-tag/X) opens the item with that tag.
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
@@ -35,10 +36,14 @@ import {
 import { checkActTime, needsOccurrence, occurredAtIso, todayIn, type Occurrence } from './actTime';
 import { CustodyActForm, actDone, valuesOf, type BatchKind } from './CustodyActForm';
 import { endpointText, personText, valuesText, whereText, formatDate } from './display';
+import { correctionOffer, mayPrintReceipt } from './chainActs';
+import { CorrectionForm } from './CorrectionForm';
 import { DueText, EvidencePrintPointer, ReportLink, StatusBadge, useEvidenceLabels } from './EvidenceParts';
+import { ItemPrints, ReceiptButton } from './EvidencePrints';
 import { asFieldErrors, placeServerErrors, type Errors } from './formErrors';
 import { itemOffers } from './itemActs';
 import { classLabel, kindLabels, reasonLabels, seizureBasisLabels } from './labels';
+import { AnswerReclassification, ReclassifyForm } from './Reclassification';
 import styles from './evidence.module.css';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -153,10 +158,10 @@ function EvidenceItemView({
         <div className={styles.column}>
           <Whereabouts item={item} chain={chain.data} settings={settings} when={when} />
           <WhatItIs item={item} when={when} />
-          <ChainOfCustody chain={chain} when={when} />
+          <ChainOfCustody item={item} chain={chain} when={when} onDone={recorded} />
         </div>
         <div className={styles.column}>
-          {(offers.receive || offers.witness) && (
+          {(offers.receive || offers.witness || offers.answerReclassification) && (
             <WaitingForYou item={item} chain={chain.data} offers={offers} settings={settings} onDone={recorded} />
           )}
           {offers.kinds.length > 0 && (
@@ -178,6 +183,16 @@ function EvidenceItemView({
               />
             </section>
           )}
+          {offers.reclassify && (
+            <Reclassify
+              item={item}
+              settings={settings}
+              onAsked={() =>
+                recorded(`Asked to reclassify tag ${item.tagNumber}: someone else who may approve it confirms it.`)
+              }
+            />
+          )}
+          <ItemPrints user={user} itemId={item.id} tag={item.tagNumber} />
           <Notes item={item} canEdit={offers.canEditNotes} onSaved={() => recorded('The notes are saved.')} />
         </div>
       </div>
@@ -185,7 +200,45 @@ function EvidenceItemView({
   );
 }
 
-function Fact({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
+/** Asking to reclassify the item, behind a button: it is rare, and its form is long. */
+function Reclassify({
+  item,
+  settings,
+  onAsked,
+}: {
+  item: EvidenceItem;
+  settings: AgencySettings;
+  onAsked: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <section className={styles.card} aria-labelledby="evidence-reclassify-title">
+      <h2 id="evidence-reclassify-title" className={styles.cardTitle}>
+        Reclassify
+      </h2>
+      {open ? (
+        <ReclassifyForm
+          item={item}
+          settings={settings}
+          onAsked={onAsked}
+          onCancel={() => {
+            setOpen(false);
+            requestAnimationFrame(() => button.current?.focus());
+          }}
+        />
+      ) : (
+        <div className={styles.actions}>
+          <Button ref={button} onPress={() => setOpen(true)}>
+            Ask to change its category or class
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Fact({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
   return (
     <div className={wide ? `${styles.fact} ${styles.factWide}` : styles.fact}>
       <dt>{label}</dt>
@@ -214,6 +267,7 @@ function Whereabouts({
   // A correction may have changed whom the hand-off goes to: its endpoints, where it re-routed it, are the ones in force.
   const handOffTo = (handOff?.correctedByEventId ? event(handOff.correctedByEventId)?.to : undefined) ?? handOff?.to;
   const missing = event(item.pendingMissingEventId);
+  const reclassification = event(item.pendingReclassificationEventId);
   const holder = item.holderPartyCode
     ? endpointText(
         {
@@ -268,6 +322,14 @@ function Whereabouts({
           <Fact label="Reported missing" wide>
             {when(missing.occurredAtUtc)} by {personText(missing.recordedByName, missing.recordedByNumber)}: waiting for
             a second person to confirm it.
+          </Fact>
+        )}
+        {item.pendingReclassificationEventId && (
+          <Fact label="Reclassification" wide>
+            Asked for
+            {reclassification &&
+              ` on ${when(reclassification.occurredAtUtc)} by ${personText(reclassification.recordedByName, reclassification.recordedByNumber)}`}
+            : waiting for someone else to confirm it.
           </Fact>
         )}
         <Fact label="Taken in from">
@@ -340,8 +402,21 @@ function WhatItIs({ item, when }: { item: EvidenceItem; when: (utc: string) => s
 }
 
 /** Every event, oldest first: a late entry and a correction say so in words, and what a correction set aside is marked. */
-function ChainOfCustody({ chain, when }: { chain: ChainState; when: (utc: string) => string }) {
+function ChainOfCustody({
+  item,
+  chain,
+  when,
+  onDone,
+}: {
+  item: EvidenceItem;
+  chain: ChainState;
+  when: (utc: string) => string;
+  onDone: (text: string) => void;
+}) {
   const labels = useEvidenceLabels();
+  const user = useCurrentUser();
+  // One event is corrected at a time.
+  const [correcting, setCorrecting] = useState<string>();
   const events = [...(chain.data?.events ?? [])].sort((a, b) => a.sequence - b.sequence);
   const bySequence = (id: string | null) => events.find((e) => e.id === id)?.sequence;
   return (
@@ -357,16 +432,52 @@ function ChainOfCustody({ chain, when }: { chain: ChainState; when: (utc: string
         </p>
       ) : (
         <ol className={styles.chain} aria-labelledby="evidence-chain-title">
-          {events.map((e) => (
-            <ChainEvent
-              key={e.id}
-              event={e}
-              when={when}
-              labels={labels}
-              correctedSequence={bySequence(e.correctsEventId)}
-              correction={events.find((c) => c.id === e.correctedByEventId)}
-            />
-          ))}
+          {events.map((e) => {
+            const offer = correctionOffer(e, events, user);
+            const receipt = mayPrintReceipt(e, events, item, user);
+            return (
+              <ChainEvent
+                key={e.id}
+                event={e}
+                when={when}
+                labels={labels}
+                correctedSequence={bySequence(e.correctsEventId)}
+                correction={events.find((c) => c.id === e.correctedByEventId)}
+              >
+                {offer && correcting === e.id ? (
+                  <CorrectionForm
+                    itemId={item.id}
+                    event={e}
+                    offer={offer}
+                    onCorrected={() => {
+                      setCorrecting(undefined);
+                      onDone(`Event ${e.sequence} of tag ${item.tagNumber} is corrected.`);
+                    }}
+                    onCancel={() => {
+                      setCorrecting(undefined);
+                      requestAnimationFrame(() => document.getElementById(`correct-${e.id}`)?.focus());
+                    }}
+                  />
+                ) : (
+                  (offer || receipt) && (
+                    <div className={styles.actions}>
+                      {receipt && <ReceiptButton user={user} handOffs={[{ itemId: item.id, eventId: e.id }]} />}
+                      {offer && (
+                        <Button
+                          id={`correct-${e.id}`}
+                          variant="quiet"
+                          onPress={() => setCorrecting(e.id)}
+                          aria-label={`Correct event ${e.sequence}, ${kindLabels[e.kind].toLowerCase()}`}
+                        >
+                          Correct
+                        </Button>
+                      )}
+                    </div>
+                  )
+                )}
+              </ChainEvent>
+            );
+          })}
         </ol>
       )}
     </section>
@@ -379,6 +490,7 @@ function ChainEvent({
   labels,
   correctedSequence,
   correction,
+  children,
 }: {
   event: CustodyEvent;
   when: (utc: string) => string;
@@ -386,6 +498,8 @@ function ChainEvent({
   correctedSequence: number | undefined;
   /** The correction of this event, if any: with no from and no to it sets the event aside, otherwise it re-routes it. */
   correction: CustodyEvent | undefined;
+  /** What may be done about it. */
+  children?: ReactNode;
 }) {
   const from = endpointText(e.from, labels.party);
   const to = endpointText(e.to, labels.party);
@@ -439,11 +553,11 @@ function ChainEvent({
         </p>
       )}
       {e.reason && <p className={styles.prewrap}>Reason: {e.reason}</p>}
+      {children}
     </li>
   );
 }
 
-/** A hand-off on its way to the user, or an act naming them as witness: they confirm it in their own session. */
 /** An act's values, and what they were before when it changed them (an acceptance that found them as submitted says so once). */
 function ValuesLine({
   after,
@@ -464,6 +578,10 @@ function ValuesLine({
   );
 }
 
+/**
+ * A hand-off on its way to the user, or an act naming them as witness, which they confirm in their own session; or a
+ * reclassification they may answer.
+ */
 function WaitingForYou({
   item,
   chain,
@@ -473,7 +591,7 @@ function WaitingForYou({
 }: {
   item: EvidenceItem;
   chain: EvidenceChain | undefined;
-  offers: { receive: string | undefined; witness: string | undefined };
+  offers: { receive: string | undefined; witness: string | undefined; answerReclassification: string | undefined };
   settings: AgencySettings;
   onDone: (text: string) => void;
 }) {
@@ -481,6 +599,7 @@ function WaitingForYou({
   const event = (id: string | undefined) => chain?.events.find((e) => e.id === id);
   const handOff = event(offers.receive);
   const witnessed = event(offers.witness);
+  const reclassification = event(offers.answerReclassification);
   return (
     <section className={styles.card} aria-labelledby="evidence-waiting-title">
       <h2 id="evidence-waiting-title" className={styles.cardTitle}>
@@ -514,6 +633,15 @@ function WaitingForYou({
           }
           button="I witnessed it"
           onDone={() => onDone(`Your confirmation as witness of tag ${item.tagNumber} is recorded.`)}
+        />
+      )}
+      {reclassification && (
+        <AnswerReclassification
+          item={item}
+          request={reclassification}
+          onAnswered={(confirmed) =>
+            onDone(`Tag ${item.tagNumber}: the reclassification is ${confirmed ? 'confirmed' : 'declined'}.`)
+          }
         />
       )}
     </section>
