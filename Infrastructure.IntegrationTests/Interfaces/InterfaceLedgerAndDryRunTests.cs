@@ -308,6 +308,13 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         Assert.Equal((0, told ? 1 : 0), (answer.Sent, answer.Withheld));
         Assert.Equal(told ? 1 : 0, (await LedgerPageAsync()).TotalCount);
 
+        // The arrest says itself that it is so marked, so who may see it is told also when they may not read the register: never that it would go.
+        AsInterfaceAdmin(without: Permissions.RestrictedNondisclosure);
+        ActAs(UserB, AgencyA);
+        var unread = await AskAsync(connection);
+        Assert.Equal((0, told ? 1 : 0), (unread.Sent, unread.Withheld));
+        Assert.Equal(told ? [InterfaceWithheldReason.UnderNondisclosure] : [], unread.Reasons.Select(r => r.Reason));
+
         AsCustodian();
         var all = await AskAsync(connection);
         Assert.Equal([InterfaceWithheldReason.UnderNondisclosure], all.Reasons.Select(r => r.Reason));

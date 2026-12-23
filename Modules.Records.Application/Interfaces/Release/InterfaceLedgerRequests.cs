@@ -146,8 +146,8 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
     /// with no number: that a sealed record was not sent is what the ledger is for. Any other line about a record that is sealed or
     /// held for an order now is the custodian's, and any line about one that is marked as under nondisclosure is for who may see such
     /// a record. One about an order of nondisclosure is a reader's of the register, and one held back
-    /// for an order a custodian's who reads it: the line does not say whether the arrest carries the order's mark or only the register
-    /// names it, as the dry run has it (<see cref="InterfaceReleaseReading.LeavesOutCourtOrders"/>).
+    /// for an order a custodian's who reads it: the line does not say whether the arrest carried the order's mark or only the register
+    /// named it (<see cref="InterfaceReleaseReading.LeavesOutCourtOrders"/>). The dry run, which knows, tells of the mark.
     /// </summary>
     private static IQueryable<InterfaceLedgerEntry> ShownTo(RecordAccess access, IQueryable<InterfaceLedgerEntry> entries)
     {

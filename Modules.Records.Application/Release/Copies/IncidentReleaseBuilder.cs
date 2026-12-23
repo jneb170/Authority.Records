@@ -80,6 +80,7 @@ public sealed record ReleaseAgeConfirmation(string Key, string Label, ModuleInfo
 /// <param name="Refusal">Why no copy of this incident can be prepared or issued (one of <see cref="ReleaseRefusals"/>), or null.</param>
 /// <param name="RequiredAgeConfirmations">Persons in an offender role, arrested or cited whose age is unknown.</param>
 /// <param name="HasDeceasedPerson">A person in the <c>Deceased</c> role: the 552.108(c-1) warning (D16).</param>
+/// <param name="NamesOrders">Whether the caller may be told that an order of nondisclosure withholds something (<see cref="ReleaseProtections.NamesOrders"/>).</param>
 public sealed record ReleaseBuild(
     Guid IncidentId,
     long RecordNumber,
@@ -87,7 +88,8 @@ public sealed record ReleaseBuild(
     IReadOnlyList<ReleaseElement> Elements,
     string? Refusal,
     IReadOnlyList<ReleaseAgeConfirmation> RequiredAgeConfirmations,
-    bool HasDeceasedPerson)
+    bool HasDeceasedPerson,
+    bool NamesOrders)
 {
     /// <summary>The elements a copy of <paramref name="kind"/> holds: the basic ones for basic information (D11).</summary>
     public IReadOnlyList<ReleaseElement> For(string kind) =>
@@ -252,7 +254,7 @@ public sealed class IncidentReleaseBuilder(
             modules.IsEnabled(agencyId, moduleKey) ? c : c with { SwitchedOffModule = ModuleCatalog.Find(moduleKey) };
 
         return new ReleaseBuild(incident.Id, incident.RecordNumber, number, finished, protections.Refusal,
-            confirmations, protections.HasDeceased);
+            confirmations, protections.HasDeceased, protections.NamesOrders);
     }
 
     private static ReleaseElement Plain(string key, string section, string label, string? value, bool basic,
@@ -501,6 +503,12 @@ internal sealed class ReleaseProtections
     public bool HasProtectedPerson => _protectedPeople.Count > 0;
 
     /// <summary>
+    /// Whether the caller may be told that an order of nondisclosure withholds something (3.3 D25): they can open every record under one
+    /// here, the report among them. To say it of one they cannot open would tell them that it exists, whatever keeps it from them.
+    /// </summary>
+    public bool NamesOrders { get; private set; }
+
+    /// <summary>
     /// For the media blotter (roadmap 1.21, D39(b)): someone on the report or on its linked records is a child at the time
     /// in a role other than an offender's, or a victim with a pseudonym in force. A person whose age is unknown is not
     /// counted here: they are in <see cref="UnknownAges"/>.
@@ -642,8 +650,10 @@ internal sealed class ReleaseProtections
         var releaseRules = marks.ToDictionary(m => m.Key, m => PublicOutputRestrictions.ForRelease(m.Value));
         var nondisclosedRecords = releaseRules.Where(r => r.Value == ReleaseRestrictionRule.WithholdPerson).Select(r => r.Key).ToHashSet();
         var incidentNondisclosed = nondisclosedRecords.Contains(incidentId);
-        var seesNondisclosed = access.Qualifies.HasFlag(RecordRestrictions.Nondisclosed);
-        bool IsHidden(Guid recordId) => !seesNondisclosed && nondisclosedRecords.Contains(recordId);
+        // Which of them the caller can open: another mark, their scope or their permissions can close one that the order's own mark does not.
+        var openable = await OpenableAsync(db, access, nondisclosedRecords, cancellationToken);
+        bool IsHidden(Guid recordId) => nondisclosedRecords.Contains(recordId) && !openable.Contains(recordId);
+        result.NamesOrders = access.Qualifies.HasFlag(RecordRestrictions.Nondisclosed) && !nondisclosedRecords.Any(IsHidden);
         var onOrders = incidentNondisclosed ? await ReleaseDecideReads.NondisclosedNamesAsync(db, access, incidentId, cancellationToken) : [];
         var onRecords = await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
             .Where(x => (x.OwnerType == InvolvementOwnerTypes.Arrest || x.OwnerType == InvolvementOwnerTypes.Citation)
@@ -819,9 +829,9 @@ internal sealed class ReleaseProtections
         result.NoteGuards(guardOf);
 
         // ---- An order of nondisclosure (3.3 D15): whom the order names on the report, and whose arrest or citation is under one ----
-        // The order's words are for who may see such a record; anybody else is told only that the law protects the person (D25).
+        // The order's words are for who can open every record under one here; anybody else is told only that the law protects the person (D25).
         var nondisclosure = ReleaseReasons.NondisclosureFor(p.State).Code;
-        var wholeNote = seesNondisclosed ? NondisclosedNote : WholeNote;
+        var wholeNote = result.NamesOrders ? NondisclosedNote : WholeNote;
         var whole = new PersonGuard((ReleaseProtection.Withheld, null, wholeNote), null, nondisclosure);
         var nondisclosed = onOrders.Select(x => x.NameId)
             .Concat(arrests.Where(a => nondisclosedRecords.Contains(a.Id)).Select(a => a.NameId).OfType<Guid>())
@@ -1031,6 +1041,16 @@ internal sealed class ReleaseProtections
         }
         return result;
     }
+
+    /// <summary>Which of the report, its arrests and its citations the caller can open, as their own screens decide it.</summary>
+    private static async Task<IReadOnlySet<Guid>> OpenableAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlySet<Guid> ids, CancellationToken cancellationToken) =>
+        ids.Count == 0
+            ? new HashSet<Guid>()
+            : (await db.Incidents.AsNoTracking().WhereVisibleTo(access).Where(i => ids.Contains(i.Id)).Select(i => i.Id).ToListAsync(cancellationToken))
+                .Concat(await db.Arrests.AsNoTracking().WhereVisibleTo(access).Where(a => ids.Contains(a.Id)).Select(a => a.Id).ToListAsync(cancellationToken))
+                .Concat(await db.Citations.AsNoTracking().WhereVisibleTo(access).Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(cancellationToken))
+                .ToHashSet();
 
     /// <summary>
     /// What the law protects on an arrest linked to no incident, for the media blotter (roadmap 1.21, D39): the arrestee and

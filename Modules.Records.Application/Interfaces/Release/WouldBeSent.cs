@@ -37,7 +37,8 @@ public sealed record WouldBeSentRecordDto(
 /// <param name="CourtOrdersLeftOut">
 /// Some or all court orders are left out of it, because the person asking does not both carry them out and read the register: a record
 /// that only an order in the register holds back is counted as if there were no order, since they can see the record itself and would
-/// find it missing here (one under nondisclosure, only for who does not read the register); one that is sealed or held for an order
+/// find it missing here (one under nondisclosure, only for who does not read the register, and not one marked so, which says it
+/// itself); one that is sealed or held for an order
 /// is in no count of who carries none out. True for such a person whether or not there are any, so that it
 /// tells them nothing.
 /// </param>
@@ -161,12 +162,13 @@ internal static class InterfaceReleaseReading
 
     /// <summary>
     /// The facts without what only the register says and the person may not learn. Leaving the record out instead would tell them: it
-    /// is in their own list of arrests, so its absence here would name it (3.3, D21).
+    /// is in their own list of arrests, so its absence here would name it (3.3, D21). That a record is marked as under an order of
+    /// nondisclosure is no secret of the register's: whoever may see such a record is told so on it (3.3, D15).
     /// </summary>
     public static InterfaceReleaseFacts AsToldTo(RecordAccess access, InterfaceReleaseFacts facts) => facts with
     {
         OrderedAway = facts.OrderedAway && !LeavesOutCourtOrders(access),
-        UnderNondisclosure = facts.UnderNondisclosure && access.CanReadCourtOrders,
+        UnderNondisclosure = facts.UnderNondisclosure && (facts.MarkedNondisclosed || access.CanReadCourtOrders),
     };
 
     /// <summary>Whether the person may be told, by a count or a number, that the record is there: a mark of a court hides it from their lists too.</summary>

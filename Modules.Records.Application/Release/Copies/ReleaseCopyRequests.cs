@@ -468,10 +468,10 @@ public sealed class GetReleaseCopyHandler(
         var build = await builder.BuildAsync(copy.RecordId, cancellationToken);
         var settings = await ReleaseSettings.ReadAsync(db, agencyId, cancellationToken);
         var state = settings.State;
-        // An order of nondisclosure's reason is shown as the one the copy prints (3.3 D26), and named only to a preparer who may see
+        // An order of nondisclosure's reason is shown as the one the copy prints (3.3 D26), and named only to a preparer who can open
         // the records under such an order (D25); to anybody else it is a protected person's.
         var orderCode = ReleaseReasons.NondisclosureFor(state).Code;
-        var namesOrders = db.Access.Qualifies.HasFlag(RecordRestrictions.Nondisclosed);
+        var namesOrders = build.NamesOrders;
         ReleaseReason Printed(string code) =>
             ReleaseCopyReport.PrintedReason(state, code, namesOrders ? settings.NondisclosureCitation : NondisclosureReleaseCitations.Shared);
         string? LabelOf(string? code, string? label) => code == orderCode && !namesOrders ? Printed(code).Label : label;

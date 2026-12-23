@@ -366,16 +366,20 @@ public sealed partial class ReleaseCopyFlowTests
     }
 
     /// <summary>
-    /// D25: where the agency keeps such records to a permission, a clerk without it cannot open the restricted arrest, and the workbench
-    /// of its report withholds the person in the words it uses of any protected person.
+    /// D25: a clerk who cannot open the restricted arrest, whether the agency keeps such records to a permission or something else keeps
+    /// this one from them, is not told that it is under an order: the workbench of its report withholds the person in the words it uses of
+    /// any protected person.
     /// </summary>
     [Theory]
-    [InlineData(NondisclosureReleaseCitations.Shared)]
-    [InlineData(NondisclosureReleaseCitations.Specific)]
-    public async Task A_preparer_who_may_not_see_such_records_is_not_told_of_the_order(string citation)
+    [InlineData(NondisclosureReleaseCitations.Shared, NondisclosureAccesses.PermissionOnly, Permissions.RestrictedNondisclosure)]
+    [InlineData(NondisclosureReleaseCitations.Specific, NondisclosureAccesses.PermissionOnly, Permissions.RestrictedNondisclosure)]
+    [InlineData(NondisclosureReleaseCitations.Shared, NondisclosureAccesses.AllReaders, Permissions.RestrictedSensitive)]
+    [InlineData(NondisclosureReleaseCitations.Specific, NondisclosureAccesses.AllReaders, Permissions.RestrictedSensitive)]
+    [InlineData(NondisclosureReleaseCitations.Specific, NondisclosureAccesses.AllReaders, Permissions.ArrestRead)]
+    public async Task A_preparer_who_may_not_see_such_records_is_not_told_of_the_order(string citation, string setting, string without)
     {
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureReleaseCitation, citation));
-        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.PermissionOnly));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureAccess, setting));
         var report = await ReportAsync(("Arrestedson", "Lee", Adult, "Suspect"), ("Complainanta", "Rhea", Adult, "ReportingParty"));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Original", "Lee Arrestedson hid."));
         var arrestId = await ArrestAsync(report, Adult, "AR-26-ND5");
@@ -385,11 +389,15 @@ public sealed partial class ReleaseCopyFlowTests
             db.Entry(arrest).Property(nameof(Arrest.NameId)).CurrentValue = await NameOfAsync(report.People[0]);
             await db.SaveChangesAsync();
         }
+        if (without == Permissions.RestrictedSensitive)
+            await MarkAsync(RestrictableRecordTypes.Arrest, arrestId, RecordRestrictions.Sensitive);
         await RestrictFromPublicAsync(CourtOrders.ArrestRecord, arrestId);
-        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedNondisclosure])));
+        ActWith(new HashSet<string>(Clerk.Except([without])));
+        ActAs(UserB, AgencyA); // not who wrote the arrest
 
         var copyId = await CopyAsync(report);
-        await DecideAllAsync(copyId);
+        if (without != Permissions.ArrestRead) // a part they cannot read cannot be decided
+            await DecideAllAsync(copyId);
         var copy = await WorkbenchAsync(copyId);
 
         AssertWithheldWhole(Of(copy, $"person.{report.People[0]}."), 5);
