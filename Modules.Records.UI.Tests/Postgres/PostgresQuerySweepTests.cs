@@ -896,7 +896,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             await GetOkAsync(tech, "/api/v1/evidence/mine");
             await GetOkAsync(writer, "/api/v1/evidence/mine");
             Assert.Equal("CheckedOut", (await GetOkAsync(tech, $"/api/v1/evidence/{id}")).GetProperty("status").GetString());
-            Assert.Equal(3, (await GetOkAsync(tech, $"/api/v1/evidence/{id}/chain")).GetProperty("events").GetArrayLength());
+            // Taken in, accepted, kept until a day (SweepDispositionsAsync) and checked out.
+            Assert.Equal(4, (await GetOkAsync(tech, $"/api/v1/evidence/{id}/chain")).GetProperty("events").GetArrayLength());
             // The chain for court (PR 7b-1), whose check reads the accounts database as well.
             await PrintedAsync(tech, $"/api/v1/evidence/{id}/print", new { recipient = "Sweep County District Attorney" });
             // The recordings the report names (PR 8): one withdrawn and one in force, both read.
@@ -984,7 +985,14 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             new { termsVersion = 1, approve = false, itemIds = new[] { itemId }, note = "Swept." }), "decisions");
         Assert.Equal("Denied", denied.GetProperty("status").GetString());
         await PrintedAsync(tech, $"{dispositions}/{request}/print");
-        output.WriteLine($"Evidence dispositions: {runs + 5} requests.");
+        // And one that is carried out, whose print reads the item's custody acts as well (PR 7b-2): kept until its day, so the item stays where it is.
+        var kept = (await ReadOkAsync(await tech.PostAsync(dispositions, new { kind = "Retain", terms = new { reason = "Swept.", reviewOn = "2027-12-01" }, itemIds = new[] { itemId } }),
+            "a request to keep it", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await ReadOkAsync(await commander.PostAsync($"{dispositions}/{kept}/decisions", new { termsVersion = 1, approve = true, itemIds = new[] { itemId } }), "an approval");
+        var completed = await ReadOkAsync(await tech.PostAsync($"{dispositions}/{kept}/carry-out", new { termsVersion = 1, itemIds = new[] { itemId } }), "carry-out");
+        Assert.Equal("Completed", completed.GetProperty("status").GetString());
+        await PrintedAsync(tech, $"{dispositions}/{kept}/print");
+        output.WriteLine($"Evidence dispositions: {runs + 9} requests.");
 
         static JsonElement ItemOf(JsonElement request) => Assert.Single(request.GetProperty("items").EnumerateArray());
     }

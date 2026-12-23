@@ -338,7 +338,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
             return report;
         }
         static string Text(RecordReport report) => JsonSerializer.Serialize(report.Sections.SelectMany(s => s.Blocks).Select(b => (object)b).Append(report.NotIncluded).Append(report.AlsoNames));
-        Assert.Contains($"{tag}, disposed of", Text(Checked(await Send(new PrintIncidentReportCommand(incident)))));
+        Assert.Contains($"{tag}, no longer in custody", Text(Checked(await Send(new PrintIncidentReportCommand(incident)))));
         Assert.DoesNotContain(tag, Text(Checked(await Send(new PrintCourtOrderReturnPackageCommand(orderId)))), StringComparison.Ordinal);
     }
 

@@ -107,7 +107,7 @@ internal sealed class EvidenceDiscrepancyDocument(
         new("count", "The count",
         [
             Count(),
-            new ReportNote("A count records what was found. It changes no item's chain of custody: a discrepancy is resolved by a custody act, so where each item is now is shown beside it."),
+            new ReportNote("A count records what was found. It changes no item's chain of custody: a discrepancy is resolved by a custody act, so where the system has each item now is shown beside it."),
         ]),
         new("missing", "Not found", [Table(EvidenceInventoryResult.Missing, "Nothing the system had there was missing.")]),
         new("elsewhere", "Found in another of the counted locations", [Table(EvidenceInventoryResult.FoundElsewhere, "None.")]),
@@ -149,19 +149,19 @@ internal sealed class EvidenceDiscrepancyDocument(
 
     /// <summary>
     /// The items with one result: where the system had each when it was scanned, or when the count was completed for one that was not; where it was
-    /// scanned; and where it is now.
+    /// scanned; and where the system has it now, which is not to say that it is there: nobody may have acted on the count yet.
     /// </summary>
     private ReportTable Table(EvidenceInventoryResult result, string empty)
     {
         var scanned = result is EvidenceInventoryResult.FoundElsewhere or EvidenceInventoryResult.Unexpected;
-        return new ReportTable(["Tag", "Category", scanned ? "Where the system had it then" : "Where the system had it at completion", .. scanned ? ["Scanned in", "Scanned"] : Array.Empty<string>(), "Where it is now"],
+        return new ReportTable(["Tag", "Category", scanned ? "Where the system had it then" : "Where the system had it at completion", .. scanned ? ["Scanned in", "Scanned"] : Array.Empty<string>(), "Where the system has it now"],
             Of(result).Select(l => (IReadOnlyList<string?>)
             [
                 l.TagNumber,
                 l.Item is { } item ? Word(PicklistTypes.EvidenceCategory, item.CategoryCode) : NotShown,
                 l.Item is { } then ? Place(then.StatusThen, then.LocationPathThen) : NotShown,
                 .. scanned ? [Scanned(l), By(l.RecordedAtUtc, l.RecordedByName)] : Array.Empty<string?>(),
-                l.Item is { } now ? Place(now.StatusNow, now.LocationPathNow, now.DisposedKindNow) : NotShown,
+                l.Item is { } now ? OrReportedMissing(Place(now.StatusNow, now.LocationPathNow, now.DisposedKindNow), now.IsReportedMissingNow) : NotShown,
             ]).ToList(), empty, Widths: scanned ? [1.6f, 1.5f, 2.3f, 2, 2.2f, 2.3f] : [1.8f, 1.8f, 3.4f, 3.4f]);
     }
 

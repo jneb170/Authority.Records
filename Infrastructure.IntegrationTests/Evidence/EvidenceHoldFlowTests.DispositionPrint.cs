@@ -176,7 +176,32 @@ public sealed partial class EvidenceHoldFlowTests
         await ConfirmsAsync(held);
         AsCommander();
         Assert.Equal("No longer in custody", RowsOf(await Send(new PrintEvidenceInventoryCommand(count.Id)), "missing").Single()[^1]);
-        Assert.Equal($"{held.Tag}, disposed of", await OnTheIncidentAsync());
+        Assert.Equal($"{held.Tag}, no longer in custody", await OnTheIncidentAsync());
+    }
+
+    /// <summary>One person's report that an item is missing moves it nowhere until a second confirms it: no paper says that it is on its shelf without saying so.</summary>
+    [Fact]
+    public async Task The_other_papers_say_that_an_item_is_reported_missing_before_a_second_person_confirms_it()
+    {
+        const string reported = "; reported missing, not confirmed yet";
+        var held = await ShelvedItemAsync(await RoomAsync());
+        AsCustodian();
+        var count = await Send(new OpenEvidenceInventoryCommand(EvidenceInventoryKind.Inventory, await LocationAsync("MAIN-GEN")));
+        await Send(new CompleteEvidenceInventoryCommand(count.Id));
+        AsCommander();
+        var shelf = (await ItemAsync(held)).LocationPath;
+        var missing = (await Send(new PrintEvidenceInventoryCommand(count.Id))).Sections.Single(s => s.Code == "missing").Blocks.OfType<ReportTable>().Single();
+        // Nobody has acted on the count: the paper says where the system has it, not that it is there.
+        Assert.Equal(["Tag", "Category", "Where the system had it at completion", "Where the system has it now"], missing.Headers);
+        Assert.Equal([held.Tag, "General evidence", shelf, shelf], missing.Rows.Single());
+
+        AsCustodian();
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.ReportedMissing, [held.Item], Reason: "Not on the shelf at the count"));
+        AsCommander();
+        Assert.Equal(shelf + reported, RowsOf(await Send(new PrintEvidenceInventoryCommand(count.Id)), "missing").Single()[^1]);
+        Assert.Equal($"{held.Tag}, in storage{reported}", RowsOf(await Send(new PrintIncidentReportCommand(held.Incident)), PrintSections.Property).Single()[^1]);
+        var export = await Send(new ExportEvidenceListCommand(new GetEvidenceItemsPageQuery()));
+        Assert.Contains($"{shelf}{reported}", System.Text.Encoding.UTF8.GetString(export.Content), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -195,6 +220,14 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.StartsWith("Carried out\n", RowsOf(paper, "items").Single()[5], StringComparison.Ordinal);
         Assert.EndsWith("FOUND SINCE, and in custody again", RowsOf(paper, "items").Single()[5], StringComparison.Ordinal);
         Assert.StartsWith("Written off", RowsOf(paper, "carried-out").Single()[2], StringComparison.Ordinal);
+
+        // Burned on a request of its own since: that it was found stays on the paper of the first.
+        var second = await ApprovedAsync(held);
+        await DestroyAsync(second, held);
+        await ConfirmsAsync(held);
+        AsCommander();
+        Assert.EndsWith("FOUND SINCE, and has left custody again: its own chain of custody says how", RowsOf(await PrintRequestAsync(request), "items").Single()[5], StringComparison.Ordinal);
+        Assert.DoesNotContain("FOUND SINCE", Words(await PrintRequestAsync(second)), StringComparison.Ordinal);
     }
 
     /// <summary>A row that says the same of every item names them all; nothing is said to be of all of them that is not.</summary>
@@ -226,6 +259,33 @@ public sealed partial class EvidenceHoldFlowTests
         var both = await ApprovedAsync(await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
         AsCommander();
         Assert.All(RowsOf(await PrintRequestAsync(both), "sign-offs"), r => Assert.Equal("All 2 items above", r[0]));
+    }
+
+    /// <summary>Of a request whose other item, out of the reader's sight, was burned: the paper speaks of the items it lists, never of the whole request.</summary>
+    [Fact]
+    public async Task A_disposition_record_says_that_nothing_was_carried_out_only_of_the_items_it_lists()
+    {
+        var drop = await RoomAsync();
+        var (open, secret) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
+        var asked = await AskAsync(open, secret);
+        await BothSignAsync(asked.Id, secret);
+        AsApprover();
+        await ApproveAsync(asked.Id, secret);
+        await DestroyAsync(asked.Id, secret);
+        await ConfirmsAsync(secret);
+        await RestrictAsync(secret.Incident);
+
+        ActAs(Reader, AgencyA);
+        ActWith(new HashSet<string> { Permissions.EvidenceRead, Permissions.RecordsPrint });
+        var paper = await PrintRequestAsync(asked.Id);
+        Assert.Equal(open.Tag, RowsOf(paper, "items").Single()[0]);
+        foreach (var (section, empty) in new[] { ("carried-out", "Nothing was carried out for the items above."), ("sign-offs", "No sign-off and no decision on the items above.") })
+        {
+            var table = paper.Sections.Single(s => s.Code == section).Blocks.OfType<ReportTable>().First();
+            Assert.Equal((0, empty), (table.Rows.Count, table.Empty));
+        }
+        Assert.Contains("Items of the request that are not in the printing person's sight", paper.NotIncluded);
+        Assert.DoesNotContain(secret.Tag, Words(paper), StringComparison.Ordinal);
     }
 
     [Fact]

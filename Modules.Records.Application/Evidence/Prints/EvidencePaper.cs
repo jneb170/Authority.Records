@@ -51,6 +51,9 @@ internal abstract class EvidencePaper(
     /// </summary>
     internal const string NotConfirmedYet = "not confirmed by the witness yet";
 
+    /// <summary>Where an item stands (<paramref name="where"/>), and, while a report that it is missing waits for a second person, that there is one.</summary>
+    internal static string OrReportedMissing(string where, bool isReportedMissing) => isReportedMissing ? $"{where}; reported missing, not confirmed yet" : where;
+
     // ---- Custody ----
 
     protected string? Endpoint(EvidenceEndpoint? at) =>
@@ -104,7 +107,8 @@ internal abstract class EvidencePaper(
     /// register was named (<see cref="EvidencePrintRules.WithoutOrderChangesAsync"/>), or its hold began, reads as any other.
     /// </summary>
     protected static readonly ReportNote SetAsideNote = new("A sign-off or a decision counts no more once the request is changed, or once something happens to the item: "
-        + "a hold on it begins, its class or the reason it is held for changes, or it is found after it was missing. This paper does not say which it was.");
+        + "a hold on it begins, its class or the reason it is held for changes, or it is found after it was missing. This paper does not say which it was. "
+        + "An approval that counts is still asked about again when the request is carried out: somebody else decides where whoever approved has had another part in the item since.");
 
     /// <summary>What a request asked for before it was changed: a sign-off or a decision on it no longer counts.</summary>
     protected string? Terms(EvidenceDispositionTermsDto terms, bool withheld) => string.Join("\n", new[]

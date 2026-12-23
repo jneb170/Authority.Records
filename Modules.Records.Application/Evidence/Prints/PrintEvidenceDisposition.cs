@@ -10,6 +10,7 @@ using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
 
@@ -122,12 +123,16 @@ public sealed class PrintEvidenceDispositionHandler(
                 .ToListAsync(cancellationToken);
             var actIds = acts.Select(e => (Guid?)e.Id).ToList();
             var answers = await db.EvidenceCustodyEvents.AsNoTracking()
-                .Where(e => e.AgencyId == agencyId && seen.Contains(e.EvidenceItemId) && (actIds.Contains(e.RefersToEventId) || actIds.Contains(e.CorrectsEventId)))
+                .Where(e => e.AgencyId == agencyId && seen.Contains(e.EvidenceItemId)
+                    && (actIds.Contains(e.RefersToEventId) || actIds.Contains(e.CorrectsEventId) || e.Kind == EvidenceCustodyKind.Found))
                 .ToListAsync(cancellationToken);
             var standing = acts.Where(a => !answers.Any(c => c.CorrectsEventId == a.Id)).Select(a => a.Id).ToHashSet();
+            var isUnchanged = version == await VersionAsync();
             var said = request.Items.Where(i => items.ContainsKey(i.ItemId) && i.Outcome is not null).Select(i => i.Outcome!.CustodyEventId).ToHashSet();
-            if (attempt == attempts || (standing.SetEquals(said) && version == await VersionAsync()))
+            if (isUnchanged && (attempt >= attempts || standing.SetEquals(said)))
                 return (request, items, acts.OrderBy(a => a.OccurredAtUtc).ThenBy(a => a.RecordedAtUtc).ThenBy(a => items[a.EvidenceItemId].TagNumber, StringComparer.Ordinal).ToList(), answers);
+            if (attempt >= attempts)
+                throw new RecordVersionConflictException("disposition request");
         }
 
         async Task<string> VersionAsync() => Convert.ToHexString(await db.EvidenceDispositionRequests.AsNoTracking()

@@ -17,7 +17,7 @@ internal sealed record EvidenceDispositionRecipient(string Name, bool IsJuvenile
 /// <param name="Request">The request, with the items they are shown on its page.</param>
 /// <param name="Items">Those of its items they see as items. One they only sign for as its case officer is not among them.</param>
 /// <param name="Acts">The entries of those items' chains that carried the request out, the earliest first.</param>
-/// <param name="Answers">The entries that confirmed one of <paramref name="Acts"/> or set it aside.</param>
+/// <param name="Answers">The entries that confirmed one of <paramref name="Acts"/> or set it aside, and those that found one of the items.</param>
 /// <param name="Release">For a return carried out: whom the items went back to.</param>
 /// <param name="Recipients">Whom each version of the terms names, by version; none for one they are not shown.</param>
 /// <param name="Reports">How the reports they may see are named, by id.</param>
@@ -33,6 +33,10 @@ internal sealed record EvidenceDispositionContent(
     /// <summary>The witness's own confirmation of an act.</summary>
     public EvidenceCustodyEvent? ConfirmedBy(EvidenceCustodyEvent act) =>
         Answers.FirstOrDefault(a => a.Kind == EvidenceCustodyKind.WitnessConfirmed && a.RefersToEventId == act.Id);
+
+    /// <summary>The item an act wrote off was found after it, which no correction undoes, wherever it went since.</summary>
+    public bool WasFoundSince(EvidenceCustodyEvent act) =>
+        Answers.Any(a => a.Kind == EvidenceCustodyKind.Found && a.EvidenceItemId == act.EvidenceItemId && a.Sequence > act.Sequence);
 }
 
 /// <summary>
@@ -139,7 +143,7 @@ internal sealed class EvidenceDispositionDocument(
         if (terms.OwnerNotice is { } notice)
             yield return ("Notice to the owner", $"{Notice(notice)}{(Day(terms.OwnerNoticeOn) is { } told ? $", {told}" : "")}");
         if (terms.FairMarketValue is { } value)
-            yield return ("Fair market value", value.ToString("$#,##0.00", CultureInfo.InvariantCulture));
+            yield return ("Fair market value, of the item worth the most", value.ToString("$#,##0.00", CultureInfo.InvariantCulture));
         if (Day(terms.SaleNoticeOn) is { } sale)
             yield return ("Notice of the sale", $"published on {sale}");
         if (Day(terms.ReturnNoticeOn) is { } returning)
@@ -193,10 +197,15 @@ internal sealed class EvidenceDispositionDocument(
             yield break;
         if (outcome.AwaitsWitness)
             yield return "A destruction is recorded, NOT CONFIRMED by its witness: the item is not disposed of";
-        if (content.Acts.FirstOrDefault(a => a.Id == outcome.CustodyEventId) is { } act)
+        var act = content.Acts.FirstOrDefault(a => a.Id == outcome.CustodyEventId);
+        if (act is not null)
             yield return $"Entry {Number(act.Sequence)} of its chain of custody{(act.From is { } from ? $", from {Endpoint(from)}" : "")}";
-        if (_request.Kind == EvidenceDispositionKind.WriteOff && item.State == EvidenceDispositionItemState.CarriedOut && item.Status != EvidenceStatus.Disposed)
+        if (_request.Kind != EvidenceDispositionKind.WriteOff || item.State != EvidenceDispositionItemState.CarriedOut)
+            yield break;
+        if (item.Status != EvidenceStatus.Disposed)
             yield return "FOUND SINCE, and in custody again";
+        else if (act is not null && content.WasFoundSince(act))
+            yield return "FOUND SINCE, and has left custody again: its own chain of custody says how";
     }
 
     // ---- How it was carried out ----
@@ -224,7 +233,7 @@ internal sealed class EvidenceDispositionDocument(
                 null,
                 EvidencePrintRules.OneLine(i.Outcome.CarriedOutByName),
             ])))),
-        "Nothing on it was carried out.", Widths: [1.8f, 2.2f, 4.2f, 2.2f, 1.8f]);
+        "Nothing was carried out for the items above.", Widths: [1.8f, 2.2f, 4.2f, 2.2f, 1.8f]);
 
     private const string Unconfirmed = "RECORDED, NOT CONFIRMED: it waits for its witness, and the item is not disposed of";
 
@@ -250,7 +259,7 @@ internal sealed class EvidenceDispositionDocument(
 
     private ReportTable SignOffs() => new(["Items", "Sign-off or decision", "When", "By", "Particulars", "Still counts"],
         Grouped(_request.Items.SelectMany(i => SignOffsAndDecisions(i).Select(row => (Tag: i.TagNumber, Row: row)))),
-        "No sign-off and no decision.", Widths: [1.8f, 2, 2.2f, 1.8f, 2.8f, 1]);
+        "No sign-off and no decision on the items above.", Widths: [1.8f, 2, 2.2f, 1.8f, 2.8f, 1]);
 
     // ---- Words ----
 

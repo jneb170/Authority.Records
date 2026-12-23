@@ -14,6 +14,7 @@ using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
@@ -73,7 +74,7 @@ public sealed class PrintEvidenceChainHandler(
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         EvidencePrintRules.RequireAny(currentUser, modules, agencyId, "a chain of custody", Permissions.EvidenceRead);
-        var (item, chain) = await ReadAsync(agencyId, request.ItemId, cancellationToken);
+        var (item, chain, shown) = await ReadAsync(agencyId, request.ItemId, cancellationToken);
         await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, [item.Id], new HashSet<Guid>(), cancellationToken);
 
         var check = EvidenceChainFindings.Of(item, chain, await verification.CheckAsync(db, item, chain, cancellationToken));
@@ -85,7 +86,6 @@ public sealed class PrintEvidenceChainHandler(
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
-        var shown = await RequestsAsync(item.Id, cancellationToken);
         var onRequests = await db.EvidenceDispositionRequests.AsNoTracking().Include(r => r.TermsVersions)
             .Where(r => r.AgencyId == agencyId && r.Items.Any(i => i.EvidenceItemId == item.Id)).ToListAsync(cancellationToken);
         var requests = await EvidencePrintRules.WithoutOrderChangesAsync(db, item.JurisdictionId, shown, onRequests, cancellationToken);
@@ -127,10 +127,12 @@ public sealed class PrintEvidenceChainHandler(
     }
 
     /// <summary>
-    /// The item and its chain as they were at one moment. An act recorded between the two reads would look like a difference between them, so they
-    /// are read again; what still differs then is one.
+    /// The item, its chain and the requests it is or was on, as they were at one moment. An act recorded between the reads would look like a
+    /// difference between the item and its chain, or be done in one section and not in another, so they are read again; what differs while nothing
+    /// is recorded is one.
     /// </summary>
-    private async Task<(EvidenceItem Item, IReadOnlyList<EvidenceCustodyEvent> Chain)> ReadAsync(Guid agencyId, Guid itemId, CancellationToken cancellationToken)
+    private async Task<(EvidenceItem Item, IReadOnlyList<EvidenceCustodyEvent> Chain, IReadOnlyList<EvidenceDispositionDto> Requests)> ReadAsync(
+        Guid agencyId, Guid itemId, CancellationToken cancellationToken)
     {
         const int attempts = 3;
         for (var attempt = 1; ; attempt++)
@@ -138,8 +140,13 @@ public sealed class PrintEvidenceChainHandler(
             var item = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking().FirstOrDefaultAsync(i => i.Id == itemId, cancellationToken)
                 ?? throw new InvalidOperationException(EvidenceItemRules.NotFoundMessage);
             var chain = await EvidenceItemRules.ChainAsync(db, agencyId, itemId, cancellationToken);
-            if (attempt == attempts || (chain.Count > 0 && chain[^1].Sequence == item.LastSequence))
-                return (item, chain);
+            var requests = await RequestsAsync(itemId, cancellationToken);
+            var isUnchanged = item.LastSequence == await EvidenceItemRules.Visible(db, agencyId).AsNoTracking().Where(i => i.Id == itemId)
+                .Select(i => i.LastSequence).FirstOrDefaultAsync(cancellationToken);
+            if (isUnchanged && (attempt >= attempts || (chain.Count > 0 && chain[^1].Sequence == item.LastSequence)))
+                return (item, chain, requests);
+            if (attempt >= attempts)
+                throw new RecordVersionConflictException("item of evidence");
         }
     }
 

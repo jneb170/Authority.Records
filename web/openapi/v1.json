@@ -14121,6 +14121,9 @@
             "format": "uuid",
             "type": "string"
           },
+          "isReportedMissingNow": {
+            "type": "boolean"
+          },
           "locationIdNow": {
             "format": "uuid",
             "type": [
@@ -14163,7 +14166,8 @@
           "statusNow",
           "locationIdNow",
           "locationPathNow",
-          "disposedKindNow"
+          "disposedKindNow",
+          "isReportedMissingNow"
         ],
         "type": "object"
       },
@@ -14857,6 +14861,13 @@
               "string"
             ]
           },
+          "pendingMissingEventId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "pendingReceiverUserId": {
             "format": "uuid",
             "type": [
@@ -14919,6 +14930,7 @@
           "holderPartyCode",
           "pendingReceiverUserId",
           "pendingWitnessUserId",
+          "pendingMissingEventId",
           "dueOn",
           "ownerType",
           "ownerId",

@@ -429,7 +429,7 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
 
         var paper = await PdfAsync(await agency.Tech.PostAsync($"{Dispositions}/{id}/print", new { recipient = "Example County District Attorney" }));
         foreach (var words in (string[])["Evidence disposition record", agency.Tag, "Marigold is over.", "Shredding", "Waiting for a sign-off or a decision", "Case officer's sign-off",
-                     "Heliotrope County Attorney", "Nothing on it was carried out.", "Example County District Attorney", "Page 1 of"])
+                     "Heliotrope County Attorney", "Nothing was carried out for the items above.", "Example County District Attorney", "Page 1 of"])
             Assert.Contains(words, paper);
         var rows = (await host.AuditRowsForAsync(agency.TechAccount.UserId)).Where(r => r.RequestName == "PrintEvidenceDispositionCommand").ToList();
         var named = (await Task.WhenAll(rows.Select(r => host.AuditSubjectsAsync(r.Id)))).SelectMany(s => s).Select(s => s.RecordId).ToList();

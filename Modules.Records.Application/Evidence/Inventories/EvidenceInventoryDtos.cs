@@ -54,6 +54,7 @@ public sealed record EvidenceInventoryTotalsDto(
 /// <param name="DisposedKindNow">
 /// The kind of the custody event that ended its custody; of an item still in storage, of the destruction that waits for its witness.
 /// </param>
+/// <param name="IsReportedMissingNow">A report that it is missing waits for a second person: its status and location are still those before it.</param>
 public sealed record EvidenceInventoryItemDto(
     Guid Id,
     string CategoryCode,
@@ -63,7 +64,8 @@ public sealed record EvidenceInventoryItemDto(
     EvidenceStatus StatusNow,
     Guid? LocationIdNow,
     string? LocationPathNow,
-    string? DisposedKindNow);
+    string? DisposedKindNow,
+    bool IsReportedMissingNow);
 
 /// <summary>What a count says of one tag: its last line.</summary>
 /// <param name="ScannedLocationId">Where it was scanned; null when no scan found it.</param>

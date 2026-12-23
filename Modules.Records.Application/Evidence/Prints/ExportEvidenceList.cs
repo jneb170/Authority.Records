@@ -54,7 +54,7 @@ public sealed class ExportEvidenceListHandler(ISender sender, IApplicationDbCont
     private static ExportShape<EvidenceItemListItemDto> Shape(ExportContextHolder c, Func<string, string, string> words) => new(
         RecordOutputs.EvidenceList, AuditSubjects.EvidenceItem, "evidence",
         ["Tag", "Status", "Category", "Held as", "Where", "Intake recorded", "Due back"],
-        i => [i.TagNumber, EvidencePaper.StatusWord(i.Status), words(PicklistTypes.EvidenceCategory, i.CategoryCode), EvidencePaper.Reason(i.CustodyReason), Where(i, words),
+        i => [i.TagNumber, EvidencePaper.StatusWord(i.Status), words(PicklistTypes.EvidenceCategory, i.CategoryCode), EvidencePaper.Reason(i.CustodyReason), EvidencePaper.OrReportedMissing(Where(i, words), i.PendingMissingEventId is not null),
               c.Value.RecordTime(i.SubmittedAtUtc, null, null), i.DueOn is { } due ? c.Value.Date(due.ToDateTime(TimeOnly.MinValue)) : null],
         i => new ExportedRecord(AuditSubjects.EvidenceItem, i.Id, null));
 
