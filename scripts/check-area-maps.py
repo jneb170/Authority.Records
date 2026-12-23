@@ -19,7 +19,10 @@ Prose is checked too: after `path:A-B`, or a later bare `:A-B`, a parenthesis th
 (`(`Foo`, `Bar()`: what they do)`) must find each inside that range. A route is built from the literals of one
 source file (a group plus a template, each used once).
 
-Exits 1 and prints one line per problem; plain Python 3, no dependencies.
+A run of the default documents also fails when two tracked paths differ only in case: Windows and macOS hold one
+file of such a pair, and an import of one script module can resolve to the other (`Foo.tsx` beside `foo.ts`).
+
+Exits 1 and prints one line per problem; plain Python 3, no dependencies beyond git.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ import functools
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -38,6 +42,8 @@ SKIP_DIRS = {".git", "node_modules", "bin", "obj", ".vs", "dist", "TestResults"}
 SKIP_PATHS = {".claude/worktrees"}
 EXTENSIONS = r"cs|razor|md|py|ts|tsx|js|yml|yaml|json|tsv|sh|csproj|sql"
 NEAR = 3  # lines either side of a cited member line
+# An import names these without the extension, so their names must differ by more than case.
+MODULE_EXTENSIONS = re.compile(r"\.(?:tsx?|jsx?|[cm][tj]s)$")
 
 SPAN = re.compile(r"`([^`]+)`")
 FILE_SPAN = re.compile(rf"^([\w./\-]+\.(?:{EXTENSIONS}))(?::(\d+)(?:-(\d+))?)?$")
@@ -166,6 +172,31 @@ def members_of(cell: str) -> list[tuple[str, int | None]]:
 
 def split_row(line: str) -> list[str]:
     return [c.strip().replace("**", "") for c in line.strip().strip("|").split("|")]
+
+
+def case_collisions(paths: list[str]) -> list[str]:
+    """One line per pair of tracked files, directories or script modules whose names differ only in case."""
+    seen: dict[tuple[str, str], str] = {}
+    errors: dict[str, None] = {}  # ordered, without repeats
+
+    def see(kind: str, name: str) -> None:
+        first = seen.setdefault((kind, name.lower()), name)
+        if first != name:
+            errors[f"{kind}s differ only in case: {first} and {name}"] = None
+
+    for path in sorted(paths):
+        parts = path.split("/")
+        for i in range(1, len(parts)):
+            see("folder", "/".join(parts[:i]))
+        see("path", path)
+        if MODULE_EXTENSIONS.search(path):
+            see("module name", MODULE_EXTENSIONS.sub("", path))
+    return list(errors)
+
+
+def tracked_paths(root: pathlib.Path) -> list[str]:
+    out = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=True).stdout
+    return [p for p in out.decode("utf-8").split("\0") if p]
 
 
 def check_text(doc: str, text: str, tree: Tree) -> list[str]:
@@ -310,7 +341,7 @@ def main(argv: list[str]) -> int:
     else:
         for pattern in DOCS:
             docs += sorted(root.glob(pattern))
-    errors: list[str] = []
+    errors: list[str] = [] if args.files else case_collisions(tracked_paths(root))
     for d in docs:
         d = d if d.is_absolute() else pathlib.Path.cwd() / d
         rel = d.relative_to(root).as_posix() if root in d.parents else str(d)
@@ -318,7 +349,7 @@ def main(argv: list[str]) -> int:
     for e in errors:
         print(e)
     if errors:
-        print(f"{len(errors)} problem(s) in {len(docs)} document(s).", file=sys.stderr)
+        print(f"{len(errors)} problem(s).", file=sys.stderr)
         return 1
     print(f"Checked {len(docs)} document(s): every cited path, range, member and route exists.")
     return 0

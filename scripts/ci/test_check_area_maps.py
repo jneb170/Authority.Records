@@ -135,6 +135,20 @@ class RouteTests(unittest.TestCase):
         self.assertFalse(cam.route_exists("/audit/audit/status", literals))
         self.assertFalse(cam.route_exists("/status/status", literals))
 
+    def test_paths_that_differ_only_in_case_are_reported(self):
+        self.assertEqual(cam.case_collisions(["a/Readme.md", "a/README.md"]),
+                         ["paths differ only in case: a/README.md and a/Readme.md"])
+        self.assertEqual(cam.case_collisions(["web/Foo/a.cs", "web/foo/b.cs"]),
+                         ["folders differ only in case: web/Foo and web/foo"])
+
+    def test_script_modules_whose_names_differ_only_in_case_are_reported(self):
+        self.assertEqual(cam.case_collisions(["src/Palette.tsx", "src/palette.ts"]),
+                         ["module names differ only in case: src/Palette and src/palette"])
+
+    def test_names_that_differ_by_more_than_case_pass(self):
+        paths = ["src/Palette.tsx", "src/Palette.module.css", "src/paletteItems.ts", "src/x.ts", "src/x.tsx", "A.cs", "a.md"]
+        self.assertEqual(cam.case_collisions(paths), [])
+
 
 if __name__ == "__main__":
     unittest.main()
