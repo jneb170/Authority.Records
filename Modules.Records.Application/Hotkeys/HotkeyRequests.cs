@@ -35,7 +35,7 @@ public sealed record MyHotkeyOverridesDto(string? New, string? Modify, string? S
 /// <summary>
 /// Sets all four of the user's own shortcuts at once: a value overrides the agency's for this user, null or blank goes
 /// back to the agency's. Refused (a validation error on the field) for something that is not a shortcut, one the browser
-/// keeps for itself, one that two of the user's four shortcuts would share, or one the region has locked.
+/// keeps for itself, one that two of the user's four shortcuts would share, or one the region or the agency has locked.
 /// </summary>
 [RequiresPermission(Permissions.ConfigRead)]
 [Audited(AuditKind.Change)]
@@ -67,8 +67,9 @@ public static class MyHotkeysReader
 {
     /// <summary>The shortcuts that apply to the signed-in user, over their agency's settings, which the caller has read already.</summary>
     internal static async Task<ClientHotkeysDto> InUseAsync(
-        IApplicationDbContext db, ITenantProvider tenant, AgencySettings settings, CancellationToken ct) =>
-        InUse(await MySettings.ReadMineAsync(db, tenant, ct, settings));
+        IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyRolePermissions roles, AgencySettings settings,
+        CancellationToken ct) =>
+        InUse(await MySettings.ReadMineAsync(db, tenant, currentUser, roles, ct, settings));
 
     internal static MyHotkeysDto Describe(MySettings mine, ICurrentUserContext currentUser)
     {
@@ -87,14 +88,14 @@ public static class MyHotkeysReader
         keys(ConfigurationKeys.HotkeyNew), keys(ConfigurationKeys.HotkeyModify), keys(ConfigurationKeys.HotkeySave), keys(ConfigurationKeys.HotkeyRelease));
 }
 
-public sealed class GetMyHotkeysHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+public sealed class GetMyHotkeysHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyRolePermissions roles)
     : IRequestHandler<GetMyHotkeysQuery, MyHotkeysDto>
 {
     public async Task<MyHotkeysDto> Handle(GetMyHotkeysQuery request, CancellationToken cancellationToken) =>
-        MyHotkeysReader.Describe(await MySettings.ReadMineAsync(db, tenant, cancellationToken), currentUser);
+        MyHotkeysReader.Describe(await MySettings.ReadMineAsync(db, tenant, currentUser, roles, cancellationToken), currentUser);
 }
 
-public sealed class SetMyHotkeysHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+public sealed class SetMyHotkeysHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyRolePermissions roles)
     : IRequestHandler<SetMyHotkeysCommand, MyHotkeysDto>
 {
     public async Task<MyHotkeysDto> Handle(SetMyHotkeysCommand request, CancellationToken cancellationToken)
@@ -107,7 +108,7 @@ public sealed class SetMyHotkeysHandler(IApplicationDbContext db, ITenantProvide
             (nameof(request.Release), new(ConfigurationKeys.HotkeyRelease, request.Release)),
         ];
         return MyHotkeysReader.Describe(
-            await OwnSettings.ChangeAsync(db, tenant, currentUser, [.. all.Select(a => a.Change)], i => all[i].Field, cancellationToken),
+            await OwnSettings.ChangeAsync(db, tenant, currentUser, roles, [.. all.Select(a => a.Change)], i => all[i].Field, cancellationToken),
             currentUser);
     }
 }

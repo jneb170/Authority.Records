@@ -58,6 +58,11 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .Must((cmd, v) => v is null || SetAgencyConfigurationHandler.Canonical(cmd.Key ?? string.Empty, v).Length <= ConfigurationKeys.MaxValueLength)
             .WithMessage($"A setting's value can be at most {ConfigurationKeys.MaxValueLength} characters.");
 
+        // Roadmap 3.11, D20: a lock needs a layer below it that could hold a value.
+        RuleFor(x => x.Locked)
+            .Must((cmd, locked) => locked != true || SettingsCatalog.Find(cmd.Key) is not { } definition || SettingLayerRules.AgencyMayLock(definition))
+            .WithMessage(SettingWrites.NothingToLockRefusal);
+
         RuleFor(x => x.Value)
             .Custom((value, context) =>
             {
@@ -122,6 +127,9 @@ public static class SettingWrites
             : SettingsCatalog.Find(key) is { } definition && !definition.Layers.HasFlag(SettingLayers.Region)
                 ? $"{definition.Title} is each person's own choice, not the agency's."
                 : $"{SettingsCatalog.Find(key)?.Title ?? key} is set for the whole region, not for one agency.";
+
+    /// <summary>Why an agency can't lock a setting that no role or person of it may hold (roadmap 3.11, D20).</summary>
+    public const string NothingToLockRefusal = "This setting is the same for everyone in the agency, so there is nothing to lock.";
 
     /// <summary>
     /// Why an agency's command does not store a value its region's lock would keep out of use (roadmap 3.11, D7 and D8).

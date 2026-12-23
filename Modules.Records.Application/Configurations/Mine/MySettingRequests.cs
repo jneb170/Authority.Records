@@ -8,10 +8,10 @@ using Modules.Records.Domain.Abstractions;
 namespace Modules.Records.Application.Configurations.Mine;
 
 // What a person chose for themselves (roadmap 3.11, D25 to D29): the theme and density used on a device where they have
-// chosen nothing, and their keyboard shortcuts. Whose settings is the session's to say: no request names a user.
+// chosen nothing, their keyboard shortcuts, and the screen they start on. Whose settings is the session's to say: no request names a user.
 
 /// <summary>The signed-in person's settings: what is in use for each and the layer it came from. Takes nothing; no user is named.</summary>
-[OwnAccountRequest("a person's own theme, density and shortcuts, the same whichever agency they work in or if they work in none")]
+[OwnAccountRequest("a person's own theme, density, shortcuts and starting screen, the same whichever agency they work in or if they work in none")]
 [Audited(AuditKind.Reference)]
 public sealed record GetMySettingsQuery : IRequest<MySettingsDto>;
 
@@ -40,7 +40,7 @@ public sealed record MySettingDto(
 /// Sets the settings it names and leaves the person's others as they are, so a change made on one device never takes back
 /// one made on another since. A null or blank value takes their own away.
 /// </summary>
-[OwnAccountRequest("a person's own theme, density and shortcuts, the same whichever agency they work in or if they work in none")]
+[OwnAccountRequest("a person's own theme, density, shortcuts and starting screen, the same whichever agency they work in or if they work in none")]
 [Audited(AuditKind.Change)]
 public sealed record SetMySettingsCommand(IReadOnlyList<MySettingChange> Settings) : IRequest<MySettingsDto>;
 
@@ -78,11 +78,11 @@ public sealed class SetMySettingsValidator : AbstractValidator<SetMySettingsComm
         : $"{definition.Title} is not a person's own to set.";
 }
 
-public sealed class GetMySettingsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+public sealed class GetMySettingsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyRolePermissions roles)
     : IRequestHandler<GetMySettingsQuery, MySettingsDto>
 {
     public async Task<MySettingsDto> Handle(GetMySettingsQuery request, CancellationToken cancellationToken) =>
-        Describe(await MySettings.ReadMineAsync(db, tenant, cancellationToken), currentUser);
+        Describe(await MySettings.ReadMineAsync(db, tenant, currentUser, roles, cancellationToken), currentUser);
 
     internal static MySettingsDto Describe(MySettings mine, ICurrentUserContext currentUser) => new(
         CanSave: !currentUser.IsSharedDemoAccount,
@@ -96,13 +96,13 @@ public sealed class GetMySettingsHandler(IApplicationDbContext db, ITenantProvid
         ]);
 }
 
-public sealed class SetMySettingsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+public sealed class SetMySettingsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyRolePermissions roles)
     : IRequestHandler<SetMySettingsCommand, MySettingsDto>
 {
     public async Task<MySettingsDto> Handle(SetMySettingsCommand request, CancellationToken cancellationToken) =>
         GetMySettingsHandler.Describe(
             await OwnSettings.ChangeAsync(
-                db, tenant, currentUser, request.Settings,
+                db, tenant, currentUser, roles, request.Settings,
                 i => $"{nameof(SetMySettingsCommand.Settings)}[{i}].{nameof(MySettingChange.Value)}", cancellationToken),
             currentUser);
 }

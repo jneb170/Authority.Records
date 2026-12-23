@@ -175,6 +175,31 @@ public sealed record SettingDefinition
     public SettingPurpose Purpose { get; init; } = SettingPurpose.Rule;
 
     /// <summary>
+    /// For a <see cref="SettingKind.ChoiceList"/> whose order is the point (<c>RoleOrder</c>): the same codes in another order are
+    /// another value.
+    /// </summary>
+    public bool Ordered { get; init; }
+
+    /// <summary>
+    /// For an experience setting whose value names a screen (roadmap 3.11, D20): the permissions any one of which opens it, by
+    /// value. A value the person can open none of is passed over for them, so a setting never sends anyone to a page they would
+    /// be refused. A value left out is open to everyone.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> OpenedBy { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+
+    /// <summary>A value as a person reads it: its label where the setting lists its values, else the value itself.</summary>
+    internal string? Shown(string? value) => AllowedValues.FirstOrDefault(a => a.Code == value)?.Label ?? value;
+
+    /// <summary>Whether somebody who holds what <paramref name="holds"/> answers can open the screen <paramref name="value"/> names; true where it names none.</summary>
+    internal bool CanOpen(string value, Func<string, bool> holds) => !OpenedBy.TryGetValue(value, out var permissions) || permissions.Any(holds);
+
+    /// <summary>
+    /// What this agency can use of a value from another's configuration file, where the rest means nothing here (another agency's
+    /// own roles); null is nothing of it. No function for a setting whose values mean the same everywhere.
+    /// </summary>
+    internal Func<string, SettingContext, string?>? PartUsableHere { get; init; }
+
+    /// <summary>
     /// For a whole number bounded by law or by the CJIS Security Policy: which way is stricter (roadmap 3.11, D8), so a
     /// region can tighten it and never loosen it. Null for every other setting.
     /// </summary>
@@ -288,11 +313,13 @@ public sealed record SettingDefinition
     /// <summary>
     /// Whether a region's value is one this agency may use (roadmap 3.11, D8 and D9): every rule accepts it, the agency's
     /// state's floor included, and, where the setting is bounded, it is no looser than what the agency would have without
-    /// its region. So a region tightens a bounded setting and never loosens it.
+    /// its region. So a region tightens a bounded setting and never loosens it. A bounded setting with no value of its own
+    /// in the agency's state sets no bound there, so any value the rules accept tightens it.
     /// </summary>
     public bool RegionCounts(string value, SettingContext context) =>
         Validate(value, context) is null
-        && (StricterIs is null || IsAtLeastAsStrict(Whole(value, context.State), Whole(null, context.State)));
+        && (StricterIs is null || Resolve(null, context.State) is null
+            || IsAtLeastAsStrict(Whole(value, context.State), Whole(null, context.State)));
 
     /// <summary>
     /// Whether the region's lock stops <paramref name="own"/>, an agency's value the rules accept (roadmap 3.11, D7 and D8):
@@ -341,15 +368,15 @@ public sealed record SettingDefinition
     public bool IsDefault(string stored, StateProfile state) => SameValue(stored, Default(state));
 
     /// <summary>
-    /// Whether two values mean the same: the same canonical form, or for a list the same codes in any order. A value is never
-    /// the same as none.
+    /// Whether two values mean the same: the same canonical form, or for a list the same codes in any order unless the order is
+    /// the point (<see cref="Ordered"/>). A value is never the same as none.
     /// </summary>
     public bool SameValue(string? a, string? b)
     {
         if (a is null || b is null)
             return false;
         var (first, second) = (Canonical(a), Canonical(b));
-        if (Kind != SettingKind.ChoiceList)
+        if (Kind != SettingKind.ChoiceList || Ordered)
             return string.Equals(first, second, StringComparison.Ordinal);
         static HashSet<string> Codes(string v) => v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
         return Codes(first).SetEquals(Codes(second));
@@ -368,6 +395,7 @@ public static class SettingAreas
     public const string RecordLocks = "Record locks";
     public const string Incidents = "Incidents";
     public const string Names = "Names";
+    public const string Arrests = "Arrests";
     public const string Property = "Property";
 
     /// <summary>Evidence custody (roadmap 1.11, D27): tag numbers, intake witnesses and retention classes.</summary>
@@ -420,5 +448,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Arrests, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
 }

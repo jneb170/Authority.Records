@@ -128,11 +128,14 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
       width: 8.5,
       sortKey: ArrestSort.status,
       phone: 'badge',
+      // What is missing stands under the status rather than cut off beside it.
+      wraps: true,
       cell: (a) => (
         <>
           <StatusBadge status={a.status} />
           {a.isFinalized && <span className={styles.final}> Final</span>}
           {a.stopDataMissing && <span className={styles.tag}>Stop data missing</span>}
+          {a.trackingMissing && <span className={styles.tag}>Tracking number missing</span>}
         </>
       ),
     },
@@ -196,7 +199,8 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
       {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore; the suspect text
           follows the history entry inside, so typing is never interrupted. */}
       <Filters
-        key={JSON.stringify([params.status, params.from, params.to, params.stopDataMissing])}
+        key={JSON.stringify([params.status, params.from, params.to, params.stopDataMissing, params.trackingMissing])}
+
         params={params}
         onApply={(f, replace) => update({ ...f, page: 1 }, replace)}
       />
@@ -236,10 +240,10 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
 }
 
 function hasFilters(p: ArrestListParams) {
-  return Boolean(p.q || p.status || p.from || p.to || p.stopDataMissing);
+  return Boolean(p.q || p.status || p.from || p.to || p.stopDataMissing || p.trackingMissing);
 }
 
-type FilterValues = Pick<ArrestListParams, 'q' | 'status' | 'from' | 'to' | 'stopDataMissing'>;
+type FilterValues = Pick<ArrestListParams, 'q' | 'status' | 'from' | 'to' | 'stopDataMissing' | 'trackingMissing'>;
 
 /**
  * The suspect filter applies on a typing pause and on Enter; the others on Search (or Enter). A term shaped like an
@@ -255,12 +259,16 @@ function Filters({
 }) {
   // Offered only where the agency's state asks for a stop's data.
   const asksOfStops = useAsksOfStops();
+  // Offered where the agency says how soon an arrest is reported to the state (none does by default outside Texas).
+  const { data: settings } = useAgencySettings();
+  const asksForNumber = settings?.arrestNumberAsked ?? false;
   const [values, setValues] = useState<FilterValues>({
     q: params.q,
     status: params.status,
     from: params.from,
     to: params.to,
     stopDataMissing: params.stopDataMissing,
+    trackingMissing: params.trackingMissing,
   });
   // The suspect text this form last asked for, whether that came from a pause in typing, and when: the history entry
   // answers asynchronously, so only a value it did not ask for (Back, Forward) replaces what is in the box.
@@ -296,7 +304,14 @@ function Filters({
       const now = Date.now();
       setAsked({ q, byPause: true, at: now });
       onApply(
-        { q, status: params.status, from: params.from, to: params.to, stopDataMissing: params.stopDataMissing },
+        {
+          q,
+          status: params.status,
+          from: params.from,
+          to: params.to,
+          stopDataMissing: params.stopDataMissing,
+          trackingMissing: params.trackingMissing,
+        },
         sameBurst(asked, now),
       );
     }, typingPauseMs);
@@ -310,7 +325,14 @@ function Filters({
     apply(values);
   };
   const clear = () => {
-    const empty = { q: undefined, status: undefined, from: undefined, to: undefined, stopDataMissing: undefined };
+    const empty = {
+      q: undefined,
+      status: undefined,
+      from: undefined,
+      to: undefined,
+      stopDataMissing: undefined,
+      trackingMissing: undefined,
+    };
     setValues(empty);
     setAsked({ q: undefined, byPause: false, at: 0 });
     onApply(empty, false);
@@ -349,6 +371,13 @@ function Filters({
           label="Stop data missing"
           isSelected={values.stopDataMissing ?? false}
           onChange={(on) => setValues((v) => ({ ...v, stopDataMissing: on || undefined }))}
+        />
+      )}
+      {asksForNumber && (
+        <CheckboxField
+          label="Tracking number missing"
+          isSelected={values.trackingMissing ?? false}
+          onChange={(on) => setValues((v) => ({ ...v, trackingMissing: on || undefined }))}
         />
       )}
       <div className={styles.filterActions}>

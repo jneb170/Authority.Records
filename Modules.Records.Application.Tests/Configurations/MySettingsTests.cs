@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 
@@ -83,6 +84,94 @@ public sealed class MySettingsTests
         Assert.Equal(new SettingInUse("Alt+Q", SettingSource.Region), locked.InUse(key));
         Assert.Equal(SettingSource.Region, locked.LockedBy(SettingsCatalog.Get(key)));
         Assert.Null(WithOwn(key, "Alt+P", region: "Alt+Q").LockedBy(SettingsCatalog.Get(key)));
+    }
+
+    // ---- By role, and every lock (D20 to D22) ----
+
+    private const string Screen = ConfigurationKeys.StartingScreen;
+
+    private static MySettings Starting(
+        (string Value, bool Locked)? agency = null, (string Value, bool Locked)? role = null, string? own = null, Func<string, bool>? holds = null) =>
+        MySettings.Over(
+            AgencySettings.From(agency is { } a ? [new StoredSetting(Screen, a.Value, null, Locked: a.Locked)] : []),
+            own is null ? new Dictionary<string, string>() : new Dictionary<string, string> { [Screen] = own },
+            role is { } r ? [new RoleSetting(Screen, r.Value, r.Locked)] : null,
+            holds);
+
+    /// <summary>The nearest value to the person, unless one above it is locked: every mix of the agency's, the role's and the person's own.</summary>
+    [Theory]
+    [CombinatorialValues]
+    public void The_nearest_value_is_in_use_and_a_lock_stops_every_value_below_it(bool? agencyLocked, bool? roleLocked, bool own)
+    {
+        const string agencys = StartingScreens.FirstList, roles = StartingScreens.Search, mine = StartingScreens.Home;
+        var settings = Starting(
+            agencyLocked is { } a ? (agencys, a) : null, roleLocked is { } r ? (roles, r) : null, own ? mine : null);
+
+        var expected = agencyLocked == true ? (agencys, SettingSource.Agency)
+            : roleLocked == true ? (roles, SettingSource.Role)
+            : own ? (mine, SettingSource.User)
+            : roleLocked is not null ? (roles, SettingSource.Role)
+            : agencyLocked is not null ? (agencys, SettingSource.Agency)
+            : (StartingScreens.Default, SettingSource.Default);
+        SettingSource? lockedBy = agencyLocked == true ? SettingSource.Agency : roleLocked == true ? SettingSource.Role : null;
+
+        Assert.Equal(expected, InUse(settings, Screen));
+        Assert.Equal(lockedBy, settings.LockedBy(SettingsCatalog.Get(Screen)));
+    }
+
+    private sealed class CombinatorialValuesAttribute : Xunit.Sdk.DataAttribute
+    {
+        public override IEnumerable<object?[]> GetData(System.Reflection.MethodInfo testMethod) =>
+            from agency in new bool?[] { null, false, true }
+            from role in new bool?[] { null, false, true }
+            from own in new[] { false, true }
+            select new object?[] { agency, role, own };
+    }
+
+    /// <summary>D11: the region's lock comes before the agency's, whose own value and lock are out of use while it lasts.</summary>
+    [Fact]
+    public void The_regions_lock_comes_before_the_agencys()
+    {
+        MySettings Locks(bool region) => MySettings.Over(
+            AgencySettings.From([new StoredSetting(Save, "Alt+Z", null, Locked: true)], [new RegionSetting(Save, "Alt+Q", region)]),
+            new Dictionary<string, string> { [Save] = "Alt+P" });
+        var setting = SettingsCatalog.Get(Save);
+
+        Assert.Equal((("Alt+Q", SettingSource.Region), SettingSource.Region, false), (InUse(Locks(true), Save), Locks(true).LockedBy(setting), Locks(true).AgencyLocked(setting)));
+        Assert.Equal((("Alt+Z", SettingSource.Agency), SettingSource.Agency, true), (InUse(Locks(false), Save), Locks(false).LockedBy(setting), Locks(false).AgencyLocked(setting)));
+    }
+
+    /// <summary>
+    /// D20: a screen somebody can't open is passed over for them at every layer, and a lock goes with the value it is on, so nobody
+    /// is held to a page they would be refused.
+    /// </summary>
+    [Fact]
+    public void A_screen_the_person_cannot_open_is_passed_over_with_its_lock()
+    {
+        Func<string, bool> evidenceOnly = p => p == Permissions.EvidenceRead;
+        const string search = StartingScreens.Search, list = StartingScreens.FirstList;
+
+        Assert.Equal((list, SettingSource.Agency), InUse(Starting((list, false), (search, false), holds: evidenceOnly), Screen));
+        Assert.Equal((list, SettingSource.Agency), InUse(Starting((list, false), (search, true), own: search, holds: evidenceOnly), Screen));
+        Assert.Equal((list, SettingSource.User), InUse(Starting((search, true), (search, true), own: list, holds: evidenceOnly), Screen));
+        Assert.Null(Starting((search, true), (search, true), holds: evidenceOnly).LockedBy(SettingsCatalog.Get(Screen)));
+        // The product's own is what is left; the sign-in then goes to the first page they can open, as it does today.
+        Assert.Equal((StartingScreens.Default, SettingSource.Default), InUse(Starting(role: (search, true), holds: evidenceOnly), Screen));
+        // With no person to ask about, as on the screen that sets them, nothing is passed over.
+        Assert.Equal((search, SettingSource.Role), InUse(Starting((list, false), (search, false)), Screen));
+    }
+
+    /// <summary>A lock on a setting nobody below may hold, or a role's row of one a role may not, is a row edited by hand: neither counts.</summary>
+    [Fact]
+    public void A_row_no_command_writes_changes_nothing()
+    {
+        var settings = MySettings.Over(
+            AgencySettings.From([new StoredSetting(ConfigurationKeys.RoleOrder, "Officer,Admin", null, Locked: true)]),
+            new Dictionary<string, string>(), [new RoleSetting(Save, "Alt+Q", Locked: true), new RoleSetting(ConfigurationKeys.Theme, "dark", Locked: true)]);
+
+        Assert.Null(settings.LockedBy(SettingsCatalog.Get(ConfigurationKeys.RoleOrder)));
+        Assert.Equal(("Alt+S", SettingSource.Default), InUse(settings, Save));
+        Assert.Equal(("system", SettingSource.Default), InUse(settings, ConfigurationKeys.Theme));
     }
 
     // ---- A person's own shortcut where another action has its keys (D25) ----
@@ -213,8 +302,9 @@ public sealed class MySettingsTests
     /// over (<c>MySettings.Own</c>). The first one to be added fails here, and brings that test with it.
     /// </summary>
     [Fact]
-    public void Every_experience_setting_is_one_a_person_may_hold() =>
-        Assert.All(SettingsCatalog.All.Where(d => d.Purpose == SettingPurpose.Experience), d => Assert.True(d.Layers.HasFlag(SettingLayers.User)));
+    public void Every_experience_setting_is_one_a_person_may_hold_but_the_order_of_the_roles() =>
+        Assert.Equal([ConfigurationKeys.RoleOrder],
+            SettingsCatalog.All.Where(d => d.Purpose == SettingPurpose.Experience && !d.Layers.HasFlag(SettingLayers.User)).Select(d => d.Key));
 
     [Fact]
     public void A_rule_setting_is_refused_so_no_rule_depends_on_who_asks()

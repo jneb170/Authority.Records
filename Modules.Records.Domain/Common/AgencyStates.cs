@@ -346,6 +346,16 @@ public sealed record StateProfile(string Code)
     public ArrestTrackingRules ArrestTracking => IsTexas ? ArrestTrackingRules.Texas : ArrestTrackingRules.General;
 
     /// <summary>
+    /// The days after an arrest in which the arresting agency reports it to the state's criminal history file, where the state's law
+    /// is on file: "not later than the seventh day after the date of the arrest" in Texas. Null elsewhere. An agency may set fewer,
+    /// never more (<see cref="ConfigurationKeys.ArrestReportDays"/>).
+    /// </summary>
+    public int? ArrestReportDays => IsTexas ? 7 : null;
+
+    /// <summary>The law that sets <see cref="ArrestReportDays"/>, where it is on file.</summary>
+    public string? ArrestReportAuthority => IsTexas ? "Code of Criminal Procedure art. 66.252(b) and (e)" : null;
+
+    /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
     /// <see cref="ConfigurationKeys.DefaultAgencyState"/> when it is missing or not a known state.
     /// </summary>

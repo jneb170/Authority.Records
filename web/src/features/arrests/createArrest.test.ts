@@ -12,7 +12,7 @@ import {
   type NewArrestPicks,
   type NewArrestValues,
 } from './createArrest';
-import type { StagedCharge } from './links';
+import { addCharge, changeLine, type ChargeLine } from './chargeLines';
 
 const zone = 'America/Chicago';
 const modes = { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' } as const;
@@ -23,7 +23,8 @@ const values = (over: Partial<NewArrestValues> = {}): NewArrestValues => ({
 });
 const incA = { id: 'ia', recordNumber: 10011, incidentNum: '26-000111' };
 const incB = { id: 'ib', recordNumber: 10022, incidentNum: '26-000222' };
-const theft = { id: 'c2', offenseName: 'Theft' } as unknown as StagedCharge;
+const added = addCharge([], { id: 'c2', offenseName: 'Theft', isActive: true, isCitationEligible: false }, '');
+const [theft] = changeLine(added.lines, added.key, { counts: '3', familyViolence: 'no' }) as [ChargeLine];
 const picks = (over: Partial<NewArrestPicks> = {}): NewArrestPicks => ({
   primary: undefined,
   others: [],
@@ -104,7 +105,7 @@ describe('a new arrest', () => {
       primaryIncidentId: 'ia',
       incidentIdsToAdd: [],
       incidentIdsToRemove: [],
-      chargeIdsToAdd: ['c2'],
+      chargeIdsToAdd: [],
       chargeIdsToRemove: [],
       atTimeOfName: null,
       expectedVersion: 'v1',
@@ -113,7 +114,7 @@ describe('a new arrest', () => {
       officers: null,
       // Null keeps the answer (1.17, A5).
       fromMotorVehicleStop: null,
-      charges: null,
+      charges: [{ chargeId: 'c2', lineId: null, counts: 3, offenseDate: null, familyViolence: false }],
     });
   });
 

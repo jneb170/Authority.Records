@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using MediatR;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -9,6 +10,7 @@ using Modules.Records.Application.Arrests.Commands.FinalizeArrest;
 using Modules.Records.Application.Arrests.Commands.OpenArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
+using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Charges.Commands.CorrectChargeCodes;
 using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
 using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
@@ -795,6 +797,9 @@ internal static partial class DemoDataset
             RecordStatus.Draft, SubmitForReview: true),
     ];
 
+    /// <summary>The arrest still being booked, whose tracking number is missing.</summary>
+    private const string ArrestWithoutNumbers = "reyes-robbery";
+
     private static readonly ArrestSeed[] ArrestSeeds =
     [
         new("carter-warrant", "carter", "burglary", "willow1450", "Warrant", Days(5) + Hours(2), [BurglaryOfBuilding],
@@ -1220,6 +1225,9 @@ internal static partial class DemoDataset
             if (s.Narrative is not null)
                 await _sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", s.Narrative));
 
+            if (s.Key != ArrestWithoutNumbers)
+                await Step($"record the numbers of arrest {s.Key}", () => RecordArrestNumbersAsync(arrest.Id, recordNumber, nameId, arrestedAt));
+
             // The arresting and transporting officers, in a save that changes nothing else (as on the incident above).
             if (DemoOfficers.ForArrests.TryGetValue(s.Key, out var named)
                 && DemoOfficers.Choices(_officers,
@@ -1236,6 +1244,33 @@ internal static partial class DemoDataset
                         ExpectedVersion: version,
                         Officers: officers));
                 });
+        }
+
+        /// <summary>
+        /// The numbers the jail and the Livescan station give an arrest (post-MVP item 5), made up in the forms Texas DPS uses: a
+        /// booking number, a TRN with its check digit, the person's SID (the same on each of their arrests) and a TRS for each
+        /// charge. The newest arrest is left without them, so the demo shows one whose tracking number is missing.
+        /// </summary>
+        private async Task RecordArrestNumbersAsync(Guid arrestId, long recordNumber, Guid nameId, DateTime arrestedAt)
+        {
+            // From the record numbers, so no two arrests, or people, have the same: the demo's year of history is seeded apart.
+            var person = await db.Names.AsNoTracking().Where(n => n.Id == nameId).Select(n => n.RecordNumber).SingleAsync();
+            var lines = await db.ArrestChargeLinks.AsNoTracking().Where(l => l.ArrestId == arrestId)
+                .OrderBy(l => l.Sequence).Select(l => l.Id).ToListAsync();
+            await _sender.Send(new SaveArrestTrackingCommand(
+                arrestId, ExpectedVersion: null,
+                BookingNumber: $"{arrestedAt:yy}-{recordNumber:00000}",
+                StateTrackingNumber: TrackingNumber(900_000_000 + recordNumber),
+                StateIdNumber: $"{90_000_000 + person}",
+                lines.Select((id, i) => new ArrestChargeNumbersInput(id, [$"A{i + 1:000}"])).ToList()));
+        }
+
+        /// <summary>Nine digits and the check digit that makes a TRN of them (<see cref="ArrestTrackingRules.Texas"/>).</summary>
+        private static string TrackingNumber(long nineDigits)
+        {
+            var digits = $"{nineDigits:000000000}";
+            var check = (11 - digits.Select((c, i) => (c - '0') * (10 - i)).Sum() % 11) % 11;
+            return digits + (check == 10 ? "X" : check.ToString(CultureInfo.InvariantCulture));
         }
 
         private async Task CreateCitationAsync(CitationSeed s)

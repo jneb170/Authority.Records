@@ -120,8 +120,8 @@ PR 5. Owner rulings for this item: `Documents/rulings/web-citations.md`.
   `incident.read`). The charge search is the shared `ChargePicker` (citation-eligible only, `effectiveOn` the issue
   date's date part as typed); the incident search is the arrest's `IncidentSearch` (voided and archived incidents left
   out by the server).
-- **Staging.** `citationLinks.ts` reuses the arrest's staging functions (`arrests/links.ts`) with no arrestee and no
-  primary. Each staging button replaces itself, focus goes to the row (or the search when the row is gone), and a
+- **Staging.** `citationLinks.ts` stages incidents with the arrest's `stageAdd` and `undoRemove` (`arrests/links.ts`),
+  with no arrestee and no primary, and holds the charges' own staging (an arrest's charges are whole lines). Each staging button replaces itself, focus goes to the row (or the search when the row is gone), and a
   polite status says what changed. Staging renews the lock, as typing in either search does.
 - **The save.** With the newest citation it reads the linked incidents and charges whose changes are staged
   (`staleTime: 0`), reconciles (`reconcileCitationLinks`: an add already linked, a remove no longer linked, dropped)

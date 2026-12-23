@@ -32,12 +32,15 @@ vi.mock('./lifecycle', async (original) => ({
     return restoreAnswer instanceof Error ? Promise.reject(restoreAnswer) : Promise.resolve();
   },
 }));
+/** Whether the agency says how soon an arrest is reported to the state. */
+let arrestNumberAsked = false;
 vi.mock('../../api/agency', () => ({
   useAgencySettings: () => ({
     data: {
       timeZoneId: 'America/Chicago',
       timeDisplayFormat: '24h',
       lockTimeoutSeconds: 600,
+      arrestNumberAsked,
       hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
     },
     error: null,
@@ -117,6 +120,22 @@ describe('the arrest list filters', () => {
       expect(await screen.findByRole('checkbox', { name: 'Stop data missing' })).toBeChecked();
     } finally {
       asksOfStops = false;
+    }
+  });
+
+  it('offers "Tracking number missing" only where the agency reports arrests by a day, and filters by it', async () => {
+    const elsewhere = mount();
+    await screen.findByRole('heading', { name: 'Arrests' });
+    expect(screen.queryByRole('checkbox', { name: 'Tracking number missing' })).toBeNull();
+    elsewhere.unmount();
+    arrestNumberAsked = true;
+    try {
+      mount();
+      await userEvent.click(await screen.findByRole('checkbox', { name: 'Tracking number missing' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(asked().at(-1)?.url).toMatchObject({ trackingMissing: true, page: 1 });
+    } finally {
+      arrestNumberAsked = false;
     }
   });
 

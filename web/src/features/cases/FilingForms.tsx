@@ -154,7 +154,7 @@ export function detailsValues(data: CaseFilings, filing: CaseFiling | undefined,
       arrest: arrest?.arrestId ?? '',
       custody: arrest ? 'InCustody' : 'AtLargeNoWarrant',
       office: data.offices.length === 1 ? (data.offices[0]?.id ?? '') : '',
-      charges: (arrest?.charges ?? []).map((c) => ({ chargeId: c.chargeId, label: chargeLabel(c), counts: '1' })),
+      charges: (arrest?.charges ?? []).map((c) => ({ chargeId: c.chargeId, label: chargeLabel(c), counts: String(c.counts) })),
       checklist: [],
     };
   }
@@ -260,7 +260,7 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
     if (form.getValues('charges').length === 0 && arrest.charges.length > 0)
       setValue(
         'charges',
-        arrest.charges.map((c) => ({ chargeId: c.chargeId, label: chargeLabel(c), counts: '1' })),
+        arrest.charges.map((c) => ({ chargeId: c.chargeId, label: chargeLabel(c), counts: String(c.counts) })),
         { shouldDirty: true },
       );
   };
