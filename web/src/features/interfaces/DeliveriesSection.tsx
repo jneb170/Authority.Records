@@ -196,7 +196,9 @@ function DeliveryCard({
           />
         ))}
         {d.failures.length > 0 && mayReplay && d.sendAgainRefusal && (
-          <p className={styles.note}>They cannot be sent again now. {d.sendAgainRefusal}</p>
+          <p className={styles.note}>
+            They cannot be sent again now. {/* said above */ cannotSend(d) ? '' : d.sendAgainRefusal}
+          </p>
         )}
         <p className={styles.note}>
           {d.lastSentUtc ? `The last record arrived ${when(d.lastSentUtc)}.` : 'No record has arrived yet.'}

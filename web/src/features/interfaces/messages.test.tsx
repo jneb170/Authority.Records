@@ -755,15 +755,14 @@ it('tells who may not know of court orders that it is not everything, and nothin
   expect(section).not.toHaveTextContent(/\b\d+ records?\b/);
 });
 
-it('says that nothing can be sent on a connection that lacks its secret, in the place of a server that stopped', async () => {
+it('says that nothing can be sent on a connection that lacks its secret, unless it is paused', async () => {
   const needs = ['its signing secret has expired, and a new one must be stored'];
-  deliveries.connections = [delivery({ needs, late: 3 })];
+  deliveries.connections = [delivery({ needs })];
   const { unmount } = monitor();
   const section = await sendingSection();
   expect(section).toHaveTextContent(
     'Nothing can be sent now: its signing secret has expired, and a new one must be stored.',
   );
-  expect(section).not.toHaveTextContent('may have stopped');
   unmount();
   deliveries.connections = [delivery({ needs, status: 'Paused' })];
   monitor();

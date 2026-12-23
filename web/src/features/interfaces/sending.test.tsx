@@ -118,8 +118,8 @@ it('stores the secret as it was typed, and keeps it nowhere', async () => {
 });
 
 it('says that a new secret takes the old one’s place at once, and keeps what was typed when it is refused', async () => {
-  const title = 'The secret repeats a few characters. Ask the other party for a random one.';
-  storeSecret.mockRejectedValue(new ApiProblem(422, { status: 422, code: 'interface.secret.weak', title }));
+  const detail = 'The secret repeats a few characters. Ask the other party for a random one.';
+  storeSecret.mockRejectedValue(new ApiProblem(422, { status: 422, code: 'interface.secret.weak', detail }));
   await open(jail());
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Replace the secret' }));
@@ -127,7 +127,7 @@ it('says that a new secret takes the old one’s place at once, and keeps what w
   expect(dialog).toHaveTextContent('takes the place of the old one at once');
   await user.type(within(dialog).getByLabelText(/Signing secret/), 'ab');
   await user.click(within(dialog).getByRole('button', { name: 'Replace the secret' }));
-  expect(await within(dialog).findByText(new RegExp(title))).toBeInTheDocument();
+  expect(await within(dialog).findByText(detail)).toBeInTheDocument();
   expect(within(dialog).getByLabelText(/Signing secret/)).toHaveValue('ab');
 });
 

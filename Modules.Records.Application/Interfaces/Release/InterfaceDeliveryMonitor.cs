@@ -265,14 +265,15 @@ public sealed class GetInterfaceDeliveriesHandler(
                     var problem = health.GetValueOrDefault(c.Id) is { } h
                         ? new InterfaceSendProblemDto(h.Cause, InterfaceKindLabels.ProblemOf(h.Cause), h.FailingSinceUtc!.Value, leavesOut ? null : h.FailuresInRow, leavesOut ? null : h.NextProbeUtc)
                         : null;
+                    var needs = ruled.Contains(c.Id) ? stopped.GetValueOrDefault(c.Id)?.Needs ?? [] : [];
                     return new InterfaceDeliveryDto(
                         c.Id, c.Name, c.Status, problem,
                         leavesOut ? null : waiting.GetValueOrDefault(c.Id),
                         c.Status == InterfaceConnectionStatus.Live ? late.GetValueOrDefault(c.Id) : 0,
                         failures[c.Id].OrderByDescending(f => f.LastUtc).ThenBy(f => f.ReasonKey, StringComparer.Ordinal).ToList(),
                         sent.GetValueOrDefault(c.Id),
-                        InterfaceSendAgain.Refusal(c.Status, ruled.Contains(c.Id)),
-                        ruled.Contains(c.Id) ? stopped.GetValueOrDefault(c.Id)?.Needs ?? [] : []);
+                        InterfaceSendAgain.Refusal(c.Status, ruled.Contains(c.Id), needs),
+                        needs);
                 }).ToList(),
             leavesOut, MayListRecords: !leavesOut);
     }

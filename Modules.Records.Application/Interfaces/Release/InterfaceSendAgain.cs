@@ -1,12 +1,14 @@
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -101,25 +103,30 @@ internal static class InterfaceSendAgain
 
     /// <summary>
     /// Why nothing can be sent again on a connection now, in plain words, or null: a record is made due only where it goes on, so it
-    /// never waits unseen behind a switch.
+    /// never waits unseen behind a switch, nor for what the connection lacks (<paramref name="needs"/>).
     /// </summary>
-    public static string? Refusal(InterfaceConnectionStatus status, bool hasLiveRule) => status switch
+    public static string? Refusal(InterfaceConnectionStatus status, bool hasLiveRule, IReadOnlyList<string> needs) => status switch
     {
         InterfaceConnectionStatus.Paused => "The connection is paused. Turn it on first.",
         InterfaceConnectionStatus.Retired => "The connection is retired, so nothing is sent on it any more.",
         not InterfaceConnectionStatus.Live => "The connection is not live, so no record is sent on it.",
-        _ => hasLiveRule ? null : "No live rule sends records on this connection.",
+        _ when !hasLiveRule => "No live rule sends records on this connection.",
+        _ => needs.Count > 0 ? $"Nothing can be sent on the connection now: {string.Join("; ", needs)}." : null,
     };
 
     /// <summary>The connection, live, with the message types that its live rules send.</summary>
     public static async Task<(InterfaceConnection Connection, IReadOnlyList<string> MessageTypes)> SendingAsync(
-        IApplicationDbContext db, Guid agencyId, Guid connectionId, CancellationToken cancellationToken)
+        IApplicationDbContext db, IInterfaceConnectorRegistry registry, IFieldProtector protector, InterfaceHostOptions host, Guid agencyId, Guid connectionId, DateTime nowUtc,
+        CancellationToken cancellationToken)
     {
         var connection = await InterfaceConnectionRules.FindAsync(db, agencyId, connectionId, cancellationToken);
+        var state = (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).State;
+        var needs = (await InterfaceSending.ToSendAsync(
+            db.InterfaceSigningSecrets, protector, host, InterfaceConnectionRules.Available(registry, connection.ConnectorKey, state), connection.Id, agencyId, nowUtc, cancellationToken)).Needs;
         var types = await db.InterfaceRules.AsNoTracking()
             .Where(r => r.ConnectionId == connection.Id && r.AgencyId == agencyId && r.Status == InterfaceRuleStatus.Live)
             .Select(r => r.MessageTypeKey).Distinct().OrderBy(k => k).ToListAsync(cancellationToken);
-        return Refusal(connection.Status, types.Count > 0) is { } why ? throw new DomainException("interface.send-again.connection", why) : (connection, types);
+        return Refusal(connection.Status, types.Count > 0, needs) is { } why ? throw new DomainException("interface.send-again.connection", why) : (connection, types);
     }
 
     /// <summary>
@@ -215,14 +222,16 @@ public static class InterfaceSendWaits
             .ExecuteUpdateAsync(set => set.SetProperty(s => s.NextTryUtc, nowUtc), cancellationToken);
 }
 
-public sealed class SendInterfaceRecordAgainHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+public sealed class SendInterfaceRecordAgainHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptionsMonitor<InterfaceHostOptions> host, TimeProvider clock)
     : IRequestHandler<SendInterfaceRecordAgainCommand>
 {
     public async Task Handle(SendInterfaceRecordAgainCommand request, CancellationToken cancellationToken)
     {
         InterfaceSendAgain.RequireMayName(db.Access);
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
-        var (connection, types) = await InterfaceSendAgain.SendingAsync(db, agencyId, request.ConnectionId, cancellationToken);
+        var (connection, types) = await InterfaceSendAgain.SendingAsync(
+            db, registry, protector, host.CurrentValue, agencyId, request.ConnectionId, clock.GetUtcNow().UtcDateTime, cancellationToken);
         if (!await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(a => a.Id == request.RecordId, cancellationToken))
             throw new InvalidOperationException("Arrest not found.");
         await InterfaceSendAgain.SayAsync(db, connection, "a single arrest", 1, cancellationToken);
@@ -230,13 +239,15 @@ public sealed class SendInterfaceRecordAgainHandler(IApplicationDbContext db, IT
     }
 }
 
-public sealed class SendInterfaceFailuresAgainHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+public sealed class SendInterfaceFailuresAgainHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptionsMonitor<InterfaceHostOptions> host, TimeProvider clock)
     : IRequestHandler<SendInterfaceFailuresAgainCommand, InterfaceSendAgainDto>
 {
     public async Task<InterfaceSendAgainDto> Handle(SendInterfaceFailuresAgainCommand request, CancellationToken cancellationToken)
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
-        var (connection, _) = await InterfaceSendAgain.SendingAsync(db, agencyId, request.ConnectionId, cancellationToken);
+        var (connection, _) = await InterfaceSendAgain.SendingAsync(
+            db, registry, protector, host.CurrentValue, agencyId, request.ConnectionId, clock.GetUtcNow().UtcDateTime, cancellationToken);
         var failed = db.InterfaceSendStates.AsNoTracking().Failed().Where(s => s.ConnectionId == connection.Id && s.AgencyId == agencyId && s.LastCause == request.Cause);
         var reason = (await failed.Where(s => s.LastReason != null).Select(s => s.LastReason!).Distinct().ToListAsync(cancellationToken))
             .FirstOrDefault(r => InterfaceMessageReading.ReasonKeyOf(r) == request.ReasonKey);
@@ -253,14 +264,16 @@ public sealed class SendInterfaceFailuresAgainHandler(IApplicationDbContext db, 
     }
 }
 
-public sealed class SendInterfacePeriodAgainHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+public sealed class SendInterfacePeriodAgainHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IFieldProtector protector, IOptionsMonitor<InterfaceHostOptions> host, TimeProvider clock)
     : IRequestHandler<SendInterfacePeriodAgainCommand, InterfaceSendAgainDto>
 {
     public async Task<InterfaceSendAgainDto> Handle(SendInterfacePeriodAgainCommand request, CancellationToken cancellationToken)
     {
         InterfaceSendAgain.RequireMayName(db.Access);
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
-        var (connection, types) = await InterfaceSendAgain.SendingAsync(db, agencyId, request.ConnectionId, cancellationToken);
+        var (connection, types) = await InterfaceSendAgain.SendingAsync(
+            db, registry, protector, host.CurrentValue, agencyId, request.ConnectionId, clock.GetUtcNow().UtcDateTime, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var access = db.Access;
         List<Guid> ids;

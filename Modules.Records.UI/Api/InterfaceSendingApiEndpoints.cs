@@ -35,4 +35,8 @@ public static class InterfaceSendingApiEndpoints
 }
 
 /// <summary>The secret the other party gave.</summary>
-public sealed record StoreInterfaceSigningSecretRequest(string? Secret);
+public sealed record StoreInterfaceSigningSecretRequest(string? Secret)
+{
+    /// <summary>Never the secret: a record's own text would print it.</summary>
+    public override string ToString() => "a signing secret";
+}

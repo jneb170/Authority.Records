@@ -256,6 +256,9 @@ public sealed class InterfaceSendingFlowTests : InterfaceDeliveryHarness
         var problem = Assert.Single(before.Alert);
         Assert.Equal((connection.Id, 0, ended, ended), (problem.ConnectionId, problem.SendLate, problem.SinceUtc, problem.LatestUtc));
         Assert.Equal([InterfaceSending.SecretIsOver], problem.SendNeeds);
+        // Nor is anything made due behind it, where it would wait unseen.
+        Assert.Contains(InterfaceSending.SecretIsOver, before.Deliveries.SendAgainRefusal);
+        Assert.Equal("interface.send-again.connection", await CodeAsync(() => Send(new SendInterfaceFailuresAgainCommand(connection.Id, InterfaceFailureCause.RecordRefused, "any"))));
 
         await MarkAsync(await ArrestAsync("AR-26-0708"), RecordRestrictions.HeldForCourtOrder);
         Time.Advance(TimeSpan.FromHours(5));
