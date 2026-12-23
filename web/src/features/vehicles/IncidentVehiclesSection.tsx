@@ -910,7 +910,13 @@ function FactsDialog({
   // once it is withdrawn, rather than saving the screened facts over the recorded ones, and the report's own save
   // meanwhile does not refuse it.
   const queryClient = useQueryClient();
-  const [opened] = useState(() => ({ facts: factsSnapshot(entry), version: entry.incidentVersion ?? null }));
+  // Whether the plate came withheld is the opened entry's too: `facts` holds none then, and a later read that shows the plate would
+  // have the save take it off the report.
+  const [opened] = useState(() => ({
+    facts: factsSnapshot(entry),
+    version: entry.incidentVersion ?? null,
+    vehicleWithheld: entry.vehicleWithheld ?? false,
+  }));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (sending) return;
@@ -924,7 +930,7 @@ function FactsDialog({
       await saveVehicleFacts(
         incidentId,
         entry.involvementId,
-        toFacts(facts, entry.vehicleWithheld ?? false),
+        toFacts(facts, opened.vehicleWithheld),
         now && factsSnapshot(now) === opened.facts ? (now.incidentVersion ?? null) : opened.version,
       );
       await onSaved();
@@ -953,7 +959,7 @@ function FactsDialog({
             driver: entry.driverWithheld ? (entry.driverPseudonym ?? null) : undefined,
             owner: entry.ownerWithheld ? (entry.ownerPseudonym ?? null) : undefined,
             text: entry.textWithheld ?? false,
-            vehicle: entry.vehicleWithheld ?? false,
+            vehicle: opened.vehicleWithheld,
           }}
         />
         <DialogActions sending={sending} label="Save facts" onCancel={onCancel} />

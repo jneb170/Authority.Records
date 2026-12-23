@@ -110,8 +110,9 @@ public sealed class ReadToDecideCoverageTests
             ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (["whole rows: ToList"],
                 "The field contacts linked to an incident whose pseudonyms changed, tracked so that their versions move with it (roadmap "
                 + "1.17 PR 4b): a form loaded before is then out of date. Only the version is written, and nothing of them is shown."),
-            ["Printing/VictimVehicles.cs"] = (["whole rows: ToList", "whole rows: ToList"],
-                "Reduced in the join's own result to a name's id and a vehicle's, and in SelectMany's to a vehicle's id and a plate: which vehicles lead back "
+            ["Printing/VictimVehicles.cs"] = (["whole rows: ToList", Open, "whole rows: ToList"],
+                "Reduced in the join's own result to a name's id and a vehicle's, and in SelectMany's to a vehicle's id and a plate; and the pseudonyms in "
+                + "force, kept as a query that VictimOnAsync reduces to Any and to a report's id and a name's: which vehicles lead back "
                 + "to a victim with a pseudonym (the owner's ruling of 23 December 2026, 1.17); nothing of them is shown."),
             ["Common/Scopes/RecordScopeCheck.cs"] = ([Open],
                 "Non-deleted incidents as a subquery of the lookup of a case by its incident's number, which yields the case's id only."),
@@ -295,8 +296,8 @@ public sealed class ReadToDecideCoverageTests
                 "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
                 + "records and field contacts have them: the terms a print or screen replaces, with the pseudonym shown only on "
                 + "incidents the reader sees."),
-            ["Printing/VictimVehicles.cs"] = (8,
-                "The vehicles any record ties to a victim with a pseudonym, the role Victim Vehicle on the victim's own reports among them, and "
+            ["Printing/VictimVehicles.cs"] = (11,
+                "The vehicles any record ties to a victim with a pseudonym, the role Victim Vehicle on a report they are a victim on among them, and "
                 + "their plates, VINs and owner-applied numbers: which rows show a "
                 + "vehicle without its numbers and the terms replaced in text (the owner's ruling of 23 December 2026, 1.17); none is shown."),
             ["Printing/Reports/PrintCaseReportCommand.cs"] = (1, "A case found by its incident's number; the printed number comes from the case's own query."),

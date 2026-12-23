@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Printing;
 /// A vehicle is the victim's when they are linked to it in the vehicle index in any role (a link removed as entered in error
 /// included: its agency still reads the name there), are its driver or owner on a report, the owner of it as property on one, were in it
 /// on a field contact, or were cited in it; under any name record that stands for them, a duplicate nobody has merged included. So is one that
-/// the report they have the pseudonym on, or an arrest linked to it, lists in the role Victim Vehicle, whoever else it names with it. So one they
+/// any report they are a victim on, or an arrest linked to it, lists in the role Victim Vehicle, whoever else it names with it. So one they
 /// share with someone else, the suspect included, is theirs too. Read to decide, whatever the caller can
 /// see, and never shown.
 /// </remarks>
@@ -88,10 +88,8 @@ internal sealed record VictimVehicles(
     }
 
     /// <summary>The vehicles of each victim in <paramref name="personOf"/>, which gives the person each name record stands for.</summary>
-    /// <param name="victimOn">The reports each of those persons is a protected victim on: the incident, and the arrests linked to it.</param>
     public static async Task<IReadOnlyDictionary<Guid, VictimVehicles>> OfAsync(
-        IApplicationDbContext db, IReadOnlyDictionary<Guid, Guid> personOf, IReadOnlyList<(string OwnerType, Guid OwnerId, Guid Person)> victimOn,
-        CancellationToken cancellationToken)
+        IApplicationDbContext db, IReadOnlyDictionary<Guid, Guid> personOf, CancellationToken cancellationToken)
     {
         if (personOf.Count == 0)
             return new Dictionary<Guid, VictimVehicles>();
@@ -123,17 +121,16 @@ internal sealed record VictimVehicles(
             Tie(seen.OwnerNameId, seen.VehicleId);
         }
 
-        // Listed as a victim's on the report itself, which need not say who drove or owns it. Only as it is listed now: an entry in the
-        // wrong role is put right by moving it, which whoever is not shown the vehicle may not do (EnsureMayTakeRoleAwayAsync).
+        // Listed as a victim's on a report they are a victim on, which need not say who drove or owns it. Only as it is listed now: an entry
+        // in the wrong role is put right by moving it, which whoever is not shown the vehicle may not do (EnsureMayTakeRoleAwayAsync).
+        var victimOn = await VictimOnAsync(db, names, cancellationToken);
         var reports = victimOn.Select(r => r.OwnerId).Distinct().ToList();
-        var victimRoles = db.PicklistItems.AsNoTracking()
-            .Where(p => p.AgencyId == access.AgencyId && p.PicklistType == PicklistTypes.VehicleInvolvementRole && p.Value == VehicleInvolvementRoles.VictimVehicle)
-            .Select(p => p.Id);
+        var victimVehicle = RolesOf(db, PicklistTypes.VehicleInvolvementRole, VehicleInvolvementRoles.VictimVehicle);
         foreach (var listed in await db.VehicleInvolvements.AsNoTracking().ReadToDecide(access)
-                     .Where(i => !i.IsDeleted && reports.Contains(i.OwnerId) && victimRoles.Contains(i.RoleId))
+                     .Where(i => !i.IsDeleted && reports.Contains(i.OwnerId) && victimVehicle.Contains(i.RoleId))
                      .Select(i => new { i.OwnerType, i.OwnerId, i.VehicleId }).ToListAsync(cancellationToken))
             foreach (var victim in victimOn.Where(r => r.OwnerType == listed.OwnerType && r.OwnerId == listed.OwnerId))
-                ties.Add((victim.Person, listed.VehicleId));
+                Tie(victim.NameId, listed.VehicleId);
 
         // The vehicle as property on a report (stolen, recovered): its item names the record (1.9 D24).
         var owned = await db.PropertyInvolvements.AsNoTracking().ReadToDecide(access)
@@ -184,6 +181,47 @@ internal sealed record VictimVehicles(
             own.UnionWith(plates.Where(p => p.Person == person).Select(p => p.Plate));
             return new VictimVehicles(ids, own, Of(NumberKind.Vin), Of(NumberKind.OwnerApplied));
         });
+    }
+
+    /// <summary>The default role of a person a report says is its victim.</summary>
+    private const string VictimRole = "Victim";
+
+    /// <summary>
+    /// Every report one of <paramref name="names"/> is a victim on, whichever report is being shown: in the role Victim, or in any role with
+    /// a pseudonym in force, on it or on an incident the arrest is linked to.
+    /// </summary>
+    private static async Task<IReadOnlyList<(string OwnerType, Guid OwnerId, Guid NameId)>> VictimOnAsync(
+        IApplicationDbContext db, IReadOnlyList<Guid> names, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        var victim = RolesOf(db, PicklistTypes.NameInvolvementRole, VictimRole);
+        var inForce = db.VictimPseudonyms.AsNoTracking().ReadToDecide(access).Where(p => p.WithdrawnAtUtc == null);
+        var on = (await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+                .Where(i => names.Contains(i.NameId)
+                    && ((!i.IsDeleted && i.UnlinkedAtUtc == null && victim.Contains(i.RoleId)) || inForce.Any(p => p.InvolvementId == i.Id)))
+                .Select(i => new { i.OwnerType, i.OwnerId, i.NameId }).ToListAsync(cancellationToken))
+            // The name the pseudonym was recorded for, which its entry on the report may no longer name.
+            .Concat(await inForce.Where(p => names.Contains(p.NameId)).Select(p => new { p.OwnerType, p.OwnerId, p.NameId }).ToListAsync(cancellationToken))
+            .Select(r => (r.OwnerType, r.OwnerId, r.NameId)).Distinct().ToList();
+
+        var incidents = on.Where(r => r.OwnerType == InvolvementOwnerTypes.Incident).Select(r => r.OwnerId).Distinct().ToList();
+        if (incidents.Count == 0)
+            return on;
+        var arrests = (await db.IncidentArrestLinks.AsNoTracking().Where(l => incidents.Contains(l.IncidentId))
+                .Select(l => new { l.IncidentId, l.ArrestId }).ToListAsync(cancellationToken))
+            .Concat(await db.Arrests.AsNoTracking().ReadToDecide(access)
+                .Where(a => a.PrimaryIncidentId != null && incidents.Contains(a.PrimaryIncidentId.Value))
+                .Select(a => new { IncidentId = a.PrimaryIncidentId!.Value, ArrestId = a.Id }).ToListAsync(cancellationToken))
+            .ToLookup(a => a.IncidentId, a => a.ArrestId);
+        return [.. on.Concat(on.Where(r => r.OwnerType == InvolvementOwnerTypes.Incident)
+            .SelectMany(r => arrests[r.OwnerId].Select(arrest => (OwnerType: InvolvementOwnerTypes.Arrest, OwnerId: arrest, r.NameId)))).Distinct()];
+    }
+
+    /// <summary>The agency's picklist items of a role, as a subquery.</summary>
+    private static IQueryable<Guid> RolesOf(IApplicationDbContext db, string picklist, string role)
+    {
+        var agency = db.Access.AgencyId;
+        return db.PicklistItems.AsNoTracking().Where(p => p.AgencyId == agency && p.PicklistType == picklist && p.Value == role).Select(p => p.Id);
     }
 
     /// <summary>

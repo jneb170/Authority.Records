@@ -263,6 +263,33 @@ describe('IncidentVehiclesSection', () => {
     });
   });
 
+  it('still says the plate came withheld once a later read shows it, so the save does not take it off the report', async () => {
+    const u = userEvent.setup();
+    answer = {
+      vehicles: [
+        { ...entry, vehicleWithheld: true, vehicleId: null, vehicleRecordNumber: 0, plateId: null } as ReportVehicle,
+      ],
+      propertyVehicles: null,
+    };
+    show();
+    await u.click(await screen.findByRole('button', { name: /^Edit the facts of vehicle 2/ }));
+    const dialog = await screen.findByRole('dialog');
+    // What tied it to the victim is gone; the first save, which fails, reads the vehicles again.
+    answer = { vehicles: [entry as ReportVehicle], propertyVehicles: null };
+    answers.saveVehicleFacts = () => Promise.reject(new Error('Offline'));
+    await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
+    await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(1));
+    await screen.findByText('1HGCM82633A004352');
+    answers.saveVehicleFacts = undefined;
+    await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
+    await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(2));
+    expect(callsOf('saveVehicleFacts')[1]?.[2]).toMatchObject({
+      plateId: null,
+      noPlateSeen: false,
+      plateWithheld: true,
+    });
+  });
+
   it('keeps a protected victim’s vehicle in that role for a user it is withheld from, and lets them change the date', async () => {
     const u = userEvent.setup();
     const victims = { ...entry, vehicleWithheld: true, vehicleId: null, vehicleRecordNumber: 0, plateId: null };

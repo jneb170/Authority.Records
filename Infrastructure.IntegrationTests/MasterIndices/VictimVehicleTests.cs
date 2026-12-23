@@ -10,6 +10,7 @@ using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
@@ -265,7 +266,8 @@ public sealed class VictimVehicleTests : FieldContactHarness
     // ---- What ties a vehicle to a victim ----
 
     public static TheoryData<string> Ties => ["link", "removed link", "driver", "owner", "contact", "property owner", "duplicate name", "merged name",
-        "citation plate", "citation link", "role", "role on a linked arrest", "same vin"];
+        "citation plate", "citation link", "role", "role on a linked arrest", "role on another report with a pseudonym", "role on an arrest of another report",
+        "role on another report of theirs", "same vin"];
 
     [Theory]
     [MemberData(nameof(Ties))]
@@ -329,6 +331,22 @@ public sealed class VictimVehicleTests : FieldContactHarness
                 await Send(new LinkArrestToIncidentCommand(arrest, held.Incident));
                 await OnReportAsync(arrest, held.Vehicle, role: VehicleInvolvementRoles.VictimVehicle, type: InvolvementOwnerTypes.Arrest);
                 break;
+            case "role on another report with a pseudonym":
+                // Their pseudonym there is another record of its own; this report says nothing of whose the vehicle is.
+                var (another, _) = await ReportOfVictimAsync(SecondSupervisor, held.Victim);
+                await OnReportAsync(another, held.Vehicle, role: VehicleInvolvementRoles.VictimVehicle);
+                break;
+            case "role on an arrest of another report":
+                var (arrested, _) = await ReportOfVictimAsync(SecondSupervisor, held.Victim);
+                var onIt = await ArrestAsync(held.Other);
+                await Send(new LinkArrestToIncidentCommand(onIt, arrested));
+                await OnReportAsync(onIt, held.Vehicle, role: VehicleInvolvementRoles.VictimVehicle, type: InvolvementOwnerTypes.Arrest);
+                break;
+            case "role on another report of theirs":
+                // A report that shows them by name, as its victim.
+                await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, elsewhere, held.Victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+                await OnReportAsync(elsewhere, held.Vehicle, role: VehicleInvolvementRoles.VictimVehicle);
+                break;
             case "same vin":
                 // Another record of the same vehicle, which the VIN tells.
                 await Send(new LinkVehiclePersonCommand(held.Vehicle, held.Victim, VehiclePersonRoles.RegisteredOwner, VehiclePersonBases.OwnerStatement));
@@ -344,7 +362,13 @@ public sealed class VictimVehicleTests : FieldContactHarness
                 }
                 break;
         }
+        ActAs(UserA, AgencyA);
+        AsHolder();
         var ordinary = await VehicleWithAsync("QRS4567", null);
+        // Somebody else's: listed as a victim's on a report the protected one is only a witness on.
+        var witnessed = await CreateIncidentAsync();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, witnessed, held.Victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await OnReportAsync(witnessed, ordinary, role: VehicleInvolvementRoles.VictimVehicle);
         await OnReportAsync(held.Incident, onReport);
         await OnReportAsync(held.Incident, ordinary);
 

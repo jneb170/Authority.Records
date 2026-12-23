@@ -244,8 +244,7 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         var duplicates = await VictimVehicles.DuplicatesAsync(
             db, [new(victim.Id, [("Pseudovictim", "Alma")], new HashSet<DateTime> { new(1990, 5, 20) })], CancellationToken.None);
         Assert.Equal([victim.Id, duplicate.Id], duplicates.Select(d => d.NameId).OrderBy(id => id == duplicate.Id));
-        var vehicles = await VictimVehicles.OfAsync(db, duplicates.ToDictionary(d => d.NameId, d => d.Person),
-            [(InvolvementOwnerTypes.Incident, Guid.NewGuid(), victim.Id)], CancellationToken.None);
+        var vehicles = await VictimVehicles.OfAsync(db, duplicates.ToDictionary(d => d.NameId, d => d.Person), CancellationToken.None);
         Assert.True(vehicles[victim.Id].Holds(car.Id, null, null));
         Assert.True(vehicles[victim.Id].Holds(null, "abc-1234", null));
         Assert.True(vehicles[victim.Id].Holds(null, null, "1hgcm82633a004352"));

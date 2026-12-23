@@ -19,7 +19,9 @@ using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
+using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
@@ -40,6 +42,8 @@ using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
@@ -691,6 +695,33 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         shown = await SuperRowsAsync();
         Assert.All(about, r => Assert.Equal((r.Message, r.Payload, r.CorrelationId, false),
             (shown[r.Id].Message, shown[r.Id].Payload, shown[r.Id].CorrelationId, shown[r.Id].NameDetailsWithheld)));
+    }
+
+    [Fact]
+    public async Task A_property_items_number_finds_its_own_rows_and_not_the_report_that_lists_it()
+    {
+        // The item may be a protected victim's vehicle, so the log treats every item alike.
+        var (_, protectedReport, _) = await VictimAsync();
+        var item = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
+        {
+            PropertyDescriptionCode = "03", IsIdentifiable = true, SerialNumberState = PropertySerialStates.Unknown,
+        }))).Id;
+        // Put on the report in a role there is none of: the refused change's row is the report's, and lists the item.
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new LinkPropertyInvolvementCommand(
+            InvolvementOwnerTypes.Incident, protectedReport, item, Guid.NewGuid(), null, new ReportPropertyFactsInput { Value = 9000 })));
+        long number;
+        await using (var db = CreateDb())
+            number = await db.PropertyItems.Where(p => p.Id == item).Select(p => p.RecordNumber).SingleAsync();
+        async Task<List<AuditLogEntryDto>> FoundAsync() => [.. (await RowsAsync(Search(number: number, type: AuditSubjects.PropertyItem))).Values];
+
+        ActAs(UserA, AgencyA);
+        ActWith(Holder);
+        Assert.Contains(await FoundAsync(), r => r.RecordType == "Incident" && r.AggregateId == protectedReport);
+
+        AsCommand();
+        var found = await FoundAsync();
+        Assert.NotEmpty(found);
+        Assert.All(found, r => Assert.Equal((AuditSubjects.PropertyItem, item), (r.RecordType, r.AggregateId)));
     }
 
     [Fact]

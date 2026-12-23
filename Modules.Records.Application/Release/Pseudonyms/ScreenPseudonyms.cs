@@ -43,10 +43,10 @@ public static class PseudonymScreens
 
     /// <summary>
     /// Why a text is refused that still holds what a form opened earlier was shown in place of a victim's details, now that the record
-    /// shows it whole: saving it would lose what it stands for.
+    /// shows it whole: saving it would lose what it stands for. Or it was typed, which nothing tells from the first: hence the two ways out.
     /// </summary>
     public const string TextOutdatedMessage =
-        $"This text holds {PseudonymText.Withheld} in place of what the record now shows. Load the record again before you change it.";
+        $"This text holds {PseudonymText.Withheld} in place of something the record may now show. Load the record again, or take it out if you typed it.";
 
     /// <summary>
     /// Why a change to the person a segment or entry is linked to is refused when that person is a victim the screen hid
