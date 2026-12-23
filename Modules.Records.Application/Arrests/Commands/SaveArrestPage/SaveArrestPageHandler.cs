@@ -13,7 +13,6 @@ using Modules.Records.Application.Charges;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Evidence.Holds;
-using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -251,7 +250,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             linksChanged |= linksToRemove.Count > 0;
         }
 
-        await JuvenileCustody.LeaveIncidentsAsync(_dbContext, _currentUser, arrest.Id, incidentsLeft, cancellationToken);
+        await ArrestPseudonyms.LeaveIncidentsAsync(_dbContext, _currentUser, arrest.Id, incidentsLeft, cancellationToken);
 
         if (incidentIdsToAdd.Count > 0)
         {
