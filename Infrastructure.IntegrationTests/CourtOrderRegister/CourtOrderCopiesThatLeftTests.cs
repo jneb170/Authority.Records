@@ -25,6 +25,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
@@ -347,5 +348,35 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
             .SingleAsync(a => a.RequestName == nameof(GetCourtOrderCopiesThatLeftQuery));
         Assert.Equal([orderId], Named(row));
         Assert.All([.. Typed, "Harris County DA", r.ArrestId.ToString()], t => Assert.DoesNotContain(t, row.Message + row.Payload));
+    }
+
+    /// <summary>Roadmap 1G.0 PR 12a (D32, D38): the interface engine's ledger is one more store that says a record went out.</summary>
+    [Fact]
+    public async Task A_message_to_another_system_is_listed_for_the_record_and_for_a_person_it_named_and_one_held_back_is_not()
+    {
+        var r = await ArrestAsync();
+        var other = await ArrestAsync("AR-26-OTHER", "Bystander", "Ollie", new DateTime(1971, 2, 3));
+        var connection = InterfaceConnection.Create(JurisdictionId, AgencyA, "loopback", "Jail booking", UserA, DateTime.UtcNow);
+        var county = new InterfaceLedgerDestination("Example County Sheriff", "TX0570000", InterfaceDestinationKind.Jail);
+        InterfaceLedgerEntry Sent(Guid arrestId, params Guid[] people) => InterfaceLedgerEntry.Sent(connection, county, "arrest-for-booking", 1, Guid.NewGuid(),
+            RestrictableRecordTypes.Arrest, arrestId, 3, "TX-1", [], ["last-name"], people, DateTime.UtcNow);
+        InterfaceLedgerEntry aboutIt = Sent(r.ArrestId, r.NameId), aboutAnother = Sent(other.ArrestId, other.NameId);
+        await using (var db = CreateDb())
+        {
+            db.InterfaceConnections.Add(connection);
+            db.InterfaceLedgerEntries.AddRange(aboutIt, aboutAnother, InterfaceLedgerEntry.Withheld(connection, county, "arrest-for-booking", 1,
+                RestrictableRecordTypes.Arrest, r.ArrestId, 4, "TX-1", [InterfaceWithheldReason.NotApproved], DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        // By the arrest the message is about.
+        var ofArrest = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var copy = Assert.Single((await CopiesAsync(ofArrest)).Copies);
+        Assert.Equal((CourtOrders.InterfaceMessageCopy, "Example County Sheriff", $"Message {aboutIt.MessageId:D}"), (copy.Kind, copy.Recipient, copy.Reference));
+        Assert.Equal([await LineOfAsync(ofArrest, r.ArrestId)], copy.LineIds);
+
+        // By the person it named, where the order is about the name and not the arrest.
+        var ofPerson = await OrderAsync((CourtOrders.NameRecord, other.NameId));
+        Assert.Equal($"Message {aboutAnother.MessageId:D}", Assert.Single((await CopiesAsync(ofPerson)).Copies).Reference);
     }
 }

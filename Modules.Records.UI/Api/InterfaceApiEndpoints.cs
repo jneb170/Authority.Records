@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediatR;
 using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.Interfaces.Systems;
 using Modules.Records.Domain.Entities.Interfaces;
 
@@ -126,6 +127,7 @@ public static class InterfaceApiEndpoints
         interfaces.MapInterfaceFileApi(connections);
         // What became of the messages, "process again" and the alert (PR 9).
         interfaces.MapInterfaceMessageApi(connections);
+        interfaces.MapInterfaceReleaseApi(connections);
 
         return interfaces;
     }
@@ -144,6 +146,10 @@ public static class InterfaceApiEndpoints
         // What an outside system reads of its own message (PR 11).
         options.Converters.Add(new JsonStringEnumConverter<InterfaceReceivedMessageStatus>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceReceivedMessageProblem>());
+        // What may leave, and the ledger (PR 12a).
+        options.Converters.Add(new JsonStringEnumConverter<ArrestForBookingTrigger>());
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceLedgerOutcome>());
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceWithheldReason>());
         InterfaceMessageApiEndpoints.AddJsonConverters(options);
         InterfaceMappingApiEndpoints.AddJsonConverters(options);
     }

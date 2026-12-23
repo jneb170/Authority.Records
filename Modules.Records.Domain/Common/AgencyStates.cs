@@ -1,5 +1,6 @@
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Evidence;
 using Modules.Records.Domain.ProtectionOrders;
 
@@ -352,6 +353,12 @@ public sealed record StateProfile(string Code)
     /// of Texas DPS, or plain tracking numbers where no state's format is on file.
     /// </summary>
     public ArrestTrackingRules ArrestTracking => IsTexas ? ArrestTrackingRules.Texas : ArrestTrackingRules.General;
+
+    /// <summary>
+    /// What the state's law lets each kind of outside system receive (roadmap 1G.0, D19). Null where no table is written: such an
+    /// agency's connections are sent nothing restricted, sealed or protected (D20), and no other state's law is applied to it.
+    /// </summary>
+    public InterfaceReleaseTable? InterfaceReleaseTable => IsTexas ? Entities.Interfaces.InterfaceReleaseTable.Texas : null;
 
     /// <summary>
     /// The days after an arrest in which the arresting agency reports it to the state's criminal history file, where the state's law

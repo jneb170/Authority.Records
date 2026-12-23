@@ -1,7 +1,7 @@
 // One picklist's items (classic retirement B5, in place of the classic Picklist Items page): every item, the switched-off
 // ones too, with Add item, Change (its label and place; a code never changes, as the records that hold it keep it),
 // Switch off and on (items are never deleted; one the server keeps always on is not offered Switch off), whether the record pages require a value, and for a list with an NCIC
-// code table, Load NCIC codes (admin.code-tables). A long list (vehicle makes) gets a filter and shows at most
+// code table, Load NCIC codes (admin.code-tables), and for one that lacks some of its default items (arrest types), a button that adds them. A long list (vehicle makes) gets a filter and shows at most
 // maxItemRows rows. For holders of admin.picklists; the route answers "Page not found" to anyone else, and the server
 // refuses each request itself. A list the agency's region publishes says so on each item; one it has locked is shown and
 // not changed here (roadmap 3.11, D31), but for whether a value is required. The type in the address is matched ignoring case (findList); one that names no picklist
@@ -16,13 +16,14 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { CheckboxField, TextField } from '../../components/fields';
-import { focusWhenPresent } from '../../components/focusAfterDialog';
+import { focusIfLost, focusWhenPresent } from '../../components/focusAfterDialog';
 import { FormDialog } from '../../components/FormDialog';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import {
+  addMissingDefaults,
   addPicklistItem,
   importNcicTable,
   picklistItemsQuery,
@@ -108,7 +109,7 @@ function PicklistItems({ list }: { list: PicklistList }) {
   const [editing, setEditing] = useState<Editing>();
   const [notice, setNotice] = useState<string>();
   const [problem, setProblem] = useState<{ error: unknown; action: string }>();
-  // The change being sent ('ncic' for the NCIC load), so only one goes at a time.
+  // The change being sent ('ncic' for the NCIC load, 'defaults' for the missing default items), so only one goes at a time.
   const [pending, setPending] = useState<string>();
   const busy = pending !== undefined;
   const [imported, setImported] = useState<NcicImportResult>();
@@ -167,6 +168,19 @@ function PicklistItems({ list }: { list: PicklistList }) {
     setImported(undefined);
     // The result says what was added, in place of a notice.
     await run('ncic', 'Could not load the NCIC codes', async () => setImported(await importNcicTable(list.type)));
+  };
+
+  const addDefaults = async () => {
+    await run('defaults', 'Could not add the default items', async () => {
+      const { added } = await addMissingDefaults(list.type);
+      setNotice(
+        added.length > 0
+          ? `Added to ${list.displayName}: ${added.map((d) => d.label).join(', ')}.`
+          : `Nothing was added: ${list.displayName} has no default items left to add.`,
+      );
+    });
+    // The button goes with what it offered, or with a lock the region has set since: the items are the next thing to look at.
+    focusIfLost(() => document.getElementById('items-heading'));
   };
 
   const shown = items.data ? matchingItems(items.data, filter) : [];
@@ -245,7 +259,44 @@ function PicklistItems({ list }: { list: PicklistList }) {
         </section>
       )}
 
-      <h2 className={styles.sectionHeading}>Items</h2>
+      {canEditItems && list.missingDefaults.length > 0 && (
+        <section className={styles.panel} aria-labelledby="defaults-heading">
+          <h2 id="defaults-heading" className={styles.panelHeading}>
+            Default items this list does not have
+          </h2>
+          <ul>
+            {list.missingDefaults.map((d) => (
+              <li key={d.value}>
+                {d.label} <code>{d.value}</code>
+              </li>
+            ))}
+          </ul>
+          <p>
+            They are added after your own items, and nothing you have is changed or switched on. If two items then mean
+            the same, switch off the one you do not use. Adding any other item to the list adds these too.
+          </p>
+          {list.type === 'ArrestType' && (
+            <p className={styles.note}>
+              If your agency has changed “Arrest types in NIBRS” or “Arrest types made on a warrant” in its settings,
+              add the new codes there too.
+            </p>
+          )}
+          <div className={styles.panelActions}>
+            <Button
+              variant="primary"
+              onPress={() => void addDefaults()}
+              isPending={pending === 'defaults'}
+              isDisabled={busy && pending !== 'defaults'}
+            >
+              Add these items
+            </Button>
+          </div>
+        </section>
+      )}
+
+      <h2 id="items-heading" tabIndex={-1} className={styles.sectionHeading}>
+        Items
+      </h2>
       {items.error ? (
         <ProblemMessage error={items.error} action="Could not load the items" />
       ) : !items.data ? (
