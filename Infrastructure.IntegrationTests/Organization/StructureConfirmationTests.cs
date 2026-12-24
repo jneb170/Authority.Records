@@ -452,6 +452,27 @@ public sealed class StructureConfirmationTests : OrganizationHarness
     }
 
     [Fact]
+    public async Task The_question_cites_the_law_of_the_agencys_own_state_alone()
+    {
+        await JuvenileByUnitAsync();
+        await SetScopeAsync(OrganizationScopes.Units);
+        async Task<string> ReasonAsync()
+            => (await Assert.ThrowsAsync<ConfirmationRequiredException>(() => SetScopeAsync(OrganizationScopes.AgencyWide)))
+                .Reasons[Permissions.RestrictedJuvenile];
+
+        Assert.EndsWith("(Family Code 58.008(b)(2))", await ReasonAsync());
+
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AgencyState, "NM"));
+            await db.SaveChangesAsync();
+        }
+        var elsewhere = await ReasonAsync();
+        Assert.StartsWith("Opens records about children", elsewhere);
+        Assert.DoesNotContain("Family Code", elsewhere);
+    }
+
+    [Fact]
     public async Task Unit_scope_set_by_someone_else_meanwhile_is_not_taken_back_unasked()
     {
         // The setting's changes take turns, so each is judged against the value it replaces. This one waits for the gate held here,

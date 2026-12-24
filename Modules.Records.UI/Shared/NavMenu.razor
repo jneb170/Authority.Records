@@ -175,14 +175,15 @@
                         </span>
                     </NavLink>
                 </AuthorizeView>
+                @* The Roles screens are React (roadmap 1.3R PR 6): a plain anchor, never lit, as no classic roles page is left. *@
                 <AuthorizeView Policy="@Permissions.AdminRoles" Context="navAdminRolesAuth">
-                    <NavLink class="nav-link" href="admin/roles" @onclick="OnNavClicked" title="Roles">
+                    <a href="/app/admin/roles" class="nav-link" @onclick="OnNavClicked" title="Roles">
                         <i class="bi bi-shield-lock-fill"></i>
                         <span class="nav-link-label">
                             <span class="nav-label-full">Roles</span>
                             <span class="nav-label-short">Roles</span>
                         </span>
-                    </NavLink>
+                    </a>
                 </AuthorizeView>
                 <AuthorizeView Policy="@Permissions.AdminConfig" Context="navAdminHotkeysAuth">
                     <NavLink class="nav-link" href="admin/hotkeys" @onclick="OnNavClicked" title="Hotkey Settings">

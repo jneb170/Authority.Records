@@ -8,6 +8,8 @@ using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Interfaces.Suggestions;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -29,6 +31,35 @@ public sealed class SuggestionVisibilityTests : SuggestionHarness
         Assert.Equal((page.TotalCount, page.Withheld), (counts.Open, counts.Withheld));
         Assert.Equal(page.Items.Count, page.TotalCount);
         return (page.Items.Select(i => i.CallNumber).Order(StringComparer.Ordinal).ToArray(), page.Withheld);
+    }
+
+    /// <summary>Roadmap 1.12: the place of a suggestion's report is shown without the name of a protected victim it is named for, as its own screen shows it.</summary>
+    [Fact]
+    public async Task The_place_of_the_report_is_shown_by_no_name_of_a_protected_victim()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("26-0001") { Seq = "1" });
+        var home = await CreateLocationAsync("Harborview", "Plano");
+        var report = await StartAsync(Officer, "26-0001", home);
+        AsAdmin();
+        await ImportAsync(connection, new Row("26-0001") { Seq = "2", Received = "12/20/2026 13:45", Address = "500 Oak St" });
+        ActWith(new HashSet<string>(Permissions.Agency));
+        var victim = await CreateNameAsync("Quellinger", "Alma", new DateTime(1980, 6, 1));
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.Kind, LocationKinds.NamedPlace).SetProperty(l => l.CommonPlaceName, "Quellinger farm"));
+            await db.LocationReadModels.Where(l => l.Id == home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.Kind, LocationKinds.NamedPlace).SetProperty(l => l.CommonPlaceName, "Quellinger farm"));
+        }
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        async Task<string?> PlaceAsync() => (await Send(new GetSuggestionQuery((await StoredSuggestionAsync()).Id)))!.Report!.Address;
+
+        Assert.StartsWith("Quellinger farm, ", await PlaceAsync());
+        ActWith(Permissions.Agency.Where(p => p != Permissions.RecordsPseudonym).ToHashSet());
+        Assert.StartsWith("Named place, ", await PlaceAsync());
     }
 
     private async Task NotThereAsync(InterfaceSuggestion suggestion)

@@ -64,15 +64,15 @@ internal sealed partial class PlaceWords
     private PlaceWords(IReadOnlyDictionary<Guid, Place> places, bool showsNone) => (_places, _showsNone) = (places, showsNone);
 
     /// <param name="Names">Every name of the place, as recorded; read where somebody is hidden.</param>
-    /// <param name="Hidden">The names of each protected person of the place whom the caller may not know (<see cref="ScreenPseudonyms.NamesOf"/>).</param>
+    /// <param name="Hidden">The names of each protected person of the place whom the caller may not know .</param>
     /// <param name="ShownToHolder">Those of each whom they may, with the pseudonyms that protect them.</param>
     /// <param name="Street">Its street's name, which is always shown, as <paramref name="City"/> is.</param>
     internal sealed record Place(
-        IReadOnlyList<string> Names, IReadOnlyList<IReadOnlyList<string>> Hidden,
-        IReadOnlyList<(IReadOnlyList<string> Names, IReadOnlyList<Guid> PseudonymIds)> ShownToHolder,
+        IReadOnlyList<string> Names, IReadOnlyList<ScreenPseudonyms.NamesAtPlace> Hidden,
+        IReadOnlyList<(ScreenPseudonyms.NamesAtPlace Names, IReadOnlyList<Guid> PseudonymIds)> ShownToHolder,
         string? Street = null, string? City = null)
     {
-        public bool Hides(string? text) => Hidden.Any(person => ScreenPseudonyms.Holds(text, person));
+        public bool Hides(string? text) => Hidden.Any(person => person.AreIn(text));
     }
 
     /// <summary>The name the place is shown by first: the first that is not hidden.</summary>
@@ -132,13 +132,13 @@ internal sealed partial class PlaceWords
         if (place is not null && !typed.Any(t => place.Hides(address[t.Start..t.End])))
             return (address, "");
 
-        var hiddenNames = place?.Names.Where(place.Hides).Select(LocationMatchKeyBuilder.WholeText).ToHashSet() ?? [];
+        var hiddenNames = place?.Names.Where(place.Hides).Select(KeyOf).ToHashSet() ?? [];
         var shown = new StringBuilder();
         int start = 0, at = 0;
         foreach (var part in typed)
         {
             var text = address[part.Start..part.End];
-            if (address[start..part.Start].Trim() is "" && hiddenNames.Contains(LocationMatchKeyBuilder.WholeText(text)))
+            if (address[start..part.Start].Trim() is "" && hiddenNames.Contains(KeyOf(text)))
             {
                 var next = address.IndexOf(',', part.End);
                 start = at = next < 0 ? address.Length : next + 1;
@@ -151,6 +151,9 @@ internal sealed partial class PlaceWords
         return (result.Length == 0 ? null : result, address[..start]);
     }
 
+    /// <summary>A text in the form a match key has, whole: a key is cut to what its column holds.</summary>
+    private static string KeyOf(string? text) => string.Join(' ', LocationMatchKeyBuilder.Words(text));
+
     /// <summary>
     /// The parts of a one-line address that can name somebody: what was typed, and each part that reads as a street and is not the place's own,
     /// since a home can be called "Rhea Place" as well as "Rhea's place". The place's own street and city are always shown.
@@ -159,19 +162,19 @@ internal sealed partial class PlaceWords
     private static List<AddressLines.Part> TypedIn(string address, Place? place)
     {
         var parts = AddressLines.Parts(address);
-        string? KeyOf(AddressLines.Part part) => LocationMatchKeyBuilder.WholeText(address[part.Start..part.End]);
+        string KeyAt(AddressLines.Part part) => KeyOf(address[part.Start..part.End]);
 
         var streetKey = LocationMatchKeyBuilder.Street(null, place?.Street, null, null);
         bool IsOnIt(AddressLines.Part part) => part.IsStreet && streetKey is not null
             && $" {LocationMatchKeyBuilder.Street(null, address[part.Start..part.End], null, null)} ".Contains($" {streetKey} ", StringComparison.Ordinal);
         var street = parts.FirstOrDefault(p => p.HasHouseNumber && IsOnIt(p)) ?? parts.LastOrDefault(IsOnIt)
             ?? parts.FirstOrDefault(p => p.IsStreet && p.HasHouseNumber);
-        var city = LocationMatchKeyBuilder.WholeText(place?.City) is { } cityKey ? parts.LastOrDefault(p => p != street && KeyOf(p) == cityKey) : null;
+        var city = KeyOf(place?.City) is { Length: > 0 } cityKey ? parts.LastOrDefault(p => p != street && KeyAt(p) == cityKey) : null;
 
         // With no street of its own to tell it from, a part is a name only where the place has that name.
-        var names = place?.Names.SelectMany(name => name.Split(',')).Select(LocationMatchKeyBuilder.WholeText).ToHashSet() ?? [];
+        var names = place?.Names.SelectMany(name => name.Split(',')).Select(KeyOf).ToHashSet() ?? [];
         return parts.Where(p => p != street && p != city
-            && (p.IsTyped || (p.IsStreet && (place is null ? p.Start < street?.Start : street is not null || names.Contains(KeyOf(p)))))).ToList();
+            && (p.IsTyped || (p.IsStreet && (place is null ? p.Start < street?.Start : street is not null || names.Contains(KeyAt(p)))))).ToList();
     }
 
     /// <summary>The location as this caller is shown it.</summary>
@@ -330,7 +333,7 @@ internal sealed partial class PlaceWords
     {
         if (shown is not null && _places.TryGetValue(id, out var place))
             foreach (var person in place.ShownToHolder)
-                if (ScreenPseudonyms.Holds(shown, person.Names))
+                if (person.Names.AreIn(shown))
                     foreach (var pseudonym in person.PseudonymIds)
                         AuditScope.Current?.RecordProtectedShown(AuditSubject.ById(AuditSubjects.VictimPseudonym, pseudonym));
         return shown;
@@ -338,7 +341,7 @@ internal sealed partial class PlaceWords
 
     /// <summary>
     /// The text with each hidden name in it replaced: the whole names first, then any words that hold one as a place's name would
-    /// (<see cref="ScreenPseudonyms.IsNamedFor"/>). A text in which one is still found, spelled in a way this does not take apart, is withheld whole.
+    /// (<see cref="ScreenPseudonyms.NamesAtPlace.AreIn"/>). A text in which one is still found, spelled in a way this does not take apart, is withheld whole.
     /// </summary>
     private static string Without(string text, Place place)
     {
@@ -347,9 +350,8 @@ internal sealed partial class PlaceWords
 
         var words = Word().Matches(text);
         var marked = new bool[words.Count];
-        var wholeNames = place.Hidden.SelectMany(person => person).SelectMany(name => new[] { name, name + "S", name + "ES" }).ToHashSet(StringComparer.Ordinal);
         for (var size = LongestName; size > 0; size--)
-            Mark(size, window => LocationMatchKeyBuilder.Text(window) is { } key && wholeNames.Contains(key));
+            Mark(size, window => place.Hidden.Any(person => person.Are(window)));
         for (var size = 1; size <= LongestName; size++)
             Mark(size, place.Hides);
 

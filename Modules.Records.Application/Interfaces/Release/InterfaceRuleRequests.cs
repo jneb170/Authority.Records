@@ -19,14 +19,17 @@ namespace Modules.Records.Application.Interfaces.Release;
 // every change as administration.
 
 /// <summary>What can start a message, to follow "When" (D26).</summary>
-public sealed record InterfaceTriggerDto(string Key, string Name);
+/// <param name="Note">What the agency's own settings make of it, where that is not plain from the name; otherwise null.</param>
+public sealed record InterfaceTriggerDto(string Key, string Name, string? Note);
 
 /// <summary>A field of a message we send, which a rule may hold back unless the message cannot go without it.</summary>
 public sealed record InterfaceSentFieldDto(string Key, string Name, bool Required);
 
 /// <summary>A message type a rule of the connection can send.</summary>
+/// <param name="NeverSent">What is held back whatever a rule says: by the state's law, by a court's order or because the agency restricted the record.</param>
 public sealed record InterfaceSentTypeDto(
-    string Key, int Version, string Name, string Description, IReadOnlyList<InterfaceTriggerDto> Triggers, IReadOnlyList<InterfaceSentFieldDto> Fields);
+    string Key, int Version, string Name, string Description, IReadOnlyList<InterfaceTriggerDto> Triggers, IReadOnlyList<InterfaceSentFieldDto> Fields,
+    IReadOnlyList<InterfaceReasonDto> NeverSent);
 
 /// <summary>One version of a rule: when, only if, send what, less what.</summary>
 /// <param name="Number">Its number in the connection's series for its message.</param>
@@ -133,8 +136,17 @@ internal static class InterfaceRules
     /// <summary>The message types a rule can send through a connector: those it sends about a record that something can start.</summary>
     public static IReadOnlyList<InterfaceMessageType> SentTypes(IInterfaceConnector connector) =>
         connector is IInterfaceSender || connector.Descriptor.Direction is InterfaceDirection.Outbound or InterfaceDirection.Both
-            ? connector.Descriptor.MessageTypes.Where(t => t is { Direction: InterfaceDirection.Outbound, RecordKind: not null, Triggers.Count: > 0 }).ToList()
+            ? connector.Descriptor.MessageTypes.Where(t => t.SentByRule).ToList()
             : [];
+
+    /// <summary>An agency that does not review arrest reports approves none: its arrests need no approval from when they are opened.</summary>
+    public static string? NoteOn(string trigger, AgencySettings settings) =>
+        trigger == nameof(ArrestForBookingTrigger.Approved) && !ReviewsArrests(settings)
+            ? "This agency does not review arrest reports, so the message goes when the arrest is opened."
+            : null;
+
+    public static bool ReviewsArrests(AgencySettings settings) =>
+        ReportApprovalTypes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalRequired)).Contains(ReportApprovalTypes.Arrest);
 
     /// <summary>The message type, which the connection's connector must be available and send.</summary>
     public static InterfaceMessageType RequireSentType(
@@ -199,8 +211,10 @@ public sealed class GetInterfaceRulesHandler(
         return new InterfaceRulesDto(
             InterfaceConnectionRules.SecondPersonRequired(settings),
             connector is null ? [] : InterfaceRules.SentTypes(connector).Select(t => new InterfaceSentTypeDto(
-                t.Key, t.Version, t.Name, t.Description, t.Triggers.Select(x => new InterfaceTriggerDto(x.Key, x.Name)).ToList(),
-                t.Fields.Select(f => new InterfaceSentFieldDto(f.Key, f.Name, f.Required)).ToList())).ToList(),
+                t.Key, t.Version, t.Name, t.Description,
+                t.Triggers.Select(x => new InterfaceTriggerDto(x.Key, x.Name, InterfaceRules.NoteOn(x.Key, settings))).ToList(),
+                t.Fields.Select(f => new InterfaceSentFieldDto(f.Key, f.Name, f.Required)).ToList(),
+                InterfaceReleaseReading.Reasons(InterfaceOutbound.NeverSends(connector, t, settings.State)))).ToList(),
             rules.Select(r =>
             {
                 var type = InterfaceMessageTypes.Find(r.MessageTypeKey, r.MessageTypeVersion);

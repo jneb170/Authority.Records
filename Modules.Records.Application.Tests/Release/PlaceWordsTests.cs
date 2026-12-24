@@ -7,9 +7,11 @@ public sealed class PlaceWordsTests
 {
     private static readonly Guid Home = Guid.NewGuid();
 
+    private static ScreenPseudonyms.NamesAtPlace Hers(params string[] names) => new(names, IsAddress: true);
+
     private static readonly PlaceWords Words = new(new Dictionary<Guid, PlaceWords.Place>
     {
-        [Home] = new(["Van Dyke's place", "Blue house"], [["VAN DYKE", "DYKE", "LEE", "GARCIA JONES", "GARCIA", "JONES"]], []),
+        [Home] = new(["Van Dyke's place", "Blue house"], [Hers("VANDYKE", "DYKE", "LEE", "GARCIAJONES", "GARCIA", "JONES")], []),
     });
 
     [Theory]
@@ -60,7 +62,7 @@ public sealed class PlaceWordsTests
     {
         var words = new PlaceWords(new Dictionary<Guid, PlaceWords.Place>
         {
-            [Home] = new(["Quellinger Place", "Rhea's Farm, Quellinger Trail", "Blue house"], [["QUELLINGER", "ALMA"]], [], street, city),
+            [Home] = new(["Quellinger Place", "Rhea's Farm, Quellinger Trail", "Blue house"], [Hers("QUELLINGER", "ALMA")], [], street, city),
         });
         Assert.Equal(shown, words.Address(Home, address));
     }

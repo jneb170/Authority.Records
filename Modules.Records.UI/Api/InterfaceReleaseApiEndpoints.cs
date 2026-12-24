@@ -25,7 +25,8 @@ public static class InterfaceReleaseApiEndpoints
                 + "not for. trigger is Recorded (the default: an arrest with a charge, bound for the jail) or Approved (once approved as well); "
                 + "facilityId narrows it to one booking facility. records lists at most 200, and only those the caller may see; notListed counts the "
                 + "rest. courtOrdersLeftOut says that some or all court orders are not taken into account, because the caller does not both carry orders "
-                + "out and read the register: what would really go may be less. 422 interface.release.not-sent when the connection does not send that message.");
+                + "out and read the register: what would really go may be less. An arrest that carries a court's mark is then in no count at all, "
+                + "whether it would go or not. 422 interface.release.not-sent when the connection does not send that message.");
 
         interfaces.MapGet("/ledger", (
                 Guid? connectionId, InterfaceLedgerOutcome? outcome, InterfaceWithheldReason? reason, DateOnly? from, DateOnly? to,

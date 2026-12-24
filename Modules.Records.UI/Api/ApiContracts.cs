@@ -496,6 +496,9 @@ public sealed record LocationSearchRequest(
 
         static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
     }
+
+    /// <summary>Never prints what was typed or the point, so the request is safe in a log or exception message.</summary>
+    public override string ToString() => nameof(LocationSearchRequest);
 }
 
 /// <summary>
@@ -2246,7 +2249,7 @@ public sealed record FieldContactVehicleRequest(
 /// <param name="PlateStateCode">The plate's state (postal code). A plate recorded with its state unknown still fits.</param>
 /// <param name="VehicleId">A vehicle record.</param>
 /// <param name="LocationId">A location record.</param>
-/// <param name="AddressContains">Words of a street address, a city, a ZIP code or a place's common name, each of which has to fit.</param>
+/// <param name="AddressContains">Words of a street address or an intersection, a city, a ZIP code or any of a place's names, each of which has to fit.</param>
 /// <param name="From">On or after this day, in the agency's time zone.</param>
 /// <param name="To">On or before this day.</param>
 /// <param name="Purpose">Why the search is made, up to 200 characters; kept with it in the audit log.</param>

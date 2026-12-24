@@ -83,7 +83,8 @@ public static class ClassicRedirects
     /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page; B1: the
     /// Users page; B3: the five Relationships pages; A4: the location page; B4: the incident page; B5: the two Picklists
     /// pages and the Charges page; B6: the citation page and its Texas print page; B8: the name list and the name page; B9:
-    /// the possible duplicate queue and the merge page; B10: the name print page; B11: the arrest page).
+    /// the possible duplicate queue and the merge page; B10: the name print page; B11: the arrest page; and the Roles page,
+    /// roadmap 1.3R PR 6).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
@@ -118,6 +119,8 @@ public static class ClassicRedirects
             [Permissions.CaseRead, Permissions.IncidentRead]),
         // The Users page (B1), with its admin.users policy; it read no query parameter, so none is passed on.
         new("/admin/users", "/app/admin/users", [Permissions.AdminUsers]),
+        // The Roles page (1.3R PR 6), with its admin.roles policy; it read no query parameter.
+        new("/admin/roles", "/app/admin/roles", [Permissions.AdminRoles]),
         // The Relationships pages (B3), each with its page's policy; the name and location pages named none. The React
         // screen is found by the record's number. The nested arrest and citation addresses carried the incident's number
         // too, which the screen does not need: their refusals still name both, as the pages' did.

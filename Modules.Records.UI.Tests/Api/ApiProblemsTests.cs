@@ -127,7 +127,8 @@ public sealed class ApiProblemsTests
     {
         // Roadmap 1.3R, R10 and R5.
         var confirm = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(
-            new Modules.Records.Application.Roles.ConfirmationRequiredException(["restricted.juvenile", "release.read"])));
+            new Modules.Records.Application.Roles.ConfirmationRequiredException(
+                ["restricted.juvenile", "release.read"], new Dictionary<string, string> { ["restricted.juvenile"] = "Opens records about children." })));
         Assert.Equal(StatusCodes.Status422UnprocessableEntity, confirm.StatusCode);
         Assert.Equal(ApiProblems.ConfirmationRequiredCode, confirm.ProblemDetails.Extensions["code"]);
         Assert.Equal("confirmation-required", ApiProblems.ConfirmationRequiredCode);
@@ -137,6 +138,8 @@ public sealed class ApiProblemsTests
         Assert.Equal(new[] { "restricted.juvenile", "release.read" }, opens.Select(o => o.GetProperty("permission").GetString()));
         Assert.All(opens, o => Assert.False(string.IsNullOrWhiteSpace(o.GetProperty("description").GetString())));
         Assert.Equal("Records release", opens[1].GetProperty("area").GetString());
+        // And why restricted access is kept apart, where it is that (PR 6).
+        Assert.Equal(["Opens records about children.", null], opens.Select(o => o.GetProperty("reason").GetString()));
 
         var retired = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(
             new Modules.Records.Application.Roles.RoleRetiredException("Dispatcher")));

@@ -6,7 +6,7 @@ namespace Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 
 /// <summary>
 /// The active agency's roles, each with what it holds now and by default (roadmap 1.3), and from PR 5 the scope of each
-/// grant: <c>GET /api/v1/roles</c> and the Roles page. From 1.3R PR 3a the default roles in <see cref="RoleNames.Agency"/>
+/// grant: <c>GET /api/v1/roles</c>, which the roles screens read. From 1.3R PR 3a the default roles in <see cref="RoleNames.Agency"/>
 /// order, then the agency's custom roles by name; a retired role only with <paramref name="IncludeRetired"/>.
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
@@ -15,8 +15,8 @@ public sealed record GetAgencyRolesQuery(bool IncludeRetired = false) : IRequest
 
 /// <summary>
 /// One of the agency's roles. <see cref="Name"/> is its key, which never changes (roadmap 1.3R, R1): a default role's code
-/// name, or a custom role's <c>custom-</c> key. <see cref="Version"/> is what <c>SetAgencyRolePermissionsCommand</c>,
-/// <c>SetAgencyRoleGrantsCommand</c> and <c>ResetAgencyRoleCommand</c> expect back, so a save does not overwrite a change
+/// name, or a custom role's <c>custom-</c> key. <see cref="Version"/> is what every change of the role
+/// (<c>SetAgencyRoleGrantsCommand</c>, <c>ResetAgencyRoleCommand</c> and the rest) expects back, so a save does not overwrite a change
 /// someone else made in the meantime; 0 for a role never changed. <see cref="Grants"/> is <see cref="Permissions"/> with the
 /// scope each is held at (roadmap 1.3, PR 5); the default role set holds some narrower than agency (PR 6).
 /// <see cref="DisplayName"/> and <see cref="Description"/> are what people read for the role: the agency's own where it gave

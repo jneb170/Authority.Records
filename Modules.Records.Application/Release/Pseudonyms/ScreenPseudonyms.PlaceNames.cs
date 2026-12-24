@@ -80,8 +80,8 @@ internal sealed partial class ScreenPseudonyms
         var typedAt = typed.DistinctBy(p => p.Id).ToDictionary(p => p.Id);
         return new PlaceWords(hidden.Select(g => g.Key).Union(shown.Select(g => g.Key)).ToDictionary(id => id, id => new PlaceWords.Place(
             LocationPlaceName.List(typedAt[id].FirstName, others.Where(o => o.LocationId == id).Select(o => (o.SortOrder, o.Name))),
-            hidden[id].Select(p => NamesOf(p.Facts)).ToList(),
-            shown[id].Select(p => (NamesOf(p.Facts),
+            hidden[id].Select(p => p.Names).ToList(),
+            shown[id].Select(p => (p.Names,
                 (IReadOnlyList<Guid>)pseudonyms.GetValueOrDefault(p.NameId, []).Select(x => x.PseudonymId).ToList())).ToList(),
             typedAt[id].Street, typedAt[id].City)));
     }
@@ -161,8 +161,7 @@ internal sealed partial class ScreenPseudonyms
         if (peopleAt.Count == 0)
             return PlaceNameScreen.Theirs.None;
         var locations = peopleAt.Select(g => g.Key).ToList();
-        var namesAt = peopleAt.ToDictionary(g => g.Key, g => g.SelectMany(p => NamesOf(p.Facts)).Distinct().ToList());
-        bool IsTheirs(Guid location, string name) => Holds(name, namesAt[location]);
+        bool IsTheirs(Guid location, string name) => peopleAt[location].Any(p => p.Names.AreIn(name));
 
         var first = await db.LocationReadModels.AsNoTracking()
             .Where(l => locations.Contains(l.Id) && l.CommonPlaceName != null)
@@ -181,159 +180,209 @@ internal sealed partial class ScreenPseudonyms
     }
 
     /// <summary>
-    /// The protected people's own places, each with those whose it is: a location their name records give as an address, now or before,
-    /// or that a record of theirs is at (<see cref="PlacesOfAsync"/>). Read to decide: the names, their addresses and where those
-    /// records are, whatever the caller can read.
+    /// The protected people's own places, each with the names of those whose it is: a location that is an address of theirs or that a record of
+    /// theirs is at (<see cref="PlacesOfAsync"/>). Read to decide: the names, their addresses and where those records are, whatever the caller
+    /// can read.
     /// </summary>
-    /// <param name="among">Only these locations; null for all of them.</param>
-    private static async Task<ILookup<Guid, (Guid NameId, ReleaseDecideReads.NameFacts Facts)>> PeopleAtAsync(
+    /// <param name="among">Only these locations; null for all of them that have a name.</param>
+    private static async Task<ILookup<Guid, (Guid NameId, NamesAtPlace Names)>> PeopleAtAsync(
         IApplicationDbContext db, ProtectedNames? people, IReadOnlyCollection<Guid>? among, CancellationToken cancellationToken)
     {
-        var none = Array.Empty<(Guid Location, Guid NameId, ReleaseDecideReads.NameFacts Facts)>();
+        var none = Array.Empty<(Guid Location, Guid NameId, NamesAtPlace Names)>().ToLookup(x => x.Location, x => (x.NameId, x.Names));
         if (people is null || people.Ids.Count == 0)
-            return none.ToLookup(x => x.Location, x => (x.NameId, x.Facts));
+            return none;
 
         // A record merged into one of theirs keeps the address and the name it had: the home can be known by either.
-        var mergedInto = await MergedIntoAsync(db, people.Ids, cancellationToken);
-        var ids = people.Ids.Union(mergedInto.Keys).ToList();
-        var places = await PlacesOfAsync(db, ids, among, cancellationToken);
+        var mergedInto = await WithMergedIntoAsync(db, people.Ids, cancellationToken);
+        var places = await PlacesOfAsync(db, mergedInto.Keys.ToList(), among, cancellationToken);
         if (places.Count == 0)
-            return none.ToLookup(x => x.Location, x => (x.NameId, x.Facts));
+            return none;
 
-        // Of those people only, every record that stands for them.
+        // Few of an agency's protected people have such a place, so only their records are read, each with all that were merged with it.
+        var persons = places.Select(p => Survivor(p.NameId)).ToHashSet();
+        var (facts, survivorOf) = await ReleaseDecideReads.NamesAsync(
+            db, db.Access, mergedInto.Keys.Where(id => persons.Contains(Survivor(id))).ToList(), cancellationToken);
+        // The surviving record answers for the names of every one merged into it.
+        return places.SelectMany(x => new[] { x.NameId, survivorOf.GetValueOrDefault(x.NameId, x.NameId) }.Distinct()
+                .Where(facts.ContainsKey).Select(id => (x.Location, NameId: id, x.IsAddress)))
+            .GroupBy(x => (x.Location, x.NameId), x => x.IsAddress)
+            .ToLookup(g => g.Key.Location, g => (g.Key.NameId, new NamesAtPlace(NamesOf(facts[g.Key.NameId]), IsAddress: g.Any(isAddress => isAddress))));
+
         Guid Survivor(Guid id)
         {
-            for (var hops = 0; hops < 2 * MaxMerges && mergedInto.TryGetValue(id, out var into); hops++)
+            for (var hop = 0; hop < 2 * MaxMerges && mergedInto.GetValueOrDefault(id) is { } into; hop++)
                 id = into;
             return id;
         }
-        var tied = places.Select(p => Survivor(p.NameId)).ToHashSet();
-        var (facts, survivorOf) = await ReleaseDecideReads.NamesAsync(
-            db, db.Access, ids.Where(id => tied.Contains(Survivor(id))).ToList(), cancellationToken);
-        // The surviving record answers for the names of every one merged into it.
-        return places.SelectMany(x => new[] { x.NameId, survivorOf.GetValueOrDefault(x.NameId, x.NameId) }.Distinct()
-                .Where(facts.ContainsKey).Select(id => (x.Location, NameId: id, Facts: facts[id])))
-            .DistinctBy(x => (x.Location, x.NameId))
-            .ToLookup(x => x.Location, x => (x.NameId, x.Facts));
     }
 
     /// <summary>
-    /// Every record merged into one of the names, at any link of a chain, with the one it went into: <see cref="VictimNamesAsync"/>
-    /// follows merges to the record that survives, and this back to those that did not.
+    /// The names and every record merged into one of them, at any link of a chain, each with the record it was merged into:
+    /// <see cref="VictimNamesAsync"/> follows merges to the record that survives, and this back to those that did not.
     /// </summary>
-    private static async Task<IReadOnlyDictionary<Guid, Guid>> MergedIntoAsync(
+    private static async Task<IReadOnlyDictionary<Guid, Guid?>> WithMergedIntoAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
     {
-        var links = new Dictionary<Guid, Guid>();
-        var batch = nameIds.ToList();
+        var names = nameIds.ToDictionary(id => id, _ => (Guid?)null);
+        var batch = names.Keys.ToList();
         for (var hops = 0; batch.Count > 0 && hops < 2 * MaxMerges; hops++)
         {
             var into = batch;
-            batch = (await db.Names.AsNoTracking().ReadToDecide(db.Access)
-                    .Where(n => n.MergedIntoNameId != null && into.Contains(n.MergedIntoNameId.Value))
-                    .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value })
-                    .ToListAsync(cancellationToken))
-                .Where(n => links.TryAdd(n.Id, n.Into)).Select(n => n.Id).ToList();
+            batch = [];
+            foreach (var link in await db.Names.AsNoTracking().ReadToDecide(db.Access)
+                         .Where(n => n.MergedIntoNameId != null && into.Contains(n.MergedIntoNameId.Value))
+                         .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value })
+                         .ToListAsync(cancellationToken))
+            {
+                if (!names.ContainsKey(link.Id))
+                    batch.Add(link.Id);
+                names[link.Id] = link.Into;
+            }
         }
-        return links;
+        return names;
     }
 
     /// <summary>
-    /// Where the agency's records put these people: the addresses on their name records, removed ones too, the incidents that protect
-    /// them (by the name the pseudonym was given for, which a relink leaves behind) or that they are a person on, the arrests, citations
-    /// and field contacts linked to an incident that protects them, whose screens name them by the pseudonym, their own arrests and
-    /// citations, and the field contacts they were stopped in. A home is often recorded only as the place of a report.
+    /// Where the agency's records put these people. Their addresses: those on their name records, removed ones too, and those their arrests
+    /// and citations were made with, which stay when the name's own is changed. And where their records are: the incidents that protect them
+    /// (by the name the pseudonym was given for, which a relink leaves behind) or that they are a person on, the arrests, citations and field
+    /// contacts linked to an incident that protects them, whose screens name them by the pseudonym, their own arrests and citations, and the
+    /// field contacts they were stopped in. A home is often recorded only as the place of a report.
     /// </summary>
-    private static async Task<IReadOnlyList<(Guid Location, Guid NameId)>> PlacesOfAsync(
+    /// <param name="among">Only these locations; null for those that have a name.</param>
+    private static async Task<IReadOnlyList<(Guid Location, Guid NameId, bool IsAddress)>> PlacesOfAsync(
         IApplicationDbContext db, IReadOnlyList<Guid> nameIds, IReadOnlyCollection<Guid>? among, CancellationToken cancellationToken)
     {
         var access = db.Access;
+        var names = db.Names.AsNoTracking().ReadToDecide(access).Where(n => nameIds.Contains(n.Id))
+            .Select(n => new { n.Id, n.PrimaryLocationId, n.SecondaryLocationId });
+        var rows =
+            from n in db.Names.AsNoTracking().ReadToDecide(access)
+            from a in n.Addresses
+            where nameIds.Contains(n.Id)
+            select new { LocationId = (Guid?)a.LocationId, NameId = n.Id, IsAddress = true };
+        var arrests =
+            from a in db.Arrests.AsNoTracking().ReadToDecide(access)
+            where a.NameId != null && nameIds.Contains(a.NameId.Value)
+            select new { a.Id, a.LocationId, NameId = a.NameId!.Value };
+        var citations =
+            from c in db.Citations.AsNoTracking().ReadToDecide(access)
+            where c.DefendantNameId != null && nameIds.Contains(c.DefendantNameId.Value)
+            select new { c.Id, c.LocationId, NameId = c.DefendantNameId!.Value };
+        var arrested =
+            from a in arrests
+            join s in db.ArrestNameSnapshots.AsNoTracking().ReadToDecide(access) on a.Id equals s.ArrestId
+            select new { a.NameId, s.PrimaryLocationId, s.SecondaryLocationId };
+        var cited =
+            from c in citations
+            join s in db.CitationNameSnapshots.AsNoTracking().ReadToDecide(access) on c.Id equals s.CitationId
+            select new { c.NameId, s.PrimaryLocationId, s.SecondaryLocationId };
+        var addresses = rows
+            .Concat(names.Select(n => new { LocationId = n.PrimaryLocationId, NameId = n.Id, IsAddress = true }))
+            .Concat(names.Select(n => new { LocationId = n.SecondaryLocationId, NameId = n.Id, IsAddress = true }))
+            .Concat(arrested.Select(x => new { LocationId = x.PrimaryLocationId, x.NameId, IsAddress = true }))
+            .Concat(arrested.Select(x => new { LocationId = x.SecondaryLocationId, x.NameId, IsAddress = true }))
+            .Concat(cited.Select(x => new { LocationId = x.PrimaryLocationId, x.NameId, IsAddress = true }))
+            .Concat(cited.Select(x => new { LocationId = x.SecondaryLocationId, x.NameId, IsAddress = true }));
         var inForce = InForce(db).Where(p => nameIds.Contains(p.NameId));
         var protecting =
             from p in inForce
             join i in db.Incidents.AsNoTracking().ReadToDecide(access) on p.OwnerId equals i.Id
-            where i.LocationId != null
-            select new { LocationId = i.LocationId!.Value, p.NameId };
-        var personOn =
-            from v in db.NameInvolvements.AsNoTracking().ReadToDecide(access)
-            join i in db.Incidents.AsNoTracking().ReadToDecide(access) on v.OwnerId equals i.Id
-            where v.OwnerType == InvolvementOwnerTypes.Incident && i.LocationId != null && nameIds.Contains(v.NameId)
-            select new { LocationId = i.LocationId!.Value, v.NameId };
-        var arrests = db.Arrests.AsNoTracking().ReadToDecide(access)
-            .Where(a => a.LocationId != null && a.NameId != null && nameIds.Contains(a.NameId.Value))
-            .Select(a => new { LocationId = a.LocationId!.Value, NameId = a.NameId!.Value });
-        var citations = db.Citations.AsNoTracking().ReadToDecide(access)
-            .Where(c => c.LocationId != null && c.DefendantNameId != null && nameIds.Contains(c.DefendantNameId.Value))
-            .Select(c => new { LocationId = c.LocationId!.Value, NameId = c.DefendantNameId!.Value });
-        var contacts =
-            from c in db.FieldContacts.AsNoTracking().ReadToDecide(access)
-            from p in c.Persons
-            where c.LocationId != null && p.NameId != null && nameIds.Contains(p.NameId.Value)
-            select new { LocationId = c.LocationId!.Value, NameId = p.NameId!.Value };
+            select new { i.LocationId, p.NameId, IsAddress = false };
         var linkedArrests =
             from p in inForce
             join l in db.IncidentArrestLinks.AsNoTracking() on p.OwnerId equals l.IncidentId
             join a in db.Arrests.AsNoTracking().ReadToDecide(access) on l.ArrestId equals a.Id
-            where a.LocationId != null
-            select new { LocationId = a.LocationId!.Value, p.NameId };
+            select new { a.LocationId, p.NameId, IsAddress = false };
         var linkedCitations =
             from p in inForce
             join l in db.IncidentCitationLinks.AsNoTracking() on p.OwnerId equals l.IncidentId
             join c in db.Citations.AsNoTracking().ReadToDecide(access) on l.CitationId equals c.Id
-            where c.LocationId != null
-            select new { LocationId = c.LocationId!.Value, p.NameId };
+            select new { c.LocationId, p.NameId, IsAddress = false };
         var linkedContacts =
             from c in db.FieldContacts.AsNoTracking().ReadToDecide(access)
             from l in c.Links
             join p in inForce on l.RecordId equals p.OwnerId
-            where c.LocationId != null && l.RecordType == InvolvementOwnerTypes.Incident
-            select new { LocationId = c.LocationId!.Value, p.NameId };
-        var addresses =
-            from n in db.Names.AsNoTracking().ReadToDecide(access)
-            from a in n.Addresses
-            where nameIds.Contains(n.Id)
-            select new { a.LocationId, NameId = n.Id };
-        var primary = db.Names.AsNoTracking().ReadToDecide(access)
-            .Where(n => nameIds.Contains(n.Id) && n.PrimaryLocationId != null)
-            .Select(n => new { LocationId = n.PrimaryLocationId!.Value, NameId = n.Id });
-        var secondary = db.Names.AsNoTracking().ReadToDecide(access)
-            .Where(n => nameIds.Contains(n.Id) && n.SecondaryLocationId != null)
-            .Select(n => new { LocationId = n.SecondaryLocationId!.Value, NameId = n.Id });
+            where l.RecordType == InvolvementOwnerTypes.Incident
+            select new { c.LocationId, p.NameId, IsAddress = false };
+        var personOn =
+            from v in db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+            join i in db.Incidents.AsNoTracking().ReadToDecide(access) on v.OwnerId equals i.Id
+            where v.OwnerType == InvolvementOwnerTypes.Incident && nameIds.Contains(v.NameId)
+            select new { i.LocationId, v.NameId, IsAddress = false };
+        var contacts =
+            from c in db.FieldContacts.AsNoTracking().ReadToDecide(access)
+            from p in c.Persons
+            where p.NameId != null && nameIds.Contains(p.NameId.Value)
+            select new { c.LocationId, NameId = p.NameId!.Value, IsAddress = false };
 
-        var places = protecting.Concat(personOn).Concat(arrests).Concat(citations).Concat(contacts)
+        var places = addresses.Concat(protecting).Concat(personOn).Concat(contacts)
             .Concat(linkedArrests).Concat(linkedCitations).Concat(linkedContacts)
-            .Concat(addresses).Concat(primary).Concat(secondary);
-        if (among is not null)
-            places = places.Where(x => among.Contains(x.LocationId));
-        return (await places.Distinct().ToListAsync(cancellationToken)).Select(x => (x.LocationId, x.NameId)).ToList();
+            .Concat(arrests.Select(a => new { a.LocationId, a.NameId, IsAddress = false }))
+            .Concat(citations.Select(c => new { c.LocationId, c.NameId, IsAddress = false }));
+        places = among is null
+            ? places.Where(x => db.LocationReadModels.Any(l => l.Id == x.LocationId && l.CommonPlaceName != null)
+                                || db.LocationPlaceNames.Any(n => n.LocationId == x.LocationId))
+            : places.Where(x => x.LocationId != null && among.Contains(x.LocationId.Value));
+        return (await places.Distinct().ToListAsync(cancellationToken)).Select(x => (x.LocationId!.Value, x.NameId, x.IsAddress)).ToList();
     }
 
-    /// <summary>
-    /// Whether the place's name holds one of the person's names, or a word that names them by itself. One of four letters or more counts
-    /// inside a longer word and however it is spaced ("The Joneses", "VanDyke's" for Van Dyke), as the search would find it there; a
-    /// shorter one only whole or as a plural, since "Lee" is in "Fleet St Diner" too.
-    /// </summary>
-    internal static bool IsNamedFor(string placeName, ReleaseDecideReads.NameFacts person) => Holds(placeName, NamesOf(person));
+    /// <summary>The first of the East Asian scripts (Unicode's CJK radicals), whose names stand in a text without spaces.</summary>
+    private const char FirstUnspaced = '\u2e80';
 
-    /// <summary>The person's names and aliases and the words that name them by themselves, as match keys write them, for <see cref="Holds"/>.</summary>
+    /// <summary><see cref="NamesAtPlace.AreIn"/> for the name of a place.</summary>
+    internal static bool IsNamedFor(string placeName, ReleaseDecideReads.NameFacts person, bool isAddress) =>
+        new NamesAtPlace(NamesOf(person), isAddress).AreIn(placeName);
+
+    /// <summary>The person's names and aliases and each word of a compound one ("Kim" of "Kim-Nguyen"), in capitals and without the spaces.</summary>
     internal static IReadOnlyList<string> NamesOf(ReleaseDecideReads.NameFacts person) =>
         person.Aliases.Append((Last: person.LastOrBusinessName, First: person.FirstName, Middle: person.MiddleName))
             .SelectMany(n => new[] { n.Last, n.First, n.Middle })
-            .SelectMany(part => PrintPseudonyms.WordsWithin(part).Prepend(part))
-            .Select(LocationMatchKeyBuilder.Text).OfType<string>()
-            // An initial names nobody.
-            .Where(name => name.Length > 1).Distinct().ToList();
+            .SelectMany(part => PrintPseudonyms.AllWordsWithin(part).Prepend(part))
+            .Select(name => string.Concat(LocationMatchKeyBuilder.Words(name)))
+            // An initial names nobody; a surname of one character does.
+            .Where(name => name.Length > 0 && !(name.Length == 1 && char.IsAsciiLetterOrDigit(name[0])))
+            .Distinct().ToList();
 
-    /// <summary><see cref="IsNamedFor"/> for a text of any kind.</summary>
-    internal static bool Holds(string? text, IReadOnlyList<string> names)
+    /// <summary>A protected person's names at a place of theirs: the one rule for what names them there, in its names and in its other words.</summary>
+    /// <param name="Names"><see cref="NamesOf"/>.</param>
+    /// <param name="IsAddress">The place is an address of theirs, and not only where a record of theirs is.</param>
+    internal sealed record NamesAtPlace(IReadOnlyList<string> Names, bool IsAddress)
     {
-        // Not the match key, which is cut: a comment can name the person at its end.
-        if (LocationMatchKeyBuilder.WholeText(text) is not { } place)
-            return false;
-        var (words, run) = ($" {place} ", place.Replace(" ", "", StringComparison.Ordinal));
-        return names.Any(name => name.Replace(" ", "", StringComparison.Ordinal) is { Length: >= 4 } spelled
-            ? run.Contains(spelled, StringComparison.Ordinal)
-            : new[] { name, name + "S", name + "ES" }.Any(n => words.Contains($" {n} ", StringComparison.Ordinal)));
+        /// <summary>
+        /// Whether the text holds one of the names: as a word of its own, its plural or possessive, however it is spaced ("The Joneses",
+        /// "VanDyke's" for Van Dyke). At an address of theirs, one of four letters or more, or one in a script that does not part its words, also
+        /// counts inside a longer word ("The Quellingerhaus"), as the search would find it there. Where only a record of theirs is, it does
+        /// not: a shop named Goodwill is no place of Will's because he once reported a theft there.
+        /// </summary>
+        public bool AreIn(string? text)
+        {
+            var words = LocationMatchKeyBuilder.Words(text);
+            var run = string.Concat(words);
+            var (starts, ends) = (new HashSet<int>(), new HashSet<int>());
+            var at = 0;
+            foreach (var word in words)
+            {
+                starts.Add(at);
+                ends.Add(at += word.Length);
+            }
+
+            return Names.Any(name => Written(name).Any(IsWhole)
+                || (IsAddress && (name.Length >= 4 || name[0] >= FirstUnspaced) && run.Contains(name, StringComparison.Ordinal)));
+
+            bool IsWhole(string name)
+            {
+                for (var i = run.IndexOf(name, StringComparison.Ordinal); i >= 0; i = run.IndexOf(name, i + 1, StringComparison.Ordinal))
+                    if (starts.Contains(i) && ends.Contains(i + name.Length))
+                        return true;
+                return false;
+            }
+        }
+
+        /// <summary>The text is one of the names and no more.</summary>
+        public bool Are(string? text) => string.Concat(LocationMatchKeyBuilder.Words(text)) is { Length: > 0 } run && Names.Any(name => Written(name).Contains(run));
+
+        private static string[] Written(string name) => [name, name + "S", name + "ES"];
     }
 }
 

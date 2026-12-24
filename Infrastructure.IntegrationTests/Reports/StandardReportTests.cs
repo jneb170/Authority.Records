@@ -5,6 +5,7 @@ using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Measures;
@@ -496,6 +497,31 @@ public sealed partial class StandardReportTests : MasterIndexHarness
     // ---------------------------------------------------------------------------------------------
     // Daily activity (D15), the analytics tiles and map (D20, D21)
     // ---------------------------------------------------------------------------------------------
+
+    /// <summary>Roadmap 1.12: a place named for a protected victim is shown without that name, as its own screen shows it.</summary>
+    [Fact]
+    public async Task Daily_activity_shows_no_place_by_the_name_of_a_protected_victim()
+    {
+        var f = await FixtureAsync();
+        ActWith(new HashSet<string>(Permissions.Agency));
+        var victim = await CreateNameAsync("Quellinger", "Alma", new DateTime(1980, 6, 1));
+        var home = await CreateLocationAsync("Harborview", "Austin");
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.CommonPlaceName, "Quellinger residence").SetProperty(l => l.Address, "Quellinger residence, 12 Harborview, Austin"));
+            await db.Incidents.Where(i => i.Id == f.I1).ExecuteUpdateAsync(s => s.SetProperty(i => i.LocationId, home));
+            await db.IncidentFacts.Where(i => i.IncidentId == f.I1).ExecuteUpdateAsync(s => s.SetProperty(i => i.LocationId, home));
+        }
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, f.I1, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        async Task<string?> AddressAsync() => Assert.Single((await Send(new GetDailyActivityQuery(new DateOnly(2026, 3, 16)))).Incidents!).Address;
+
+        Assert.Equal("Quellinger residence, 12 Harborview, Austin", await AddressAsync());
+        ActWith(Officer);
+        Assert.Equal("12 Harborview, Austin", await AddressAsync());
+    }
 
     [Fact]
     public async Task Daily_activity_lists_what_was_approved_arrested_and_issued_that_day_and_the_drafts_waiting()

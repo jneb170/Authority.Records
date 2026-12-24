@@ -4,7 +4,8 @@
 // heading. Each change sends the version on screen; a refusal is shown in the server's words and the page is read again.
 // Its fields, its codes, the sample test (PR 7) and a test file (PR 8) are pages of their own, opened from the steps; a live
 // connection that takes files links to the import screen. The keys its system calls in with (PR 11) have a page too, and a live
-// key that is about to end is told here. One we call has a section for that (PR 13), and its signing secret's end is told the same way. Its messages, and their counts by day (PR 9), open from the counts.
+// key that is about to end is told here. One we call has a section for that (PR 13), and its signing secret's end is told the same way.
+// The rule that says what is sent (PR 14) is a page too. Its messages, and their counts by day (PR 9), open from the counts.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -52,6 +53,7 @@ import {
   reviewIsComing,
   takesFiles,
 } from './labels';
+import { rulesQuery, sendsByRule } from './rules';
 import { sendingQuery, signs } from './sending';
 import { SendingSection } from './SendingSection';
 import { setUpSteps, type StepKey } from './steps';
@@ -116,6 +118,10 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
   const sending = useQuery({
     ...sendingQuery(connection.id),
     enabled: signs(connection) && connection.status !== 'Retired',
+  });
+  const rules = useQuery({
+    ...rulesQuery(connection.id),
+    enabled: sendsByRule(connection) && connection.status !== 'Retired',
   });
   // A question and the name box keep the version they were opened on: coming back to the window reads the connection again,
   // and a change made meanwhile must be refused, never confirmed or overwritten unseen.
@@ -297,10 +303,11 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
 
       {!retired && (
         <SetUp
-          steps={setUpSteps(connection, mappings.data, traffic, keys.data, sending.data, dateOf)}
+          steps={setUpSteps(connection, mappings.data, traffic, keys.data, sending.data, rules.data, dateOf)}
           problems={[
             { error: mappings.error, action: 'Could not load the field matching' },
             { error: keys.error, action: 'Could not load its keys' },
+            { error: rules.error, action: 'Could not load the rule for what is sent' },
           ]}
           canChangeKeys={hasPermission(user, Permissions.interfaceKeys)}
           matching={{
@@ -546,7 +553,7 @@ function SetUp({
   steps: ReturnType<typeof setUpSteps>;
   problems: { error: unknown; action: string }[];
   canChangeKeys: boolean;
-  /** What the two matching steps link to: worded as a change, or only to see it. */
+  /** What the matching steps and the rule's link to: worded as a change, or only to see it. */
   matching: { connectionId: string; canChange: boolean; canTest: boolean };
   testAction: ReactNode;
 }) {
@@ -580,6 +587,11 @@ function SetUp({
     key: (
       <Link className={styles.secondaryLink} to="/admin/interfaces/connections/$connectionId/keys" params={params}>
         {canChangeKeys ? 'Manage its keys' : 'See its keys'}
+      </Link>
+    ),
+    rules: (
+      <Link className={styles.secondaryLink} to="/admin/interfaces/connections/$connectionId/rules" params={params}>
+        {matching.canChange ? 'Choose what is sent' : 'See what is sent'}
       </Link>
     ),
   };

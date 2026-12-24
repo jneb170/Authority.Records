@@ -619,9 +619,13 @@ public sealed class RecordVisibilityCoverageTests
         Assert.True(stale.Count == 0, "Lower or remove these entries: " + string.Join(", ", stale));
     }
 
-    /// <summary>What a place's names hold compared with a text: the first name's column, or the keys of all of them.</summary>
+    /// <summary>
+    /// What a place's names hold compared with a text: the first name's column, the keys of all of them, or the text of one in a statement
+    /// that reads <c>LocationPlaceNames</c>.
+    /// </summary>
     private static readonly Regex PlaceNameTest = new(
-        @"\bCommonPlaceName\s*(?:!\s*)?\.\s*(?:ToLower|ToUpper|Contains|StartsWith|EndsWith)\b|\bLike\s*\(\s*\w+\.(?:CommonPlaceName|NameKey)\b", RegexOptions.Compiled);
+        @"(?:\bCommonPlaceName|\.\s*NameKey|\bLocationPlaceNames\b[^;]*?\.\s*Name)\s*!?\s*(?:\.\s*(?:ToLower|ToUpper|Contains|StartsWith|EndsWith|Equals)\w*\s*\(|==\s*(?!null\b))"
+        + @"|\b(?:Like|Contains|Equals)\s*\(\s*\w+\s*\.\s*(?:CommonPlaceName|NameKey)\b(?!\s*\()", RegexOptions.Compiled);
 
     /// <summary>
     /// Roadmap 1.12 PR 4: a protected person's home that is named for them would answer who lives there to a caller who typed their name,
@@ -639,8 +643,14 @@ public sealed class RecordVisibilityCoverageTests
         Assert.All(found, s => Assert.DoesNotContain("LocationPlaceNames", s.Code));
 
         Assert.Matches(PlaceNameTest, "l => l.CommonPlaceName != null && l.CommonPlaceName.ToLower().Contains(text)");
+        Assert.Matches(PlaceNameTest, "l => l.CommonPlaceName == typed");
         Assert.Matches(PlaceNameTest, "n => EF.Functions.Like(n.NameKey, pattern, SearchText.Escape)");
+        Assert.Matches(PlaceNameTest, "n => n.NameKey != null && n.NameKey.Contains(key)");
+        Assert.Matches(PlaceNameTest, "n => n.NameKey == key");
+        Assert.Matches(PlaceNameTest, "n => keys.Contains(n.NameKey)");
+        Assert.Matches(PlaceNameTest, "db.LocationPlaceNames.Where(n => n.Name.ToLower().Contains(text));");
         Assert.DoesNotMatch(PlaceNameTest, "l => l.CommonPlaceName != null");
+        Assert.DoesNotMatch(PlaceNameTest, "db.LocationPlaceNames.Where(n => ids.Contains(n.LocationId)).Select(n => new { n.LocationId, n.Name, n.NameKey });");
     }
 
     [Fact]

@@ -127,20 +127,32 @@ public sealed class LocationMatchKeysBackfillTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_read_model_row_that_lost_its_keys_or_is_behind_is_written_only_where_it_is_the_records_copy()
+    public async Task A_read_model_row_gets_the_keys_of_what_it_says()
     {
+        // One that lost its keys, one from before row versions, and one left behind when its location was renamed.
         var lost = await CreateAsync(new("Main St", "Plano", "1"));
-        var behind = await CreateAsync(new("Main St", "Plano", "2"));
+        var unversioned = await CreateAsync(new("Main St", "Plano", "2"));
+        var behind = await CreateAsync(new("Main St", "Plano", "3"));
+        var older = Guid.NewGuid();
         await using (var db = CreateDb())
         {
-            await db.LocationReadModels.Where(l => l.Id == lost).ExecuteUpdateAsync(s => s.SetProperty(l => l.StreetKey, (string?)null));
-            await db.LocationReadModels.Where(l => l.Id == behind).ExecuteUpdateAsync(s => s.SetProperty(l => l.StreetKey, "ELM ST").SetProperty(l => l.ContentVersion, Guid.NewGuid()));
+            await db.LocationReadModels.ExecuteUpdateAsync(s => s.SetProperty(l => l.StreetKey, (string?)null).SetProperty(l => l.StreetNumberValue, (int?)null));
+            await db.LocationReadModels.Where(l => l.Id == unversioned).ExecuteUpdateAsync(s => s.SetProperty(l => l.ContentVersion, Guid.Empty));
+            await db.LocationReadModels.Where(l => l.Id == behind).ExecuteUpdateAsync(s => s.SetProperty(l => l.StreetAddress, "Elm St").SetProperty(l => l.ContentVersion, older));
         }
 
-        Assert.Equal(1, (await FillAsync()).Written);
+        Assert.Equal(3, (await FillAsync()).Written);
 
         Assert.True((await KeysAsync(lost)).RowAgrees);
-        Assert.False((await KeysAsync(behind)).RowAgrees);
+        Assert.True((await KeysAsync(unversioned)).RowAgrees);
+        await using (var db = CreateDb())
+        {
+            var row = await db.LocationReadModels.SingleAsync(l => l.Id == behind);
+            Assert.Equal(("ELM ST", 3, older), (row.StreetKey, row.StreetNumberValue, row.ContentVersion));
+        }
+        Assert.Equal("MAIN ST", (await RecordAsync(behind)).StreetKey);
+        // It is as it should be, so the next start writes nothing.
+        Assert.Equal(0, (await FillAsync()).Written);
     }
 
     /// <summary>A form opened before the fill is still good, because it shows nothing the fill changed; a save already on its way meets the conflict.</summary>
