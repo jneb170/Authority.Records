@@ -3,6 +3,7 @@
 // the screen asks the server what is missing (the rules are the server's) and says where each item is supplied.
 import { forwardRef } from 'react';
 import { CheckCircle2, ListTodo } from 'lucide-react';
+import { openFolded } from '../layout/screenSections';
 import styles from './ReadinessChecklist.module.css';
 
 export interface ReadinessItem {
@@ -84,6 +85,8 @@ function firstExisting(ids: string[]): string {
 }
 
 const focusTarget = (ids: string[]) => (event: React.MouseEvent<HTMLAnchorElement>) => {
+  // A part folded away opens first; what it then shows may hold an earlier target than its heading.
+  openFolded(firstExisting(ids));
   const target = document.getElementById(firstExisting(ids));
   if (!target) return;
   event.preventDefault();

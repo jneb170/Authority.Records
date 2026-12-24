@@ -3,6 +3,7 @@
 // offered is read from the page when a menu opens, so a section the user's role or the record leaves out is not
 // offered, and the order is the page's own, whatever order they were declared in.
 import { claimFocus } from './focusHeading';
+import { flushSync } from 'react-dom';
 import { afterDialog } from '../components/focusAfterDialog';
 
 export interface ScreenSection {
@@ -54,6 +55,23 @@ export function sectionsOnScreen(): ScreenSection[] {
     .map(({ section }) => section);
 }
 
+/** The parts folded into a card of their names (components/EmptyParts.tsx), by heading id: what opens each. */
+const folded = new Map<string, () => void>();
+
+/** Says that the section `id` is folded, until the function it returns is called. */
+export function declareFolded(id: string, open: () => void): () => void {
+  folded.set(id, open);
+  return () => {
+    if (folded.get(id) === open) folded.delete(id);
+  };
+}
+
+/** Opens the section `id` if it is folded, with the page changed by the time this returns. Never call it while rendering. */
+export function openFolded(id: string) {
+  const open = folded.get(id);
+  if (open) flushSync(open);
+}
+
 /** The section last gone to and where the page then stood: near the page's end its heading cannot reach the top. */
 let wentTo: { id: string; scrollY: number } | undefined;
 
@@ -74,10 +92,11 @@ export function sectionInView(sections: readonly ScreenSection[]): string | unde
 
 /**
  * Scrolls to a section and focuses its heading, once the menu or palette it was chosen in has closed and given the
- * focus back. The page's scroll padding keeps it clear of the header.
+ * focus back. The page's scroll padding keeps it clear of the header. A folded section opens first.
  */
 export function goToSection(id: string) {
   afterDialog(() => {
+    openFolded(id);
     const heading = document.getElementById(id);
     if (!heading) return;
     claimFocus(heading);

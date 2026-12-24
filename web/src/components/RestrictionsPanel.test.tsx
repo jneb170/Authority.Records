@@ -453,6 +453,9 @@ describe('lifting', () => {
     // The last mark lifted by mistake, or to be marked as the other kind, is put right from here.
     await userEvent.click(within(dialog).getByRole('button', { name: 'Mark it Sensitive or Internal' }));
     expect(within(dialog).getByRole('heading', { name: /^Mark this incident/ })).toBeInTheDocument();
+    // Back goes back, not to the form a record with no mark opens at.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Back' }));
+    expect(within(dialog).getByText('It carries no mark.')).toBeInTheDocument();
   });
 
   it.each([

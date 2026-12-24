@@ -177,6 +177,8 @@ public sealed class DemoVisitorAccounts(
     {
         var memberships = await authDb.UserAgencies.Where(ua => ua.UserId == user.Id).ToListAsync(cancellationToken);
         authDb.UserAgencies.RemoveRange(memberships);
+        // One marked agency or non-agency personnel while the demo was off (1.3R PR 5c).
+        await UserAffiliations.RemoveAllAsync(authDb, user.Id, agencies: null, cancellationToken);
         await authDb.SaveChangesAsync(cancellationToken);
         return (await userManager.DeleteAsync(user)).Succeeded;
     }
