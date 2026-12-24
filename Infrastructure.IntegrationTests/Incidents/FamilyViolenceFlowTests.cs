@@ -6,6 +6,7 @@ using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
+using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdateReportPerson;
 using Modules.Records.Domain.Common;
@@ -138,6 +139,33 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
         await SaveAsync(incidentId, Input(after) with { ChildrenPresent = false });
         await using var db = CreateDb();
         Assert.Empty((await db.IncidentFamilyViolences.SingleAsync(s => s.IncidentId == incidentId)).Entry(null).VictimList);
+    }
+
+    [Theory]
+    [InlineData("Suspect")]
+    [InlineData("Arrestee")]
+    public async Task A_suspect_is_no_victim_of_the_section(string role)
+    {
+        await SettingAsync(ConfigurationKeys.IncidentRequiredFields, IncidentReportRequirements.FamilyViolence);
+        var incidentId = await ReportAsync();
+        var entry = await OnReportAsync(incidentId, "Harlow", "Wren");
+        var kept = new FamilyViolenceVictimInput(entry, At(Occurred.AddHours(1)), BreathingImpeded: true, Injury: "Visible");
+        await SaveAsync(incidentId, new("Yes", Victims: [kept]));
+        var roleId = await RoleAsync(PicklistTypes.NameInvolvementRole, role);
+
+        // The officer finds out that the first one hurt began it.
+        var moved = await Send(new UpdateReportPersonCommand(entry, roleId, null, null, null, null));
+
+        var read = await ReadAsync(incidentId);
+        Assert.Empty(read.Victims);
+        Assert.Equal(["victims"], CodesOf(read)); // nothing of the breathing or the photographs, and a victim is owed again
+        Assert.Contains(IncidentReportRequirements.FamilyViolence, (await Send(new GetIncidentReadinessQuery(incidentId))).Missing);
+        // Nor can one be listed. Both hurt is two entries.
+        var failure = Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(incidentId, new("Yes", Victims: [kept with { InvolvementId = moved }])))).Errors);
+        Assert.Equal(("Victims[0].InvolvementId", "incident.family-violence.person"), (failure.PropertyName, failure.ErrorCode));
+        Assert.StartsWith("A suspect is not listed as a victim.", failure.ErrorMessage, StringComparison.Ordinal);
+        var asVictim = await OnReportAsync(incidentId, await NameOfAsync(moved));
+        Assert.Equal([asVictim], (await SaveAsync(incidentId, new("Yes", Victims: [kept with { InvolvementId = asVictim }]))).Victims.Select(v => v.InvolvementId));
     }
 
     [Fact]

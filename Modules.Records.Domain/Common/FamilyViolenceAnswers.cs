@@ -162,15 +162,16 @@ public static class FamilyViolenceFields
     };
 
     /// <summary>
-    /// What the audit trail calls a change: the answer, the victims listed and their notice by name, because those are asked whatever the
-    /// answer is, and everything else as one part. A finer name would say what was found ("breathing impeded"), or that the answer is not
-    /// "no", which is the only one that nothing else is asked under.
+    /// What the audit trail calls the changes, in the same order whatever changed: the victims listed and their notice by name, because those
+    /// are asked whatever the answer is, and everything else, the answer with it, as one part. A finer name, or the order the fields changed
+    /// in, would say what was found ("breathing impeded"), or that the answer is not "no", the only one that nothing else is asked under.
     /// </summary>
-    public static string ChangeLabel(string field) => field switch
+    public static IReadOnlyList<string> ChangeLabels(IEnumerable<string> fields) => [.. fields.Select(ChangeLabel).Distinct().Order(StringComparer.Ordinal)];
+
+    private static string ChangeLabel(string field) => field switch
     {
-        Answer => "whether it is family violence",
         NoticeGivenAt or NoticeNotGiven => "notice to the victim",
         Victims or Person => "victims",
-        _ => "details",
+        _ => "answers",
     };
 }

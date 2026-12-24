@@ -36,6 +36,14 @@ internal static class FamilyViolenceSections
             names.GetValueOrDefault(x.NameId) == NameTypes.Person, !names.ContainsKey(x.NameId)))];
     }
 
+    /// <summary>Which of <paramref name="roleIds"/> are a suspect's (<see cref="FamilyViolenceCall.IsSuspectRole"/>), whose entry is no victim's.</summary>
+    public static async Task<IReadOnlySet<Guid>> SuspectRolesAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken)
+    {
+        var roles = roleIds.Count == 0 ? [] : await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(p => roleIds.Contains(p.Id)).Select(p => new { p.Id, p.Value }).ToListAsync(cancellationToken);
+        return roles.Where(r => FamilyViolenceCall.IsSuspectRole(r.Value)).Select(r => r.Id).ToHashSet();
+    }
+
     public static async Task<IReadOnlyList<StatuteSection>> ChargesAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken) =>
         [.. (await (
                 from link in db.IncidentChargeLinks.AsNoTracking()
@@ -105,13 +113,16 @@ internal static class FamilyViolenceSections
 
     /// <summary>
     /// Keeps what the section says of a person whose role on the report changes: their entry is made anew
-    /// (<see cref="InvolvementLink.MoveToRole"/>), and the section follows it. Saved with the change of role.
+    /// (<see cref="InvolvementLink.MoveToRole"/>), and the section follows it. One who turns out to be a suspect is a victim here no more, as if
+    /// taken off the report: what was recorded of them would otherwise print as a victim's and stand for the victim the report still owes.
+    /// Saved with the change of role.
     /// </summary>
     public static async Task FollowAsync(IApplicationDbContext db, InvolvementLink from, InvolvementLink to, CancellationToken cancellationToken)
     {
         if (from is not NameInvolvement { OwnerType: InvolvementOwnerTypes.Incident })
             return;
         var section = await db.IncidentFamilyViolences.FirstOrDefaultAsync(s => s.IncidentId == from.OwnerId, cancellationToken);
-        section?.FollowVictim(from.Id, to.Id);
+        if (section is not null && (await SuspectRolesAsync(db, [to.RoleId], cancellationToken)).Count == 0)
+            section.FollowVictim(from.Id, to.Id);
     }
 }

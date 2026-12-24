@@ -135,7 +135,7 @@ public sealed class FamilyViolenceProtectionTests : FamilyViolenceHarness
 
         await using var db = CreateDb();
         var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.ActionType == "FamilyViolenceUpdated");
-        Assert.Equal((incidentId, "Family violence section changed: whether it is family violence, details, victims, notice to the victim."),
+        Assert.Equal((incidentId, "Family violence section changed: answers, notice to the victim, victims."),
             (row.AggregateId, row.Message));
         var said = $"{row.Message} {row.Payload}";
         foreach (var answer in new[] { "Yes", "Visible", "Unknown", "breath", "Officer", victim.ToString() })
@@ -154,6 +154,12 @@ public sealed class FamilyViolenceProtectionTests : FamilyViolenceHarness
                 Assert.DoesNotContain(answer, kept, StringComparison.OrdinalIgnoreCase);
         }
         Assert.Contains(Audit.Entries, e => e.EventType == nameof(GetFamilyViolenceQuery) && e.Subjects.Contains(AuditSubject.ById(AuditSubjects.Incident, incidentId)));
+
+        // Word for word what the same save says of a report that is not family violence.
+        var plain = await ReportAsync();
+        await SaveAsync(plain, new("No", Victims: [new(await OnReportAsync(plain, "Harlow", "Wren"), NoticeNotGiven: "Refused")]));
+        Assert.Equal(row.Message, (await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(r => r.ActionType == "FamilyViolenceUpdated" && r.AggregateId == plain)).Message);
     }
 
     /// <summary>A person whose name record is kept from the reader is not in the report's people for them, nor in the section, and their save says nothing of it.</summary>
@@ -162,6 +168,8 @@ public sealed class FamilyViolenceProtectionTests : FamilyViolenceHarness
     {
         var (incidentId, victim) = await AnsweredAsync(protectedVictim: false);
         await AssaultAsync(incidentId, "SE", await NameOfAsync(victim));
+        var recorded = Input(await ReadAsync(incidentId));
+        Assert.True((await SaveAsync(incidentId, recorded with { Victims = [recorded.Victims![0] with { Injury = "Serious" }] })).OrderMandatory);
         var other = await OnReportAsync(incidentId, "Harlow", "Wren");
         await HoldForCourtOrderAsync(AuditSubjects.Name, await NameOfAsync(victim));
         ActWith(Everything.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
@@ -183,10 +191,14 @@ public sealed class FamilyViolenceProtectionTests : FamilyViolenceHarness
             Assert.Equal((answer, 0), (saved.Answer, saved.Victims.Count));
         }
 
-        // Whoever may see them finds them as they were recorded.
+        await SaveAsync(incidentId, new("No"));
+
+        // Whoever may see them finds them as they were recorded, beside an answer under which nothing is said of a mandatory order.
         ActWith(Everything);
-        var kept = Assert.Single((await ReadAsync(incidentId)).Victims);
-        Assert.Equal((victim, "Visible", true), (kept.InvolvementId, kept.Injury, kept.BreathingImpeded));
+        var found = await ReadAsync(incidentId);
+        Assert.Equal(("No", false), (found.Answer, found.OrderMandatory));
+        var kept = Assert.Single(found.Victims);
+        Assert.Equal((victim, "Serious", true), (kept.InvolvementId, kept.Injury, kept.BreathingImpeded));
         Assert.NotNull(kept.NoticeGivenAt);
     }
 

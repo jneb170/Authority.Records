@@ -343,7 +343,7 @@ public sealed class FamilyViolenceTests
         Assert.Null(section.EarlierViolence);
         Assert.Equal([Victim], section.Entry(null).VictimList.Select(v => v.InvolvementId));
         var said = Assert.IsType<IncidentFamilyViolenceUpdatedDomainEvent>(Assert.Single(incident.DomainEvents));
-        Assert.Equal(["details", "victims", "notice to the victim"], said.ChangedParts);
+        Assert.Equal(["answers", "notice to the victim", "victims"], said.ChangedParts);
 
         // Taking the answer back takes the section back.
         Assert.True(Set(section, incident, FamilyViolenceEntry.Empty));

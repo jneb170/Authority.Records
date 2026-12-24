@@ -489,6 +489,26 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
             Assert.Empty(await PlacesOfPersonAsync(r, entry));
     }
 
+    /// <summary>Somebody who was no offender on the report is taken out of it: what the section says of the suspect is somebody else's, and stays.</summary>
+    [Fact]
+    public async Task What_the_family_violence_section_says_of_the_suspect_stays_when_a_victim_is_taken_out()
+    {
+        var r = await SharedReportAsync();
+        var other = await PutOnReportAsync(r.IncidentId, await CreateNameAsync("Marrow", "Tess", new DateTime(1980, 5, 6)), "Victim");
+        await SectionAsync(r.IncidentId, r.VictimEntry, other);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.VictimId, r.VictimEntry);
+        await ConfirmAsync(orderId);
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        var section = await db.IncidentFamilyViolences.AsNoTracking().SingleAsync(s => s.IncidentId == r.IncidentId);
+        Assert.Equal(("Yes", "Officer", true), (section.EarlierViolence, section.OrderRequestedBy, section.SuspectMilitary));
+        Assert.NotNull(section.MilitaryNoticeAtUtc);
+        Assert.Equal([other], section.Victims.Select(v => v.InvolvementId));
+    }
+
     [Fact]
     public async Task A_family_violence_section_goes_whole_with_its_report()
     {

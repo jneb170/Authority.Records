@@ -17,6 +17,14 @@ public static class FamilyViolenceCall
     /// </summary>
     private static readonly string[] TexasSections = ["22.01(b)(2)", "22.01(b-3)", "22.02(b)(1)", "25.07", "25.072", "25.11"];
 
+    /// <summary>
+    /// The roles of a report's suspects, whose entry is not a victim's: somebody who is both has an entry as each. Only these two, because a
+    /// role the agency made may be a victim's.
+    /// </summary>
+    private static readonly HashSet<string> SuspectRoles = new(StringComparer.OrdinalIgnoreCase) { "Suspect", "Arrestee" };
+
+    public static bool IsSuspectRole(string? role) => role is not null && SuspectRoles.Contains(role);
+
     public static bool IsSignaled(Incident incident, IEnumerable<StatuteSection> charges, StateProfile state) =>
         incident.TexasFamilyViolenceOverride == true
         || incident.Victims.SelectMany(v => v.RelationshipList).Any(r => IsFamilyOrHousehold(r.Code, state))

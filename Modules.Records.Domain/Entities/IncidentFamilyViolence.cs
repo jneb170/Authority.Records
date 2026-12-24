@@ -124,7 +124,7 @@ public sealed class IncidentFamilyViolence : AggregateRoot, IMultiTenant, IAgenc
         }
 
         SectionVersion = Guid.NewGuid();
-        incident.NoteFamilyViolence(entry.Answer, [.. changed.Select(FamilyViolenceFields.ChangeLabel).Distinct()], context);
+        incident.NoteFamilyViolence(entry.Answer, FamilyViolenceFields.ChangeLabels(changed), context);
         return true;
     }
 

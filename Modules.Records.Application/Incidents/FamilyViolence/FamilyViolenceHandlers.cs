@@ -51,7 +51,8 @@ public sealed class GetFamilyViolenceHandler(IApplicationDbContext db, TimeProvi
 
         return new FamilyViolenceDto(
             section.Answer, facts.Signaled, section.ChildrenPresent, section.DeadlyWeapon, section.EarlierViolence, section.OrderRequestedBy,
-            law is not null && section.OrderMandatory, section.FosterHome, Time(section.FosterHomeReportedAtUtc), section.SuspectMilitary,
+            // Under a "no" nothing here says so: a victim recorded before it, by whoever may see them, can still have the injury (D12).
+            law is not null && FamilyViolenceAnswers.Concerns(section.Answer) && section.OrderMandatory, section.FosterHome, Time(section.FosterHomeReportedAtUtc), section.SuspectMilitary,
             Time(section.MilitaryNoticeAtUtc),
             [.. section.VictimList
                 .Select(v => (Victim: v, Person: people[v.InvolvementId]))
@@ -74,6 +75,7 @@ public sealed class SaveFamilyViolenceHandler(
     : IRequestHandler<SaveFamilyViolenceCommand>
 {
     private const string NotOnReport = "Choose a person who is on this report.";
+    private const string Suspect = "A suspect is not listed as a victim. If they are also a victim, put them on the report as a victim too, and choose that entry.";
 
     public async Task Handle(SaveFamilyViolenceCommand request, CancellationToken cancellationToken)
     {
@@ -91,12 +93,16 @@ public sealed class SaveFamilyViolenceHandler(
         var unseen = people.Values.Where(p => p.Hidden).Select(p => p.InvolvementId).ToHashSet();
         var before = stored?.Entry(incident.FamilyViolenceAnswer) ?? FamilyViolenceEntry.Empty with { Answer = incident.FamilyViolenceAnswer };
         before = before with { Victims = [.. before.VictimList.Where(v => !unseen.Contains(v.InvolvementId))] };
+        var suspects = await FamilyViolenceSections.SuspectRolesAsync(
+            db, [.. victims.Select(v => people.GetValueOrDefault(v.InvolvementId)).OfType<FamilyViolenceSections.Person>().Select(p => p.RoleId).Distinct()], cancellationToken);
         var failures = new List<ValidationFailure>();
         for (var i = 0; i < victims.Count; i++)
         {
             // The same answer for a person of another report, one taken off this one, an organization, and one the caller may not see.
             if (!people.TryGetValue(victims[i].InvolvementId, out var person) || person.Hidden || !person.IsPerson)
                 failures.Add(Failure(FamilyViolenceFields.Person, i, NotOnReport));
+            else if (suspects.Contains(person.RoleId))
+                failures.Add(Failure(FamilyViolenceFields.Person, i, Suspect));
         }
         if (failures.Count > 0)
             throw new ValidationException(failures);
