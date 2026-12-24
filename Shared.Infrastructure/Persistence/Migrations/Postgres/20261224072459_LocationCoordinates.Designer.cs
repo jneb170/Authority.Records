@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261224043339_LocationCoordinates")]
+    [Migration("20261224072459_LocationCoordinates")]
     partial class LocationCoordinates
     {
         /// <inheritdoc />
@@ -9446,6 +9446,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("DraftedForUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -9859,6 +9862,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("DraftDueUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DraftTries")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid?>("DraftedForUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -9891,6 +9905,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("NoDraftReason")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
 
                     b.Property<string>("ProposedJson")
                         .IsRequired()
@@ -9937,6 +9955,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("CallId");
 
                     b.HasIndex("ConnectionId");
+
+                    b.HasIndex("DraftDueUtc")
+                        .HasFilter("\"DraftDueUtc\" IS NOT NULL");
 
                     b.HasIndex("AgencyId", "Status", "MadeUtc");
 
