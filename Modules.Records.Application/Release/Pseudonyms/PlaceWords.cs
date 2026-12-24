@@ -9,7 +9,6 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
-using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Release.Pseudonyms;
@@ -327,7 +326,7 @@ internal sealed partial class PlaceWords
         public void EnsureNoneRefused()
         {
             if (_tooManyNames)
-                throw new DomainException("location.place-name", LocationRules.TooManyNames);
+                throw new HiddenPlaceNamesException();
             if (_refused.Count > 0)
                 throw new ValidationException(_refused);
         }

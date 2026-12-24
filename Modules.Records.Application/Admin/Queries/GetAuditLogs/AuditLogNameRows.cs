@@ -46,7 +46,7 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// <para>
 /// The same holds of the locations: every one's changes are withheld, whether or not a protected person is named there
 /// (<c>ProtectedNameAuditLogTests</c> puts two through the same work), and a save refused because it changed a text in which a name is hidden,
-/// which only such a place refuses, is left out. A view of a location, or a download of a file on it, says its number and nothing it holds, and
+/// or left no room for a hidden name, which only such a place refuses, is left out. A view of a location, or a download of a file on it, says its number and nothing it holds, and
 /// keeps its text.
 /// </para>
 /// </remarks>
@@ -114,6 +114,9 @@ internal static class AuditLogNameRows
     /// <summary>How the payload of a refused save of a location says that it changed a text in which something is hidden from whoever sent it.</summary>
     private const string RefusedForAHiddenText = "\"" + PseudonymScreens.TextWithheldCode + "\"";
 
+    /// <summary>How it says that the names sent left no room for one that is hidden from whoever sent them.</summary>
+    private const string RefusedForHiddenNames = "\"" + nameof(HiddenPlaceNamesException) + "\"";
+
     /// <summary>A print, a download or an export handed over, typed as the record it is of: no change to one.</summary>
     private static readonly string OutputRecorded = AuditEventTypeFormatter.FromType(typeof(RecordOutputRecordedDomainEvent));
 
@@ -161,7 +164,8 @@ internal static class AuditLogNameRows
     /// goes with them. (So would a reference read's row be; none names a name, which <c>NameRowTests</c> holds.)</item>
     /// <item>Only a file a pseudonym withholds is refused as one (<see cref="AttachmentWithheldException"/>), is cleared, or is
     /// refused that.</item>
-    /// <item>Only a location whose text hides a name from whoever saves it refuses that text's change; the same save of any other goes through.</item>
+    /// <item>Only a location that hides a name from whoever saves it refuses the change of a text that holds one, or a list of names that would fit
+    /// without it (<see cref="HiddenPlaceNamesException"/>); the same save of any other goes through.</item>
     /// </list>
     /// Every page of the log runs this over every row its filters leave, so it asks for a row's own columns and the files on
     /// names (a set PostgreSQL reads once), never for the records each row lists.
@@ -172,7 +176,8 @@ internal static class AuditLogNameRows
         var nameTypes = NameTypes;
         var clearances = ClearancesOfProtectedNames;
         var files = FilesOnNames(db);
-        return query.Where(x => !(x.RecordType == AuditSubjects.Location && x.Category == AuditCategories.Command && x.Payload.Contains(RefusedForAHiddenText))
+        return query.Where(x => !(x.RecordType == AuditSubjects.Location && x.Category == AuditCategories.Command
+                && (x.Payload.Contains(RefusedForAHiddenText) || x.Payload.Contains(RefusedForHiddenNames)))
             && !(
             (clearances.Contains(x.EventType)
                 || (x.Category == AuditCategories.Command && x.Outcome == AuditOutcomes.Succeeded)

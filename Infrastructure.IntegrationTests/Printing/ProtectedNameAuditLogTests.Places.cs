@@ -19,6 +19,7 @@ using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.Printing;
 
@@ -44,7 +45,7 @@ public sealed partial class ProtectedNameAuditLogTests
     /// What records staff do with a person's home, the same for each: recorded under their name, recorded again (asked about, then confirmed as
     /// another place), locked, saved by both forms and by one who read an older copy, taken over, deleted and restored, read; and then by a user
     /// who may not see a protected victim's name, whose first save is refused. At a protected person's home they also change the text that hides
-    /// the name, which no other home refuses.
+    /// the name, and send as many names as a location can have, which no other home refuses.
     /// </summary>
     private async Task<Homes> WorkOnHomeAsync(Guid nameId, string surname, string street)
     {
@@ -86,7 +87,13 @@ public sealed partial class ProtectedNameAuditLogTests
             PlaceNames: shown.PlaceNames, Comments: shown.Comments, Address: shown.Address, Floors: 2, ExpectedVersion: shown.Version);
         await Assert.ThrowsAsync<ValidationException>(() => Send(theirs with { Comments = new string('x', 5000) }));
         if (shown.Comments!.Contains(PseudonymText.Withheld))
+        {
             await Assert.ThrowsAsync<ValidationException>(() => Send(theirs with { Comments = $"{shown.Comments} Dog in yard." }));
+            await Assert.ThrowsAsync<HiddenPlaceNamesException>(() => Send(theirs with
+            {
+                PlaceNames = [.. Enumerable.Range(1, LocationPlaceName.MaxPerLocation).Select(i => $"Unit {i} of the row")],
+            }));
+        }
         await Send(theirs);
         await Send(new ReleaseLocationLockCommand(id));
         return new Homes(id, number, twin, twinNumber);
@@ -110,18 +117,19 @@ public sealed partial class ProtectedNameAuditLogTests
         Assert.Contains(changes, r => r.ActionType == "Updated" && r.Payload.Contains($"{Surname} farm") && r.Payload.Contains($"mother of {Surname}"));
         Assert.Contains(changes, r => r.ActionType == "LockOverridden" && r.Message.Contains($"{Surname} is on the phone"));
         Assert.Contains(changes, r => r.AggregateId == homes.Twin && r.ActionType == "Created" && r.Payload.Contains(homes.Id.ToString()));
-        Assert.Equal([AuditOutcomes.Rejected, AuditOutcomes.Rejected, AuditOutcomes.Rejected, AuditOutcomes.Rejected],
-            changes.Where(r => r.Category == AuditCategories.Command).Select(r => r.Outcome));
-        // Refused because a name is hidden in the text: a row that no other home gets.
-        var telling = Assert.Single(changes, r => r.Payload.Contains(PseudonymScreens.TextWithheldCode));
+        Assert.Equal(Enumerable.Repeat(AuditOutcomes.Rejected, 5), changes.Where(r => r.Category == AuditCategories.Command).Select(r => r.Outcome));
+        // Refused because a name is hidden in the text, or beside the names that were sent: rows that no other home gets.
+        var telling = changes.Where(r => r.Payload.Contains(PseudonymScreens.TextWithheldCode) || r.Payload.Contains(nameof(HiddenPlaceNamesException)))
+            .Select(r => r.Id).ToHashSet();
+        Assert.Equal(2, telling.Count);
 
         AsCommand();
         var shown = await RowsAsync();
-        Assert.DoesNotContain(telling.Id, shown.Keys);
+        Assert.DoesNotContain(shown.Keys, telling.Contains);
         Assert.Equal(3, (await Send(new GetJurisdictionAuditLogsQuery(
             Search() with { RecordType = AuditSubjects.Location, Outcome = AuditOutcomes.Rejected }))).TotalCount);
         var all = changes;
-        changes = [.. changes.Where(r => r.Id != telling.Id)];
+        changes = [.. changes.Where(r => !telling.Contains(r.Id))];
         Assert.All(changes, r => AssertDetailsWithheld(r, shown[r.Id]));
         // Which location, who and when stay, and its number finds them.
         var found = await RowsAsync(Search(number: homes.Number, type: AuditSubjects.Location));
@@ -162,9 +170,9 @@ public sealed partial class ProtectedNameAuditLogTests
         var victims = await WorkOnHomeAsync(victim, Surname, "Harborview Ln");
         var bystanders = await WorkOnHomeAsync(bystander, "Bystanderson", "Lakeside Dr");
 
-        // As stored they do differ: only at the victim's was a text hidden from whoever changed it.
+        // As stored they do differ: only at the victim's was a text, and a name, hidden from whoever changed them.
         var stored = ChangesToPlaces(await InFullAsync());
-        Assert.Equal(1, stored.Count(victims.Have) - stored.Count(bystanders.Have));
+        Assert.Equal(2, stored.Count(victims.Have) - stored.Count(bystanders.Have));
 
         AsCommand();
         var shown = await RowsAsync();
