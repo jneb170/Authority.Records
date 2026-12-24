@@ -189,8 +189,9 @@ public sealed class UserManagementService(
         // Resolved per call, in a scope of its own, as every lookup of this service is: it takes no context of its own.
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+        var organization = Organization(scope);
         var refusal = UserRoleAssignmentRule.Refusal(
-            rolePermissions, await GetCallerAccountAsync(scope), callerAgencies, list, RoleDays.ForGood(Organization(scope)));
+            rolePermissions, organization, await GetCallerAccountAsync(scope), callerAgencies, list, RoleDays.ForGood(organization));
         return refusal is null
             ? null
             : IdentityResult.Failed(new IdentityError { Code = UserRoleAssignmentRule.RoleNotHeldCode, Description = refusal });
@@ -245,6 +246,7 @@ public sealed class UserManagementService(
     {
         using var scope = serviceScopeFactory.CreateScope();
         await RoleAssignments.WithdrawAllAsync(accounts.Context, userId, agencies, Organization(scope).TodayIn,
+            scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().NameOf,
             Guid.TryParse(await GetCallerIdAsync(), out var callerId) ? callerId : Guid.Empty, Now(accounts));
     }
 

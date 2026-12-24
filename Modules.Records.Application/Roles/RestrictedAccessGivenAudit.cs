@@ -82,7 +82,7 @@ public static class RestrictedAccessGivenAudit
         foreach (var given in ByAgency(roles, assigner, refusable, days))
         {
             if ((await separation.ReadAsync(given.AgencyId, cancellationToken)).UserAdminRestrictedMode == SeparationModes.Enforce)
-                enforced.Add((given.Roles, given.Permissions));
+                enforced.Add((given.Roles.Select(r => UserRoleAssignmentRule.Named(roles, given.AgencyId, r)).ToList(), given.Permissions));
         }
         if (enforced.Count == 0)
             return null;
@@ -153,6 +153,9 @@ public static class RestrictedAccessGivenAudit
         {
             foreach (var (agencyId, given, permissions, mode) in byAgency)
             {
+                // A role of the agency's own by its key and its name, as the assignment's own row names it (1.3R, R24).
+                var named = string.Join(", ", given.Select(r =>
+                    UserRoleAssignmentRule.Named(roles, agencyId, r) is var name && name == r ? r : $"{r} (\"{name}\")"));
                 await writer.WriteAsync(new AuditAccessEntry
                 {
                     Category = AuditCategories.Account,
@@ -183,13 +186,13 @@ public static class RestrictedAccessGivenAudit
                     Message = kind switch
                     {
                         RestrictedAccessGrant.SignInReset =>
-                            $"Sign-in reset for a user whose role {string.Join(", ", given)} holds restricted access the administrator "
+                            $"Sign-in reset for a user whose role {named} holds restricted access the administrator "
                             + $"does not hold ({string.Join(", ", permissions)}), under D27's Warn mode.",
                         RestrictedAccessGrant.Reactivation =>
-                            $"Account reactivated for a user whose role {string.Join(", ", given)} holds restricted access the "
+                            $"Account reactivated for a user whose role {named} holds restricted access the "
                             + $"administrator does not hold ({string.Join(", ", permissions)}), under D27's Warn mode.",
                         _ =>
-                            $"Role {string.Join(", ", given)} given with restricted access the administrator does not hold "
+                            $"Role {named} given with restricted access the administrator does not hold "
                             + $"({string.Join(", ", permissions)}), under D27's {mode} mode.",
                     },
                     Payload = JsonSerializer.Serialize(new { targetUserId, roles = given, permissions }),

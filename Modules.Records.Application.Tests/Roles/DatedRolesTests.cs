@@ -79,7 +79,7 @@ public sealed class DatedRolesTests
         Assert.Equal(PermissionScope.Unit, Held(0, null));
         Assert.Empty(UserRoleAssignmentRule.HeldThroughout(roles, null, North, new RoleDays(Today, null)));
 
-        string? Refusal(int from, int? to) => UserRoleAssignmentRule.Refusal(roles, account, new HashSet<Guid> { North }, [(Reaches.Wide, North)],
+        string? Refusal(int from, int? to) => UserRoleAssignmentRule.Refusal(roles, new AgencyDays(), account, new HashSet<Guid> { North }, [(Reaches.Wide, North)],
             _ => new RoleDays(Today.AddDays(from), to is { } last ? Today.AddDays(last) : null), inOneAgency: true);
         Assert.Null(Refusal(0, 5));
         foreach (var refused in new[] { Refusal(0, 6), Refusal(0, null), Refusal(6, 7) })
@@ -88,8 +88,10 @@ public sealed class DatedRolesTests
             Assert.EndsWith("A role you hold until a date can't be given for longer than you hold it.", refused);
         }
         // Somebody whose own roles have no last day is told nothing about one.
-        Assert.DoesNotContain("until a date", UserRoleAssignmentRule.Refusal(roles, Account([Reaches.Narrow]), new HashSet<Guid> { North },
-            [(Reaches.Wide, North)], _ => new RoleDays(Today, null), inOneAgency: true));
+        // Nor somebody whose dated role is over, or grants none of what is missing.
+        foreach (var own in new[] { Account([Reaches.Narrow]), Account([Reaches.Narrow], For(Reaches.Wide, -9, -1)), Account([Reaches.Narrow], For(Reaches.Narrow, 0, 5)) })
+            Assert.DoesNotContain("until a date", UserRoleAssignmentRule.Refusal(roles, new AgencyDays(), own, new HashSet<Guid> { North },
+                [(Reaches.Wide, North)], _ => new RoleDays(Today, null), inOneAgency: true));
     }
 
     [Fact]

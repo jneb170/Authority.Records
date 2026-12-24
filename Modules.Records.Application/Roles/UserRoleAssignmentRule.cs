@@ -164,6 +164,7 @@ public static class UserRoleAssignmentRule
     /// or null when the assigner may make every one of them.
     /// </summary>
     /// <param name="roles">Each agency's roles.</param>
+    /// <param name="organization">Today in each agency.</param>
     /// <param name="assigner">The assigner as stored; null, who holds nothing, when the store has no account for them.</param>
     /// <param name="assignerAgencies">The agencies the assigner reaches (<see cref="Reach"/>).</param>
     /// <param name="grants">Each role the user would newly hold in each agency.</param>
@@ -171,22 +172,26 @@ public static class UserRoleAssignmentRule
     /// <param name="inOneAgency">The role is assigned in one agency, so the refusal does not speak of the user's others.</param>
     public static string? Refusal(
         IAgencyRolePermissions roles,
+        IUserOrganization organization,
         UserRoleAccount? assigner,
         IReadOnlySet<Guid> assignerAgencies,
         IEnumerable<(string Role, Guid AgencyId)> grants,
         Func<Guid, RoleDays> days,
         bool inOneAgency = false)
     {
-        var (notIn, unheld) = Check(roles, assigner, assignerAgencies, grants, days);
+        var given = grants.ToList();
+        var (notIn, unheld) = Check(roles, assigner, assignerAgencies, given, days);
         if (notIn.Count > 0)
             return $"This user also belongs to an agency where you don't manage users, so you can't give them {Roles(notIn)} there. "
                    + "Ask an administrator who manages users in all of their agencies.";
         if (unheld.Count > 0)
         {
             var refusal = $"You can only give a user a role whose permissions you hold yourself{(inOneAgency ? "" : " in each of their agencies")}. "
-                          + string.Join(" ", unheld.Select(r => $"The {r.Key} role grants permissions you don't hold: {string.Join(", ", r.Value)}."));
-            // Somebody who holds the role now may wonder why: their own ends first.
-            return assigner?.Assignments.Any(a => a.EndsOn is not null && assignerAgencies.Contains(a.AgencyId)) == true
+                          + string.Join(" ", unheld.Select(r =>
+                              $"The {(inOneAgency ? Named(roles, given[0].AgencyId, r.Key) : r.Key)} role grants permissions you don't hold: {string.Join(", ", r.Value)}."));
+            // Somebody who holds one of them today may wonder why: their own role ends first.
+            var today = Check(roles, assigner, assignerAgencies, given, RoleDays.Today(organization)).Unheld;
+            return unheld.Any(r => r.Value.Count > (today.TryGetValue(r.Key, out var now) ? now.Count : 0))
                 ? refusal + " A role you hold until a date can't be given for longer than you hold it."
                 : refusal;
         }
@@ -265,6 +270,13 @@ public static class UserRoleAssignmentRule
         account.Agencies.Where(a => a != Guid.Empty).Distinct()
             .SelectMany(agency => account.RolesFrom(agency, organization.TodayIn(agency)).Select(role => (role, agency)))
             .ToList();
+
+    /// <summary>
+    /// <paramref name="role"/> as a refusal or a warning names it: a role of the agency's own by its name, since its key says
+    /// nothing to anybody, and a default role by its key, as everywhere before there were others.
+    /// </summary>
+    public static string Named(IAgencyRolePermissions roles, Guid agencyId, string role) =>
+        RoleNames.Agency.Contains(role, StringComparer.Ordinal) ? role : roles.NameOf(agencyId, role);
 
     private static (SortedSet<string> NotIn, SortedDictionary<string, SortedSet<string>> Unheld) Check(
         IAgencyRolePermissions roles,

@@ -78,7 +78,7 @@ public sealed class UserRoleAssignment(
         var (caller, reach) = await CallerAsync(cancellationToken);
         var agencies = agenciesAfter.Where(a => a != Guid.Empty).Distinct().ToList();
         var grants = add.SelectMany(role => agencies.Select(agency => (role, agency))).ToList();
-        if (UserRoleAssignmentRule.Refusal(roles, caller, reach, grants, RoleDays.ForGood(organization)) is { } refusal)
+        if (UserRoleAssignmentRule.Refusal(roles, organization, caller, reach, grants, RoleDays.ForGood(organization)) is { } refusal)
             Refuse(UserRoleAssignmentRule.RoleNotHeldCode, refusal);
 
         // A role taken away is held to Q2's comparison over every role the user holds now, in every agency they belong to now

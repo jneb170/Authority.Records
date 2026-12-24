@@ -378,7 +378,7 @@ public sealed class RoleAssignmentTests : IDisposable
     {
         using var scope = _provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-        await RoleAssignments.WithdrawAllAsync(db, user.ToString("D"), agencies, _days.TodayIn, Admin, new DateTime(2026, 12, 15, 18, 0, 0, DateTimeKind.Utc));
+        await RoleAssignments.WithdrawAllAsync(db, user.ToString("D"), agencies, _days.TodayIn, (_, role) => $"Named {role}", Admin, new DateTime(2026, 12, 15, 18, 0, 0, DateTimeKind.Utc));
         await db.SaveChangesAsync();
     }
 

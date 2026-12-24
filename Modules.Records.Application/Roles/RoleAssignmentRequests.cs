@@ -69,7 +69,7 @@ public sealed class RoleAssignmentRequests(
         var (caller, reach) = await rules.CallerAsync(cancellationToken);
         IReadOnlyList<(string Role, Guid AgencyId)> grants = [(role, agencyId)];
         RoleDays Days(Guid _) => new(startsOn, endsOn);
-        if (UserRoleAssignmentRule.Refusal(roles, caller, reach, grants, Days, inOneAgency: true) is { } refusal)
+        if (UserRoleAssignmentRule.Refusal(roles, organization, caller, reach, grants, Days, inOneAgency: true) is { } refusal)
             throw new UnauthorizedAccessException(refusal);
         await rules.ThrowIfRestrictedAccessEnforcedAsync(caller, grants, RestrictedAccessGrant.RoleGiven, cancellationToken, Days);
         await rules.ThrowIfConflictsAsync(

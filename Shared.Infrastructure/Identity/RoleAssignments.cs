@@ -136,9 +136,10 @@ public sealed class RoleAssignments(IServiceScopeFactory scopes, TimeProvider? t
     /// ever done without the other.
     /// </summary>
     /// <param name="todayIn">Today in an agency's time zone.</param>
+    /// <param name="nameOf">An agency's name for a role, which the audit row says beside the key (R24).</param>
     public static async Task WithdrawAllAsync(
-        AuthDbContext db, string userId, IReadOnlyCollection<Guid>? agencies, Func<Guid, DateOnly> todayIn, Guid byUserId, DateTime nowUtc,
-        CancellationToken cancellationToken = default)
+        AuthDbContext db, string userId, IReadOnlyCollection<Guid>? agencies, Func<Guid, DateOnly> todayIn, Func<Guid, string, string> nameOf,
+        Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
         if (agencies is { Count: 0 })
             return;
@@ -148,8 +149,10 @@ public sealed class RoleAssignments(IServiceScopeFactory scopes, TimeProvider? t
         foreach (var assignment in open.Where(a => agencies is null || agencies.Contains(a.AgencyId)))
         {
             var today = todayIn(assignment.AgencyId);
-            if (assignment.LastsUntil(today))
-                assignment.Withdraw(today, byUserId, nowUtc);
+            if (!assignment.LastsUntil(today))
+                continue;
+            assignment.Note = new RoleAssignmentNote(nameOf(assignment.AgencyId, assignment.RoleKey), []);
+            assignment.Withdraw(today, byUserId, nowUtc);
         }
     }
 

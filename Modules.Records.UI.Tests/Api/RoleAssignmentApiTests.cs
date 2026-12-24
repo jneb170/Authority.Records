@@ -243,6 +243,11 @@ public sealed class RoleAssignmentApiTests(ApiTestHost host) : IClassFixture<Api
 
         var target = await host.CreateUserAsync(RoleNames.Officer, agency);
         var officers = await GivenAsync(desk, target, Give(RoleNames.Officer, today, today.AddDays(5)));
+        // D37: nor gives what they never held. The role is named as people know it, and nothing is said of days.
+        var approver = await MakeRoleAsync(admin, "Shift approver", Permissions.IncidentRead, Permissions.IncidentApprove);
+        var refused = await DetailAsync(await desk.PostAsync(RolesUrl(target), Give(approver, today)), HttpStatusCode.Forbidden);
+        Assert.Contains($"The Shift approver role grants permissions you don't hold: {Permissions.IncidentApprove}", refused);
+        Assert.DoesNotContain("until a date", refused);
         // From next month the person is an administrator: from now on somebody at the desk takes nothing from them.
         await GivenAsync(admin, target, Give(RoleNames.Admin, today.AddDays(30), confirm: true));
 
@@ -332,8 +337,49 @@ public sealed class RoleAssignmentApiTests(ApiTestHost host) : IClassFixture<Api
         using var scope = host.Services.CreateScope();
         Assert.All(await scope.ServiceProvider.GetRequiredService<IRoleAssignments>().OfUserAsync(agency, target.UserId),
             a => Assert.True(a.RevokedAtUtc is not null || a.CancelledAtUtc is not null));
-        Assert.Equal(3, (await host.AuditRowsOfAsync(adminAccount.UserId))
-            .Count(r => r.ActionType == AccountActions.RoleRevoked && r.AgencyId == agency && r.Payload.Contains("AssignmentId")));
+        // Each row names the role as one revoked by hand does (R24).
+        Assert.Equal(["Role Command (\"Command staff\")", "Role Supervisor (\"Patrol supervisor\")", "Role Supervisor (\"Patrol supervisor\")"],
+            (await host.AuditRowsOfAsync(adminAccount.UserId))
+                .Where(r => r.ActionType == AccountActions.RoleRevoked && r.AgencyId == agency && r.Payload.Contains("AssignmentId"))
+                .Select(r => r.Message[..r.Message.IndexOf(" in agency", StringComparison.Ordinal)]).Order());
+    }
+
+    [Fact]
+    public async Task Nobody_is_taken_out_of_an_agency_by_somebody_who_holds_less_than_they_do_there()
+    {
+        // The owner's ruling of 13 December, about 16:09, Q1 (#706): their role would end there, as if it were taken away.
+        var home = await AgencyAsync("Desk Home Police");
+        var other = await AgencyAsync("Desk Other Police");
+        var today = await host.AgencyTodayAsync(other);
+        using var homeAdmin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, home));
+        var adminAccount = await host.CreateUserAsync(RoleNames.Admin, other);
+        await host.AddMembershipAsync(adminAccount.UserId, home);
+        using var admin = await host.SignedInAsync(adminAccount);
+        admin.StateAgency(other);
+        var deskAccount = await host.CreateUserAsync(RoleNames.Officer, home);
+        await host.AddMembershipAsync(deskAccount.UserId, other);
+        foreach (var its in new[] { homeAdmin, admin })
+            await GivenAsync(its, deskAccount, Give(await MakeRoleAsync(its, "User desk", Permissions.AdminUsers, Permissions.ConfigRead), today, confirm: true));
+        using var desk = await host.SignedInAsync(deskAccount);
+        desk.StateAgency(home);
+
+        var target = await host.CreateUserAsync(RoleNames.Officer, home);
+        await host.AddMembershipAsync(target.UserId, other);
+        // From next month they supervise the other agency, which the desk's roles don't reach.
+        await GivenAsync(admin, target, Give(RoleNames.Supervisor, today.AddDays(30), confirm: true));
+
+        Assert.Equal(UserRoleAssignmentRule.HoldsMoreAgencyTakenAway, await DetailAsync(
+            await desk.PutAsync($"/api/v1/users/{target.UserId}", Save(target, home, [])), HttpStatusCode.Forbidden));
+        Assert.Equal([RoleNames.Officer], RolesOf(other, target));
+        Assert.Equal("Upcoming", Assert.Single(await AssignmentsAsync(admin, target)).GetProperty("state").GetString());
+
+        // Somebody who holds no more there than the desk does may leave it, and an administrator takes anybody out.
+        var officer = await host.CreateUserAsync(RoleNames.Officer, home);
+        await host.AddMembershipAsync(officer.UserId, other);
+        Assert.Equal(HttpStatusCode.NoContent, (await desk.PutAsync($"/api/v1/users/{officer.UserId}", Save(officer, home, []))).StatusCode);
+        Assert.Empty(RolesOf(other, officer));
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{target.UserId}", Save(target, home, []))).StatusCode);
+        Assert.Empty(RolesOf(other, target));
     }
 
     [Fact]

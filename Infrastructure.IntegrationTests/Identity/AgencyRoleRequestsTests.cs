@@ -16,6 +16,7 @@ using Modules.Records.Application.Roles.Commands.RetireAgencyRole;
 using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
 using Modules.Records.Application.Roles.Commands.UpdateAgencyRole;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
+using Modules.Records.Application.Tests.Roles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -582,11 +583,14 @@ public sealed class AgencyRoleRequestsTests : IDisposable
 
         var dispatcher = new UserRoleAccount(Guid.NewGuid(), JurisdictionId, AgencyA, IsActive: true, [RoleNames.Dispatcher], [AgencyA]);
         static RoleDays Days(Guid agency) => new(new DateOnly(2026, 12, 14), null);
-        var refused = UserRoleAssignmentRule.Refusal(roles, dispatcher, new HashSet<Guid> { AgencyA }, [(RoleNames.Officer, AgencyA)], Days);
+        var refused = UserRoleAssignmentRule.Refusal(roles, new AgencyDays(), dispatcher, new HashSet<Guid> { AgencyA }, [(RoleNames.Officer, AgencyA)], Days);
         Assert.NotNull(refused);
         Assert.Contains($"The {RoleNames.Officer} role grants permissions you don't hold", refused);
         Assert.Equal([Permissions.RestrictedJuvenile],
             UserRoleAssignmentRule.RestrictedAccessGiven(roles, dispatcher, [(juvenile.RoleName, AgencyA)], Days));
+        // A refusal or a warning names a role of the agency's own as people know it, never by its key.
+        Assert.Equal("Youth detective", UserRoleAssignmentRule.Named(roles, AgencyA, juvenile.RoleName));
+        Assert.Equal(RoleNames.Officer, UserRoleAssignmentRule.Named(roles, AgencyA, RoleNames.Officer));
     }
 
     [Fact]
