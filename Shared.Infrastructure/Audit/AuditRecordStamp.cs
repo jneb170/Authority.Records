@@ -13,8 +13,8 @@ namespace Shared.Infrastructure.Audit;
 /// Stamps each audit row a save adds with the restrictable record it is about (roadmap 1.3, PR 4c,
 /// <see cref="AuditLogReadModel.RestrictedRecordId"/>), while what the row is about can still be read as it was: an
 /// incident, arrest, citation or field contact named by id is stamped when the row is built; this finds the rest. A row naming its
-/// record by number only is resolved in the row's agency, and one of no agency (a platform administrator's) in any, since no two agencies'
-/// records of a type share a number; a row whose payload names an owner or an incident, arrest,
+/// record by number only is resolved in the row's agency; one of no agency (a platform administrator's) stays unstamped, because the stamp would
+/// tell whoever typed the number that there is such a record and what it carries, and the audit viewer tells it by the number; a row whose payload names an owner or an incident, arrest,
 /// citation or field contact takes that; a row about a part of a record (a case, its task, activity entry or filing, a narrative, a person
 /// or item on a report, a photo, an attachment, a victim's pseudonym, a release copy) takes the part's record as it is now, so a refused
 /// command naming only the part is withheld as a refused view of the record is (roadmap 1.4, #500). A row about a detail of a name in the
@@ -61,7 +61,7 @@ internal static class AuditRecordStamp
                     row.StampRestrictedRecord(own);
                 else if (row.AggregateId != Guid.Empty)
                     row.StampRestrictedRecord(row.AggregateId);
-                else if (row.RecordNumber is not null)
+                else if (row.RecordNumber is not null && row.AgencyId is not null)
                     byNumber.Add(row);
                 continue;
             }
@@ -189,7 +189,7 @@ internal static class AuditRecordStamp
         return owners;
     }
 
-    /// <summary>A row naming an incident, arrest, citation or field contact by number only, resolved in the row's own agency; in any for one of no agency.</summary>
+    /// <summary>A row naming an incident, arrest, citation or field contact by number only, resolved in the row's own agency.</summary>
     private static async Task StampByNumberAsync(DbContext db, List<AuditLogReadModel> rows, CancellationToken cancellationToken)
     {
         foreach (var group in rows.GroupBy(r => (r.RecordType, r.AgencyId)))
