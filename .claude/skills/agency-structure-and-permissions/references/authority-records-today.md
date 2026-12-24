@@ -151,8 +151,7 @@ again) follows the default, including permissions later added to it. Since 1.3R 
 a row has a `Kind` (`Default`, or `Custom` for a role the agency made, keyed `custom-` and twelve letters and digits,
 which always stores its grants and never follows a default), a name and description of the agency's own, a `BasedOn`
 default, `RetiredAtUtc` (a retired role grants nothing) and `DefaultsSeen`; the checks walk the agency's active roles
-(`IAgencyRolePermissions.ActiveRoles`), not `RoleNames.All`, and nobody holds a custom role until 1.3R PR 5b gives
-roles by assignment. The order of the roles (`RoleOrder`) and what an agency gives a role of the settings of how the product
+(`IAgencyRolePermissions.ActiveRoles`), not `RoleNames.All`. A custom role is held by a dated assignment only (1.3R PR 5b). The order of the roles (`RoleOrder`) and what an agency gives a role of the settings of how the product
 starts (`AgencyRoleSettings`, roadmap 3.11 PR 10) decide nothing about access: `SettingsTableAccessTests` lists who may read them. The grants and reset requests over the API take custom roles and refuse a change that gives
 restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess` (R10). Since its second part an administrator creates a role (empty, or a copy, which is a grant held to D37,
 the separation rules and R10), names and describes any role (R4: no default's key or code name nor `Super`, unique in
@@ -174,9 +173,16 @@ accepted at the default's scope (`PendingDefaults`; the one exception to D37: ou
 audit, into a role the editor does not hold), and `POST /api/v1/roles/preview` says in plain words what a role can see and do.
 Since 1.3 PR 5 a stored grant may carry a scope (`permission@scope`); the role's screen sets
 them through `/api/v1/roles`, and creates, copies, renames, retires and reinstates roles, accepts what a default gained, and
-warns before taking away what the editor could not give back, naming who could (1.3R PR 6). Not yet: per-agency or
-dated role assignments (a user's roles are still Identity roles, the same in every agency they belong to; 1.3R PR 5b adds
-assignments to `UserRoleAccount.RolesIn`, which every check answers from).
+warns before taking away what the editor could not give back, naming who could (1.3R PR 6).
+
+**Role assignments with dates (1.3R PR 5b, first part).** Beside a user's standing roles (Identity roles, the same in every agency
+they belong to), a role, default or the agency's own, can be given in one agency from today or a later day, until a last day or for
+good (`RoleAssignment` in the accounts database). `UserRoleAccount.RolesIn(agency, day)` holds both, and every check answers from it for
+the agency's own day (`IUserAgencyRoles`), so a role starts and ends by itself. It is ended (only nearer), revoked at once or
+cancelled before it starts; a role given or taken today also ends the person's sessions. Nobody gives what they do not hold on every
+day they give it for, nor puts into a role what they hold only until a date. Leaving an agency ends what was given there. Through the API until
+the person screen (PR 7). Not yet: the last-administrator rule counts standing roles only (5b-2), and standing roles are not
+per agency (PR 8a).
 
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
 permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,
@@ -478,7 +484,7 @@ settings (D20, CJIS AU-9(4)).
 
 | Gap | Consequence |
 |---|---|
-| Roles cannot be created, renamed or retired, and role assignments are not per agency or dated | An agency can retune the default roles but not add a "Reserve officer"; a multi-agency user has the same roles everywhere |
+| Standing roles are the same in every agency a user belongs to; only a role given for dates is one agency's | A multi-agency user has the same standing roles everywhere (1.3R PR 8a) |
 | Scopes set through the API only (1.3 PR 5) | Reads, restricted access and every command on a record take a scope, but the pages and React screens still offer most commands by permission alone (the server refuses one outside the user's scope), and there is no screen for roles and scopes until 1.3R |
 | No organisation structure | No routing of approvals, no unit queues |
 | Separation of duties is a catalogue, enforced where it is listed (1.3 PR 7c) | `SeparationRules` lists no-self-assignment (fixed), author versus approver and closure requester versus approver (the self-approval settings), user administration versus restricted access (Off, Warn, Enforce) and the agency's own permission pairs (`/api/v1/permission-conflicts`); there is no screen for them until 1.3R, and evidence custody (1.11) and release (1.19) pairs come with those items |
