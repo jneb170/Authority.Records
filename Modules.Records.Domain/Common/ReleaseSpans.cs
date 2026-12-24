@@ -94,7 +94,7 @@ public sealed record ReleaseNameFinds(
 
 /// <summary>
 /// Finds what a release copy must withhold from a free text whatever the clerk decides (D15): every whole-word,
-/// case-insensitive occurrence of a protected person's recorded names, aliases, full name, street line and phone; every
+/// case-insensitive occurrence of a protected person's recorded names, aliases and full name (a figure typed onto it or not), street line and phone; every
 /// recorded licence, ID and social security number of anyone on the record, and every plate and VIN of a vehicle on it (Texas:
 /// Gov't Code 552.130); and the patterns of social security numbers, e-mail addresses (552.137), card numbers passing the Luhn
 /// check (552.136) and VINs passing their check digit. It errs
@@ -312,16 +312,19 @@ public static class ReleaseSpanFinder
         : GeoCoordinates.TryRead(term.Text, out var latitude, out var longitude) ? PointPatterns(term.Text, latitude, longitude)
         : NamePatterns(FoldApostrophes(term.Text));
 
-    /// <summary>A term word for word, as <see cref="ProtectedTerm.IsExact"/> says; nothing for a term too short to look for.</summary>
-    public static IEnumerable<Regex> ExactPattern(string term)
+    /// <summary>
+    /// A term word for word, as <see cref="ProtectedTerm.IsExact"/> says, a figure typed onto a word or not (<see cref="Phrase"/>); nothing for a
+    /// term too short to look for.
+    /// </summary>
+    /// <param name="isKept">The term is somebody else's whole name, which stays (<see cref="Phrase"/>).</param>
+    public static IEnumerable<Regex> ExactPattern(string term, bool isKept = false)
     {
         var parts = term.Split(',').Select(p => p.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
             .Where(p => p.Length > 0).ToArray();
         // A lone initial ("J." or "J") is too short to look for: it would match every other initial.
         if (parts.Length == 0 || (parts.Length == 1 && parts[0].Length == 1 && parts[0][0].Trim('.').Length < 2))
             yield break;
-        var body = string.Join(@"\s*,\s*", parts.Select(words => string.Join(@"\s+", words.Select(Regex.Escape))));
-        yield return new Regex($@"(?<![\p{{L}}\p{{N}}]){body}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+        yield return Phrase(parts.SelectMany(words => words.Select((word, i) => (i == 0 ? Comma : @"\s+", word))).ToList(), isKept: isKept);
     }
 
     /// <summary>Curly and modifier apostrophes as straight ones, character for character, so positions are unchanged.</summary>
@@ -330,9 +333,10 @@ public static class ReleaseSpanFinder
 
     /// <summary>
     /// A name or street line as whole words, any case, any run of spaces or commas between them, a word's closing full
-    /// stop optional ("Ln." also matches "Ln,"); and each part of a one-word hyphenated name on its own ("Garcia-Lopez"
-    /// also matches "Garcia"). A street line (its first word starts with a digit, the house number) is also found in its
-    /// other written forms (<see cref="StreetPattern"/>). Nothing for a term too short to look for.
+    /// stop optional ("Ln." also matches "Ln,"), a figure typed onto one or not (<see cref="Phrase"/>); and each part of a
+    /// one-word hyphenated name on its own ("Garcia-Lopez" also matches "Garcia"). A street line (its first word starts with
+    /// a digit, the house number) is found in its other written forms instead (<see cref="StreetPattern"/>), and not with a
+    /// figure typed onto it. Nothing for a term too short to look for.
     /// </summary>
     private static IEnumerable<Regex> NamePatterns(string term)
     {
@@ -516,17 +520,17 @@ public static class ReleaseSpanFinder
         var dayWord = $@"{day}(?:st|nd|rd|th)?";
         // Between the day and the year: a comma, a space or "of" ("June 1st of 1980").
         const string Gap = @"(?:\s*,\s*|\s+)(?:of\s+)?";
-        const string Before = @"(?<![\p{L}\p{N}])";
-        // After a four-digit year anything but a letter or digit may follow (a range, "6/1/1980-6/2/1980"); after a
-        // two-digit year not another separator and digit ("6/1/80/2" is something else); a year-first date may go on
-        // with its time ("1980-06-01T00:00").
-        const string After = @"(?![\p{L}\p{N}])";
-        const string AfterShortYear = @"(?![\p{L}\p{N}]|[/.\-]\d)";
-        const string AfterIso = @"(?![\p{N}]|[\p{L}-[Tt]])";
+        // A letter beside a figure is no part of the date: a name typed onto it ("6/1/1980Luis"), a label ("DOB6/1/1980"), or the time
+        // of a year-first one ("1980-06-01T00:00").
+        const string Before = @"(?<!\p{N})";
+        // After a four-digit year anything but a digit may follow (a range, "6/1/1980-6/2/1980"); after a
+        // two-digit year not another separator and digit ("6/1/80/2" is something else).
+        const string After = @"(?!\p{N})";
+        const string AfterShortYear = @"(?!\p{N}|[/.\-]\d)";
         var options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         // Month, day and year with one separator throughout; year, month and day.
         yield return new Regex($@"{Before}{month}(?<sep>[/.\-]){day}\k<sep>(?:{year}{After}|{year[2..]}{AfterShortYear})", options, Timeout);
-        yield return new Regex($@"{Before}{year}(?<sep>[/.\-]){month}\k<sep>{day}{AfterIso}", options, Timeout);
+        yield return new Regex($@"{Before}{year}(?<sep>[/.\-]){month}\k<sep>{day}{After}", options, Timeout);
         // "June 1, 1980", "Jun. 1st 1980", "June 1st of 1980"; "1 June 1980", "the 1st of June, 1980".
         yield return new Regex($@"{Before}{named}\s+{dayWord}{Gap}{year}{After}", options, Timeout);
         yield return new Regex($@"{Before}{dayWord}\s+(?:of\s+)?{named}{Gap}{year}{After}", options, Timeout);
@@ -541,11 +545,73 @@ public static class ReleaseSpanFinder
         ["JULY", "JUL"], ["AUGUST", "AUG"], ["SEPTEMBER", "SEPT", "SEP"], ["OCTOBER", "OCT"], ["NOVEMBER", "NOV"], ["DECEMBER", "DEC"],
     ];
 
-    private static Regex WholeWords(IEnumerable<string> words)
+    private static Regex WholeWords(IEnumerable<string> words) => Phrase(words.Select(word => (@"\.?[\s,]+", word)).ToList(), @"\.?");
+
+    private const string Comma = @"\s*,\s*";
+
+    /// <summary>
+    /// The words, each with what stands between it and the one before, where no letter is beside them. A figure typed onto a letter is no part of the
+    /// word, which is found without it ("Garcia2", "12/01/26Luis", "Luis2 Garcia"), unless it makes something else of the word (<see cref="NoFigureBefore"/>,
+    /// <see cref="NoFigureBehind"/>) or stands beside a comma or a full stop, which can part two people
+    /// ("John Garcia2, Maria"): each word is then found by itself.
+    /// </summary>
+    /// <param name="end">What the last word can take with it.</param>
+    /// <param name="isKept">
+    /// The words are somebody else's whole name, which stays. A figure can only be typed onto the end of it ("John Garcia2"): before it or inside it, it can be
+    /// a call sign, a day or a list's ("told 2John Garcia ran"). Nor at the end where that is a first name ("Ms. Garcia, John2 ran") or a month.
+    /// </param>
+    private static Regex Phrase(IReadOnlyList<(string Between, string Word)> words, string end = "", bool isKept = false)
     {
-        var body = string.Join(@"\.?[\s,]+", words.Select(Regex.Escape)) + @"\.?";
-        return new Regex($@"(?<![\p{{L}}\p{{N}}]){body}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+        string Join(string between, char left, char right)
+        {
+            if (isKept || between == Comma)
+                return between;
+            var (behind, before) = (!char.IsNumber(left), !char.IsNumber(right));
+            return $"(?:{between}{(behind ? @"|\p{N}+\s+" + (before ? @"\p{N}*" : "") : "")}{(before ? @"|\s+\p{N}+" : "")})";
+        }
+        var body = new StringBuilder(isKept ? @"(?<!\p{N})" : "");
+        for (var i = 0; i < words.Count; i++)
+        {
+            var (between, word) = words[i];
+            if (i > 0)
+                body.Append(Join(between, words[i - 1].Word[^1], word[0]));
+            body.Append(isKept ? Regex.Escape(word) : NoFigureBefore(word) + Regex.Escape(word) + NoFigureBehind(word));
+        }
+        if (isKept && (IsMonth(words[^1].Word) || words.Skip(1).Any(word => word.Between == Comma)))
+            body.Append(@"(?!\p{N})");
+        return new Regex($@"(?<!\p{{L}}){body}{end}(?!\p{{L}})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     }
+
+    /// <summary>
+    /// The figure that may not stand right before a word, since the two are something else than the word: any before one that begins with a figure itself
+    /// ("4418" in "14418"); the day before a month ("12MAY2026"), but not the end of a date or a time ("12/01/26May", "0200May", "14:00May") or a label
+    /// ("V1May"); and any before what a figure counts (<see cref="Counted"/>: "5miles", "15MIN"), unless that is written as a name ("26Miles") or stands
+    /// behind a whole date in figures ("12/01/26MIN").
+    /// </summary>
+    private static string NoFigureBefore(string word) =>
+        char.IsNumber(word[0]) ? @"(?<!\p{N})"
+        : IsMonth(word) ? @"(?<!(?<![\p{L}\p{N}#]|\p{N}[/.\-:])\p{N}{1,2})"
+        : Counted.Contains(word) ? @"(?:(?<!\p{N})|(?<=\p{N}[/.\-]\p{N}{1,2}[/.\-]\p{N}{2,4})|(?=(?-i:\p{Lu}\p{Ll})))"
+        : "";
+
+    /// <summary>
+    /// The same right behind a word: any behind one that ends with a figure ("FM 544" in "FM 5441"); and behind a month the year, a counted day or a day with
+    /// its year ("May2026", "May5th", "May5, 2026"), but not a time ("May2015hrs").
+    /// </summary>
+    private static string NoFigureBehind(string word)
+    {
+        const string Year = @"(?:19|20)\d\d(?!\p{N}|h(?:(?:ou)?rs?)?(?!\p{L}))";
+        return char.IsNumber(word[^1]) ? @"(?!\p{N})"
+            : IsMonth(word) ? $@"(?!{Year}|\d{{1,2}}(?:(?:st|nd|rd|th)(?!\p{{L}})|(?:\s*,\s*|\s+){Year}))"
+            : "";
+    }
+
+    internal static bool IsMonth(string word) => MonthNames.Any(names => names.Contains(word, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>What is written right behind a figure and is also a name, or a part of one with a hyphen ("St-Pierre"): "1st", "8oz", "5.2ng", "18wheeler".</summary>
+    private static readonly HashSet<string> Counted = new((
+        "st nd rd th am pm min mins sec secs hr hrs mo mos yr yrs yo day days week weeks in ft foot yd yard yards mi mile miles mm cm km oz lb lbs pound pounds " +
+        "gal cal ga gr mg kg ml pack packs round rounds door way story lane lanes block blocks page pages man ton tons gauge ball ng wheeler wheelers").Split(' '), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// A phone number by its digits, with any spaces, hyphens, dots, slashes or brackets between them: as recorded, without

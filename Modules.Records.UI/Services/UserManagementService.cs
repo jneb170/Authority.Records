@@ -258,14 +258,16 @@ public sealed class UserManagementService(
 
     /// <summary>
     /// Stops, for the accounts context's next save, what is assigned to the user for dates in <paramref name="agencies"/>, or in
-    /// every agency when null (roadmap 1.3R, R29; <see cref="RoleAssignments.WithdrawAllAsync"/>).
+    /// every agency when null (roadmap 1.3R, R29; <see cref="RoleAssignments.WithdrawAllAsync"/>), and takes away what those agencies
+    /// say of them (<see cref="UserAffiliations.RemoveAllAsync"/>).
     /// </summary>
-    private async Task WithdrawAssignmentsAsync(AccountsContextLease accounts, string userId, IReadOnlyCollection<Guid>? agencies)
+    private async Task WithdrawFromAgenciesAsync(AccountsContextLease accounts, string userId, IReadOnlyCollection<Guid>? agencies)
     {
         using var scope = serviceScopeFactory.CreateScope();
         await RoleAssignments.WithdrawAllAsync(accounts.Context, userId, agencies, Organization(scope).TodayIn,
             scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().NameOf,
             Guid.TryParse(await GetCallerIdAsync(), out var callerId) ? callerId : Guid.Empty, Now(accounts));
+        await UserAffiliations.RemoveAllAsync(accounts.Context, userId, agencies);
     }
 
     /// <summary>
@@ -596,9 +598,10 @@ public sealed class UserManagementService(
             accounts.Context.UserAgencies.AddRange(desiredAgencies.Select(aId => ApplicationUserAgency.Create(userId, aId)));
 
         // Whoever leaves an agency holds nothing assigned to them there (1.3R, R29), in the same save. In an agency they join too:
-        // nothing is open there, but should a row be, joining must not give back a role nobody checked now.
+        // nothing is open there, but should a row be, joining must not give back a role nobody checked now. Nor is what an agency
+        // said of them kept for their return (PR 5c).
         var agenciesNow = desiredAgencies.Append(primaryAgencyId).ToHashSet();
-        await WithdrawAssignmentsAsync(accounts, userId, agenciesBefore.Where(a => !agenciesNow.Contains(a))
+        await WithdrawFromAgenciesAsync(accounts, userId, agenciesBefore.Where(a => !agenciesNow.Contains(a))
             .Concat(agenciesNow.Where(a => !agenciesBefore.Contains(a))).ToList());
         await accounts.Context.SaveChangesAsync();
 
@@ -745,8 +748,8 @@ public sealed class UserManagementService(
 
         var agencies = await accounts.Context.UserAgencies.Where(ua => ua.UserId == userId).ToListAsync();
         accounts.Context.UserAgencies.RemoveRange(agencies);
-        // What was assigned to them ends with the account (1.3R, R29); the rows stay, for who held a role when.
-        await WithdrawAssignmentsAsync(accounts, userId, agencies: null);
+        // What was assigned to them ends with the account (1.3R, R29); the rows stay, for who held a role when. The marker goes.
+        await WithdrawFromAgenciesAsync(accounts, userId, agencies: null);
         await accounts.Context.SaveChangesAsync();
 
         return await accounts.Users.DeleteAsync(user);

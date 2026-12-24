@@ -52,13 +52,15 @@ internal static class ReleaseWholeNames
 
     /// <summary>
     /// The name as it is given, any case, on one line with nothing but spaces between its words (and the full stop of an initial or an abbreviation): "I
-    /// spoke to John. Garcia left" is not his name.
+    /// spoke to John. Garcia left" is not his name. A figure typed onto its end is no part of it ("John Garcia2"). With one before it the first
+    /// word can be something else: a call sign ("told 2John Garcia ran"), a day's month or a measure.
     /// </summary>
     private static Regex Pattern(string name)
     {
-        var words = ReleaseSpanFinder.FoldApostrophes(name).Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
-            .Select(word => word.TrimEnd('.') is var bare && (bare.Length == 1 || bare.Length < word.Length) ? Regex.Escape(bare) + @"\.?" : Regex.Escape(word));
-        return new Regex($@"(?<![\p{{L}}\p{{M}}\p{{N}}]|\p{{L}}-){string.Join(@"\p{Zs}{1,3}", words)}(?![\p{{L}}\p{{M}}\p{{N}}]|-\p{{L}})",
+        var parts = ReleaseSpanFinder.FoldApostrophes(name).Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        var yearBehind = ReleaseSpanFinder.IsMonth(parts[^1]) ? @"(?!\p{N})" : "";
+        var words = parts.Select(word => word.TrimEnd('.') is var bare && (bare.Length == 1 || bare.Length < word.Length) ? Regex.Escape(bare) + @"\.?" : Regex.Escape(word));
+        return new Regex($@"(?<![\p{{L}}\p{{M}}\p{{N}}]|\p{{L}}-){string.Join(@"\p{Zs}{1,3}", words)}{yearBehind}(?![\p{{L}}\p{{M}}]|-\p{{L}})",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     }
 
@@ -106,6 +108,8 @@ internal static class ReleaseWholeNames
         var isSmall = char.IsLower(text[name.Start]);
         var isMixed = IsMixed(text, name);
         var (start, end) = (name.Start, name.End);
+        while (end < text.Length && char.IsNumber(text[end]))
+            end++;
         // "Luis (John Garcia)": all that the brackets hold.
         if (start > 0 && end < text.Length && text[start - 1] is '(' or '[' && text[end] is ')' or ']')
             (start, end) = (start - 1, end + 1);
@@ -118,7 +122,7 @@ internal static class ReleaseWholeNames
 
         bool Reaches(int step, int at, Func<string, bool> canBeName)
         {
-            for (var (names, any, isBehindWord) = (0, false, false); NextWord(text, at, step, any) is var (word, next, hasStop); any = true)
+            for (var (names, any, isBehindWord) = (0, false, false); NextWord(text, at, step, any) is var (word, next, hasStop, isFigured); any = true)
             {
                 if (word.Length == 1)
                 {
@@ -139,7 +143,8 @@ internal static class ReleaseWholeNames
                     return false;
                 if (isTheirs(isPossessive ? word[..^2] : word))
                     return true;
-                if (isBehindWord || (hasStop && !isAbbreviated) || (!Particles.Contains(word) && (!canBeName(word) || ++names > 2)))
+                // A figure parts them where it is typed onto any other word: "Suspect1 John Garcia", "John Garcia 35yo".
+                if (isBehindWord || isFigured || (hasStop && !isAbbreviated) || (!Particles.Contains(word) && (!canBeName(word) || ++names > 2)))
                     return false;
                 at = step > 0 && hasStop ? next + 1 : next;
             }
@@ -149,19 +154,28 @@ internal static class ReleaseWholeNames
 
     /// <summary>
     /// The word next to a place in the text, before it or behind it, whatever joins the two: spaces, one line break, a hyphen or dash of any kind, a slash,
-    /// quotation marks, a character nobody sees. Null where something parts them: a figure, a comma or another mark that ends a clause, an empty line, the
+    /// quotation marks, a character nobody sees. Null where something parts them: a figure by itself, a comma or another mark that ends a clause, an empty line, the
     /// dash or star of a list's next line, a label or a code ("S1", "W/M"). Brackets join past the first word, and before that where they hold a word by itself ("Garcia (Lopez)", "Luis
-    /// (JJ) John Garcia"). A full stop behind the word is told.
+    /// (JJ) John Garcia"). A full stop behind the word is told, and a figure typed onto the near end of it ("Luis2 John Garcia").
     /// </summary>
-    private static (string Word, int Next, bool HasStop)? NextWord(string text, int at, int step, bool withBrackets)
+    private static (string Word, int Next, bool HasStop, bool IsFigured)? NextWord(string text, int at, int step, bool withBrackets)
     {
         bool Has(int i) => step > 0 ? i < text.Length : i > 0;
         char At(int i) => step > 0 ? text[i] : text[i - 1];
         static bool IsOfWord(char c) => char.IsLetter(c) || char.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark;
-        var (from, breaks, hasStop, hasDash) = (at, 0, false, false);
+        var (from, breaks, hasStop, hasDash, isFigured) = (at, 0, false, false, false);
         for (; Has(at) && !IsOfWord(At(at)); at += step)
         {
             var c = At(at);
+            if (char.IsDigit(c))
+            {
+                while (Has(at + step) && char.IsDigit(At(at + step)))
+                    at += step;
+                if (!Has(at + step) || !IsOfWord(At(at + step)))
+                    return null;
+                isFigured = true;
+                continue;
+            }
             var isDash = char.GetUnicodeCategory(c) == UnicodeCategory.DashPunctuation || c is '\u2212' or '*' or '\u2022' or '\u00B7';
             if (c == '\n')
             {
@@ -185,17 +199,17 @@ internal static class ReleaseWholeNames
             // "Garcia's car".
             else if (c == '\'' && step > 0 && at == from)
                 return null;
-            else if (c is ',' or ';' or ':' or '!' or '?' or '&' or '+' or '=' or '|' or '.' or '\u2026' || char.IsDigit(c))
+            else if (c is ',' or ';' or ':' or '!' or '?' or '&' or '+' or '=' or '|' or '.' or '\u2026')
                 return null;
         }
         var end = at;
         while (Has(at) && (IsOfWord(At(at)) || At(at) is '\'' or '-'))
             at += step;
         var word = (step > 0 ? text[end..at] : text[at..end]).Trim('\'', '-');
-        // A figure typed onto a whole word is no label: "Lopez2", "12/01/26Luis".
-        if (word.Length == 1 && Has(at) && (char.IsDigit(At(at)) || At(at) == '/'))
+        // A figure typed onto a whole word makes no label of it: "Lopez2", "12/01/26Luis".
+        if (word.Length == 1 && (isFigured || (Has(at) && (char.IsDigit(At(at)) || At(at) == '/'))))
             return null;
-        return word.Length == 0 ? null : (word, at, hasStop || (step > 0 && Has(at) && At(at) == '.'));
+        return word.Length == 0 ? null : (word, at, hasStop || (step > 0 && Has(at) && At(at) == '.'), isFigured);
     }
 
     private static bool HoldsOneWord(string text, int bracket)

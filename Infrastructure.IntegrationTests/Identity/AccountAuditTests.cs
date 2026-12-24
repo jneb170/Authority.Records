@@ -343,6 +343,39 @@ public sealed class AccountAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task What_an_agency_says_of_a_person_is_told_to_that_agency_alone_with_what_it_said_before()
+    {
+        // 1.3R PR 5c (R27): the officer belongs to both agencies, and is the second one's contractor.
+        var user = await CreateUserAsync("officer@example.com");
+        await WithDbAsync(db => db.UserAgencies.Add(ApplicationUserAgency.Create(user.Id, _agencyB)));
+        _audit.Clear();
+
+        await WithDbAsync(db => db.UserAgencyAttributes.Add(UserAgencyAttributes.Create(user.Id, _agencyB, UserAffiliation.Agency)));
+        await ChangeAsync((_, marker) => marker.SetAffiliation(UserAffiliation.NonAgency));
+        await ChangeAsync((_, marker) => marker.SetAffiliation(UserAffiliation.NonAgency));
+        await ChangeAsync((db, marker) => db.UserAgencyAttributes.Remove(marker));
+
+        var rows = AccountRows;
+        Assert.Equal(
+            [
+                "Marked as agency personnel in agency TCSO.",
+                "Marked as non-agency personnel in agency TCSO (was agency personnel).",
+                "No longer marked as agency or non-agency personnel in agency TCSO (was non-agency personnel).",
+            ],
+            rows.Select(r => r.Message));
+        Assert.All(rows, r =>
+        {
+            Assert.Equal((AccountActions.AffiliationChanged, (Guid?)_agencyB), (r.ActionType, r.AgencyId));
+            Assert.Equal([AuditSubject.ById(AuditSubjects.User, Guid.Parse(user.Id)), AuditSubject.ById(AuditSubjects.Agency, _agencyB)], r.Subjects);
+        });
+        var changed = JsonDocument.Parse(rows[1].Payload).RootElement;
+        Assert.Equal(("Agency", "NonAgency"), (changed.GetProperty("From").GetString(), changed.GetProperty("To").GetString()));
+
+        Task ChangeAsync(Action<AuthDbContext, UserAgencyAttributes> change) =>
+            WithDbAsync(async db => change(db, await db.UserAgencyAttributes.SingleAsync(a => a.UserId == user.Id && a.AgencyId == _agencyB)));
+    }
+
+    [Fact]
     public async Task A_role_given_for_dates_is_told_to_its_agency_alone_with_its_days_and_what_became_of_it()
     {
         // 1.3R PR 5b (R24): the officer belongs to both agencies, and what they hold in one is not the other's to read.
