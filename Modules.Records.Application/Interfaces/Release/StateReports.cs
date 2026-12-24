@@ -22,8 +22,8 @@ namespace Modules.Records.Application.Interfaces.Release;
 /// <param name="Changed">Reports that replace one the state has.</param>
 /// <param name="Deleted">Reports the state was asked to delete.</param>
 /// <param name="Held">Reports that were due and kept out of the file.</param>
-/// <param name="NoAnswer">Of those in the file, how many the state has not answered yet.</param>
-/// <param name="IsZeroReport">The file says that there was nothing to report.</param>
+/// <param name="NoAnswer">Of those in the file, a zero report among them, how many the state has not answered yet.</param>
+/// <param name="IsZeroReport">The file says that there was nothing to report for its month. It can replace or delete reports of other months beside that.</param>
 public sealed record StateReportCountsDto(int New, int Changed, int Deleted, int Held, int NoAnswer, int Rejected, bool IsZeroReport);
 
 /// <summary>What a line of the ledger says of a monthly report to the state.</summary>
@@ -36,7 +36,7 @@ public sealed record InterfaceLedgerStateReportDto(string Name, DateOnly? SentOn
 /// <summary>A submission as it is read for a line or for the monitor: no item of it, and none of what the state wrote.</summary>
 internal sealed record StateReportRow(
     Guid Id, int Year, int Month, int Sequence, NibrsSubmissionStatus Status, string? FailureReason, DateTime? FileDownloadedAtUtc, DateOnly? SentOn, DateTime? SentAtUtc,
-    int Responses, bool HasFile, bool ZeroReportRequested, int New, int Changed, int Deleted, int Held, int Accepted, int Rejected, int NoAnswer)
+    int Responses, bool HasFile, int New, int Changed, int Deleted, int Held, int Accepted, int Rejected, int NoAnswer)
 {
     public string Name => string.Create(CultureInfo.InvariantCulture, $"{new DateOnly(Year, Month, 1):MMMM yyyy}, submission {Sequence}");
 
@@ -59,7 +59,10 @@ internal sealed record StateReportRow(
     };
 
     /// <summary>What it holds, for a reader who may be told (<see cref="StateReportReading.MayBeToldHowMany"/>).</summary>
-    public StateReportCountsDto Counts => new(New, Changed, Deleted, Held, NoAnswer, Rejected, ZeroReportRequested && HasFile && New + Changed + Deleted == 0);
+    public StateReportCountsDto Counts => new(New, Changed, Deleted, Held, NoAnswer, Rejected, IsZeroReport);
+
+    /// <summary>Everything written has an outcome or waits for one; what is neither new, a replacement nor a deletion is the zero report, whether or not one was asked for.</summary>
+    private bool IsZeroReport => Accepted + Rejected + NoAnswer > New + Changed + Deleted;
 }
 
 /// <summary>Reads the agency's submissions for the ledger and the monitor.</summary>
@@ -72,7 +75,7 @@ internal static class StateReportReading
 
     public static readonly Expression<Func<NibrsSubmission, StateReportRow>> Row = s => new StateReportRow(
         s.Id, s.ReportingYear, s.ReportingMonth, s.Sequence, s.Status, s.FailureReason, s.FileDownloadedAtUtc, s.SentOn, s.SentAtUtc, s.ResponseCount, s.FileSha256 != null,
-        s.ZeroReportRequested, s.NewReportCount, s.ReplacementCount, s.DeleteCount, s.HeldCount, s.AcceptedCount + s.AcceptedWithWarningsCount, s.RejectedCount, s.PendingCount);
+        s.NewReportCount, s.ReplacementCount, s.DeleteCount, s.HeldCount, s.AcceptedCount + s.AcceptedWithWarningsCount, s.RejectedCount, s.PendingCount);
 
     /// <summary>The agency's submissions.</summary>
     public static IQueryable<NibrsSubmission> Of(IApplicationDbContext db, Guid agencyId) => db.NibrsSubmissions.AsNoTracking().Where(s => s.AgencyId == agencyId);

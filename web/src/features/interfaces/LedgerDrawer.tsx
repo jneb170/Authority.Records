@@ -153,11 +153,11 @@ function Holds({ report }: { report: LineStateReport }) {
       {reports === null && (
         <p className={styles.note}>How many reports it holds is told only to who works on the reports to the state.</p>
       )}
-      {reports?.isZeroReport && <p>It says that there was nothing to report.</p>}
-      {reports && !reports.isZeroReport && (
+      {reports?.isZeroReport && <p>It says that there was nothing to report for its month.</p>}
+      {reports && (
         <Facts
           facts={[
-            ['New reports', count(reports.new)],
+            ['New reports', reports.isZeroReport ? someOf(reports.new) : count(reports.new)],
             ['Changed reports', someOf(reports.changed)],
             ['Reports to delete', someOf(reports.deleted)],
             ['Not answered yet', someOf(reports.noAnswer)],

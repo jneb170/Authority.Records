@@ -18,7 +18,7 @@ public enum StateReportStep
     /// <summary>Its file could not be made. A person makes it again.</summary>
     NotPrepared,
 
-    /// <summary>It has no file, since every report in it was kept out: a person has to put them right, or discard it.</summary>
+    /// <summary>It has no file, since nothing was due or every report in it was kept out: a person has to put them right, or discard it.</summary>
     NothingToSend,
 
     /// <summary>Its file is made, and waits for a person to send it.</summary>
@@ -44,7 +44,10 @@ public sealed record StateReportStandingDto(
     Guid Id, string Name, StateReportStep Step, DateOnly? SentOn, DateTime? FileTakenUtc, string? Problem, StateReportCountsDto? Reports);
 
 /// <summary>How the agency's monthly reports to the state stand.</summary>
-/// <param name="Unfinished">Those somebody still has to do something about, the state among them, the newest first; the first <see cref="GetStateReportsHandler.MostListed"/>.</param>
+/// <param name="Unfinished">
+/// Those somebody still has to do something about, the state among them: first what the agency has not sent, then what waits for the state, each the newest first;
+/// the first <see cref="GetStateReportsHandler.MostListed"/>.
+/// </param>
 /// <param name="MoreUnfinished">How many more there are.</param>
 /// <param name="LastSent">The one that was last recorded as sent and not withdrawn; it can be among the unfinished ones too.</param>
 /// <param name="PastDueMonths">The months (YYYY-MM) whose due day has passed with no report recorded as sent, the newest first.</param>
@@ -73,7 +76,7 @@ public sealed class GetStateReportsHandler(IApplicationDbContext db, ITenantProv
         var unfinished = StateReportReading.Of(db, agencyId).Where(s => s.Status == NibrsSubmissionStatus.Preparing || s.Status == NibrsSubmissionStatus.Prepared
             || s.Status == NibrsSubmissionStatus.Failed || s.Status == NibrsSubmissionStatus.Sent);
         var count = await unfinished.CountAsync(cancellationToken);
-        var listed = count == 0 ? [] : await unfinished.OrderByDescending(s => s.Sequence).Take(MostListed).Select(StateReportReading.Row).ToListAsync(cancellationToken);
+        var listed = count == 0 ? [] : await unfinished.OrderBy(s => s.Status == NibrsSubmissionStatus.Sent ? 1 : 0).ThenByDescending(s => s.Sequence).Take(MostListed).Select(StateReportReading.Row).ToListAsync(cancellationToken);
         var lastSent = await StateReportReading.Of(db, agencyId)
             .Where(s => s.Status == NibrsSubmissionStatus.Sent || s.Status == NibrsSubmissionStatus.Closed)
             .OrderByDescending(s => s.SentAtUtc).ThenByDescending(s => s.Sequence)

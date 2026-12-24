@@ -38,7 +38,7 @@ public sealed class StateReportsInTheLedgerTests : InterfaceDeliveryHarness
     private Action<NibrsSubmission> Answered(NibrsSubmissionOutcome outcome) => s =>
     {
         SentOn(Today)(s);
-        s.RecordOutcome(s.Items.Single(i => !i.Held).Id, outcome, null, Now);
+        s.RecordOutcome(s.Items.First(i => !i.Held).Id, outcome, null, Now);
     };
 
     [Fact]
@@ -122,6 +122,31 @@ public sealed class StateReportsInTheLedgerTests : InterfaceDeliveryHarness
             Assert.Empty(l.Reasons);
             Assert.Empty(l.Fields);
         });
+    }
+
+    /// <summary>What a person records of one report of several, with no file from the state, is an answer too: in the line and for the filter.</summary>
+    [Theory]
+    [InlineData(NibrsSubmissionOutcome.Accepted)]
+    [InlineData(NibrsSubmissionOutcome.AcceptedWithWarnings)]
+    [InlineData(NibrsSubmissionOutcome.Rejected)]
+    public async Task One_that_is_answered_in_part_by_hand_was_sent_and_waits_for_the_rest(NibrsSubmissionOutcome outcome)
+    {
+        var report = await StateReportAsync(1, Answered(outcome), also: AnotherDeletion());
+        AsAuditor();
+
+        var line = Assert.Single((await LedgerAsync(InterfaceLedgerOutcome.Sent)).Items);
+        Assert.Equal((report, InterfaceLedgerOutcome.Sent, "The state has answered, but not all of it yet"), (line.Id, line.Outcome, line.StateReport!.Standing));
+        Assert.Empty((await LedgerAsync(InterfaceLedgerOutcome.NotConfirmed)).Items);
+        Assert.Equal(StateReportStep.AwaitingState, Assert.Single((await Send(new GetStateReportsQuery())).Unfinished).Step);
+    }
+
+    /// <summary>A month with nothing to report can still ask the state to delete a report of another month: both are said.</summary>
+    [Fact]
+    public async Task One_that_says_there_was_nothing_to_report_says_so_beside_what_it_deletes()
+    {
+        await StateReportAsync(1, SentOn(Today), also: NothingToReport());
+        AsRecordsSupervisor();
+        Assert.Equal(new StateReportCountsDto(0, 0, 1, 1, 2, 0, IsZeroReport: true), Assert.Single((await LedgerAsync()).Items).StateReport!.Reports);
     }
 
     /// <summary>The days asked for are those it was sent on, as recorded, though it was recorded later; one nobody recorded stands on the day its file was taken out.</summary>
@@ -282,6 +307,21 @@ public sealed class StateReportsInTheLedgerTests : InterfaceDeliveryHarness
             change((await db.NibrsSubmissions.FindAsync(id))!);
             await db.SaveChangesAsync();
         }
+    }
+
+    /// <summary>The state can be slow with many: one that the agency itself has to put right is not lost behind them.</summary>
+    [Fact]
+    public async Task What_the_agency_has_not_sent_is_told_before_what_waits_for_the_state()
+    {
+        var failed = await StateReportAsync(1, s => s.MarkFailed("The build stopped.", Now), made: false);
+        for (var n = 2; n <= 7; n++)
+            await StateReportAsync(n, SentOn(Today));
+        AsAuditor();
+
+        var monitor = await Send(new GetStateReportsQuery());
+        Assert.Equal((failed, StateReportStep.NotPrepared), (monitor.Unfinished[0].Id, monitor.Unfinished[0].Step));
+        Assert.Equal(Enumerable.Range(4, 4).Reverse().Select(n => $"November 2026, submission {n}"), monitor.Unfinished.Skip(1).Select(u => u.Name));
+        Assert.Equal(2, monitor.MoreUnfinished);
     }
 
     /// <summary>A month is past due once its due day has passed with nothing recorded as sent, as the submissions' own page says it: by the agency's start month, so not before one is set.</summary>

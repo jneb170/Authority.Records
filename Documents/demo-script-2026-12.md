@@ -259,8 +259,8 @@ Q&A cheat sheet (six likely questions):
    Retire it afterwards. Visitors cannot do this: it takes the administrator's permissions.
 
 ### 16. An arrest sent to the jail (2 min; from the first deploy or reset after 1G.0 PR 15a)
-1. **Interfaces** → **What was sent**: one line **Sent** and one **Held back**, to the County Jail, an invented jail that runs inside the demo. Open
-   the one that was sent: which fields left, never what they said. *Why:* the agency can say what it sent to whom, and what it held back.
+1. **Interfaces** → **What was sent**: one line **Sent** and one **Held back**, to the County Jail, an invented jail that runs inside the demo, and the
+   monthly report to the state, which a person sends. Open the one that was sent to the jail: which fields left, never what they said. *Why:* the agency can say what it sent to whom, and what it held back.
 2. **Arrests** → **Crane, Tobias**: **Sent to other systems** says that it goes to the County Jail, and under the numbers **From other systems**
    has the jail's booking number and "In custody". *Why:* the officer types the arrest once, and the jail's own number comes back by itself.
 3. Open the line that was held back: no date of birth, so nobody can say that the person is an adult. On **Teague, Roland** add a date of birth to the

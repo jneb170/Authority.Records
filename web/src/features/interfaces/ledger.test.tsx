@@ -386,13 +386,16 @@ it('lists a monthly report to the state by its month, and says how many reports 
 
 it('says of a report that nobody recorded as sent when its file was taken out, and of an empty one that there was nothing to report', async () => {
   const standing = 'Its file was taken out to be sent, and nobody has recorded that it was. The state may have it';
-  lines = [stateReport({ sentOn: null, standing, reports: { ...counts, isZeroReport: true } })];
+  lines = [stateReport({ sentOn: null, standing, reports: { ...counts, new: 0, noAnswer: 2, isZeroReport: true } })];
   ledger({ item: stateReport().id });
   const dialog = await screen.findByRole('dialog');
   expect(dialog).toHaveTextContent(`${standing}.`);
   expect(within(dialog).getByText('File first taken out').nextSibling).toHaveTextContent('Dec 21, 2026, 12:00 CST');
   expect(within(dialog).queryByText('Sent on')).toBeNull();
-  expect(dialog).toHaveTextContent('It says that there was nothing to report.');
+  expect(dialog).toHaveTextContent('It says that there was nothing to report for its month.');
+  // It can delete a report of another month beside that.
+  expect(within(dialog).queryByText('New reports')).toBeNull();
+  expect(within(dialog).getByText('Reports to delete').nextSibling).toHaveTextContent('1');
 });
 
 it('shows the reports to the state alone, and asks of them nothing that only a record can be asked for', async () => {

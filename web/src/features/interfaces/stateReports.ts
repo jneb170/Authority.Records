@@ -33,7 +33,7 @@ export function whatItWaitsFor(r: StateReport, when: (utc: string) => string): s
     case 'NotRecorded':
       return `its file was taken out${r.fileTakenUtc ? ` ${when(r.fileTakenUtc)}` : ''}, and nobody has recorded that it was sent.`;
     case 'AwaitingState':
-      // A report of nothing holds none, so there is no number to say.
+      // What has no answer can be the word that there was nothing to report, which is not one of its reports.
       return r.reports && r.reports.noAnswer > 0 && !r.reports.isZeroReport
         ? `sent ${formatDate(r.sentOn)}. The state has not answered ${count(r.reports.noAnswer)} of its reports yet.`
         : `sent ${formatDate(r.sentOn)}. The state has not answered all of it yet.`;
@@ -42,8 +42,11 @@ export function whatItWaitsFor(r: StateReport, when: (utc: string) => string): s
   }
 }
 
-/** Whether a person at the agency has to do something, not only the server or the state. */
-export const waitsForAPerson = (r: StateReport) =>
+/**
+ * Whether something is not as it should be, and a person at the agency has to look at it. A file that waits to be sent is in its normal course: the months
+ * past due say when one is late.
+ */
+export const needsALook = (r: StateReport) =>
   r.step === 'NotPrepared' || r.step === 'NothingToSend' || r.step === 'NotRecorded';
 
 const mostMonths = 3;

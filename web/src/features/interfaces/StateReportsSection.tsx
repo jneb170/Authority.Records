@@ -9,7 +9,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { count } from './messages';
 import { ReadProblem } from './ReadProblem';
-import { monthsPastDue, stateReportsQuery, waitsForAPerson, whatItWaitsFor, type StateReport } from './stateReports';
+import { monthsPastDue, needsALook, stateReportsQuery, whatItWaitsFor, type StateReport } from './stateReports';
 import shared from './interfaces.module.css';
 import styles from './messages.module.css';
 
@@ -22,7 +22,7 @@ export function StateReportsSection({ when }: { when: (utc: string) => string })
   const isEmpty = !data || (data.unfinished.length === 0 && data.pastDueMonths.length === 0 && data.lastSent === null);
   if (!reports.error && isEmpty) return null;
 
-  const isBad = data !== undefined && (data.pastDueMonths.length > 0 || data.unfinished.some(waitsForAPerson));
+  const isBad = data !== undefined && (data.pastDueMonths.length > 0 || data.unfinished.some(needsALook));
   const Icon = isBad ? AlertTriangle : data && data.unfinished.length > 0 ? Clock : CheckCircle2;
   const last = data?.lastSent;
   const mayOpen = hasPermission(user, Permissions.nibrsReport);
@@ -52,8 +52,7 @@ export function StateReportsSection({ when }: { when: (utc: string) => string })
             ))}
             {data.moreUnfinished > 0 && (
               <p>
-                {count(data.moreUnfinished)} older {data.moreUnfinished === 1 ? 'one is' : 'ones are'} not finished
-                either.
+                {count(data.moreUnfinished)} more {data.moreUnfinished === 1 ? 'is' : 'are'} not finished either.
               </p>
             )}
             {last && !data.unfinished.some((r) => r.id === last.id) && (

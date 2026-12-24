@@ -1038,7 +1038,7 @@ it('says which months are past due and what each unfinished report waits for, an
   expect(told).toHaveTextContent(
     'November 2026, submission 5: sent Dec 3, 2026. The state has not answered all of it yet.',
   );
-  expect(told).toHaveTextContent('2 older ones are not finished either.');
+  expect(told).toHaveTextContent('2 more are not finished either.');
   // The last one sent is among them, so it is not told of twice.
   expect(told).not.toHaveTextContent('The last one that was sent');
   expect(within(told).queryAllByRole('link')).toEqual([]);
