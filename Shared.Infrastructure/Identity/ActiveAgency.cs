@@ -70,13 +70,12 @@ public static class ActiveAgencyPermissions
     /// The user's own agency (their <c>agency</c> claim); <see cref="Guid.Empty"/> when they have none. It decides a
     /// jurisdiction-level permission, and whether a session in no agency may hold an agency-level one (D10).
     /// </summary>
-    public static Guid HomeAgencyOf(ClaimsPrincipal user) => GuidOf(user, "agency");
+    public static Guid HomeAgencyOf(ClaimsPrincipal user) => GuidOf(user.FindFirst("agency"));
 
     /// <summary>The signed-in user's id; <see cref="Guid.Empty"/>, who holds no role, for a principal that names none.</summary>
-    private static Guid UserIdOf(ClaimsPrincipal user) => GuidOf(user, ClaimTypes.NameIdentifier);
+    private static Guid UserIdOf(ClaimsPrincipal user) => GuidOf(user.FindFirst(ClaimTypes.NameIdentifier));
 
-    private static Guid GuidOf(ClaimsPrincipal user, string claim) =>
-        Guid.TryParse(user.FindFirst(claim)?.Value, out var id) ? id : Guid.Empty;
+    private static Guid GuidOf(Claim? claim) => Guid.TryParse(claim?.Value, out var id) ? id : Guid.Empty;
 
     // Whom to ask whether the user is in a role: the claims for a jurisdiction-level power, the roles they hold in the agency
     // for everything else.

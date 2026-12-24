@@ -34,6 +34,7 @@ public sealed partial class RoleMembershipCoverageTests
         ["Shared.Infrastructure/Identity/UserRoleStore.cs"] = "The one query IUserAgencyRoles and the role writer both read by.",
         ["Shared.Infrastructure/Identity/RecordsUserClaimsPrincipalFactory.cs"] = "Builds the sign-in's claims.",
         ["Shared.Infrastructure/Identity/SignInAuditRecorder.cs"] = "Whether a sign-in is Super's, which belongs to no agency's log.",
+        ["Shared.Infrastructure/Identity/AccountChangeReader.cs"] = "The account audit: the roles an account held, named on the row of its deletion.",
         ["Modules.Records.UI/Services/UserManagementService.cs"] = "User administration: shows and changes the stored roles; its rules ask UserRoleAccount.",
         ["Modules.Records.UI/Program.cs"] = "Start-up: gives the configured administrators their role once.",
         ["Modules.Records.UI/Setup/SuperUserBootstrapper.cs"] = "Start-up: whether there is a Super account yet.",
@@ -124,22 +125,24 @@ public sealed partial class RoleMembershipCoverageTests
     [InlineData("policy.RequireRole(\"Officer\")")]
     [InlineData("[Authorize(Policy = \"x\", Roles = \"Officer\")]")]
     [InlineData("<AuthorizeView Context=\"auth\" Roles=\"Officer\">")]
+    [InlineData("var role = user.FindFirst(\"role\")?.Value;")]
     public void The_scan_knows_a_role_claim_when_it_sees_one(string code) => Assert.Matches(RoleClaim(), code);
 
     [Theory]
     [InlineData("await db.UserRoles.Where(r => r.UserId == id).ExecuteDeleteAsync(ct);")]
     [InlineData("await db.UserAgencies\n    .Where(a => a.UserId == id)\n    .ExecuteUpdateAsync(s => s.SetProperty(a => a.AgencyId, x));")]
     [InlineData("db.Users.ExecuteUpdate(s => s)")]
+    [InlineData("db.Set<IdentityUserRole<string>>().Where(r => r.UserId == id).ExecuteDelete()")]
     public void The_scan_knows_a_bulk_write_of_accounts_when_it_sees_one(string code)
     {
         Assert.Matches(BulkWrite(), code);
         Assert.Matches(BulkWriteOfAccounts(), code);
     }
 
-    [GeneratedRegex(@"\bClaimTypes\.Role\b|\bRoleClaimType\b|\.RequireRole\s*\(|\bAuthorize\s*\([^)]*\bRoles\s*=|<AuthorizeView\b[^>]*\bRoles\s*=")]
+    [GeneratedRegex(@"\bClaimTypes\.Role\b|\bRoleClaimType\b|\b(FindFirst|FindFirstValue|FindAll|HasClaim)\s*\(\s*""role""|\.RequireRole\s*\(|\bAuthorize\s*\([^)]*\bRoles\s*=|<AuthorizeView\b[^>]*\bRoles\s*=")]
     private static partial Regex RoleClaim();
 
-    [GeneratedRegex(@"\b(GetRolesAsync|IsInRoleAsync|GetUsersInRoleAsync)\s*\(|\.UserRoles\b")]
+    [GeneratedRegex(@"\b(GetRolesAsync|IsInRoleAsync|GetUsersInRoleAsync)\s*\(|\.UserRoles\b|\bSet<IdentityUserRole\b")]
     private static partial Regex StoredRoles();
 
     [GeneratedRegex(@"\bRoleNames\.(All|Agency)\b")]
@@ -148,7 +151,7 @@ public sealed partial class RoleMembershipCoverageTests
     [GeneratedRegex(@"\.Execute(Update|Delete|Sql)\w*\s*\(")]
     private static partial Regex BulkWrite();
 
-    [GeneratedRegex(@"\.(Users|UserRoles|UserAgencies|Roles)\b[^;]*\.Execute(Update|Delete)\w*\s*\(")]
+    [GeneratedRegex(@"(\.(Users|UserRoles|UserAgencies|Roles)|\bSet<(ApplicationUser|ApplicationUserAgency|Identity(User)?Role))\b[^;]*\.Execute(Update|Delete)\w*\s*\(")]
     private static partial Regex BulkWriteOfAccounts();
 
     [GeneratedRegex(@"\bAuthDbContext\b|\bAccountsContextLease\b")]
