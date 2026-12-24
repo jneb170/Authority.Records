@@ -120,7 +120,7 @@ public sealed class PagePermissionBaselineTests
             var admitted = new List<string>();
             foreach (var role in RoleNames.All.Order(StringComparer.Ordinal))
             {
-                var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test"));
+                var user = TestAuthorization.Users.SignIn(home: null, role);
                 if (policy is null || (await _authorization.AuthorizeAsync(user, null, policy)).Succeeded)
                     admitted.Add(role);
             }

@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.UI.Demo;
+using Modules.Records.UI.Tests.Authorization;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 
@@ -31,6 +33,7 @@ public sealed class DemoVisitorAccountsTests : IDisposable
             services.AddSingleton<TimeProvider>(_time);
             services.AddSingleton(Options.Create(_options));
             services.AddScoped<DemoVisitorAccounts>();
+            services.AddSingleton<IAgencyRolePermissions, TestAuthorization.DefaultRolesOnly>();
             // The hourly clean-up's batch logged EF's "Take without OrderBy" warning in the demo's log, next to the
             // PostgreSQL smoke's failures (development plan D3): every query here fails on it instead.
             services.ConfigureDbContext<AuthDbContext>(o => o.ConfigureWarnings(w => w.Throw(CoreEventId.RowLimitingOperationWithoutOrderByWarning)));
@@ -163,6 +166,32 @@ public sealed class DemoVisitorAccountsTests : IDisposable
 
             var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
             Assert.False(await db.UserAgencies.AnyAsync(ua => ua.UserId == old.Id));
+        }
+    }
+
+    [Fact]
+    public async Task A_visitor_holds_the_demo_accounts_roles_at_once_and_none_once_deleted()
+    {
+        // Roadmap 1.3R, R15: these saves pass no request, and what is kept of who holds what hears of them all the same.
+        var template = await CreateTemplateAsync();
+        ApplicationUser visitor;
+        using (var scope = _host.Provider.CreateScope())
+            visitor = (await Accounts(scope).CreateVisitorAsync(template))!;
+        Assert.Equal(["Supervisor"], RolesOf(_agencyId, visitor));
+        Assert.Equal(["Supervisor"], RolesOf(_secondAgencyId, visitor));
+
+        // Kept, and the clock moved by less than it is kept for: only the deletion can have dropped it.
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True((await users.DeleteAsync((await users.FindByIdAsync(visitor.Id))!)).Succeeded);
+        }
+        Assert.Empty(RolesOf(_agencyId, visitor));
+
+        IReadOnlyList<string> RolesOf(Guid agencyId, ApplicationUser user)
+        {
+            using var scope = _host.Provider.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<IUserAgencyRoles>().RolesOf(agencyId, Guid.Parse(user.Id));
         }
     }
 

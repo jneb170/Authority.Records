@@ -90,6 +90,7 @@ function mountAt(
     email: 'demo@example.com',
     permissions,
     roles: ['Supervisor'],
+    roleNames: ['Shift supervisor'],
     isDemoUser: false,
     switchedOffModules: [],
     agencyId: 'agency-a',
@@ -119,6 +120,16 @@ function mountAt(
   );
   return { router, client, ...view };
 }
+
+describe('AppShell user', () => {
+  it("shows the user's roles by the names the agency gives them, not their keys (roadmap 1.3R, R12)", async () => {
+    mountAt('/app/', undefined, undefined, null, {
+      session: { roles: ['Supervisor', 'custom-abc123def456'], roleNames: ['Shift supervisor', 'Cold cases'] },
+    });
+    expect(await screen.findByText('Shift supervisor, Cold cases')).toBeInTheDocument();
+    expect(screen.queryByText(/custom-/)).not.toBeInTheDocument();
+  });
+});
 
 describe('AppShell navigation current-page indicator', () => {
   it('marks Home current on /app/ and clears it on another screen', async () => {

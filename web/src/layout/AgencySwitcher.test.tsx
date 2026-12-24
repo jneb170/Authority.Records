@@ -44,6 +44,7 @@ function userIn(agencies: (typeof first)[]): CurrentUser {
     email: 'pat@example.com',
     permissions: ['records.read', 'name.read'],
     roles: ['Officer'],
+    roleNames: ['Officer'],
     isDemoUser: false,
     switchedOffModules: [],
     agencyId: first.id,

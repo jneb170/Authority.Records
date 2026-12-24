@@ -30,7 +30,7 @@ public interface IUserRoleStore
     /// </summary>
     async Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(Guid agencyId, string role, CancellationToken cancellationToken = default)
         => (await GetAgencyAccountsAsync(agencyId, cancellationToken))
-            .Where(a => a.IsInRole(role))
+            .Where(a => a.IsInRole(agencyId, role))
             .Select(a => new RoleHolder(a.UserId, null))
             .ToList();
 
@@ -63,7 +63,7 @@ public sealed record AccountWithoutHomeAgency(UserRoleAccount Account, string Na
 
 /// <summary>A user's account as the role rules read it.</summary>
 /// <param name="HomeAgencyId">Their home agency; <see cref="Guid.Empty"/> for a user with none (a jurisdiction admin, or Super).</param>
-/// <param name="Roles">Their Identity roles, as stored.</param>
+/// <param name="Roles">Their standing roles (Identity's), as stored: held in every agency they belong to.</param>
 /// <param name="Agencies">Every agency they belong to: their home agency (when they have one) and their memberships.</param>
 public sealed record UserRoleAccount(
     Guid UserId,
@@ -73,6 +73,15 @@ public sealed record UserRoleAccount(
     IReadOnlyList<string> Roles,
     IReadOnlyList<Guid> Agencies)
 {
-    /// <summary>Whether the account holds <paramref name="role"/>, spelled exactly.</summary>
-    public bool IsInRole(string role) => Roles.Contains(role, StringComparer.Ordinal);
+    /// <summary>
+    /// The roles the account holds in <paramref name="agencyId"/>, one the agency retired included (roadmap 1.3R, R12): its
+    /// standing roles in an agency it belongs to, and none in any other. With no agency (<see cref="Guid.Empty"/>) its standing
+    /// roles, which a session that works in none goes by. The one statement of who holds a role where: what somebody may do
+    /// (<see cref="IUserAgencyRoles"/>, which leaves out the retired ones) and the rules on giving and taking roles both answer
+    /// from it.
+    /// </summary>
+    public IReadOnlyList<string> RolesIn(Guid agencyId) => agencyId == Guid.Empty || Agencies.Contains(agencyId) ? Roles : [];
+
+    /// <summary>Whether <paramref name="role"/>, spelled exactly, is among <see cref="RolesIn"/> <paramref name="agencyId"/>.</summary>
+    public bool IsInRole(Guid agencyId, string role) => RolesIn(agencyId).Contains(role, StringComparer.Ordinal);
 }

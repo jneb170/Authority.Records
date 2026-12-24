@@ -113,7 +113,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
               </span>
               <span className={frameStyles.userText}>
                 <span className={frameStyles.userName}>{user.displayName ?? user.email}</span>
-                <span className={frameStyles.userRole}>{user.roles.join(', ')}</span>
+                <span className={frameStyles.userRole}>{user.roleNames.join(', ')}</span>
               </span>
             </div>
             <Button variant="quiet" onPress={() => signOutAskingFirst(queryClient, router)} aria-label="Sign out">
