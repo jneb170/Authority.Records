@@ -72,6 +72,7 @@ public sealed partial class RoleMembershipCoverageTests
     private static readonly Dictionary<string, string> BulkWriters = new(StringComparer.Ordinal)
     {
         ["Shared.Infrastructure/Identity/SessionStore.cs"] = "Sessions.",
+        ["Shared.Infrastructure/Identity/AccessChangeLock.cs"] = "Nothing: it takes advisory locks (R14).",
         ["Shared.Infrastructure/Audit/Integrity/AuditEpochService.cs"] = "Audit rows, in the records database.",
         ["Shared.Infrastructure/Audit/Integrity/AuditChainSealer.cs"] = "Audit rows, in the records database.",
         ["Shared.Infrastructure/Audit/Integrity/AuditRetention.cs"] = "Audit rows, in the records database.",

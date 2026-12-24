@@ -641,13 +641,16 @@ describe('changing the people', () => {
     removePerson.mockImplementation(async () => {
       persons = { people: [], arrestees: [] };
     });
-    show(all);
+    const { client } = show(all);
+    client.setQueryData(['restrictions', 'incidents', 'inc-1', 'marks'], { categories: [], canRestrict: false });
     await userEvent.click(await screen.findByRole('button', { name: /^Remove Victim 1/ }));
     const dialog = screen.getByRole('alertdialog', { name: 'Remove Lee, Ann (Victim 1) from the report?' });
     expect(dialog).toHaveTextContent('the number 1 is not reused');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(removePerson).toHaveBeenCalledWith('inc-1', 'inv-1');
     expect(await screen.findByText('Victim 1 removed from the report.')).toBeInTheDocument();
+    // Who is on it decides whether it is marked Juvenile, which the line at the report's top says.
+    expect(client.getQueryState(['restrictions', 'incidents', 'inc-1', 'marks'])?.isInvalidated).toBe(true);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'People' })).toHaveFocus());
   });
 

@@ -128,6 +128,9 @@ const DEFAULT_PAGES = [
     // The stalking report by its number, so that it stays the same one whatever the demo adds to the list.
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW], as: 'incident' },
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
+    // Roadmap 1.3R PR 10: the restrictions dialog, on a report with no mark, and on the seeded juvenile's arrest, which has one.
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:text-is("Restrict")'], waitFor: '[role="dialog"] textarea', as: 'incident restrict dialog' },
+    { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]', 'button:has-text("Who can open this")'], waitFor: '[role="dialog"] h3', as: 'arrest restrictions dialog' },
     // Roadmap 1.23 PR 6b: the Sections menu, open over the report (D18).
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")'], waitFor: '[role="menu"]', as: 'incident sections menu' },
     // Roadmap 1.8 PR 6: the attachments section and its upload dialog.
@@ -298,7 +301,8 @@ const DEFAULT_PAGES = [
     // with (Demo/DemoInterfaces.cs): the simulated dispatch system that is on, and one in test holding two messages of a type
     // nobody has matched, so the monitor has a cause and a message to open. The simulator sends their calls within seconds
     // of the start and keeps some waiting. The crawl changes nothing: a draft, a sample and an upload are checked by their
-    // Vitest tests and web/e2e (interfaces, messages and incoming).
+    // Vitest tests and web/e2e (interfaces, messages and incoming), and so are the screens that neither account here may use: a
+    // version tried on recent messages, and what was sent checked against what is due (test-bench).
     { route: '/app/admin/interfaces', admin: true, waitFor: '[role="row"]:has-text("Northline CAD upgrade")' },
     { route: '/app/admin/interfaces', waitFor: '[role="row"]:has-text("Northline CAD upgrade")', as: 'as a visitor' },
     { route: '/app/admin/interfaces/catalog', admin: true, waitFor: 'h2:has-text("Planned")' },

@@ -1,10 +1,18 @@
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Users;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Roles.Queries;
 
 /// <summary>One of a user's roles that gives a permission, and the scope it gives it at: <c>own</c>, <c>assigned</c>, <c>unit</c>, <c>division</c> or <c>agency</c>.</summary>
-public sealed record RoleSourceDto(string Role, string DisplayName, string Scope);
+/// <param name="StartsOn">The first day the role is assigned for (roadmap 1.3R PR 5b); null for a standing role, held for good.</param>
+/// <param name="EndsOn">The last day it is assigned for; null when it is held for good. A role held both ways is a source twice.</param>
+public sealed record RoleSourceDto(string Role, string DisplayName, string Scope, DateOnly? StartsOn, DateOnly? EndsOn);
+
+/// <summary>A role somebody holds in the agency today or from a later day (roadmap 1.3R PR 5b).</summary>
+/// <param name="StartsOn">The first day it is assigned for; null for a standing role, held for good in every agency of theirs.</param>
+/// <param name="EndsOn">Its last day; null when it is held for good. A role held both ways is listed twice.</param>
+public sealed record HeldRoleDto(string Role, string DisplayName, DateOnly? StartsOn, DateOnly? EndsOn);
 
 /// <summary>
 /// Why a permission a user holds by role does not reach them today (roadmap 1.3, PR 7a): the codes the access reads answer
@@ -12,6 +20,9 @@ public sealed record RoleSourceDto(string Role, string DisplayName, string Scope
 /// </summary>
 public static class NotInEffectReasons
 {
+    /// <summary>None of the user's roles of today gives it; one assigned from a later day does (roadmap 1.3R PR 5b).</summary>
+    public const string NotStarted = "not-started";
+
     /// <summary>
     /// A permission it needs is held by none of the user's roles: what it requires (D34, <see cref="PermissionCatalog.Requires"/>),
     /// or, for a case permission, <c>incident.read</c>, without which no case is readable (<see cref="RecordAccess"/>).
@@ -38,11 +49,13 @@ public static class NotInEffectReasons
 /// that check for <c>incident.read</c> as well, since <see cref="RecordAccess"/> lets nobody read a case without it; so this
 /// read says no more and no less than the server enforces. <see cref="NotInEffect"/> and <see cref="Note"/> only explain a
 /// refusal. It is about the roles, modules and units alone: an account that is deactivated (or locked out) signs in to nothing,
-/// whatever it says.
+/// whatever it says. <see cref="LaterRoles"/> are the roles assigned to them from a later day that give it too: when they alone do,
+/// it is not in effect and <see cref="Scope"/> is the widest of theirs.
 /// </summary>
 internal sealed record HeldPermission(
     string Permission,
     IReadOnlyList<RoleSourceDto> FromRoles,
+    IReadOnlyList<RoleSourceDto> LaterRoles,
     PermissionScope Scope,
     bool InEffect,
     PermissionScope? EffectiveScope,
@@ -68,25 +81,26 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
     /// <summary>True when the agency's <c>OrganizationScope</c> is <c>Units</c>, so unit and division scope stop at the user's units (D8).</summary>
     public bool ScopesByUnit(Guid agencyId) => organization.ScopesByUnit(agencyId);
 
-    /// <summary>
-    /// How <paramref name="userRoles"/> give <paramref name="permission"/> (an agency permission) to <paramref name="userId"/> in
-    /// <paramref name="agencyId"/> today; null when none of the roles holds it there.
-    /// </summary>
-    public HeldPermission? Read(Guid agencyId, Guid userId, IReadOnlySet<string> userRoles, string permission)
-    {
-        var fromRoles = new List<RoleSourceDto>();
-        PermissionScope? widest = null;
-        foreach (var role in HeldIn(agencyId, userRoles))
-        {
-            if (!roles.GrantsFor(agencyId, role).TryGetValue(permission, out var scope))
-                continue;
-            fromRoles.Add(new RoleSourceDto(role, roles.NameOf(agencyId, role), PermissionScopes.NameOf(scope)));
-            if (widest is null || scope > widest)
-                widest = scope;
-        }
-        if (widest is not { } held)
-            return null;
+    /// <summary><paramref name="user"/>'s roles in the agency today and from later days, as the reviews list them.</summary>
+    public static IReadOnlyList<HeldRoleDto> RolesOf(IAgencyRolePermissions roles, Guid agencyId, AgencyUserDto user) =>
+        [.. user.HeldFromToday.Select(h => new HeldRoleDto(h.Role, roles.NameOf(agencyId, h.Role), h.StartsOn, h.EndsOn))];
 
+    /// <summary>
+    /// How the roles of <paramref name="user"/> give <paramref name="permission"/> (an agency permission) in
+    /// <paramref name="agencyId"/>, today and from later days; null when none of them holds it there.
+    /// </summary>
+    public HeldPermission? Read(Guid agencyId, AgencyUserDto user, string permission)
+    {
+        var (userId, today) = (user.UserId, organization.TodayIn(agencyId));
+        var (fromRoles, widest) = SourcesOf(agencyId, user.HeldFromToday.Where(h => h.Covers(today)), permission);
+        var (laterRoles, later) = SourcesOf(agencyId, user.HeldFromToday.Where(h => h.StartsAfter(today)), permission);
+        if (widest is not { } held)
+            return later is { } toCome
+                ? new HeldPermission(permission, [], laterRoles, toCome, false, null, NotInEffectReasons.NotStarted,
+                    $"It comes with a role assigned from {laterRoles.Min(r => r.StartsOn):yyyy-MM-dd}.", [])
+                : null;
+
+        var userRoles = user.Roles.ToHashSet(StringComparer.Ordinal);
         bool IsInRole(string role) => userRoles.Contains(role);
         var module = ModuleCatalog.ForPermission(permission);
         var inEffect = roles.IsGranted(agencyId, userId, permission, IsInRole)
@@ -104,11 +118,32 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
             var effective = held is PermissionScope.Unit or PermissionScope.Division && !organization.ScopesByUnit(agencyId)
                 ? PermissionScope.Agency
                 : held;
-            return new HeldPermission(permission, fromRoles, held, true, effective, null, null, throughUnits);
+            return new HeldPermission(permission, fromRoles, laterRoles, held, true, effective, null, null, throughUnits);
         }
 
         var (reason, note) = WhyNot(agencyId, userId, userRoles, permission, module, limits);
-        return new HeldPermission(permission, fromRoles, held, false, null, reason, note, throughUnits);
+        return new HeldPermission(permission, fromRoles, laterRoles, held, false, null, reason, note, throughUnits);
+    }
+
+    /// <summary>
+    /// Those of <paramref name="holdings"/> whose role is an active one that holds <paramref name="permission"/> in the agency, in the
+    /// agency's order of roles, and the widest scope of any.
+    /// </summary>
+    private (List<RoleSourceDto> Sources, PermissionScope? Widest) SourcesOf(Guid agencyId, IEnumerable<HeldRole> holdings, string permission)
+    {
+        var byRole = holdings.ToLookup(h => h.Role, StringComparer.Ordinal);
+        var sources = new List<RoleSourceDto>();
+        PermissionScope? widest = null;
+        foreach (var role in HeldIn(agencyId, byRole.Select(h => h.Key).ToHashSet(StringComparer.Ordinal)))
+        {
+            if (!roles.GrantsFor(agencyId, role).TryGetValue(permission, out var scope))
+                continue;
+            sources.AddRange(byRole[role].Select(held =>
+                new RoleSourceDto(role, roles.NameOf(agencyId, role), PermissionScopes.NameOf(scope), held.StartsOn, held.EndsOn)));
+            if (widest is null || scope > widest)
+                widest = scope;
+        }
+        return (sources, widest);
     }
 
     /// <summary>
@@ -192,4 +227,9 @@ internal static class AgencyUsers
             .Where(u => u.JurisdictionId == jurisdictionId)
             .ToList();
     }
+
+    /// <summary>One of them; anybody else, another agency's or a demo visitor's account among them, is "User not found.".</summary>
+    public static async Task<AgencyUserDto> FindAsync(
+        IUserDirectory users, ITenantProvider tenant, Guid userId, CancellationToken cancellationToken) =>
+        (await ListAsync(users, tenant, cancellationToken)).FirstOrDefault(u => u.UserId == userId) ?? throw UserAccountRefusals.NotFound();
 }

@@ -117,3 +117,8 @@
   font-size: var(--font-size-400);
   font-weight: 600;
 }
+
+/* The dates of a version, one under another. */
+.lines {
+  display: grid;
+}

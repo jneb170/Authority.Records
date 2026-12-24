@@ -37,7 +37,9 @@ public sealed class UserDirectory(IServiceScopeFactory scopes, IUserAgencyRoles 
             .Where(u => !DemoUserMatching.IsDemoEmail(u.Email, _demoEmail) && !DemoUserMatching.IsDemoEmail(u.UserName, _demoEmail))
             .ToList();
 
-        var roles = userRoles.RolesOf(agencyId, users.Select(u => Guid.Parse(u.Id)).ToList());
+        var ids = users.Select(u => Guid.Parse(u.Id)).ToList();
+        var roles = userRoles.RolesOf(agencyId, ids);
+        var holdings = userRoles.HoldingsNowOrLater(agencyId, ids);
 
         return users
             .Select(u =>
@@ -52,7 +54,8 @@ public sealed class UserDirectory(IServiceScopeFactory scopes, IUserAgencyRoles 
                     roles[id],
                     HasName: !string.IsNullOrWhiteSpace(name),
                     HasHomeAgency: u.AgencyId != Guid.Empty,
-                    JurisdictionId: u.JurisdictionId);
+                    JurisdictionId: u.JurisdictionId,
+                    Holdings: holdings[id]);
             })
             .OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();

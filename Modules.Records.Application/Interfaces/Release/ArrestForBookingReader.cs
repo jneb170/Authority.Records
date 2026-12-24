@@ -155,35 +155,37 @@ internal static class ArrestForBookingReader
     }
 
     /// <summary>
-    /// What one arrest says, by the message type's keys, or null when it is not the agency's or has no person. Read before the
-    /// facts the decision is made on, so nothing newer than the decision is ever sent.
+    /// What each of <paramref name="arrestIds"/> says, by the message type's keys; one that is not the agency's, was voided or has no person is left out. Read
+    /// before the facts the decision is made on, so nothing newer than the decision is ever sent. A send reads one and the sent-against-due report many, both
+    /// here: what the report compares is made as what is sent is.
     /// </summary>
-    public static async Task<ArrestForBookingSource?> ReadAsync(
-        IApplicationDbContext db, ICaseAssigneeDirectory agencies, AgencySettings settings, Guid agencyId, Guid arrestId, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyDictionary<Guid, ArrestForBookingSource>> ReadAsync(
+        IApplicationDbContext db, ICaseAssigneeDirectory agencies, AgencySettings settings, Guid agencyId, IReadOnlyCollection<Guid> arrestIds, CancellationToken cancellationToken)
     {
         RequireSystemMode();
-        var arrest = await db.Arrests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == arrestId && a.AgencyId == agencyId, cancellationToken);
-        var person = arrest is null
-            ? null
-            : await db.ArrestNameSnapshots.AsNoTracking().FirstOrDefaultAsync(s => s.ArrestId == arrestId, cancellationToken);
-        if (arrest is null || person is null)
-            return null;
+        var ids = arrestIds.ToList();
+        var arrests = await db.Arrests.AsNoTracking().Where(a => a.AgencyId == agencyId && ids.Contains(a.Id)).ToListAsync(cancellationToken);
+        var people = await db.ArrestNameSnapshots.AsNoTracking().Where(s => ids.Contains(s.ArrestId)).ToDictionaryAsync(s => s.ArrestId, cancellationToken);
+        arrests.RemoveAll(a => !people.ContainsKey(a.Id));
+        if (arrests.Count == 0)
+            return new Dictionary<Guid, ArrestForBookingSource>();
 
-        var facilityId = await db.ArrestCustodies.AsNoTracking()
-            .Where(c => c.ArrestId == arrestId).Select(c => c.FacilityId).FirstOrDefaultAsync(cancellationToken);
-        var lines = await db.ArrestChargeLinks.AsNoTracking()
-            .Where(l => l.ArrestId == arrestId)
-            .OrderBy(l => l.Sequence ?? int.MaxValue).ThenBy(l => l.LinkedAtUtc).ThenBy(l => l.Id)
-            .ToListAsync(cancellationToken);
-        var chargeIds = lines.Select(l => l.ChargeId).Distinct().ToList();
+        var facilities = await db.ArrestCustodies.AsNoTracking().Where(c => ids.Contains(c.ArrestId))
+            .Select(c => new { c.ArrestId, c.FacilityId }).ToDictionaryAsync(c => c.ArrestId, c => c.FacilityId, cancellationToken);
+        var lines = (await db.ArrestChargeLinks.AsNoTracking()
+                .Where(l => ids.Contains(l.ArrestId))
+                .OrderBy(l => l.Sequence ?? int.MaxValue).ThenBy(l => l.LinkedAtUtc).ThenBy(l => l.Id)
+                .ToListAsync(cancellationToken))
+            .ToLookup(l => l.ArrestId);
+        var chargeIds = lines.SelectMany(l => l).Select(l => l.ChargeId).Distinct().ToList();
         // A charge taken out of the catalog since is still what the person was arrested for.
         var charges = await db.Charges.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
             .Where(c => chargeIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, cancellationToken);
-        var officer = (await OfficersOfRecordReader.ForArrestAsync(db, arrestId, cancellationToken))
-            .FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Arresting);
+        var officers = await OfficersOfRecordReader.ForArrestsAsync(db, ids, cancellationToken);
 
-        Guid?[] listed = [facilityId, person.SuffixId, person.SexId, person.RaceId, person.EthnicityId, person.HairColorId, person.EyeColorId, person.DriversLicenseStateId];
-        var itemIds = listed.OfType<Guid>().Distinct().ToList();
+        var itemIds = people.Values
+            .SelectMany(p => new[] { p.SuffixId, p.SexId, p.RaceId, p.EthnicityId, p.HairColorId, p.EyeColorId, p.DriversLicenseStateId })
+            .Concat(facilities.Values).OfType<Guid>().Distinct().ToList();
         var items = await db.PicklistItems.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
             .Where(p => itemIds.Contains(p.Id))
             .Select(p => new { p.Id, p.Value, p.Label })
@@ -192,36 +194,45 @@ internal static class ArrestForBookingReader
         string? Words(Guid? id) => id is { } known ? items.GetValueOrDefault(known)?.Label : null;
 
         var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
-        var at = RecordTimes.Read(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAt, zone);
-        var values = new Dictionary<string, object?>
+        var agency = await AgencyNameAsync(agencies, agencyId, cancellationToken);
+        var ori = NibrsSettings.Ori(settings.Effective(ConfigurationKeys.AgencyOri));
+        return arrests.ToDictionary(a => a.Id, SourceOf);
+
+        ArrestForBookingSource SourceOf(Arrest arrest)
         {
-            [ArrestForBookingMessage.Agency] = await AgencyNameAsync(agencies, agencyId, cancellationToken),
-            [ArrestForBookingMessage.AgencyOri] = NibrsSettings.Ori(settings.Effective(ConfigurationKeys.AgencyOri)),
-            [ArrestForBookingMessage.ArrestNumber] = arrest.ArrestNum,
-            [ArrestForBookingMessage.ArrestedOn] = DateOnly.FromDateTime(at.Local),
-            [ArrestForBookingMessage.ArrestedAt] = arrest.ArrestedAtTimeUnknown ? null : at.ToDateTimeOffset(),
-            [ArrestForBookingMessage.Facility] = Words(facilityId),
-            [ArrestForBookingMessage.Officer] = officer?.Name,
-            [ArrestForBookingMessage.OfficerBadge] = officer?.BadgeNumber,
-            [ArrestForBookingMessage.LastName] = person.LastOrBusinessName,
-            [ArrestForBookingMessage.FirstName] = person.FirstName,
-            [ArrestForBookingMessage.MiddleName] = person.MiddleName,
-            [ArrestForBookingMessage.Suffix] = Words(person.SuffixId),
-            [ArrestForBookingMessage.DateOfBirth] = person.DateOfBirth is { } born ? DateOnly.FromDateTime(born) : null,
-            [ArrestForBookingMessage.Sex] = Code(person.SexId),
-            [ArrestForBookingMessage.Race] = Code(person.RaceId),
-            [ArrestForBookingMessage.Ethnicity] = Code(person.EthnicityId),
-            [ArrestForBookingMessage.Height] = person.HeightInches,
-            [ArrestForBookingMessage.Weight] = person.WeightLbs,
-            [ArrestForBookingMessage.HairColor] = Code(person.HairColorId),
-            [ArrestForBookingMessage.EyeColor] = Code(person.EyeColorId),
-            [ArrestForBookingMessage.PlaceOfBirth] = person.PlaceOfBirth,
-            [ArrestForBookingMessage.LicenseNumber] = person.DriversLicenseNumber,
-            [ArrestForBookingMessage.LicenseState] = Code(person.DriversLicenseStateId),
-        };
-        var written = lines.Select((line, i) => ChargeOf(line, charges[line.ChargeId], i + 1, settings.State)).ToList();
-        var peopleIds = new[] { arrest.NameId, person.SourceNameId }.OfType<Guid>().Distinct().ToList();
-        return new ArrestForBookingSource(arrest.Id, arrest.Version, values, written, peopleIds);
+            var person = people[arrest.Id];
+            var officer = officers.GetValueOrDefault(arrest.Id)?.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Arresting);
+            var at = RecordTimes.Read(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAt, zone);
+            var values = new Dictionary<string, object?>
+            {
+                [ArrestForBookingMessage.Agency] = agency,
+                [ArrestForBookingMessage.AgencyOri] = ori,
+                [ArrestForBookingMessage.ArrestNumber] = arrest.ArrestNum,
+                [ArrestForBookingMessage.ArrestedOn] = DateOnly.FromDateTime(at.Local),
+                [ArrestForBookingMessage.ArrestedAt] = arrest.ArrestedAtTimeUnknown ? null : at.ToDateTimeOffset(),
+                [ArrestForBookingMessage.Facility] = Words(facilities.GetValueOrDefault(arrest.Id)),
+                [ArrestForBookingMessage.Officer] = officer?.Name,
+                [ArrestForBookingMessage.OfficerBadge] = officer?.BadgeNumber,
+                [ArrestForBookingMessage.LastName] = person.LastOrBusinessName,
+                [ArrestForBookingMessage.FirstName] = person.FirstName,
+                [ArrestForBookingMessage.MiddleName] = person.MiddleName,
+                [ArrestForBookingMessage.Suffix] = Words(person.SuffixId),
+                [ArrestForBookingMessage.DateOfBirth] = person.DateOfBirth is { } born ? DateOnly.FromDateTime(born) : null,
+                [ArrestForBookingMessage.Sex] = Code(person.SexId),
+                [ArrestForBookingMessage.Race] = Code(person.RaceId),
+                [ArrestForBookingMessage.Ethnicity] = Code(person.EthnicityId),
+                [ArrestForBookingMessage.Height] = person.HeightInches,
+                [ArrestForBookingMessage.Weight] = person.WeightLbs,
+                [ArrestForBookingMessage.HairColor] = Code(person.HairColorId),
+                [ArrestForBookingMessage.EyeColor] = Code(person.EyeColorId),
+                [ArrestForBookingMessage.PlaceOfBirth] = person.PlaceOfBirth,
+                [ArrestForBookingMessage.LicenseNumber] = person.DriversLicenseNumber,
+                [ArrestForBookingMessage.LicenseState] = Code(person.DriversLicenseStateId),
+            };
+            var written = lines[arrest.Id].Select((line, i) => ChargeOf(line, charges[line.ChargeId], i + 1, settings.State)).ToList();
+            var peopleIds = new[] { arrest.NameId, person.SourceNameId }.OfType<Guid>().Distinct().ToList();
+            return new ArrestForBookingSource(arrest.Id, arrest.Version, values, written, peopleIds);
+        }
     }
 
     /// <summary>

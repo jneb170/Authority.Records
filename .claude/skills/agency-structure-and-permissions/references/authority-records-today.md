@@ -177,14 +177,23 @@ Since 1.3 PR 5 a stored grant may carry a scope (`permission@scope`); the role's
 them through `/api/v1/roles`, and creates, copies, renames, retires and reinstates roles, accepts what a default gained, and
 warns before taking away what the editor could not give back, naming who could (1.3R PR 6).
 
-**Role assignments with dates (1.3R PR 5b, first part).** Beside a user's standing roles (Identity roles, the same in every agency
+**Role assignments with dates (1.3R PR 5b).** Beside a user's standing roles (Identity roles, the same in every agency
 they belong to), a role, default or the agency's own, can be given in one agency from today or a later day, until a last day or for
 good (`RoleAssignment` in the accounts database). `UserRoleAccount.RolesIn(agency, day)` holds both, and every check answers from it for
 the agency's own day (`IUserAgencyRoles`), so a role starts and ends by itself. It is ended (only nearer), revoked at once or
 cancelled before it starts; a role given or taken today also ends the person's sessions. Nobody gives what they do not hold on every
 day they give it for, nor puts into a role what they hold only until a date. Leaving an agency ends what was given there. Through the API until
-the person screen (PR 7). Not yet: the last-administrator rule counts standing roles only (5b-2), and standing roles are not
-per agency (PR 8a).
+the person screen (PR 7). Not yet: standing roles are not per agency (PR 8a).
+
+**The last administrator, over time (1.3R PR 5b).** An agency that has an administrator on a day, today or later, keeps one on it
+(`LastAdministratorRule`): whatever takes away a standing role, an assignment, an account, a membership or what a role grants asks it,
+a Super user's changes and the configuration import included, and is refused with the first day that would have none. Such changes take
+turns in each agency by a lock in the accounts database, so a new path that takes access away enters the turn (`EnterAsync`) before it
+reads what it compares. An assignment that reaches its last day asks nothing.
+
+**Reviewing who may do what.** With `audit.read` alone somebody reads the roles, who holds each, the agency's people, and each person's
+roles and effective access (`/api/v1/access-review`, 1.3R PR 5b), and changes none of it. The reads show a role given from a later day,
+with its days, as not in effect yet.
 
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
 permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,

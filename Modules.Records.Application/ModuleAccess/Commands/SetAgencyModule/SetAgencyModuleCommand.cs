@@ -42,7 +42,8 @@ public sealed class SetAgencyModuleHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
     IAgencyModules modules,
-    IAgencyRolePermissions roles) : IRequestHandler<SetAgencyModuleCommand, long>
+    IAgencyRolePermissions roles,
+    LastAdministratorRule administrators) : IRequestHandler<SetAgencyModuleCommand, long>
 {
     internal const string ChangedMeanwhile =
         "Someone else changed this module at the same time. Reload the modules and try again.";
@@ -55,7 +56,7 @@ public sealed class SetAgencyModuleHandler(
             throw new InvalidOperationException("Choose an agency before changing its modules.");
 
         // One module change at a time: what one opens depends on the modules beside it.
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        await using var serialized = await administrators.EnterAsync(agencyId, cancellationToken);
         var row = await db.AgencyModules
             .FirstOrDefaultAsync(m => m.AgencyId == agencyId && m.ModuleKey == request.ModuleKey, cancellationToken);
         if ((row?.Version ?? 0) != request.ExpectedVersion)

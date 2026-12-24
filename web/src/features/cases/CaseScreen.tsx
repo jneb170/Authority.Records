@@ -19,6 +19,7 @@ import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { caseAttachmentOwner } from './caseAttachments';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { RestrictionsPanel } from '../../components/RestrictionsPanel';
 import { NotFoundScreen } from '../../layout/NotFoundScreen';
 import {
   caseByIncidentQuery,
@@ -155,6 +156,16 @@ function CaseView({
           <span className={styles.headerMeta}>
             <CaseStatusBadge status={s.status} />
             {detail.approval?.pending && <span className={styles.flagInfo}>Awaiting approval</span>}
+            {/* A case has no restrictions of its own: its incident's decide who opens it (roadmap 1.3). */}
+            {readsIncidents && (
+              <RestrictionsPanel
+                type="incidents"
+                id={s.incidentId}
+                noun="incident"
+                recordKey={caseKeys.detail(s.id)}
+                onAnotherPage
+              />
+            )}
           </span>
         }
         actions={

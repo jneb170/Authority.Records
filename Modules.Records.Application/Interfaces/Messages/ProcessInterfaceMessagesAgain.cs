@@ -84,7 +84,7 @@ public sealed class ProcessInterfaceMessageAgainHandler(IApplicationDbContext db
     public async Task Handle(ProcessInterfaceMessageAgainCommand request, CancellationToken cancellationToken)
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
-        var message = await db.InterfaceMessages.FirstOrDefaultAsync(m => m.Id == request.MessageId && m.AgencyId == agencyId, cancellationToken)
+        var message = await db.InterfaceMessages.ToldTo(db.Access).FirstOrDefaultAsync(m => m.Id == request.MessageId && m.AgencyId == agencyId, cancellationToken)
                       ?? throw new InvalidOperationException(InterfaceMessageReading.NotFound);
         var connection = await InterfaceMessagesAgain.ReceivingAsync(db, agencyId, message.ConnectionId, cancellationToken);
         if (message.TestMode != connection.Testing)

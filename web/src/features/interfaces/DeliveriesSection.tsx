@@ -1,7 +1,7 @@
 // What the monitor says of sending (roadmap 1G.0 PR 12b): one card per connection that sends records by a rule, with its other
 // system's trouble, what waits and what failed by cause, and "send again" for a cause. It never says which records they are, and
 // tells a reader who may not know of court orders that it does not tell them everything. Who carries them out and reads the register
-// gets the way to the records themselves and "send a period again" (PR 14).
+// gets the way to the records themselves and "send a period again" (PR 14), and to what was sent against what is due (PR 15b).
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -28,15 +28,19 @@ import { periodSentAgain } from './ledger';
 import { count } from './messages';
 import { PeriodAgainDialog } from './PeriodAgainDialog';
 import { ReadProblem } from './ReadProblem';
+import shared from './interfaces.module.css';
 import styles from './messages.module.css';
 
 export function DeliveriesSection({
   connection,
   mayReplay,
+  mayAudit,
   when,
 }: {
   connection: string | undefined;
   mayReplay: boolean;
+  /** They may read what was sent (interface.audit). */
+  mayAudit: boolean;
   when: (utc: string) => string;
 }) {
   const queryClient = useQueryClient();
@@ -116,6 +120,7 @@ export function DeliveriesSection({
             delivery={d}
             when={when}
             mayReplay={mayReplay}
+            mayAudit={mayAudit}
             mayListRecords={deliveries.data?.mayListRecords === true}
             sending={sending}
             onPeriod={() => setPeriod(d)}
@@ -169,6 +174,7 @@ function DeliveryCard({
   delivery: d,
   when,
   mayReplay,
+  mayAudit,
   mayListRecords,
   sending,
   onPeriod,
@@ -177,6 +183,7 @@ function DeliveryCard({
   delivery: Delivery;
   when: (utc: string) => string;
   mayReplay: boolean;
+  mayAudit: boolean;
   /** They may be told which records wait and failed, and may send named ones again. */
   mayListRecords: boolean;
   sending: SendFailure | undefined;
@@ -253,12 +260,25 @@ function DeliveryCard({
         <p className={styles.note}>
           {d.lastSentUtc ? `The last record arrived ${when(d.lastSentUtc)}.` : 'No record has arrived yet.'}
         </p>
-        {mayListRecords && mayReplay && d.sendAgainRefusal === null && (
+        {mayListRecords && (mayAudit || (mayReplay && d.sendAgainRefusal === null)) && (
           <div className={styles.actions}>
-            <Button aria-label={`Send a period again to ${d.connectionName}`} onPress={onPeriod}>
-              <CalendarDays aria-hidden="true" />
-              Send a period again
-            </Button>
+            {mayAudit && (
+              <Link
+                className={shared.secondaryLink}
+                to="/admin/interfaces/connections/$connectionId/check"
+                params={{ connectionId: d.connectionId }}
+                search={{}}
+                aria-label={`Check what was sent to ${d.connectionName}`}
+              >
+                Check what was sent
+              </Link>
+            )}
+            {mayReplay && d.sendAgainRefusal === null && (
+              <Button aria-label={`Send a period again to ${d.connectionName}`} onPress={onPeriod}>
+                <CalendarDays aria-hidden="true" />
+                Send a period again
+              </Button>
+            )}
           </div>
         )}
       </div>

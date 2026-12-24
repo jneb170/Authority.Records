@@ -50,6 +50,12 @@ internal sealed class UserAdministrationFakes
     public UserRoleAssignment Assignment() =>
         new(Roles, Users, Permissions, Days, Tenant, Audit, SystemAuditOrigin.Instance, Separation(), NullLogger<UserRoleAssignment>.Instance);
 
+    /// <summary>The last-administrator rule (1.3R, R14) over the same accounts, roles and days.</summary>
+    public LastAdministratorRule Administrators() => new(Roles, Permissions, Days, AgencyNames, Turns);
+
+    /// <summary>The agencies each turn to change access was taken in, in order.</summary>
+    public AccessTurns Turns { get; } = new();
+
     /// <summary>An account in the store, with every agency it belongs to; its home agency is the first unless told otherwise.</summary>
     public UserRoleAccount Account(Guid id, string[] roles, Guid[] agencies, bool active = true, Guid? home = null)
     {
@@ -64,6 +70,39 @@ internal sealed class UserAdministrationFakes
         public Guid GetAgencyId() => Guid.Empty;
         public Guid GetUserId() => userId;
         public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    /// <summary>
+    /// The turns to change access, noted for a test: those of one instance of the application alone, or of one that
+    /// <see cref="Shared"/> the store with others, whose turns are held and given back.
+    /// </summary>
+    internal sealed class AccessTurns : IAccessChangeLock
+    {
+        public List<IReadOnlyCollection<Guid>> Taken { get; } = [];
+        public bool Shared { get; set; }
+        public int Held { get; private set; }
+
+        /// <summary>What another instance did before this one had its turn.</summary>
+        public Action? Before { get; set; }
+
+        public Task<IAsyncDisposable?> TakeAsync(IReadOnlyCollection<Guid> agencies, CancellationToken cancellationToken = default)
+        {
+            Taken.Add(agencies);
+            Before?.Invoke();
+            if (!Shared)
+                return Task.FromResult<IAsyncDisposable?>(null);
+            Held++;
+            return Task.FromResult<IAsyncDisposable?>(new Turn(this));
+        }
+
+        private sealed class Turn(AccessTurns turns) : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync()
+            {
+                turns.Held--;
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     internal sealed class OwnTemplates(Port users) : IPeoplesOwnTemplates
@@ -174,7 +213,9 @@ internal sealed class UserAdministrationFakes
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) =>
             RoleNames.All.Where(isInRole).Any(role => For(agencyId, role).Contains(permission));
 
-        public void Invalidate(Guid agencyId) { }
+        public List<Guid> Invalidated { get; } = [];
+
+        public void Invalidate(Guid agencyId) => Invalidated.Add(agencyId);
     }
 
     internal sealed class Agencies : IAgencyDirectory

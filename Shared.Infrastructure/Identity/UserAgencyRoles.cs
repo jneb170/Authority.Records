@@ -33,15 +33,27 @@ public sealed class UserAgencyRoles(
         return cache.Get(userIds, Load).ToDictionary(a => a.Key, a => a.Value is null ? [] : Active(agencyId, a.Value.RolesIn(agencyId, today)));
     }
 
+    public IReadOnlyDictionary<Guid, IReadOnlyList<HeldRole>> HoldingsNowOrLater(Guid agencyId, IReadOnlyCollection<Guid> userIds)
+    {
+        if (userIds.Count == 0)
+            return new Dictionary<Guid, IReadOnlyList<HeldRole>>();
+        var today = organization.TodayIn(agencyId);
+        return cache.Get(userIds, Load).ToDictionary(a => a.Key, a => a.Value is null ? [] : Active(agencyId, a.Value.HoldingsFrom(agencyId, today), h => h.Role));
+    }
+
     private IReadOnlyList<string> Active(Guid agencyId, Guid userId, Func<UserRoleAccount, IReadOnlyList<string>> held)
         => userId != Guid.Empty && cache.Get([userId], Load)[userId] is { } account ? Active(agencyId, held(account)) : [];
 
-    private IReadOnlyList<string> Active(Guid agencyId, IReadOnlyList<string> held)
+    private IReadOnlyList<string> Active(Guid agencyId, IReadOnlyList<string> held) => Active(agencyId, held, role => role);
+
+    /// <summary>Those of <paramref name="held"/> whose role is an active one of the agency, in its order.</summary>
+    private IReadOnlyList<T> Active<T>(Guid agencyId, IReadOnlyList<T> held, Func<T, string> roleOf)
     {
         // With no agency there are no agency's roles to compare with: the standing roles, as the sign-in's claims carry them.
         if (agencyId == Guid.Empty || held.Count == 0)
             return held;
-        return [.. agencyRoles.ActiveRoles(agencyId).Prepend(RoleNames.Super).Where(role => held.Contains(role, StringComparer.Ordinal))];
+        return [.. agencyRoles.ActiveRoles(agencyId).Prepend(RoleNames.Super)
+            .SelectMany(role => held.Where(h => string.Equals(roleOf(h), role, StringComparison.Ordinal)))];
     }
 
     // Synchronous, as the checks are; on an accounts context of its own (AccountsContextLease), which a circuit's checks need.

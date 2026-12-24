@@ -56,6 +56,11 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         return body.GetProperty("id").GetGuid();
     }
 
+    /// <summary>The person's assignments' version, which ending or cancelling one of them needs.</summary>
+    private static async Task<long> AssignmentsVersionAsync(ApiClient admin, Guid userId)
+        => (await JsonAsync(await admin.GetAsync($"/api/v1/personnel/{userId}/assignments"))).EnumerateArray()
+            .Select(a => a.GetProperty("version").GetInt64()).Distinct().Single();
+
     private static async Task<Guid> CreateIncidentAsync(ApiClient client)
     {
         var response = await client.PostAsync("/api/v1/incidents", new { description = "Theft from a vehicle" });
@@ -200,8 +205,8 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
                      await admin.PostAsync($"/api/v1/shifts/{random}/deactivate"),
                      await admin.PostAsync($"/api/v1/personnel/{outsiderOfficer.UserId}/assignments",
                          new { unitId = theirs, position = Member, kind = Primary, startsOn = Date(Today) }),
-                     await admin.PostAsync($"/api/v1/assignments/{random}/end", new { endsOn = Date(Today) }),
-                     await admin.DeleteAsync($"/api/v1/assignments/{random}"),
+                     await admin.PostAsync($"/api/v1/assignments/{random}/end", new { endsOn = Date(Today), expectedVersion = 1 }),
+                     await admin.DeleteAsync($"/api/v1/assignments/{random}?expectedVersion=1"),
                      await admin.PutAsync($"/api/v1/records/incidents/{random}/owning-unit", new { unitId = theirs }),
                  })
         {
@@ -242,8 +247,8 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
                      await client.GetAsync($"/api/v1/personnel/{officer.UserId}/assignments"),
                      await client.PostAsync($"/api/v1/personnel/{officer.UserId}/assignments",
                          new { unitId = unit, position = Member, kind = Temporary, startsOn = Date(Today) }),
-                     await client.PostAsync($"/api/v1/assignments/{assignment}/end", new { endsOn = Date(Today.AddDays(6)) }),
-                     await client.DeleteAsync($"/api/v1/assignments/{assignment}"),
+                     await client.PostAsync($"/api/v1/assignments/{assignment}/end", new { endsOn = Date(Today.AddDays(6)), expectedVersion = 1 }),
+                     await client.DeleteAsync($"/api/v1/assignments/{assignment}?expectedVersion=1"),
                      await client.PutAsync($"/api/v1/modules/{ModuleCatalog.Arrests}/units", new { limited = true, unitIds = new[] { unit }, expectedVersion = 0 }),
                  })
         {
@@ -328,11 +333,27 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var later = (await JsonAsync(await admin.GetAsync($"/api/v1/units/{traffic}/members?on={Date(Today.AddDays(6))}"))).EnumerateArray().ToList();
         Assert.Equal(Supervisor, Assert.Single(later).GetProperty("assignment").GetProperty("position").GetInt32());
 
-        // Cancel the one that has not started; end the current one today. Both stay in the history.
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/assignments/{future}")).StatusCode);
-        var started = await Problem.ReadAsync(await admin.DeleteAsync($"/api/v1/assignments/{primary}"), (HttpStatusCode)422);
+        // Cancel the one that has not started; end the current one today. Both stay in the history. Each is refused to whoever
+        // read the person's assignments before the last change of them, whichever of them it changed.
+        var before = await AssignmentsVersionAsync(admin, officer.UserId);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.DeleteAsync($"/api/v1/assignments/{future}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/assignments/{future}?expectedVersion={before}")).StatusCode);
+        foreach (var stale in new[]
+                 {
+                     await admin.PostAsync($"/api/v1/assignments/{primary}/end", new { endsOn = Date(Today), expectedVersion = before }),
+                     await admin.PostAsync($"/api/v1/assignments/{primary}/end", new { endsOn = Date(Today) }),
+                     await admin.DeleteAsync($"/api/v1/assignments/{primary}?expectedVersion={before}"),
+                 })
+            Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(stale, HttpStatusCode.Conflict)));
+        var now = await AssignmentsVersionAsync(admin, officer.UserId);
+        var started = await Problem.ReadAsync(await admin.DeleteAsync($"/api/v1/assignments/{primary}?expectedVersion={now}"), (HttpStatusCode)422);
         Assert.Equal("assignment.started", Problem.Code(started));
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"/api/v1/assignments/{primary}/end", new { endsOn = Date(Today) })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await admin.PostAsync($"/api/v1/assignments/{primary}/end", new { endsOn = Date(Today), expectedVersion = now })).StatusCode);
+        // The personnel list says when a person's unit ends.
+        var ending = (await JsonAsync(await admin.GetAsync("/api/v1/personnel"))).EnumerateArray()
+            .ToDictionary(p => p.GetProperty("userId").GetGuid(), p => p.GetProperty("unitEndsOn").GetString());
+        Assert.Equal((Date(Today), null), (ending[officer.UserId], ending[unassigned.UserId]));
 
         var history = (await JsonAsync(await admin.GetAsync($"/api/v1/personnel/{officer.UserId}/assignments"))).EnumerateArray().ToList();
         Assert.Equal([future, primary], history.Select(a => a.GetProperty("id").GetGuid()));
@@ -528,8 +549,9 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
 
         var assignment = (await JsonAsync(await admin.GetAsync($"/api/v1/personnel/{officer.UserId}/assignments")))
             .EnumerateArray().Single().GetProperty("id").GetGuid();
+        var read = await AssignmentsVersionAsync(admin, officer.UserId);
         await AskedThenDoneAsync(confirm => admin.PostAsync($"/api/v1/assignments/{assignment}/end",
-            new { endsOn = Date(Today.AddDays(30)), confirmRestrictedAccess = confirm }));
+            new { endsOn = Date(Today.AddDays(30)), expectedVersion = read, confirmRestrictedAccess = confirm }));
     }
 
     [Fact]

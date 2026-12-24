@@ -7,9 +7,12 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.Geofile;
+using Modules.Records.Application.Locations;
+using Modules.Records.Application.Locations.Queries.GetLocationAreas;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Factories;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Postgres;
@@ -71,6 +74,58 @@ public sealed class PostgresGeofileTests : IDisposable
                 await new DeleteAreaVersionHandler(db, Tenant).Handle(new(layer.Id, id), default);
         await using var after = Database.CreateAppContext();
         Assert.Equal((0, 0, 0), (await after.AreaLayerVersions.IgnoreQueryFilters().CountAsync(), await after.Areas.IgnoreQueryFilters().CountAsync(), await after.AreaAddressRanges.IgnoreQueryFilters().CountAsync()));
+    }
+
+    /// <summary>Roadmap 1.12 PR 5b: the worker's pass and the page's question, on the database they run on.</summary>
+    [PostgresFact]
+    public async Task Locations_are_placed_and_placed_again_once_saved_and_the_page_is_told_the_same()
+    {
+        var layer = await CreateAsync("Beats");
+        await ActivateAsync(layer.Id, (await ImportAsync(layer.Id, Past)).Id);
+        var streets = await CreateAsync("Streets");
+        var table = await RunAsync(db => new ImportAreaVersionHandler(db, Tenant, new TestCurrentUser(), Users, Clock).Handle(
+            new(streets.Id, Past, AreaFileFormats.AddressRanges, "ranges.csv", Encoding.UTF8.GetBytes("StreetName,FromNumber,ToNumber,Side,Zip,AreaCode\nMain,1,99,Odd,75074,101")), default));
+        await ActivateAsync(streets.Id, table.Version.Id);
+        var made = Enumerable.Range(1, 3).Select(n => new LocationFactory().Create(
+            Database.TenantId, "Main", "Plano", streetNumber: $"{n}", zip: "75074", coordinates: n == 3 ? null : "33.05, -96.65")).ToList();
+        await using (var db = Database.CreateAppContext())
+        {
+            foreach (var location in made)
+                await LocationMatchKeyBuilder.SetAsync(db, location, default);
+            db.Locations.AddRange(made);
+            await db.SaveChangesAsync();
+        }
+        var memory = new AreaWorkMemory();
+
+        Assert.Equal((2, 0, 6), await PassAsync());
+        Assert.Equal((0, 0, 0), await PassAsync());
+        await using (var db = Database.CreateAppContext())
+        {
+            db.AreaWorkQueue.Add(new(Database.TenantId, made[0].Id, DateTime.UtcNow));
+            await db.Locations.Where(l => l.Id == made[0].Id).ExecuteUpdateAsync(s => s.SetProperty(l => l.Longitude, -96.75).SetProperty(l => l.StreetNumberValue, 2));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal((0, 1, 2), await PassAsync());
+
+        await using var after = Database.CreateAppContext();
+        var stored = (await after.LocationAreaAssignments.AsNoTracking().ToListAsync()).ToLookup(a => a.LocationId);
+        Assert.Equal([(layer.Id, "Polygon", "101"), (streets.Id, "OutsideAreas", null)], await ToldAsync(made[0].Id));
+        Assert.Equal([(layer.Id, "Polygon", "102"), (streets.Id, "OutsideAreas", null)], await ToldAsync(made[1].Id));
+        Assert.Equal([(layer.Id, "NoCoordinates", null), (streets.Id, "AddressRange", "101")], await ToldAsync(made[2].Id));
+
+        async Task<(int, int, int)> PassAsync()
+        {
+            var pass = await RunAsync(db => AreaWork.RunAsync(db, Database.TenantId, DateTime.UtcNow, memory, default));
+            Assert.Empty(pass.Failures);
+            return (pass.LayersPlaced, pass.Queued, pass.Written);
+        }
+
+        async Task<IReadOnlyList<(Guid, string, string?)>> ToldAsync(Guid locationId)
+        {
+            var told = (await RunAsync(db => new GetLocationAreasHandler(db, Tenant, Clock).Handle(new(locationId), default)))!.Select(a => (a.LayerId, a.Method, a.AreaCode)).ToList();
+            Assert.Equal(told.Order(), stored[locationId].Select(a => (a.LayerId, a.Method, a.AreaCode)).Order());
+            return told;
+        }
     }
 
     [PostgresFact]

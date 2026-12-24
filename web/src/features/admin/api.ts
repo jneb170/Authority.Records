@@ -147,13 +147,19 @@ export const assignUser = (userId: string, body: AssignUserRequest) =>
 export const setBadgeNumber = (userId: string, badgeNumber: string | null) =>
   unwrap(() => api.PUT('/api/v1/personnel/{userId}/badge', { params: { path: { userId } }, body: { badgeNumber } }));
 
-/** Ends an assignment on a date, its last day (a past date too, while the assignment has not ended before today). */
+/**
+ * Ends an assignment on a date, its last day (a past date too, while the assignment has not ended before today), from the
+ * version the person's assignments were read at.
+ */
 export const endAssignment = (id: string, body: EndAssignmentRequest) =>
   unwrap(() => api.POST('/api/v1/assignments/{id}/end', { params: { path: { id } }, body }));
 
-/** Cancels an assignment that starts today or later; it stays in the history as cancelled. */
-export const cancelAssignment = (id: string) =>
-  unwrap(() => api.DELETE('/api/v1/assignments/{id}', { params: { path: { id } } }));
+/**
+ * Cancels an assignment that starts today or later, from the version the person's assignments were read at; it stays in the
+ * history as cancelled.
+ */
+export const cancelAssignment = (id: string, expectedVersion: number) =>
+  unwrap(() => api.DELETE('/api/v1/assignments/{id}', { params: { path: { id }, query: { expectedVersion } } }));
 
 /** Switches a module on or off for the agency, from the version the list returned; answers the new version. */
 export const setModule = (key: string, body: SetModuleRequest) =>

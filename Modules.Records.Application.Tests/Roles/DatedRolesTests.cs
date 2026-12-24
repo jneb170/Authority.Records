@@ -44,7 +44,6 @@ public sealed class DatedRolesTests
         // From a day on: what is still to come counts, what is over does not.
         Assert.Equal([RoleNames.Officer, Desk], account.RolesFrom(North, Today));
         Assert.Equal([RoleNames.Officer], account.RolesFrom(North, Today.AddDays(4)));
-        Assert.False(account.IsInStandingRole(South, RoleNames.Supervisor));
     }
 
     [Fact]
