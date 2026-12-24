@@ -221,6 +221,81 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.Equal("26-000003", await JailSaysAsync(await after.InterfaceConnections.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id != connection.Id), r.ArrestId, "26-000003"));
     }
 
+    /// <summary>
+    /// Which jail is heard no more of an arrest that stays when a person who was once on it goes (roadmap 1G.0 PR 13b): one that has them on it still. That is the last message it took and
+    /// what it did not answer since, whatever it refused; and a message that only cancels the arrest, which names nobody, leaves them there.
+    /// </summary>
+    [Theory]
+    [InlineData("sent, then cancelled", true)]
+    [InlineData("unanswered, then the correction was refused", true)]
+    [InlineData("sent, then the correction was not answered", true)]
+    [InlineData("sent, then corrected", false)]
+    [InlineData("corrected before, and refused when it was wrong", false)]
+    public async Task What_a_jail_says_is_dropped_while_it_has_the_person_who_went(string which, bool dropped)
+    {
+        var r = await WithoutTextArrestAsync();
+        var wrongly = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var connection = InterfaceConnection.Create(JurisdictionId, AgencyA, "loopback", "Jail booking", UserA, DateTime.UtcNow);
+        var state = InterfaceSendState.Due(connection, "arrest-for-booking", RestrictableRecordTypes.Arrest, r.ArrestId, DateTime.UtcNow);
+        var lines = new List<InterfaceLedgerEntry>();
+        switch (which)
+        {
+            case "sent, then cancelled":
+                Hands("arrest-for-booking", wrongly, InterfaceLedgerOutcome.Sent);
+                Hands("arrest-cancelled", null, InterfaceLedgerOutcome.Sent);
+                break;
+            case "unanswered, then the correction was refused":
+                Hands("arrest-for-booking", wrongly, null);
+                Hands("arrest-for-booking", r.NameId, InterfaceLedgerOutcome.Refused);
+                break;
+            case "sent, then the correction was not answered":
+                Hands("arrest-for-booking", wrongly, InterfaceLedgerOutcome.Sent);
+                Hands("arrest-for-booking", r.NameId, null);
+                break;
+            case "sent, then corrected":
+                Hands("arrest-for-booking", wrongly, InterfaceLedgerOutcome.Sent);
+                Hands("arrest-for-booking", r.NameId, InterfaceLedgerOutcome.Sent);
+                break;
+            default:
+                Hands("arrest-for-booking", r.NameId, InterfaceLedgerOutcome.Sent);
+                Hands("arrest-for-booking", wrongly, InterfaceLedgerOutcome.Refused);
+                break;
+        }
+        await using (var db = CreateDb())
+        {
+            db.InterfaceConnections.Add(connection);
+            db.InterfaceSendStates.Add(state);
+            db.InterfaceLedgerEntries.AddRange(lines);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal("26-000001", await JailSaysAsync(connection, r.ArrestId, "26-000001"));
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.NameRecord, wrongly)));
+
+        Assert.Equal(dropped ? null : "26-000002", await JailSaysAsync(connection, r.ArrestId, "26-000002"));
+
+        // One message, with the ledger's line of it, as the delivery worker writes them; its answer null where it was lost.
+        void Hands(string type, Guid? person, InterfaceLedgerOutcome? answer)
+        {
+            var at = DateTime.UtcNow.AddMinutes(lines.Count - 10);
+            if (state.DueSinceUtc is null)
+                state.Raise(at);
+            state.Claim(9, at);
+            var message = state.HandOver($"{lines.Count}").MessageId;
+            var line = InterfaceLedgerEntry.HandedOver(connection, new InterfaceLedgerDestination("Example County Sheriff", "TX0570000", InterfaceDestinationKind.Jail),
+                type, 1, message, RestrictableRecordTypes.Arrest, r.ArrestId, 3, "TX-1", [], ["arrest-number"], person is { } named ? [named] : [], at);
+            if (answer is { } said)
+                line.Answered(said);
+            lines.Add(line);
+            if (answer == InterfaceLedgerOutcome.Sent)
+                state.Delivered(1, "TX-1", at);
+            else if (answer == InterfaceLedgerOutcome.Refused)
+                state.Refused("It wants a date of birth.", at);
+            else
+                state.TryFailed(InterfaceFailureCause.TimedOut, "Too late.", 9, TimeSpan.Zero, at);
+        }
+    }
+
     [Fact]
     public async Task A_name_record_that_anything_still_refers_to_is_not_removed()
     {

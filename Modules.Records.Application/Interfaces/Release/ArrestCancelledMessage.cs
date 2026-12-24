@@ -62,12 +62,12 @@ internal sealed record ArrestCancelledSource(Guid ArrestId, long Version, IReadO
 /// <summary>What of a record the connection was handed before, as the send state has it (PR 12b): what a look at the record as it stands now goes by.</summary>
 /// <param name="Before">Something of it was handed over: what must now be held back is told of also when the message is no longer for the record (D23).</param>
 /// <param name="TheyMayHaveIt">
-/// The other system has it, or may have: it took a message of the record, or one was handed over that it has not answered. Not where it refused each one.
+/// The other system has it, or may have: it took a message of the record, or one was handed over that it has not answered, whatever it said of a later one. Not where it refused each one.
 /// </param>
 public readonly record struct InterfaceHandedOver(bool Before, bool TheyMayHaveIt)
 {
     public static readonly InterfaceHandedOver Nothing;
 
     public static InterfaceHandedOver Of(InterfaceSendState state) =>
-        new(state.Messages > 0, state.SentMessageId is not null || state.PendingMessageId is not null);
+        new(state.Messages > 0, (state.SentMessageId ?? state.PendingMessageId ?? state.UnansweredMessageId) is not null);
 }

@@ -317,6 +317,15 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, housemate, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
         await Send(new RecordVictimPseudonymCommand(victim, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await using (var db = CreateDb())
+        {
+            // The jail's booking number leads to them as the agency's own does (1G.0 PR 13b).
+            var connection = InterfaceConnection.Create(JurisdictionId, AgencyA, "loopback", "Jailsystem", UserA, DateTime.UtcNow);
+            var state = CourtOrderExecutorHarness.HandedOver(connection, r.ArrestId);
+            db.AddRange(connection, CourtOrderExecutorHarness.OutsideReference(state, "26-JAILSAYS"),
+                InterfaceOutsideReference.Of(state, InterfaceReferenceKind.CustodyStatus, "released", DateTime.UtcNow, Guid.NewGuid(), DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
         var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citationId));
 
         var report = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
@@ -325,7 +334,8 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         Holds(Rest(report, "Incident "), "Housemate", PseudonymSubstitution.WithheldCell);
         var records = Text(report.Sections.Skip(1));
         Assert.Contains("A.B.", records);
-        Assert.All(["Quillfeather", "Marlowe", "Ansel", "DL5550001", "FBI5550002", "LOC5550003", "First Ln", "Second Ln", "Home Ln", "512-555", "6789", "04/12/1990"],
+        Holds(records, "Jailsystem: booking number", "Jailsystem: custody status", "Released, since");
+        Assert.All(["Quillfeather", "Marlowe", "Ansel", "DL5550001", "FBI5550002", "LOC5550003", "First Ln", "Second Ln", "Home Ln", "512-555", "6789", "04/12/1990", "JAILSAYS"],
             t => Assert.DoesNotContain(t, records));
     }
 

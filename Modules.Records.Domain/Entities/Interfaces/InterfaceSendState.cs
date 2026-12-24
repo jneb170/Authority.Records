@@ -110,6 +110,12 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
 
     public string? PendingDigest { get; private set; }
 
+    /// <summary>
+    /// The last message that was handed over, was never answered and gave its place to a later one: the other system may have it, also where it refuses the later one.
+    /// Null once it took one since.
+    /// </summary>
+    public Guid? UnansweredMessageId { get; private set; }
+
     public Guid? SentMessageId { get; private set; }
 
     /// <summary>The record's version the last message that arrived was built from.</summary>
@@ -244,6 +250,7 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
         EnsureTrying();
         if (PendingMessageId is { } pending && PendingDigest == digest)
             return new InterfaceHandOver(pending, Messages, IsNew: false);
+        UnansweredMessageId = PendingMessageId ?? UnansweredMessageId;
         PendingMessageId = Guid.NewGuid();
         PendingDigest = digest;
         return new InterfaceHandOver(PendingMessageId.Value, ++Messages, IsNew: true);
@@ -258,6 +265,7 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
         SentVersion = recordVersion;
         SentUtc = nowUtc;
         SentReference = Cut(reference, ReferenceMaxLength);
+        UnansweredMessageId = null;
         PendingMessageId = null;
         PendingDigest = null;
         RefusedDigest = null;

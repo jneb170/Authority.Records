@@ -38,8 +38,12 @@ public static class OutsideReferences
     /// record at the same moment removes the state too, so this save fails, and no row is left of a record that is gone. An order that takes a person off a record that
     /// stays has the state forget what was sent, for the same reason: what they say is of that person until they have a message about the record as it is now.
     /// </summary>
+    /// <param name="asOfUtc">
+    /// Since when it is so, by the other system; null for what comes in the answer to a message, which says no time. That is taken as now, and where it only repeats what is held, nothing
+    /// changes: a number they gave days ago is not news each time the record is corrected, and must not keep out what they said in between.
+    /// </param>
     public static async Task SayAsync(
-        IApplicationDbContext db, InterfaceSendState state, InterfaceReferenceKind kind, string value, DateTime asOfUtc, Guid messageId, DateTime nowUtc,
+        IApplicationDbContext db, InterfaceSendState state, InterfaceReferenceKind kind, string value, DateTime? asOfUtc, Guid messageId, DateTime nowUtc,
         CancellationToken cancellationToken)
     {
         // Nothing is added to a record that a court closed, nor to one that a restored backup brought back.
@@ -51,8 +55,8 @@ public static class OutsideReferences
             .SingleOrDefaultAsync(r => r.ConnectionId == state.ConnectionId && r.JurisdictionId == state.JurisdictionId && r.AgencyId == state.AgencyId
                                        && r.RecordType == state.RecordType && r.RecordId == state.RecordId && r.Kind == kind, cancellationToken);
         if (held is null)
-            db.InterfaceOutsideReferences.Add(InterfaceOutsideReference.Of(state, kind, value, asOfUtc, messageId, nowUtc));
-        else if (!held.Say(value, asOfUtc, messageId, nowUtc))
+            db.InterfaceOutsideReferences.Add(InterfaceOutsideReference.Of(state, kind, value, asOfUtc ?? nowUtc, messageId, nowUtc));
+        else if ((asOfUtc is null && held.Value == value) || !held.Say(value, asOfUtc ?? nowUtc, messageId, nowUtc))
             return;
         db.TouchConcurrencyToken(state);
     }

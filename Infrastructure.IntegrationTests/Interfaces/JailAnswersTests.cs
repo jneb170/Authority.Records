@@ -96,10 +96,16 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
             Assert.All(Logs.Lines.Concat((await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().ToListAsync()).Select(a => a.Message + a.Payload)),
                 text => Assert.DoesNotContain(number, text));
 
-        // A correction brings the same number, which is no news.
+        // A correction brings the same number, which is no news: it is so since it was first said.
+        var since = Now;
+        Time.Advance(TimeSpan.FromDays(3));
         await CorrectAsync(arrest, 5);
         await DeliverAsync();
-        Assert.Equal(number, Assert.Single(await StoredAsync()).Value);
+        Assert.Equal(2, Jail.Taken(connection.Id).Count);
+        Assert.Equal([new ArrestOutsideReferenceDto("Test bench", InterfaceReferenceKind.BookingNumber, number, since)], await ShownAsync(arrest));
+        // So it keeps out nothing that they say of a day in between.
+        await CallsInAsync(connection, Says(arrest, status: null, number: "26-008812", ago: TimeSpan.FromDays(1)));
+        Assert.Equal("26-008812", Assert.Single(await StoredAsync()).Value);
     }
 
     private async Task<long> VersionOfAsync(Guid arrest)
@@ -203,6 +209,7 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
         var held = await CallsInAsync(connection, content);
 
         Assert.Equal((InterfaceMessageOutcome.Held, cause, false), (held.Outcome, held.HeldCause, held.CanProcessAgain));
+        Assert.False(Assert.Single(await Send(new GetInterfaceMessageGroupsQuery())).IsKept);
         Assert.DoesNotContain("SECRET", held.OutcomeReason);
         Assert.Null(await StoredContentAsync(held.Id));
         Assert.Empty(await StoredAsync());
@@ -399,5 +406,26 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
 
         Assert.True(Assert.Single(Jail.Arrests(connection.Id)).IsCancelled);
         Assert.Equal(2, Jail.Taken(connection.Id).Count);
+    }
+
+    /// <summary>The jail took the arrest and its answer was lost; it then refused a correction. It has the arrest all the same: what it says of it is heard, and a void is told to it.</summary>
+    [Fact]
+    public async Task An_arrest_the_jail_may_have_from_before_a_correction_it_refused_is_heard_of_and_cancelled()
+    {
+        var connection = await CountyAsync();
+        Jail.AnswerNext(connection.Id, () => new HttpResponseMessage(System.Net.HttpStatusCode.RequestTimeout), takes: true);
+        var arrest = await ArrestAsync("AR-26-0417");
+        await DeliverAsync();
+        await CorrectAsync(arrest, 5);
+        Jail.AnswerNext(connection.Id, () => new HttpResponseMessage(System.Net.HttpStatusCode.UnprocessableEntity));
+        await DeliverAsync(TimeSpan.FromMinutes(30));
+        var state = (await StateAsync(connection, arrest))!;
+        Assert.Equal((InterfaceSendOutcome.Failed, null, null), (state.Outcome, state.SentMessageId, state.PendingMessageId));
+
+        await CallsInAsync(connection, Says(arrest, "not-accepted"));
+        Assert.Equal("not-accepted", Assert.Single(await StoredAsync()).Value);
+        await Send(new SoftDeleteArrestCommand(arrest));
+        await DeliverAsync();
+        Assert.True(Assert.Single(Jail.Arrests(connection.Id)).IsCancelled);
     }
 }

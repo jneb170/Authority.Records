@@ -172,8 +172,9 @@ function SaidByOthers({ said, settings }: { said: ArrestTrackingNumbers['saidByO
     <>
       <h3 className={styles.subTitle}>From other systems</h3>
       <dl className={styles.facts}>
-        {said.map((s) => (
-          <Fragment key={`${s.source} ${s.kind}`}>
+        {said.map((s, i) => (
+          // Two connections can have the same other party, so its name and the kind do not tell one from another.
+          <Fragment key={i}>
             <dt>
               {s.source}: {saidLabels[s.kind]}
             </dt>

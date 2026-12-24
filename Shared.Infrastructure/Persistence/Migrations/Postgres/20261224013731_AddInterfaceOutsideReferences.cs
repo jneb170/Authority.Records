@@ -11,6 +11,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<Guid>(
+                name: "UnansweredMessageId",
+                table: "InterfaceSendStates",
+                type: "uuid",
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "InterfaceOutsideReferences",
                 columns: table => new
@@ -62,6 +68,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         {
             migrationBuilder.DropTable(
                 name: "InterfaceOutsideReferences");
+
+            migrationBuilder.DropColumn(
+                name: "UnansweredMessageId",
+                table: "InterfaceSendStates");
         }
     }
 }

@@ -9569,6 +9569,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<DateTime?>("TryingSinceUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("UnansweredMessageId")
+                        .HasColumnType("uuid");
+
                     b.Property<long>("Version")
                         .HasColumnType("bigint");
 

@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261224000001_AddInterfaceOutsideReferences")]
+    [Migration("20261224013731_AddInterfaceOutsideReferences")]
     partial class AddInterfaceOutsideReferences
     {
         /// <inheritdoc />
@@ -9571,6 +9571,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<DateTime?>("TryingSinceUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UnansweredMessageId")
+                        .HasColumnType("uuid");
 
                     b.Property<long>("Version")
                         .HasColumnType("bigint");

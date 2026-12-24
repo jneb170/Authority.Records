@@ -106,7 +106,8 @@ function Body({
   const [problem, setProblem] = useState<unknown>();
   const needsPerson = item.outcome === 'Held' || item.outcome === 'Failed';
   const mayReplay = hasPermission(user, Permissions.interfaceReplay);
-  const step = nextStep(item.outcome, item.heldCause, true);
+  const isKept = m.contentKeptUntilUtc !== null;
+  const step = nextStep(item.outcome, item.heldCause, { isOne: true, isKept });
 
   const again = async () => {
     setSending(true);
@@ -140,7 +141,7 @@ function Body({
         {problem !== undefined && <ProblemMessage error={problem} action="Could not process it again" />}
         {needsPerson && (
           <div className={styles.actions}>
-            <FixLink connectionId={item.connectionId} outcome={item.outcome} cause={item.heldCause} />
+            {isKept && <FixLink connectionId={item.connectionId} outcome={item.outcome} cause={item.heldCause} />}
             {mayReplay && !m.processAgainRefusal && (
               <Button isPending={sending} onPress={() => void again()}>
                 <RotateCcw aria-hidden="true" />
@@ -149,7 +150,11 @@ function Body({
             )}
           </div>
         )}
-        {needsPerson && mayReplay && m.processAgainRefusal && <p className={styles.note}>{m.processAgainRefusal}</p>}
+        {needsPerson && mayReplay && m.processAgainRefusal && (
+          <p className={styles.note}>
+            {isKept ? m.processAgainRefusal : 'It cannot be processed again. What it carried is no longer kept.'}
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="message-came" className={styles.part}>

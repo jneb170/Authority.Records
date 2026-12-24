@@ -41,6 +41,7 @@ public enum InterfaceMessageView
 /// </summary>
 /// <param name="ReasonKey">Tells this reason from the cause's others, to list its messages or have them processed again; null for those that wait.</param>
 /// <param name="Reason">Why, in plain words; null for those that wait.</param>
+/// <param name="IsKept">What they carried is still kept, of some of them at least: where it is not, only the other system can mend them, by sending them again.</param>
 /// <param name="CanProcessAgain">How many of them can be processed again now.</param>
 /// <param name="WhyNot">Why none of them can, when it is the connection that stops it; otherwise null.</param>
 /// <param name="Retrying">Of those that wait: how many wait for another try after an error on our side.</param>
@@ -57,6 +58,7 @@ public sealed record InterfaceMessageGroupDto(
     int Messages,
     DateTime OldestUtc,
     DateTime NewestUtc,
+    bool IsKept,
     int CanProcessAgain,
     string? WhyNot,
     int Retrying,
@@ -344,7 +346,7 @@ public sealed class GetInterfaceMessageGroupsHandler(IApplicationDbContext db, I
                 connection.Id, connection.Name, g.Key.TestMode, g.Key.Outcome,
                 g.Key.HeldCause == InterfaceHeldCause.None ? null : g.Key.HeldCause,
                 g.Key.OutcomeReason is { } reason ? InterfaceMessageReading.ReasonKeyOf(reason) : null, g.Key.OutcomeReason,
-                g.Messages, g.Oldest, g.Newest, connection.WhyNotAgain is null ? g.Kept : 0, connection.WhyNotAgain, Retrying: 0, Late: 0, SentBack: 0);
+                g.Messages, g.Oldest, g.Newest, IsKept: g.Kept > 0, connection.WhyNotAgain is null ? g.Kept : 0, connection.WhyNotAgain, Retrying: 0, Late: 0, SentBack: 0);
         });
         var going = waiting.Select(g =>
         {
@@ -353,7 +355,7 @@ public sealed class GetInterfaceMessageGroupsHandler(IApplicationDbContext db, I
             var isLate = connection.WhyNotAgain is null ? late.GetValueOrDefault(g.ConnectionId) : 0;
             return new InterfaceMessageGroupDto(
                 connection.Id, connection.Name, g.TestMode, InterfaceMessageOutcome.Waiting, null, null, null,
-                g.Messages, g.Oldest, g.Newest, 0, connection.WhyNotAgain, g.Retrying, isLate, g.SentBack);
+                g.Messages, g.Oldest, g.Newest, IsKept: true, 0, connection.WhyNotAgain, g.Retrying, isLate, g.SentBack);
         });
         return needing
             .OrderByDescending(g => g.Outcome == InterfaceMessageOutcome.Failed).ThenByDescending(g => g.Messages)

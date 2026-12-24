@@ -259,7 +259,7 @@ function Keys({
       ) : (
         missing &&
         connection.status === 'Live' &&
-        (!old && connection.connector?.needsKey === false ? (
+        (connection.connector?.needsKey === false && !keys.keys.some((k) => k.mode === 'Live') ? (
           <StatusMessage kind="info" title="It has no live key, and works without one">
             <p>
               What you send does not need one. Make a key if {other} is to send back: {sentBack(connection)}.

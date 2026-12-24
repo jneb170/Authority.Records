@@ -192,13 +192,22 @@ const nextSteps: Record<HeldCause, string> = {
   NotApplied: 'This release does nothing with this kind of message, so there is nothing to put right.',
 };
 
-export function nextStep(outcome: Outcome, cause: AnyCause | null, isOne = false): string | undefined {
+/**
+ * What a person does next. Where what the messages carried is not kept (a jail's custody status never is), nothing can be
+ * processed again and no matching page puts it right: the other system sends it again.
+ */
+export function nextStep(outcome: Outcome, cause: AnyCause | null, { isOne = false, isKept = true } = {}):
+  | string
+  | undefined {
+  const about = (text: string) => (isOne ? text.replaceAll(/\bthem\b/g, 'it') : text);
+  if (!isKept && (outcome === 'Failed' || fixPage(outcome, cause)))
+    return about(`Ask the other system to ${outcome === 'Failed' ? '' : 'correct them and '}send them again.`);
   if (outcome === 'Failed')
     return isOne
       ? 'Process it again. If it fails again, tell your administrator: its tries say why.'
       : 'Process them again. If they fail again, tell your administrator: each message’s tries say why.';
   if (outcome !== 'Held' || !cause || cause === 'None') return undefined;
-  return isOne ? nextSteps[cause].replaceAll(/\bthem\b/g, 'it') : nextSteps[cause];
+  return about(nextSteps[cause]);
 }
 
 /** The page where the cause is put right, when there is one. */

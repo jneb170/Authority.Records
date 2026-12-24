@@ -337,6 +337,15 @@ describe('Keys', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it('warns when the live key of a connection we send on stopped: they send with it, and are not let in', async () => {
+    await open(
+      aConnection({ name: 'County jail', connectorKey: 'county-jail', connector: countyJail, status: 'Live' }),
+      { canMake: ['Live'], keys: [aKey({ mode: 'Live', state: 'Revoked', stateLabel: 'Revoked' })] },
+    );
+    expect(screen.getByText('It has no live key that works')).toBeInTheDocument();
+    expect(screen.queryByText('It has no live key, and works without one')).toBeNull();
+  });
+
   it('reads networks one a line or parted by commas, and nothing from blanks', () => {
     expect(typedNetworks(' 203.0.113.0/24,\n198.51.100.7 \n\n')).toEqual(['203.0.113.0/24', '198.51.100.7']);
     expect(typedNetworks('  \n')).toEqual([]);
