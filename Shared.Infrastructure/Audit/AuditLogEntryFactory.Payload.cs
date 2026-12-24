@@ -50,6 +50,9 @@ internal static partial class AuditLogEntryFactory
 
         /// <summary>A record of the Domain (an incident's details), or a list of them: masked inside by the same rules.</summary>
         Nested,
+
+        /// <summary>Said to have been given, and nothing of what it was.</summary>
+        Withheld,
     }
 
     private static readonly ConcurrentDictionary<Type, (PropertyInfo Property, PayloadMask Mask)[]> MasksByType = new();
@@ -66,6 +69,10 @@ internal static partial class AuditLogEntryFactory
 
     private static PayloadMask? MaskOf(Type owner, PropertyInfo property)
     {
+        // Why two names were thought the same can rest on a detail learned from a report that is closed to whoever reads the row (roadmap 1.20;
+        // 3.3 D18). The names' history of merges says it, to those who may know.
+        if (owner == typeof(NameMergedDomainEvent) && property.Name == nameof(NameMergedDomainEvent.EvidenceCodes))
+            return PayloadMask.Withheld;
         if (AuditCriteria.MaskedByName(property))
             return KeptThoughNamedAsIdentifiers.TryGetValue(owner, out var kept) && kept.Contains(property.Name) ? null : PayloadMask.Identifier;
         if (property.PropertyType == typeof(string) || ItemType(property.PropertyType) == typeof(string))
@@ -96,6 +103,9 @@ internal static partial class AuditLogEntryFactory
             {
                 case PayloadMask.Identifier:
                     properties[property.Name] = AuditCriteria.MaskIdentifier(AuditIdentifierNames.KindOf(property.Name), value, tokenizer);
+                    break;
+                case PayloadMask.Withheld:
+                    properties[property.Name] = AuditCriteria.Provided;
                     break;
                 case PayloadMask.TypedText when value is IEnumerable<string> texts:
                     properties[property.Name] = new JsonArray([.. texts.Select(text => (JsonNode?)Scrubbed(text, tokenizer))]);

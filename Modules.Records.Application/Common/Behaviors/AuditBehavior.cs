@@ -402,8 +402,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // Each pseudonym whose victim's true name the request showed (roadmap 1.27), whatever else the row names: a cap
         // never hides one. The message leaves them out: "Viewed location 10023 and 1 more" would tell a reader of the log who may
         // not know the name that the location holds a protected one.
+        // A refusal that showed records shows their names too (a possible duplicate's place is known by one).
         var told = subjects.ToList();
-        if (exception is null)
+        if (exception is null or IAuditSubjects)
             Name(scope.ProtectedShown, int.MaxValue);
 
         var (jurisdictionId, agencyId, userId) = actor;

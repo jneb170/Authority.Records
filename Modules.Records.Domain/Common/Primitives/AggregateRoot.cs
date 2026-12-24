@@ -51,6 +51,17 @@ public abstract class AggregateRoot : Entity
         _domainEvents.Add(@event);
     }
 
+    /// <summary>
+    /// Completes the newest event of the change under way with something the caller could only learn once the change was made. It is still
+    /// that one change, so <see cref="Version"/> stays.
+    /// </summary>
+    protected void CompleteLastEvent(Func<IDomainEvent, IDomainEvent> complete)
+    {
+        if (_domainEvents.Count == 0)
+            throw new InvalidOperationException("There is no change under way to complete.");
+        _domainEvents[^1] = complete(_domainEvents[^1]);
+    }
+
     public void ClearDomainEvents()
         => _domainEvents.Clear();
 

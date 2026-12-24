@@ -106,6 +106,16 @@ public sealed class NameDuplicateCandidate : AggregateRoot, IMultiTenant
         }
     }
 
+    /// <summary>
+    /// A court order removed a detail from one of the names (roadmap 1.20): the pair says only what the two still match on. Where it stands,
+    /// and when it was found, stay as they were.
+    /// </summary>
+    public void MatchedAgain(NameMatchResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        Apply(result);
+    }
+
     /// <summary>The scan no longer finds the pair, or a name was deleted. Only an open pair closes.</summary>
     public void Close(string reason)
     {
