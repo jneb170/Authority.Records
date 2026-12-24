@@ -102,7 +102,7 @@ internal static class FieldContactPseudonyms
     /// lines hidden (roadmap 1.17 PR 4c). A lookup by who or what is on a contact takes it before it counts or pages: a contact
     /// found by the person it would then show by a pseudonym, or by the vehicle they were in, would say who the pseudonym stands for.
     /// </summary>
-    /// <param name="contacts">Contacts the caller may see (<c>WhereVisibleTo</c>).</param>
+    /// <param name="contacts">Contacts the caller may see (<c>WhereVisibleTo</c>), or could but that one is deleted (<c>WhereReadableDeletedOrNot</c>).</param>
     public static async Task<IReadOnlyDictionary<Guid, HiddenLines>> HiddenLinesAsync(
         IApplicationDbContext db, ICurrentUserContext user, IQueryable<FieldContact> contacts, CancellationToken cancellationToken)
     {

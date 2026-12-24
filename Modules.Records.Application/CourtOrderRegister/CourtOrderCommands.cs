@@ -473,18 +473,23 @@ internal static class CourtOrderRules
     /// <summary>
     /// The set-asides of <paramref name="order"/> whose record the caller can open, by the same rule as its lines, to a
     /// caller who reads name records: a set-aside is a judgement about who the person on a record is, as the candidates
-    /// it answers are, which a reader without <c>name.read</c> is not shown.
+    /// it answers are, which a reader without <c>name.read</c> is not shown. One of a field contact that hides someone from the caller is not
+    /// theirs to read either (<see cref="CourtOrderInvolvements.WithheldContactsAsync"/>): beside the order's subject it says who that is.
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> ReadableSetAsidesAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
     {
         var readable = new HashSet<Guid>();
         if (!access.CanReadNames)
             return readable;
         foreach (var group in order.SetAsides.GroupBy(a => a.RecordType))
         {
-            var set = await ReadableIdsAsync(db, access, group.Key, group.Select(a => a.RecordId).Distinct().ToList(), cancellationToken);
-            readable.UnionWith(group.Where(a => set.Contains(a.RecordId)).Select(a => a.Id));
+            var ids = group.Select(a => a.RecordId).Distinct().ToList();
+            var set = await ReadableIdsAsync(db, access, group.Key, ids, cancellationToken);
+            var withheld = group.Key == CourtOrders.FieldContactRecord
+                ? await CourtOrderInvolvements.WithheldContactsAsync(db, user, access, ids, cancellationToken)
+                : new HashSet<Guid>();
+            readable.UnionWith(group.Where(a => set.Contains(a.RecordId) && !withheld.Contains(a.RecordId)).Select(a => a.Id));
         }
         return readable;
     }
@@ -542,10 +547,11 @@ internal static class CourtOrderRules
 
     /// <summary>
     /// A set-aside is taken back only by someone who could have made it: the record readable by the caller, or no longer
-    /// there at all (as for a scope line). Otherwise not found. One that is not on the order is left to the order's refusal.
+    /// there at all (as for a scope line). Otherwise not found, as one the order page hides (<see cref="ReadableSetAsidesAsync"/>). One that is not on
+    /// the order is left to the order's refusal.
     /// </summary>
     public static async Task RequireSetAsideReadableAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, Guid setAsideId, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, Guid setAsideId, CancellationToken cancellationToken)
     {
         if (order.SetAsides.FirstOrDefault(a => a.Id == setAsideId) is not { } setAside)
             return;
@@ -554,6 +560,9 @@ internal static class CourtOrderRules
         if (!await RecordExistsAsync(db, setAside.RecordType, setAside.RecordId, cancellationToken))
             return;
         await RecordNumberAsync(db, access, setAside.RecordType, setAside.RecordId, cancellationToken);
+        if (setAside.RecordType == CourtOrders.FieldContactRecord
+            && (await CourtOrderInvolvements.WithheldContactsAsync(db, user, access, [setAside.RecordId], cancellationToken)).Count > 0)
+            throw new InvalidOperationException("Record not found.");
     }
 
     /// <summary>
@@ -644,17 +653,29 @@ internal static class CourtOrderRules
     /// What an order does with a record follows from who is on it, so it is decided by a caller who can read name records
     /// (<see cref="RequireNameRead"/>) and from whom no victim on it is kept (1.27). Asked before anything of the order or the person, and answered
     /// the same whoever they name and whether or not the order has a line on the record: "already on this order" would tell them which
-    /// record a line hidden from them (<see cref="WithheldLinesAsync"/>) is on.
+    /// record a line hidden from them (<see cref="WithheldLinesAsync"/>) is on. Nor would "not among the records the search found" do for a field
+    /// contact: with a guess at the subject it would tell them who is on it.
     /// </summary>
     public static async Task RequireMayDecideOnAsync(
-        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, IEnumerable<(string RecordType, Guid RecordId)> records,
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, IReadOnlyCollection<(string RecordType, Guid RecordId)> records,
         CancellationToken cancellationToken)
     {
         RequireNameRead(access);
-        if ((await CourtOrderInvolvements.WithheldAsync(db, user, access, records, WithholdsArrests(order), cancellationToken)).Count > 0)
+        var withheld = await CourtOrderInvolvements.WithheldAsync(db, user, access, records, WithholdsArrests(order), cancellationToken);
+        if (withheld.Count > 0)
             throw new DomainException(CourtOrders.PseudonymCode,
-                "A victim on this record's report has a pseudonym. Only a user who may see the victim's name can decide what an order does with it.");
+                records.Any(r => r.RecordType != CourtOrders.FieldContactRecord && withheld.Contains(r.RecordId)) ? ReportWithheldMessage : ContactWithheldMessage);
     }
+
+    private const string ReportWithheldMessage =
+        "A victim on this record's report has a pseudonym. Only a user who may see the victim's name can decide what an order does with it.";
+
+    /// <summary>
+    /// The caller may be unable to open the report that protects them, so this speaks as the contact's own page does (<see cref="FieldContacts.FieldContactPseudonyms"/>),
+    /// never of a victim or a pseudonym.
+    /// </summary>
+    private const string ContactWithheldMessage =
+        "Someone on this field contact is not shown to you. Only a user who may see their name can decide what an order does with it.";
 
     /// <summary>
     /// Whether what <paramref name="order"/> does with an arrest tells who is on it: an order for mistaken identity takes a person off one, and any other takes the
@@ -729,7 +750,7 @@ internal static class CourtOrderRules
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, string what, CancellationToken cancellationToken)
     {
         var lines = await ReadableLinesAsync(db, user, access, order, cancellationToken);
-        var setAsides = await ReadableSetAsidesAsync(db, access, order, cancellationToken);
+        var setAsides = await ReadableSetAsidesAsync(db, user, access, order, cancellationToken);
         if (lines.Count != order.ScopeLines.Count || setAsides.Count != order.SetAsides.Count)
             throw new DomainException("court-order.scope.unreadable",
                 $"This order's scope holds a record you cannot open, in it or set aside from it, so you cannot {what}.");
@@ -1184,7 +1205,7 @@ public sealed class SetAsideCourtOrderCandidatesHandler(
                 : throw new InvalidOperationException("Record not found.")));
         }
         await CourtOrderRules.RequireMayDecideOnAsync(
-            db, currentUser, access, order, records.Select(r => (r.RecordType, r.RecordId)), cancellationToken);
+            db, currentUser, access, order, records.Select(r => (r.RecordType, r.RecordId)).ToList(), cancellationToken);
         var found = await CourtOrderCandidateSearch.RunAsync(
             db, access, tenant.GetJurisdictionId(), order, zones.GetTimeZone(agencyId), cancellationToken);
         var candidates = found.Candidates.Select(c => (c.RecordType, c.RecordId)).ToHashSet();
@@ -1196,7 +1217,7 @@ public sealed class SetAsideCourtOrderCandidatesHandler(
     }
 }
 
-public sealed class RemoveCourtOrderSetAsideHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class RemoveCourtOrderSetAsideHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
     : IRequestHandler<RemoveCourtOrderSetAsideCommand>
 {
     public async Task Handle(RemoveCourtOrderSetAsideCommand request, CancellationToken cancellationToken)
@@ -1204,7 +1225,7 @@ public sealed class RemoveCourtOrderSetAsideHandler(IApplicationDbContext db, IT
         CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
-        await CourtOrderRules.RequireSetAsideReadableAsync(db, db.Access, order, request.SetAsideId, cancellationToken);
+        await CourtOrderRules.RequireSetAsideReadableAsync(db, currentUser, db.Access, order, request.SetAsideId, cancellationToken);
         order.RemoveSetAside(request.SetAsideId);
         await db.SaveChangesAsync(cancellationToken);
     }

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
@@ -68,7 +69,7 @@ public static class CourtOrderInvolvements
     /// <summary>
     /// Of the incidents and the cases among <paramref name="records"/>, those with a victim whose name is kept from the caller (1.27); a case shows its
     /// report's people. What an order does with one follows from who is on it, and a line that takes a person out of it says who: neither is the
-    /// caller's to decide or to read.
+    /// caller's to decide or to read. And of the field contacts, those of <see cref="WithheldContactsAsync"/>.
     /// </summary>
     /// <param name="withArrests">
     /// The arrests of such a report too: an order for mistaken identity says who is taken off one (D17), and whether somebody is on it is what a line
@@ -86,8 +87,25 @@ public static class CourtOrderInvolvements
             foreach (var (arrestId, incidents) in await PrintPseudonyms.IncidentsOfArrestsAsync(db, byType[CourtOrders.ArrestRecord], cancellationToken))
                 incidentsOf[arrestId] = incidents;
         var screens = await ScreenPseudonyms.LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i).Cast<Guid?>(), cancellationToken);
-        return incidentsOf.Where(r => !screens.For(r.Value.Cast<Guid?>()).SeesTrueName).Select(r => r.Key).ToHashSet();
+        return incidentsOf.Where(r => !screens.For(r.Value.Cast<Guid?>()).SeesTrueName).Select(r => r.Key)
+            .Concat(await WithheldContactsAsync(db, user, access, byType[CourtOrders.FieldContactRecord].Distinct().ToList(), cancellationToken))
+            .ToHashSet();
     }
+
+    /// <summary>
+    /// Of the field contacts <paramref name="contactIds"/>, those that hide someone on them from the caller (the owner's ruling of 24 December
+    /// 2026). The search finds a contact by a person on it, so to say that it is about the order's subject would say whom the contact's own page
+    /// shows by a pseudonym. It is one whoever else the subject may be, or the answer would tell them apart. A contact that hides nobody is not one,
+    /// whatever report it is linked to: the caller may be unable to open that report, and would learn that it has a victim to protect.
+    /// </summary>
+    /// <param name="contactIds">Of those the caller cannot open none is returned: that is asked apart.</param>
+    public static async Task<IReadOnlySet<Guid>> WithheldContactsAsync(
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IReadOnlyList<Guid> contactIds, CancellationToken cancellationToken) =>
+        contactIds.Count == 0
+            ? new HashSet<Guid>()
+            : (await FieldContactPseudonyms.HiddenLinesAsync(db, user,
+                db.FieldContacts.AsNoTracking().WhereReadableDeletedOrNot(access).Where(c => contactIds.Contains(c.Id)), cancellationToken))
+                .Where(c => c.Value.Persons.Count > 0).Select(c => c.Key).ToHashSet();
 
     /// <summary>
     /// A case lists nobody itself, so a line on one that names the wrong person would take nothing out of it and say so to nobody. The person has a
