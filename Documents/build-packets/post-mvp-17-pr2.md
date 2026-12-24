@@ -1,0 +1,76 @@
+# Post-MVP 17 PR 2: the cost of an open records request
+
+**Spec:** `Documents/specs/3.4-letters-and-fees.md` (by post-MVP 17 PR 1), a new part "Fees", written by this PR from this packet. Queue item M4
+**Base:** `b3d467c2` (24 December 2026)
+**Risk, model, effort:** what the public is charged, and deposits that move a statutory date → Fable 5.2 `high` (the owner's plan of 24 December); if built after that, Opus 5.6 `xhigh`
+**Review:** up to three rounds: round 1 Opus 5.6 `xhigh`, one round not on Opus; one recomputes the table of examples by hand from the law
+**Size:** M to L
+**Depends on:** post-MVP 17 PR 1
+**Collides with:** as PR 1; also `Modules.Records.Domain/Entities/ReleaseRequest.cs` (its dates)
+
+Lines marked **(Q11)** rest on the [answer](../rulings/3.4.md) to that question.
+
+## What master has
+No fee, estimate, deposit or payment anywhere (D25 of 1.19). Printing and copying cost nothing in the app.
+
+## The law
+**Statute** (Gov't Code, read on tcss.legis.texas.gov, 24 December 2026):
+- 552.261(a), (c): for 50 or fewer pages of paper, only the charge per page, no materials, labor or overhead, unless the pages are in two or more buildings not connected or in a remote storage facility. (b): a signed statement of the labor time on request, free. (e): requests one person makes on one day may be counted together; never those of separate people.
+- 552.2615: over **$40**, a written itemized statement of every estimated charge, first. It names a cheaper way to see the records if there is one, says that the requester chooses the kind of address, that no written answer means the request is withdrawn, and how to answer. (b): withdrawn unless within **10 business days** after it is sent the requester accepts, changes the request, or says a complaint went to the Attorney General. (c): if the cost will be **20 percent or more** above it, an updated statement, with the same ten days. (d): the final charge, if over $40, may not exceed the updated statement; or, with none sent, may not exceed the first by 20 percent or more. (g): none of this moves the dates for asking for a ruling.
+- 552.263: a deposit or bond only after that statement, and only if the estimate is over **$100**, or over **$50** for a body with fewer than 16 full-time employees; also for earlier unpaid amounts over $100. (e): the request then counts as **received on the day the deposit is received**. (e-1): changing the request instead makes it a new one. (f): not paid before the **10th business day** after it is required: withdrawn.
+- 552.221(e): withdrawn if the records are not looked at, or the charges not paid, by the 60th day after the requester was told. 552.267: free or reduced where it is in the public interest, or where collecting costs more than the charge. 552.262(a): the Attorney General sets the amounts; a local body may charge up to **25 percent more**.
+
+**Rates** (1 Tex. Admin. Code 70.3 and 70.7): **not verified.** Read only on copies (law.cornell.edu and law.justia.com, 23 and 24 December 2026), not on the Secretary of State's or the Attorney General's site, neither of which could be reached. As copied: standard paper copy $0.10 a page (each side), oversize paper $0.50, CD or diskette $1.00, DVD $3.00; labor $15.00 an hour to find, compile and copy; programming $28.50 an hour; overhead 20 percent of the labor charge, only where labor is charged; computer time by machine; postage, remote storage retrieval and other supplies at cost; no sales tax. No labor for deciding what to withhold or for asking the Attorney General; labor to black out information counts where confidential and public information are on the same page and the request is over 50 pages.
+**First step of this PR:** read 70.3 to 70.10 on `texreg.sos.state.tx.us` or `www.texasattorneygeneral.gov` (ask the owner to allow the hosts if they are refused). A rate that differs is corrected here and in the ruling; if neither can be read, the rates ship as suggestions marked "check against the rule", which decision 1 already requires.
+
+## Decided for the builder
+1. **No estimate until the agency has confirmed its rates (Q11).** One structured setting, `ReleaseFeeRates`, in cents; unset means not confirmed. The page fills in the state's rates, the administrator checks and saves them. Each may be lower, or higher by up to 25 percent, never more: the ceiling is computed from the state's rate, exactly and rounded down to the cent. An agency that charges nothing saves zeros.
+2. **The estimate** is made of lines: what (paper pages, oversize, disc or drive, labor, programming, computer time, postage, supplies at cost), how many, the rate, the amount. Rules applied by the calculator, each shown in words beside the line it changed: 50 pages or fewer; two buildings or remote storage; overhead on labor only; no labor for deciding what to withhold. An estimate keeps the rates it was made with.
+3. **Money is whole cents** in `long`; rounding is half up at each line; hours in quarter hours, decimals never in floating point.
+4. **Over $40 the statement is a letter** of PR 1's kind, with the lines as a table and the required statements fixed; at $40 or less it is a plain notice of the charge. An updated statement names the one before.
+5. **What the requester answered** and when: accepted, changed the request, complained to the Attorney General, or nothing. With nothing after the last day the request shows "Counted as withdrawn since 14 January (552.2615(b))"; **the app never closes it**: the clerk does, by the existing close, as "Withdrawn".
+6. **A deposit** can be asked for only when the law allows it: after the statement was sent, over $100 or $50 by the setting `ReleaseLargeStaff` ("more than 15 full-time employees": no default, asked the first time). An earlier unpaid amount is typed with its reason.
+7. **The day the deposit arrives restarts the clocks,** as an answered clarification can: `ClockStartsOn` moves to it, the dates are worked out again and the first ones are kept. Only for a deposit asked for under 552.263. Never earlier than the request; and if a ruling was already requested, the dates of that ruling stay.
+8. **Payments are written down, not taken (Q11):** amount, date, how (cash, check, money order, card at the counter), receipt number, by whom. **No card or account number is asked for or accepted**: a text with 13 to 19 digits in a row is refused. A refund is its own line. A mistake is reversed with a reason, never deleted.
+9. **The final charge** is made from the actual lines and refused above what 552.2615(d) allows, saying which statement sets the limit. A release copy can be issued with an unpaid charge, after a warning: whether to hold it back is the agency's choice.
+10. **Free or reduced** (552.267) needs a reason from its two grounds, and `release.issue`.
+11. **Combining** requests of one day: the clerk picks others by the same requester and day; offered only where the names match, refused across two people.
+12. **Outside Texas:** lines, rates the agency types without a ceiling, payments; no $40, 50 pages, deposit rule, withdrawal or citation. Every number and citation above comes from one `StateProfile` member, `ReleaseFeeRules` (new).
+
+## Permissions, audit
+Estimates, answers, payments: `release.write`; read: `release.read`; waiving and reversing a payment: `release.issue`; rates: `admin.config`. All `[Audited(AuditKind.Change)]` on the request; amounts are kept in the audit, the payer's name is redacted. A month's payments as a CSV for the finance office: `release.read` with `records.export`, logged as an output.
+
+## Must hold
+- No fee stops or delays a deadline except by decision 7.
+- The calculator never looks at who is asking or why (552.222(b)); requester kinds change nothing.
+- Crash reports, body-worn camera recordings and records with a fee set by another law are outside 70.3: the page says so and offers "set by another law" as a line with its citation typed.
+- The limits on an individual's hours of staff time (552.275) are not built; the spec says so.
+
+## Read first
+- What PR 1 built in `Modules.Records.Application/Release/Letters/` (by post-MVP 17 PR 1).
+- `Modules.Records.Domain/Entities/ReleaseRequest.cs:95-125` (`ClockStartsOn`, `StatutoryDueOn`) and `:268-308` (`RecordClarificationAnswered`, `RecomputeDeadlines`, `RecordRulingRequested`).
+- `Modules.Records.Domain/Common/PublicRecordsCalendar.cs:96-190` (`PublicRecordsCalendar`, `AddBusinessDays`).
+- `Modules.Records.Application/Release/ReleaseSettings.cs:13-102` (`ReleaseSettings`, `ReadAsync`); `Modules.Records.Application/Configurations/Settings/SettingsCatalog.cs:1990-2045` (`ReleaseObservedHolidayDays`, `ReleaseNonBusinessDays`): a structured setting with its own editor.
+
+## Files
+**Create**
+- `Modules.Records.Domain/Common/ReleaseFees.cs` (new): the calculator, pure; `Modules.Records.Domain/Entities/ReleaseFeeStatement.cs` (new) with its lines, `ReleasePayment.cs` (new)
+- `Modules.Records.Application/Release/Fees/` (new); `Shared.Infrastructure/Persistence/Configurations/ReleaseFeeConfigurations.cs` (new)
+- `web/src/features/release/FeesCard.tsx` (new), `FeeStatementForm.tsx` (new), and the rates' editor on the Settings page
+
+**Change**
+- `ReleaseRequest` (the deposit's restart, by the same private step an answer uses), `ReleaseRequests` (entry kinds: statement sent, answered, deposit asked, deposit received, payment), `ReleaseLetters` (by post-MVP 17 PR 1), `StateProfile`, the settings, `CourtOrderStoreCatalog` (as `ReleaseRequestEntries`), `ReleaseApiEndpoints.cs`, `ApiContracts.cs`, the snapshots
+
+## Tests
+- `ReleaseFeesTests` (new, pure), from the law and worked by hand in the test's comment: 50 and 51 pages; 50 pages in two buildings; $40.00 and $40.01; $100.00 and $100.01, and $50 for a small body; a rate at 125 percent and a cent above; a final charge at 119.99 and 120 percent; overhead without labor; a quarter hour.
+- `Infrastructure.IntegrationTests/Release/ReleaseFeeFlowTests.cs` (new): statement, no answer on the 10th and 11th business day across a holiday; updated; deposit received restarts the dates, and does not after a ruling request; waived; reversed; a card number refused; a non-Texas agency.
+- `web/src/features/release/requestForm.test.ts`, `web/e2e/release.spec.ts`; `scripts/demo-browser/a11y.js`; one request with a statement in the demo, on typed rates marked as the demo's.
+
+## Migration
+One records migration: `ReleaseFeeStatements`, `ReleaseFeeLines`, `ReleasePayments`.
+
+## Not in this PR
+Taking cards or paying online. Statements to several people. 552.275. Charges for looking at paper records in the office (552.271): a line "set by another law" covers it for now.
+
+## Also update
+Roadmap 3.4 and the queue: strike item 17; D25 of 1.19; this packet and its index row go.
