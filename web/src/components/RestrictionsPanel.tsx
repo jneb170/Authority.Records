@@ -56,10 +56,10 @@ export function RestrictionsPanel({ onAnotherPage = false, ...record }: Restrict
   const [open, setOpen] = useState(false);
 
   if (!allowed) return null;
-  if (!marks.data) {
-    // A record that is gone, or one this user may not open, is the screen's to say. Anything else is said here: no mark
-    // shown would read as no mark carried.
-    if (!marks.error || isProblem(marks.error, ProblemCodes.notFound)) return null;
+  // A record that is gone, or one this user may not open, is the screen's to say. Any other failure is said here, a later
+  // check that failed after one that found no mark too: no mark shown would read as no mark carried.
+  const unknown = marks.error !== null && !isProblem(marks.error, ProblemCodes.notFound);
+  if (unknown && !open && !marks.data?.categories.length)
     return (
       <span className={styles.line}>
         <span>Could not check whether this {record.noun} is restricted.</span>
@@ -68,7 +68,7 @@ export function RestrictionsPanel({ onAnotherPage = false, ...record }: Restrict
         </AriaButton>
       </span>
     );
-  }
+  if (!marks.data) return null;
   const { categories, canRestrict } = marks.data;
   if (categories.length === 0 && !canRestrict && !open) return null;
   const whose = onAnotherPage ? `the ${record.noun}` : 'this';

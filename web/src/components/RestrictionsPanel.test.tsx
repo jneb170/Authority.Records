@@ -157,6 +157,22 @@ describe('the line in the header', () => {
     expect(await screen.findByText('Sensitive')).toBeInTheDocument();
   });
 
+  it('says so when a later check fails too, rather than that there is still no mark, and keeps a mark it knew of', async () => {
+    carries({ canRestrict: true });
+    const { client } = mount();
+    await screen.findByRole('button', { name: 'Restrict' });
+    marks = new Error('offline');
+    await client.invalidateQueries();
+    expect(await screen.findByText('Could not check whether this incident is restricted.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restrict' })).toBeNull();
+    sensitive();
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText('Sensitive')).toBeInTheDocument();
+    marks = new Error('offline');
+    await client.invalidateQueries();
+    expect(screen.getByText('Sensitive')).toBeInTheDocument();
+  });
+
   it('names each mark, a court order’s too, and reads the rest, logged as a view, only once it is opened', async () => {
     carries({ categories: ['Juvenile', 'Sensitive', 'Nondisclosed'] });
     const { container } = mount();

@@ -61,7 +61,7 @@ Shared components, under `web/src/components/` (each with its `.module.css` besi
 | `StickyActions.tsx` | 1-14 | `StickyActions` (11) | Renders its children in the action slot through a portal, in place where there is none (no frame, a dialog). |
 | `StatusMessage.tsx` | 5-52 | `StatusKind` (5), `StatusMessageProps` (7), `StatusMessage` (21) | Alert or status, dismissible. |
 | `NarrativesSection.tsx` | 160-283 | `NarrativesSectionProps` (160), `NarrativesSection` (176) | The narratives of a report, arrest or citation: the largest shared component (1,077 lines), with its own editors and guard. |
-| `RestrictionsPanel.tsx` | 36-98 | `RestrictedRecord` (36), `RestrictionsPanelProps` (46), `RestrictionsPanel` (52) | A record's restriction marks in its screen's header, with one dialog for the rest (1.3R PR 10); its forms are `RestrictionForms.tsx`. Draws nothing where there is no mark and none to put on. |
+| `RestrictionsPanel.tsx` | 36-92 | `RestrictedRecord` (36), `RestrictionsPanelProps` (46), `RestrictionsPanel` (52) | A record's restriction marks in its screen's header, with one dialog for the rest (1.3R PR 10); its forms are `RestrictionForms.tsx`. Draws nothing where there is no mark and none to put on. |
 
 Locks, theme and the reference screen, under `web/src/`:
 
