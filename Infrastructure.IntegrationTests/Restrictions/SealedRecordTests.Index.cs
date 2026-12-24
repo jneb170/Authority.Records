@@ -38,8 +38,10 @@ public sealed partial class SealedRecordTests
         return await db.Names.IgnoreQueryFilters().Where(n => n.Id == nameId).Select(n => n.RecordNumber).SingleAsync();
     }
 
-    [Fact]
-    public async Task Two_names_that_only_a_sealed_arrest_makes_alike_are_on_the_custodians_queue_alone()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Two_names_that_only_a_sealed_arrest_makes_alike_are_on_the_custodians_queue_alone(bool scheduled)
     {
         AsAuthor();
         var person = await OnReportAsync(await CreateIncidentAsync(), "MARLOW", "DEXTER", "Witness");
@@ -59,9 +61,13 @@ public sealed partial class SealedRecordTests
         }
         static bool Is(NameDuplicateCandidateDto pair, Guid other) => pair.First.NameId == other || pair.Second.NameId == other;
 
-        // The scan's own count tells whoever pressed the button of the one pair they may see.
+        // The scan's own count tells whoever pressed the button of the one pair they may see. The host's scan has nobody to ask for: it
+        // matches everything, and what it found is shown to each reviewer by what they may see, the same.
         AsReader();
-        Assert.Equal(1, (await Send(new ScanNameDuplicatesCommand(FullScan: true))).PairsFound);
+        if (scheduled)
+            await RunNameDuplicateScanAsync();
+        else
+            Assert.Equal(1, (await Send(new ScanNameDuplicatesCommand(FullScan: true))).PairsFound);
         Assert.True(Is(Assert.Single(await QueueAsync()), byName));
         Assert.Equal(0, (await Send(new GetNameDuplicateCandidatesQuery())).LastPairsFound);
 

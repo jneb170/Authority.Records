@@ -87,9 +87,12 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton(_actor);
         services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>(), JurisdictionId));
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
-        services.AddScoped<ICurrentUserContext>(sp => sp.GetRequiredService<Actor>() is { Permissions: { } held } actor
-            ? new PermissionSetUser(held, actor.Roles, actor.Scopes, actor.IsDemoUser)
-            : new TestCurrentUser());
+        services.AddScoped<ICurrentUserContext>(sp => sp.GetRequiredService<Actor>() switch
+        {
+            { IsNobody: true } => new NobodySignedIn(),
+            { Permissions: { } held } actor => new PermissionSetUser(held, actor.Roles, actor.Scopes, actor.IsDemoUser),
+            _ => new TestCurrentUser(),
+        });
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
@@ -129,6 +132,10 @@ public abstract class MasterIndexHarness : IDisposable
     /// <summary>Who the harness acts as now, to put back after acting as someone else.</summary>
     protected (Guid UserId, Guid AgencyId, IReadOnlySet<string>? Permissions) Acting => (_actor.UserId, _actor.AgencyId, _actor.Permissions);
 
+    /// <summary>
+    /// Acts as <paramref name="userId"/> in <paramref name="agencyId"/>. With <see cref="Guid.Empty"/> for both, as the host's own
+    /// background work, where nobody is signed in and asking who is reading fails (<see cref="NobodySignedIn"/>).
+    /// </summary>
     protected void ActAs(Guid userId, Guid agencyId)
     {
         _actor.UserId = userId;
@@ -224,6 +231,28 @@ public abstract class MasterIndexHarness : IDisposable
         {
             ActAs(userId, agencyId);
         }
+    }
+
+    /// <summary>
+    /// The background duplicate scan's next pass, as the host runs it, with no signed-in user. It must finish: a jurisdiction's scan that
+    /// fails is only logged, and is tried again at the next pass. The acting user is the same afterwards.
+    /// </summary>
+    protected async Task RunNameDuplicateScanAsync()
+    {
+        var (userId, agencyId) = (_actor.UserId, _actor.AgencyId);
+        var log = new CourtOrderRegister.CourtOrderExecutorServices.RecordingLogger<Shared.Infrastructure.Names.NameDuplicateScanService>([]);
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            using var service = new Shared.Infrastructure.Names.NameDuplicateScanService(
+                Provider, Options.Create(new Shared.Infrastructure.Names.NameDuplicateScanOptions()), log);
+            await service.RunOnceAsync(CancellationToken.None);
+        }
+        finally
+        {
+            ActAs(userId, agencyId);
+        }
+        Assert.DoesNotContain(log.Lines, l => l.Level >= Microsoft.Extensions.Logging.LogLevel.Warning);
     }
 
     /// <summary>A host that has started, for a background worker run once by a test.</summary>
@@ -494,6 +523,9 @@ public abstract class MasterIndexHarness : IDisposable
         public Guid UserId { get; set; } = UserA;
         public Guid AgencyId { get; set; } = AgencyA;
 
+        /// <summary>No user and no agency: a background service of the host at work.</summary>
+        public bool IsNobody => UserId == Guid.Empty && AgencyId == Guid.Empty;
+
         /// <summary>When set, the actor holds exactly these permissions instead of an Admin's.</summary>
         public IReadOnlySet<string>? Permissions { get; set; }
 
@@ -581,6 +613,20 @@ public abstract class MasterIndexHarness : IDisposable
             Files.Remove(storagePath);
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>
+    /// The host's user context in a background service's scope (<c>BlazorCurrentUserContext</c>): it does not answer "no", it throws.
+    /// Work done for the system must not ask who is reading, not even beside a check for system mode.
+    /// </summary>
+    private sealed class NobodySignedIn : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => throw Asked();
+        public bool HasPermission(string permission) => throw Asked();
+        public PermissionScope? ScopeOf(string permission) => throw Asked();
+        public bool IsDemoUser => throw Asked();
+
+        private static InvalidOperationException Asked() => new("Nobody is signed in: background work asked who is reading.");
     }
 
     private sealed class PermissionSetUser(

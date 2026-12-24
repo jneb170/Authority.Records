@@ -35,11 +35,17 @@ internal static class ClosedNameDetails
             ? []
             : await rows.Select(r => r.NameId).Distinct().ToListAsync(cancellationToken);
 
-    /// <summary>Null for a reader from whom nothing is closed.</summary>
+    /// <summary>
+    /// Null for a reader from whom nothing is closed, and in system mode, where nobody reads: the duplicate scan matches the whole index,
+    /// and the queue it keeps is worked out again for each reviewer (<see cref="Duplicates.DuplicatePairsAsSeen"/>).
+    /// </summary>
     private static IQueryable<ClosedRow>? Rows(IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds)
     {
+        // Before the reader is asked for: a background service has none, and the host's user context throws there.
+        if (SystemAccess.IsActive)
+            return null;
         var access = db.Access;
-        if (SystemAccess.IsActive || access.SeesEverySeal)
+        if (access.SeesEverySeal)
             return null;
         // Read to decide, deleted and hidden names included: only ids leave here, to be left out.
         var names = db.Names.ReadToDecide(access).Where(n => n.JurisdictionId == jurisdictionId);
