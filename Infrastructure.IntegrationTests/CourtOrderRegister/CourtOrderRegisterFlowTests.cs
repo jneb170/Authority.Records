@@ -288,6 +288,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             [typeof(CancelCourtOrderCloseCommand)] = Permissions.CourtOrderWrite,
             [typeof(ConfirmCourtOrderScopeCommand)] = Permissions.CourtOrderConfirm,
             [typeof(ConfirmCourtOrderCloseCommand)] = Permissions.CourtOrderConfirm,
+            [typeof(GetCourtOrderClosesWithQuery)] = Permissions.RestrictedSealed,
             [typeof(GetCourtOrderCopiesThatLeftQuery)] = Permissions.CourtOrderCarryOut,
             [typeof(PrintCourtOrderReturnPackageCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(CarryOutCourtOrderCommand)] = Permissions.CourtOrderCarryOut,
@@ -500,7 +501,8 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         await Send(new Modules.Records.Application.Involvements.Commands.LinkNameInvolvement.LinkNameInvolvementCommand(
             InvolvementOwnerTypes.Incident, incidentId, nameId, roleId));
         var logged = await LogAsync(CourtOrderKinds.TexasJuvenileSealing);
-        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Seal));
+        // The suspect is not matched to the order's person, so sealing the report takes the adviser's instruction.
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Seal, Instruction: "Adviser: seal it."));
         await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
 

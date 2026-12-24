@@ -708,6 +708,12 @@ describe('the role itself', () => {
     });
   });
 
+  it('says what an administrator should know about who holds the role, as the list does', async () => {
+    mock.roles = [admin, officer({ notice: 'Nobody in this agency holds the role.' })];
+    show();
+    expect(await screen.findByText('Nobody in this agency holds the role.')).toBeInTheDocument();
+  });
+
   it('warns of a starting screen the role does not open', async () => {
     mock.settings = {
       settings: [

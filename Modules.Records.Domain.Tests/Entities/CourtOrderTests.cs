@@ -270,6 +270,11 @@ public sealed class CourtOrderTests
     [InlineData(CourtOrders.Seal, CourtOrders.ArrestRecord, false, new[] { CourtOrders.Seal, CourtOrders.Exempt })]
     [InlineData(CourtOrders.Seal, CourtOrders.NameRecord, false, new string[0])]
     [InlineData(CourtOrders.Remove, "Warrant", false, new string[0])]
+    [InlineData(CourtOrders.Seal, "Warrant", false, new string[0])]
+    [InlineData(CourtOrders.Seal, CourtOrders.FieldContactRecord, false, new[] { CourtOrders.Seal, CourtOrders.Exempt })]
+    [InlineData(CourtOrders.Remove, CourtOrders.FieldContactRecord, false, new string[0])]
+    [InlineData(CourtOrders.ReIdentify, CourtOrders.FieldContactRecord, false, new string[0])]
+    [InlineData(CourtOrders.Restrict, CourtOrders.FieldContactRecord, false, new string[0])]
     public void Each_effect_allows_its_own_dispositions_on_each_record_type(string effect, string recordType, bool returnOnly, string[] expected) =>
         Assert.Equal(expected, CourtOrders.AllowedDispositions(effect, recordType, returnOnly));
 
@@ -1264,8 +1269,8 @@ public sealed class CourtOrderTests
             ],
             order.SetAsides.Select(a => (a.RecordType, a.Reason)));
 
-        // None is ever a scope line.
-        Assert.Equal("court-order.record", Code(() =>
+        // None is ever a scope line: a field contact is one under an order to seal alone.
+        Assert.Equal("court-order.disposition", Code(() =>
             order.AddScopeLine(CourtOrders.FieldContactRecord, contact.RecordId, 70000, CourtOrders.Remove, null, null, null, Clerk, Now)));
         Assert.Equal("court-order.record", Code(() =>
             order.AddScopeLine(CourtOrders.WarrantRecord, warrant.RecordId, 7, CourtOrders.Remove, null, null, null, Clerk, Now)));
@@ -1283,6 +1288,26 @@ public sealed class CourtOrderTests
         Assert.Equal("court-order.scope", Code(() => order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0)));
         order.ProposeClose(CourtOrders.NoRecords, null, Clerk, Now, undecidedCandidates: 0);
         Assert.Equal(CourtOrders.NoRecords, order.ProposedOutcome);
+    }
+
+    [Fact]
+    public void A_field_contact_is_sealed_or_exempt_by_a_line_under_an_order_to_seal_and_so_never_handled_by_hand()
+    {
+        var order = Log(CourtOrderKinds.TexasJuvenileSealing);
+        var contact = Ref(CourtOrders.FieldContactRecord, number: 70000);
+        var refused = Assert.Throws<DomainException>(() => order.SetAside([contact], CourtOrders.HandledByHand, "By the records supervisor.", Clerk, Now));
+        Assert.Equal("court-order.set-aside", refused.Code);
+        Assert.DoesNotContain("field contact", refused.Message);
+        order.SetAside([contact], CourtOrders.DifferentPerson, null, Clerk, Now);
+        order.AddScopeLine(CourtOrders.FieldContactRecord, contact.RecordId, 70000, CourtOrders.Seal, null, null, null, Clerk, Now);
+        Assert.Empty(order.SetAsides);
+        Assert.Equal("court-order.note", Code(() => order.AddScopeLine(
+            CourtOrders.FieldContactRecord, Guid.NewGuid(), 70001, CourtOrders.Exempt, null, null, null, Clerk, Now)));
+
+        Assert.True(CourtOrders.IsOtherRecord(CourtOrders.Remove, CourtOrders.FieldContactRecord));
+        Assert.False(CourtOrders.IsOtherRecord(CourtOrders.Seal, CourtOrders.FieldContactRecord));
+        Assert.True(CourtOrders.IsOtherRecord(CourtOrders.Seal, CourtOrders.WarrantRecord));
+        Assert.False(CourtOrders.IsOtherRecord(CourtOrders.Seal, CourtOrders.ArrestRecord));
     }
 
     [Fact]
@@ -1444,13 +1469,16 @@ public sealed class CourtOrderTests
         {
             Assert.Equal(kind.Code == CourtOrderKinds.TexasExpunction, kind.JuvenileNote is not null);
             Assert.Equal(kind.Code == CourtOrderKinds.TexasJuvenileSealing, kind.ReachesPersonNote is not null);
+            Assert.Equal(kind.Code == CourtOrderKinds.TexasJuvenileSealing, kind.ExemptHelp is not null);
         }
         // An agency outside Texas is never shown a Texas statute: no juvenile warning, no note citing Family Code.
         Assert.All(new StateProfile("OK").CourtOrderKinds, k =>
         {
             Assert.Null(k.JuvenileNote);
             Assert.Null(k.ReachesPersonNote);
+            Assert.Null(k.ExemptHelp);
         });
+        Assert.DoesNotContain("Code", CourtOrders.OthersMatterNote);
         Assert.DoesNotContain("Code", CourtOrders.SharedReportNote);
         Assert.DoesNotContain("art.", CourtOrders.SharedReportNote);
     }

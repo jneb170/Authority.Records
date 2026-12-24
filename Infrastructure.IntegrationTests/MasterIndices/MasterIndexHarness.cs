@@ -66,6 +66,9 @@ public abstract class MasterIndexHarness : IDisposable
     /// <summary>Files the mugshot storage holds (photos, the print logo), by storage key.</summary>
     protected readonly MemoryFileStorage StoredFiles = new();
 
+    /// <summary>How many custodians of records the agency has: none until a test says so.</summary>
+    protected readonly TestRecordsCustodians Custodians = new();
+
     private readonly SqliteConnection _connection;
     private readonly Actor _actor = new();
     protected readonly ServiceProvider Provider;
@@ -97,6 +100,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddApplication();
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
         services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames, UserAgencies));
+        services.AddSingleton<IRecordsCustodians>(Custodians);
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
         // Everybody here belongs to an agency as their home one (UserAgencies): nobody is a member of a second.
         services.AddSingleton<IUserDirectory>(new Infrastructure.IntegrationTests.TestInfrastructure.EmptyUserDirectory());

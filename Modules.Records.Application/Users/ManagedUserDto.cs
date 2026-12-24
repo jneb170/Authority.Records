@@ -27,9 +27,11 @@ public sealed record ManagedUserDto(
 /// What the user form offers (classic B1a): every role a user can be given (all but Super; one the administrator does not
 /// hold is refused at save, D37), and the jurisdiction's agencies, those the administrator may grant marked
 /// <see cref="UserAgencyOptionDto.CanGrant"/> (their own agencies, #118). The others are listed so a user's home agency
-/// outside them can be named.
+/// outside them can be named. <paramref name="CustodianNotice"/> is what stops while nobody in the active agency holds the Custodian
+/// of records role and it holds a sealed record (3.3, B2); null otherwise.
 /// </summary>
-public sealed record UserAdministrationOptionsDto(IReadOnlyList<UserRoleOptionDto> Roles, IReadOnlyList<UserAgencyOptionDto> Agencies);
+public sealed record UserAdministrationOptionsDto(
+    IReadOnlyList<UserRoleOptionDto> Roles, IReadOnlyList<UserAgencyOptionDto> Agencies, string? CustodianNotice);
 
 /// <summary>A role's name, as a user's <c>roles</c> carry it, and its name for people.</summary>
 public sealed record UserRoleOptionDto(string Name, string DisplayName);
