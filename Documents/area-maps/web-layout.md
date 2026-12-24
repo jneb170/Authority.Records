@@ -63,6 +63,7 @@ Shared components, under `web/src/components/` (each with its `.module.css` besi
 | `StickyActions.tsx` | 1-14 | `StickyActions` (11) | Renders its children in the action slot through a portal, in place where there is none (no frame, a dialog). |
 | `StatusMessage.tsx` | 5-52 | `StatusKind` (5), `StatusMessageProps` (7), `StatusMessage` (21) | Alert or status, dismissible. |
 | `NarrativesSection.tsx` | 160-283 | `NarrativesSectionProps` (160), `NarrativesSection` (176) | The narratives of a report, arrest or citation: the largest shared component (1,077 lines), with its own editors and guard. |
+| `RestrictionsPanel.tsx` | 36-92 | `RestrictedRecord` (36), `RestrictionsPanelProps` (46), `RestrictionsPanel` (52) | A record's restriction marks in its screen's header, with one dialog for the rest (1.3R PR 10); its forms are `RestrictionForms.tsx`. Draws nothing where there is no mark and none to put on. |
 
 Locks, theme and the reference screen, under `web/src/`:
 
@@ -73,9 +74,9 @@ Locks, theme and the reference screen, under `web/src/`:
 | `locks/useRecordLock.ts` | 21-146 | `LockRoutes` (21), `LockMode` (46), `RecordLockState` (51), `isTransient` (105), `isRefusal` (114), `useRecordLock` (146) | Acquire, renew, release, lapse; a request that cannot reach the server, or is answered `session-locked` (roadmap 1.5 PR 3b), leaves edit mode as it is. |
 | `theme/preferences.ts` | 7-130 | `ThemeChoice` (7), `DensityChoice` (13), `direction` (16), `applyPreferences` (58), `setDensity` (81), `clearTheme` (88), `setDefaults` (105), `usePreferences` (119), `useDeviceChoices` (126) | Theme and density: this device's choice, else the copy of the user's default, both in `localStorage` (roadmap 3.11, D26), written to `data-theme` and `data-density` on the root; Automatic (the default, and the fallback for an unknown stored value) removes `data-density`, every other choice, Standard included, writes it. |
 | `theme/tokens.test.ts` | 6-109 | `block` (9), `luminance` (21), `contrast` (30) | Reads the token file and checks contrast pairs. **Checks no size.** |
-| `features/incidents/IncidentScreen.tsx` | 140-164 | `IncidentScreen` (140), `IncidentEditor` (162) | The reference screen. |
-| `features/incidents/IncidentScreen.tsx` | 478-698 | `saveBlocked` (482), `useShortcuts` (488), `LockBanner` (616), `SectionNav` (631), `ErrorSummary` (675), `layout` (683), `Form` (685) | Save held while a subform holds input it would strand (1.23 PR 6a); hotkeys offered by state; banner, summary, then a two-column layout: the form's sections and an aside. |
-| `features/incidents/IncidentScreen.tsx` | 695-1092 | `card` (695), `cardTitle` (696), `anchorTarget` (696), `aside` (1055) | Seventeen `h2` sections (Attachments since 1.8 PR 6, Digital evidence since 1.11 PR 10a, Evidence holds since PR 10b, Family violence since post-MVP item 7) as cards; every heading takes focus (`tabIndex={-1}`), for the readiness links and the Sections menu, whose list is `features/incidents/incidentSections.ts`. |
+| `features/incidents/IncidentScreen.tsx` | 142-166 | `IncidentScreen` (142), `IncidentEditor` (164) | The reference screen. |
+| `features/incidents/IncidentScreen.tsx` | 482-711 | `saveBlocked` (486), `useShortcuts` (492), `LockBanner` (629), `SectionNav` (644), `ErrorSummary` (688), `layout` (696), `Form` (698) | Save held while a subform holds input it would strand (1.23 PR 6a); hotkeys offered by state; banner, summary, then a two-column layout: the form's sections and an aside. |
+| `features/incidents/IncidentScreen.tsx` | 708-1105 | `card` (708), `cardTitle` (709), `anchorTarget` (709), `aside` (1068) | Seventeen `h2` sections (Attachments since 1.8 PR 6, Digital evidence since 1.11 PR 10a, Evidence holds since PR 10b, Family violence since post-MVP item 7) as cards; every heading takes focus (`tabIndex={-1}`), for the readiness links and the Sections menu, whose list is `features/incidents/incidentSections.ts`. |
 
 Stylesheets (ranges by hand):
 

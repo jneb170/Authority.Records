@@ -6,7 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../../api/problems';
-import type { FieldContact } from './api';
+import { contactsChanged, type FieldContact } from './api';
 import { contact, contactOptions, stopOptions } from './testData';
 
 type Sent = { step: string; body: Record<string, unknown> };
@@ -355,4 +355,14 @@ describe('changing a contact', () => {
     await waitFor(() => expect(stopEditing).toHaveBeenCalled());
     expect(server.sent[0]?.body).toMatchObject({ reason: 'Left out' });
   });
+});
+
+it('has the marks at the top of a contact read again after a change, since a juvenile on it marks it', async () => {
+  const client = new QueryClient();
+  const marks = (type: string) => ['restrictions', type, 'c-1', 'marks'];
+  for (const type of ['field-contacts', 'incidents'])
+    client.setQueryData(marks(type), { categories: [], canRestrict: false });
+  await contactsChanged(client);
+  expect(client.getQueryState(marks('field-contacts'))?.isInvalidated).toBe(true);
+  expect(client.getQueryState(marks('incidents'))?.isInvalidated).toBe(false);
 });

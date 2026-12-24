@@ -16,6 +16,7 @@ import { unlessDeleted } from '../../api/deletedRecords';
 import { picklistQuery } from '../../api/lookups';
 import { createName } from '../../api/names';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { restrictionKeys } from '../../api/restrictions';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -168,6 +169,8 @@ export function PeopleSection({
 
   /** Reads the people again, and what a change to them can move: the readiness, and the review of an approved report. */
   const reread = async (): Promise<ReportPersons | undefined> => {
+    // A juvenile among them marks the report (Juvenile), which the line at its top says.
+    void queryClient.invalidateQueries({ queryKey: restrictionKeys.marks('incidents', incident.id) });
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: personsKey(incident.id), exact: true }),
       queryClient.invalidateQueries({ queryKey: incidentKeys.readiness(incident.id) }),

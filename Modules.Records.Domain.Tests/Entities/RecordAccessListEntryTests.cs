@@ -50,4 +50,18 @@ public sealed class RecordAccessListEntryTests
         unlimited.AlsoPast(RecordRestrictions.Internal);
         Assert.Null(unlimited.LimitedTo);
     }
+
+    [Fact]
+    public void A_lifted_category_leaves_a_limited_entry_which_ends_when_nothing_is_left_and_an_unlimited_one_as_it_is()
+    {
+        var limited = UnitEntry(RecordRestrictions.Sensitive);
+        limited.AlsoPast(RecordRestrictions.Internal);
+        Assert.True(limited.NoLongerPast(RecordRestrictions.Internal));
+        Assert.Equal((int)RecordRestrictions.Sensitive, limited.LimitedTo);
+        Assert.False(limited.NoLongerPast(RecordRestrictions.Sensitive));
+
+        var unlimited = UnitEntry(null);
+        Assert.True(unlimited.NoLongerPast(RecordRestrictions.Sensitive));
+        Assert.Null(unlimited.LimitedTo);
+    }
 }

@@ -179,6 +179,19 @@ public sealed class RecordAccessListEntry : IMultiTenant, IAgencyOwned
             LimitedTo = limited | (int)category;
     }
 
+    /// <summary>
+    /// <paramref name="category"/> was lifted from the record: a limited entry no longer lets anybody past it, or its limit would
+    /// go on naming a mark the record no longer carries, to readers who are not told of it, and open the record again if the
+    /// category came back. Answers whether it still lets anybody past anything: false when it is to be taken off the list.
+    /// </summary>
+    public bool NoLongerPast(RecordRestrictions category)
+    {
+        if (LimitedTo is not { } limited)
+            return true;
+        LimitedTo = limited & ~(int)category;
+        return LimitedTo != 0;
+    }
+
     private static RecordAccessListEntry Create(
         Guid jurisdictionId, Guid agencyId, string recordType, Guid recordId, Guid? userId, Guid? unitId, Guid addedBy, DateTime nowUtc)
     {

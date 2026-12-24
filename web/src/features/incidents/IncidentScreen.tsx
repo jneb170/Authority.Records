@@ -13,6 +13,7 @@ import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { MapPin, Network } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { restrictionKeys } from '../../api/restrictions';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -24,6 +25,7 @@ import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRef
 import { EmptyParts, MissingPart, type EmptyPart } from '../../components/EmptyParts';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { RestrictionsPanel } from '../../components/RestrictionsPanel';
 import { SectionNav } from '../../components/SectionNav';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -328,6 +330,8 @@ function IncidentEditor({
         expectedVersion: baseVersion.current,
       });
       if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
+      // The date it happened decides whether somebody on it was a juvenile, which marks the report (Juvenile).
+      void queryClient.invalidateQueries({ queryKey: restrictionKeys.marks('incidents', incident.id) });
       await queryClient.invalidateQueries({ queryKey: incidentKeys.all });
       reset(updated ? valuesOf(updated, zone) : values);
       setStaged(noStagedCharges);
@@ -657,6 +661,15 @@ function IncidentEditor({
             <StatusBadge status={incident.status} />
             <span>ID {incident.recordNumber}</span>
             <span>Created {formatInstant(utcInstant(incident.createdAtUtc), zone, clock)}</span>
+            {/* A deleted report has no restrictions to read (the route answers 404 for it). */}
+            {!incident.isDeleted && (
+              <RestrictionsPanel
+                type="incidents"
+                id={incident.id}
+                noun="incident"
+                recordKey={incidentKeys.detail(incident.id)}
+              />
+            )}
           </>
         }
         actions={
