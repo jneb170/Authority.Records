@@ -72,6 +72,7 @@ public sealed class ResetAgencySettingHandler : IRequestHandler<ResetAgencySetti
         SetAgencyConfigurationHandler.EnsureMayChange(SettingsCatalog.Get(request.Key), _currentUser);
 
         var agencyId = _tenantProvider.GetAgencyId();
+        using var serialized = await SetAgencyConfigurationHandler.SerializeMoveAsync(SettingsCatalog.Get(request.Key), cancellationToken);
         var confirmed = await SetAgencyConfigurationHandler.EnsureMayResetAsync(
             _dbContext, SettingsCatalog.Get(request.Key), _currentUser, _agencyRoles, _modules, agencyId, request.ConfirmRestrictedAccess, cancellationToken);
         // Roadmap 1.11, D27: going back to a looser default waits like any other loosening.

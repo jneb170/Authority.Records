@@ -12,6 +12,8 @@ using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
 using Modules.Records.Application.Organization.Commands;
 using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Application.Roles;
+using Modules.Records.Application.Roles.Commands.ReinstateAgencyRole;
+using Modules.Records.Application.Roles.Commands.RetireAgencyRole;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
@@ -99,6 +101,22 @@ public sealed class StructureConfirmationTests : OrganizationHarness
 
         await SwitchAsync(ModuleCatalog.Release, on: true, confirm: true);
         Assert.Equal($"Module Records release switched on ({AuditedAs}{string.Join(", ", refused.Permissions)}).", await LastAuditAsync("Module"));
+    }
+
+    [Fact]
+    public async Task A_retired_role_counts_for_what_it_grants_again_when_reinstated()
+    {
+        // Nobody holds it, so its reinstatement asks nothing: what the module opens to it is asked when the module is switched on.
+        foreach (var role in RoleNames.Agency.Where(r => r != RoleNames.RecordsSupervisor && r != RoleNames.Admin))
+            await SetRolePermissionsAsync(AgencyA, role, [Permissions.IncidentRead]);
+        AsAdminA();
+        await SwitchAsync(ModuleCatalog.Release, on: false);
+        var active = await Assert.ThrowsAsync<ConfirmationRequiredException>(() => SwitchAsync(ModuleCatalog.Release, on: true));
+        Assert.Contains(Permissions.ReleasePrepare, active.Permissions);
+
+        var version = await Send(new RetireAgencyRoleCommand(RoleNames.RecordsSupervisor, 0));
+        await RefusedAsync([.. active.Permissions], () => SwitchAsync(ModuleCatalog.Release, on: true));
+        await Send(new ReinstateAgencyRoleCommand(RoleNames.RecordsSupervisor, version, ConfirmRestrictedAccess: false));
     }
 
     [Fact]
@@ -291,6 +309,20 @@ public sealed class StructureConfirmationTests : OrganizationHarness
     }
 
     [Fact]
+    public async Task An_assignment_whose_days_two_others_cover_between_them_asks_nothing_and_one_with_a_gap_is_confirmed()
+    {
+        await ArrangeAsync();
+        await LimitAsync(ModuleCatalog.Arrests, [_patrol]);
+        await PlaceAsync(OfficerA, _patrol, Today, Today.AddDays(5), confirm: true);
+        await PlaceAsync(OfficerA, _squad, Today.AddDays(6), Today.AddDays(10), confirm: true);
+        await PlaceAsync(OfficerA, _patrol, Today.AddDays(2), Today.AddDays(9));
+
+        await PlaceAsync(OfficerA2, _patrol, Today, Today.AddDays(5), confirm: true);
+        await PlaceAsync(OfficerA2, _squad, Today.AddDays(7), Today.AddDays(10), confirm: true);
+        await RefusedAsync(Arrests, () => PlaceAsync(OfficerA2, _patrol, Today.AddDays(2), Today.AddDays(9)));
+    }
+
+    [Fact]
     public async Task Where_a_module_and_one_it_needs_are_limited_to_different_units_the_second_assignment_is_confirmed()
     {
         await ArrangeAsync();
@@ -379,6 +411,27 @@ public sealed class StructureConfirmationTests : OrganizationHarness
             $"Configuration OrganizationScope reset to the default (was \"Units\") ({AuditedAs}{Permissions.RestrictedJuvenile}).",
             await LastAuditAsync("Configuration"));
         Assert.Equal(OrganizationScopes.AgencyWide, await ScopeAsync());
+    }
+
+    [Fact]
+    public async Task Unit_scope_set_by_someone_else_meanwhile_is_not_taken_back_unasked()
+    {
+        // The setting's changes take turns, so each is judged against the value it replaces. This one waits for the gate held here,
+        // while the value goes from the whole agency, from which it would change nothing, to units.
+        await JuvenileByUnitAsync();
+        await SetScopeAsync(OrganizationScopes.Units);
+        await SetScopeAsync(OrganizationScopes.AgencyWide, confirm: true);
+
+        Task<Guid> setting;
+        using (await LastAdministratorRule.SerializeAsync(CancellationToken.None))
+        {
+            setting = SetScopeAsync(OrganizationScopes.AgencyWide);
+            await using var db = CreateDb();
+            (await db.AgencyConfigurations.SingleAsync(c => c.Key == ConfigurationKeys.OrganizationScope)).Update(OrganizationScopes.Units);
+            await db.SaveChangesAsync();
+        }
+        await RefusedAsync([Permissions.RestrictedJuvenile], () => setting);
+        Assert.Equal(OrganizationScopes.Units, await ScopeAsync());
     }
 
     [Fact]

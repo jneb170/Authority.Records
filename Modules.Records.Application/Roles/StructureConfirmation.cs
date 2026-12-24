@@ -12,7 +12,8 @@ namespace Modules.Records.Application.Roles;
 /// </summary>
 /// <remarks>
 /// Each answer lists permissions, in order, and is empty when the change gives nobody anything. A permission counts only while
-/// an active role of the agency holds it, whoever holds the role now: a role given afterwards must not open what nobody confirmed.
+/// a role of the agency holds it, whoever holds the role now: a role given afterwards must not open what nobody confirmed. A
+/// retired role counts for what it keeps: reinstating one nobody holds asks nothing (R5).
 /// </remarks>
 internal static class StructureConfirmation
 {
@@ -70,23 +71,22 @@ internal static class StructureConfirmation
     /// What coming under the units <paramref name="place"/> opens to somebody already under <paramref name="already"/>: every
     /// permission of a module in use whose limit, or that of a module it needs, names a unit of the first and none of the second.
     /// For a unit moved, the units newly above it, against itself and those above it before; for a person assigned, the
-    /// unit and those above it, against where they are on every one of those days already.
+    /// unit and those above it, against where else they are on the day.
     /// </summary>
-    /// <param name="elsewhere">
-    /// For a person assigned, where else they are on any of those days: a module and one it needs may be limited to different
-    /// units, and only somebody under both holds it, so the assignment that brings the second is the one that opens it. Null for
-    /// a unit moved, whose people may be anywhere else.
+    /// <param name="maybeElsewhere">
+    /// Whether they may be under other units too, as the people of a unit moved may. A module and one it needs may be limited to
+    /// different units, and only somebody under both uses it: of a person whose units are known, what brings the second opens it.
     /// </param>
     public static IReadOnlyList<string> ForPlace(
         IAgencyRolePermissions roles, IAgencyModules modules, Guid agencyId, IReadOnlySet<Guid> place, IReadOnlySet<Guid> already,
-        IReadOnlySet<Guid>? elsewhere = null)
+        bool maybeElsewhere)
     {
         var opened = new List<string>();
         foreach (var module in ModuleCatalog.All.Where(m => modules.IsEnabled(agencyId, m.Key)))
         {
             var limits = LimitsOf(modules, agencyId, module.Key);
             if (limits.Any(l => l.Overlaps(place) && !l.Overlaps(already))
-                && limits.All(l => l.Count > 0 && (elsewhere is null || l.Overlaps(place) || l.Overlaps(elsewhere))))
+                && limits.All(l => l.Count > 0 && (maybeElsewhere || l.Overlaps(place) || l.Overlaps(already))))
                 opened.AddRange(HeldOf(roles, agencyId, module.Key));
         }
         return Ordered(opened);
@@ -95,7 +95,7 @@ internal static class StructureConfirmation
     /// <summary>
     /// What moving <c>OrganizationScope</c> from <paramref name="from"/> to <paramref name="to"/> opens: back to the whole
     /// agency, every unit and division grant reaches all of it at once (1.3, D8), so each restricted permission, or one of a
-    /// module limited to units, that an active role holds at one of those scopes. Nothing for any other move, nor for a module
+    /// module limited to units, that a role holds at one of those scopes. Nothing for any other move, nor for a module
     /// that is off or limited to no unit: nobody uses it, and opening it asks.
     /// </summary>
     /// <param name="modules">The agency's modules; without them every module counts as in use and unlimited.</param>
@@ -104,8 +104,7 @@ internal static class StructureConfirmation
     {
         if (from != OrganizationScopes.Units || to == OrganizationScopes.Units)
             return [];
-        return Ordered(roles.ActiveRoles(agencyId)
-            .SelectMany(role => roles.GrantsFor(agencyId, role))
+        return Ordered(GrantsOf(roles, agencyId)
             .Where(g => g.Value is PermissionScope.Unit or PermissionScope.Division)
             .Select(g => g.Key)
             .Where(p => ModuleCatalog.ForPermission(p) is not { } module || modules is null
@@ -143,9 +142,11 @@ internal static class StructureConfirmation
             .Select(k => modules.LimitedTo(agencyId, k)).OfType<IReadOnlySet<Guid>>().ToList();
 
     private static IEnumerable<string> HeldOf(IAgencyRolePermissions roles, Guid agencyId, string moduleKey)
-        => roles.ActiveRoles(agencyId)
-            .SelectMany(role => roles.For(agencyId, role))
-            .Where(p => ModuleCatalog.ForPermission(p)?.Key == moduleKey);
+        => GrantsOf(roles, agencyId).Select(g => g.Key).Where(p => ModuleCatalog.ForPermission(p)?.Key == moduleKey);
+
+    // What every role of the agency holds, and a retired one keeps.
+    private static IEnumerable<KeyValuePair<string, PermissionScope>> GrantsOf(IAgencyRolePermissions roles, Guid agencyId)
+        => roles.ActiveRoles(agencyId).Concat(roles.RetiredRoles(agencyId)).SelectMany(role => roles.KeptGrantsFor(agencyId, role));
 
     private static IReadOnlyList<string> Ordered(IEnumerable<string> permissions)
         => permissions.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();

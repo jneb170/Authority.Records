@@ -94,6 +94,11 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         var agencyId = _tenantProvider.GetAgencyId();
         var userId = _tenantProvider.GetUserId();
 
+        // The check and the save run under the gate the role and user saves, the module changes and the change of a setting whose
+        // move is checked share (roadmap 1.3 PR 7c, 1.3R PR 4a), so a user save at the same time cannot give someone the other
+        // side of a conflict the import's roles were checked against, and nothing the plan opens changes before it is saved.
+        using var serialized = await Roles.LastAdministratorRule.SerializeAsync(cancellationToken);
+
         // The same plan the preview showed, recomputed, so nothing the preview did not show is applied.
         var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
@@ -109,10 +114,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         if (refused.Count > 0)
             throw new ValidationException(refused);
 
-        // Roles first, then settings, then picklists, in one save: every change, or none. The roles' separation check and the
-        // save run under the gate the role and user saves share (roadmap 1.3 PR 7c), so a user save at the same time cannot
-        // give someone the other side of a conflict the import's roles were checked against.
-        using var serialized = await Roles.LastAdministratorRule.SerializeAsync(cancellationToken);
+        // Roles first, then settings, then picklists, in one save: every change, or none.
         await ApplyRolesAsync(plan.Roles, target, jurisdictionId, agencyId, cancellationToken);
         using var waits = await SettingWaits.SerializeAsync(cancellationToken);
         await ApplySettingsAsync(rows, opened, target, jurisdictionId, agencyId, userId, cancellationToken);

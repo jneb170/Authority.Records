@@ -42,6 +42,7 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         // A jurisdiction administrator can work in no agency: there is then no agency to set a value for (roadmap 3.11, D15).
         if (agencyId == Guid.Empty)
             throw new InvalidOperationException("Select an active agency before changing its settings.");
+        using var serialized = await SerializeMoveAsync(definition, cancellationToken);
 
         var value = definition.Canonical(request.Value);
         var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
@@ -223,6 +224,14 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
             throw new UnauthorizedAccessException(
                 $"Changing {definition.Title} from {from ?? "its default"} to {to ?? "its default"} needs the {permission} permission as well.");
     }
+
+    /// <summary>
+    /// Changes of a setting whose move from one value to another is checked (<see cref="SettingDefinition.AlsoNeedsToChange"/>, and
+    /// roadmap 1.3R's R10) run one at a time, under the gate the role saves, the module changes and the import take: otherwise a
+    /// value saved between the check and the store would be changed back with nothing asked. Null for any other setting.
+    /// </summary>
+    internal static async Task<IDisposable?> SerializeMoveAsync(SettingDefinition definition, CancellationToken cancellationToken)
+        => definition.AlsoNeedsToChange is null ? null : await LastAdministratorRule.SerializeAsync(cancellationToken);
 
     /// <summary>
     /// What moving <paramref name="definition"/> from <paramref name="from"/> to <paramref name="to"/> opens that the request must

@@ -82,9 +82,8 @@ internal static class AssignmentRules
 
     /// <summary>
     /// What being in <paramref name="unit"/> from <paramref name="from"/> to <paramref name="to"/> (open-ended when null) opens to
-    /// the person, for R10's confirmation (roadmap 1.3R): the modules limited to it or to a unit above it, but for those another
-    /// of their assignments opens on every one of those days, and those that also need a unit they are in on none of them. Days
-    /// that have passed open nothing.
+    /// the person, for R10's confirmation (roadmap 1.3R): what the modules limited to it or to a unit above it give them on any of
+    /// those days that their other assignments of the day do not. Days that have passed open nothing.
     /// </summary>
     /// <param name="except">The assignment being changed, which is not another; null for a new one.</param>
     public static async Task<IReadOnlyList<string>> OpenedAsync(
@@ -95,17 +94,23 @@ internal static class AssignmentRules
             return [];
         var first = from < today ? today : from;
         var place = unit.AncestorsAndSelf().ToHashSet();
-        if (StructureConfirmation.ForPlace(roles, modules, personnel.AgencyId, place, new HashSet<Guid>()).Count == 0)
+        if (StructureConfirmation.ForPlace(roles, modules, personnel.AgencyId, place, new HashSet<Guid>(), maybeElsewhere: true).Count == 0)
             return [];
 
         var placeOf = await StructureConfirmation.PlacesAsync(db, personnel.AgencyId, cancellationToken);
-        var others = personnel.Assignments
-            .Where(a => a.Id != except && !a.IsCancelled && (to is null || a.StartsOn <= to) && (a.EndsOn is null || a.EndsOn >= first))
+        var others = personnel.Assignments.Where(a => a.Id != except && a.Overlaps(first, to)).ToList();
+        // Where else they are changes only on a day one of the others starts, and on the day after one ends.
+        var days = others.Select(a => a.StartsOn)
+            .Concat(others.Where(a => a.EndsOn < (to ?? DateOnly.MaxValue)).Select(a => a.EndsOn!.Value.AddDays(1)))
+            .Where(day => day > first && (to is null || day <= to))
+            .Append(first)
+            .Distinct();
+        return days
+            .SelectMany(day => StructureConfirmation.ForPlace(roles, modules, personnel.AgencyId, place,
+                others.Where(a => a.IsCurrentOn(day)).SelectMany(a => placeOf(a.UnitId)).ToHashSet(), maybeElsewhere: false))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
             .ToList();
-        var already = others.Where(a => a.StartsOn <= first && (a.EndsOn is null || (to is not null && a.EndsOn >= to)));
-        return StructureConfirmation.ForPlace(roles, modules, personnel.AgencyId, place, PlacesOf(already), PlacesOf(others));
-
-        HashSet<Guid> PlacesOf(IEnumerable<UnitAssignment> assignments) => assignments.SelectMany(a => placeOf(a.UnitId)).ToHashSet();
     }
 
     public static void EnsureNotSelf(ITenantProvider tenant, Guid userId)

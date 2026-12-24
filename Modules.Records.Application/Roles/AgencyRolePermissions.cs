@@ -68,6 +68,9 @@ internal sealed class AgencyRolePermissions(
     public IReadOnlyList<string> ActiveRoles(Guid agencyId)
         => agencyId == Guid.Empty ? RoleNames.Agency : cache.Get(agencyId, Load).Active;
 
+    public IReadOnlyCollection<string> RetiredRoles(Guid agencyId)
+        => agencyId == Guid.Empty ? [] : cache.Get(agencyId, Load).Retired;
+
     public bool HasRole(Guid agencyId, string role)
         => AgencyRoleNames.IsDefaultKey(role)
            || (agencyId != Guid.Empty && cache.Get(agencyId, Load) is var stored && (stored.Retired.Contains(role) || stored.Active.Contains(role)));

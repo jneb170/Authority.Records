@@ -227,7 +227,8 @@ public sealed class UpdateOrgUnitHandler(
         {
             var opened = parent is null
                 ? []
-                : StructureConfirmation.ForPlace(roles, modules, agencyId, parent.AncestorsAndSelf().ToHashSet(), unit.AncestorsAndSelf().ToHashSet());
+                : StructureConfirmation.ForPlace(
+                    roles, modules, agencyId, parent.AncestorsAndSelf().ToHashSet(), unit.AncestorsAndSelf().ToHashSet(), maybeElsewhere: true);
             var previousParent = unit.ParentId is { } oldParentId
                 ? await db.OrgUnits.AsNoTracking().Where(u => u.Id == oldParentId).Select(u => u.Name).FirstOrDefaultAsync(cancellationToken)
                 : null;
