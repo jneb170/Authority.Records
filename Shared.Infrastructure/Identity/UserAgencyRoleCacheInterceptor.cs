@@ -15,7 +15,7 @@ namespace Shared.Infrastructure.Identity;
 /// <remarks>
 /// The users are noted before the save, while the entries still say what changes, and dropped once it is over, failed or not:
 /// a failure can be reported after the database committed. Inside a transaction of the caller's they are dropped again when it
-/// commits, since until then another request still reads, and would keep, the rows as they were.
+/// commits, or fails to, since until then another request still reads, and would keep, the rows as they were.
 /// </remarks>
 public sealed class UserAgencyRoleCacheInterceptor(UserAgencyRoleCache cache) : ISaveChangesInterceptor, IDbTransactionInterceptor
 {
@@ -71,6 +71,14 @@ public sealed class UserAgencyRoleCacheInterceptor(UserAgencyRoleCache cache) : 
     public void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData) => Drop(eventData.Context, over: true);
 
     public Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        Drop(eventData.Context, over: true);
+        return Task.CompletedTask;
+    }
+
+    public void TransactionFailed(DbTransaction transaction, TransactionErrorEventData eventData) => Drop(eventData.Context, over: true);
+
+    public Task TransactionFailedAsync(DbTransaction transaction, TransactionErrorEventData eventData, CancellationToken cancellationToken = default)
     {
         Drop(eventData.Context, over: true);
         return Task.CompletedTask;

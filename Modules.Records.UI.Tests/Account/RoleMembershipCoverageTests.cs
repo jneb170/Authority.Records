@@ -72,6 +72,7 @@ public sealed partial class RoleMembershipCoverageTests
     private static readonly Dictionary<string, string> BulkWriters = new(StringComparer.Ordinal)
     {
         ["Shared.Infrastructure/Identity/SessionStore.cs"] = "Sessions.",
+        ["Shared.Infrastructure/Audit/Integrity/AuditEpochService.cs"] = "Audit rows, in the records database.",
         ["Shared.Infrastructure/Audit/Integrity/AuditChainSealer.cs"] = "Audit rows, in the records database.",
         ["Shared.Infrastructure/Audit/Integrity/AuditRetention.cs"] = "Audit rows, in the records database.",
     };
@@ -148,7 +149,7 @@ public sealed partial class RoleMembershipCoverageTests
     [GeneratedRegex(@"\bRoleNames\.(All|Agency)\b")]
     private static partial Regex RoleList();
 
-    [GeneratedRegex(@"\.Execute(Update|Delete|Sql)\w*\s*\(")]
+    [GeneratedRegex(@"\.Execute(Update|Delete|Sql|NonQuery)\w*\s*\(")]
     private static partial Regex BulkWrite();
 
     [GeneratedRegex(@"(\.(Users|UserRoles|UserAgencies|Roles)|\bSet<(ApplicationUser|ApplicationUserAgency|Identity(User)?Role))\b[^;]*\.Execute(Update|Delete)\w*\s*\(")]

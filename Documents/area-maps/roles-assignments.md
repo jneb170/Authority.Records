@@ -80,7 +80,7 @@ Under `Shared.Infrastructure/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Identity/UserAgencyRoles.cs` | 15-142 | `UserAgencyRoles` (15), `UserAgencyRoleCache` (65) | **Who holds a role in an agency** (1.3R PR 5a): the stored accounts, kept a minute per user, against the agency's active roles. |
-| `Identity/UserAgencyRoleCacheInterceptor.cs` | 20-123 | `Note`, `Drop` | Drops what is kept of a user on every save of their account, roles or memberships (R15). |
+| `Identity/UserAgencyRoleCacheInterceptor.cs` | 20-131 | `Note`, `Drop` | Drops what is kept of a user on every save of their account, roles or memberships (R15). |
 | `Identity/ActiveAgency.cs` | 48-90 | `ActiveAgencyPermissions` (48) | One permission decision for `/api`, pages and `/auth/me`: the roles held in the active agency, or the claims for a jurisdiction-level permission. |
 | `Identity/UserRecordAccess.cs` | 14-55 | `ForAsync` (17) | Another user's access: their roles there and units. |
 | `Identity/RecordsUserClaimsPrincipalFactory.cs` | 8-39 | `GenerateClaimsAsync` (20) | Role claims from Identity; `agency` claim, none for Super. |

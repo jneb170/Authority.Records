@@ -271,6 +271,41 @@ public sealed class UserAgencyRolesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_save_that_failed_or_was_cancelled_drops_what_was_kept_since_the_database_may_have_it()
+    {
+        var user = await CreateUserAsync(Agency, RoleNames.Officer, memberOf: OtherAgency);
+        var cache = _provider.GetRequiredService<UserAgencyRoleCache>();
+
+        Keep(cache, user);
+        await Assert.ThrowsAsync<DbUpdateException>(() => SaveAsync(db => db.UserAgencies.Add(ApplicationUserAgency.Create(user.ToString(), OtherAgency))));
+        AssertNotKept(cache, user);
+
+        Keep(cache, user);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SaveAsync(
+            db => db.Users.Single(u => u.Id == user.ToString()).IsActive = false, new CancellationToken(canceled: true)));
+        AssertNotKept(cache, user);
+    }
+
+    [Fact]
+    public async Task A_transaction_whose_commit_failed_drops_what_was_kept_meanwhile()
+    {
+        var user = await CreateUserAsync(Agency, RoleNames.Officer);
+        var cache = _provider.GetRequiredService<UserAgencyRoleCache>();
+
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        // A role there is not, which SQLite then refuses at the commit and not at the save.
+        await db.Database.ExecuteSqlRawAsync("PRAGMA defer_foreign_keys = ON");
+        db.UserRoles.Add(new IdentityUserRole<string> { UserId = user.ToString(), RoleId = "no-such-role" });
+        await db.SaveChangesAsync();
+        Keep(cache, user);
+
+        await Assert.ThrowsAsync<SqliteException>(() => transaction.CommitAsync());
+        AssertNotKept(cache, user);
+    }
+
+    [Fact]
     public void An_answer_read_while_an_account_changed_is_given_but_not_kept()
     {
         var user = Guid.NewGuid();
@@ -311,12 +346,31 @@ public sealed class UserAgencyRolesTests : IDisposable
         return scope.ServiceProvider.GetRequiredService<IUserAgencyRoles>().RolesOf(agencyId, userId);
     }
 
-    private async Task SaveAsync(Action<AuthDbContext> change)
+    private async Task SaveAsync(Action<AuthDbContext> change, CancellationToken cancellationToken = default)
     {
         using var scope = _provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
         change(db);
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private static UserRoleAccount Officer(Guid user) => new(user, Jurisdiction, Agency, true, [RoleNames.Officer], [Agency]);
+
+    private static void Keep(UserAgencyRoleCache cache, Guid user)
+    {
+        cache.Get([user], _ => new Dictionary<Guid, UserRoleAccount> { [user] = Officer(user) });
+        cache.Get([user], _ => throw new InvalidOperationException("It was not kept."));
+    }
+
+    private static void AssertNotKept(UserAgencyRoleCache cache, Guid user)
+    {
+        var read = false;
+        cache.Get([user], _ =>
+        {
+            read = true;
+            return new Dictionary<Guid, UserRoleAccount> { [user] = Officer(user) };
+        });
+        Assert.True(read, "What was kept of the user was not dropped.");
     }
 
     /// <summary>Behind the context's back, so nothing hears of it.</summary>
@@ -327,7 +381,7 @@ public sealed class UserAgencyRolesTests : IDisposable
         await command.ExecuteNonQueryAsync();
     }
 
-    private Task<Guid> CreateUserAsync(Guid home, string role) => CreateUserAsync(home, [role]);
+    private Task<Guid> CreateUserAsync(Guid home, string role, Guid? memberOf = null) => CreateUserAsync(home, [role], memberOf);
 
     private async Task<Guid> CreateUserAsync(Guid home, string[] roleNames, Guid? memberOf = null, bool active = true, Guid? id = null)
     {
