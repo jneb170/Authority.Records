@@ -145,47 +145,36 @@ public sealed class AuditLogOfMarkedRecordsTests : AuditLogOfRecordsHarness
     }
 
     [Fact]
-    public async Task Everybody_else_reads_who_did_it_and_when_and_never_what_it_says_also_after_it_was_lifted()
+    public async Task Everybody_else_reads_who_did_it_and_when_and_not_what_it_says()
     {
         var incidentId = await ReportAsync();
         await MarkListAndLookAsync(incidentId);
-        var marked = await ReadAsync(Reader, RoleNames.Admin);
-        As(Commander, RoleNames.Command);
-        await LiftAsync(incidentId, RestrictionCategories.Internal);
-        await LiftAsync(incidentId, RestrictionCategories.Sensitive);
-
-        foreach (var (rows, message) in new[]
-                 {
-                     (marked, AuditLogQueryExecutor.RestrictedMessage),
-                     (await ReadAsync(Reader, RoleNames.Admin), AuditLogRestrictionRows.WithheldMessage),
-                 })
+        var stored = (await StoredAsync(incidentId)).Where(r => AboutAccess.Contains(r.EventType)).ToDictionary(r => r.Id);
+        void AssertSaysWhoAndWhen(IEnumerable<AuditLogEntryDto> rows)
         {
-            var stored = (await StoredAsync(incidentId)).Where(r => AboutAccess.Contains(r.EventType) || AboutAccess.Contains(r.ActionType)).ToDictionary(r => r.Id);
-            var shown = rows.Where(r => stored.ContainsKey(r.Id) && !IsOfAPart(stored[r.Id])).ToList();
+            var shown = rows.Where(r => stored.ContainsKey(r.Id)).ToList();
+            Assert.Equal(stored.Keys.ToHashSet(), shown.Select(r => r.Id).ToHashSet());
             Assert.All(shown, r =>
             {
-                Assert.Equal((message, string.Empty, true), (r.Message, r.Payload, r.RecordRestricted));
+                Assert.Equal((AuditLogQueryExecutor.RestrictedMessage, string.Empty, true), (r.Message, r.Payload, r.RecordRestricted));
                 Assert.Equal((stored[r.Id].UserId, stored[r.Id].OccurredOnUtc, stored[r.Id].EventType), (r.UserId, r.OccurredOnUtc, r.EventType));
             });
             Assert.Equal(2, shown.Count(r => r.EventType == "RecordRestrictionApplied" && r.UserId == Commander));
-            Assert.Contains(shown, r => r.EventType == "RecordAccessListChanged");
-            Assert.Contains(shown, r => r.EventType == IRestrictedRecordAccessLog.Opened && r.UserId == Listed);
         }
 
-        // All of them now, and none is found by what it says.
-        var all = (await StoredAsync(incidentId)).Where(r => AboutAccess.Contains(r.EventType)).Select(r => r.Id).ToHashSet();
-        Assert.Equal(all, (await ReadAsync(Reader, RoleNames.Admin)).Where(r => all.Contains(r.Id)).Select(r => r.Id).ToHashSet());
-        Assert.Empty(await ReadAsync(Reader, RoleNames.Admin, new(SearchText: "Sensitive")));
-        // Nor by a platform administrator, who is of no agency.
+        AssertSaysWhoAndWhen(await ReadAsync(Reader, RoleNames.Admin));
+        Assert.Contains(await ReadAsync(Reader, RoleNames.Admin), r => r.EventType == nameof(GetRecordRestrictionsQuery) && r.UserId == Commander);
+        // A platform administrator is of no agency, and took part in nothing.
         ActAs(Guid.NewGuid(), Guid.Empty);
         ActWith(RolePermissions.For(RoleNames.Super));
-        var super = (await Send(new GetSuperAuditLogsQuery(Asked()))).Items.Where(r => r.EventType == "RecordRestrictionApplied").ToList();
-        Assert.Equal(2, super.Count);
-        Assert.All(super, r => Assert.Equal((AuditLogRestrictionRows.WithheldMessage, string.Empty), (r.Message, r.Payload)));
-        // Whose role opens such records reads all of it.
-        var full = await ReadAsync(Custodian, RoleNames.Command);
-        Assert.Contains(full, r => r.EventType == "RecordRestrictionApplied" && r.Message.Contains("Internal", StringComparison.Ordinal));
-        Assert.Contains(full, r => r.EventType == "RecordAccessListChanged" && r.Payload.Contains(Listed.ToString(), StringComparison.OrdinalIgnoreCase));
+        AssertSaysWhoAndWhen((await Send(new GetSuperAuditLogsQuery(Asked()))).Items);
+        // Whose role opens such records reads all of it, having taken part or not.
+        foreach (var user in new[] { Custodian, UserA })
+        {
+            var full = await ReadAsync(user, RoleNames.Command);
+            Assert.Contains(full, r => r.EventType == "RecordRestrictionApplied" && r.Message.Contains("Internal", StringComparison.Ordinal));
+            Assert.Contains(full, r => r.EventType == "RecordAccessListChanged" && r.Payload.Contains(Listed.ToString(), StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     /// <summary>A grant for a part in the record, which says nothing of a mark or a list.</summary>

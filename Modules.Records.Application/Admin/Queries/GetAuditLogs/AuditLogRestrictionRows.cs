@@ -20,15 +20,10 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// To them these rows are left out (<see cref="WithoutThoseOfTheirRecordsAsync"/>), not shown with something blanked: who and when are what is
 /// kept back, and a row found by its user, its time or its action would tell both. Everybody else keeps reading who marked which record and when
 /// (the rule of the log's readers, D17), so that somebody can look into who closes records; what such a row says is withheld from them
-/// while the record is closed to them, as every row about it is, and after the last mark is lifted too (<see cref="WithheldAsync"/>): the
-/// people on the list and the kind of mark are no more theirs to know then.
+/// while the record is closed to them, as every row about it is.
 /// </remarks>
 internal static class AuditLogRestrictionRows
 {
-    /// <summary>The text shown instead of such a row's own, once its record is no longer closed to the reader.</summary>
-    public const string WithheldMessage =
-        "This entry is about who could open a record that was marked. What it says is shown only to those whose role opens such records.";
-
     /// <summary>The marks a person applies and lifts, each opened by a permission of its own.</summary>
     private const RecordRestrictions ByHand = RecordRestrictions.Sensitive | RecordRestrictions.Internal;
 
@@ -77,7 +72,10 @@ internal static class AuditLogRestrictionRows
         if (units.Count > 0)
             theirs = theirs.Union(db.RecordAccessListEntries.Where(l => l.UnitId != null && units.Contains(l.UnitId.Value)).Select(l => l.RecordId));
 
-        var marks = await MarksAsync(db.RecordRestrictionLedger.Where(m => theirs.Contains(m.RecordId)), kinds, cancellationToken);
+        var marks = await db.RecordRestrictionLedger.AsNoTracking()
+            .Where(m => (m.Category & kinds) != 0 && theirs.Contains(m.RecordId))
+            .Select(m => new { m.Id, m.RecordId, m.RecordType, m.Category, m.AppliedBy, m.LiftedBy })
+            .ToListAsync(cancellationToken);
         var asked = await db.AuditLogReadModels.AsNoTracking()
             .Where(x => Requests.Contains(x.EventType) && theirs.Contains(x.AggregateId))
             .Select(x => new { x.AggregateId, x.RecordType })
@@ -87,7 +85,10 @@ internal static class AuditLogRestrictionRows
             return query;
 
         // A kind held for some units opens the records of those units.
-        var lacking = await LackingAsync(db, reader, kinds, marks.Select(m => (m.RecordId, m.RecordType)).Concat(asked.Select(a => (a.AggregateId, a.RecordType))), cancellationToken);
+        var lacking = await RestrictedScopeExtensions.UnqualifiedOnAsync(
+            db, reader,
+            marks.Select(m => (m.RecordId, m.RecordType, kinds)).Concat(asked.Select(a => (a.AggregateId, a.RecordType, kinds))).DistinctBy(r => r.Item1),
+            cancellationToken);
         var closed = lacking.Where(r => r.Value != 0).Select(r => r.Key).ToList();
         if (closed.Count == 0)
             return query;
@@ -101,7 +102,8 @@ internal static class AuditLogRestrictionRows
             || !(marked.Contains(x.AggregateId) || (x.RestrictedRecordId != null && marked.Contains(x.RestrictedRecordId.Value))
                  || x.Subjects.Any(s => s.RecordId != null && marked.Contains(s.RecordId.Value))));
 
-        var entries = ClosedEntries(closedMarks, me);
+        // One they applied or lifted themselves they read.
+        var entries = closedMarks.Where(m => m.AppliedBy != me && m.LiftedBy != me).Select(m => m.Id).ToHashSet();
         var changes = await query
             .Where(x => x.Category == AuditCategories.Change && marked.Contains(x.AggregateId) && Changes.Contains(x.EventType))
             .Select(x => new { x.Id, x.EventType, x.Payload, x.CorrelationId })
@@ -118,68 +120,9 @@ internal static class AuditLogRestrictionRows
         return leftOut.Count == 0 ? query : query.Where(x => !leftOut.Contains(x.Id));
     }
 
-    /// <summary>
-    /// Those of <paramref name="rows"/> that say who may or could open a record that carries or carried a mark of a kind <paramref name="reader"/>'s
-    /// role does not open: their text is withheld, also once the mark is lifted and the record is open to them again. A mark they applied or
-    /// lifted themselves, and their own opening of a record, they read.
-    /// </summary>
-    public static async Task<HashSet<Guid>> WithheldAsync(
-        IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, RecordAccess reader, CancellationToken cancellationToken)
-    {
-        var (kinds, me) = (KindsClosedTo(reader), reader.UserId);
-        if (kinds == 0)
-            return [];
-        var changes = rows.Where(r => r.Category == AuditCategories.Change && Changes.Contains(r.EventType)).ToList();
-        var beside = rows.Where(r => OfMarkedAlone.Contains(r.EventType) && (r.UserId is not { } by || by != me || me == Guid.Empty)).ToList();
-        if (changes.Count == 0 && beside.Count == 0)
-            return [];
-
-        var recordsOf = changes.Concat(beside).ToDictionary(r => r.Id, r => new HashSet<Guid> { r.AggregateId });
-        if (beside.Count > 0)
-        {
-            var ids = beside.Select(r => r.Id).ToList();
-            foreach (var subject in await db.AuditLogReadModels.AsNoTracking().Where(r => ids.Contains(r.Id)).SelectMany(r => r.Subjects)
-                         .Where(s => s.RecordId != null).Select(s => new { s.AuditEntryId, RecordId = s.RecordId!.Value }).ToListAsync(cancellationToken))
-                recordsOf[subject.AuditEntryId].Add(subject.RecordId);
-            foreach (var row in beside.Where(r => r.RestrictedRecordId is not null))
-                recordsOf[row.Id].Add(row.RestrictedRecordId!.Value);
-        }
-        var records = recordsOf.Values.SelectMany(r => r).Distinct().ToList();
-        // A row may name another agency's record: it decides, it is never shown.
-        var marks = await MarksAsync(
-            db.RecordRestrictionLedger.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency]).Where(m => records.Contains(m.RecordId)),
-            kinds, cancellationToken);
-        if (marks.Count == 0)
-            return [];
-        var lacking = await LackingAsync(db, reader, kinds, marks.Select(m => (m.RecordId, m.RecordType)), cancellationToken);
-        var closedMarks = marks.Where(m => (m.Category & lacking[m.RecordId]) != 0).ToList();
-        var marked = closedMarks.Select(m => m.RecordId).ToHashSet();
-        var entries = ClosedEntries(closedMarks, me);
-        return changes.Where(r => marked.Contains(r.AggregateId) && SaysWhoMayOpen(r.EventType, r.Payload, entries))
-            .Concat(beside.Where(r => recordsOf[r.Id].Overlaps(marked)))
-            .Select(r => r.Id)
-            .ToHashSet();
-    }
-
     /// <summary>The kinds of mark that <paramref name="reader"/> does not open agency-wide.</summary>
     private static int KindsClosedTo(RecordAccess reader) =>
         reader.SeesEveryRestriction ? 0 : reader.UnqualifiedRestrictions & (int)ByHand;
-
-    private sealed record Mark(Guid Id, Guid RecordId, string RecordType, int Category, Guid AppliedBy, Guid? LiftedBy);
-
-    private static Task<List<Mark>> MarksAsync(IQueryable<Domain.Entities.RecordRestriction> ledger, int kinds, CancellationToken cancellationToken) =>
-        ledger.AsNoTracking().Where(m => (m.Category & kinds) != 0)
-            .Select(m => new Mark(m.Id, m.RecordId, m.RecordType, m.Category, m.AppliedBy, m.LiftedBy))
-            .ToListAsync(cancellationToken);
-
-    /// <summary>Which of <paramref name="kinds"/> the reader's role does not open on each record, a unit's or a division's own included.</summary>
-    private static Task<Dictionary<Guid, int>> LackingAsync(
-        IApplicationDbContext db, RecordAccess reader, int kinds, IEnumerable<(Guid Id, string Type)> records, CancellationToken cancellationToken) =>
-        RestrictedScopeExtensions.UnqualifiedOnAsync(db, reader, records.DistinctBy(r => r.Id).Select(r => (r.Id, r.Type, kinds)), cancellationToken);
-
-    /// <summary>The ledger's entries that the reader neither applied nor lifted.</summary>
-    private static HashSet<Guid> ClosedEntries(IEnumerable<Mark> marks, Guid reader) =>
-        marks.Where(m => reader == Guid.Empty || (m.AppliedBy != reader && m.LiftedBy != reader)).Select(m => m.Id).ToHashSet();
 
     /// <summary>
     /// Whether a change row (<see cref="Changes"/>) of a record with a mark closed to the reader tells of it or of the access list. Not one of a Juvenile

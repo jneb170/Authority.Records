@@ -8,9 +8,7 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// <param name="RecordRestricted">True when the row is about a restricted record the reader may not see (roadmap 1.3,
 /// PR 4c): its time, user, record type, action and number are shown; its message, payload and link are withheld. True as well
 /// when it is a search that found, beside the record it is filed under, one whose details the reader is not shown: its message
-/// and payload are withheld, and the number and link of the record it is filed under stay. And when it says who may or could open a
-/// record that was marked, by a mark the reader's role does not open (<see cref="AuditLogRestrictionRows"/>), and the record is open to
-/// them again: its message and payload are withheld. One about a record they took part in is not listed to them at all.</param>
+/// and payload are withheld, and the number and link of the record it is filed under stay.</param>
 /// <param name="VictimPseudonymWithheld">True when the row is tied to an incident with a victim pseudonym in force whose
 /// victim's name the reader may not see (roadmap 1.27 PR 3): its message and payload are withheld; its number and link stay.</param>
 /// <param name="NameDetailsWithheld">True when the row is about a name record, a file, photo, merge, possible duplicate or
