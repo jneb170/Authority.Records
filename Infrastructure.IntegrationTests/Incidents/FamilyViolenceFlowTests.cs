@@ -379,7 +379,7 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
         ActWith(null);
         await SetStatusAsync(RecordStatus.Voided);
         Assert.False((await ReadAsync(incidentId)).Signaled);
-        await SetStatusAsync(RecordStatus.Open);
+        await SetStatusAsync(RecordStatus.Draft);
         Assert.True((await ReadAsync(incidentId)).Signaled);
         await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
         Assert.False((await ReadAsync(incidentId)).Signaled);

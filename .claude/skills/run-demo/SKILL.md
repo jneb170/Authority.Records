@@ -138,9 +138,9 @@ waits for a review, `70002` an unidentified teenager (restricted), `70003` the m
 its Texas stop data. The other seeded citations are marked as not from a stop; on a seeded arrest nobody has said, so "Record stop
 data" is offered there. A visitor may review any contact, and change only their own until it is reviewed.
 
-**Family violence** (`Demo/DemoFamilyViolence.cs`, post-MVP item 7): one draft, `CFS-26-019377` (an assault at @15th Apartments yesterday
+**Family violence** (`Demo/DemoFamilyViolence.cs`, post-MVP item 7): one draft, `10015` (`26-004597`, `CFS-26-019377`; an assault at @15th Apartments yesterday
 evening, Lena and Derek Corbin), has its family violence section answered Yes and still owes the victim's written notice and the photographs, so it can't
-be submitted until the notice is answered (the Texas default). Find it with the incident list's Draft filter.
+be submitted until the notice is answered (the Texas default). It is the newest seeded report.
 
 **Attachments** (`Demo/DemoAttachments.cs`, roadmap 1.8 PR 8b): on a fresh database the burglary `10000` (`26-004512`)
 has a scene drawing of the forced door (a PNG, so Preview is offered), the graffiti report `26-004590`, waiting for
@@ -207,7 +207,7 @@ uploaded (`nibrs.submission.unsent-file-downloaded`), and a sent one holds its r
 The year of history (demo sprint S-c): 130 incidents 30 to 410 days back, with their NIBRS offenses, 23 arrests of 16 more names and finished
 cases (all approved, closed or suspended, none in a queue), written in the background by `DemoSeeder.SeedHistoryAsync` after
 the app answers: about four minutes on a four-core session, `Demo history seeded in N s` at Information level. Its record numbers
-come after the seeded weeks' (incidents from `10014`, arrests from `10005`, names from `10015`), so the weeks' numbers below hold; a
+come after the seeded weeks' (incidents from `10016`, arrests from `10005`, names from `10030`), so the weeks' numbers below hold; a
 record you create in the first minutes takes a number before or between the history's. It is on locally (`DEMO_HISTORY=0` skips it),
 off when `CI` is set, off in tests (`Demo:History:Enabled`), and only on a database seeded by that start (`--fresh`, the nightly reset).
 Its first NIBRS month stays the seeded weeks', so no month of it is owed to the state.
