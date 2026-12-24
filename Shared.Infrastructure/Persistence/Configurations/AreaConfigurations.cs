@@ -115,3 +115,61 @@ internal sealed class AreaWorkQueueConfiguration : IEntityTypeConfiguration<Area
         builder.HasIndex(x => new { x.JurisdictionId, x.QueuedAtUtc });
     }
 }
+
+/// <summary>
+/// The area of a layer a report is in (D19): one row for each report and layer. The report and the location are named with no foreign key, as
+/// an involvement names its report: the owner is one of four tables, and what a stamp was placed by is a fact about the past.
+/// </summary>
+internal sealed class ReportAreaStampConfiguration : IEntityTypeConfiguration<ReportAreaStamp>
+{
+    public void Configure(EntityTypeBuilder<ReportAreaStamp> builder)
+    {
+        builder.ToTable("ReportAreaStamps");
+        builder.HasKey(x => new { x.OwnerId, x.LayerId });
+        builder.Property(x => x.OwnerType).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.Method).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.AreaCode).HasMaxLength(Area.CodeMaxLength);
+        builder.Property(x => x.AreaName).HasMaxLength(Area.NameMaxLength);
+        builder.HasOne<AreaLayer>().WithMany().HasForeignKey(x => x.LayerId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<AreaLayerVersion>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+        // A re-derive's days, and a corrected location's reports.
+        builder.HasIndex(x => new { x.LayerId, x.EventDate });
+        builder.HasIndex(x => x.LocationId);
+    }
+}
+
+/// <summary>What a stamp said before a re-derive changed it (D22).</summary>
+internal sealed class ReportAreaStampHistoryConfiguration : IEntityTypeConfiguration<ReportAreaStampHistory>
+{
+    public void Configure(EntityTypeBuilder<ReportAreaStampHistory> builder)
+    {
+        builder.ToTable("ReportAreaStampHistory");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.OwnerType).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.Method).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.AreaCode).HasMaxLength(Area.CodeMaxLength);
+        builder.Property(x => x.AreaName).HasMaxLength(Area.NameMaxLength);
+        builder.HasOne<AreaStampRun>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<AreaLayer>().WithMany().HasForeignKey(x => x.LayerId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<AreaLayerVersion>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.OwnerId, x.LayerId });
+    }
+}
+
+/// <summary>The passes that stamped an agency's reports (D21, D22).</summary>
+internal sealed class AreaStampRunConfiguration : IEntityTypeConfiguration<AreaStampRun>
+{
+    public void Configure(EntityTypeBuilder<AreaStampRun> builder)
+    {
+        builder.ToTable("AreaStampRuns");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Reason).HasMaxLength(AreaStampRun.ReasonMaxLength);
+        builder.HasOne<AreaLayer>().WithMany().HasForeignKey(x => x.LayerId).OnDelete(DeleteBehavior.Restrict);
+        // At most one re-derive of a layer waits or is under way, whoever asks at the same moment.
+        builder.HasIndex(x => x.LayerId).IsUnique().HasDatabaseName("IX_AreaStampRuns_OneWaiting").HasFilter("\"CompletedAtUtc\" IS NULL");
+        builder.HasIndex(x => new { x.LayerId, x.RequestedAtUtc });
+        builder.Property(x => x.RowVersion).IsConcurrencyToken().ValueGeneratedNever();
+    }
+}

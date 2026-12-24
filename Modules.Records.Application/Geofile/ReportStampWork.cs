@@ -1,0 +1,132 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Areas;
+
+namespace Modules.Records.Application.Geofile;
+
+/// <summary>
+/// The part of <see cref="AreaWork"/> that gives one agency's reports their areas of one layer (roadmap 1.12): those there were before the layer
+/// (D21), those whose location moved (D19), those an older program saved without, and those a re-derive is asked for (D22). What the save of a
+/// report does for its own, this does for all of them, by the same code.
+/// </summary>
+/// <param name="layer">Every version of the layer but the drafts.</param>
+internal sealed class ReportStampWork(IApplicationDbContext db, AgencyAreaLayers agency, IReadOnlyList<AreaLayerVersion> layer, DateTime nowUtc)
+{
+    /// <summary>So many reports are held and written at once: a save that moves one of them waits for that long.</summary>
+    private const int AtOnce = 100;
+
+    private readonly Guid _layerId = layer[0].LayerId;
+    private readonly ReportAreaStamper _stamper = new(db, nowUtc);
+
+    private IQueryable<ReportAreaStamp> Stamps => db.ReportAreaStamps.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(s => s.LayerId == _layerId);
+
+    /// <summary>
+    /// Goes over every report of the agency and stamps each that has no area of the layer, or one that no longer stands. The first time it is
+    /// recorded, with how many reports it went over; so if it was stopped before it was done, it is recorded when it is.
+    /// </summary>
+    public async Task<int> StampAllAsync(CancellationToken cancellationToken)
+    {
+        await ForgetRemovedAsync(cancellationToken);
+        var (reports, stamped) = (0, 0);
+        foreach (var type in RestrictableRecordTypes.All)
+        {
+            for (long? after = long.MinValue; after is { } from;)
+            {
+                var page = await ReportsToStamp.PageAsync(db, type, agency.AgencyId, from, AreaWork.BatchSize, agency.TimeZone, cancellationToken);
+                reports += page.Reports.Count;
+                stamped += await StampAsync(await _stamper.DueAsync(page.Reports, [layer], cancellationToken), cancellationToken);
+                after = page.Next;
+            }
+        }
+
+        if (!await db.AreaStampRuns.IgnoreQueryFilters([QueryFilterNames.Agency]).AnyAsync(r => r.LayerId == _layerId && r.IsFirst, cancellationToken))
+        {
+            var named = await db.AreaLayers.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking().FirstAsync(l => l.Id == _layerId, cancellationToken);
+            db.AreaStampRuns.Add(AreaStampRun.First(named, reports, nowUtc, DateTime.UtcNow));
+            await db.SaveChangesAsync(cancellationToken);
+            db.DetachAllTracked();
+        }
+        return stamped;
+    }
+
+    /// <summary>Stamps the reports at those of the locations that were saved since the reports were placed by them.</summary>
+    public async Task<int> StampMovedAsync(IReadOnlyList<Guid> locationIds, CancellationToken cancellationToken)
+    {
+        var moved = await (
+                from stamp in Stamps
+                join location in db.Locations.IgnoreQueryFilters([QueryFilterNames.SoftDelete]) on stamp.LocationId equals location.Id
+                where locationIds.Contains(location.Id) && stamp.LocationVersion != location.ContentVersion
+                select new { stamp.OwnerType, stamp.OwnerId })
+            .ToListAsync(cancellationToken);
+        return await SaveAsync(
+            moved.ConvertAll(m => (m.OwnerType, m.OwnerId)), (reports, token) => _stamper.StageAsync(reports, [layer], token), cancellationToken);
+    }
+
+    /// <summary>
+    /// Carries out the re-derive that waits for the layer, if one was asked for by <paramref name="byUtc"/>. Stopped before it was done, it is
+    /// begun again, and finds what it had changed already as it should be.
+    /// </summary>
+    public async Task<int> RederiveAsync(DateTime byUtc, CancellationToken cancellationToken)
+    {
+        var runs = db.AreaStampRuns.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(r => r.LayerId == _layerId && r.CompletedAtUtc == null);
+        if (await runs.AsNoTracking().FirstOrDefaultAsync(r => r.RequestedAtUtc <= byUtc, cancellationToken) is not { } waiting)
+            return 0;
+
+        var reports = await Stamps.Where(s => s.EventDate >= waiting.FromDate && s.EventDate <= waiting.ToDate)
+            .Select(s => new { s.OwnerType, s.OwnerId }).ToListAsync(cancellationToken);
+        var changed = await SaveAsync(
+            reports.ConvertAll(r => (r.OwnerType, r.OwnerId)),
+            (there, token) => _stamper.StageRederivedAsync(there, layer, waiting.Id, token), cancellationToken);
+
+        var run = await runs.FirstAsync(r => r.Id == waiting.Id, cancellationToken);
+        run.Complete(
+            await db.ReportAreaStampHistory.IgnoreQueryFilters([QueryFilterNames.Agency]).CountAsync(h => h.RunId == run.Id, cancellationToken), DateTime.UtcNow);
+        await db.SaveChangesAsync(cancellationToken);
+        db.DetachAllTracked();
+        return changed;
+    }
+
+    private Task<int> StampAsync(IReadOnlyList<StampedReport> due, CancellationToken cancellationToken) => SaveAsync(
+        due.Select(r => (r.OwnerType, r.OwnerId)).ToList(), (reports, token) => _stamper.StageAsync(reports, [layer], token), cancellationToken);
+
+    /// <summary>
+    /// Stages and saves the reports' areas, some at a time, each of them read again once it is held: what was read before may have changed
+    /// since. Returns how many areas were staged.
+    /// </summary>
+    private async Task<int> SaveAsync(
+        IReadOnlyList<(string OwnerType, Guid OwnerId)> reports, Func<IReadOnlyList<StampedReport>, CancellationToken, Task<int>> stage,
+        CancellationToken cancellationToken)
+    {
+        var staged = 0;
+        foreach (var some in reports.Chunk(AtOnce))
+        {
+            await db.SaveReportAreasAsync(some, async (held, token) =>
+                staged += await stage(await ReportsToStamp.ReadAgainAsync(db, held, agency.TimeZone, token), token), cancellationToken);
+            db.DetachAllTracked();
+        }
+        return staged;
+    }
+
+    /// <summary>
+    /// Deletes what is left of the areas of reports that are no longer there. A court order that removes a report removes them with it, but one
+    /// carried out by an older program, after a rollback, did not know them, and would leave the place and day of a report nobody may know of.
+    /// </summary>
+    private async Task ForgetRemovedAsync(CancellationToken cancellationToken)
+    {
+        await Forget(RestrictableRecordTypes.Incident, db.Incidents.Select(i => i.Id));
+        await Forget(RestrictableRecordTypes.Arrest, db.Arrests.Select(a => a.Id));
+        await Forget(RestrictableRecordTypes.Citation, db.Citations.Select(c => c.Id));
+        await Forget(RestrictableRecordTypes.FieldContact, db.FieldContacts.Select(c => c.Id));
+
+        async Task Forget(string type, IQueryable<Guid> reports)
+        {
+            // Over the whole of each query, the reports in it too: a deleted report is still there.
+            string[] every = [QueryFilterNames.SoftDelete, QueryFilterNames.Agency];
+            await db.ReportAreaStampHistory.IgnoreQueryFilters(every)
+                .Where(h => h.LayerId == _layerId && h.OwnerType == type && !reports.Any(id => id == h.OwnerId)).ExecuteDeleteAsync(cancellationToken);
+            await db.ReportAreaStamps.IgnoreQueryFilters(every)
+                .Where(s => s.LayerId == _layerId && s.OwnerType == type && !reports.Any(id => id == s.OwnerId)).ExecuteDeleteAsync(cancellationToken);
+        }
+    }
+}

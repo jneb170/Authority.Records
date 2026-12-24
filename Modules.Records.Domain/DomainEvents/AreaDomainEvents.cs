@@ -25,3 +25,16 @@ public static class AreaVersionChanges
 public sealed record AreaVersionChangedDomainEvent(
     Guid AreaVersionId, Guid AreaLayerId, Guid AgencyId, string Change, string LayerName, DateOnly EffectiveOn, string Format,
     string FileName, long FileBytes, string FileSha256, int AreaCount, int RefusedCount, Guid? ReplacedVersionId) : DomainEvent;
+
+/// <summary>
+/// Every report of an agency was given its area of a layer for the first time (roadmap 1.12, D21), by the background job: the layer and how
+/// many reports, never one of them.
+/// </summary>
+public sealed record ReportsFirstStampedDomainEvent(Guid AreaStampRunId, Guid AreaLayerId, Guid AgencyId, string LayerName, int Reports)
+    : DomainEvent;
+
+/// <summary>An administrator asked for the areas of the reports of some days to be worked out again (roadmap 1.12, D22).</summary>
+/// <param name="Reports">How many of those reports they can see, as they were told; the others are worked out again too.</param>
+public sealed record ReportAreasRederiveRequestedDomainEvent(
+    Guid AreaStampRunId, Guid AreaLayerId, Guid AgencyId, string LayerName, DateOnly FromDate, DateOnly ToDate, string RederiveReason, int Reports)
+    : DomainEvent;

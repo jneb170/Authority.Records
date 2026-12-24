@@ -431,6 +431,8 @@ public sealed class CourtOrderTextReading(
         ["EvidenceInventories"] = [Permissions.EvidenceRead],
         ["EvidenceItems"] = [Permissions.EvidenceRead],
         ["EvidenceSignOffs"] = [Permissions.EvidenceRead],
+        // Why the areas of reports were worked out again (roadmap 1.12): of no report, so also only for somebody no restriction keeps from anything.
+        ["AreaStampRuns"] = [Permissions.AdminGeofile],
         // What is kept apart: where a protected person can be found, who is behind a pseudonym, what a caller told dispatch.
         ["ProtectionOrderPlaces"] = [Permissions.ProtectionOrderConfidential],
         ["VictimPseudonymDuties"] = [Permissions.RecordsPseudonym],

@@ -95,4 +95,11 @@ public sealed record ArrestDto(
     /// (post-MVP item 5; when it is due is in its tracking numbers).
     /// </summary>
     public bool TrackingMissing { get; init; }
+
+    /// <summary>
+    /// The areas the arrest is in, a row for each of the agency's layers in use, by the boundaries of the day it happened (roadmap 1.12, D19).
+    /// Read for the arrest's own view, and not for a print or a release copy; empty in a list, for whoever may
+    /// not read locations, and where the agency has no layer in use.
+    /// </summary>
+    public IReadOnlyList<Geofile.ReportAreaDto> Areas { get; init; } = [];
 }

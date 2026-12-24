@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Common;
-using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Areas;
@@ -13,15 +11,19 @@ namespace Modules.Records.Application.Geofile;
 /// <param name="LayersPlaced">Layers for which every location of the jurisdiction was placed.</param>
 /// <param name="Queued">Queue rows worked off.</param>
 /// <param name="Written">Assignments that were new or had changed.</param>
-/// <param name="Failures">Layers that could not be placed by; each is tried whole again later.</param>
-public sealed record AreaWorkPass(int LayersPlaced, int Queued, int Written, IReadOnlyList<AreaWorkFailure> Failures);
+/// <param name="LayersStamped">Layers for which every report of the agency was gone over.</param>
+/// <param name="Stamped">Areas of reports that were missing or no longer stood, and those a re-derive changed.</param>
+/// <param name="Failures">Layers that could not be placed or stamped by; each is tried whole again later.</param>
+public sealed record AreaWorkPass(
+    int LayersPlaced, int Queued, int Written, int LayersStamped, int Stamped, IReadOnlyList<AreaWorkFailure> Failures);
 
-/// <summary>A layer whose locations could not all be placed in a pass.</summary>
-public sealed record AreaWorkFailure(Guid LayerId, Exception Error);
+/// <summary>A layer whose locations could not all be placed in a pass, or the agency's reports stamped.</summary>
+public sealed record AreaWorkFailure(Guid LayerId, bool OfReports, Exception Error);
 
 /// <summary>
-/// By which version the worker last placed every location in each layer. Kept in the process and not in the database, so each start places
-/// them all once more, which finds what was changed while this program was not the one running (an older one, after a rollback).
+/// By which version the worker last placed every location in each layer, and by which layers it has gone over every report. Kept in the process
+/// and not in the database, so each start goes over them all once more, which finds what was changed while this program was not the one running
+/// (an older one, after a rollback).
 /// </summary>
 public sealed class AreaWorkMemory
 {
@@ -30,6 +32,8 @@ public sealed class AreaWorkMemory
 
     private readonly Dictionary<Guid, Guid> _placedBy = [];
     private readonly Dictionary<Guid, DateTime> _retryAt = [];
+    private readonly HashSet<Guid> _stamped = [];
+    private readonly Dictionary<Guid, DateTime> _stampAgainAt = [];
 
     internal bool HasPlaced(AreaLayerVersion version) => _placedBy.GetValueOrDefault(version.LayerId) == version.Id;
 
@@ -43,21 +47,37 @@ public sealed class AreaWorkMemory
         _placedBy.Remove(version.LayerId);
         _retryAt[version.LayerId] = failedAtUtc + Retry;
     }
+
+    internal bool HasStamped(Guid layerId) => _stamped.Contains(layerId);
+
+    internal bool IsStampingDue(Guid layerId, DateTime nowUtc) => !HasStamped(layerId) && _stampAgainAt.GetValueOrDefault(layerId) <= nowUtc;
+
+    internal void Stamped(Guid layerId) => _stamped.Add(layerId);
+
+    internal void StampingFailed(Guid layerId, DateTime failedAtUtc)
+    {
+        _stamped.Remove(layerId);
+        _stampAgainAt[layerId] = failedAtUtc + Retry;
+    }
 }
 
 /// <summary>
-/// One pass of <c>AreaWorker</c> over one jurisdiction (roadmap 1.12, D18), in system mode: which area of each agency's layers each of the
-/// shared locations is in today. It is the only writer of <see cref="LocationAreaAssignment"/>, and never writes a location.
+/// One pass of <c>AreaWorker</c> over one jurisdiction (roadmap 1.12), in system mode: which area of each agency's layers each of the shared
+/// locations is in today (D18), and each of the agency's reports was in on its day (D19 to D22). It is the only writer of
+/// <see cref="LocationAreaAssignment"/>, and never writes a location or a report.
 /// <list type="number">
+/// <item>The locations saved since are placed in every layer, and the reports at one that moved are stamped again.</item>
 /// <item>A layer whose version in force on its agency's today is not the one its locations were last placed by has them all placed: after an
 /// activation, on the day another version comes into force, and once after each start.</item>
-/// <item>The locations saved since are placed in every layer.</item>
+/// <item>A layer's reports are all gone over once it is first in force and once after each start (<see cref="ReportStampWork"/>).</item>
+/// <item>The re-derives asked for are carried out.</item>
 /// </list>
-/// An assignment is written only where it differs, so a pass can be run again at any time.
+/// The first is done again after each layer of the others, so that a save never waits for more than one. Only what differs is written, so a pass
+/// can be run again at any time.
 /// </summary>
 /// <remarks>
 /// A queue row is written after its location, and the locations are read after the rows, so what a row stands for is always seen. One saved
-/// while a pass runs has a row of its own, which the next pass finds.
+/// while a pass runs has a row of its own, which is found next.
 /// </remarks>
 public static class AreaWork
 {
@@ -68,43 +88,89 @@ public static class AreaWork
     {
         using var system = SystemAccess.Begin();
         var started = Stopwatch.GetTimestamp();
-        var (layersPlaced, queued, written) = (0, 0, 0);
+        var (layersPlaced, queued, written, layersStamped, stamped) = (0, 0, 0, 0, 0);
         var failures = new List<AreaWorkFailure>();
-        var inForce = await InForceAsync(db, jurisdictionId, nowUtc, cancellationToken);
+        var agencies = await AgenciesAsync(db, jurisdictionId, nowUtc, cancellationToken);
+        var inForce = agencies.SelectMany(a => a.Layers.Select(layer => AreaLayerVersion.InForceOn(layer, a.Today)!)).ToList();
+        var placers = inForce.ToDictionary(v => v.Id, v => new AreaPlacer(db, v));
+
+        await WorkOffQueueAsync();
 
         // Each with a placer of its own, let go after it: a placer keeps the shapes it has read, and a layer's may be megabytes.
         foreach (var version in inForce.Where(v => memory.IsDue(v, nowUtc)))
-            await TryAsync(version, async () =>
+        {
+            await TryPlaceAsync(version, async () =>
             {
                 await PlaceAllAsync(version, new AreaPlacer(db, version));
                 memory.Placed(version);
                 layersPlaced++;
             });
-
-        var placers = inForce.ToDictionary(v => v.Id, v => new AreaPlacer(db, v));
-
-        while (true)
-        {
-            var rows = await db.AreaWorkQueue.AsNoTracking()
-                .Where(q => q.JurisdictionId == jurisdictionId && q.QueuedAtUtc <= nowUtc)
-                .OrderBy(q => q.QueuedAtUtc).ThenBy(q => q.Id)
-                .Take(BatchSize)
-                .ToListAsync(cancellationToken);
-            if (rows.Count == 0)
-                break;
-
-            var ids = rows.Select(r => r.LocationId).Distinct().ToList();
-            var places = await Locations(db, jurisdictionId).Where(l => ids.Contains(l.Id)).Select(AreaPlace.OfLocation).ToListAsync(cancellationToken);
-            // A layer not placed yet, or that fails here, is placed whole when it is tried again, so its rows need not wait for it.
-            foreach (var version in inForce.Where(memory.HasPlaced))
-                await TryAsync(version, () => PlaceAsync(version, placers[version.Id], places));
-
-            var done = rows.Select(r => r.Id).ToList();
-            queued += await db.AreaWorkQueue.Where(q => done.Contains(q.Id)).ExecuteDeleteAsync(cancellationToken);
+            await WorkOffQueueAsync();
         }
-        return new(layersPlaced, queued, written, failures);
 
-        async Task TryAsync(AreaLayerVersion version, Func<Task> act)
+        foreach (var (agency, layer) in agencies.SelectMany(a => a.Layers.Select(layer => (a, layer))))
+        {
+            var work = new ReportStampWork(db, agency, layer, Now());
+            var layerId = layer[0].LayerId;
+            if (memory.IsStampingDue(layerId, nowUtc))
+            {
+                await TryStampAsync(layerId, async () =>
+                {
+                    stamped += await work.StampAllAsync(cancellationToken);
+                    memory.Stamped(layerId);
+                    layersStamped++;
+                });
+                await WorkOffQueueAsync();
+            }
+            // One asked for since the versions were read may be about a version that was put in force since, so it waits for the next pass.
+            if (memory.HasStamped(layerId))
+                await TryStampAsync(layerId, async () => stamped += await work.RederiveAsync(nowUtc, cancellationToken));
+        }
+        await WorkOffQueueAsync();
+        return new(layersPlaced, queued, written, layersStamped, stamped, failures);
+
+        DateTime Now() => nowUtc + Stopwatch.GetElapsedTime(started);
+
+        async Task WorkOffQueueAsync()
+        {
+            var until = Now();
+            while (true)
+            {
+                var rows = await db.AreaWorkQueue.AsNoTracking()
+                    .Where(q => q.JurisdictionId == jurisdictionId && q.QueuedAtUtc <= until)
+                    .OrderBy(q => q.QueuedAtUtc).ThenBy(q => q.Id)
+                    .Take(BatchSize)
+                    .ToListAsync(cancellationToken);
+                if (rows.Count == 0)
+                    return;
+
+                var ids = rows.Select(r => r.LocationId).Distinct().ToList();
+                var places = await Locations(db, jurisdictionId).Where(l => ids.Contains(l.Id)).Select(AreaPlace.OfLocation).ToListAsync(cancellationToken);
+                // A layer not placed or stamped yet, or that fails here, is gone over whole when it is tried again, so its rows need not wait for it.
+                foreach (var version in inForce.Where(memory.HasPlaced))
+                    await TryPlaceAsync(version, () => PlaceAsync(version, placers[version.Id], places));
+                foreach (var (agency, layer) in agencies.SelectMany(a => a.Layers.Select(layer => (a, layer))).Where(l => memory.HasStamped(l.layer[0].LayerId)))
+                    await TryStampAsync(layer[0].LayerId, async () => stamped += await new ReportStampWork(db, agency, layer, until).StampMovedAsync(ids, cancellationToken));
+
+                var done = rows.Select(r => r.Id).ToList();
+                queued += await db.AreaWorkQueue.Where(q => done.Contains(q.Id)).ExecuteDeleteAsync(cancellationToken);
+            }
+        }
+
+        // When it failed is told from then: a pass over a large jurisdiction can itself take longer than the wait.
+        Task TryPlaceAsync(AreaLayerVersion version, Func<Task> act) => TryAsync(act, ex =>
+        {
+            memory.Failed(version, Now());
+            failures.Add(new(version.LayerId, OfReports: false, ex));
+        });
+
+        Task TryStampAsync(Guid layerId, Func<Task> act) => TryAsync(act, ex =>
+        {
+            memory.StampingFailed(layerId, Now());
+            failures.Add(new(layerId, OfReports: true, ex));
+        });
+
+        async Task TryAsync(Func<Task> act, Action<Exception> failed)
         {
             try
             {
@@ -113,9 +179,7 @@ public static class AreaWork
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 db.DetachAllTracked();
-                // From when it failed: a pass over a large jurisdiction can itself take longer than the wait.
-                memory.Failed(version, nowUtc + Stopwatch.GetElapsedTime(started));
-                failures.Add(new(version.LayerId, ex));
+                failed(ex);
             }
         }
 
@@ -156,22 +220,17 @@ public static class AreaWork
         }
     }
 
-    /// <summary>Of each layer of the jurisdiction's agencies, the version in force on its agency's today, where it has one.</summary>
-    private static async Task<IReadOnlyList<AreaLayerVersion>> InForceAsync(
+    /// <summary>The jurisdiction's agencies that have a layer in force on their today.</summary>
+    private static async Task<IReadOnlyList<AgencyAreaLayers>> AgenciesAsync(
         IApplicationDbContext db, Guid jurisdictionId, DateTime nowUtc, CancellationToken cancellationToken)
     {
         var versions = await db.AreaLayerVersions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .Where(v => v.JurisdictionId == jurisdictionId && v.Status != AreaVersionStatuses.Draft)
             .ToListAsync(cancellationToken);
-        var inForce = new List<AreaLayerVersion>();
+        var agencies = new List<AgencyAreaLayers>();
         foreach (var agency in versions.GroupBy(v => v.AgencyId))
-        {
-            var settings = await AgencySettings.ReadAsync(db, agency.Key, cancellationToken);
-            var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
-            var today = DateOnly.FromDateTime(AgencyTimeZone.ToAgencyTime(nowUtc, zone));
-            inForce.AddRange(agency.GroupBy(v => v.LayerId).Select(layer => AreaLayerVersion.InForceOn(layer, today)).OfType<AreaLayerVersion>());
-        }
-        return inForce;
+            agencies.Add(await AgencyAreaLayers.OfAsync(db, agency.Key, agency, nowUtc, cancellationToken));
+        return agencies;
     }
 
     /// <summary>The jurisdiction's locations, the deleted ones too, so that one restored has its areas.</summary>

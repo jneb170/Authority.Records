@@ -23,7 +23,7 @@ public sealed class AreaWorkerOptions
 }
 
 /// <summary>
-/// Keeps which area each location is in (roadmap 1.12, D18) in step with the locations and the agencies' layers: each pass runs
+/// Keeps which area each location is in (roadmap 1.12, D18), and each report was in on its day (D19), in step with them and the agencies' layers: each pass runs
 /// <see cref="AreaWork"/> for every jurisdiction that has a layer in use, in a scope of its own. Register it in one host only (the UI
 /// host), so that two processes never write one row at once.
 /// </summary>
@@ -39,7 +39,7 @@ public sealed class AreaWorker(
 
         try
         {
-            // The first pass places every location, by the points and match keys these fills write without an event. They never throw.
+            // The first pass goes over every location and report, by the points and match keys these fills write without an event. They never throw.
             foreach (var fills in services.GetServices<IHostedService>().OfType<LocationBackfillService>())
                 await (fills.ExecuteTask ?? Task.CompletedTask).WaitAsync(stoppingToken);
 
@@ -82,12 +82,16 @@ public sealed class AreaWorker(
                 var pass = await AreaWork.RunAsync(
                     scope.ServiceProvider.GetRequiredService<IApplicationDbContext>(), jurisdictionId, DateTime.UtcNow, _memory, cancellationToken);
                 foreach (var failure in pass.Failures)
-                    logger.LogError(failure.Error, "Locations could not be placed by area layer {LayerId}; it is tried again in {Minutes} minutes.",
-                        failure.LayerId, AreaWorkMemory.Retry.TotalMinutes);
+                    logger.LogError(failure.Error, "{What} could not be placed by area layer {LayerId}; it is tried again in {Minutes} minutes.",
+                        failure.OfReports ? "Reports" : "Locations", failure.LayerId, AreaWorkMemory.Retry.TotalMinutes);
                 if (pass.LayersPlaced > 0 || pass.Written > 0)
                     logger.LogInformation(
                         "Areas of locations for jurisdiction {JurisdictionId}: every location placed in {Layers} layer(s), {Queued} saved location(s) placed again, {Written} area(s) written.",
                         jurisdictionId, pass.LayersPlaced, pass.Queued, pass.Written);
+                if (pass.LayersStamped > 0 || pass.Stamped > 0)
+                    logger.LogInformation(
+                        "Areas of reports for jurisdiction {JurisdictionId}: every report gone over in {Layers} layer(s), {Stamped} area(s) written.",
+                        jurisdictionId, pass.LayersStamped, pass.Stamped);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
