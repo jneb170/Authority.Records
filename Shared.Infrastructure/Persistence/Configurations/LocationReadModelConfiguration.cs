@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Domain.Common;
 using Modules.Records.Application.ReadModels;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
@@ -31,6 +32,15 @@ internal sealed class LocationReadModelConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.CommonPlaceName).HasMaxLength(250).IsRequired(false);
         builder.Property(x => x.Comments).HasMaxLength(500).IsRequired(false);
         builder.Property(x => x.Address).HasMaxLength(500).IsRequired(false);
+
+        // Roadmap 1.12, as on the record.
+        builder.Property(x => x.Kind).HasMaxLength(20).IsRequired().HasDefaultValue(LocationKinds.Address);
+        builder.Property(x => x.CrossStreetName).HasMaxLength(LocationRules.CrossStreetNameMaxLength);
+        builder.Property(x => x.UnitType).HasMaxLength(10);
+        builder.Property(x => x.County).HasMaxLength(LocationRules.CountyMaxLength);
+        builder.Property(x => x.PlaceDescription).HasMaxLength(LocationRules.PlaceDescriptionMaxLength);
+        builder.Property(x => x.PremiseTypeCode).HasMaxLength(2);
+        builder.Property(x => x.VerificationStatus).HasMaxLength(20).IsRequired().HasDefaultValue(LocationVerificationStatuses.Unverified);
 
         // Indexes for common search/filter patterns
         builder.HasIndex(x => new { x.JurisdictionId, x.City });

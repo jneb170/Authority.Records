@@ -235,6 +235,10 @@ public static partial class RolePermissions
                 Permissions.EvidenceRead, Permissions.EvidenceAudit,
                 // What left the agency through its interfaces, and what was held back (roadmap 1G.0, D35).
                 .. InterfaceOversight]),
+            // The custodian of records (roadmap 1.20; 3.3 D18): opens what a court sealed, and works the orders that seal it. No
+            // record type's read: a custodian holds a role that reads records as well, normally Records.
+            [RoleNames.CustodianOfRecords] = Set(Permissions.RestrictedSealed,
+                Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut),
         };
 
     /// <summary>
@@ -273,13 +277,37 @@ public static partial class RolePermissions
     /// <summary>
     /// Permissions a role keeps whatever the agency chooses, so the agency can always manage its users and roles:
     /// the agency administrator always holds <see cref="Permissions.AdminUsers"/> and <see cref="Permissions.AdminRoles"/>, with
-    /// <see cref="Permissions.ConfigRead"/>, which the second needs (<see cref="PermissionCatalog.Requires"/>).
+    /// <see cref="Permissions.ConfigRead"/>, which the second needs (<see cref="PermissionCatalog.Requires"/>), and the
+    /// custodian of records always <see cref="Permissions.RestrictedSealed"/>: without it nobody could open a sealed record or lift
+    /// its seal (3.3 D18).
     /// </summary>
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> LockedByRole =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
             [RoleNames.Admin] = Set(Permissions.AdminUsers, Permissions.AdminRoles, Permissions.ConfigRead),
+            [RoleNames.CustodianOfRecords] = Set(Permissions.RestrictedSealed),
         };
+
+    /// <summary>
+    /// The permissions one role alone can hold, each with that role (3.3 D18): the law leaves a sealed record to the custodian of
+    /// records, so an agency that gave the permission to another role would go below it. Refused in every write of a role's grants
+    /// (<c>AgencyRoleWriter</c>, the configuration import), whatever the editor holds, and dropped from a stored role that has it
+    /// all the same (<c>RoleGrants.Held</c>).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> HeldOnlyBy = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [Permissions.RestrictedSealed] = RoleNames.CustodianOfRecords,
+    };
+
+    /// <summary>True when <paramref name="role"/> (a role's key) can hold <paramref name="permission"/> (<see cref="HeldOnlyBy"/>).</summary>
+    public static bool CanHold(string role, string permission)
+        => !HeldOnlyBy.TryGetValue(permission, out var only) || string.Equals(role, only, StringComparison.Ordinal);
+
+    /// <summary>Why <paramref name="role"/> cannot be given <paramref name="permissions"/> (<see cref="HeldOnlyBy"/>); null when it can.</summary>
+    public static string? CannotHold(string role, IEnumerable<string> permissions)
+        => permissions.Where(p => !CanHold(role, p)).Order(StringComparer.Ordinal).FirstOrDefault() is { } refused
+            ? $"Only the {RoleNames.DisplayName(HeldOnlyBy[refused])} role can hold {refused}. Give that role to the person instead."
+            : null;
 
     /// <summary>
     /// The restricted-access permissions (roadmap 1.3, D27): those that open records or details the rest of the agency may
@@ -298,6 +326,8 @@ public static partial class RolePermissions
         Permissions.RestrictedInternal,
         // Records a court ordered restricted from the public (roadmap 1.20; 3.3 D15), where the agency keeps them to its holders.
         Permissions.RestrictedNondisclosure,
+        // Records a court sealed (roadmap 1.20; 3.3 D18): the custodian of records alone (HeldOnlyBy).
+        Permissions.RestrictedSealed,
         // Who sees a record is decided by those who may see it (1.3 PR 4c, D37): marking records and their access lists
         // is kept apart from administration.
         Permissions.RecordRestrict,
@@ -346,6 +376,11 @@ public static partial class RolePermissions
     /// <summary>The permissions an agency cannot take away from <paramref name="role"/>.</summary>
     public static IReadOnlySet<string> LockedFor(string role)
         => LockedByRole.TryGetValue(role, out var permissions) ? permissions : EmptySet;
+
+    /// <summary>Why <paramref name="role"/> keeps its locked permissions, for the refusal that says so.</summary>
+    public static string WhyLocked(string role) => role == RoleNames.CustodianOfRecords
+        ? "so someone in the agency can always open a sealed record and lift its seal"
+        : "so someone in the agency can always manage users and roles";
 
     /// <summary>True when any role the user is in (asked through <paramref name="isInRole"/>) holds <paramref name="permission"/> by default.</summary>
     public static bool IsGranted(string permission, Func<string, bool> isInRole)

@@ -69,12 +69,15 @@ public sealed class GetOrganizationPeopleHandler : IRequestHandler<GetOrganizati
             .Where(n => n.Id == organization.Id && n.JurisdictionId == jurisdictionId)
             .SelectMany(n => n.OrganizationContacts)
             .Where(c => c.RemovedAtUtc == null)
+            // Not a row learned from a report closed to the reader (3.3 D18), here or on the person's own page.
+            .WhereSourceAllows(_db.Access, c => c.SourceOwnerId)
             .ToListAsync(cancellationToken);
         var employees = OrganizationContactRoles.ListsEmployees(organization.OrganizationTypeCode)
             ? await _db.Names.AsNoTracking()
                 .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null)
                 .SelectMany(n => n.Employers)
                 .Where(e => e.EmployerNameId == organization.Id && e.RemovedAtUtc == null)
+                .WhereSourceAllows(_db.Access, e => e.SourceOwnerId)
                 .ToListAsync(cancellationToken)
             : [];
 

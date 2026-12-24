@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Domain.Abstractions;
@@ -80,8 +81,9 @@ internal static class PinnableRecords
             case PinnedRecordTypes.Location:
                 foreach (var r in await db.LocationReadModels.AsNoTracking().WhereVisibleTo(access)
                              .Where(r => r.JurisdictionId == jurisdictionId && ids.Contains(r.Id))
-                             .Select(r => new { r.Id, r.RecordNumber, r.Address, r.StreetAddress, r.CommonPlaceName }).ToListAsync(ct))
-                    found[r.Id] = new Visible(r.RecordNumber, FirstText(r.Address, r.CommonPlaceName, r.StreetAddress) ?? $"#{r.RecordNumber}", null);
+                             .ToListAsync(ct))
+                    found[r.Id] = new Visible(r.RecordNumber,
+                        LocationAddressText.PlaceLabel(r) ?? FirstText(r.Address, r.CommonPlaceName, r.StreetAddress) ?? $"#{r.RecordNumber}", null);
                 break;
             // Property and vehicles are the jurisdiction's shared indices, read as their own pages read them (the aggregate, whose
             // soft-delete filter leaves out a deleted one), for a user who may read the index.

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Matching;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Matching;
@@ -89,12 +90,20 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
         {
             return result; // no user in scope: the background scan
         }
-        var hidden = await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, access,
-            [.. _scannedNames, .. _foundPairs.SelectMany(p => new[] { p.First, p.Second }), .. _closedPairs.SelectMany(p => new[] { p.First, p.Second })],
-            cancellationToken);
-        if (hidden.Count == 0)
+        List<Guid> named =
+            [.. _scannedNames, .. _foundPairs.SelectMany(p => new[] { p.First, p.Second }), .. _closedPairs.SelectMany(p => new[] { p.First, p.Second })];
+        var hidden = await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, access, named, cancellationToken);
+        // Nor is a pair counted that only a detail closed to them made one (3.3 D18): found, where it is not on their queue; taken off,
+        // whenever a name of it has such a detail, since what it matched on before is gone.
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var closed = _foundPairs.Count + _closedPairs.Count == 0 ? [] : (await ClosedNameDetails.NamesAsync(_db, jurisdictionId, nameIds: null, cancellationToken)).ToHashSet();
+        if (hidden.Count == 0 && closed.Count == 0)
             return result;
-        bool Seen((Guid First, Guid Second) pair) => !hidden.Contains(pair.First) && !hidden.Contains(pair.Second);
+        bool HasClosed((Guid First, Guid Second) pair) => closed.Contains(pair.First) || closed.Contains(pair.Second);
+        var again = await DuplicatePairsAsSeen.ScoreAsync(
+            _db, jurisdictionId, _foundPairs.Where(HasClosed).Distinct().Select(p => (p, p.First, p.Second)).ToList(), cancellationToken);
+        bool Seen((Guid First, Guid Second) pair) => !hidden.Contains(pair.First) && !hidden.Contains(pair.Second)
+                                                     && (!HasClosed(pair) || again.GetValueOrDefault(pair) is not null);
         return result with
         {
             NamesScanned = _scannedNames.Count(id => !hidden.Contains(id)),

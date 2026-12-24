@@ -25,6 +25,7 @@ public sealed class SaveNameAdditionalDateOfBirthHandler : IRequestHandler<SaveN
     public async Task<Guid> Handle(SaveNameAdditionalDateOfBirthCommand request, CancellationToken cancellationToken)
     {
         var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.AdditionalDateOfBirth, cancellationToken);
+        request = request with { ItemId = await NameProfileRules.OpenItemAsync(_dbContext, name, NameProfileItemKinds.AdditionalDateOfBirth, request.ItemId, cancellationToken) };
         var source = await NameProfileRules.ResolveSourceAsync(_dbContext, request.SourceOwnerType, request.SourceOwnerId, cancellationToken);
 
         Guid id;

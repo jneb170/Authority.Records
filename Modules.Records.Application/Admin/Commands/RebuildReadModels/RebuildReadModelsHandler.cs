@@ -159,7 +159,8 @@ public sealed class RebuildReadModelsHandler
             .AsNoTracking()
             .Where(l => l.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
-        var primaryMugshotUrls = MugshotPreviews.PrimaryUrls(mugshotLinks, mugshots);
+        var primaryMugshotUrls = MugshotPreviews.PrimaryUrls(mugshotLinks, mugshots,
+            await SealedMugshots.Ids(_db).ToHashSetAsync(cancellationToken));
 
         // The rows come from the mapping the projection writes them with (NameReadModel.From), so the two cannot drift.
         var nameReadModels = names

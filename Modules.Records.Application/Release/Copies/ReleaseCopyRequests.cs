@@ -569,9 +569,10 @@ public sealed class GetReleaseCopyHandler(
 /// victim's details with them masked character for character (<see cref="ScreenSubstitution.Masked"/>), so every span in
 /// free text stays an offset into the record's text, and another person's copy of the victim's address or phone is masked
 /// as their row on the report is withheld; the incident's own location is kept, as on every screen (the owner's ruling of
-/// 7 December 2026). A narrative is masked under every record it is on, as its own screen is. The copy itself is built,
-/// fingerprinted and issued from the record, whoever prepares it, so a preparer may not include what they were shown
-/// masked unless the copy withholds it (<see cref="IncludesMasked"/>).
+/// 7 December 2026), unless it is words somebody typed about a place with no street (roadmap 1.12), which can name the
+/// victim. A narrative is masked under every record it is on, as its own screen is. The copy itself is built, fingerprinted
+/// and issued from the record, whoever prepares it, so a preparer may not include what they were shown masked unless the
+/// copy withholds it (<see cref="IncludesMasked"/>).
 /// </summary>
 internal sealed class WorkbenchScreen
 {
@@ -598,7 +599,9 @@ internal sealed class WorkbenchScreen
 
     /// <summary>The element's value as this preparer is shown it (a holder's view of a victim's details is audited).</summary>
     public string? Shown(ReleaseElement e) =>
-        _screens.IsEmpty || e.Key == "incident.location" ? e.Value : ScreenFor(e).Masked(e.Value);
+        _screens.IsEmpty || IsStreetOfIncident(e) ? e.Value : ScreenFor(e).Masked(e.Value);
+
+    private static bool IsStreetOfIncident(ReleaseElement e) => e is { Key: "incident.location", IsFreeText: false };
 
     /// <summary>
     /// Including the element, withholding <paramref name="clerkSpans"/> as well, would put on the copy something this
@@ -607,7 +610,7 @@ internal sealed class WorkbenchScreen
     /// </summary>
     public bool IncludesMasked(ReleaseElement e, IReadOnlyCollection<(int Start, int Length)> clerkSpans)
     {
-        if (_screens.IsEmpty || e.Key == "incident.location" || e.Value is null)
+        if (_screens.IsEmpty || IsStreetOfIncident(e) || e.Value is null)
             return false;
         var screen = ScreenFor(e);
         if (screen.SeesTrueName)

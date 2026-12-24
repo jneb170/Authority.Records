@@ -6,15 +6,15 @@ using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
 namespace Modules.Records.Application.Tests.Authorization;
 
 /// <summary>
-/// Roadmap 1.3 PR 6 (<c>Documents/specs/1.3-permissions-remaining.md</c>, "Default roles"): the thirteen default roles, their
-/// display names, the owner's rulings they carry, permissions that require another (D34) and the legacy basis (D26).
+/// Roadmap 1.3 PR 6 (<c>Documents/specs/1.3-permissions-remaining.md</c>, "Default roles"): the default roles (thirteen, and the
+/// custodian of records since roadmap 1.20 PR 7a), their display names, the owner's rulings they carry, permissions that require another (D34) and the legacy basis (D26).
 /// </summary>
 public sealed class DefaultRoleSetTests
 {
     [Fact]
-    public void There_are_thirteen_agency_roles_each_with_a_display_name_and_a_description()
+    public void There_are_fourteen_agency_roles_each_with_a_display_name_and_a_description()
     {
-        Assert.Equal(13, RoleNames.Agency.Count);
+        Assert.Equal(14, RoleNames.Agency.Count);
         Assert.Equal(RoleNames.All.Count, RoleNames.All.Distinct(StringComparer.Ordinal).Count());
         Assert.All(RoleNames.All, r => Assert.False(string.IsNullOrWhiteSpace(RoleNames.DisplayName(r))));
         Assert.Equal(RoleNames.All.Count, RoleNames.All.Select(RoleNames.DisplayName).Distinct(StringComparer.Ordinal).Count());

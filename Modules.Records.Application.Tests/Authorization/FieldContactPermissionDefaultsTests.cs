@@ -72,6 +72,7 @@ public sealed class FieldContactPermissionDefaultsTests
         { RoleNames.EvidenceTechnician, [] },
         { RoleNames.InternalAffairs, [] },
         { RoleNames.Auditor, [] },
+        { RoleNames.CustodianOfRecords, [] },
         { RoleNames.Super, [] },
     };
 

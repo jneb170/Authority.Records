@@ -304,7 +304,7 @@ public sealed class TypedTextAuditTests
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Assigned", new string('x', 600), many));
 
         Assert.True(message.Length <= 512);
-        Assert.Contains("xxx (confirmed as restricted access or limited to units: permission.number00, permission.number01, ", message);
+        Assert.Contains("xxx… (confirmed as restricted access or limited to units: permission.number00, permission.number01, ", message);
         Assert.Matches(@"permission\.number\d\d and \d\d more\)\.$", message);
     }
 

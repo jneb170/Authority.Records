@@ -35,6 +35,7 @@ internal interface ISearchSource
 /// the name groups the pseudonym rule decided once (D12, D13: <see cref="NameSearchScreen"/>; one that lists no name when
 /// no name group runs). <paramref name="OrganizationType"/> (a stored <see cref="OrganizationTypes"/> code) or
 /// <paramref name="OrganizationTypeNotRecorded"/> narrows the organizations group alone (1.14 PR 6).
+/// <paramref name="ClosedNameDetails"/> are the details of names closed to the caller, read once for the name groups (3.3 D18).
 /// </summary>
 internal sealed record SearchContext(
     IApplicationDbContext Db,
@@ -44,8 +45,9 @@ internal sealed record SearchContext(
     AgencySettings Settings,
     DateOnly Today,
     NameSearchScreen Names,
-    string? OrganizationType = null,
-    bool OrganizationTypeNotRecorded = false);
+    string? OrganizationType,
+    bool OrganizationTypeNotRecorded,
+    IReadOnlyList<Guid> ClosedNameDetails);
 
 /// <summary>The sources, in the order D2 shows their groups for a term that is not a number.</summary>
 internal static class SearchSources

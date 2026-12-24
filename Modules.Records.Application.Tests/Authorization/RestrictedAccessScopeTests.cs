@@ -45,6 +45,8 @@ public sealed class RestrictedAccessScopeTests
         if (held.Contains(Permissions.CourtOrderCarryOut)) categories |= RecordRestrictions.HeldForCourtOrder;
         // A record under an order of nondisclosure (3.3 D15), here in an agency whose setting is not known: only its permission.
         if (held.Contains(Permissions.RestrictedNondisclosure)) categories |= RecordRestrictions.Nondisclosed;
+        // A record a court sealed (3.3 D18): the custodian of records alone.
+        if (held.Contains(Permissions.RestrictedSealed)) categories |= RecordRestrictions.Sealed;
         return categories;
     }
 

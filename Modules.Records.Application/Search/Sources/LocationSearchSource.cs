@@ -88,7 +88,9 @@ internal sealed class LocationSearchSource : ISearchSource
             var place = string.IsNullOrWhiteSpace(l.CommonPlaceName) ? null : l.CommonPlaceName.Trim();
             var title = !string.IsNullOrWhiteSpace(street) ? street : place ?? $"#{l.RecordNumber}";
             var cityZip = string.Join(' ', new[] { l.City, l.Zip }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()));
-            var details = new[] { place == title ? null : place, cityZip }.Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d!).ToList();
+            // A named place's title already begins with its name (roadmap 1.12).
+            var said = place == title || l.Kind == LocationKinds.NamedPlace;
+            var details = new[] { said ? null : place, cityZip }.Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d!).ToList();
             var matchedOn = l.RecordNumber == context.Term.RecordNumber ? "Record number"
                 : place is not null && textWords.Count > 0 && textWords.All(w => SearchText.Lower(place).Contains(w, StringComparison.Ordinal))
                     ? "Place name"

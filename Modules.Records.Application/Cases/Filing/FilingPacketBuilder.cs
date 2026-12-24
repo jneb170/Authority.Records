@@ -135,7 +135,10 @@ public static class FilingPacketBuilder
             .ToDictionaryAsync(l => l.Id, cancellationToken);
 
         var picklistIds = names.Values.SelectMany(n => new[] { n.SexId, n.RaceId, n.DriversLicenseStateId })
-            .Concat(locations.Values.SelectMany(l => new[] { l.PreDirectionId, l.StreetTypeId, l.PostDirectionId }))
+            .Concat(locations.Values.SelectMany(l => new[]
+            {
+                l.PreDirectionId, l.StreetTypeId, l.PostDirectionId, l.CrossPreDirectionId, l.CrossStreetTypeId, l.CrossPostDirectionId,
+            }))
             .Where(id => id is not null).Select(id => id!.Value)
             .Concat(involvements.Select(i => i.RoleId))
             .Append(filing.ProsecutorOfficeId)
@@ -367,13 +370,19 @@ public static class FilingPacketBuilder
     /// </summary>
     public static string FormatLocation(Location l, Func<Guid?, string?>? codeOf = null)
     {
+        // A place that is not found by its street (roadmap 1.12) is named or described first; an address says it all by itself.
+        var place = LocationAddressFormatter.PlaceText(l.Kind, l.CommonPlaceName, l.PlaceDescription, l.Coordinates);
         if (!string.IsNullOrWhiteSpace(l.Address))
-            return l.Address!;
-        var street = LocationAddressFormatter.StreetLine(
-            l.StreetNumber, codeOf?.Invoke(l.PreDirectionId), l.StreetAddress, codeOf?.Invoke(l.StreetTypeId), codeOf?.Invoke(l.PostDirectionId));
-        var apt = string.IsNullOrWhiteSpace(l.AptSuite) ? "" : $" #{l.AptSuite}";
+            return place is null || l.Address.StartsWith(place, StringComparison.OrdinalIgnoreCase) ? l.Address : $"{place}, {l.Address}";
+        string? Code(Guid? id) => codeOf?.Invoke(id);
+        var street = LocationAddressFormatter.Intersection(
+            LocationAddressFormatter.StreetLine(l.StreetNumber, Code(l.PreDirectionId), l.StreetAddress, Code(l.StreetTypeId), Code(l.PostDirectionId)),
+            LocationAddressFormatter.StreetLine(null, Code(l.CrossPreDirectionId), l.CrossStreetName, Code(l.CrossStreetTypeId), Code(l.CrossPostDirectionId)));
+        var apt = string.IsNullOrWhiteSpace(l.AptSuite) ? ""
+            : string.IsNullOrWhiteSpace(l.UnitType) ? $" #{l.AptSuite}"
+            : $" {LocationAddressFormatter.Unit(l.UnitType, l.AptSuite)}";
         var city = string.Join(" ", new[] { l.City, l.Zip }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        var parts = new[] { l.CommonPlaceName, street + apt, city }.Where(s => !string.IsNullOrWhiteSpace(s));
+        var parts = new[] { l.CommonPlaceName, l.Kind == LocationKinds.NamedPlace ? null : place, street + apt, city }.Where(s => !string.IsNullOrWhiteSpace(s));
         return string.Join(", ", parts);
     }
 

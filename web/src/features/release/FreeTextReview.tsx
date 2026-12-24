@@ -73,6 +73,7 @@ export function FreeTextReview({
   reasons,
   hasRulingStep,
   canDecide,
+  confirmFirst,
   isSaving,
   onInclude,
   onWithhold,
@@ -82,6 +83,8 @@ export function FreeTextReview({
   /** The agency's state has a ruling step (Texas: an Attorney General decision); only then is one mentioned. */
   hasRulingStep: boolean;
   canDecide: boolean;
+  /** What the clerk has yet to confirm about the element: the server includes nothing before that (release.confirmation-needed). */
+  confirmFirst?: 'age' | 'location';
   isSaving: boolean;
   onInclude: (spans: ReleaseSpanInput[], reviewed: boolean, note: string | undefined) => Promise<void>;
   onWithhold: () => void;
@@ -255,11 +258,14 @@ export function FreeTextReview({
             isSelected={reviewed}
             onChange={setReviewed}
           />
+          {confirmFirst && (
+            <p className={styles.reasonText}>Confirm the {confirmFirst} before you include this text.</p>
+          )}
           <div className={styles.actions}>
             <Button
               variant="primary"
               // A part withheld under a reason that names its law needs the note (ReleaseCopy.Decide, release.note).
-              isDisabled={!reviewed || (needsNote && !note.trim())}
+              isDisabled={Boolean(confirmFirst) || !reviewed || (needsNote && !note.trim())}
               isPending={isSaving}
               onPress={() => void onInclude(spans, reviewed, needsNote ? note.trim() : undefined)}
             >
