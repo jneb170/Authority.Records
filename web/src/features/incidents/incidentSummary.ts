@@ -194,9 +194,7 @@ function whoCell(sources: IncidentSources, reader: SummaryReader): SummaryCell |
   return {
     label: 'Who',
     lines:
-      main.length > 0
-        ? [...shown.map((p) => p.name), ...(more > 0 ? [`+ ${more} more`] : [])]
-        : ['No victim listed'],
+      main.length > 0 ? [...shown.map((p) => p.name), ...(more > 0 ? [`+ ${more} more`] : [])] : ['No victim listed'],
     muted: main.length === 0,
     notes,
   };

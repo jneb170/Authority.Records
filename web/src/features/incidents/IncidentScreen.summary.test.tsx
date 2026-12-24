@@ -116,6 +116,7 @@ vi.mock('../../components/NarrativesSection', () => ({
 }));
 
 for (const [path, name] of [
+  ['../../components/RestrictionsPanel', 'RestrictionsPanel'],
   ['./review/ReviewSlot', 'ReviewSlot'],
   ['./review/ReopenRequestSlot', 'ReopenRequestSlot'],
   ['./nibrs/NibrsSection', 'NibrsSection'],

@@ -1,4 +1,11 @@
-import { formatClockTime, formatInstant, formatInstantRange, resolveLocal, toLocalInput, toOffsetIso } from './zonedTime';
+import {
+  formatClockTime,
+  formatInstant,
+  formatInstantRange,
+  resolveLocal,
+  toLocalInput,
+  toOffsetIso,
+} from './zonedTime';
 
 const chicago = 'America/Chicago';
 
@@ -61,9 +68,7 @@ describe('formatInstantRange', () => {
   it('says once what both ends share', () => {
     expect(range('2026-12-18T10:30:00Z', '2026-12-18T13:10:00Z')).toBe('Dec 18, 2026, 04:30 to 07:10 CST');
     expect(range('2026-12-24T04:00:00Z', '2026-12-24T13:00:00Z')).toBe('Dec 23, 22:00 to Dec 24, 2026, 07:00 CST');
-    expect(range('2027-01-01T04:00:00Z', '2027-01-01T07:00:00Z')).toBe(
-      'Dec 31, 2026, 22:00 to Jan 1, 2027, 01:00 CST',
-    );
+    expect(range('2027-01-01T04:00:00Z', '2027-01-01T07:00:00Z')).toBe('Dec 31, 2026, 22:00 to Jan 1, 2027, 01:00 CST');
     expect(range('2026-12-18T17:30:00Z', '2026-12-18T19:10:00Z', '12h')).toMatch(
       /^Dec 18, 2026, 11:30\sAM to 01:10\sPM CST$/,
     );
