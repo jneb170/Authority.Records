@@ -51,7 +51,7 @@ internal static partial class AddressLines
     /// "behind the house").
     /// </summary>
     public static bool TellsAPlace(string text) => IsStreet(text) || GeoCoordinates.TryRead(text, out _, out _)
-        || WordsOf(text).Any(word => word.Any(char.IsLetter) && !PlacingWords.Contains(word) && !CommonWords.Contains(word));
+        || (!Looks.Contains(text) && WordsOf(text).Any(word => word.Any(char.IsLetter) && !PlacingWords.Contains(word) && !CommonWords.Contains(word)));
 
     /// <summary>
     /// The address may hold words somebody typed about the place, which can name a person: a part of it is not plainly a street,
@@ -61,8 +61,9 @@ internal static partial class AddressLines
 
     /// <summary>
     /// Where the address is plainly a street, a unit, a point, its city or what follows the city: a word there that is also a
-    /// word of a person's name is the street's or the city's. A city is known by its place, last and behind parts that are plain
-    /// themselves; behind a description it can be more of the description.
+    /// word of a person's name is the street's or the city's. A city is known by its place: last, and before a state or a ZIP code or
+    /// behind parts none of which describes ("behind the barn", "Rhea's shop"), since behind one that does it can be more of the
+    /// description. A street this does not know costs its own words, never its city.
     /// </summary>
     public static IReadOnlyList<(int Start, int End)> PlainStretches(string? address)
     {
@@ -70,9 +71,19 @@ internal static partial class AddressLines
         var plain = new List<(int, int)>();
         for (var i = 0; i < parts.Count; i++)
             if (i >= end || Unit().IsMatch(parts[i].Text) || GeoCoordinates.TryRead(parts[i].Text, out _, out _) || IsPlainlyStreet(parts[i].Text)
-                || (i > 0 && i == end - 1 && plain.Count == i && IsCityLike(parts[i].Text)))
+                || (i > 0 && i == end - 1 && IsCityLike(parts[i].Text) && (end < parts.Count || EndsInZipCode(parts[i].Text)
+                    || parts.Take(i).All(p => Unit().IsMatch(p.Text) || IsPlainlyStreet(p.Text) || !(SaysHowItLies(p.Text) || NamesAnOwner(p.Text))))))
                 plain.Add((parts[i].Start, parts[i].End));
         return plain;
+    }
+
+    /// <summary>What <see cref="Locations.LocationAddressFormatter.StreetAndCity"/> gives.</summary>
+    public static (string Street, string City) StreetAndCity(string? address)
+    {
+        var (parts, end) = Split(address);
+        var city = end > 1 && !Unit().IsMatch(parts[end - 1].Text) && !IsStreet(parts[end - 1].Text) ? end - 1 : end;
+        string Line(IEnumerable<(int Start, int End, string Text)> of) => string.Join(", ", of.Select(p => p.Text));
+        return (Line(parts.Take(city)), Line(parts.Skip(city)));
     }
 
     /// <summary>The text reads as a street: a house number before a name, two streets that cross, or a street type at its end.</summary>
@@ -84,33 +95,54 @@ internal static partial class AddressLines
         (HouseNumber().IsMatch(text) || text.Contains(" & ", StringComparison.Ordinal)) && (EndsInStreetType(text) || !SaysHowItLies(text));
 
     /// <summary>
-    /// As <see cref="IsStreet"/>, and too short to say anything more: "2 trailers behind Rhea's on Larkspur Ln" is not. A unit on
-    /// its end is no more than that ("12 Oak St #4").
+    /// As <see cref="IsStreet"/>, and saying nothing more: "2 trailers behind Rhea's on Larkspur Ln" is not. A unit on its end is no
+    /// more than that ("12 Oak St #4"). Where two streets cross, one that is plain vouches for the other's bare name ("15th &amp; K").
     /// </summary>
     private static bool IsPlainlyStreet(string text)
     {
-        var written = StreetBeforeUnit(text) ?? text;
-        return NumberedRoad().IsMatch(written) || written.Split(" & ").All(street =>
-        {
-            var words = street.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (!HouseNumber().IsMatch(street))
-                return EndsInStreetType(street) && words.Length <= 4 && !SaysHowItLies(street) && !NamesAnOwner(street);
-            // "4521 N Martin Luther King Jr Blvd" is as long as a street gets.
-            return EndsInStreetType(street)
-                ? words.Length <= (SaysHowItLies(street) ? 4 : NamesAnOwner(street) ? 6 : 8)
-                : !SaysHowItLies(street) && words.Count(word => AddressWords.DirectionForms(word).Count == 0) <= 3;
-        });
+        var streets = Crossing().Split(StreetBeforeUnit(text) ?? text);
+        return streets.All(IsPlainlyOneStreet)
+            || (streets.Length == 2 && streets.Any(IsPlainlyOneStreet) && streets.All(street => IsPlainlyOneStreet(street) || IsBareName(street)));
     }
 
-    /// <summary>The street of a house whose unit is written behind it with no comma ("12 Oak St" of "12 Oak St #4"); null when none is.</summary>
+    private static bool IsPlainlyOneStreet(string street)
+    {
+        if (NumberedRoad().IsMatch(street) || OrdinalStreet().IsMatch(street))
+            return true;
+        var words = street.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (!HouseNumber().IsMatch(street))
+            return EndsInStreetType(street) && words.Length <= 4 && !SaysHowItLies(street) && !NamesAnOwner(street);
+        // "4521 N Martin Luther King Jr Blvd" is as long as a street gets.
+        if (EndsInStreetType(street))
+            return words.Length <= (SaysHowItLies(street) ? 4 : NamesAnOwner(street) ? 6 : 8);
+        // With no street type at its end: "4521 N Cedar Springs", and as long as "4521 Dr Martin Luther King Jr" when no word in it could
+        // begin something more ("4521 Larkspur Unit Rhea", "4521 Larkspur Ln Rhea").
+        var named = words.Where(word => AddressWords.DirectionForms(word).Count == 0).ToList();
+        return !SaysHowItLies(street) && (named.Count <= 3 || (named.Count <= 6 && !NamesAnOwner(street)
+            && !named.Skip(1).Any(word => CommonWords.Contains(word) || Unit().IsMatch(word)) && !named.Skip(2).Any(IsStreetType)));
+    }
+
+    /// <summary>A name of one or two words that could be a street's: "K", "Cedar Springs", but not "Sons Garage".</summary>
+    private static bool IsBareName(string text) =>
+        WordsOf(text).ToList() is { Count: 1 or 2 } words && !NamesAnOwner(text) && !words.Any(word => PlacingWords.Contains(word) || CommonWords.Contains(word));
+
+    /// <summary>
+    /// The street of a house whose unit is written behind it with no comma ("12 Oak St" of "12 Oak St #4" or "12 Oak St 4", "Hwy 6 S" of
+    /// "Hwy 6 S Apt B"); null when none is.
+    /// </summary>
     private static string? StreetBeforeUnit(string text)
     {
-        // "100 Space Dr" ends in its street type, not in the unit "DR".
-        if (!HouseNumber().IsMatch(text) || EndsInStreetType(text))
+        // "100 Space Dr" ends in its street type, not in the unit "DR", and "4521 Avenue K" in its street's letter.
+        if (EndsInStreetType(text) || NumberedRoad().IsMatch(text))
             return null;
         for (var at = text.IndexOf(' '); at > 0; at = text.IndexOf(' ', at + 1))
-            if (Unit().IsMatch(text[at..].TrimStart()) && HouseNumber().IsMatch(text[..at]))
-                return text[..at].TrimEnd();
+        {
+            var (street, rest) = (text[..at].TrimEnd(), text[at..].TrimStart());
+            if (HouseNumber().IsMatch(street)
+                    ? Unit().IsMatch(rest) || (EndsInStreetType(street) && UnitNumber().IsMatch(rest))
+                    : NumberedRoad().IsMatch(street) && Unit().IsMatch(rest))
+                return street;
+        }
         return null;
     }
 
@@ -125,14 +157,23 @@ internal static partial class AddressLines
 
     private static bool SaysHowItLies(string text) => WordsOf(text).Any(PlacingWords.Contains);
 
-    /// <summary>"Rhea's Place" is somebody's. So is a "Miller's Ln", which costs that street a name that is also a victim's.</summary>
-    private static bool NamesAnOwner(string text) => WordsOf(text).Any(word => word.EndsWith("'s", StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// "Rhea's Place" is somebody's. So is a "Miller's Ln", which costs that street a name that is also a victim's. "St. Mary's St" is not.
+    /// </summary>
+    private static bool NamesAnOwner(string text)
+    {
+        var words = WordsOf(text).ToList();
+        return words.Where((word, i) => word.EndsWith("'s", StringComparison.OrdinalIgnoreCase)
+            && !(i > 0 && (words[i - 1].Equals("St", StringComparison.OrdinalIgnoreCase) || words[i - 1].Equals("Saint", StringComparison.OrdinalIgnoreCase)))).Any();
+    }
+
+    private static bool IsStreetType(string word) =>
+        AddressWords.StreetTypeForms(word).Count > 0 || TollRoadTypes.Contains(AddressWords.Clean(word));
 
     private static bool EndsInStreetType(string text)
     {
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return words.Length > 1 && (AddressWords.StreetTypeForms(words[^1]).Count > 0
-            || (AddressWords.DirectionForms(words[^1]).Count > 0 && AddressWords.StreetTypeForms(words[^2]).Count > 0));
+        return words.Length > 1 && (IsStreetType(words[^1]) || (AddressWords.DirectionForms(words[^1]).Count > 0 && IsStreetType(words[^2])));
     }
 
     private static IEnumerable<string> WordsOf(string text) =>
@@ -182,6 +223,8 @@ internal static partial class AddressLines
             || name.EndsWith(" County", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool EndsInZipCode(string part) => ZipCode().IsMatch(Country().Replace(part, string.Empty).TrimEnd());
+
     /// <summary>"TX" of "TX 78701 USA".</summary>
     private static string WithoutZipCodeAndCountry(string part) =>
         ZipCode().Replace(Country().Replace(part, string.Empty).TrimEnd(), string.Empty).Trim();
@@ -201,23 +244,43 @@ internal static partial class AddressLines
         "garage", "building", "office", "store", "shop", "school", "church", "park", "lot", "unit", "room", "field", "lake", "river", "creek", "pond",
         "woods", "bridge", "alley", "driveway", "parking", "yard", "property", "land", "ranch", "farm", "city", "town", "county", "back", "front", "end",
         "north", "south", "east", "west", "northeast", "northwest", "southeast", "southwest", "n", "s", "e", "w", "ne", "nw", "se", "sw",
-        "first", "second", "third", "last", "upstairs", "downstairs", "unknown",
+        "first", "second", "third", "last", "upstairs", "downstairs", "unknown", "acre", "acres", "tract", "homestead", "cabin", "shack", "pasture",
     };
+
+    /// <summary>What a home can look like. Alone between two commas it tells no place: "blue" would be looked for in every text about the person.</summary>
+    private static readonly HashSet<string> Looks = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "white", "black", "gray", "grey", "silver", "brown", "tan", "beige", "cream", "red", "orange", "yellow", "green", "blue", "purple", "pink",
+        "brick", "wood", "wooden", "metal", "stone", "single-wide", "singlewide", "double-wide", "doublewide", "single wide", "double wide",
+    };
+
+    /// <summary>Street types that no agency's picklist item stands for (<see cref="AddressWords"/>).</summary>
+    private static readonly HashSet<string> TollRoadTypes = new(StringComparer.OrdinalIgnoreCase) { "tollway", "turnpike", "tpke", "bypass" };
 
     /// <summary>"901 Larkspur Ln", "12-B Oak", but not a number alone, nor an ordinal ("2nd Floor").</summary>
     [GeneratedRegex(@"^\d+(-\d+|-?[A-Za-z])?\s+.*[A-Za-z]", RegexOptions.CultureInvariant)]
     private static partial Regex HouseNumber();
 
     /// <summary>
-    /// "Hwy 21", "4521 County Road 12 N", "FM 1460", "N Avenue K", "PO Box 12", "RR 2, Box 45": a road, route or box known by its number
-    /// or letter.
+    /// "Hwy 21", "4521 County Road 12 N", "FM 1460", "Ranch Road 620 North", "I-35 Frontage Rd", "N Avenue K", "PO Box 12", "RR 2, Box 45": a
+    /// road, route or box known by its number or letter.
     /// </summary>
-    [GeneratedRegex(@"^(\d+[A-Za-z]?\s+)?((old|us|u\.s\.|tx|state|county|farm to market|ranch to market|[nsew]{1,2})\.?\s+)*"
-            + @"((highway|hwy|interstate|route|rte|rr|r\.r\.|rural route|hc|star route|road|rd|loop|spur|fm|rm|cr|sh|ih|i|us|tx|p\.?\s?o\.?\s+box)\.?\s*-?\d+[A-Za-z]?"
-            + @"|(avenue|ave)\.?\s+([A-Za-z]|\d+))"
-            + @"(\s+[nsew]{1,2})?(,?\s+box\s+\d+[A-Za-z]?)?$",
+    [GeneratedRegex(@"^(\d+[A-Za-z]?\s+)?((old|us|u\.s\.|tx|state|county|private|park|farm|ranch|business|bus|(farm|ranch)[\s-]to[\s-]market"
+            + @"|[nsew]{1,2}|(north|south)(east|west)?|east|west)\.?\s+)*"
+            + @"((highway|hwy|interstate|route|rte|rr|r\.r\.|rural route|hc|star route|road|rd|loop|spur|(farm|ranch)[\s-]to[\s-]market|fm|rm|cr|pr|sh|ih|i|us|tx"
+            + @"|p\.?\s?o\.?\s+box)\.?\s*-?\d+[A-Za-z]?|(avenue|ave)\.?\s+([A-Za-z]|\d+))"
+            + @"(\s+([nsew]{1,2}|(north|south)(east|west)?|east|west))?(\s+(bypass|business|bus|(frontage|service|access)(\s+(road|rd))?))?\.?"
+            + @"(,?\s+box\s+\d+[A-Za-z]?)?$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex NumberedRoad();
+
+    /// <summary>"15th", "4521 E 15th": a street known by its number, with no type.</summary>
+    [GeneratedRegex(@"^(\d+[A-Za-z]?\s+)?([nsew]{1,2}\.?\s+)?\d+(st|nd|rd|th)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex OrdinalStreet();
+
+    /// <summary>What stands between two streets that cross.</summary>
+    [GeneratedRegex(@"\s+(?:&|and|@|/)\s+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex Crossing();
 
     [GeneratedRegex(@"^(rr|r\.r\.|rural route|hc|star route)\.?\s*\d+[A-Za-z]?$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex RuralRoute();
@@ -231,10 +294,14 @@ internal static partial class AddressLines
     [GeneratedRegex(@"\b(u\.?\s?s\.?(\s?a\.?)?|united states( of america)?)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex Country();
 
-    /// <summary>"Apt 4", "Lot 14", "Bldg 2 Unit B", "#12", "2nd Floor", "Rear": the same in every complex.</summary>
-    [GeneratedRegex(@"^(\d+(st|nd|rd|th)\s+(floor|fl)|rear|basement|bsmt|upstairs|downstairs"
-            + @"|(?>(#\s*([A-Za-z]{0,2}-?\d[\w-]{0,6}|[A-Za-z]{1,2}\b)|(apt|apartment|unit|ste|suite|lot|space|spc|room|rm|bldg|building|floor|fl|trlr|trailer)\b\.?\s*"
-            + @"(#?\s*([A-Za-z]{0,2}-?\d[\w-]{0,6}|[A-Za-z]{1,2}))?\b)\s*)+)$",
+    /// <summary>"Apt 4", "Lot 14", "Bldg 2 Unit B", "#12", "No. 4", "2nd Floor", "Rear", "Apt 4 Rear": the same in every complex.</summary>
+    [GeneratedRegex(@"^(-\s*)?(?>(\d+(st|nd|rd|th)\s+(floor|fl)\b|(rear|basement|bsmt|upstairs|downstairs)\b|no\b\.?\s*\d[\w-]{0,6}"
+            + @"|#\s*([A-Za-z]{0,2}-?\d[\w-]{0,6}|[A-Za-z]{1,2}\b)|(apt|apartment|unit|ste|suite|lot|space|spc|room|rm|bldg|building|floor|fl|trlr|trailer)\b\.?\s*"
+            + @"(#?\s*([A-Za-z]{0,2}-?\d[\w-]{0,6}|[A-Za-z]{1,2}))?\b)\s*)+$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex Unit();
+
+    /// <summary>"4", "12B" or "C" behind a street's type, where nobody wrote what it numbers. Never as long as a ZIP code.</summary>
+    [GeneratedRegex(@"^(\d{1,4}[A-Za-z]?|[A-Za-z])$", RegexOptions.CultureInvariant)]
+    private static partial Regex UnitNumber();
 }

@@ -63,6 +63,12 @@ public sealed record ReleaseElement(
     /// </summary>
     internal string? WithheldUnder { get; init; }
 
+    /// <summary>
+    /// Where an address given as text is plainly a street or its city (<see cref="AddressLines.PlainStretches"/>). There a word of a
+    /// protected person's name is the street's or the city's, and withholding it would tell the word (roadmap 1.12).
+    /// </summary>
+    internal IReadOnlyList<(int Start, int End)> PlainStretches { get; init; } = [];
+
     public ReleaseElementFacts Facts => new(Key, Protection, IsFreeText, Value?.Length ?? 0, Fingerprint, ConfirmationKey, WithheldUnder);
 }
 
@@ -253,7 +259,7 @@ public sealed class IncidentReleaseBuilder(
 
         // Free text: the spans the system withholds whatever the clerk decides (D15), then every fingerprint.
         var finished = elements.Select(e => e.IsFreeText && e.Value is { } text
-                ? e with { MandatorySpans = ReleaseSpanFinder.Find(text, p.State, protections.Terms, protections.Identifiers) }
+                ? e with { MandatorySpans = SpansOf(text, e.PlainStretches, p.State, protections) }
                 : e)
             .Select(e => e with { Fingerprint = FingerprintOf(e) })
             .ToList();
@@ -270,6 +276,17 @@ public sealed class IncidentReleaseBuilder(
 
         return new ReleaseBuild(incident.Id, incident.RecordNumber, number, finished, protections.Refusal,
             confirmations, protections.HasDeceased, protections.NamesOrders, withholdsUnseen);
+    }
+
+    /// <summary>What the system withholds of a text; in its <paramref name="plain"/> stretches, no word that is only part of a name.</summary>
+    private static IReadOnlyList<ReleaseSpan> SpansOf(string text, IReadOnlyList<(int Start, int End)> plain, StateProfile state, ReleaseProtections protections)
+    {
+        var spans = ReleaseSpanFinder.Find(text, state, protections.Terms, protections.Identifiers);
+        bool IsInPlain(ReleaseSpan span) => plain.Any(p => p.Start <= span.Start && span.End <= p.End);
+        return spans.Any(IsInPlain)
+            ? ReleaseSpanFinder.Merge(spans.Where(s => !IsInPlain(s))
+                .Concat(ReleaseSpanFinder.Find(text, state, protections.TermsButNameWords, protections.Identifiers)))
+            : spans;
     }
 
     private static ReleaseElement Plain(string key, string section, string label, string? value, bool basic,
@@ -312,14 +329,18 @@ public sealed class IncidentReleaseBuilder(
             return Plain("incident.location", OffenseReport, "Location", null, basic: true, ReleaseProtection.Withheld,
                 note: "The incident location is a protected person's recorded address.", withheldUnder: under);
         if (street.Length == 0)
-            return new ReleaseElement("incident.location", OffenseReport, "Location", LocationAddressFormatter.ShortAddress(location),
+        {
+            var (text, city) = (LocationAddressFormatter.ShortAddress(location), location.City?.Trim() ?? string.Empty);
+            return new ReleaseElement("incident.location", OffenseReport, "Location", text,
                 IsFreeText: true, IsBasic: true, StartsUndecidedInBasic: true,
                 protections.HasProtectedPerson ? ReleaseProtection.NeedsLocationConfirmation : ReleaseProtection.None,
                 protections.HasProtectedPerson ? protections.LocationConfirmationKey(locationId) : null,
                 protections.HasProtectedPerson
                     ? "A protected person is on this report, and this place has no street: confirm the location is not their residence or a shelter."
                     : "This place has no street. Read its name or description before you include it.",
-                []);
+                [])
+            { PlainStretches = city.Length > 0 ? [(text.Length - city.Length, text.Length)] : [] };
+        }
         var address = Join(", ", street, location.City);
         return protections.HasProtectedPerson
             ? Plain("incident.location", OffenseReport, "Location", address, basic: true,
@@ -389,7 +410,11 @@ public sealed class IncidentReleaseBuilder(
             elements.Add(Plain($"{key}.contact", Persons, $"{label}, address and phone",
                 Join("; ", s?.Address, s?.Phone is null ? null : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)) is { Length: > 0 } contact ? contact : "Not recorded",
                 basic: false, identifying.Item1, identifying.Item2, identifying.Item3) with
-                { IsFreeText = identifying.Item1 != ReleaseProtection.Withheld && AddressLines.MayHoldTypedText(s?.Address) });
+                {
+                    IsFreeText = identifying.Item1 != ReleaseProtection.Withheld && AddressLines.MayHoldTypedText(s?.Address),
+                    // The address is trimmed and comes first in the value, so its stretches stand where they do in it.
+                    PlainStretches = AddressLines.PlainStretches(s?.Address?.Trim()),
+                });
         }
         return elements;
     }
@@ -539,6 +564,12 @@ internal sealed class ReleaseProtections
     /// <summary>The arrests on the report now, whatever the caller can open, but for those that are held for a court order.</summary>
     public List<Guid> ArrestsOnReport { get; } = [];
     public List<ProtectedTerm> Terms { get; } = [];
+
+    /// <summary>
+    /// <see cref="Terms"/> without the words that are only part of a name (a surname or a first name alone): what still finds a person
+    /// in a street or a city, where such a word is the street's or the city's.
+    /// </summary>
+    public List<ProtectedTerm> TermsButNameWords { get; } = [];
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];
     public string? Refusal { get; private set; }
@@ -1270,27 +1301,39 @@ internal sealed class ReleaseProtections
         return Age.Unknown;
     }
 
-    private void AddPersonTerms(string? last, string? first, string? middle, string? pseudonym, string? under = null) =>
-        AddTerms([last, first, middle, Full(first, middle, last), Full(first, null, last)], pseudonym, under);
+    private void AddPersonTerms(string? last, string? first, string? middle, string? pseudonym, string? under = null)
+    {
+        Terms.AddRange(TermsOf([last, first, middle], pseudonym, under));
+        AddTerms([Full(first, middle, last), Full(first, null, last)], pseudonym, under);
+    }
 
     private void AddTerms(IEnumerable<string?> values, string? pseudonym, string? under = null)
     {
-        foreach (var value in values.Where(v => !string.IsNullOrWhiteSpace(v)))
-            Terms.Add(new ProtectedTerm(value!.Trim(), IsPhone: false, pseudonym, WithheldUnder: under));
+        foreach (var term in TermsOf(values, pseudonym, under))
+            Add(term);
+    }
+
+    private static IEnumerable<ProtectedTerm> TermsOf(IEnumerable<string?> values, string? pseudonym, string? under) =>
+        values.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => new ProtectedTerm(v!.Trim(), IsPhone: false, pseudonym, WithheldUnder: under));
+
+    private void Add(ProtectedTerm term)
+    {
+        Terms.Add(term);
+        TermsButNameWords.Add(term);
     }
 
     /// <summary>A date of birth, found whole in its numeric and written forms (<see cref="ProtectedTerm.IsDate"/>).</summary>
     private void AddBirth(DateTime? birth, string? under)
     {
         if (birth is { } date)
-            Terms.Add(new ProtectedTerm(date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            Add(new ProtectedTerm(date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                 IsPhone: false, null, IsDate: true, WithheldUnder: under));
     }
 
     private void AddPhone(string? phone, string? under)
     {
         if (!string.IsNullOrWhiteSpace(phone))
-            Terms.Add(new ProtectedTerm(phone.Trim(), IsPhone: true, null, WithheldUnder: under));
+            Add(new ProtectedTerm(phone.Trim(), IsPhone: true, null, WithheldUnder: under));
     }
 
     private void AddIdentifier(string? value, ReleaseSpanKind kind)

@@ -815,6 +815,45 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>
+    /// Roadmap 1.12: a street or a city in another person's address, or behind a place's name, that only shares a word with a protected
+    /// person's name stays: withheld, or a pseudonym in its place, it would tell the requester the word. Their whole name, their name in
+    /// the words around it and their own street are withheld all the same.
+    /// </summary>
+    [Fact]
+    public async Task A_street_or_city_in_an_address_in_words_keeps_a_word_that_is_also_a_protected_persons_name()
+    {
+        var report = await ReportAsync(("Littlewren", "Austin", YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"),
+            ("Bystandersen", "Odd", Adult, "Witness"), ("Neighborsen", "Bea", Adult, "Witness"));
+        await using (var db = CreateDb())
+        {
+            async Task AddressAsync(int person, string address) =>
+                db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[person])).Snapshot!)
+                    .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = address;
+            await AddressAsync(0, "901 Larkspur Ln, Austin, TX 78701");
+            await AddressAsync(1, "Behind Austin's shop, 12 Littlewren Ln, Austin, TX 78701");
+            await AddressAsync(2, "4521 Ranch Road 620 N, Austin, TX 78732");
+            await AddressAsync(3, "Barn behind 901 Larkspur Ln, 14 Austin Littlewren Ln, Austin, TX 78701");
+            await db.SaveChangesAsync();
+        }
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Littlewren Park"], City = "Austin",
+        }));
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        string[] WithheldIn(string key)
+        {
+            var element = Element(copy, key);
+            Assert.True(element.IsFreeText);
+            return element.MandatorySpans.Select(s => element.Value!.Substring(s.Start, s.Length)).ToArray();
+        }
+        Assert.StartsWith("Austin", Assert.Single(WithheldIn($"person.{report.People[1]}.contact")));
+        Assert.False(Element(copy, $"person.{report.People[2]}.contact").IsFreeText);
+        Assert.Equal(["901 Larkspur Ln", "Austin Littlewren"], WithheldIn($"person.{report.People[3]}.contact"));
+        Assert.Equal(["Littlewren"], WithheldIn("incident.location"));
+    }
+
+    /// <summary>
     /// Roadmap 1.12: the street of a child's home is withheld from the text of a copy though their address leads with the place's
     /// name, in the copy the report took (they have moved since) and where the record gives the street in its one-line address alone.
     /// </summary>

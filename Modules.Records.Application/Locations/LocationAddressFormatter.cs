@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -151,6 +152,12 @@ public static class LocationAddressFormatter
                 .ToDictionaryAsync(p => p.Id, p => p.Label, cancellationToken);
         return id => id is { } value && labels.TryGetValue(value, out var label) ? label : null;
     }
+
+    /// <summary>
+    /// A one-line address in the two lines a form asks for: what comes before the city (a place's name, description or coordinates and a
+    /// unit included, roadmap 1.12), and the city with what follows it, empty when the address gives no city.
+    /// </summary>
+    public static (string Street, string City) StreetAndCity(string? address) => AddressLines.StreetAndCity(address);
 
     private static string JoinComma(string first, string? second) =>
         string.IsNullOrWhiteSpace(second) ? first
