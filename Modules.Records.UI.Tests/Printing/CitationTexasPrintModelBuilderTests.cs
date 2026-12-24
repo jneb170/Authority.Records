@@ -100,6 +100,7 @@ public class CitationTexasPrintModelBuilderTests
     [Theory]
     [InlineData("901 Larkspur Ln, Austin, TX 78701", "901 Larkspur Ln", "Austin, TX 78701")]
     [InlineData("Shady Pines, 901 Larkspur Ln, Austin, 78701", "Shady Pines, 901 Larkspur Ln", "Austin, 78701")]
+    [InlineData("12 Oak St, Copperas Cove, TX 76522", "12 Oak St", "Copperas Cove, TX 76522")]
     [InlineData("30.2672, -97.7431", "30.2672, -97.7431", "")]
     [InlineData(null, "", "")]
     public async Task BuildAsync_PrintsTheDefendantsStreetAndCityOnTheirOwnLines(string? address, string street, string cityState)

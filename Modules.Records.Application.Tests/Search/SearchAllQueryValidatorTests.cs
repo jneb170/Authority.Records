@@ -12,6 +12,7 @@ public sealed class SearchAllQueryValidatorTests
     [InlineData("7", null)]
     [InlineData("26-004583", "Incident")]
     [InlineData("Vu T", "Person")]
+    [InlineData("70003", "FieldContact")]
     public void A_searchable_term_with_a_known_kind_or_none_is_accepted(string term, string? kind) =>
         Assert.True(Validator.Validate(new SearchAllQuery(term, kind)).IsValid);
 
@@ -28,8 +29,9 @@ public sealed class SearchAllQueryValidatorTests
     [Theory]
     [InlineData("Persons")]
     [InlineData("person")]
+    [InlineData("FieldContacts")]
     [InlineData("Warrant")] // not a group of the box (owner decision Q2)
-    public void A_kind_not_one_of_the_nine_is_refused(string kind) =>
+    public void A_kind_not_one_of_the_ten_is_refused(string kind) =>
         Assert.Contains(Validator.Validate(new SearchAllQuery("Smith", kind)).Errors, e => e.PropertyName == nameof(SearchAllQuery.Kind));
 
     [Theory]

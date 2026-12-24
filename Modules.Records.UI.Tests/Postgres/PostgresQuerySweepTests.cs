@@ -494,6 +494,12 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             Assert.Contains(SearchItems(await SearchAsync(client, term), SearchKinds.Person),
                 n => n.GetProperty("recordId").GetGuid() == person.GetProperty("id").GetGuid());
 
+        // A field contact by its record number, the one thing that finds it (roadmap 1.17, D22).
+        var contact = PageItems(await GetOkAsync(client, "/api/v1/field-contacts")).First();
+        var contactNumber = contact.GetProperty("recordNumber").GetInt64().ToString(CultureInfo.InvariantCulture);
+        Assert.Equal(contact.GetProperty("id").GetGuid(),
+            Assert.Single(SearchItems(await SearchAsync(client, contactNumber), SearchKinds.FieldContact)).GetProperty("recordId").GetGuid());
+
         string[] readings = ["ABC1234", "1HGCM82633A004352", "01/02/1990 Smith", "2015 Ford F150", "N Main St", "26_%\\x", "Vu T", "Doyle, K 1980", "Smyth"];
         foreach (var term in readings)
             await SearchAsync(client, term);

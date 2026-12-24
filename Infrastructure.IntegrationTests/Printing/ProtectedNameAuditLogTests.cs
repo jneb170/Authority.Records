@@ -394,6 +394,7 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
             Searched(nameof(GetVehiclesPageQuery), AuditSubjects.Vehicle), Searched(nameof(SearchAllQuery), null),
             Searched(nameof(SearchAllQuery), AuditSubjects.Vehicle), Searched(nameof(SearchAllQuery), AuditSubjects.Name),
             Searched(nameof(GetNamesPageQuery), null), Searched(nameof(SearchFieldContactsQuery), AuditSubjects.FieldContact),
+            Searched(nameof(SearchAllQuery), AuditSubjects.FieldContact),
         ];
         var ids = rows.Select(r => r.Id).ToArray();
         await using (var db = CreateDb())

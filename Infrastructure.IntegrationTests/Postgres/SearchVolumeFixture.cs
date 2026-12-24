@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.FieldContacts;
 using Npgsql;
 
 namespace Infrastructure.IntegrationTests.Postgres;
@@ -402,6 +403,20 @@ public sealed class SearchVolumeFixture : IDisposable
             ["DefendantNameId"] = $"md5('name:' || (g * 2 % {Names} + 2))::uuid",
             ["IssueDate"] = occurred,
             ["IsIssued"] = "true",
+            ["CreatedAtUtc"] = created,
+            ["UpdatedAtUtc"] = created,
+        });
+
+        // The field contacts, read model only, as the cases: the search finds one by its record number (roadmap 1.17, PR 9).
+        await InsertAsync(connection, "FieldContactReadModels", Series(Rows), new()
+        {
+            ["Id"] = Id("contact"),
+            ["AgencyId"] = reportAgency,
+            ["RecordNumber"] = "10000 + g",
+            ["Kind"] = $"'{FieldContactKind.Consensual}'",
+            ["ContactStatus"] = $"'{FieldContactStatus.Submitted}'",
+            ["ContactedAtUtc"] = occurred,
+            ["TimeZoneId"] = "'America/Chicago'",
             ["CreatedAtUtc"] = created,
             ["UpdatedAtUtc"] = created,
         });
