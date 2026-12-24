@@ -462,7 +462,7 @@ public sealed record FindNameMatchesRequest(
 /// <param name="StreetNumberFrom">The lowest street number of a range. Either end may be left out.</param>
 /// <param name="StreetNumberTo">The highest street number of a range.</param>
 /// <param name="PlaceName">Part of any of the place's names; commonPlaceName is part of the first.</param>
-/// <param name="CrossStreet">Intersections with this street as either of their two.</param>
+/// <param name="CrossStreetContains">Intersections with this street as either of their two.</param>
 /// <param name="NearLatitude">The point to look around, with nearLongitude and radiusMeters: all three or none.</param>
 /// <param name="RadiusMeters">10 to 5,000.</param>
 public sealed record LocationSearchRequest(
@@ -479,7 +479,7 @@ public sealed record LocationSearchRequest(
     int? StreetNumberFrom = null,
     int? StreetNumberTo = null,
     string? PlaceName = null,
-    string? CrossStreet = null,
+    string? CrossStreetContains = null,
     double? NearLatitude = null,
     double? NearLongitude = null,
     int? RadiusMeters = null)
@@ -492,7 +492,7 @@ public sealed record LocationSearchRequest(
             Blank(AddressContains), Blank(City), StateId, Blank(Zip), Blank(CommonPlaceName),
             sort, Descending ?? sort != LocationListSortFields.Distance,
             Page ?? 1, PageSize ?? ListPaging.DefaultPageSize,
-            Blank(Kind), StreetNumberFrom, StreetNumberTo, Blank(PlaceName), Blank(CrossStreet), NearLatitude, NearLongitude, RadiusMeters);
+            Blank(Kind), StreetNumberFrom, StreetNumberTo, Blank(PlaceName), Blank(CrossStreetContains), NearLatitude, NearLongitude, RadiusMeters);
 
         static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
     }

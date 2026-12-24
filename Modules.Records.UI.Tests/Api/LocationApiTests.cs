@@ -250,7 +250,7 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var corner = await CreateAsync(new { kind = "Intersection", streetAddress = "Quorndon St", crossStreetName = "Vexley Avenue", city = "Plano" });
 
         Assert.Equal([low], await FoundAsync(new { addressContains = "quorndon st", streetNumberFrom = 1200, streetNumberTo = 1250 }));
-        Assert.Equal([corner], await FoundAsync(new { crossStreet = "vexley ave" }));
+        Assert.Equal([corner], await FoundAsync(new { crossStreetContains = "vexley ave" }));
         Assert.Equal([corner], await FoundAsync(new { addressContains = "Vexley Ave & Quorndon St" }));
         Assert.Equal([corner], await FoundAsync(new { kind = "Intersection", addressContains = "quorndon" }));
         Assert.Equal([low], await FoundAsync(new { placeName = "quill works" }));

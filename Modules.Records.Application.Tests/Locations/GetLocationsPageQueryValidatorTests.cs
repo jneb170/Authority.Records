@@ -16,7 +16,7 @@ public sealed class GetLocationsPageQueryValidatorTests
         { new(StreetNumberFrom: 1300, StreetNumberTo: 1200), ["StreetNumberTo"] },
         { new(StreetNumberTo: 1_000_000_000), ["StreetNumberTo"] },
         { new(PlaceName: new string('x', 201)), ["PlaceName"] },
-        { new(CrossStreet: new string('x', 201)), ["CrossStreet"] },
+        { new(CrossStreetContains: new string('x', 201)), ["CrossStreetContains"] },
         { new(NearLatitude: 33.02), ["NearLongitude", "RadiusMeters"] },
         { new(NearLatitude: 33.02, NearLongitude: -96.7), ["RadiusMeters"] },
         { new(RadiusMeters: 100), ["NearLatitude", "NearLongitude"] },
@@ -34,7 +34,7 @@ public sealed class GetLocationsPageQueryValidatorTests
     public static TheoryData<GetLocationsPageQuery> Accepted => new()
     {
         new(),
-        new(Kind: "Intersection", CrossStreet: "K Ave"),
+        new(Kind: "Intersection", CrossStreetContains: "K Ave"),
         new(AddressContains: "Main", StreetNumberFrom: 1200, StreetNumberTo: 1200),
         new(StreetNumberFrom: 0),
         new(StreetNumberTo: 999_999_999),

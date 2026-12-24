@@ -452,7 +452,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             (new { addressContains = MixCase(Text(numbered, "streetAddress")!), streetNumberFrom = number, streetNumberTo = number }, numbered),
             (new { addressContains = "K Ave & 15th St" }, null),
             (new { kind = "Address" }, numbered),
-            (new { crossStreet = "k avenue" }, null),
+            (new { crossStreetContains = "k avenue" }, null),
             (new { placeName = MixCase(Text(named, "commonPlaceName")!) }, named),
             (new { nearLatitude = latitude, nearLongitude = longitude, radiusMeters = 50 }, placed),
             (new { nearLatitude = latitude, nearLongitude = longitude, radiusMeters = 5000, descending = true, kind = "Address", city = "a", placeName = "a", addressContains = "a" }, null),

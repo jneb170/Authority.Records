@@ -21,7 +21,7 @@ namespace Modules.Records.Application.Locations.Queries.GetLocationsPage;
 /// whose number begins with none is in no range.</param>
 /// <param name="StreetNumberTo">The highest street number.</param>
 /// <param name="PlaceName">Contains on any of the place's names.</param>
-/// <param name="CrossStreet">Intersections with this street as either of their two.</param>
+/// <param name="CrossStreetContains">Intersections with this street as either of their two.</param>
 /// <param name="NearLatitude">With <paramref name="NearLongitude"/> and <paramref name="RadiusMeters"/>: locations that have a point within
 /// that distance of this one, which <see cref="LocationListSortFields.Distance"/> then sorts by.</param>
 [RequiresPermission(Permissions.LocationRead)]
@@ -40,7 +40,7 @@ public sealed record GetLocationsPageQuery(
     int? StreetNumberFrom = null,
     int? StreetNumberTo = null,
     [property: AuditRedact(AuditMask.FreeText)] string? PlaceName = null,
-    [property: AuditRedact(AuditMask.FreeText)] string? CrossStreet = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? CrossStreetContains = null,
     double? NearLatitude = null,
     double? NearLongitude = null,
     int? RadiusMeters = null)

@@ -73,6 +73,17 @@ public sealed class LocationMatchKeyBuilderTests
     [InlineData(null, null)]
     public void A_name_or_city_is_its_words(string? text, string? expected) => Assert.Equal(expected, LocationMatchKeyBuilder.Text(text));
 
+    [Fact]
+    public void A_code_unit_that_is_no_character_parts_two_words_and_never_throws()
+    {
+        // Not InlineData: such a string does not survive being written into the test's name.
+        Assert.Equal("ELM CREEK", LocationMatchKeyBuilder.Text("Elm\uFFFECreek"));
+        Assert.Equal("ELM CREEK", LocationMatchKeyBuilder.Text("Elm\uD83DCreek"));
+        Assert.Equal("ELM CREEK", LocationMatchKeyBuilder.Text("Elm \U0001F600 Creek"));
+        Assert.Null(LocationMatchKeyBuilder.Text("\uFFFE"));
+        Assert.Equal(["ELM CREEK"], LocationMatchKeyBuilder.TypedStreet("Elm\uFFFECreek"));
+    }
+
     [Theory]
     [InlineData("4", "4")]
     [InlineData("#4", "4")]

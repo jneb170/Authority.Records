@@ -33,7 +33,7 @@ public sealed class GetLocationsPageQueryValidator : AbstractValidator<GetLocati
             .When(x => x.StreetNumberFrom is not null && x.StreetNumberTo is not null)
             .WithMessage("The highest street number must not be below the lowest.");
         RuleFor(x => x.PlaceName).MaximumLength(200);
-        RuleFor(x => x.CrossStreet).MaximumLength(200);
+        RuleFor(x => x.CrossStreetContains).MaximumLength(200);
 
         // A point without a distance, or a distance from nowhere, is a mistake to say so of, not a filter to leave out.
         RuleFor(x => x.NearLatitude).InclusiveBetween(-90, 90);

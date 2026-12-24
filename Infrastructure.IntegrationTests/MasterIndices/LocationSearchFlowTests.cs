@@ -10,14 +10,24 @@ using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
+using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
+using Modules.Records.Application.Names.Commands.ReleaseNameLock;
+using Modules.Records.Application.Names.Commands.RemoveNameProfileItem;
+using Modules.Records.Application.Names.Commands.SaveNameAddress;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.DriversLicenseScan;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.FieldContacts;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
 
@@ -153,8 +163,8 @@ public sealed class LocationSearchFlowTests : MasterIndexHarness
         var market = await CreateAsync(new CreateLocationCommand("", "Plano", Kind: LocationKinds.NamedPlace,
             PlaceNames: ["Walmart Neighborhood Market", "Caf\u00e9 O'Lay"]));
 
-        Assert.Equal([corner, turned], await FoundAsync(new(CrossStreet: "k ave")));
-        Assert.Equal([corner], await FoundAsync(new(AddressContains: "15th", CrossStreet: "K Ave")));
+        Assert.Equal([corner, turned], await FoundAsync(new(CrossStreetContains: "k ave")));
+        Assert.Equal([corner], await FoundAsync(new(AddressContains: "15th", CrossStreetContains: "K Ave")));
         Assert.Equal([corner, turned], await FoundAsync(new(Kind: LocationKinds.Intersection)));
         Assert.Equal([house], await FoundAsync(new(AddressContains: "K Ave", Kind: LocationKinds.Address)));
 
@@ -233,6 +243,12 @@ public sealed class LocationSearchFlowTests : MasterIndexHarness
         return new(home, scene, incident);
     }
 
+    private async Task<Guid> NameIdAsync(string surname)
+    {
+        await using var db = CreateDb();
+        return await db.Names.Where(n => n.LastOrBusinessName == surname).Select(n => n.Id).SingleAsync();
+    }
+
     /// <summary>What every search by a typed name finds: the list by each of its name filters, its export, the older search and the search box.</summary>
     private async Task<HashSet<Guid>> FoundByNameAsync(string typed)
     {
@@ -284,6 +300,144 @@ public sealed class LocationSearchFlowTests : MasterIndexHarness
         }
         ActWith(NonHolder);
         Assert.Equal([home.HomeId, elsewhere], await FoundByNameAsync("quellinger"));
+    }
+
+    [Fact]
+    public async Task A_name_inside_a_longer_word_or_spaced_another_way_is_still_theirs()
+    {
+        var home = await HomeAsync();
+        async Task NamedAsync(string name)
+        {
+            ActWith(Holder);
+            await Send(Versioned(new SaveLocationCommand(home.HomeId, LocationKinds.Address, "Harborview Ln", "Plano", "4512", PlaceNames: [name])));
+            ActWith(NonHolder);
+        }
+
+        await NamedAsync("The Quellingerhaus");
+        Assert.Empty(await FoundByNameAsync("quellinger"));
+        await NamedAsync("Pseudo-Victim's place");
+        Assert.Empty(await FoundByNameAsync("pseudo"));
+        // Named for nobody, it is found again.
+        await NamedAsync("The blue house");
+        Assert.Equal([home.HomeId], await FoundByNameAsync("blue house"));
+    }
+
+    [Fact]
+    public async Task A_home_of_a_record_merged_into_hers_is_as_protected_as_her_own()
+    {
+        var home = await HomeAsync();
+        var victim = await NameIdAsync(Surname);
+        // Two records of hers under other names, one merged into the other and that into the protected one, and the first one's home.
+        var first = await CreateNameAsync("Marblewick", "Alma", new DateTime(1980, 6, 1));
+        await Send(new AcquireNameLockCommand(first));
+        var address = await Send(new AddLicenseAddressToNameCommand(first, "77 Fennel Ct", null, "Plano", null, null, null, null));
+        Guid old;
+        await using (var db = CreateDb())
+            old = await db.Locations.Where(l => l.RecordNumber == address.LocationRecordNumber).Select(l => l.Id).SingleAsync();
+        await Send(Versioned(new SaveLocationCommand(old, LocationKinds.Address, "Fennel Ct", "Plano", "77", PlaceNames: ["Marblewick cottage"])));
+        await Send(new ReleaseNameLockCommand(first));
+        var second = await CreateNameAsync("Dunmoregate", "Alma", new DateTime(1980, 6, 1));
+        await Send(new MergeNamesCommand(second, first, [], "Same person"));
+        await Send(new MergeNamesCommand(victim, second, [], "Same person"));
+
+        Assert.Equal([old], await FoundByNameAsync("marblewick"));
+        ActWith(NonHolder);
+        Assert.Empty(await FoundByNameAsync("marblewick"));
+        Assert.Empty(await FoundByNameAsync("quellinger"));
+        Assert.Equal([old], await FoundAsync(new(AddressContains: "fennel")));
+        Assert.Equal([home.HomeId], await FoundAsync(new(AddressContains: "harborview")));
+    }
+
+    [Fact]
+    public async Task A_home_that_only_another_record_of_hers_gives_is_as_protected()
+    {
+        var home = await HomeAsync();
+        var victim = await NameIdAsync(Surname);
+        Task<Guid> PlaceAsync(string number) => CreateAsync(new CreateLocationCommand(
+            "Saddleback Dr", "Plano", number, Kind: LocationKinds.Address, PlaceNames: [$"Quellinger house {number}"]));
+        var (atIncident, atArrest, atCitation, atContact, former, nobodys) =
+            (await PlaceAsync("1"), await PlaceAsync("2"), await PlaceAsync("3"), await PlaceAsync("4"), await PlaceAsync("5"), await PlaceAsync("6"));
+
+        // An incident she is only a witness on.
+        var incident = await CreateIncidentAsync(open: true, NextIncidentNumber("26-LSG"));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        // Her arrest and her citation.
+        await using (var db = CreateDb())
+        {
+            await db.Incidents.Where(i => i.Id == incident).ExecuteUpdateAsync(s => s.SetProperty(i => i.LocationId, atIncident));
+            var arrest = new Arrest(JurisdictionId, AgencyA, victim, DateTime.UtcNow.AddDays(-2), NextIncidentNumber("AR-"), null);
+            var citation = new Citation(JurisdictionId, AgencyA, "Speeding", new DateTime(2026, 6, 2), NextIncidentNumber("CT-"));
+            citation.UpdateDetails("Speeding", new DateTime(2026, 6, 2), null, citation.CitationNum, victim, new UserModificationContext(UserA));
+            db.AddRange(arrest, citation);
+            await db.SaveChangesAsync();
+            await db.Arrests.Where(x => x.Id == arrest.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.LocationId, atArrest));
+            await db.Citations.Where(x => x.Id == citation.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.LocationId, atCitation));
+        }
+        // A field contact, and an address she has moved from.
+        await Send(new CreateFieldContactCommand(new FieldContactEntry
+        {
+            Kind = FieldContactKind.Consensual, ReasonId = (await Send(new GetFieldContactOptionsQuery())).Reasons[0].Id,
+            ContactedAt = DateTimeOffset.UtcNow.AddDays(-5), LocationId = atContact,
+            Persons = [new() { Role = FieldContactPersonRole.Contacted, NameId = victim }],
+        }));
+        var address = await Send(new SaveNameAddressCommand(victim, null, former, null, null, null));
+        await Send(new RemoveNameProfileItemCommand(victim, NameProfileItemKinds.Address, address));
+
+        // Her own home too: the search box finds it by a word of each of its names.
+        Assert.Equal([home.HomeId, atIncident, atArrest, atCitation, atContact, former, nobodys], await FoundByNameAsync("quellinger house"));
+        ActWith(NonHolder);
+        Assert.Equal([nobodys], await FoundByNameAsync("quellinger house"));
+    }
+
+    [Fact]
+    public async Task A_scene_stays_protected_when_the_victim_on_the_report_is_corrected()
+    {
+        // The pseudonym was given for the wrong record; the victim is Rhea Marblewick, at whose home it happened.
+        var home = await HomeAsync();
+        var victim = await CreateNameAsync("Marblewick", "Rhea", new DateTime(1990, 6, 1));
+        await using (var db = CreateDb())
+        {
+            var involvement = await db.NameInvolvements.Where(i => i.OwnerId == home.IncidentId).Select(i => i.Id).SingleAsync();
+            await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.Involvement, involvement, await NameIdAsync(Surname), victim, "Wrong person chosen"));
+        }
+        await Send(Versioned(new SaveLocationCommand(home.SceneId, LocationKinds.Address, "Lakeside Dr", "Plano", "9", PlaceNames: ["Marblewick farm"])));
+
+        Assert.Equal([home.SceneId], await FoundByNameAsync("marblewick"));
+        ActWith(NonHolder);
+        Assert.Empty(await FoundByNameAsync("marblewick"));
+        // The record it was first given for stays protected too (1.14, D12).
+        Assert.Empty(await FoundByNameAsync("quellinger"));
+    }
+
+    [Fact]
+    public async Task An_exports_log_says_what_narrowed_it_and_never_a_protected_name_that_was_typed()
+    {
+        await HomeAsync();
+        async Task<string> LoggedAsync(GetLocationsPageQuery query)
+        {
+            await Send(new ExportLocationListCommand(query));
+            await using var db = CreateDb();
+            return (await db.RecordOutputs.IgnoreQueryFilters().OrderByDescending(o => o.Year).ThenByDescending(o => o.Number).FirstAsync()).FilterDescription!;
+        }
+
+        foreach (var query in new GetLocationsPageQuery[]
+                 {
+                     new(PlaceName: "Quellinger"), new(CommonPlaceName: "blue house"), new(AddressContains: "Quellinger"),
+                     new(PlaceName: "Quellinger", City: "Plano", Kind: LocationKinds.Address, StreetNumberFrom: 4000),
+                 })
+        {
+            var said = await LoggedAsync(query);
+            Assert.Contains(" search", said);
+            Assert.All(new[] { "Quellinger", "blue", "Plano" }, typed => Assert.DoesNotContain(typed, said, StringComparison.OrdinalIgnoreCase));
+        }
+        Assert.Equal("kind \"Address\"; street number from 4000; city search; place name search; sorted by num descending",
+            await LoggedAsync(new(PlaceName: "Quellinger", City: "Plano", Kind: LocationKinds.Address, StreetNumberFrom: 4000)));
+
+        // Nobody's place: the log says what was typed, as for any list, and that a point was asked about, not which.
+        await CreateAsync(new CreateLocationCommand("Oak St", "Plano", "12", Kind: LocationKinds.Address, PlaceNames: ["Zebra Diner"]));
+        Assert.Equal("place name \"Zebra\"; sorted by num descending", await LoggedAsync(new(PlaceName: "Zebra")));
+        Assert.Equal("kind \"Intersection\"; cross street \"K Ave\"; near a point, within meters 500; sorted by num descending",
+            await LoggedAsync(new(Kind: LocationKinds.Intersection, CrossStreetContains: "K Ave", NearLatitude: 33.02, NearLongitude: -96.7, RadiusMeters: 500)));
     }
 
     [Fact]

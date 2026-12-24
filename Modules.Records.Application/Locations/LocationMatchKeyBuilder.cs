@@ -146,7 +146,8 @@ public static class LocationMatchKeyBuilder
 
     /// <summary>
     /// The text's words: letters and digits in capitals, without accents. A full stop or an apostrophe joins what it stands between
-    /// ("O'Brien" is OBRIEN, "N.W." is NW), "&amp;" is the word AND, and any other mark parts two words.
+    /// ("O'Brien" is OBRIEN, "N.W." is NW), "&amp;" is the word AND, and any other mark parts two words. So does a code unit that is no
+    /// character (half of a surrogate pair, U+FFFE), which old or imported text can hold and <c>Normalize</c> throws on.
     /// </summary>
     private static List<string> Words(string? text)
     {
@@ -161,7 +162,9 @@ public static class LocationMatchKeyBuilder
                 words.Add(word.ToString());
             word.Clear();
         }
-        foreach (var c in text.Normalize(NormalizationForm.FormD))
+        // EnumerateRunes gives a replacement character, a mark like any other, for half of a pair.
+        var readable = string.Concat(text.EnumerateRunes().Select(r => r.Value == 0xFFFE ? " " : r.ToString()));
+        foreach (var c in readable.Normalize(NormalizationForm.FormD))
         {
             if (char.IsLetterOrDigit(c))
                 word.Append(char.ToUpperInvariant(c));

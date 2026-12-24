@@ -201,7 +201,7 @@ public sealed class SearchInBodyApiTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
-    public async Task OpenApiDocument_DescribesEachPostSearch_WithTheGetsParametersAsItsBody()
+    public async Task OpenApiDocument_DescribesEachPostSearch_WithItsFiltersAsItsBody()
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var document = await JsonAsync(await client.GetAsync("/api/v1/openapi.json"));

@@ -45,8 +45,8 @@ public sealed class GetLocationsPageHandler : IRequestHandler<GetLocationsPageQu
             query = query.Where(inRange
                 ? LocationFilters.OnStreet(request.AddressContains)
                 : LocationFilters.Address(_dbContext, request.AddressContains, screen));
-        if (!string.IsNullOrWhiteSpace(request.CrossStreet))
-            query = query.Where(LocationFilters.Crossing(request.CrossStreet));
+        if (!string.IsNullOrWhiteSpace(request.CrossStreetContains))
+            query = query.Where(LocationFilters.Crossing(request.CrossStreetContains));
         if (request.Kind is not null)
             query = query.Where(l => l.Kind == request.Kind);
         if (request is { NearLatitude: { } latitude, NearLongitude: { } longitude, RadiusMeters: { } radius })
