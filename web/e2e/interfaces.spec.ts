@@ -204,7 +204,8 @@ test.describe('on a touch screen', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'What is sent' })).toBeVisible();
     await expect(page.getByText('Never sent, whatever the rule says')).toBeVisible();
     await page.getByText(/^All \d+ fields go/).click();
-    await page.getByRole('checkbox', { name: 'Weight' }).click();
+    await page.getByText('Weight in pounds', { exact: true }).click();
+    await expect(page.getByRole('checkbox', { name: 'Weight in pounds' })).not.toBeChecked();
     await keepsLayoutRules(page, 'what is sent, a new rule');
     await page.getByRole('button', { name: 'Save the draft' }).click();
     await expect(page.getByText('Version 1 is saved as a draft.', { exact: false })).toBeVisible();
@@ -236,7 +237,9 @@ test.describe('on a touch screen', () => {
     await expect(card.getByRole('listitem').filter({ hasText: name })).toContainText(
       `Goes to ${name} once it has a charge and the custody record says that the person was taken to jail.`,
     );
-    await keepsLayoutRules(page, 'where an arrest is sent');
+    await card.getByText('Why?').click();
+    // The arrest's own links to a name or an incident are a known debt (layout-baseline.json), and the card has no link.
+    await keepsLayoutRules(page, 'where an arrest is sent', /^(?!a ")/);
 
     await page.goto(`/app/admin/interfaces/connections/${connectionId}`);
     await retire(page, name);

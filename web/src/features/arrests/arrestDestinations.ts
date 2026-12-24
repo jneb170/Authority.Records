@@ -14,7 +14,7 @@ const needWords: Record<SendingNeed, (jail: string | null) => string> = {
   Custody: (jail) => `the custody record says that the person was taken to ${jail ?? 'jail'}`,
   Jail: (jail) => `the custody record says that the jail is ${jail ?? 'that one'}`,
   Approval: () => 'its report is approved',
-  Opening: () => 'it is opened',
+  Opening: () => 'the arrest is opened',
 };
 
 export const joined = (parts: readonly string[]) =>

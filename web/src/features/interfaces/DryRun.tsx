@@ -150,7 +150,7 @@ const columns: DataColumn<WouldBeSent['records'][number]>[] = [
     id: 'arrest',
     header: 'Arrest',
     cell: (r) => (
-      <Link to="/arrests/$arrestId" params={{ arrestId: r.recordId }}>
+      <Link to="/arrests/$arrestId" params={{ arrestId: r.recordId }} className="standaloneLink">
         {r.recordNumber}
       </Link>
     ),
