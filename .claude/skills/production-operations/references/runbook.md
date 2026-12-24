@@ -206,7 +206,11 @@ SELECT a."Id", a."Name" FROM auth."Agencies" a WHERE NOT EXISTS (
   JOIN auth."AspNetRoles" r ON r."Id" = ur."RoleId" AND r."Name" = 'Admin'
   WHERE u."IsActive" AND u."AgencyId" <> '00000000-0000-0000-0000-000000000000'
     AND (u."AgencyId" = a."Id" OR EXISTS (
-      SELECT 1 FROM auth."UserAgencies" m WHERE m."UserId" = u."Id" AND m."AgencyId" = a."Id")));
+      SELECT 1 FROM auth."UserAgencies" m WHERE m."UserId" = u."Id" AND m."AgencyId" = a."Id"))
+    AND u."JurisdictionId" = a."JurisdictionId"
+    AND NOT EXISTS (  -- a Super user works in no agency
+      SELECT 1 FROM auth."AspNetUserRoles" s JOIN auth."AspNetRoles" sr ON sr."Id" = s."RoleId"
+      WHERE s."UserId" = u."Id" AND sr."Name" = 'Super'));
 ```
 
 The rows are kept. Somebody who left an agency while the older image ran still has open rows there; joining it again under the newer image withdraws them.

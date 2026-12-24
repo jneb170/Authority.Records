@@ -56,8 +56,9 @@ public sealed class LastAdministratorRule(
     /// (<see cref="IAccessChangeLock"/>). Taken by every save the rule covers; by every save the separation checks of roadmap 1.3
     /// PR 7c read (each role save, the configuration import, and each save of a user that gives roles), so a role change and a
     /// user's roles never pass a check on each other's old state; and by the module changes and the changes of a setting whose move is
-    /// checked (1.3R PR 4a), so two modules switched on at once don't each miss what the other opens. Never taken twice on one path:
-    /// it is not re-entrant. A turn not had in time is refused (<see cref="AccessChangeBusyException"/>), with nothing changed.
+    /// checked (1.3R PR 4a), so two modules switched on at once in one instance don't each miss what the other opens (the modules an
+    /// instance has cached may be minutes behind another's). Never taken twice on one path: it is not re-entrant. A turn not had in
+    /// time is refused (<see cref="AccessChangeBusyException"/>), with nothing changed.
     /// </summary>
     public Task<IAsyncDisposable> EnterAsync(Guid agencyId, CancellationToken cancellationToken) =>
         EnterAsync(() => Task.FromResult<IReadOnlyCollection<Guid>>([agencyId]), cancellationToken);
