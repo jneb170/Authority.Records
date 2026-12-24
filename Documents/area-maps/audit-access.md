@@ -59,7 +59,7 @@ Under `Shared.Infrastructure/`:
 | `Audit/Integrity/AuditKeyRing.cs`, `Audit/Integrity/AuditCanonical.cs`, `Audit/Integrity/AuditChains.cs` | Keys; canonical forms; chain ids and break reports. |
 | `Identity/AuditingSignInManager.cs`, `Identity/SignInAuditRecorder.cs`, `Identity/AccountAuditInterceptor.cs` | Sign-in and account rows, outside MediatR. |
 
-The Logs search: `Modules.Records.Application/Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs` (`WithoutAuditManagement`, `SeenInFullAsync`); what it withholds for a victim's pseudonym: `AuditLogPseudonyms.cs` (rows tied to the report) and `AuditLogNameRows.cs` (rows about name records, every name's alike; a vehicle's lists of contacts, and which rows a vehicle's or property item's number finds) beside it. Settings: `Modules.Records.Application/Admin/AuditSettings.cs` (`SettingScope.Audit`).
+The Logs search: `Modules.Records.Application/Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs` (`WithoutAuditManagement`, `SeenInFullAsync`, and `FindsAsync`: a search's row is withheld for any record it found); what it withholds for a victim's pseudonym: `AuditLogPseudonyms.cs` (rows tied to the report) and `AuditLogNameRows.cs` (rows about name records, every name's alike; a vehicle's lists of contacts, and which rows a vehicle's or property item's number finds) beside it. Settings: `Modules.Records.Application/Admin/AuditSettings.cs` (`SettingScope.Audit`).
 
 ## Access: key types
 

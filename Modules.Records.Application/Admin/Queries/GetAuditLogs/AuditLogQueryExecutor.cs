@@ -52,19 +52,23 @@ internal static class AuditLogQueryExecutor
             .OrderBy(x => x)
             .ToListAsync(cancellationToken);
 
-        var availableRecordTypes = await query
+        // A row shown as about "a sealed record" (3.3 D25) does not put its record's type, or the act on it, among those to filter by.
+        var closed = await SealedNamesAsync(db, reader, cancellationToken);
+        var saysItsType = WithoutSealed(db, query, closed, pseudonyms, withPayload: false);
+
+        var availableRecordTypes = await saysItsType
             .Select(x => x.RecordType)
             .Distinct()
             .OrderBy(x => x)
             .ToListAsync(cancellationToken);
 
-        var availableActionTypes = await query
+        var availableActionTypes = await saysItsType
             .Select(x => x.ActionType)
             .Distinct()
             .OrderBy(x => x)
             .ToListAsync(cancellationToken);
 
-        query = await ApplyFiltersAsync(db, query, request, linkAccess, reader, pseudonyms, identifierTokens, cancellationToken);
+        query = await ApplyFiltersAsync(db, query, request, linkAccess, reader, pseudonyms, closed, identifierTokens, cancellationToken);
         // A page past the last reads the last (ListPaging), in an order that ends with the row's id, so paging neither
         // repeats nor skips a row.
         var (rows, totalCount, pageNumber) = await ApplySorting(query, request)
@@ -79,7 +83,7 @@ internal static class AuditLogQueryExecutor
         var items = rows
             .Select(x =>
             {
-                var (linked, link, withheld, restricted, pseudonym, aboutName, isSealed) = shownAs[x.Id];
+                var (linked, link, withheld, restricted, pseudonym, aboutName, isSealed, foundWithheld) = shownAs[x.Id];
                 if (isSealed)
                     return AsSealed(x, ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames));
                 // Filed under the first name it found, which is never a protected victim where they were left out.
@@ -99,10 +103,10 @@ internal static class AuditLogQueryExecutor
                     x.UserId,
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
                     withheld ? WithheldMessage : aboutName ? AuditLogNameRows.WithheldMessage : restricted ? RestrictedMessage
-                        : pseudonym ? AuditLogPseudonyms.WithheldMessage : x.Message,
+                        : pseudonym ? AuditLogPseudonyms.WithheldMessage : foundWithheld ? FoundWithheldMessage : x.Message,
                     shownAs[x.Id].TextWithheld || HoldsDigests(x) ? string.Empty : x.Payload,
                     withheld || (linked && link!.Deleted),
-                    restricted,
+                    restricted || foundWithheld,
                     pseudonym,
                     x.Category,
                     x.Outcome,
@@ -139,11 +143,13 @@ internal static class AuditLogQueryExecutor
     /// <param name="AboutName">It is about a name record, and the reader may not see every protected victim's true name
     /// (<see cref="AuditLogNameRows"/>).</param>
     /// <param name="Sealed">It names a record a court sealed and the reader is no custodian of records (3.3 D25): nothing of the
-    /// record is shown, not even its type or number (<see cref="AsSealed"/>).</param>
+    /// record is shown, not even its type or number (<see cref="AsSealed"/>). For a search, any record it found.</param>
+    /// <param name="FoundWithheld">It is a search that found, beside the record it is filed under, one a row about which would have its text
+    /// withheld (<see cref="FindsAsync"/>).</param>
     private sealed record RowShown(
-        bool Linked, RecordLink? Link, bool Deleted, bool Restricted, bool Pseudonym, bool AboutName, bool Sealed)
+        bool Linked, RecordLink? Link, bool Deleted, bool Restricted, bool Pseudonym, bool AboutName, bool Sealed, bool FoundWithheld)
     {
-        public bool TextWithheld => Deleted || Restricted || Pseudonym || AboutName || Sealed;
+        public bool TextWithheld => Deleted || Restricted || Pseudonym || AboutName || Sealed || FoundWithheld;
     }
 
     /// <summary>What stands in place of a sealed record's type, for a reader who may not open it.</summary>
@@ -196,6 +202,7 @@ internal static class AuditLogQueryExecutor
         var nameRows = pseudonyms.WithholdsNameRows ? await AuditLogNameRows.AmongAsync(db, rows, cancellationToken) : [];
         var onlyTheirOwn = rows.Where(r => nameRows.Contains(r.Id)).ToDictionary(r => r.Id, r => new HashSet<Guid> { r.AggregateId });
         var restrictedNames = await RestrictedRowsAsync(db, AuditRowRecords.None with { Of = onlyTheirOwn }, reader, cancellationToken);
+        var finds = await FindsAsync(db, rows, linkAccess, reader, pseudonyms, cancellationToken);
 
         var shown = new Dictionary<Guid, RowShown>(rows.Count);
         foreach (var x in rows)
@@ -215,12 +222,62 @@ internal static class AuditLogQueryExecutor
             // Tied to an incident with a victim pseudonym in force whose victim's name the reader may not see (roadmap
             // 1.27 PR 3): its number and link stay (the incident screens itself), its text and payload do not.
             var pseudonym = !withheld && !aboutName && !restricted && pseudonymRows.Contains(x.Id);
-            // Sealed (3.3 D25): before every other reason, since each of the others says something of the record.
-            var isSealed = !aboutName && sealedRows.Contains(x.Id);
-            shown[x.Id] = new RowShown(linked && !isSealed, link, withheld, restricted, pseudonym, aboutName, isSealed);
+            // Sealed (3.3 D25): before every other reason, since each of the others says something of the record. A search is, whichever of
+            // the records it found is sealed, though it is a row about names too: it shows no name's number, so this says nothing of one.
+            var isSealed = (sealedRows.Contains(x.Id) && (!aboutName || AuditLogNameRows.FiledUnderWhatTheyFound.Contains(x.EventType)))
+                || finds[x.Id].Any(f => f.Sealed);
+            var foundWithheld = !withheld && !aboutName && !restricted && !pseudonym && finds[x.Id].Any(f => f.TextWithheld);
+            shown[x.Id] = new RowShown(linked && !isSealed, link, withheld, restricted, pseudonym, aboutName, isSealed, foundWithheld);
         }
         return shown;
     }
+
+    /// <summary>
+    /// How a row about each record a search found beside the first, which is the row's own, would be shown to <paramref name="reader"/>
+    /// (<see cref="ShownAsync"/>), by the search's row. What was typed and how many it found are about all of them, so each is put to every rule
+    /// of the page. A list's row and an export's are decided by their own record alone: a page of a list says little of any one record on it, and
+    /// most rows of lists would lose their filters to an auditor who opens no restricted record.
+    /// </summary>
+    private static async Task<ILookup<Guid, RowShown>> FindsAsync(
+        IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, RecordAccess? linkAccess, RecordAccess reader,
+        AuditLogPseudonyms pseudonyms, CancellationToken cancellationToken)
+    {
+        var searches = rows.Where(r => r.Category == AuditCategories.Search).ToDictionary(r => r.Id);
+        var ids = searches.Keys.ToList();
+        var listed = db.AuditLogReadModels.AsNoTracking().Where(r => ids.Contains(r.Id)).SelectMany(r => r.Subjects)
+            .Where(s => s.Ordinal > 0 && (s.RecordId != null || s.RecordNumber != null));
+        var found = searches.Count == 0 ? []
+            : await listed.Where(s => s.RecordType != AuditSubjects.Name && !NeverWithheldTypes.Contains(s.RecordType)).ToListAsync(cancellationToken);
+        // A name picker's search lists every name it found, so only those with a mark of their own, or on closed records alone, are read.
+        if (searches.Count > 0 && !reader.SeesEveryName)
+        {
+            var (onClosedRecords, marked) = (db.JuvenileOnlyNameRecords.Select(n => n.NameId), db.RestrictedRecords.Select(r => r.RecordId));
+            found.AddRange(await listed
+                .Where(s => s.RecordType == AuditSubjects.Name && s.RecordId != null
+                            && (onClosedRecords.Contains(s.RecordId.Value) || marked.Contains(s.RecordId.Value)))
+                .ToListAsync(cancellationToken));
+        }
+        if (found.Count == 0)
+            return Enumerable.Empty<(Guid, RowShown)>().ToLookup(f => f.Item1, f => f.Item2);
+
+        // One row for each record, whichever of the searches found it: a view of it, by the same agency.
+        var views = found
+            .Select(s => (Search: s.AuditEntryId, Of: new AuditSubject(s.RecordType, s.RecordId, s.RecordNumber)))
+            .GroupBy(s => (s.Of, searches[s.Search].JurisdictionId, searches[s.Search].AgencyId), s => s.Search)
+            .Select(g => (Searches: g.ToList(), Row: AuditLogReadModel.CreateAccess(new AuditAccessEntry
+            {
+                Category = AuditCategories.Of(AuditKind.View), ActionType = nameof(AuditKind.View), EventType = string.Empty,
+                Outcome = AuditOutcomes.Succeeded, Severity = AuditLogSeverities.Information, OccurredOnUtc = DateTime.UtcNow,
+                JurisdictionId = g.Key.JurisdictionId, AgencyId = g.Key.AgencyId, Source = AuditSources.System, Message = string.Empty,
+                Subjects = [g.Key.Of],
+            }, null)))
+            .ToList();
+        var shown = await ShownAsync(db, views.Select(v => v.Row).ToList(), linkAccess, reader, pseudonyms, cancellationToken);
+        return views.SelectMany(v => v.Searches, (v, search) => (search, Shown: shown[v.Row.Id])).ToLookup(f => f.search, f => f.Shown);
+    }
+
+    /// <summary>The shared index records a search finds many of and no rule withholds a row about: not read again for each search.</summary>
+    private static readonly string[] NeverWithheldTypes = [AuditSubjects.Location, AuditSubjects.Vehicle, AuditSubjects.PropertyItem];
 
     /// <summary>
     /// The outcome of the access row each change row's request wrote (roadmap 1.4 PR 6b, from PR 4b part 1's access review),
@@ -296,6 +353,7 @@ internal static class AuditLogQueryExecutor
         RecordAccess? access,
         RecordAccess reader,
         AuditLogPseudonyms pseudonyms,
+        SealedNames? closed,
         IReadOnlyList<string>? identifierTokens,
         CancellationToken cancellationToken)
     {
@@ -305,7 +363,7 @@ internal static class AuditLogQueryExecutor
         var narrow = request.RecordNumber.HasValue || request.CorrelationId.HasValue;
         if (narrow || !string.IsNullOrWhiteSpace(request.RecordType) || !string.IsNullOrWhiteSpace(request.ActionType)
             || request.SortField is AuditLogSortFields.RecordType or AuditLogSortFields.ActionType or AuditLogSortFields.EventType)
-            query = await WithoutSealedAsync(db, query, reader, pseudonyms, withPayload: narrow, cancellationToken);
+            query = WithoutSealed(db, query, closed, pseudonyms, withPayload: narrow);
 
         if (!string.IsNullOrWhiteSpace(request.Severity))
         {
@@ -563,6 +621,13 @@ internal static class AuditLogQueryExecutor
 
     /// <summary>The text shown instead of a row's own when its record is restricted and the reader does not qualify (PR 4c).</summary>
     public const string RestrictedMessage = "The record is restricted. Its details are shown only to those who may see it.";
+
+    /// <summary>
+    /// The text shown instead of a search's own when a record it found, but not the one its row is filed under, is one whose rows' text the
+    /// reader is not shown (<see cref="FindsAsync"/>).
+    /// </summary>
+    public const string FoundWithheldMessage =
+        "This search found a record whose details are not shown to you, so what was searched for and how many it found are not shown either.";
 
     /// <summary>
     /// The records each row names, where they can be worked out (roadmap 1.3, PR 4c), for the rules that withhold a row's text
@@ -903,25 +968,73 @@ internal static class AuditLogQueryExecutor
         db.EvidenceDispositionItems.IgnoreQueryFilters(TenantFilters).AsNoTracking();
 
     /// <summary>
+    /// The sealed records closed to a reader (<see cref="AgencyScopeExtensions.SealsClosedTo"/>) as a row can name them, and what is theirs:
+    /// their evidence, its holds, their releases, requests and prints, and their cases.
+    /// </summary>
+    /// <param name="Ids">Their ids.</param>
+    /// <param name="Written">Their ids as a row's content has them, but a case's, whose rows are stamped with its report.</param>
+    /// <param name="AgencyId">The reader's agency.</param>
+    /// <param name="Numbers">The numbers of those of that agency, by type.</param>
+    private sealed record SealedNames(List<Guid> Ids, List<string> Written, Guid AgencyId, IReadOnlyDictionary<string, List<long>> Numbers);
+
+    /// <summary>
     /// <paramref name="query"/> without the rows about a sealed record: by its id, by the record they were stamped with when written
     /// (parts of it included), by its case, by its evidence (<see cref="SealedRowsAsync"/>), and by number for a row written before rows were stamped. A row that names it in its content
     /// alone (one from before the stamp, or one stamped with another record) is left out <paramref name="withPayload"/>: for a filter that leaves few rows,
-    /// since every row's content is read. Without, the page still shows it as about a sealed record.
+    /// since every row's content is read. Without, the page still shows it as about a sealed record. So is a search that found one, wherever
+    /// it lists it.
     /// <para>
     /// A row about a name stays where the page shows every name's alike (<see cref="AuditLogPseudonyms.WithholdsNameRows"/>): it says nothing there
-    /// of what the detail was learned from, and one that a filter leaves out would say which name a sealed record told of.
+    /// of what the detail was learned from, and one that a filter leaves out would say which name a sealed record told of. A search does not,
+    /// which the page shows with no name's number.
     /// </para>
     /// </summary>
-    private static async Task<IQueryable<AuditLogReadModel>> WithoutSealedAsync(
-        IApplicationDbContext db, IQueryable<AuditLogReadModel> query, RecordAccess access, AuditLogPseudonyms pseudonyms, bool withPayload,
-        CancellationToken cancellationToken)
+    private static IQueryable<AuditLogReadModel> WithoutSealed(
+        IApplicationDbContext db, IQueryable<AuditLogReadModel> query, SealedNames? closed, AuditLogPseudonyms pseudonyms, bool withPayload)
+    {
+        if (closed is null)
+            return query;
+        var (ids, written) = (closed.Ids, closed.Written);
+        var (incidents, arrests) = (closed.Numbers[RestrictableRecordTypes.Incident], closed.Numbers[RestrictableRecordTypes.Arrest]);
+        var (citations, contacts) = (closed.Numbers[RestrictableRecordTypes.Citation], closed.Numbers[RestrictableRecordTypes.FieldContact]);
+        var agencyId = closed.AgencyId;
+        // From the lists themselves, which are found by the record: each row's own would be asked for one row at a time.
+        var searches = db.AuditLogReadModels.Where(r => r.Category == AuditCategories.Search).SelectMany(r => r.Subjects, (r, s) => new { r.AgencyId, Found = s })
+            .Where(f => (f.Found.RecordId != null && ids.Contains(f.Found.RecordId.Value))
+                || (f.Found.RecordId == null && f.Found.RecordNumber != null && f.AgencyId == agencyId
+                    && ((f.Found.RecordType == RestrictableRecordTypes.Incident && incidents.Contains(f.Found.RecordNumber.Value))
+                        || (f.Found.RecordType == RestrictableRecordTypes.Arrest && arrests.Contains(f.Found.RecordNumber.Value))
+                        || (f.Found.RecordType == RestrictableRecordTypes.Citation && citations.Contains(f.Found.RecordNumber.Value))
+                        || (f.Found.RecordType == RestrictableRecordTypes.FieldContact && contacts.Contains(f.Found.RecordNumber.Value)))))
+            .Select(f => f.Found.AuditEntryId);
+        var row = Expression.Parameter(typeof(AuditLogReadModel), "x");
+        Expression Of(Expression<Func<AuditLogReadModel, bool>> test) => new ParameterSwap(test.Parameters[0], row).Visit(test.Body);
+        var open = Of(x => !ids.Contains(x.AggregateId) && (x.RestrictedRecordId == null || !ids.Contains(x.RestrictedRecordId.Value))
+            && (x.RestrictedRecordId != null || x.RecordNumber == null || x.AgencyId != agencyId
+                || !((x.RecordType == RestrictableRecordTypes.Incident && incidents.Contains(x.RecordNumber.Value))
+                     || (x.RecordType == RestrictableRecordTypes.Arrest && arrests.Contains(x.RecordNumber.Value))
+                     || (x.RecordType == RestrictableRecordTypes.Citation && citations.Contains(x.RecordNumber.Value))
+                     || (x.RecordType == RestrictableRecordTypes.FieldContact && contacts.Contains(x.RecordNumber.Value))))
+            && !searches.Contains(x.Id));
+        if (withPayload)
+            open = Expression.AndAlso(open, Of(x => !written.Any(id => x.Payload.Contains(id))));
+        if (pseudonyms.WithholdsNameRows)
+        {
+            var filedUnderAFind = AuditLogNameRows.FiledUnderWhatTheyFound;
+            open = Expression.OrElse(open, Expression.AndAlso(Of(AuditLogNameRows.AboutAName(db)), Of(x => !filedUnderAFind.Contains(x.EventType))));
+        }
+        return query.Where(Expression.Lambda<Func<AuditLogReadModel, bool>>(open, row));
+    }
+
+    /// <summary>The sealed records closed to <paramref name="access"/>; null when there is none, as there hardly ever is.</summary>
+    private static async Task<SealedNames?> SealedNamesAsync(IApplicationDbContext db, RecordAccess access, CancellationToken cancellationToken)
     {
         if (access.SeesEverySeal)
-            return query;
+            return null;
         // Read first rather than joined in: there are few, and lifting a filter to find them would lift it for the whole query.
         var ids = await db.RestrictedRecords.SealsClosedTo(access).ToListAsync(cancellationToken);
         if (ids.Count == 0)
-            return query;
+            return null;
         var evidence = await EvidenceAnyAgency(db).Where(i => ids.Contains(i.OwnerId)).Select(i => i.Id).ToListAsync(cancellationToken);
         var holds = await HoldsAnyAgency(db)
             .Where(h => (h.OwnerId != null && ids.Contains(h.OwnerId.Value)) || (h.EvidenceItemId != null && evidence.Contains(h.EvidenceItemId.Value)))
@@ -939,22 +1052,13 @@ internal static class AuditLogQueryExecutor
         ids.AddRange([.. evidence, .. holds, .. releases, .. prints]);
         var written = ids.Select(id => id.ToString("D")).ToList();
         ids.AddRange(await db.Cases.ReadToDecide(access).Where(c => ids.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken));
-        var incidents = await db.Incidents.ReadToDecide(access).Where(i => ids.Contains(i.Id)).Select(i => i.RecordNumber).ToListAsync(cancellationToken);
-        var arrests = await db.Arrests.ReadToDecide(access).Where(a => ids.Contains(a.Id)).Select(a => a.RecordNumber).ToListAsync(cancellationToken);
-        var citations = await db.Citations.ReadToDecide(access).Where(c => ids.Contains(c.Id)).Select(c => c.RecordNumber).ToListAsync(cancellationToken);
-        var agencyId = access.AgencyId;
-        var row = Expression.Parameter(typeof(AuditLogReadModel), "x");
-        Expression Of(Expression<Func<AuditLogReadModel, bool>> test) => new ParameterSwap(test.Parameters[0], row).Visit(test.Body);
-        var open = Of(x => !ids.Contains(x.AggregateId) && (x.RestrictedRecordId == null || !ids.Contains(x.RestrictedRecordId.Value))
-            && (x.RestrictedRecordId != null || x.RecordNumber == null || x.AgencyId != agencyId
-                || !((x.RecordType == RestrictableRecordTypes.Incident && incidents.Contains(x.RecordNumber.Value))
-                     || (x.RecordType == RestrictableRecordTypes.Arrest && arrests.Contains(x.RecordNumber.Value))
-                     || (x.RecordType == RestrictableRecordTypes.Citation && citations.Contains(x.RecordNumber.Value)))));
-        if (withPayload)
-            open = Expression.AndAlso(open, Of(x => !written.Any(id => x.Payload.Contains(id))));
-        if (pseudonyms.WithholdsNameRows)
-            open = Expression.OrElse(open, Of(AuditLogNameRows.AboutAName(db)));
-        return query.Where(Expression.Lambda<Func<AuditLogReadModel, bool>>(open, row));
+        return new SealedNames(ids, written, access.AgencyId, new Dictionary<string, List<long>>
+        {
+            [RestrictableRecordTypes.Incident] = await db.Incidents.ReadToDecide(access).Where(i => ids.Contains(i.Id)).Select(i => i.RecordNumber).ToListAsync(cancellationToken),
+            [RestrictableRecordTypes.Arrest] = await db.Arrests.ReadToDecide(access).Where(a => ids.Contains(a.Id)).Select(a => a.RecordNumber).ToListAsync(cancellationToken),
+            [RestrictableRecordTypes.Citation] = await db.Citations.ReadToDecide(access).Where(c => ids.Contains(c.Id)).Select(c => c.RecordNumber).ToListAsync(cancellationToken),
+            [RestrictableRecordTypes.FieldContact] = await db.FieldContacts.ReadToDecide(access).Where(c => ids.Contains(c.Id)).Select(c => c.RecordNumber).ToListAsync(cancellationToken),
+        });
     }
 
     /// <param name="recordType">Only records of this type; null for every type.</param>
