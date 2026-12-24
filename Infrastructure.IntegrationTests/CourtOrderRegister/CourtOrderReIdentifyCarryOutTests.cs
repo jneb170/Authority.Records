@@ -106,8 +106,18 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Equal((toTheJail, r.ArrestId, r.WitnessId), (left.Id, left.RecordId, Assert.Single(left.People).NameId));
         // What the message said named the other, and is gone.
         Assert.Empty(await db.InterfaceSentContents.IgnoreQueryFilters().AsNoTracking().ToListAsync());
-        // So is what the jail said back: its number leads to the other there.
+        // So is what the jail said back: its number leads to the other there. It is not told of the order, so what it says next is of them too, and is not put beside the
+        // arrest until it has a message about the arrest as it is now.
         Assert.Empty(await db.InterfaceOutsideReferences.IgnoreQueryFilters().AsNoTracking().ToListAsync());
+        var jail = await db.InterfaceConnections.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        var forgotten = await db.InterfaceSendStates.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        Assert.Equal((1L, null, null, null), (forgotten.Messages, forgotten.SentMessageId, forgotten.SentReference, forgotten.SentDigest));
+        Assert.Null(await JailSaysAsync(jail, r.ArrestId, "26-000001"));
+        var state = await db.InterfaceSendStates.IgnoreQueryFilters().SingleAsync();
+        state.Raise(DateTime.UtcNow);
+        HandOver(state, "TX-2");
+        await db.SaveChangesAsync();
+        Assert.Equal("26-000007", await JailSaysAsync(jail, r.ArrestId, "26-000007"));
         Assert.Equal(["Taken from the till.", "[redacted] was found behind the shed."], (await db.Narratives.Select(n => n.Content).ToListAsync()).Order(StringComparer.Ordinal));
 
         // Found under whoever it is of, and not under the other; the decisions about details are gone with the need for them.
@@ -137,7 +147,9 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         db.InterfaceLedgerEntries.Add(entry);
         db.InterfaceSentContents.Add(InterfaceSentContent.For(
             InterfaceSendState.Due(connection, "arrest-for-booking", RestrictableRecordTypes.Arrest, arrestId, DateTime.UtcNow), entry.MessageId!.Value, [1, 2, 3], DateTime.UtcNow));
-        db.InterfaceOutsideReferences.Add(OutsideReference(connection, arrestId));
+        var state = HandedOver(connection, arrestId, "TX-1");
+        db.InterfaceSendStates.Add(state);
+        db.InterfaceOutsideReferences.Add(OutsideReference(state));
         await db.SaveChangesAsync();
         return entry.Id;
     }

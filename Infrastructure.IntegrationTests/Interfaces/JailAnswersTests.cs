@@ -90,10 +90,11 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
         // Never a field of the arrest (D24): neither the number an officer types nor the arrest's version moves.
         Assert.Null((await Send(new GetArrestTrackingQuery(arrest)))!.BookingNumber);
         Assert.Equal(before, await VersionOfAsync(arrest));
-        // The audit trail says that one came and from which message, and never the number.
-        var audited = Assert.Single(await AuditRowsAsync("ArrestOutsideReferenceReceived"));
-        Assert.Contains(Jail.Taken(connection.Id).Single().ToString(), audited.Payload);
-        Assert.All(Logs.Lines.Append(audited.Message).Append(audited.Payload), text => Assert.DoesNotContain(number, text));
+        // It is kept with the message whose answer it came in, which the audit trail has; neither a log line nor an audit row says it.
+        Assert.Equal(Jail.Taken(connection.Id).Single(), (await StoredAsync()).Single().MessageId);
+        await using (var db = CreateDb())
+            Assert.All(Logs.Lines.Concat((await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().ToListAsync()).Select(a => a.Message + a.Payload)),
+                text => Assert.DoesNotContain(number, text));
 
         // A correction brings the same number, which is no news.
         await CorrectAsync(arrest, 5);
@@ -136,6 +137,7 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
     [InlineData("there")]
     [InlineData("older")]
     [InlineData("sealed")]
+    [InlineData("back from an old backup")]
     [InlineData("deleted by an order")]
     [InlineData("never sent")]
     [InlineData("another connection's")]
@@ -151,6 +153,9 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
                 break;
             case "sealed":
                 await MarkAsync(arrest, RecordRestrictions.Sealed);
+                break;
+            case "back from an old backup":
+                await MarkAsync(arrest, RecordRestrictions.HeldForCourtOrder);
                 break;
             case "deleted by an order":
                 await using (var db = CreateDb())
@@ -169,6 +174,7 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
                 break;
         }
         var before = (await StoredAsync()).Where(r => r.Kind == InterfaceReferenceKind.CustodyStatus).Select(r => r.Value).ToList();
+        var audited = await AuditedAsync();
 
         var message = await CallsInAsync(connection, Says(about, "temporarily-out", ago: which == "older" ? TimeSpan.FromMinutes(5) : default), "a");
 
@@ -176,6 +182,14 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
         Assert.True(message.ContentClearedUtc is not null && await StoredContentAsync(message.Id) is null);
         Assert.Equal(which == "there" ? ["temporarily-out"] : before, (await StoredAsync()).Where(r => r.Kind == InterfaceReferenceKind.CustodyStatus).Select(r => r.Value));
         Assert.All(Logs.Lines, line => Assert.DoesNotContain(about.ToString("N"), line));
+        // Nor does the audit trail: a row for the ones that were used would tell which were not.
+        Assert.Equal(audited, await AuditedAsync());
+    }
+
+    private async Task<int> AuditedAsync()
+    {
+        await using var db = CreateDb();
+        return await db.AuditLogReadModels.IgnoreQueryFilters().CountAsync() + await db.OutboxMessages.IgnoreQueryFilters().CountAsync();
     }
 
     [Theory]

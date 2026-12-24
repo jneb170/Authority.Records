@@ -47,8 +47,11 @@ public static class JailCustodyStatuses
 /// </summary>
 /// <remarks>
 /// <para>
-/// The newest wins, by the other system's own time and not by the order the messages came in. What it said before is not kept: the record's audit
-/// trail says when each kind was received, never what it was.
+/// The newest wins, by the other system's own time and not by the order the messages came in. What it said before is not kept.
+/// </para>
+/// <para>
+/// It raises no event, so the audit trail has no row that says which record it was put beside: the trail has a row for each message received (PR 11), and one
+/// more for those that were used would tell its reader which were dropped, and a record that a court took is why one is. The row itself names the message.
 /// </para>
 /// <para>
 /// It is made only for a record the same connection was sent (<see cref="InterfaceSendState"/>), so a connection can say nothing of a record it was
@@ -140,6 +143,5 @@ public sealed class InterfaceOutsideReference : AggregateRoot, IMultiTenant, IAg
         AsOfUtc = asOfUtc;
         MessageId = messageId;
         ReceivedUtc = nowUtc;
-        AddDomainEvent(new ArrestOutsideReferenceReceivedDomainEvent(Id, RecordId, Kind.ToString(), ConnectionId, messageId, JurisdictionId, AgencyId));
     }
 }

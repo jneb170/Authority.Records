@@ -597,7 +597,6 @@ public static class CourtOrderStoreCatalog
         "ArrestCreated", "ArrestDetailsUpdated", "ArrestFinalized", "ArrestAmended", "ArrestSoftDeleted", "ArrestRestored",
         "ArrestReviewSubmitted", "ArrestReviewWithdrawn", "ArrestReviewReturned", "ArrestReviewApproved",
         "ArrestChargeLinked", "ArrestChargeChanged", "ArrestChargeUnlinked", "ArrestLinkedToIncident", "ArrestUnlinkedFromIncident",
-        "ArrestOutsideReferenceReceived",
         "CitationCreated", "CitationDetailsUpdated", "CitationIssued", "CitationSoftDeleted", "CitationRestored",
         "CitationChargeLinked", "CitationChargeUnlinked", "CitationLinkedToIncident", "CitationUnlinkedFromIncident",
         "CaseOpened", "CaseAssigned", "CaseUnassigned", "CaseScreened", "CaseActivityStruck", "CaseTaskChanged", "CaseTaskCompleted", "CaseTaskCancelled",

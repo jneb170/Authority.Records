@@ -97,6 +97,7 @@ internal sealed partial class CourtOrderRemoval(
             while (await CourtOrderGather.TakeSharedAsync(db, _walk, _taken, _keptNarratives, cancellationToken))
             {
             }
+            await ForgetSendsAsync(cancellationToken);
 
             CheckOtherLines();
             CheckOnlyJournaledRecords();
@@ -577,7 +578,8 @@ internal sealed partial class CourtOrderRemoval(
         var reported = _taken.Ids("Arrests").Count + _taken.Ids("Citations").Count + _taken.Ids("Incidents").Count + _reportsCleared.Count > 0 || OfAnother().Any();
         if ((reported && await CourtOrderGather.PreparingAsync(db, order.AgencyId, cancellationToken))
             || await CourtOrderGather.NamedInContentAsync(db, _tables, _taken, order.AgencyId, cancellationToken)
-            || await IsPersonThereAsync(cancellationToken))
+            || await IsPersonThereAsync(cancellationToken)
+            || await WasSomethingSaidAsync(cancellationToken))
             throw Moved();
     }
 

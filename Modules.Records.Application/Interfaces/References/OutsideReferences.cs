@@ -35,15 +35,17 @@ public static class OutsideReferences
 
     /// <summary>
     /// One thing the connection of <paramref name="state"/> says of its record, unless something newer is held. The send state is saved with it: an order that removes the
-    /// record at the same moment removes the state too, so this save fails, and no row is left of a record that is gone.
+    /// record at the same moment removes the state too, so this save fails, and no row is left of a record that is gone. An order that takes a person off a record that
+    /// stays has the state forget what was sent, for the same reason: what they say is of that person until they have a message about the record as it is now.
     /// </summary>
     public static async Task SayAsync(
         IApplicationDbContext db, InterfaceSendState state, InterfaceReferenceKind kind, string value, DateTime asOfUtc, Guid messageId, DateTime nowUtc,
         CancellationToken cancellationToken)
     {
-        // Nothing is added to a record that a court closed.
-        if (state.Messages == 0 || await db.RestrictedRecords.AsNoTracking()
-                .AnyAsync(r => r.RecordId == state.RecordId && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0, cancellationToken))
+        // Nothing is added to a record that a court closed, nor to one that a restored backup brought back.
+        const int closed = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder);
+        if (!InterfaceHandedOver.Of(state).TheyMayHaveIt
+            || await db.RestrictedRecords.AsNoTracking().AnyAsync(r => r.RecordId == state.RecordId && (r.Restrictions & closed) != 0, cancellationToken))
             return;
         var held = await db.InterfaceOutsideReferences.IgnoreQueryFilters([QueryFilterNames.Agency])
             .SingleOrDefaultAsync(r => r.ConnectionId == state.ConnectionId && r.JurisdictionId == state.JurisdictionId && r.AgencyId == state.AgencyId

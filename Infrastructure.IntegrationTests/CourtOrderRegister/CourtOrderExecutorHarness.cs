@@ -19,6 +19,7 @@ using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Interfaces.References;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
@@ -381,12 +382,39 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
     /// <summary>
     /// The booking number that a jail gave an arrest it was sent (roadmap 1G.0 PR 13b), as the interface engine writes it.
     /// </summary>
-    protected static InterfaceOutsideReference OutsideReference(InterfaceConnection connection, Guid arrestId, string number = "26-000001")
+    protected static InterfaceOutsideReference OutsideReference(InterfaceConnection connection, Guid arrestId, string number = "26-000001") =>
+        OutsideReference(HandedOver(connection, arrestId), number);
+
+    internal static InterfaceOutsideReference OutsideReference(InterfaceSendState state, string number = "26-000001") =>
+        InterfaceOutsideReference.Of(state, InterfaceReferenceKind.BookingNumber, number, DateTime.UtcNow, Guid.NewGuid(), DateTime.UtcNow);
+
+    /// <summary>Where an arrest stands with a jail that was handed it, once it answered with <paramref name="reference"/>, or while the message is on its way.</summary>
+    internal static InterfaceSendState HandedOver(InterfaceConnection connection, Guid arrestId, string? reference = null)
     {
         var state = InterfaceSendState.Due(connection, "arrest-for-booking", RestrictableRecordTypes.Arrest, arrestId, DateTime.UtcNow);
+        HandOver(state, reference);
+        return state;
+    }
+
+    protected static void HandOver(InterfaceSendState state, string? reference = null)
+    {
         state.Claim(3, DateTime.UtcNow);
         state.HandOver("a");
-        return InterfaceOutsideReference.Of(state, InterfaceReferenceKind.BookingNumber, number, DateTime.UtcNow, Guid.NewGuid(), DateTime.UtcNow);
+        if (reference is not null)
+            state.Delivered(1, reference, DateTime.UtcNow);
+    }
+
+    /// <summary>The jail says something of the arrest: the booking number it is shown with then, or null where nothing was put beside it.</summary>
+    protected async Task<string?> JailSaysAsync(InterfaceConnection connection, Guid arrestId, string number)
+    {
+        await using var db = CreateDb();
+        using (SystemAccess.Begin())
+        {
+            var state = await db.InterfaceSendStates.IgnoreQueryFilters().SingleAsync(s => s.ConnectionId == connection.Id && s.RecordId == arrestId);
+            await OutsideReferences.SayAsync(db, state, InterfaceReferenceKind.BookingNumber, number, DateTime.UtcNow, Guid.NewGuid(), DateTime.UtcNow, CancellationToken.None);
+            await db.SaveChangesAsync();
+        }
+        return (await db.InterfaceOutsideReferences.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(r => r.ConnectionId == connection.Id && r.RecordId == arrestId))?.Value;
     }
 
     /// <summary>

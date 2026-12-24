@@ -27,7 +27,7 @@ public class InterfaceOutsideReferenceTests
         InterfaceOutsideReference.Of(state ?? State(), InterfaceReferenceKind.BookingNumber, "26-008812", Start, First, Start.AddMinutes(1));
 
     [Fact]
-    public void It_is_of_the_record_and_the_connection_that_was_sent_it_and_its_event_never_says_what_it_is()
+    public void It_is_of_the_record_and_the_connection_that_was_sent_it_and_raises_no_event()
     {
         var state = State();
         var reference = Number(state);
@@ -35,9 +35,7 @@ public class InterfaceOutsideReferenceTests
         Assert.Equal((state.JurisdictionId, state.AgencyId, state.ConnectionId, state.RecordType, state.RecordId),
             (reference.JurisdictionId, reference.AgencyId, reference.ConnectionId, reference.RecordType, reference.RecordId));
         Assert.Equal(("26-008812", Start, First, Start.AddMinutes(1)), (reference.Value, reference.AsOfUtc, reference.MessageId, reference.ReceivedUtc));
-        var said = Assert.IsType<ArrestOutsideReferenceReceivedDomainEvent>(Assert.Single(reference.DomainEvents));
-        Assert.Equal((state.RecordId, "BookingNumber", state.ConnectionId, First), (said.ArrestId, said.Kind, said.ConnectionId, said.MessageId));
-        Assert.DoesNotContain("26-008812", said.ToString());
+        Assert.Empty(reference.DomainEvents); // each would be an audit row, and tell which messages were dropped
     }
 
     [Fact]

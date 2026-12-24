@@ -483,8 +483,9 @@ public sealed class OutboundDeliveryWorker(
                 var state = await StateAsync(db, served, stateId, timeout.Token);
                 if (state is not null && state.TryId == tryId)
                     end(state, Now);
-                // What the other system calls the person is so whichever try asked it (D24).
-                if (state is not null && messageId is { } ours && outcome?.BookingNumber is { } number)
+                // What the other system calls the person is so whichever try asked it (D24), as long as this is the message they have: an order that took
+                // the person off the arrest while it was on its way had the state forget it.
+                if (state is not null && messageId is { } ours && (state.SentMessageId == ours || state.PendingMessageId == ours) && outcome?.BookingNumber is { } number)
                     await OutsideReferences.SayAsync(db, state, InterfaceReferenceKind.BookingNumber, number, Now, ours, Now, timeout.Token);
                 // The last line that tells of the message: it can have left twice, long apart (InterfaceLedger.TellsOfAsync).
                 if (state is not null && answer is { } said && await db.InterfaceLedgerEntries.IgnoreQueryFilters()

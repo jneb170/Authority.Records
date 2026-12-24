@@ -130,7 +130,7 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
         var held = await JsonAsync(await host.CallAsync($"/api/v1/systems/messages/{bad}", key, host.NextAddress()));
         Assert.Equal(("ValueNotRead", true), (held.GetProperty("problem").GetString(), held.GetProperty("sendAgain").GetBoolean()));
         // What an arrest is sent with is ours to send, and never a jail's.
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.HandInAsync(key, Json("{}"), path: "/api/v1/systems/messages/arrest-for-booking")).StatusCode);
+        Assert.Equal("message-type-not-allowed", await CodeAsync(await host.HandInAsync(key, Json("{}"), path: "/api/v1/systems/messages/arrest-for-booking"), HttpStatusCode.Forbidden));
     }
 
     [Fact]
