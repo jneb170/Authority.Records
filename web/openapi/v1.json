@@ -1952,6 +1952,18 @@
         ],
         "type": "object"
       },
+      "AreaRederiveDto": {
+        "properties": {
+          "reports": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reports"
+        ],
+        "type": "object"
+      },
       "AreaVersionDto": {
         "properties": {
           "activatedAtUtc": {
@@ -2042,6 +2054,13 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "reportsToRederive": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "status": {
@@ -2828,6 +2847,12 @@
           "agencyId": {
             "format": "uuid",
             "type": "string"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAreaDto"
+            },
+            "type": "array"
           },
           "arrestNum": {
             "default": "",
@@ -7861,6 +7886,12 @@
           "agencyId": {
             "format": "uuid",
             "type": "string"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAreaDto"
+            },
+            "type": "array"
           },
           "atTimeOfName": {
             "oneOf": [
@@ -17728,6 +17759,12 @@
             },
             "type": "array"
           },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAreaDto"
+            },
+            "type": "array"
+          },
           "awaitsReview": {
             "type": "boolean"
           },
@@ -20965,6 +21002,12 @@
           "agencyId": {
             "format": "uuid",
             "type": "string"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAreaDto"
+            },
+            "type": "array"
           },
           "arrestCount": {
             "format": "int32",
@@ -42994,6 +43037,36 @@
         ],
         "type": "object"
       },
+      "RederiveAreasRequest": {
+        "properties": {
+          "fromDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "fromDate",
+          "toDate",
+          "reason"
+        ],
+        "type": "object"
+      },
       "RegionAgencyDto": {
         "properties": {
           "agencyId": {
@@ -44814,6 +44887,58 @@
         },
         "required": [
           "networks"
+        ],
+        "type": "object"
+      },
+      "ReportAreaDto": {
+        "properties": {
+          "areaCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "areaName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "layerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "layerKind": {
+            "type": "string"
+          },
+          "layerName": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "retro": {
+            "type": "boolean"
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "layerId",
+          "layerKind",
+          "layerName",
+          "versionId",
+          "effectiveOn",
+          "method",
+          "retro",
+          "areaCode",
+          "areaName"
         ],
         "type": "object"
       },
@@ -59814,6 +59939,48 @@
         ]
       }
     },
+    "/api/v1/area-layers/{id}/rederive": {
+      "post": {
+        "description": "Needs admin.geofile. Another agency's layer is a 404. For a mistake in a boundary file, put right by putting another version in force from a past date: that alone moves no report. fromDate and toDate are the first and last day the reports happened, and reason, required, is up to 500 characters. 202: it is done in the background, within seconds for a few thousand reports, and what each report said before is kept. reports is how many of them you can see; those you cannot are gone over too and not counted. One at a time for a layer (422 area.rederive-waiting); 422 area.rederive-none-in-force when the layer has no boundaries in force yet. Refused in the demo (422 area.rederive-demo). Audited, with the reason.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RederiveAreasRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AreaRederiveDto"
+                }
+              }
+            },
+            "description": "Accepted"
+          }
+        },
+        "summary": "Work out again which area the reports of some days are in, by the boundaries as they are now",
+        "tags": [
+          "Area layers"
+        ]
+      }
+    },
     "/api/v1/area-layers/{id}/versions": {
       "get": {
         "description": "Needs location.read. Another agency's layer is a 404. The version in force on a day is the latest one put in force whose effectiveOn is not after that day. status is Draft, Active (the one put in force with the latest date) or Superseded; one replaced by another of the same date (replacedByVersionId) is in force on no day. farFromAgency says that its areas lie more than 100 km from the map start the agency has set; false when it has set none.",
@@ -59985,7 +60152,7 @@
     },
     "/api/v1/area-layers/{id}/versions/{versionId}/activate": {
       "post": {
-        "description": "Needs admin.geofile. Another agency's layer is a 404. Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, 409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft, and 409 concurrency means that somebody else changed the layer or its versions at the same moment. Reports already written keep the areas they have. Audited.",
+        "description": "Needs admin.geofile. Another agency's layer is a 404. Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, 409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft, and 409 concurrency means that somebody else changed the layer or its versions at the same moment. Reports already written keep the areas they have: reportsToRederive says how many of those you can see a re-derive would place by this version. Audited.",
         "parameters": [
           {
             "in": "path",

@@ -199,8 +199,9 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
             "Statelabel DL5550001", "FBI5550002", "LOC5550003", "1 First Ln", "2 Second Ln", "512-555-0101 ext. 11", "512-555-0102 ext. 12", "512-555-0103 ext. 13",
             "1HGCM82633A004352", "Vehicleremark");
         Assert.DoesNotContain("123-45-6789", rest);
-        // StopDataMissing and TrackingMissing are worked out for the agency's officers and are nothing the arrest holds.
-        Assert.Equal(36, typeof(ArrestDto).GetProperties().Length);
+        // StopDataMissing and TrackingMissing are worked out for the agency's officers and are nothing the arrest holds. Its areas (roadmap 1.12) are
+        // worked out by the agency's map from its address and day, which are printed.
+        Assert.Equal(37, typeof(ArrestDto).GetProperties().Length);
         // The rest of the charge line and the numbers are in the arrest's own report, before this section.
         Holds(rest, "family violence", "Jailsystem: booking number", "26-JAILSAYS, since", "Jailsystem: custody status", "Released, since 01/11/2026 12:15 CST");
         Holds(Text(package.Sections), "BOOK118", "123456789X", "05123456", "A001", "01/09/2026");
@@ -298,8 +299,8 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
 
         Assert.Contains("Issued without something the law requires of a citation", Text([report.Sections[0]]));
         Holds(Rest(report, "Citation CT-26-CO1"), "From a motor vehicle stop");
-        // StopDataMissing is worked out for the agency's officers and is nothing the citation holds.
-        Assert.Equal((34, 6, 9, 2, 17), (typeof(CitationDto).GetProperties().Length, typeof(CitationOfficerProfileDto).GetProperties().Length,
+        // StopDataMissing is worked out for the agency's officers and is nothing the citation holds; its areas are worked out from what is printed.
+        Assert.Equal((35, 6, 9, 2, 17), (typeof(CitationDto).GetProperties().Length, typeof(CitationOfficerProfileDto).GetProperties().Length,
             typeof(CitationVehicleDto).GetProperties().Length, typeof(CitationTexasDetailsDto).GetProperties().Length,
             typeof(CitationOffenseDetailsDto).GetProperties().Length));
     }
