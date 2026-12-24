@@ -1,8 +1,9 @@
 // What to ask the location index for when the user types a whole address ("909 E 14th St"). The server matches
-// `addressContains` as a contains on the bare street name, or on "number street name" as one string, so a typed
-// direction or street type finds nothing ("909 14th" works, "909 E 14th St" does not). The typed text is still asked
-// for, first (a place's common name, or a street stored with its direction and type), followed by the same address
-// with the direction and type taken off, the way the new-location duplicate check asks (`matchStreet`).
+// `addressContains` on the street name, on "number street name" as the street is stored, on either street of an
+// intersection and on the place's names, and a street alone however it is written ("East 14th Street"). A number with a
+// direction or type that is stored apart from the name still finds nothing ("909 14th" works, "909 E 14th St" does not).
+// So the typed text is asked for first, followed by the same address with the direction and type taken off, the way the
+// new-location duplicate check asks (`matchStreet`).
 import { matchStreet } from './streetName';
 
 /** The searches for what was typed: the text itself first, then the number and bare street name; each once. */

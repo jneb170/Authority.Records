@@ -50,6 +50,12 @@ internal sealed class LocationConfiguration : IEntityTypeConfiguration<Location>
         builder.Property(x => x.GeocodeQuality).HasMaxLength(20);
         builder.Property(x => x.CoordinatesUnreadable).IsRequired().HasDefaultValue(false);
 
+        // The match keys (D31): derived, so nullable; LocationMatchKeysBackfill fills those of rows from before them.
+        builder.Property(x => x.StreetKey).HasMaxLength(LocationMatchKeys.MaxLength);
+        builder.Property(x => x.CrossStreetKey).HasMaxLength(LocationMatchKeys.MaxLength);
+        builder.Property(x => x.CityKey).HasMaxLength(LocationMatchKeys.MaxLength);
+        builder.Property(x => x.UnitKey).HasMaxLength(LocationMatchKeys.MaxLength);
+
         builder.HasMany(x => x.PlaceNames).WithOne().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(nameof(Location.PlaceNames)).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Ignore(x => x.AllPlaceNames);
@@ -60,6 +66,9 @@ internal sealed class LocationConfiguration : IEntityTypeConfiguration<Location>
         builder.HasIndex(x => new { x.JurisdictionId, x.CommonPlaceName });
         builder.HasIndex(x => new { x.JurisdictionId, x.Zip });
         builder.HasIndex(x => new { x.JurisdictionId, x.StateId });
+        // Duplicate matching looks a street up by its key, an intersection's streets in either order.
+        builder.HasIndex(x => new { x.JurisdictionId, x.StreetKey, x.StreetNumberValue });
+        builder.HasIndex(x => new { x.JurisdictionId, x.CrossStreetKey });
     }
 }
 
@@ -77,6 +86,10 @@ internal sealed class LocationPlaceNameConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.Name).HasMaxLength(LocationPlaceName.NameMaxLength).IsRequired();
 
+        builder.Property(x => x.NameKey).HasMaxLength(LocationMatchKeys.MaxLength);
+
         builder.HasIndex(x => new { x.LocationId, x.SortOrder }).IsUnique();
+        // The search box looks for a word anywhere in a place's names (1.14 D7); the index serves equality too.
+        builder.HasIndex(x => x.NameKey).HasMethod("gin").HasOperators("gin_trgm_ops");
     }
 }

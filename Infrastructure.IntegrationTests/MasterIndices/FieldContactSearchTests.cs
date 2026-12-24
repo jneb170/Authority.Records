@@ -17,6 +17,7 @@ using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.FieldContacts;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
@@ -468,6 +469,33 @@ public sealed class FieldContactSearchTests : FieldContactHarness
         ActInRole(RoleNames.Officer, With(RoleNames.Officer, Permissions.RecordsPseudonym));
         Assert.Equal([victim], await NamesAsync("Pseudovictim"));
         Assert.Contains(apart.Id, await FoundAsync(new(Name: "Pseudovictim")));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12 PR 4: the address box reads the names of places too, and answers with no contact to a name that says whose place it
+    /// is, while the street still finds it.
+    /// </summary>
+    [Fact]
+    public async Task The_address_box_finds_a_contact_at_a_protected_persons_place_by_its_street_and_not_by_its_name()
+    {
+        var (_, incident, _, other, _) = await VictimAsync();
+        var place = new LocationFactory().Create(JurisdictionId, "Harborview", "Galveston", streetNumber: "4512", commonPlaceName: "Pseudovictim ranch");
+        await using (var db = CreateDb())
+        {
+            db.Locations.Add(place);
+            await db.SaveChangesAsync();
+            await db.Incidents.Where(i => i.Id == incident).ExecuteUpdateAsync(s => s.SetProperty(i => i.LocationId, place.Id));
+        }
+        var there = await CreateAsync(await EntryAsync(persons: Named(other)) with { LocationId = place.Id });
+
+        ActWith(OfficerWithout(Permissions.RecordsPseudonym));
+        Assert.Empty(await FoundAsync(new(AddressContains: "pseudovictim")));
+        Assert.Empty(await FoundAsync(new(AddressContains: "harborview pseudovictim")));
+        Assert.Equal([there.Id], await FoundAsync(new(AddressContains: "4512 harborview")));
+
+        ActInRole(RoleNames.Officer, With(RoleNames.Officer, Permissions.RecordsPseudonym));
+        Assert.Equal([there.Id], await FoundAsync(new(AddressContains: "pseudovictim")));
+        Assert.DoesNotContain("pseudovictim", LastRow(nameof(SearchFieldContactsQuery)).Payload, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
