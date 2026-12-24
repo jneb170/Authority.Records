@@ -2,7 +2,9 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
@@ -15,7 +17,9 @@ using Modules.Records.Application.Interfaces.Systems;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.UI.Api.Systems;
+using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Interfaces.Keys;
+using Shared.Infrastructure.Persistence;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 using static Modules.Records.UI.Tests.Api.Systems.SystemsMessageHost;
 
@@ -288,6 +292,89 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
                 Assert.DoesNotContain(secret, rest, StringComparison.Ordinal);
         }
     }
+
+    /// <summary>
+    /// What a jail says is of an arrest it was sent, and counted beside what was sent it can tell of a line that is kept from the reader for a court
+    /// order: so its calls are in the audit log for who carries such orders out and reads their register, and for nobody else.
+    /// </summary>
+    [Fact]
+    public async Task A_jails_calls_are_left_out_of_the_audit_log_for_who_is_not_told_of_court_orders()
+    {
+        const string custody = "/api/v1/systems/messages/custody-status";
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        // No default role is told of court orders and reads the log: somebody of the records unit who audits is.
+        var records = await host.CreateUserAsync(RoleNames.Records, agency);
+        await UseAsync(async services =>
+        {
+            var users = services.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True((await users.AddToRoleAsync((await users.FindByIdAsync(records.UserId.ToString()))!, RoleNames.Auditor)).Succeeded);
+        });
+        using var told = await host.SignedInAsync(records);
+
+        var jail = (await JsonAsync(await admin.PostAsync(Connections, new { connectorKey = "jail-https", name = $"Jail {Guid.NewGuid():N}"[..20] }),
+            HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await MoveAsync(admin, jail, "start-testing");
+        var testKey = await KeyAsync(admin, jail, "Test");
+        var good = SystemsContract.CustodyExampleJson().ToJsonString();
+        async Task<Guid> SendsAsync(string key, string body) =>
+            (await JsonAsync(await host.HandInAsync(key, Json(body), path: custody), HttpStatusCode.Accepted)).GetProperty("id").GetGuid();
+        var tested = await SendsAsync(testKey, good);
+        var key = await KeyAsync(admin, jail, "Live");
+        await LiveAsync(jail);
+
+        var (used, held) = (await SendsAsync(key, good), await SendsAsync(key, """{"record":"Arrest:5d2c9a1077f44a0e9b432f1f6b1e0c33","as-of":"2026-12-01T23:05:00-06:00","status":"gone home"}"""));
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.HandInAsync(key, Json("{}"), path: "/api/v1/systems/messages/arrest-for-booking")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.CallAsync($"/api/v1/systems/messages/{Guid.NewGuid()}", key, host.NextAddress())).StatusCode);
+
+        // A dispatch system's are about nothing of ours, refused ones too.
+        var dispatch = await host.DispatchAsync(admin);
+        await host.GoLiveAsync(admin, agency, dispatch);
+        var dispatchKey = await KeyAsync(admin, dispatch, "Live");
+        var call = await HandedInAsync(dispatchKey, Call("26-7", 1));
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.HandInAsync(dispatchKey, Json(good), path: custody)).StatusCode);
+
+        async Task<List<(Guid Id, Guid Record, string? Session, string Outcome, string Category)>> LogAsync(ApiClient client) =>
+            [.. (await JsonAsync(await client.PostAsync("/api/v1/audit/entries/search", new { source = AuditSources.Interface, pageSize = 200 }))).GetProperty("items").EnumerateArray()
+                .Select(i => (i.GetProperty("id").GetGuid(), i.GetProperty("aggregateId").GetGuid(), i.GetProperty("sessionId").GetString(), i.GetProperty("outcome").GetString()!, i.GetProperty("category").GetString()!))];
+        static string IdOf(string secret) => secret.Split('_')[2][..16];
+
+        // Before the worker has read it, and after.
+        foreach (var read in new[] { false, true })
+        {
+            if (read)
+                await host.ProcessInterfaceMessagesAsync();
+            var (all, some) = (await LogAsync(told), await LogAsync(admin));
+            Assert.Superset(new HashSet<Guid> { tested, used, held, call }, all.Select(r => r.Record).ToHashSet());
+            Assert.Equal(2, all.Count(r => r.Session == IdOf(key) && r.Outcome != AuditOutcomes.Succeeded));
+
+            var ofJail = some.Where(r => r.Session == IdOf(key) && r.Category != AuditCategories.Authentication).Select(r => r.Record).ToList();
+            Assert.Equal(read ? [held] : [], ofJail); // what waits for a person is told to all, as on the messages page
+            var kept = all.Where(r => r.Record == used || (r.Session == IdOf(key) && r.Category != AuditCategories.Authentication && !(read && r.Record == held))).ToList();
+            Assert.Equal(all.Except(kept).Order(), some.Order());
+            Assert.Contains(some, r => r.Session == IdOf(key) && r.Category == AuditCategories.Authentication); // that the key works
+            Assert.Contains(some, r => r.Record == tested);
+            Assert.Contains(some, r => r.Session == IdOf(dispatchKey) && r.Outcome != AuditOutcomes.Succeeded);
+        }
+
+        // Nor who looked at it since, which says that there is one.
+        await JsonAsync(await told.GetAsync($"/api/v1/interfaces/messages/{used}"));
+        async Task<bool> ViewedAsync(ApiClient client) =>
+            (await JsonAsync(await client.PostAsync("/api/v1/audit/entries/search", new { userId = records.UserId, pageSize = 200 }))).GetProperty("items").EnumerateArray()
+                .Any(i => i.GetProperty("aggregateId").GetGuid() == used);
+        Assert.Equal((true, false), (await ViewedAsync(told), await ViewedAsync(admin)));
+    }
+
+    private async Task UseAsync(Func<IServiceProvider, Task> use)
+    {
+        using var scope = host.Services.CreateScope();
+        await use(scope.ServiceProvider);
+    }
+
+    /// <summary>Live as its row says it: the agreement, address and secret that a jail's connection needs first have tests of their own.</summary>
+    private Task LiveAsync(Guid connection) => UseAsync(async services => Assert.Equal(1, await services.GetRequiredService<AppDbContext>()
+        .InterfaceConnections.IgnoreQueryFilters().Where(c => c.Id == connection)
+        .ExecuteUpdateAsync(set => set.SetProperty(c => c.Status, InterfaceConnectionStatus.Live))));
 
     [Fact]
     public async Task A_key_has_only_so_many_calls_under_way_at_once()

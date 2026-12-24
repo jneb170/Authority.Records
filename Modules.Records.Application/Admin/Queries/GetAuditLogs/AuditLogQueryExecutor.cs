@@ -8,6 +8,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Entities.Evidence;
 
@@ -24,7 +25,8 @@ internal static class AuditLogQueryExecutor
         CancellationToken cancellationToken,
         RecordAccess? linkAccess = null,
         ICurrentUserContext? currentUser = null,
-        IReadOnlyList<string>? identifierTokens = null)
+        IReadOnlyList<string>? identifierTokens = null,
+        IInterfaceConnectorRegistry? connectors = null)
     {
         var pageSize = Math.Clamp(request.PageSize, 1, ListPaging.MaxPageSize);
 
@@ -46,6 +48,10 @@ internal static class AuditLogQueryExecutor
         query = WithoutTheReadersOpensOf(seals, query, reader.UserId);
         var closed = await SealedNamesAsync(db, query, seals, reader, cancellationToken);
         query = await WithoutTheReadersChangesOfAsync(db, query, closed, pseudonyms, cancellationToken);
+        // Who marked a record Sensitive or Internal and who else may open it, which the record's own screen keeps from who took part in it.
+        query = await AuditLogRestrictionRows.WithoutThoseOfTheirRecordsAsync(db, query, reader, cancellationToken);
+        // What a jail says of our arrests, which the interface's own pages keep from who is not told of court orders.
+        query = await AuditLogInterfaceCalls.WithoutThoseAboutOurRecordsAsync(db, query, reader, connectors, cancellationToken);
 
         // Every row this reader may see, before any filter: where a change row's request is looked up (AccessOutcome), so
         // what is shown beside a row never comes from a row the reader could not list (D20).
@@ -90,7 +96,7 @@ internal static class AuditLogQueryExecutor
         var items = rows
             .Select(x =>
             {
-                var (linked, link, withheld, restricted, pseudonym, aboutName, isSealed, foundWithheld) = shownAs[x.Id];
+                var (linked, link, withheld, restricted, pseudonym, aboutName, isSealed, foundWithheld, aboutAccess) = shownAs[x.Id];
                 if (isSealed)
                     return AsSealed(x, ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames));
                 // Filed under the first name it found, which is never a protected victim where they were left out.
@@ -110,10 +116,11 @@ internal static class AuditLogQueryExecutor
                     x.UserId,
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
                     withheld ? WithheldMessage : aboutName ? AuditLogNameRows.WithheldMessage : restricted ? RestrictedMessage
-                        : pseudonym ? AuditLogPseudonyms.WithheldMessage : foundWithheld ? FoundWithheldMessage : x.Message,
+                        : pseudonym ? AuditLogPseudonyms.WithheldMessage : foundWithheld ? FoundWithheldMessage
+                        : aboutAccess ? AuditLogRestrictionRows.WithheldMessage : x.Message,
                     shownAs[x.Id].TextWithheld || HoldsDigests(x) ? string.Empty : x.Payload,
                     withheld || (linked && link!.Deleted),
-                    restricted || foundWithheld,
+                    restricted || foundWithheld || aboutAccess,
                     pseudonym,
                     x.Category,
                     x.Outcome,
@@ -155,10 +162,12 @@ internal static class AuditLogQueryExecutor
     /// (<see cref="FilteredByOneOf"/>). Never for what the reader asked for themselves (<see cref="AskedBy"/>).</param>
     /// <param name="FoundWithheld">It is a search that found, beside the record it is filed under, one a row about which would have its text
     /// withheld (<see cref="FindsAsync"/>).</param>
+    /// <param name="AboutAccess">It says who may or could open a record that was marked, by a mark the reader's role does not open
+    /// (<see cref="AuditLogRestrictionRows"/>), though the record itself is open to them.</param>
     private sealed record RowShown(
-        bool Linked, RecordLink? Link, bool Deleted, bool Restricted, bool Pseudonym, bool AboutName, bool Sealed, bool FoundWithheld)
+        bool Linked, RecordLink? Link, bool Deleted, bool Restricted, bool Pseudonym, bool AboutName, bool Sealed, bool FoundWithheld, bool AboutAccess)
     {
-        public bool TextWithheld => Deleted || Restricted || Pseudonym || AboutName || Sealed || FoundWithheld;
+        public bool TextWithheld => Deleted || Restricted || Pseudonym || AboutName || Sealed || FoundWithheld || AboutAccess;
     }
 
     /// <summary>What stands in place of a sealed record's type, for a reader who may not open it.</summary>
@@ -221,6 +230,7 @@ internal static class AuditLogQueryExecutor
         var onlyTheirOwn = rows.Where(r => nameRows.Contains(r.Id) && !FiledUnderNone(r)).ToDictionary(r => r.Id, r => new HashSet<Guid> { r.AggregateId });
         var restrictedNames = await RestrictedRowsAsync(db, AuditRowRecords.None with { Of = onlyTheirOwn }, reader, cancellationToken);
         var finds = await FindsAsync(db, rows, linkAccess, reader, pseudonyms, cancellationToken);
+        var accessRows = await AuditLogRestrictionRows.WithheldAsync(db, rows, reader, cancellationToken);
 
         var shown = new Dictionary<Guid, RowShown>(rows.Count);
         foreach (var x in rows)
@@ -245,7 +255,8 @@ internal static class AuditLogQueryExecutor
             var isSealed = (sealedRows.Contains(x.Id) && (!aboutName || AuditLogNameRows.FiledUnderWhatTheyFound.Contains(x.EventType)))
                 || finds[x.Id].Any(f => f.Sealed);
             var foundWithheld = !withheld && !aboutName && !restricted && !pseudonym && finds[x.Id].Any(f => f.TextWithheld);
-            shown[x.Id] = new RowShown(linked && !isSealed, link, withheld, restricted, pseudonym, aboutName, isSealed, foundWithheld);
+            var aboutAccess = !withheld && !aboutName && !restricted && !pseudonym && !foundWithheld && accessRows.Contains(x.Id);
+            shown[x.Id] = new RowShown(linked && !isSealed, link, withheld, restricted, pseudonym, aboutName, isSealed, foundWithheld, aboutAccess);
         }
         return shown;
     }
@@ -513,7 +524,7 @@ internal static class AuditLogQueryExecutor
     /// <summary>
     /// The rows of <paramref name="query"/> whose text <paramref name="matches"/>, among those whose text the page shows the
     /// reader (<see cref="ShownAsync"/>): a row whose message and payload are withheld from them (its record deleted,
-    /// restricted, tied to a victim's pseudonym they may not see past, or about a name) is never found by its text, so a match
+    /// restricted, tied to a victim's pseudonym they may not see past, about a name, or about who may open a record) is never found by its text, so a match
     /// never tells them what a withheld row says (roadmap 1.3 PR 4c, D39; roadmap 1.27 PR 3; D30). For a reader from whom nothing can be
     /// withheld, the match is the query's own. Otherwise the newest <see cref="SearchCheckLimit"/> matching rows are put to
     /// the page's rules; older ones are not found, and the reader narrows the dates to reach them.

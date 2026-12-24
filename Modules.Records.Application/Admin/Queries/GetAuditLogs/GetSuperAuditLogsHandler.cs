@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.ReadModels;
 
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
@@ -10,15 +11,18 @@ public sealed class GetSuperAuditLogsHandler : IRequestHandler<GetSuperAuditLogs
     private readonly IApplicationDbContext _db;
     private readonly IUserLookupService _userLookupService;
     private readonly ICurrentUserContext? _currentUser;
+    private readonly IInterfaceConnectorRegistry? _connectors;
 
     public GetSuperAuditLogsHandler(
         IApplicationDbContext db,
         IUserLookupService userLookupService,
-        ICurrentUserContext? currentUser = null)
+        ICurrentUserContext? currentUser = null,
+        IInterfaceConnectorRegistry? connectors = null)
     {
         _db = db;
         _userLookupService = userLookupService;
         _currentUser = currentUser;
+        _connectors = connectors;
     }
 
     public Task<AuditLogQueryResult> Handle(
@@ -43,6 +47,6 @@ public sealed class GetSuperAuditLogsHandler : IRequestHandler<GetSuperAuditLogs
 
         // No agency: every row tied to an incident with a victim pseudonym in force has its text withheld (roadmap 1.27 PR 3).
         return AuditLogQueryExecutor.ExecuteAsync(_db, query, request.Request, _userLookupService, managesAudit, cancellationToken,
-            currentUser: _currentUser);
+            currentUser: _currentUser, connectors: _connectors);
     }
 }
