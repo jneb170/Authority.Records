@@ -162,12 +162,12 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
     }
 
     /// <summary>
-    /// The arrest's own rows keep their text (the rulings of 7 December), but for what was typed in its review, which its screens show under
-    /// the incident's pseudonyms since the owner's ruling of 24 December: why an approved report was changed or its lock taken over, and what a
-    /// reviewer wrote, which only a refused attempt's row holds.
+    /// The arrest's own rows keep their text (the rulings of 7 December), but for why an approved report was changed or its lock taken over,
+    /// which its screens show under the incident's pseudonyms since the owner's ruling of 24 December. What a reviewer wrote is on no row, a
+    /// refused attempt's included, so those read as before.
     /// </summary>
     [Fact]
-    public async Task What_was_typed_in_an_arrests_review_is_withheld_as_its_screens_hide_it()
+    public async Task Why_an_arrest_report_was_changed_is_withheld_as_its_screens_hide_it()
     {
         var report = await ReportAsync();
         await using (var db = CreateDb())
@@ -179,17 +179,21 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         await Send(new TakeOverArrestLockCommand(report.ArrestId, "Alma Pseudovictim is waiting."));
         await Send(new ReleaseArrestLockCommand(report.ArrestId));
         await Assert.ThrowsAnyAsync<Exception>(() => Send(new ReturnArrestReportCommand(report.ArrestId, Guid.NewGuid(), "Ask Alma Pseudovictim.")));
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new ApproveArrestReportCommand(report.ArrestId, Guid.NewGuid(), "Alma Pseudovictim was asked.")));
         ActAs(UserA, AgencyA);
 
         var typed = (await RowsAsync()).Where(r => r.AggregateId == report.ArrestId && AuditLogPseudonyms.ArrestReviewRows.Contains(r.EventType)).ToList();
         // The amendment, the takeover and the amendment it opened.
-        Assert.Equal(3, typed.Count(ShowsTrueName));
+        Assert.Equal(3, typed.Count);
+        Assert.All(typed, r => Assert.True(ShowsTrueName(r), r.EventType));
         ActInRole(RoleNames.Command);
         var rows = (await RowsAsync()).ToDictionary(r => r.Id);
         Assert.All(typed, r => Assert.True(rows[r.Id].VictimPseudonymWithheld, r.EventType));
         Assert.DoesNotContain(rows.Values, ShowsTrueName);
-        await NeverFoundByTheirMessageAsync(typed.Where(ShowsTrueName).ToList());
-        // The rest of the arrest's own rows read in full.
+        await NeverFoundByTheirMessageAsync(typed);
+        // The rest of the arrest's own rows read in full, the refused decisions' among them.
+        foreach (var refused in new[] { nameof(ReturnArrestReportCommand), nameof(ApproveArrestReportCommand) })
+            Assert.False(Assert.Single(rows.Values, r => r.AggregateId == report.ArrestId && r.EventType == refused).VictimPseudonymWithheld, refused);
         Assert.Contains(rows.Values, r => r.AggregateId == report.ArrestId && !r.VictimPseudonymWithheld && r.RecordType == "Arrest");
     }
 

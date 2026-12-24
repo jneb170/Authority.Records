@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
-using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
-using Modules.Records.Application.Arrests.Review;
 using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.ReadModels;
@@ -49,8 +47,8 @@ internal sealed record AuditRowRecords(
 /// arrest's incidents, or names a field contact linked to it (roadmap 1.17), whose own screen shows its texts and the reasons
 /// typed on it under the incident's pseudonyms. An arrest's and a citation's own rows keep their text unless they name the
 /// incident (an arrest created for it, a link to it), as their own screens keep the true name (the owner's rulings of
-/// 7 December 2026), but for an arrest's that hold a review comment or an amendment reason (<see cref="ArrestReviewRows"/>), which
-/// its screens show under those incidents since the ruling of 24 December. The rows about name records are withheld together,
+/// 7 December 2026), but for an arrest's that hold an amendment reason (<see cref="ArrestReviewRows"/>), which its screens
+/// show under those incidents since the ruling of 24 December. The rows about name records are withheld together,
 /// whichever name they are about (<see cref="WithholdsNameRows"/>, <see cref="AuditLogNameRows"/>).
 /// The pseudonyms, the links, the cases and the copies are read past the tenant filters, only to decide, so the super-user's
 /// viewer, which has no agency, decides the same rows; a holder's grant covers only their own agency's incidents.
@@ -65,15 +63,14 @@ internal sealed class AuditLogPseudonyms
         "A victim on this record has a pseudonym. The details are shown only to those who may see the victim's name.";
 
     /// <summary>
-    /// The arrest's own rows that can hold what was typed in its review: why an approved report was changed, and what a reviewer wrote (the
-    /// row of the attempt keeps it where it was refused). A takeover's reason is an amendment's too, on an approved report.
+    /// The arrest's own rows that hold what was typed in its review: why an approved report was changed. A takeover's reason is an amendment's
+    /// too, on an approved report. No row holds what a reviewer wrote: the events of a decision leave it out, and the row of a refused request
+    /// to change a record keeps no criteria (<see cref="Common.Audit.AuditRequestRule.KeepsCriteria"/>).
     /// </summary>
     internal static readonly IReadOnlySet<string> ArrestReviewRows = new HashSet<string>(StringComparer.Ordinal)
     {
         AuditEventTypeFormatter.FromType(typeof(ArrestAmendmentStartedDomainEvent)),
         AuditEventTypeFormatter.FromType(typeof(LockOverriddenDomainEvent<Arrest>)),
-        nameof(StartArrestAmendmentCommand), nameof(TakeOverArrestLockCommand),
-        nameof(ApproveArrestReportCommand), nameof(ReturnArrestReportCommand),
     };
 
     private readonly RecordAccess? _reader;
