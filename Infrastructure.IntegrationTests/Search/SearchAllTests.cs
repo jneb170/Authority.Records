@@ -228,7 +228,7 @@ public sealed class SearchAllTests : MasterIndexHarness
         var nothing = await SearchAsync("26-ZZ99999");
         Assert.Empty(nothing.Groups);
         Assert.Equal(
-            [SearchKinds.Incident, SearchKinds.Arrest, SearchKinds.Citation, SearchKinds.Case, SearchKinds.Person, SearchKinds.Organization,
+            [SearchKinds.Incident, SearchKinds.Arrest, SearchKinds.Citation, SearchKinds.FieldContact, SearchKinds.Case, SearchKinds.Person, SearchKinds.Organization,
                 SearchKinds.Location, SearchKinds.Vehicle, SearchKinds.Property],
             nothing.SearchedKinds);
     }

@@ -74,14 +74,18 @@ public static class SearchKinds
     public const string Incident = "Incident";
     public const string Arrest = "Arrest";
     public const string Citation = "Citation";
+    public const string FieldContact = "FieldContact";
     public const string Case = "Case";
 
     /// <summary>Every kind, in the order D2 shows them for a term that is not a number.</summary>
     public static readonly IReadOnlyList<string> All =
-        [Person, Organization, Location, Vehicle, Property, Incident, Arrest, Citation, Case];
+        [Person, Organization, Location, Vehicle, Property, Incident, Arrest, Citation, FieldContact, Case];
 
-    /// <summary>The report kinds, shown first for a term that looks like a number (D2).</summary>
-    public static readonly IReadOnlyList<string> Reports = [Incident, Arrest, Citation, Case];
+    /// <summary>
+    /// The kinds found by a number of their own, shown first for a term that looks like a number (D2): the reports, their
+    /// cases and the field contacts (roadmap 1.17, D22).
+    /// </summary>
+    public static readonly IReadOnlyList<string> Reports = [Incident, Arrest, Citation, FieldContact, Case];
 
     public static bool IsKnown(string? kind) => kind is not null && All.Contains(kind, StringComparer.Ordinal);
 
@@ -95,6 +99,7 @@ public static class SearchKinds
         Incident => AuditSubjects.Incident,
         Arrest => AuditSubjects.Arrest,
         Citation => AuditSubjects.Citation,
+        FieldContact => AuditSubjects.FieldContact,
         Case => AuditSubjects.Case,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a search kind."),
     };
@@ -127,9 +132,9 @@ public sealed record SearchResultGroupDto(
 /// </summary>
 /// <param name="Kind">One of <see cref="SearchKinds"/>.</param>
 /// <param name="Title">What the record is called: a report's number (else "#" and its record number), a location's street line.</param>
-/// <param name="Details">The row's other lines, in order (a report's other numbers, a location's place name and city).</param>
-/// <param name="Date">A report's date (occurred, arrested, issued, a case's incident occurred), on the agency's calendar.</param>
-/// <param name="Status">A report's status; a citation's Issued or Pending.</param>
+/// <param name="Details">The row's other lines, in order (a report's other numbers, a location's place name and city, a field contact's kind and reason).</param>
+/// <param name="Date">A report's or field contact's date (occurred, arrested, issued, contacted, a case's incident occurred), on the agency's calendar.</param>
+/// <param name="Status">A report's status; a citation's Issued or Pending; where a field contact stands, in its list's words.</param>
 /// <param name="MatchedOn">What the term matched, in words ("Incident number", "Record number", "Address", "Sounds like").</param>
 /// <param name="SoundsLike">A person found only by how the name sounds (D5), listed after the exact matches.</param>
 /// <param name="Pseudonym">
