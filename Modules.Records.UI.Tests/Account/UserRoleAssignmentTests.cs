@@ -51,6 +51,10 @@ public sealed class UserRoleAssignmentTests : IDisposable
             services.AddScoped<ISeparationOfDuties>(sp => new SeparationOfDuties(_grants, sp.GetRequiredService<IUserRoleStore>(), new AgencyDays(),
                 (agency, _) => Task.FromResult(new AgencySeparation(agency,
                     [SeparationRules.UserAdminRestrictedIn(_restrictedModes.GetValueOrDefault(agency, SeparationModes.Warn))]))));
+            // The last-administrator rule (1.3R, R14), whose turns this process has to itself on SQLite.
+            services.AddSingleton<IUserOrganization>(new AgencyDays());
+            services.AddScoped<IAccessChangeLock, AccessChangeLock>();
+            services.AddTransient<LastAdministratorRule>();
         });
     }
 

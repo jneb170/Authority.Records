@@ -52,6 +52,8 @@ namespace Modules.Records.Application
             services.AddTransient<Narratives.Templates.IPeoplesOwnTemplates, Narratives.Templates.PeoplesOwnTemplates>();
             // The separation rules that keep permissions apart (roadmap 1.3 PR 7c, D27).
             services.AddTransient<Roles.ISeparationOfDuties, Roles.SeparationOfDuties>();
+            // An agency keeps an administrator on every day ahead, and the saves that could take the last one take turns (1.3R, R14).
+            services.AddTransient<Roles.LastAdministratorRule>();
 
             // Roadmap 1.5 PR 3a: hosts with browser sessions replace it (Shared.Infrastructure's SessionGate).
             services.TryAddScoped<ISessionGate, NoSessionGate>();
@@ -100,6 +102,10 @@ namespace Modules.Records.Application
             // Who holds a role where is the accounts' to answer (roadmap 1.3R, R12): Shared.Infrastructure replaces this, and
             // a host without accounts has nobody in any role.
             services.TryAddScoped<IUserAgencyRoles, NoUserAgencyRoles>();
+            // What the last-administrator rule asks of the accounts (R14), which every save it covers goes through.
+            services.TryAddScoped<IAccessChangeLock, NoAccessChangeLock>();
+            services.TryAddScoped<IUserRoleStore, NoAccounts>();
+            services.TryAddScoped<IAgencyDirectory, NoAccounts>();
 
             // Nobody calls in with a key but on the UI host's systems routes, which replace this (roadmap 1G.0 PR 3, D25).
             services.TryAddScoped<Interfaces.Systems.IInterfaceCaller>(_ => Interfaces.Systems.NoInterfaceCaller.Instance);

@@ -25,8 +25,8 @@ namespace Modules.Records.Application.Roles;
 /// does not hold there (the owner's ruling of 13 December, about 16:09, Q2, #706).
 /// </para>
 /// <para>
-/// The last-administrator rule is not asked: it counts standing roles alone (<see cref="LastAdministratorRule"/>), so an
-/// assignment is never what an agency's last administrator holds and can always be taken back at once.
+/// Nor when that leaves the agency with no administrator on a day, today or later (R14, <see cref="LastAdministratorRule"/>). A role
+/// given takes nobody away, whatever its last day, so it is not asked then.
 /// </para>
 /// </remarks>
 public sealed class RoleAssignmentRequests(
@@ -36,6 +36,7 @@ public sealed class RoleAssignmentRequests(
     IUserRoleStore store,
     IRoleAssignments assignments,
     UserRoleAssignment rules,
+    LastAdministratorRule administrators,
     IAgencyRolePermissions roles,
     IAgencyModules modules,
     IUserOrganization organization)
@@ -51,8 +52,8 @@ public sealed class RoleAssignmentRequests(
         Guid userId, string role, DateOnly startsOn, DateOnly? endsOn, bool confirmRestrictedAccess, CancellationToken cancellationToken)
     {
         var agencyId = AgencyRoleWriter.ActiveAgency(tenant);
-        // Under the gate every save of a role or of a person's roles takes, so none of them passes a check on another's old state.
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        // In the turn every save of a role or of a person's roles takes, so none of them passes a check on another's old state.
+        await using var serialized = await administrators.EnterAsync(agencyId, cancellationToken);
 
         var user = await FindUserAsync(agencyId, userId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
         await ThrowIfNotTheirsToChangeAsync(userId);
@@ -104,7 +105,7 @@ public sealed class RoleAssignmentRequests(
         Guid assignmentId, Func<Guid, RoleAssignmentChange, Task<RoleAssignmentDetails>> take, CancellationToken cancellationToken)
     {
         var agencyId = AgencyRoleWriter.ActiveAgency(tenant);
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        await using var serialized = await administrators.EnterAsync(agencyId, cancellationToken);
 
         if (await assignments.FindAsync(agencyId, assignmentId, cancellationToken) is not { } assignment
             || await FindUserAsync(agencyId, assignment.UserId, cancellationToken) is not { } user)
@@ -112,8 +113,16 @@ public sealed class RoleAssignmentRequests(
         await ThrowIfNotTheirsToChangeAsync(assignment.UserId);
         await rules.ThrowIfHoldsMoreInAsync(user, [agencyId], UserRoleAssignmentRule.HoldsMoreAssignmentEnded, cancellationToken);
 
+        // Somebody has one role at most once on any day, so its first day tells this assignment from their others.
+        var others = user.Assignments
+            .Where(a => (a.AgencyId, a.Role, a.StartsOn) != (agencyId, assignment.Role, assignment.StartsOn))
+            .ToList();
         return await take(agencyId, new RoleAssignmentChange(
-            tenant.GetUserId(), organization.TodayIn(agencyId), new RoleAssignmentNote(roles.NameOf(agencyId, assignment.Role), [])));
+            tenant.GetUserId(), organization.TodayIn(agencyId), new RoleAssignmentNote(roles.NameOf(agencyId, assignment.Role), []))
+        {
+            Allow = left => administrators.ThrowIfLeftWithoutAsync(
+                user, user with { Assignments = left is null ? others : [.. others, left] }, cancellationToken),
+        });
     }
 
     /// <summary>

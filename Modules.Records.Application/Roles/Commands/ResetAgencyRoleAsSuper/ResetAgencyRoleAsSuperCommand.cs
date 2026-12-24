@@ -41,7 +41,8 @@ public sealed class ResetAgencyRoleAsSuperHandler(
     IAgencyDirectory agencies,
     IAgencyRolePermissions roles,
     IAgencyModules modules,
-    ISeparationOfDuties separation) : IRequestHandler<ResetAgencyRoleAsSuperCommand, long>
+    ISeparationOfDuties separation,
+    LastAdministratorRule administrators) : IRequestHandler<ResetAgencyRoleAsSuperCommand, long>
 {
     public const string AgencyNotFound = "Agency not found.";
 
@@ -55,7 +56,7 @@ public sealed class ResetAgencyRoleAsSuperHandler(
         tenant.SetJurisdictionId(agency.JurisdictionId);
         // Super puts back the code's default, which the agency's own administrators set it up from; it asks no confirmation of
         // restricted access (1.3R, R10 names the agency's role writes), as it is held to no D37.
-        return await Commands.AgencyRoleWriter.ResetAsSuperAsync(db, agency.JurisdictionId, agency.Id, roles, modules, separation,
+        return await Commands.AgencyRoleWriter.ResetAsSuperAsync(db, agency.JurisdictionId, agency.Id, roles, modules, separation, administrators,
             request.RoleName, cancellationToken);
     }
 }

@@ -50,6 +50,12 @@ internal sealed class UserAdministrationFakes
     public UserRoleAssignment Assignment() =>
         new(Roles, Users, Permissions, Days, Tenant, Audit, SystemAuditOrigin.Instance, Separation(), NullLogger<UserRoleAssignment>.Instance);
 
+    /// <summary>The last-administrator rule (1.3R, R14) over the same accounts, roles and days.</summary>
+    public LastAdministratorRule Administrators() => new(Roles, Permissions, Days, AgencyNames, Turns);
+
+    /// <summary>The agencies each turn to change access was taken in, in order.</summary>
+    public AccessTurns Turns { get; } = new();
+
     /// <summary>An account in the store, with every agency it belongs to; its home agency is the first unless told otherwise.</summary>
     public UserRoleAccount Account(Guid id, string[] roles, Guid[] agencies, bool active = true, Guid? home = null)
     {
@@ -64,6 +70,18 @@ internal sealed class UserAdministrationFakes
         public Guid GetAgencyId() => Guid.Empty;
         public Guid GetUserId() => userId;
         public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    /// <summary>The turn to change access as one instance of the application alone has it, noted for a test.</summary>
+    internal sealed class AccessTurns : IAccessChangeLock
+    {
+        public List<IReadOnlyCollection<Guid>> Taken { get; } = [];
+
+        public Task<IAsyncDisposable?> TakeAsync(IReadOnlyCollection<Guid> agencies, CancellationToken cancellationToken = default)
+        {
+            Taken.Add(agencies);
+            return Task.FromResult<IAsyncDisposable?>(null);
+        }
     }
 
     internal sealed class OwnTemplates(Port users) : IPeoplesOwnTemplates

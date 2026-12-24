@@ -123,13 +123,6 @@ public sealed record UserRoleAccount(
     /// <summary>Whether <paramref name="role"/>, spelled exactly, is among <see cref="RolesIn"/> <paramref name="agencyId"/> on <paramref name="on"/>.</summary>
     public bool IsInRole(Guid agencyId, string role, DateOnly on) => RolesIn(agencyId, on).Contains(role, StringComparer.Ordinal);
 
-    /// <summary>
-    /// Whether <paramref name="role"/> is a standing role of the account in <paramref name="agencyId"/>, whatever is assigned to
-    /// it: what the last-administrator rule counts until it follows dates (<c>LastAdministratorRule</c>).
-    /// </summary>
-    public bool IsInStandingRole(Guid agencyId, string role) =>
-        (agencyId == Guid.Empty || Agencies.Contains(agencyId)) && Roles.Contains(role, StringComparer.Ordinal);
-
     private IReadOnlyList<string> Held(Guid agencyId, Func<AssignedRole, bool> counts)
     {
         if (agencyId == Guid.Empty)

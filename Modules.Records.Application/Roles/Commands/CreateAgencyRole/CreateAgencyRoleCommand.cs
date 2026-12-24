@@ -60,6 +60,7 @@ public sealed class CreateAgencyRoleHandler(
     IAgencyModules modules,
     ICurrentUserContext currentUser,
     ISeparationOfDuties separation,
+    LastAdministratorRule administrators,
     IRoleAssignments assignments) : IRequestHandler<CreateAgencyRoleCommand, AgencyRoleCreated>
 {
     public async Task<AgencyRoleCreated> Handle(CreateAgencyRoleCommand request, CancellationToken cancellationToken)
@@ -88,7 +89,7 @@ public sealed class CreateAgencyRoleHandler(
                 StringComparer.Ordinal)
             : copied ?? new Dictionary<string, PermissionScope>(StringComparer.Ordinal);
 
-        var (key, version) = await AgencyRoleWriter.CreateAsync(db, tenant, roles, modules, currentUser, separation, assignments,
+        var (key, version) = await AgencyRoleWriter.CreateAsync(db, tenant, roles, modules, currentUser, separation, administrators, assignments,
             request.Name, request.Description, basedOn, request.CopyFrom, grants, request.ConfirmRestrictedAccess, cancellationToken);
         return new AgencyRoleCreated(key, version);
     }

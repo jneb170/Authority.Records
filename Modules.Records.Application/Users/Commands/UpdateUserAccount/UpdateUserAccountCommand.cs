@@ -57,13 +57,14 @@ public sealed class UpdateUserAccountHandler(
     IUserAccountAdministration users,
     IUserRoleStore store,
     UserRoleAssignment assignment,
-    IAgencyRolePermissions roles,
     IUserOrganization organization,
-    IAgencyDirectory agencies) : IRequestHandler<UpdateUserAccountCommand, Unit>
+    LastAdministratorRule administrators) : IRequestHandler<UpdateUserAccountCommand, Unit>
 {
     public async Task<Unit> Handle(UpdateUserAccountCommand request, CancellationToken cancellationToken)
     {
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        var requestedAgencies = UserAccountInputRules.Agencies(request.AgencyIds);
+        await using var serialized = await administrators.EnterForUserAsync(
+            request.UserId, requestedAgencies.Append(request.PrimaryAgencyId), cancellationToken);
 
         // Only a user the administrator manages: any other is "not found", before any refusal could say they exist.
         var current = await users.FindManageableAsync(request.UserId) ?? throw UserAccountRefusals.NotFound();
@@ -72,7 +73,6 @@ public sealed class UpdateUserAccountHandler(
         var emailChanged = !string.Equals(current.Email, request.Email.Trim(), StringComparison.Ordinal);
         var account = await store.FindAsync(request.UserId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
         var (caller, reach) = await assignment.CallerAsync(cancellationToken);
-        var requestedAgencies = UserAccountInputRules.Agencies(request.AgencyIds);
         var agenciesChanged = AgenciesChange(account, current, request.PrimaryAgencyId, requestedAgencies, reach);
         if ((deactivating || emailChanged || agenciesChanged) && await users.IsProtectedDemoAccountAsync(request.UserId))
             throw new DemoAccountRefusedException(
@@ -123,8 +123,8 @@ public sealed class UpdateUserAccountHandler(
         await assignment.ThrowIfConflictsAsync(
             account, change.After with { IsActive = request.IsActive, Agencies = agenciesAfter }, cancellationToken);
 
-        await LastAdministratorRule.ThrowIfLeftWithoutAsync(
-            store, roles, agencies, account,
+        await administrators.ThrowIfLeftWithoutAsync(
+            account,
             change.After with { IsActive = request.IsActive, HomeAgencyId = homeAfter, Agencies = account.Agencies.Except(leaving).ToList() },
             cancellationToken);
 
