@@ -1,6 +1,6 @@
 # Area map: the interface engine
 
-**Checked at 1G.0 PR 5c (24 December 2026), on master `f454b2d4`.** Line numbers drift; member names do not: `grep -n '<member>' <file>` and read about 60 lines from there. Update the ranges here in the PR that moves a member by more than a screen.
+**Checked at 1G.0 PR 5c (24 December 2026), on master `41b9844c`.** Line numbers drift; member names do not: `grep -n '<member>' <file>` and read about 60 lines from there. Update the ranges here in the PR that moves a member by more than a screen.
 
 ## What it covers
 

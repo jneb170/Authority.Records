@@ -4664,7 +4664,10 @@
             "type": "string"
           },
           "linkedBy": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "linkedUtc": {
             "format": "date-time",
