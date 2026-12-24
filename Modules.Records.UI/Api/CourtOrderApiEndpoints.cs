@@ -79,7 +79,7 @@ public static class CourtOrderApiEndpoints
                 + "(its type's read, the record in your reach, and the read of name records where a line names a person), or that is on an "
                 + "incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, or that puts somebody in a wrongly named "
                 + "person's place whose name record is closed to you, or a set-aside of a field contact that keeps something from you, "
-                + "or, unless you may see every victim's name in the agency, a carried-out line that removed an incident or a case or took a person out of one (then a line or a set-aside on that incident's case too), "
+                + "or, unless you may see every victim's name in the agency, a carried-out line that removed an incident or a case or took a person out of one (then a line or a set-aside on that incident's case too, and for mistaken identity on an arrest on it), "
                 + "has readable false and nothing of it but its id (of a line, when and by whom it was added too). canBeConfirmedByCaller and "
                 + "closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do "
                 + "not say whether you hold court-order.confirm. Audited as a view of the order.");
@@ -130,7 +130,7 @@ public static class CourtOrderApiEndpoints
                 + "Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim "
                 + "whose name a pseudonym keeps from you, and a field contact that keeps something from you "
                 + "(someone on it, their vehicle, or their details in a text or on somebody else's copy), whatever was decided on them, and so, unless you may see every victim's name in the agency, "
-                + "is an incident that a carried-out line took a person out of, with its case; a sealed record is neither shown "
+                + "is an incident that a carried-out line took a person out of, with its case (for mistaken identity its arrests too); a sealed record is neither shown "
                 + "nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be "
                 + "declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read "
                 + "every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record "

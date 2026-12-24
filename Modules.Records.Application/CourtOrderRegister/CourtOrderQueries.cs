@@ -64,7 +64,7 @@ public sealed record CourtOrderMatterDto(
 /// <param name="Readable">
 /// False when the caller could not have put this record on the order (no read permission for its type, the record out
 /// of their reach, a person named and no read of name records, or a report, its case, or a person taken off its arrest, with a victim whose name is
-/// kept from the caller; and, for whoever may not see every victim's name in the agency, a carried-out line that removed a report or a case or took a person out of one, and any line on that report's case): the line is counted and nothing of it is shown
+/// kept from the caller; and, for whoever may not see every victim's name in the agency, a carried-out line that removed a report or a case or took a person out of one, and any line on that report's case or, for mistaken identity, on its arrest): the line is counted and nothing of it is shown
 /// (D8), so every other value but <paramref name="Id"/> and who added it is null or empty.
 /// </param>
 /// <param name="RecordType">Null on a line the caller cannot read, like the record, the disposition, the person, the note and the instruction.</param>
@@ -514,7 +514,7 @@ public sealed class GetCourtOrderCandidatesHandler(
         // Without it every candidate is counted (D8). A report with a victim whose name is kept from the caller is counted as well, and so is a field contact that
         // keeps something of a victim from them, whatever was decided on it, which the order page hides too: a row says who is on the record, and that a
         // hidden line is on it, or that none is, is not told here either. So, once a line that took a
-        // person out of a report is carried out, are that report and its case, for a caller who may not see every victim's name.
+        // person out of a report is carried out, are that report and its case (for mistaken identity its arrests too), for a caller who may not see every victim's name.
         var withheld = await CourtOrderInvolvements.WithheldAsync(
             db, currentUser, access, found.Candidates.Select(c => (c.RecordType, c.RecordId)), CourtOrderRules.WithholdsArrests(order), cancellationToken);
         var kept = await CourtOrderRules.KeptSinceCarriedOutAsync(db, currentUser, access, order, cancellationToken);

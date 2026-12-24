@@ -278,18 +278,73 @@ public sealed class CourtOrderHiddenReportTests : CourtOrderSharedReportHarness
         }
     }
 
-    /// <summary>A copy of the report is listed for an arrest on it. Were it gone once the order is carried out, the difference would say that the report is on the order.</summary>
+    /// <summary>
+    /// A person who was named by mistake can be on the report as a victim too, and nobody may know who it was in truth: their pseudonym then goes with their entry. Under
+    /// such an order an arrest was hidden with its report (D17), and to show it afterwards would say that the pseudonym went.
+    /// </summary>
     [Fact]
-    public async Task A_copy_of_the_report_is_listed_for_an_arrest_as_it_was_before_the_order_was_carried_out()
+    public async Task Once_a_wrongly_named_victim_was_taken_off_a_report_the_order_still_says_nothing_of_the_report_or_its_arrest()
+    {
+        var r = await SharedReportAsync();
+        await using (var db = CreateDb())
+            await Send(new WithdrawVictimPseudonymCommand(await db.VictimPseudonyms.Select(p => p.Id).SingleAsync(), null, "Entered by mistake"));
+        var asVictim = await PutOnReportAsync(r.IncidentId, r.PersonId, "Victim");
+        await Send(new RecordVictimPseudonymCommand(asVictim, "C.D.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, r.ArrestId, r.PersonId);
+        var reportLine = await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.ReIdentify, r.PersonId,
+            InvolvementIds: [r.Suspect, r.Witness, asVictim], IdentityBasis: CourtOrders.GivenFalsely));
+        foreach (var line in (await GetAsync(orderId)).ScopeLines)
+            if ((await RowsAsync(orderId, line.Id)).Rows is { Count: > 0 } rows)
+                await DecideAsync(orderId, line.Id, [.. rows.Select(x => (x.RowId, CourtOrders.KeepRow))]);
+        await ConfirmAsync(orderId);
+        async Task HiddenAsync()
+        {
+            AsReader();
+            var page = await GetAsync(orderId);
+            Assert.All(page.ScopeLines, l => Assert.False(l.Readable));
+            foreach (var record in new[] { r.IncidentId, r.ArrestId })
+            {
+                TellsNothingOf(record, page);
+                TellsNothingOf(record, await CandidatesAsync(orderId));
+            }
+            AsHolder();
+            Assert.All((await GetAsync(orderId)).ScopeLines, l => Assert.True(l.Readable));
+        }
+        await HiddenAsync();
+
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+
+        await using (var db = CreateDb())
+            Assert.False(await db.VictimPseudonyms.AnyAsync(p => p.WithdrawnAtUtc == null));
+        await HiddenAsync();
+        Assert.Contains((await GetAsync(orderId)).ScopeLines, l => l.Id == reportLine && l.PersonNameId == r.PersonId);
+    }
+
+    /// <summary>
+    /// A copy of the report is listed for an arrest on it. Were it gone once the order is carried out, the difference would say that the report is on the order, whether
+    /// it stays or was removed.
+    /// </summary>
+    [Theory]
+    [InlineData(CourtOrders.Retain)]
+    [InlineData(CourtOrders.Remove)]
+    public async Task A_copy_of_the_report_is_listed_for_an_arrest_as_it_was_before_the_order_was_carried_out(string disposition)
     {
         var r = await SharedReportAsync();
         await TellAsync(r.IncidentId, "Report", "A bicycle was taken.");
-        await FileAsync(await OpenCaseAsync(r.IncidentId), r.PersonId, r.ArrestId);
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await FileAsync(caseId, r.PersonId, r.ArrestId);
         await WithoutTextAsync(r.IncidentId); // so that no text waits to be reviewed
+        // Something for the order to remove where it retains all of the report.
+        var another = await ArrestAsync("AR-26-CO9", "Quillfeather", "Marlowe");
+        await WithoutTextAsync(another.IncidentId);
         var orderId = await LogAsync(Today.AddDays(-5));
-        await PutOnAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.Retain);
-        var arrestLine = await PutOnAsync(orderId, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Retain);
-        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.OtherArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await PutOnAsync(orderId, CourtOrders.ArrestRecord, another.ArrestId, CourtOrders.Remove);
+        var arrestLine = await PutOnAsync(orderId, CourtOrders.ArrestRecord, r.ArrestId, disposition);
+        await PutOnAsync(orderId, CourtOrders.ArrestRecord, r.OtherArrestId, disposition);
+        await PutOnAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, disposition);
+        await PutOnAsync(orderId, CourtOrders.CaseRecord, caseId, disposition);
         await ConfirmAsync(orderId);
         async Task<CourtOrderCopiesThatLeftDto> ReadAsync()
         {
@@ -308,7 +363,8 @@ public sealed class CourtOrderHiddenReportTests : CourtOrderSharedReportHarness
         var kept = Assert.Single(after.Copies, c => c.Kind == CourtOrders.ProsecutorFilingCopy);
         Assert.Equal(copy.Reference, kept.Reference);
         Assert.Equal(copy.LineIds.Order(), kept.LineIds.Order());
-        Assert.Equal((before.HiddenLineCount, before.HiddenCopyCount), (after.HiddenLineCount, after.HiddenCopyCount));
+        Assert.Equal((2, before.HiddenCopyCount), (after.HiddenLineCount, after.HiddenCopyCount));
+        Assert.Equal(2, before.HiddenLineCount);
     }
 
     /// <summary>Outside Texas an agency's screens may show true names: nothing was kept from anybody, so nothing is once the line is carried out.</summary>

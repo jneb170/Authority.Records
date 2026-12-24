@@ -95,8 +95,10 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
             : await CourtOrderCopies.ReadAsync(
                 db, access, order.ScopeLines.Where(l => readable.Contains(l.Id)).ToList(), zones.GetTimeZone(agencyId), cancellationToken);
         var found = CourtOrderCopies.NotStored(now, stored).Concat(Readable(stored, readable, await ReportsOfHiddenAsync(order, readable, access, cancellationToken))).ToList();
-        var incidents = await CourtOrderRules.ReadableIdsAsync(
-            db, access, CourtOrders.IncidentRecord, found.Select(c => c.OfIncidentId).OfType<Guid>().Distinct().ToList(), cancellationToken);
+        // One that the order removed can't be opened any more, by anybody.
+        var incidents = (await CourtOrderRules.ReadableIdsAsync(
+                db, access, CourtOrders.IncidentRecord, found.Select(c => c.OfIncidentId).OfType<Guid>().Distinct().ToList(), cancellationToken))
+            .Concat(order.ScopeLines.Where(l => l.RecordType == CourtOrders.IncidentRecord && CourtOrderRules.CouldOpenRemoved(access, l)).Select(l => l.RecordId)).ToHashSet();
         // A copy of an incident on the order is shown with that incident's line, not with the line of an arrest on it alone.
         var ofIncidents = order.ScopeLines.Where(l => l.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord && readable.Contains(l.Id))
             .Select(l => l.Id).ToHashSet();

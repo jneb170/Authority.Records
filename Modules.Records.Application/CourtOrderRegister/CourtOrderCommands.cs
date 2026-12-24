@@ -476,17 +476,24 @@ internal static class CourtOrderRules
     /// The reports and cases of <paramref name="order"/> that are kept from a caller who may not see every victim's name, whatever was decided on them, since a line
     /// was carried out that removed one or took a person out of it. That person can be the victim: their pseudonym went with them, so that the report kept a name
     /// from the caller (<see cref="CourtOrderInvolvements.WithheldAsync"/>) can no longer be asked. A report's case is one too: an order finds it by its report, so
-    /// what was decided on the case would say which report the hidden line is on.
+    /// what was decided on the case would say which report the hidden line is on. So is, under an order for mistaken identity, an arrest on the report, as before the
+    /// line was carried out (<see cref="WithholdsArrests"/>).
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> KeptSinceCarriedOutAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
     {
-        var lines = order.ScopeLines.Where(l => l.JournalEntryId is not null && l.Disposition is CourtOrders.Remove or CourtOrders.Obliterate
+        var lines = order.ScopeLines.Where(l => l.JournalEntryId is not null && CourtOrders.TakesAway(l.Disposition)
                                                 && l.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord).ToList();
         if (lines.Count == 0 || await SeesEveryVictimAsync(db, user, access, cancellationToken))
             return new HashSet<Guid>();
         var reports = lines.Where(l => l.RecordType == CourtOrders.IncidentRecord).Select(l => l.RecordId).ToList();
-        return lines.Select(l => l.RecordId).Concat(await CourtOrderInvolvements.CasesOfAsync(db, access, reports, cancellationToken)).ToHashSet();
+        var kept = lines.Select(l => l.RecordId).Concat(await CourtOrderInvolvements.CasesOfAsync(db, access, reports, cancellationToken)).ToHashSet();
+        if (WithholdsArrests(order))
+            kept.UnionWith((await PrintPseudonyms.IncidentsOfArrestsAsync(db,
+                    order.ScopeLines.Select(l => (l.RecordType, l.RecordId)).Concat(order.SetAsides.Select(a => (a.RecordType, a.RecordId)))
+                        .Where(r => r.RecordType == CourtOrders.ArrestRecord).Select(r => r.RecordId), cancellationToken))
+                .Where(a => a.Value.Exists(reports.Contains)).Select(a => a.Key));
+        return kept;
     }
 
     /// <summary>
@@ -497,6 +504,10 @@ internal static class CourtOrderRules
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CancellationToken cancellationToken) =>
         (user.HasPermission(Permissions.RecordsPseudonym) && access.ScopeFor(Permissions.RecordsPseudonym) == PermissionScope.Agency)
         || !await PseudonymScreens.IsOnAsync(db, access.AgencyId, cancellationToken);
+
+    /// <summary>Whether the line removed its record and the caller reads every record of the kind: they could have opened it.</summary>
+    public static bool CouldOpenRemoved(RecordAccess access, CourtOrderScopeLine line) =>
+        line.JournalEntryId is not null && line.Disposition == CourtOrders.Remove && ReadsEveryRecordLike(access, line);
 
     private static bool ReadsEveryRecordLike(RecordAccess access, CourtOrderScopeLine line) =>
         CanReadType(access, line.RecordType)
