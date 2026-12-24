@@ -553,12 +553,12 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         Assert.Empty(roles.GrantsFor(AgencyA, RoleNames.Officer));
         Assert.Equal(RoleGrants.Defaults(RoleNames.Officer), roles.KeptGrantsFor(AgencyA, RoleNames.Officer));
 
-        bool Dispatcher(string role) => role == RoleNames.Dispatcher;
-        var refused = UserRoleAssignmentRule.Refusal(roles, Dispatcher, new HashSet<Guid> { AgencyA }, [(RoleNames.Officer, AgencyA)]);
+        var dispatcher = new UserRoleAccount(Guid.NewGuid(), JurisdictionId, AgencyA, IsActive: true, [RoleNames.Dispatcher], [AgencyA]);
+        var refused = UserRoleAssignmentRule.Refusal(roles, dispatcher, new HashSet<Guid> { AgencyA }, [(RoleNames.Officer, AgencyA)]);
         Assert.NotNull(refused);
         Assert.Contains($"The {RoleNames.Officer} role grants permissions you don't hold", refused);
         Assert.Equal([Permissions.RestrictedJuvenile],
-            UserRoleAssignmentRule.RestrictedAccessGiven(roles, Dispatcher, [(juvenile.RoleName, AgencyA)]));
+            UserRoleAssignmentRule.RestrictedAccessGiven(roles, dispatcher, [(juvenile.RoleName, AgencyA)]));
     }
 
     [Fact]

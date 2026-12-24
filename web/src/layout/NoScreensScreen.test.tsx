@@ -15,6 +15,7 @@ function show(user: Partial<CurrentUser>) {
     email: 'u@example.com',
     permissions: [],
     roles: [],
+    roleNames: [],
     agencies: [],
     agencyId: null,
     homeAgencyId: null,

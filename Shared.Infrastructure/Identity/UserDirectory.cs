@@ -12,7 +12,7 @@ namespace Shared.Infrastructure.Identity;
 /// The per-visitor demo accounts and the shared demo sign-in account (<see cref="DemoUserMatching.LoginEmailConfigKey"/>)
 /// are left out of the listing, as they are from the case assignees.
 /// </summary>
-public sealed class UserDirectory(IServiceScopeFactory scopes, IConfiguration configuration) : IUserDirectory
+public sealed class UserDirectory(IServiceScopeFactory scopes, IUserAgencyRoles userRoles, IConfiguration configuration) : IUserDirectory
 {
     private readonly string _demoEmail =
         DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
@@ -37,27 +37,19 @@ public sealed class UserDirectory(IServiceScopeFactory scopes, IConfiguration co
             .Where(u => !DemoUserMatching.IsDemoEmail(u.Email, _demoEmail) && !DemoUserMatching.IsDemoEmail(u.UserName, _demoEmail))
             .ToList();
 
-        var ids = users.Select(u => u.Id).ToList();
-        var roles = await (
-                from userRole in authDb.UserRoles
-                join role in authDb.Roles on userRole.RoleId equals role.Id
-                where ids.Contains(userRole.UserId)
-                select new { userRole.UserId, Role = role.Name! })
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
-        var rolesByUser = roles.GroupBy(r => r.UserId).ToDictionary(g => g.Key, g => g.Select(r => r.Role).ToHashSet(StringComparer.Ordinal));
+        var roles = userRoles.RolesOf(agencyId, users.Select(u => Guid.Parse(u.Id)).ToList());
 
         return users
             .Select(u =>
             {
                 var name = $"{u.FirstName} {u.LastName}".Trim();
-                var held = rolesByUser.GetValueOrDefault(u.Id) ?? [];
+                var id = Guid.Parse(u.Id);
                 return new AgencyUserDto(
-                    Guid.Parse(u.Id),
+                    id,
                     string.IsNullOrWhiteSpace(name) ? (u.Email ?? u.UserName ?? u.Id) : name,
                     u.Email,
                     u.IsActive,
-                    RoleNames.All.Where(held.Contains).ToArray(),
+                    roles[id],
                     HasName: !string.IsNullOrWhiteSpace(name),
                     HasHomeAgency: u.AgencyId != Guid.Empty,
                     JurisdictionId: u.JurisdictionId);

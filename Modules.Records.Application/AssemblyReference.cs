@@ -95,6 +95,10 @@ namespace Modules.Records.Application
             // and background services that don't have a current user.
             services.TryAddScoped<ICurrentUserContext, NullCurrentUserContext>();
 
+            // Who holds a role where is the accounts' to answer (roadmap 1.3R, R12): Shared.Infrastructure replaces this, and
+            // a host without accounts has nobody in any role.
+            services.TryAddScoped<IUserAgencyRoles, NoUserAgencyRoles>();
+
             // Nobody calls in with a key but on the UI host's systems routes, which replace this (roadmap 1G.0 PR 3, D25).
             services.TryAddScoped<Interfaces.Systems.IInterfaceCaller>(_ => Interfaces.Systems.NoInterfaceCaller.Instance);
 
