@@ -152,8 +152,8 @@ public static class ReleaseSpanFinder
     }
 
     /// <summary>
-    /// How a protected term is looked for: a name or street line as whole words, a phone by its digits, a vehicle's number by its
-    /// letters and digits. Match them against
+    /// How a protected term is looked for: a name or street line as whole words, a point by its numbers, a phone by its digits, a
+    /// vehicle's number by its letters and digits. Match them against
     /// the text with its apostrophes folded (<see cref="FoldApostrophes"/>), as <see cref="Find"/> does.
     /// </summary>
     public static IEnumerable<Regex> TermPatterns(ProtectedTerm term) =>
@@ -161,6 +161,7 @@ public static class ReleaseSpanFinder
         : term.IsDate ? DatePatterns(term.Text)
         : term.IsVehicleNumber ? VehicleNumberPatterns(term.Text)
         : term.IsExact ? ExactPattern(FoldApostrophes(term.Text))
+        : GeoCoordinates.TryRead(term.Text, out var latitude, out var longitude) ? PointPatterns(latitude, longitude)
         : NamePatterns(FoldApostrophes(term.Text));
 
     /// <summary>A term word for word, as <see cref="ProtectedTerm.IsExact"/> says; nothing for a term too short to look for.</summary>
@@ -250,6 +251,55 @@ public static class ReleaseSpanFinder
                 ?? UnitForms.GetValueOrDefault(upper) ?? [upper];
             return forms.Length == 1 ? Regex.Escape(word) : $"(?:{string.Join('|', forms.OrderByDescending(f => f.Length).Select(Regex.Escape))})";
         }
+    }
+
+    /// <summary>
+    /// A home known by its point (roadmap 1.12), found by its numbers however many decimals they are written with: more than the point
+    /// is kept to ("30.2671531"), closing zeros ("30.26720"), or fewer, cut or rounded, down to four (about 11 m; a point recorded with
+    /// fewer is found as it was recorded). Either number can come first, and the signs, a degree sign, a letter for the hemisphere,
+    /// a label or a line end can stand between them ("Lat 30.2672\nLong -97.7431", "30.2672° N, 97.7431° W"): two such numbers are no
+    /// coincidence. Where they are so round that they could be ("30.5, -97"), only the pair itself is found.
+    /// </summary>
+    private static IEnumerable<Regex> PointPatterns(double latitude, double longitude)
+    {
+        var (lat, latDecimals) = DegreeForms(latitude);
+        var (lng, lngDecimals) = DegreeForms(longitude);
+        var isTelling = latDecimals + lngDecimals >= GeoCoordinates.Decimals;
+        yield return Pair(latitude, lat, longitude, lng);
+        yield return Pair(longitude, lng, latitude, lat);
+
+        Regex Pair(double first, string firstForms, double second, string secondForms) => new(
+            (isTelling ? $@"(?<![\d.])[-+]?{firstForms}\D{{1,25}}?{secondForms}" : $@"(?<![\d.]){Sign(first)}{firstForms}(?:\s*,\s*|\s+){Sign(second)}{secondForms}")
+            + @"(?!\.?\d)", RegexOptions.CultureInvariant, Timeout);
+
+        static string Sign(double degrees) => degrees < 0 ? "-" : @"\+?";
+    }
+
+    /// <summary>The ways one of a point's numbers is written, without its sign, and how many decimals it is recorded with.</summary>
+    private static (string Forms, int Decimals) DegreeForms(double degrees)
+    {
+        const int Kept = GeoCoordinates.Decimals;
+        const int Fewest = 4;
+        const long One = 1_000_000; // the kept decimals of one degree
+        var value = (long)Math.Round(Math.Abs(GeoCoordinates.Round(degrees)) * One);
+        var decimals = Kept;
+        for (var rest = value; decimals > 0 && rest % 10 == 0; rest /= 10)
+            decimals--;
+
+        // Every further decimal that still rounds to it.
+        var forms = new List<string> { $@"{Written(value, Kept)}(?:[0-5]\d*)?" };
+        if (value > 0)
+            forms.Add($@"{Written(value - 1, Kept)}[5-9]\d*");
+        for (var count = Math.Min(Fewest, decimals); count < Kept; count++)
+        {
+            var step = (long)Math.Pow(10, Kept - count);
+            forms.Add(Written(value / step * step, count));
+            forms.Add(Written((value + step / 2) / step * step, count));
+        }
+        return ($@"(?:{string.Join('|', forms.Distinct().Select(f => $@"{f}(?!\d)"))})", decimals);
+
+        static string Written(long value, int count) =>
+            count == 0 ? $"{value / One}" : $@"{value / One}\.{(value % One).ToString("D6", System.Globalization.CultureInfo.InvariantCulture)[..count]}";
     }
 
     /// <summary>Each form of a word looked up by any one of them: <c>"LANE"</c> and <c>"LN"</c> both give both.</summary>

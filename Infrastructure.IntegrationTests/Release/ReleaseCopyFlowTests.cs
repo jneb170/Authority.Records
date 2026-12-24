@@ -790,19 +790,24 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     public async Task A_protected_persons_home_known_by_its_point_is_withheld_however_the_point_is_written()
     {
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "Witness"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
-        var home = await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Latitude = 30.2672, Longitude = -97.7431 });
+        var home = await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2671531, -97.7430608" });
         await using (var db = CreateDb())
         {
             db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
             db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[0])).Snapshot!)
-                .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = "Tent by the creek at 30.267200, -97.743100 with the family, Austin";
+                .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = "Tent by the creek at 30.2671531, -97.7430608 with the family, Austin";
             await db.SaveChangesAsync();
         }
         // The same place, recorded a second time, whose text the fill has not reached.
-        var again = await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Latitude = 30.2672, Longitude = -97.7431 });
+        const string old = "30.26715300, -97.74306100";
+        var again = await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = old });
         await using (var db = CreateDb())
-            await db.Locations.Where(l => l.Id == again).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, "30.267200, -97.743100")
+        {
+            await db.Locations.Where(l => l.Id == again).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, old)
                 .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
+            await db.LocationReadModels.Where(l => l.Id == again).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, old)
+                .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
+        }
         await SetIncidentLocationAsync(report.IncidentId, again);
 
         var copy = await WorkbenchAsync(await CopyAsync(report));
@@ -811,7 +816,7 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         Assert.Equal((nameof(ReleaseProtection.Withheld), null), (location.Protection, location.Value));
         var words = Element(copy, $"person.{report.People[0]}.contact");
         var span = Assert.Single(words.MandatorySpans);
-        Assert.Equal("30.267200, -97.743100", words.Value!.Substring(span.Start, span.Length));
+        Assert.Equal("30.2671531, -97.7430608", words.Value!.Substring(span.Start, span.Length));
     }
 
     /// <summary>

@@ -64,6 +64,13 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         return dto;
     }
 
+    private async Task<(double? Latitude, Guid Version)> ReadModelVersionAsync(Guid id)
+    {
+        await using var db = CreateDb();
+        var row = await db.LocationReadModels.AsNoTracking().SingleAsync(r => r.Id == id);
+        return (row.Latitude, row.ContentVersion);
+    }
+
     private static (double?, double?, string?, string?, bool) Point(LocationDto l) =>
         (l.Latitude, l.Longitude, l.CoordinateSource, l.Coordinates, l.CoordinatesUnreadable);
 
@@ -145,8 +152,19 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         await using (var db = CreateDb())
             await db.LocationReadModels.Where(r => r.Id == id).ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.Latitude, (double?)null).SetProperty(r => r.Longitude, (double?)null).SetProperty(r => r.CoordinateSource, (string?)null));
+        var opened = (await ReadModelVersionAsync(id)).Version;
         Assert.Equal((0, 1), ((await FillAsync()) is var copied ? copied.Filled : -1, copied.ReadModelsCopied));
         Assert.Equal((33.02, -96.699, CoordinateSources.Legacy, "33.02,-96.699", false), Point(await ReadAsync(id)));
+        // Its page showed no point, so a save of it as it was would take the point away.
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(OldForm(id, null, version: opened)));
+
+        // One that is behind in more than the point still says so.
+        var older = Guid.NewGuid();
+        await using (var db = CreateDb())
+            await db.LocationReadModels.Where(r => r.Id == id).ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Latitude, (double?)null).SetProperty(r => r.Longitude, (double?)null).SetProperty(r => r.ContentVersion, older));
+        Assert.Equal(1, (await FillAsync()).ReadModelsCopied);
+        Assert.Equal((33.02, older), await ReadModelVersionAsync(id));
     }
 
     /// <summary>A form opened before the fill is out of date, and a save already on its way when the fill writes meets the conflict.</summary>
@@ -249,10 +267,31 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
     {
         await OldLocationAsync("33.02, -96.699");
 
-        await LocationCoordinatesBackfill.RunAsync(Provider, _log, new CancellationToken(canceled: true));
+        await LocationCoordinatesBackfill.RunAsync(Provider, _log, cancellationToken: new CancellationToken(canceled: true));
 
         Assert.Contains(_log.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("stopped at shutdown"));
         Assert.DoesNotContain(_log.Entries, e => e.Level >= LogLevel.Error);
+    }
+
+    /// <summary>Its batches are saved as it goes, so what a stopped run changed is on the audit log too.</summary>
+    [Fact]
+    public async Task A_run_that_is_stopped_says_what_it_changed()
+    {
+        var first = await OldLocationAsync("33.02, -96.699");
+        await OldLocationAsync("stop here");
+        var last = await OldLocationAsync("33.03, -96.7");
+        await using var db = CreateDb();
+        await db.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER stop BEFORE UPDATE ON Locations WHEN OLD.Coordinates = 'stop here' BEGIN SELECT RAISE(ABORT, 'stop'); END;");
+        using var stopping = new CancellationTokenSource();
+        var log = new WarningLogger(_log, stopping.Cancel);
+
+        await LocationCoordinatesBackfill.RunAsync(Provider, log, batchSize: 1, stopping.Token);
+
+        Assert.Equal((33.02, (double?)null), ((await RecordAsync(first)).Latitude, (await RecordAsync(last)).Latitude));
+        var row = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(r => r.ActionType == IntegrityActions.MaintenanceUpdate).ToListAsync());
+        Assert.Contains("\"filled\":1", row.Payload);
+        Assert.Contains(_log.Entries, e => e.Message.Contains("stopped at shutdown"));
     }
 
     private async Task<LocationDto> CreateAsync(CreateLocationCommand command)
@@ -278,6 +317,19 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         public CancellationToken ApplicationStopped => CancellationToken.None;
         public void Start() => _started.Cancel();
         public void StopApplication() { }
+    }
+
+    /// <summary>Does <paramref name="onWarning"/> at each warning.</summary>
+    private sealed class WarningLogger(ILogger inner, Action onWarning) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => inner.BeginScope(state);
+        public bool IsEnabled(LogLevel logLevel) => inner.IsEnabled(logLevel);
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            inner.Log(logLevel, eventId, state, exception, formatter);
+            if (logLevel == LogLevel.Warning)
+                onWarning();
+        }
     }
 
     private sealed class TypedLogger<T>(ILogger inner) : ILogger<T>

@@ -1614,7 +1614,7 @@ internal static class ReleaseDecideReads
             .Select(l => new
             {
                 l.Id, l.JurisdictionId, l.Kind, l.StreetNumber, l.PreDirectionId, l.StreetAddress, l.StreetTypeId, l.PostDirectionId, l.CrossStreetName,
-                l.Address, l.City, l.CommonPlaceName, l.PlaceDescription, l.Coordinates,
+                l.Address, l.City, l.CommonPlaceName, l.PlaceDescription, l.Coordinates, l.Latitude, l.Longitude,
                 OtherNames = l.PlaceNames.Where(n => n.SortOrder > 0).Select(n => n.Name).ToList(),
             })
             .ToListAsync(cancellationToken);
@@ -1638,8 +1638,9 @@ internal static class ReleaseDecideReads
                     LocationKinds.NamedPlace => [street, written, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City)],
                     LocationKinds.DescribedPlace =>
                         [street, written, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City)],
-                    // Its point as it is stored, and with every decimal, as a copy made before the numbers can have it.
-                    _ => [l.Coordinates, GeoCoordinates.WithEveryDecimal(l.Coordinates), .. OneLine(l.Address, l.City)],
+                    // Its text and its numbers, which a version from before the numbers can have left saying two places.
+                    _ => [l.Coordinates, l is { Latitude: { } latitude, Longitude: { } longitude } ? GeoCoordinates.Text(latitude, longitude) : null,
+                        .. OneLine(l.Address, l.City)],
                 };
                 // "Trailer" finds nothing alone, and would be withheld wherever a text says it.
                 return lines.Where(line => !string.IsNullOrWhiteSpace(line))

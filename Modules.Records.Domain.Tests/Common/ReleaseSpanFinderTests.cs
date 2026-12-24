@@ -66,6 +66,40 @@ public sealed class ReleaseSpanFinderTests
         Assert.Contains("[Withheld: Gov't Code 552.130]", redacted);
     }
 
+    /// <summary>Roadmap 1.12: a home known by its point is found by its numbers, whatever the decimals and whatever stands between them.</summary>
+    [Theory]
+    [InlineData("30.267153,-97.743061", "30.267153, -97.743061")]
+    [InlineData("30.267153,-97.743061", "30.2671531, -97.7430608")] // more decimals than are kept
+    [InlineData("30.267153,-97.743061", "30.26715312345,-97.74306087654")]
+    [InlineData("30.267153,-97.743061", "30.2671526, -97.7430614")]
+    [InlineData("30.267153,-97.743061", "30.26715, -97.74306")] // fewer, rounded or cut
+    [InlineData("30.267153,-97.743061", "30.2672 -97.7431")]
+    [InlineData("30.267153,-97.743061", "30.2671, -97.7430")]
+    [InlineData("30.2671531, -97.7430608", "30.267153,-97.743061")] // the recorded one has more
+    [InlineData("30.2672,-97.7431", "30.26720, -97.74310")]
+    [InlineData("30.2672,-97.7431", "30.267200, -97.743100")]
+    [InlineData("30.2672,-97.7431", "30.2672\u00b0 N, 97.7431")] // without its sign
+    [InlineData("30.2672,-97.7431", "30.2672\r\nLongitude: -97.7431")]
+    [InlineData("30.2672,-97.7431", "-97.7431,30.2672")] // longitude first
+    [InlineData("30.27,-97.7431", "30.2700, -97.7431")]
+    [InlineData("30,-97", "30.0, -97.0000")]
+    public void A_home_known_by_its_point_is_found_however_its_numbers_are_written(string recorded, string written)
+    {
+        Assert.Equal("Tent at [Withheld: Gov't Code 552.101], by the creek.", Redact($"Tent at {written}, by the creek.", [new(recorded, false, null)]));
+        Assert.Equal("Tent at [Withheld: Gov't Code 552.101].", Redact($"Tent at {written}.", [new(recorded, false, null)]));
+    }
+
+    [Theory]
+    [InlineData("30.267153,-97.743061", "30.267155, -97.743061")] // another point
+    [InlineData("30.267153,-97.743061", "30.2675, -97.7431")]
+    [InlineData("30.267153,-97.743061", "30.267, -97.743")] // the block, not the home
+    [InlineData("30.267153,-97.743061", "230.2671, -97.7431")]
+    [InlineData("30.267153,-97.743061", "30.267153, -97.7430611234.5")]
+    [InlineData("30,-97", "30 days, 97 dollars")]
+    [InlineData("30,-97", "30.5, -97.25")]
+    public void Another_point_is_not_the_home(string recorded, string written) =>
+        Assert.Equal($"At {written} there", Redact($"At {written} there", [new(recorded, false, null)]));
+
     [Fact]
     public void Social_security_numbers_e_mail_addresses_and_card_numbers_are_withheld_by_pattern()
     {

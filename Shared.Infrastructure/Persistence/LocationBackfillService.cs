@@ -26,7 +26,7 @@ public sealed class LocationBackfillService : BackgroundService
         if (!await WaitForStartAsync(stoppingToken))
             return;
 
-        await LocationCoordinatesBackfill.RunAsync(_services, _logger, stoppingToken);
+        await LocationCoordinatesBackfill.RunAsync(_services, _logger, cancellationToken: stoppingToken);
     }
 
     /// <summary>True once the host has started; false if it is stopping first.</summary>

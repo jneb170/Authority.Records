@@ -39,33 +39,13 @@ public static class LocationCoordinatesBackfill
     public const int MaxNamed = 20;
 
     /// <summary>Runs the backfill in its own scope. Never throws, including when it is cancelled.</summary>
-    public static async Task RunAsync(IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
+    public static async Task RunAsync(IServiceProvider services, ILogger logger, int batchSize = DefaultBatchSize, CancellationToken cancellationToken = default)
     {
+        var result = new LocationCoordinatesBackfillResult();
         try
         {
-            LocationCoordinatesBackfillResult result;
-            using (var scope = services.CreateScope())
-            {
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                result = await RunAsync(db, logger, DefaultBatchSize, cancellationToken);
-            }
-
-            if (result.Changed > 0)
-            {
-                await Audit.Integrity.AuditIntegrityRows.WriteMaintenanceAsync(services, logger, nameof(LocationCoordinatesBackfill),
-                    $"Maintenance: the latitude and longitude of {Locations(result.Filled)} were filled from their coordinate text (roadmap 1.12), " +
-                    $"and {Locations(result.Unreadable)} whose text is not a point were marked for a person to look at, with set-based updates that write no change rows.",
-                    new
-                    {
-                        job = nameof(LocationCoordinatesBackfill),
-                        filled = result.Filled,
-                        unreadable = result.Unreadable,
-                        readModelsCopied = result.ReadModelsCopied,
-                        disagreeing = result.Disagreeing,
-                        skipped = result.Failed,
-                    },
-                    cancellationToken);
-            }
+            using var scope = services.CreateScope();
+            await RunAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), result, logger, batchSize, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -78,15 +58,46 @@ public static class LocationCoordinatesBackfill
                 "Location coordinates backfill failed. The app carries on; locations without numbers are on no map, and are retried on the next start.");
         }
 
+        // Its batches are saved as it goes, so a run that was stopped or failed says what it changed too.
+        if (result.Changed == 0)
+            return;
+        try
+        {
+            await Audit.Integrity.AuditIntegrityRows.WriteMaintenanceAsync(services, logger, nameof(LocationCoordinatesBackfill),
+                    $"Maintenance: the latitude and longitude of {Locations(result.Filled)} were filled from their coordinate text (roadmap 1.12), " +
+                    $"and {Locations(result.Unreadable)} whose text is not a point were marked for a person to look at, with set-based updates that write no change rows.",
+                    new
+                    {
+                        job = nameof(LocationCoordinatesBackfill),
+                        filled = result.Filled,
+                        unreadable = result.Unreadable,
+                        readModelsCopied = result.ReadModelsCopied,
+                        disagreeing = result.Disagreeing,
+                        skipped = result.Failed,
+                    },
+                    CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Location coordinates backfill: its audit row, for {Changed} changes, could not be written.", result.Changed);
+        }
+
         static string Locations(int count) => $"{count:N0} {(count == 1 ? "location" : "locations")}";
     }
 
     /// <summary>Runs the backfill on <paramref name="db"/> and says what it did. Throws only if the database cannot be read at all.</summary>
     public static async Task<LocationCoordinatesBackfillResult> RunAsync(AppDbContext db, ILogger logger, int batchSize, CancellationToken cancellationToken = default)
     {
+        var result = new LocationCoordinatesBackfillResult();
+        await RunAsync(db, result, logger, batchSize, cancellationToken);
+        return result;
+    }
+
+    /// <summary>As the one above, counting into <paramref name="result"/> as each batch is saved.</summary>
+    private static async Task RunAsync(AppDbContext db, LocationCoordinatesBackfillResult result, ILogger logger, int batchSize, CancellationToken cancellationToken)
+    {
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
-        var result = new LocationCoordinatesBackfillResult();
         await ReadTextAsync(db, result, logger, batchSize, cancellationToken);
         await CopyToReadModelsAsync(db, result, logger, batchSize, cancellationToken);
         await CountDisagreeingAsync(db, result, logger, batchSize, cancellationToken);
@@ -95,7 +106,6 @@ public static class LocationCoordinatesBackfill
             logger.LogInformation(
                 "Location coordinates backfill: {Filled} locations given numbers, {Unreadable} marked unreadable, {ReadModels} read-model rows brought into step; {Failed} skipped.",
                 result.Filled, result.Unreadable, result.ReadModelsCopied, result.Failed);
-        return result;
     }
 
     /// <summary>The locations with text and no numbers, until a pass misses none that somebody was saving meanwhile.</summary>
@@ -176,7 +186,8 @@ public static class LocationCoordinatesBackfill
 
     /// <summary>
     /// The read-model rows without the point or the mark their record has: a row from before row versions, or one that a version of the
-    /// program from before the numbers wrote when it restored a deleted location. Only the row is behind, so no version changes.
+    /// program from before the numbers wrote when it restored a deleted location. The record gets a new version first, as when its text is
+    /// read: a save already on its way meets the conflict, and none can take the point away between the check and the copy.
     /// </summary>
     private static async Task CopyToReadModelsAsync(AppDbContext db, LocationCoordinatesBackfillResult result, ILogger logger, int batchSize, CancellationToken ct)
     {
@@ -197,20 +208,32 @@ public static class LocationCoordinatesBackfill
                 return;
             after = rows[^1].RecordNumber;
 
-            var written = await WriteBatchAsync(db, rows, async (row, token) => await db.LocationReadModels.IgnoreQueryFilters()
-                // Only while the record still says what was read of it.
-                .Where(r => r.Id == row.Id && r.Latitude == null
-                            && db.Locations.IgnoreQueryFilters().Any(l => l.Id == row.Id && l.ContentVersion == row.ContentVersion))
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(r => r.Latitude, row.Latitude)
-                    .SetProperty(r => r.Longitude, row.Longitude)
-                    .SetProperty(r => r.CoordinateSource, row.Source)
-                    .SetProperty(r => r.CoordinateAccuracyMeters, row.AccuracyMeters)
-                    .SetProperty(r => r.GeocodeQuality, row.Quality)
-                    .SetProperty(r => r.CoordinatesUnreadable, row.Unreadable), token) > 0,
-                r => r.RecordNumber, result, logger, ct);
+            var written = await WriteBatchAsync(db, rows, (row, token) => CopyOneAsync(db, row, token), r => r.RecordNumber, result, logger, ct);
             result.ReadModelsCopied += written.Count(x => x.Written);
         }
+    }
+
+    private static async Task<bool> CopyOneAsync(AppDbContext db, Behind row, CancellationToken ct)
+    {
+        var version = Guid.NewGuid();
+        var rowVersion = Guid.NewGuid().ToByteArray();
+        if (await db.Locations.IgnoreQueryFilters()
+                .Where(l => l.Id == row.Id && l.ContentVersion == row.ContentVersion)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.ContentVersion, version).SetProperty(l => l.RowVersion, rowVersion), ct) == 0)
+            return false;
+
+        await db.LocationReadModels.IgnoreQueryFilters()
+            .Where(r => r.Id == row.Id)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Latitude, row.Latitude)
+                .SetProperty(r => r.Longitude, row.Longitude)
+                .SetProperty(r => r.CoordinateSource, row.Source)
+                .SetProperty(r => r.CoordinateAccuracyMeters, row.AccuracyMeters)
+                .SetProperty(r => r.GeocodeQuality, row.Quality)
+                .SetProperty(r => r.CoordinatesUnreadable, row.Unreadable)
+                // One that is behind in more than the point keeps its older version, which tells readers so.
+                .SetProperty(r => r.ContentVersion, r => r.ContentVersion == row.ContentVersion ? version : r.ContentVersion), ct);
+        return true;
     }
 
     /// <summary>Counts the locations whose text is not their point's. Reads only.</summary>

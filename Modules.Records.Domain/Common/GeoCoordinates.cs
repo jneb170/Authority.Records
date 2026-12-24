@@ -66,12 +66,6 @@ public static class GeoCoordinates
     public static string Text(double latitude, double longitude) =>
         string.Create(CultureInfo.InvariantCulture, $"{Round(latitude):0.######},{Round(longitude):0.######}");
 
-    /// <summary>The point of a text with all six decimals, "33.019800, -96.698900", as many a map and form writes it; null when it is no point.</summary>
-    public static string? WithEveryDecimal(string? text) =>
-        TryRead(text, out var latitude, out var longitude)
-            ? string.Create(CultureInfo.InvariantCulture, $"{Round(latitude):F6}, {Round(longitude):F6}")
-            : null;
-
     // "NaN" and "Infinity" parse, and NaN passes a plain range check, so the numbers must be finite first.
     private static bool IsOnEarth(double latitude, double longitude) =>
         double.IsFinite(latitude) && double.IsFinite(longitude) && Math.Abs(latitude) <= 90 && Math.Abs(longitude) <= 180;
