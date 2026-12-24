@@ -94,9 +94,11 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
             ? []
             : await CourtOrderCopies.ReadAsync(
                 db, access, order.ScopeLines.Where(l => readable.Contains(l.Id)).ToList(), zones.GetTimeZone(agencyId), cancellationToken);
-        var found = CourtOrderCopies.NotStored(now, stored).Concat(Readable(stored, readable)).ToList();
-        var incidents = await CourtOrderRules.ReadableIdsAsync(
-            db, access, CourtOrders.IncidentRecord, found.Select(c => c.OfIncidentId).OfType<Guid>().Distinct().ToList(), cancellationToken);
+        var found = CourtOrderCopies.NotStored(now, stored).Concat(Readable(stored, readable, await ReportsOfHiddenAsync(order, readable, access, cancellationToken))).ToList();
+        // One that the order removed can't be opened any more, by anybody.
+        var incidents = (await CourtOrderRules.ReadableIdsAsync(
+                db, access, CourtOrders.IncidentRecord, found.Select(c => c.OfIncidentId).OfType<Guid>().Distinct().ToList(), cancellationToken))
+            .Concat(order.ScopeLines.Where(l => l.RecordType == CourtOrders.IncidentRecord && CourtOrderRules.CouldOpenRemoved(access, l)).Select(l => l.RecordId)).ToHashSet();
         // A copy of an incident on the order is shown with that incident's line, not with the line of an arrest on it alone.
         var ofIncidents = order.ScopeLines.Where(l => l.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord && readable.Contains(l.Id))
             .Select(l => l.Id).ToHashSet();
@@ -116,11 +118,28 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
             CourtOrderCopies.NotListed);
     }
 
-    private static IEnumerable<CourtOrderCopy> Readable(IEnumerable<CourtOrderCopyLeft> stored, IReadOnlySet<Guid> readable) =>
+    /// <param name="hidden">The report of each line on a report or a case that is hidden from the caller (<see cref="ReportsOfHiddenAsync"/>).</param>
+    private static IEnumerable<CourtOrderCopy> Readable(
+        IEnumerable<CourtOrderCopyLeft> stored, IReadOnlySet<Guid> readable, IReadOnlyDictionary<Guid, Guid> hidden) =>
         stored.Select(c => new CourtOrderCopy(
                 c.Kind, c.Recipient, c.OnDate, c.Format, c.Reference, c.ByUserId, c.Lines().Where(readable.Contains).ToList(), c.IsOfIncident,
-                c.OfIncidentId))
+                c.OfIncidentId ?? (c.IsOfIncident ? c.Lines().Where(hidden.ContainsKey).Select(l => (Guid?)hidden[l]).FirstOrDefault() : null)))
             .Where(c => c.LineIds.Count > 0);
+
+    /// <summary>
+    /// The report of each line on a report or its case that the caller is not shown. What is stored leaves it to such a line to say which report a copy is of. Before the
+    /// order is carried out the list is read for the lines the caller sees, and a copy listed for an arrest says its report itself: were it gone afterwards, the
+    /// difference would say that the report is on the order.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, Guid>> ReportsOfHiddenAsync(
+        CourtOrder order, IReadOnlySet<Guid> readable, RecordAccess access, CancellationToken cancellationToken)
+    {
+        var hidden = order.ScopeLines.Where(l => !readable.Contains(l.Id)).ToList();
+        var cases = await CourtOrderInvolvements.IncidentsOfAsync(
+            db, access, hidden.Where(l => l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).ToList(), cancellationToken);
+        return hidden.Where(l => l.RecordType == CourtOrders.IncidentRecord || cases.ContainsKey(l.RecordId))
+            .ToDictionary(l => l.Id, l => l.RecordType == CourtOrders.IncidentRecord ? l.RecordId : cases[l.RecordId]);
+    }
 }
 
 /// <summary>A copy that left, as the register keeps it: whom, when, how and by whom, and the scope lines whose record is in it.</summary>
