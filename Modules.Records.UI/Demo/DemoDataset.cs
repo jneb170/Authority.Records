@@ -33,7 +33,7 @@ using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.ReleaseLocationLock;
-using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
+using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.ReleaseNameLock;
@@ -44,6 +44,7 @@ using Modules.Records.Application.Picklists.Commands.ConvertLegacyDescriptorCode
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.ValueObjects;
+using Location = Modules.Records.Domain.Entities.Location;
 using OfficerOfRecordRoles = Modules.Records.Domain.Entities.OfficerOfRecordRoles;
 using Modules.Records.UI.Helpers;
 using Modules.Records.UI.Services;
@@ -553,9 +554,6 @@ internal static partial class DemoDataset
         ["lakeview88"] = (30.0815, -97.9452),
     };
 
-    /// <summary>Same text the seeder stores, so legacy values can be matched exactly.</summary>
-    private static string FormatCoordinates(double lat, double lng) => FormattableString.Invariant($"{lat},{lng}");
-
     /// <summary>Formatted address as Google would give it: "600 W 15th St, Plano, TX 75074", or "15th St &amp; K Ave, Plano, TX 75074".</summary>
     private static string FormatAddress(PlaceSeed p)
     {
@@ -569,25 +567,34 @@ internal static partial class DemoDataset
 
     /// <summary>
     /// Rewrites seeded locations that are still at their old Riverbend coordinates to their downtown Plano address
-    /// and coordinates. Runs on every start and only touches a location whose coordinates are exactly an old seed
-    /// value, so a location someone has re-pinned or edited is left alone. Goes through the normal lock / update /
+    /// and coordinates. Runs on every start and only touches a location whose point is exactly an old seed
+    /// value, so a location someone has re-pinned or edited is left alone. One whose point is still only text (this runs before
+    /// <c>LocationCoordinatesBackfill</c>) is told by its text. Goes through the normal lock / update /
     /// release commands, so the change is audited and the read models follow. A location another user has locked
     /// is skipped and retried on the next start.
     /// </summary>
     private static async Task RelocateLegacyPlacesAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, ILogger logger)
     {
-        var placeByLegacyCoordinates = Places
+        var placeByLegacyPoint = Places
             .Where(p => LegacyPlaceCoordinates.ContainsKey(p.Key))
-            .ToDictionary(p => FormatCoordinates(LegacyPlaceCoordinates[p.Key].Lat, LegacyPlaceCoordinates[p.Key].Lng));
-        var legacyValues = placeByLegacyCoordinates.Keys.ToList();
+            .ToDictionary(p => LegacyPlaceCoordinates[p.Key]);
+        var latitudes = placeByLegacyPoint.Keys.Select(k => k.Lat).ToList();
+        var texts = placeByLegacyPoint.Keys.Select(k => GeoCoordinates.Text(k.Lat, k.Lng)).ToList();
+        PlaceSeed? PlaceAt(Location l)
+        {
+            var point = l is { Latitude: { } lat, Longitude: { } lng } ? (lat, lng)
+                : GeoCoordinates.TryReadPoint(l.Coordinates, out var readLat, out var readLng) ? (readLat, readLng) : default;
+            return placeByLegacyPoint.GetValueOrDefault(point);
+        }
 
-        var stale = await db.Locations.AsNoTracking()
+        var stale = (await db.Locations.AsNoTracking()
             .Where(l => l.JurisdictionId == jurisdictionId
-                     // The save below is a street address's (roadmap 1.12, D9): somebody who made one an intersection has edited it.
+                     // Moved as a street address: somebody who made one an intersection has edited it (roadmap 1.12).
                      && l.Kind == LocationKinds.Address
-                     && l.Coordinates != null
-                     && legacyValues.Contains(l.Coordinates))
-            .ToListAsync();
+                     && (l.Latitude != null ? latitudes.Contains(l.Latitude.Value) : l.Coordinates != null && texts.Contains(l.Coordinates)))
+            .ToListAsync())
+            .Where(l => PlaceAt(l) is not null)
+            .ToList();
         if (stale.Count == 0)
             return;
 
@@ -605,7 +612,7 @@ internal static partial class DemoDataset
         var moved = 0;
         foreach (var l in stale)
         {
-            var p = placeByLegacyCoordinates[l.Coordinates!];
+            var p = PlaceAt(l)!;
             try
             {
                 await sender.Send(new AcquireLocationLockCommand(l.Id));
@@ -619,26 +626,39 @@ internal static partial class DemoDataset
             try
             {
                 // Read under the lock, as the page does when its edit begins (1.25: a save names the version it began from).
-                var version = await db.Locations.AsNoTracking()
-                    .Where(x => x.Id == l.Id).Select(x => x.ContentVersion).SingleAsync();
-                await sender.Send(new UpdateLocationDetailsCommand(
+                var now = await db.Locations.AsNoTracking().Include(x => x.PlaceNames).SingleAsync(x => x.Id == l.Id);
+                await sender.Send(new SaveLocationCommand(
                     l.Id,
+                    LocationKinds.Address,
                     StreetAddress: p.Street,
                     City: City,
                     StreetNumber: p.Number,
                     PreDirectionId: Lookup(directions, p.PreDirection),
                     StreetTypeId: Lookup(streetTypes, p.StreetType),
-                    PostDirectionId: null,
-                    StateId: l.StateId,
-                    CountryId: l.CountryId,
-                    Zip: Zip,
+                    // It said what the number it was saved with is.
+                    UnitType: p.Apt == now.AptSuite ? now.UnitType : null,
                     AptSuite: p.Apt,
-                    Coordinates: FormatCoordinates(p.Lat, p.Lng),
-                    CommonPlaceName: p.PlaceName,
-                    Comments: l.Comments,
+                    County: now.County,
+                    StateId: now.StateId,
+                    CountryId: now.CountryId,
+                    Zip: Zip,
+                    PlaceDescription: now.PlaceDescription,
+                    // What the seed says nothing of stays as it is, its other names included.
+                    PlaceNames: [.. new[] { p.PlaceName }.OfType<string>(), .. now.AllPlaceNames.Where(n => n != now.CommonPlaceName && n != p.PlaceName)],
+                    PremiseTypeCode: now.PremiseTypeCode,
+                    Floors: now.Floors,
+                    Comments: now.Comments,
                     Address: FormatAddress(p),
-                    ExpectedVersion: version));
+                    ExpectedVersion: now.ContentVersion,
+                    Latitude: p.Lat,
+                    Longitude: p.Lng,
+                    CoordinateSource: CoordinateSources.Geocoder));
                 moved++;
+            }
+            catch (Exception ex)
+            {
+                // A field the agency has since required, for one: the others are still moved.
+                logger.LogWarning(ex, "Demo dataset: could not move location {RecordNumber} to its current coordinates.", l.RecordNumber);
             }
             finally
             {
@@ -1059,9 +1079,11 @@ internal static partial class DemoDataset
                 CountryId: Pick(PicklistTypes.Country, "US"),
                 Zip: Zip,
                 AptSuite: p.Apt,
-                Coordinates: FormatCoordinates(p.Lat, p.Lng),
                 CommonPlaceName: p.PlaceName,
-                Address: FormatAddress(p)));
+                Address: FormatAddress(p),
+                Latitude: p.Lat,
+                Longitude: p.Lng,
+                CoordinateSource: CoordinateSources.Geocoder));
 
             Locations[p.Key] = await db.Locations.AsNoTracking()
                 .Where(l => l.RecordNumber == recordNumber).Select(l => l.Id).SingleAsync();

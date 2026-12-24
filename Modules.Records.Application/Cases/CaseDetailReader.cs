@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents;
+using Modules.Records.Application.Officers;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 
@@ -54,9 +55,9 @@ internal static class CaseDetailReader
 
         var incidentFacts = await db.Incidents.AsNoTracking()
             .Where(i => i.Id == source.IncidentId)
-            .Select(i => new { i.CreatedBy, i.ExceptionalClearance, i.ExceptionalClearanceDate })
+            .Select(i => new { i.ExceptionalClearance, i.ExceptionalClearanceDate })
             .FirstOrDefaultAsync(cancellationToken);
-        var reportedBy = (Guid?)incidentFacts?.CreatedBy;
+        var reportedBy = await ReportWriters.OfAsync(db, source.IncidentId, cancellationToken);
 
         var userIds = source.Assignments
             .SelectMany(a => new[] { a.FromUserId, a.ToUserId, (Guid?)a.ByUserId })

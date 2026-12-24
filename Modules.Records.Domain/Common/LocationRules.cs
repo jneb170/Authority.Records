@@ -18,6 +18,9 @@ public static class LocationRules
     public const int PlaceDescriptionMaxLength = 500;
     public const int MaxFloors = 200;
 
+    /// <summary>A position known no better than this is no position: it says which county, not which place.</summary>
+    public const int MaxCoordinateAccuracyMeters = 100_000;
+
     /// <summary>Every problem with the content, in the order a form shows its fields. Empty when it can be saved.</summary>
     public static IReadOnlyList<LocationProblem> Check(LocationContent content)
     {
@@ -33,7 +36,7 @@ public static class LocationRules
 
         var hasStreet = c.StreetAddress.Length > 0;
         var hasCity = c.City.Length > 0;
-        var hasPoint = GeoCoordinates.TryRead(c.Coordinates, out _, out _);
+        var hasPoint = c.Latitude is not null && c.Longitude is not null;
         var hasCrossStreet = c.CrossStreetName is not null;
         var hasCrossStreetPart = hasCrossStreet || c.CrossPreDirectionId is not null || c.CrossStreetTypeId is not null || c.CrossPostDirectionId is not null;
         var hasUnit = c.AptSuite is not null || c.UnitType is not null;
@@ -66,13 +69,15 @@ public static class LocationRules
                 break;
 
             case LocationKinds.CoordinatesOnly:
-                if (!hasPoint) Refuse(nameof(c.Coordinates), "location.coordinates", "Give the coordinates as latitude, longitude.");
+                if (c.Latitude is null && c.Longitude is null) Refuse(PointField(c), "location.coordinates", "Give the coordinates as latitude, longitude.");
                 if (hasStreet || HasStreetPart(c))
                     Refuse(nameof(c.StreetAddress), "location.street", "A location of coordinates only has no street. Choose another kind to give one.");
                 if (hasUnit)
                     Refuse(c.AptSuite is not null ? nameof(c.AptSuite) : nameof(c.UnitType), "location.unit", "A location of coordinates only has no apartment, suite or unit.");
                 break;
         }
+
+        CheckPoint();
 
         if (c.Kind != LocationKinds.Intersection && hasCrossStreetPart)
             Refuse(nameof(c.CrossStreetName), "location.cross-street", "Only an intersection has a cross street.");
@@ -96,6 +101,35 @@ public static class LocationRules
 
         return problems;
 
+        // Both numbers or neither (D4), on the earth and not the (0, 0) of a device that has no position; and nothing said of a point that is
+        // not there.
+        void CheckPoint()
+        {
+            if (!hasPoint)
+            {
+                if (c.Latitude is not null || c.Longitude is not null)
+                    Refuse(c.Latitude is null ? nameof(c.Latitude) : nameof(c.Longitude), "location.coordinates", "Give both the latitude and the longitude, or neither.");
+                else if ((c.CoordinateSource, c.CoordinateAccuracyMeters, c.GeocodeQuality) != (null, null, null))
+                    Refuse(c.CoordinateSource is not null ? nameof(c.CoordinateSource)
+                            : c.CoordinateAccuracyMeters is not null ? nameof(c.CoordinateAccuracyMeters) : nameof(c.GeocodeQuality),
+                        "location.coordinates", "Give the latitude and the longitude this is about, or leave it out.");
+            }
+            else if (!(Math.Abs(c.Latitude!.Value) <= 90))
+                Refuse(nameof(c.Latitude), "location.coordinates", "The latitude must be from -90 to 90.");
+            else if (!(Math.Abs(c.Longitude!.Value) <= 180))
+                Refuse(nameof(c.Longitude), "location.coordinates", "The longitude must be from -180 to 180.");
+            else if (!GeoCoordinates.IsPoint(c.Latitude.Value, c.Longitude.Value))
+                Refuse(nameof(c.Latitude), "location.coordinates-unreadable",
+                    "Latitude 0, longitude 0 is what a device gives when it has no position. Give the point, or leave the coordinates out.");
+
+            if (c.CoordinateSource is not null && CoordinateSources.Find(c.CoordinateSource) is null)
+                Refuse(nameof(c.CoordinateSource), "location.coordinate-source", $"The source of the coordinates must be one of {string.Join(", ", CoordinateSources.Given)}.");
+            if (c.CoordinateAccuracyMeters is < 0 or > MaxCoordinateAccuracyMeters)
+                Refuse(nameof(c.CoordinateAccuracyMeters), "location.coordinate-accuracy", $"The accuracy must be from 0 to {MaxCoordinateAccuracyMeters:N0} meters.");
+            if (c.GeocodeQuality is not null && GeocodeQualities.Find(c.GeocodeQuality) is null)
+                Refuse(nameof(c.GeocodeQuality), "location.geocode-quality", $"The geocoder's match must be one of {string.Join(", ", GeocodeQualities.All)}.");
+        }
+
         void RequireCityOrPoint()
         {
             if (!hasCity && !hasPoint)
@@ -109,6 +143,10 @@ public static class LocationRules
                 Refuse(nameof(c.StreetAddress), "location.street", "Give the street's name, or leave out its number, directions and type.");
         }
     }
+
+    /// <summary>The field to name when a point is missing: the coordinate text where the caller sent that, else the latitude.</summary>
+    public static string PointField(LocationContent content) =>
+        string.IsNullOrWhiteSpace(content.Coordinates) ? nameof(content.Latitude) : nameof(content.Coordinates);
 
     private static bool HasStreetPart(LocationContent c) =>
         c.StreetNumber is not null || c.PreDirectionId is not null || c.StreetTypeId is not null || c.PostDirectionId is not null;

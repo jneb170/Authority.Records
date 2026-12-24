@@ -175,7 +175,7 @@ public sealed class GetCallHandler(IApplicationDbContext db, IUserLookupService 
                 select new { incident.Id, incident.RecordNumber, incident.IncidentNum, incident.Status, link.LinkedAtUtc, link.LinkedByUserId })
             .ToListAsync(cancellationToken);
         var names = await users.GetDisplayNamesAsync(
-            reports.Select(r => r.LinkedByUserId).Concat(call.OfficerUserId is { } officer ? [officer] : Array.Empty<Guid>()).Distinct(), cancellationToken);
+            reports.Select(r => r.LinkedByUserId).Where(id => id != Guid.Empty).Concat(call.OfficerUserId is { } officer ? [officer] : Array.Empty<Guid>()).Distinct(), cancellationToken);
 
         return new CallDto(
             call.Id, call.ConnectionId, connection ?? string.Empty, call.CallNumber, call.SourceCallId, call.DispatchReportNumber,
@@ -185,7 +185,8 @@ public sealed class GetCallHandler(IApplicationDbContext db, IUserLookupService 
             call.OfficerUserId is { } by ? names.GetValueOrDefault(by) ?? "A former user" : null,
             call.Disposition, call.ReportNeed, call.HasCaller, call.HasRemarks, call.FirstHeldUtc, call.LastChangedUtc,
             reports.Select(r => new CallReportDto(
-                r.Id, r.RecordNumber, r.IncidentNum, r.Status.ToString(), r.LinkedAtUtc, names.GetValueOrDefault(r.LinkedByUserId) ?? "A former user")).ToList());
+                r.Id, r.RecordNumber, r.IncidentNum, r.Status.ToString(), r.LinkedAtUtc,
+                r.LinkedByUserId == Guid.Empty ? null : names.GetValueOrDefault(r.LinkedByUserId) ?? "A former user")).ToList());
     }
 }
 

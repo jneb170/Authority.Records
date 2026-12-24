@@ -33,4 +33,9 @@ public sealed record LocationDetailsUpdatedDomainEvent(
     IReadOnlyList<string>? PlaceNames = null,
     string? PremiseTypeCode = null,
     int? Floors = null,
-    string VerificationStatus = LocationVerificationStatuses.Unverified) : DomainEvent;
+    string VerificationStatus = LocationVerificationStatuses.Unverified,
+    double? Latitude = null,
+    double? Longitude = null,
+    string? CoordinateSource = null,
+    int? CoordinateAccuracyMeters = null,
+    string? GeocodeQuality = null) : DomainEvent;

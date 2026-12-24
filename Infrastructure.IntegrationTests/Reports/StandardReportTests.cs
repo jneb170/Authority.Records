@@ -705,7 +705,10 @@ public sealed partial class StandardReportTests : MasterIndexHarness
         await using (var db = CreateDb())
         {
             var location = await db.Locations.SingleAsync(l => l.Id == mapped);
-            db.Entry(location).Property(l => l.Coordinates).CurrentValue = "30.27, -97.74";
+            db.Entry(location).Property(l => l.Latitude).CurrentValue = 30.27;
+            db.Entry(location).Property(l => l.Longitude).CurrentValue = -97.74;
+            // A place whose text nobody could read is on no map (roadmap 1.12, D25).
+            db.Entry(await db.Locations.SingleAsync(l => l.Id == east)).Property(l => l.Coordinates).CurrentValue = "past the 2nd gate";
             await db.SaveChangesAsync();
         }
 

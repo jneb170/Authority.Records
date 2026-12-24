@@ -7,6 +7,8 @@ namespace Modules.Records.Application.Locations.Commands.SaveLocation;
 /// <summary>
 /// Saves a location of any kind whole (roadmap 1.12, D9): every field is replaced, so one left out is cleared. A caller that
 /// knows only a street address's first fields sends <c>UpdateLocationDetailsCommand</c>, which leaves the rest as they are.
+/// The point is <see cref="Latitude"/> and <see cref="Longitude"/>. <see cref="Coordinates"/> is not read: it may be left out, or sent
+/// back as it was read, and a point given in it alone is refused rather than lost.
 /// </summary>
 [RequiresPermission(Permissions.LocationWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Location, SubjectKey = nameof(LocationId))]
@@ -38,4 +40,9 @@ public sealed record SaveLocationCommand(
     string? Comments = null,
     [property: AuditRedact(AuditMask.Omit)] string? Address = null,
     // The version of the location the screen read; a save over a newer one is refused. Required by the validator.
-    Guid? ExpectedVersion = null) : IRequest, ILocationContentFields;
+    Guid? ExpectedVersion = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    string? CoordinateSource = null,
+    int? CoordinateAccuracyMeters = null,
+    string? GeocodeQuality = null) : IRequest, ILocationContentFields;

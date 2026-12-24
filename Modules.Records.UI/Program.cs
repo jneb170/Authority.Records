@@ -113,6 +113,10 @@ builder.Services.AddHostedService<RecordTimeBackfillService>();
 // started, so a large index never delays /health; until it has run the finder looks names up by both forms.
 builder.Services.AddHostedService<Shared.Infrastructure.Persistence.OrganizationMatchKeyBackfillService>();
 
+// Roadmap 1.12 PR 3 (D11): once, read the coordinate text of the locations from before the numbers into latitude and longitude. In the
+// background for the same reason; until it has run, those locations are on no map.
+builder.Services.AddHostedService<Shared.Infrastructure.Persistence.LocationBackfillService>();
+
 // Report facts (roadmap 1.21, D34): the first fill of every agency, the hourly refresh and the records a save queued.
 // Registered here, in the one deployed host, so two processes never work the queue at once.
 builder.Services.Configure<Shared.Infrastructure.Reports.ReportFactsWorkerOptions>(
@@ -146,6 +150,11 @@ builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.InboundMessag
 builder.Services.Configure<Shared.Infrastructure.Interfaces.InterfaceContentCleanerOptions>(
     builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.InterfaceContentCleanerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.InterfaceContentCleaner>();
+
+// Roadmap 1G.0 (D17): starts a draft report from each call dispatch marks "report needed", in the agencies that have chosen it.
+builder.Services.Configure<Shared.Infrastructure.Interfaces.CallDraftWorkerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.CallDraftWorkerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.CallDraftWorker>();
 
 // Roadmap 1G.0 PR 12b (D21, D22): the delivery worker sends each record that is due on a live connection, by the agency's rules and the
 // release decision, or holds it back. A connector that reaches a real system is sent nothing while Interfaces:LiveTraffic is off.

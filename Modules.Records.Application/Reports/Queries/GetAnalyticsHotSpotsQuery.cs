@@ -132,23 +132,22 @@ public sealed class GetAnalyticsHotSpotsHandler(
             var coordinates = locationIds.Count == 0
                 ? []
                 : await db.Locations.AsNoTracking()
-                    .Where(l => locationIds.Contains(l.Id) && l.Coordinates != null && l.Coordinates != string.Empty)
-                    .Select(l => new { l.Id, l.Coordinates })
-                    .ToDictionaryAsync(l => l.Id, l => l.Coordinates, cancellationToken);
+                    .Where(l => locationIds.Contains(l.Id) && l.Latitude != null && l.Longitude != null)
+                    .Select(l => new { l.Id, Latitude = l.Latitude!.Value, Longitude = l.Longitude!.Value })
+                    .ToDictionaryAsync(l => l.Id, l => (l.Latitude, l.Longitude), cancellationToken);
 
             var placed = new List<(double Lat, double Lng, int Kind)>();
             var withoutCoordinates = 0;
             foreach (var p in points)
             {
                 if (p.LocationId is not { } id
-                    || !coordinates.TryGetValue(id, out var stored)
-                    || !MarkerCoordinates.TryParse(stored, out var lat, out var lng)
-                    || !HotSpotGrid.IsPlaceable(lat, lng))
+                    || !coordinates.TryGetValue(id, out var point)
+                    || !HotSpotGrid.IsPlaceable(point.Latitude, point.Longitude))
                 {
                     withoutCoordinates++;
                     continue;
                 }
-                placed.Add((lat, lng, p.Type == AuditSubjects.Incident ? 0 : p.Type == AuditSubjects.Arrest ? 1 : 2));
+                placed.Add((point.Latitude, point.Longitude, p.Type == AuditSubjects.Incident ? 0 : p.Type == AuditSubjects.Arrest ? 1 : 2));
             }
 
             // The grid's columns are as wide as a row is tall at one latitude, to the whole degree so a small move of it does
