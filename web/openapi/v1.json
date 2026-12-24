@@ -22508,6 +22508,9 @@
               }
             ]
           },
+          "isKept": {
+            "type": "boolean"
+          },
           "late": {
             "format": "int32",
             "type": "integer"
@@ -22568,6 +22571,7 @@
           "messages",
           "oldestUtc",
           "newestUtc",
+          "isKept",
           "canProcessAgain",
           "whyNot",
           "retrying",
