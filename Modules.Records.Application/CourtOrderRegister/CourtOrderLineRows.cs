@@ -189,6 +189,7 @@ public sealed class DecideCourtOrderLineRowsHandler(IApplicationDbContext db, IT
         var access = db.Access;
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        order.EnsureBeforeCarryOut();
         await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, access, order, request.LineId, cancellationToken);
         if (order.ScopeLines.FirstOrDefault(l => l.Id == request.LineId) is { Disposition: CourtOrders.ReIdentify } line)
         {

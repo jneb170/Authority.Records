@@ -228,6 +228,89 @@ public sealed class CourtOrderHiddenReportTests : CourtOrderSharedReportHarness
         Assert.Equal(r.VictimId, Assert.Single((await GetAsync(orderId)).ScopeLines).PersonNameId);
     }
 
+    /// <summary>An order finds a case by its report, and a change can only be tried on a record: either would say which report the hidden line is on.</summary>
+    [Fact]
+    public async Task Once_a_victim_was_taken_out_of_a_report_neither_its_case_nor_a_refusal_says_which_report_it_was()
+    {
+        var r = await SharedReportAsync();
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        var lineId = await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.VictimId, r.VictimEntry);
+        await SetAsideAsync(orderId, (CourtOrders.CaseRecord, caseId));
+        await ConfirmAsync(orderId);
+        var aside = Assert.Single((await GetAsync(orderId)).SetAsides, a => a.RecordId == caseId);
+        async Task HiddenAsync()
+        {
+            AsReader();
+            var page = await GetAsync(orderId);
+            TellsNothingOf(caseId, page);
+            Assert.Equal(new CourtOrderSetAsideDto(aside.Id, false, null, null, null, null, null, null, null), Assert.Single(page.SetAsides, a => a.Id == aside.Id));
+            TellsNothingOf(caseId, await CandidatesAsync(orderId));
+            await NotFoundAsync(() => RowsAsync(orderId, lineId));
+            AsHolder();
+        }
+        await HiddenAsync();
+
+        await CarryOutAsync(orderId);
+
+        await HiddenAsync();
+        Assert.Equal(caseId, Assert.Single((await GetAsync(orderId)).SetAsides, a => a.Id == aside.Id).RecordId);
+        Assert.Empty((await RowsAsync(orderId, lineId)).Rows);
+
+        // Whoever is named and whatever is tried, the answer is that the order can no longer be changed.
+        var stranger = await CreateNameAsync("Pemberly", "Ansel", new DateTime(1969, 5, 5));
+        AsReader();
+        foreach (var change in new Func<Task>[]
+                 {
+                     () => Send(new ChangeCourtOrderScopeLineCommand(orderId, null, lineId, CourtOrders.Obliterate, r.OtherId, "Mine.", Instruction: "Mine.")),
+                     () => Send(new ChangeCourtOrderScopeLineCommand(orderId, null, lineId, CourtOrders.Obliterate, stranger, "Mine.", Instruction: "Mine.")),
+                     () => Send(new ChangeCourtOrderScopeLineCommand(orderId, null, lineId, CourtOrders.Exempt, Note: "Mine.")),
+                     () => Send(new RemoveCourtOrderScopeLineCommand(orderId, null, lineId)),
+                     () => Send(new RemoveCourtOrderSetAsideCommand(orderId, null, aside.Id)),
+                     () => PutOnAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.Retain),
+                     () => PutOnAsync(orderId, CourtOrders.CaseRecord, caseId, CourtOrders.Remove),
+                     () => SetAsideAsync(orderId, (CourtOrders.CaseRecord, caseId)),
+                     () => SetAsideAsync(orderId, (CourtOrders.IncidentRecord, Guid.NewGuid())),
+                 })
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(change);
+            Assert.Equal(("court-order.status", "The order can no longer be changed."), (refused.Code, refused.Message));
+        }
+    }
+
+    /// <summary>A copy of the report is listed for an arrest on it. Were it gone once the order is carried out, the difference would say that the report is on the order.</summary>
+    [Fact]
+    public async Task A_copy_of_the_report_is_listed_for_an_arrest_as_it_was_before_the_order_was_carried_out()
+    {
+        var r = await SharedReportAsync();
+        await TellAsync(r.IncidentId, "Report", "A bicycle was taken.");
+        await FileAsync(await OpenCaseAsync(r.IncidentId), r.PersonId, r.ArrestId);
+        await WithoutTextAsync(r.IncidentId); // so that no text waits to be reviewed
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await PutOnAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.Retain);
+        var arrestLine = await PutOnAsync(orderId, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Retain);
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.OtherArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await ConfirmAsync(orderId);
+        async Task<CourtOrderCopiesThatLeftDto> ReadAsync()
+        {
+            AsReader();
+            var copies = await CopiesAsync(orderId);
+            AsHolder();
+            return copies;
+        }
+        var before = await ReadAsync();
+        var copy = Assert.Single(before.Copies, c => c.Kind == CourtOrders.ProsecutorFilingCopy);
+        Assert.Contains(arrestLine, copy.LineIds);
+
+        await CarryOutAsync(orderId);
+
+        var after = await ReadAsync();
+        var kept = Assert.Single(after.Copies, c => c.Kind == CourtOrders.ProsecutorFilingCopy);
+        Assert.Equal(copy.Reference, kept.Reference);
+        Assert.Equal(copy.LineIds.Order(), kept.LineIds.Order());
+        Assert.Equal((before.HiddenLineCount, before.HiddenCopyCount), (after.HiddenLineCount, after.HiddenCopyCount));
+    }
+
     /// <summary>Outside Texas an agency's screens may show true names: nothing was kept from anybody, so nothing is once the line is carried out.</summary>
     [Fact]
     public async Task With_true_names_on_its_screens_an_agency_shows_the_line_to_whoever_can_open_the_report()

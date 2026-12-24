@@ -64,7 +64,7 @@ public sealed record CourtOrderMatterDto(
 /// <param name="Readable">
 /// False when the caller could not have put this record on the order (no read permission for its type, the record out
 /// of their reach, a person named and no read of name records, or a report, its case, or a person taken off its arrest, with a victim whose name is
-/// kept from the caller; and, for whoever may not see every victim's name in the agency, a carried-out line that removed a report or a case or took a person out of one): the line is counted and nothing of it is shown
+/// kept from the caller; and, for whoever may not see every victim's name in the agency, a carried-out line that removed a report or a case or took a person out of one, and any line on that report's case): the line is counted and nothing of it is shown
 /// (D8), so every other value but <paramref name="Id"/> and who added it is null or empty.
 /// </param>
 /// <param name="RecordType">Null on a line the caller cannot read, like the record, the disposition, the person, the note and the instruction.</param>
@@ -102,7 +102,7 @@ public sealed record CourtOrderScopeLineDto(
 
 /// <summary>A candidate set aside: the record is not covered by the order (D8).</summary>
 /// <param name="Readable">
-/// False when the caller cannot open the record, or it is one that an order says nothing about to them for a victim's sake (<see cref="CourtOrderInvolvements.WithheldAsync"/>): counted, and nothing of it shown but its id, not even when or by whom,
+/// False when the caller cannot open the record, or it is one that an order says nothing about to them for a victim's sake (<see cref="CourtOrderInvolvements.WithheldAsync"/>, <see cref="CourtOrderRules.KeptSinceCarriedOutAsync"/>): counted, and nothing of it shown but its id, not even when or by whom,
 /// since set-asides made together share both and would give its reason and note away. Listed after the readable ones.
 /// </param>
 /// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact.</param>
@@ -513,14 +513,13 @@ public sealed class GetCourtOrderCandidatesHandler(
         // (their name, their date of birth, the reports they are on), which a reader without name.read is never shown.
         // Without it every candidate is counted (D8). A report with a victim whose name is kept from the caller is counted as well, and so is a field contact that
         // keeps something of a victim from them, whatever was decided on it, which the order page hides too: a row says who is on the record, and that a
-        // hidden line is on it, or that none is, is not told here either. So is the record of any other line the page hides, one that took a
-        // person out of a report among them, once it is carried out.
+        // hidden line is on it, or that none is, is not told here either. So, once a line that took a
+        // person out of a report is carried out, are that report and its case, for a caller who may not see every victim's name.
         var withheld = await CourtOrderInvolvements.WithheldAsync(
             db, currentUser, access, found.Candidates.Select(c => (c.RecordType, c.RecordId)), CourtOrderRules.WithholdsArrests(order), cancellationToken);
-        var readableLines = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
-        var onHiddenLine = order.ScopeLines.Where(l => !readableLines.Contains(l.Id)).Select(l => (l.RecordType, l.RecordId)).ToHashSet();
+        var kept = await CourtOrderRules.KeptSinceCarriedOutAsync(db, currentUser, access, order, cancellationToken);
         bool Shown(CourtOrderCandidate c) => access.CanReadNames && readable.Contains((c.RecordType, c.RecordId))
-                                             && !withheld.Contains(c.RecordId) && !onHiddenLine.Contains((c.RecordType, c.RecordId));
+                                             && !withheld.Contains(c.RecordId) && !kept.Contains(c.RecordId);
         var shownAll = found.Candidates.Where(Shown).ToList();
         var hidden = found.Candidates.Where(c => !Shown(c)).ToList();
         // The person's other records are listed apart: no scope line can carry them (PR 3b).
