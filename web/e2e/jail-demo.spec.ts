@@ -44,9 +44,8 @@ test('shows a visitor the arrest the jail was sent and booked, and the one held 
   await line.getByRole('button', { name: 'Close the line' }).click();
 
   // The one that went: the arrest says where it goes, and what the jail told us of it, by whose word.
-  await page.goto('/app/arrests');
-  await page.getByRole('searchbox').or(page.getByLabel('Suspect')).first().fill('Crane');
-  await page.locator('[role="row"][data-href]').filter({ hasText: 'Crane' }).first().click();
+  // By its number: the other tests arrest the newest adult of the name index, who is this person, so he has later arrests too.
+  await page.goto('/app/arrests/by-number/10005');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Crane');
   const sent = page.getByRole('region', { name: 'Sent to other systems' });
   await expect(sent.getByRole('listitem').filter({ hasText: seeded }).first()).toContainText(`Goes to ${seeded}`);
