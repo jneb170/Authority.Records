@@ -50,8 +50,8 @@ public sealed record AgencyRoleDto(
 /// A permission a role's default gained since the role was last saved (roadmap 1.3R, R9), which
 /// <c>AcceptDefaultPermissionsCommand</c> gives the role at <see cref="Scope"/>. <see cref="Needs"/> names what it requires that
 /// the role does not hold, to be accepted with it. <see cref="CanAccept"/> is whether the caller may accept it, and
-/// <see cref="Refusal"/> why not; <see cref="WithoutHolding"/> that they may though they don't hold it (the owner's exception to
-/// D37), which the change's audit row then says.
+/// <see cref="Refusal"/> why not; <see cref="WithoutHolding"/> that they may though they don't hold it at that scope (the owner's
+/// exception to D37), which the change's audit row then says.
 /// </summary>
 public sealed record PendingDefaultDto(
     string Permission,

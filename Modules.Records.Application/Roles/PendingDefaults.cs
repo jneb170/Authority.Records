@@ -54,24 +54,34 @@ public static class PendingDefaults
                 p.Value,
                 PermissionCatalog.Requires(p.Key).Where(r => !held.ContainsKey(r)).Order(StringComparer.Ordinal).ToList(),
                 editorHoldsIt,
-                editorHoldsIt ? null : Refusal(p.Key, held.Keys, editorHoldsRole));
+                (editorHoldsIt ? null : Refusal(p.Key, editorHoldsRole)) ?? SwitchesOn(p.Key, held, editorHolds));
         }).ToList();
     }
 
     /// <summary>
     /// Why a permission the editor does not hold is outside the exception, in words that follow its name; null when it is inside.
     /// </summary>
-    private static string? Refusal(string permission, IEnumerable<string> held, bool editorHoldsRole)
+    private static string? Refusal(string permission, bool editorHoldsRole)
     {
         if (HeldToGive(permission) is { } kind)
             return $"{kind} is given only by someone who holds it at the default's scope.";
-        if (editorHoldsRole)
-            return "You hold this role, and nobody gives their own role a permission they don't hold.";
+        return editorHoldsRole
+            ? "You hold this role, and nobody gives their own role a permission they don't hold."
+            : null;
+    }
 
-        // A role stored before a release may keep a permission without what it now needs, which grants nothing (D34). Accepting
-        // that need would switch the kept one on, so the exception stops where the kept one is itself outside it.
-        var woken = held.Where(p => PermissionCatalog.Requires(p).Contains(permission) && HeldToGive(p) is not null)
-            .Order(StringComparer.Ordinal).ToList();
+    /// <summary>
+    /// Why accepting <paramref name="permission"/> would give, besides itself, what only someone who holds it gives; null when it
+    /// would not. A role stored before a release may keep a permission without what it now needs, which grants nothing (D34);
+    /// accepting that need switches the kept one on.
+    /// </summary>
+    private static string? SwitchesOn(
+        string permission, IReadOnlyDictionary<string, PermissionScope> held, IReadOnlyDictionary<string, PermissionScope> editorHolds)
+    {
+        var woken = held
+            .Where(g => PermissionCatalog.Requires(g.Key).Contains(permission) && HeldToGive(g.Key) is not null
+                && !(editorHolds.TryGetValue(g.Key, out var own) && own >= g.Value))
+            .Select(g => g.Key).Order(StringComparer.Ordinal).ToList();
         return woken.Count == 0
             ? null
             : $"It would switch on {string.Join(" and ", woken)}, which the role keeps without what it needs and only someone who holds it gives.";

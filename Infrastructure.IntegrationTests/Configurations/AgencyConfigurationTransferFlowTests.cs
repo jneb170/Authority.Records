@@ -534,6 +534,28 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task What_an_import_takes_from_a_role_is_not_offered_back_as_gained_by_its_default()
+    {
+        // Roadmap 1.3R, R9: agency B never changed Officer, so the role holds what its default gained since roles became data.
+        var gained = RolePermissions.For(RoleNames.Officer)
+            .Except(RolePermissions.AsOfRoleEditor(RoleNames.Officer).Select(AgencyRole.PermissionOf)).ToList();
+        Assert.Contains(Permissions.FieldContactRead, gained);
+        _tenant.AgencyId = AgencyA;
+        var file = await ExportAsync(new AdminUser()) with
+        {
+            Roles = [new ExportedRole(RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Except(gained)])],
+        };
+        _tenant.AgencyId = AgencyB;
+
+        await ImportAsync(file, (await PreviewAsync(file, false)).BaseFingerprint, false);
+
+        await using var read = CreateContext();
+        var officer = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Officer);
+        Assert.DoesNotContain(Permissions.FieldContactRead, Modules.Records.Application.Roles.RoleGrants.Held(officer).Keys);
+        Assert.Empty(Modules.Records.Application.Roles.PendingDefaults.Of(RoleNames.Officer, officer));
+    }
+
+    [Fact]
     public async Task An_import_that_changes_a_role_the_importer_holds_says_so_on_its_row()
     {
         // Roadmap 1.3R, R24, as a save on the Roles screen does.

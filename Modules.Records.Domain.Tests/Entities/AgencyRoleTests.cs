@@ -421,6 +421,25 @@ public sealed class AgencyRoleTests
     }
 
     [Fact]
+    public void What_a_change_without_an_editor_takes_from_the_default_counts_as_seen_and_what_the_role_never_held_does_not()
+    {
+        // Roadmap 1.3R, R9: an import. The role followed its default, which had gained evidence.read; then it is changed.
+        string[] later = [.. Defaults, "evidence.read@own"];
+        var role = NewRole();
+        role.SetPermissions(["incident.read@own"], later, defaultsSeen: Defaults);
+        Assert.Equal("evidence.read@own incident.read incident.write", role.DefaultsSeen);
+
+        // A default that gains one more, which the role does not hold: a change that takes nothing of it leaves it unseen.
+        string[] latest = [.. later, "records.route"];
+        role.SetPermissions(["incident.read", "name.read"], latest, defaultsSeen: role.DefaultsSeenGrants);
+        Assert.Equal("evidence.read@own incident.read incident.write", role.DefaultsSeen);
+
+        // Without it (a data step), what the row was saved against stays as it was.
+        role.SetPermissions(["name.read"], latest);
+        Assert.Equal("evidence.read@own incident.read incident.write", role.DefaultsSeen);
+    }
+
+    [Fact]
     public void Accepting_a_default_permission_adds_it_at_the_defaults_scope_and_leaves_the_rest_pending()
     {
         // Roadmap 1.3R, R9: a release added two permissions to the default after the agency edited the role.

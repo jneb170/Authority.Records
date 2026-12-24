@@ -106,7 +106,7 @@ public sealed class AcceptDefaultPermissionsTests : OrganizationHarness
 
         await Send(new AcceptDefaultPermissionsCommand(RoleNames.Records, [Permissions.NameMerge], records.Version, false));
 
-        Assert.StartsWith("Role Records changed, accepted from the default (not held by the editor: name.merge): added name.merge.",
+        Assert.StartsWith("Role Records changed, accepted from the default (beyond what the editor holds: name.merge): added name.merge.",
             Assert.Single(await RoleMessagesAsync()));
     }
 
@@ -120,7 +120,7 @@ public sealed class AcceptDefaultPermissionsTests : OrganizationHarness
         var records = await RoleAsync(RoleNames.Records);
         Assert.True(Assert.Single(records.Pending).WithoutHolding);
         await Send(new AcceptDefaultPermissionsCommand(RoleNames.Records, [Permissions.RecordsPrint], records.Version, false));
-        Assert.Contains("(not held by the editor: records.print)", Assert.Single(await RoleMessagesAsync()));
+        Assert.Contains("(beyond what the editor holds: records.print)", Assert.Single(await RoleMessagesAsync()));
     }
 
     [Theory]
@@ -148,7 +148,7 @@ public sealed class AcceptDefaultPermissionsTests : OrganizationHarness
         listed = await RoleAsync(role);
         Assert.True(Assert.Single(listed.Pending).CanAccept);
         await Send(new AcceptDefaultPermissionsCommand(role, [permission], listed.Version, ConfirmRestrictedAccess: true));
-        Assert.DoesNotContain("not held by the editor", Assert.Single(await RoleMessagesAsync()));
+        Assert.DoesNotContain("beyond what the editor holds", Assert.Single(await RoleMessagesAsync()));
     }
 
     [Fact]
@@ -210,6 +210,25 @@ public sealed class AcceptDefaultPermissionsTests : OrganizationHarness
         Assert.Contains("It would switch on evidence.custody", Assert.Single(listed.Pending).Refusal);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new AcceptDefaultPermissionsCommand(RoleNames.EvidenceTechnician, [Permissions.EvidenceRead], listed.Version, true)));
+    }
+
+    [Fact]
+    public async Task Holding_what_is_accepted_is_not_enough_to_switch_on_restricted_access_the_editor_does_not_hold()
+    {
+        // As above, by an editor who holds evidence.read itself: custody would come with it, and they don't hold that.
+        await StoreAsync(EditorRole(Permissions.EvidenceRead), Holder(Permissions.EvidenceCustody),
+            Edited(RoleNames.EvidenceTechnician, without: [], unseen: [Permissions.EvidenceRead]));
+        ActAs(AdminB, AgencyB, Editor);
+        var refused = Assert.Single((await RoleAsync(RoleNames.EvidenceTechnician)).Pending);
+        Assert.False(refused.CanAccept);
+        Assert.Contains("It would switch on evidence.custody", refused.Refusal);
+
+        // Somebody who holds what is switched on as well may accept it.
+        ActAs(AdminB, AgencyB, Editor, HolderKey);
+        var technician = await RoleAsync(RoleNames.EvidenceTechnician);
+        Assert.True(Assert.Single(technician.Pending).CanAccept);
+        await Send(new AcceptDefaultPermissionsCommand(RoleNames.EvidenceTechnician, [Permissions.EvidenceRead], technician.Version, true));
+        Assert.Empty((await RoleAsync(RoleNames.EvidenceTechnician)).Pending);
     }
 
     [Fact]

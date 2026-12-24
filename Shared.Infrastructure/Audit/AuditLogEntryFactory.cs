@@ -740,7 +740,7 @@ internal static partial class AuditLogEntryFactory
             // acceptance says so (R9), and names what the editor accepted without holding it, as the code's grant.
             var changed = role.AcceptedFromDefault
                 ? role.AcceptedWithoutHolding is { Length: > 0 } withoutHolding
-                    ? $"changed, accepted from the default (not held by the editor: {Shortened(withoutHolding, AcceptedMaxLength)})"
+                    ? $"changed, accepted from the default (beyond what the editor holds: {Shortened(withoutHolding, AcceptedMaxLength)})"
                     : "changed, accepted from the default"
                 : !role.Reset ? "changed"
                 : role.BasedOn is null ? "reset to the default (none: it was made empty)"

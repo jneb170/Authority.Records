@@ -285,10 +285,15 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// <param name="confirmed">The restricted-access permissions whose widening the request confirmed (R10), for the audit row.</param>
     /// <param name="savedByEditor">True for an editor's save, made against the default shown to them, which moves
     /// <see cref="DefaultsSeen"/> to <paramref name="defaults"/> (R9); false for a change no editor saw the defaults for (a
-    /// data step, the demo, an import), which leaves what the row was last saved against.</param>
+    /// data step, the demo, an import), which leaves what the row was last saved against, but for
+    /// <paramref name="defaultsSeen"/>.</param>
     /// <param name="reset">True for a reset to the default (R8): a default role then follows it, which its row says already;
     /// a custom role's row says it was given its <see cref="BasedOn"/> default.</param>
     /// <param name="changesEditorsOwnAccess">True when the editor holds the role (R24), for the audit row.</param>
+    /// <param name="defaultsSeen">For a change no editor saw the defaults for but the agency decided (an import): the default
+    /// grants the row was last saved against, as the application reads them. A permission of the default that the change takes
+    /// away counts as seen from then on, so it is not offered back as one the default gained (R9). Null leaves
+    /// <see cref="DefaultsSeen"/> as it is.</param>
     public void SetPermissions(
         IReadOnlyCollection<string> permissions,
         IReadOnlyCollection<string> defaults,
@@ -296,7 +301,8 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
         IReadOnlyCollection<string>? confirmed = null,
         bool savedByEditor = false,
         bool reset = false,
-        bool changesEditorsOwnAccess = false)
+        bool changesEditorsOwnAccess = false,
+        IReadOnlyCollection<string>? defaultsSeen = null)
     {
         ArgumentNullException.ThrowIfNull(permissions);
         ArgumentNullException.ThrowIfNull(defaults);
@@ -322,6 +328,13 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
         Basis = null;
         if (savedByEditor)
             DefaultsSeen = IsCustom && BasedOn is null ? null : Stored(defaultSet);
+        else if (defaultsSeen is not null)
+        {
+            var taken = removed.Select(PermissionOf).Except(chosen.Select(PermissionOf), StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+            var takenFromDefault = defaultSet.Where(g => taken.Contains(PermissionOf(g))).ToList();
+            if (takenFromDefault.Count > 0)
+                DefaultsSeen = Stored(Normalize([.. defaultsSeen.Where(g => !taken.Contains(PermissionOf(g))), .. takenFromDefault]));
+        }
 
         AddDomainEvent(new AgencyRolePermissionsChangedDomainEvent(
             Id, JurisdictionId, AgencyId, RoleName, added, removed, FollowsDefault: !IsCustomized, DisplayName, Sorted(confirmed),

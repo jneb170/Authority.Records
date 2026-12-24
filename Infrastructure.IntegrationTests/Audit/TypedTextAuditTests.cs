@@ -325,7 +325,7 @@ public sealed class TypedTextAuditTests
     public void An_acceptance_from_the_default_and_a_change_to_the_editors_own_role_say_so_ahead_of_the_lists()
     {
         // Roadmap 1.3R, R9 and R24.
-        Assert.Equal("Role Records changed, accepted from the default (not held by the editor: name.merge): added name.merge.",
+        Assert.Equal("Role Records changed, accepted from the default (beyond what the editor holds: name.merge): added name.merge.",
             Message(RoleChange(["name.merge"], accepted: true, withoutHolding: ["name.merge"])));
         Assert.Equal("Role Records changed, accepted from the default (confirmed as restricted access or limited to units: release.prepare): added release.prepare. It now follows the default.",
             Message(RoleChange(["release.prepare"], accepted: true, confirmed: ["release.prepare"], followsDefault: true)));
@@ -341,7 +341,7 @@ public sealed class TypedTextAuditTests
             RoleName = "custom-abcdef123456", RoleDisplayName = new string('n', 60),
         });
         Assert.True(message.Length <= 512, $"{message.Length} characters");
-        Assert.StartsWith($"Role custom-abcdef123456 (\"{new string('n', 60)}\") changed, accepted from the default (not held by the editor: permission.number00, ", message);
+        Assert.StartsWith($"Role custom-abcdef123456 (\"{new string('n', 60)}\") changed, accepted from the default (beyond what the editor holds: permission.number00, ", message);
         Assert.Matches(@"permission\.number\d\d and \d\d more\) \(changes the editor's own access\) \(confirmed as restricted access or limited to units: permission\.number00, .* and \d\d more\): added", message);
 
         static AgencyRolePermissionsChangedDomainEvent RoleChange(
