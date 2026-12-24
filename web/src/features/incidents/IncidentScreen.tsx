@@ -635,7 +635,8 @@ function IncidentEditor({
     .join(', and ');
 
   // An approval with nothing left to do stands below the four cells (owner, 24 Dec 2026), so that a phone's first screen
-  // has more of them. A step taken here keeps the slot where it is for the visit: it says how the step went.
+  // has more of them. A step begun here keeps the slot where it is for the visit: somebody else's approval must not close
+  // the question being answered, and the slot says how the step went.
   const [reviewStepped, setReviewStepped] = useState(false);
   const reviewBelow = isSettledReview(review) && !editing && !reviewStepped;
   const reviewSlot = (

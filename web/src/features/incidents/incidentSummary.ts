@@ -115,7 +115,7 @@ function arresteeOf(a: LinkedArrestee): Somebody {
 }
 
 /** Words that stand for anybody: two people shown as "Name withheld" are two, unless a record says they are one. */
-const nobodysName = new Set(['Name withheld', 'Unidentified', 'Not named']);
+const nobodysName = new Set(['Name withheld', 'Unidentified', 'Not named', ...Object.values(organizations)]);
 
 const same = (p: Somebody, q: Somebody) =>
   p.id !== undefined && q.id !== undefined ? p.id === q.id : p.name === q.name;
@@ -145,10 +145,11 @@ function joined(first: Somebody[], second: Somebody[]): Somebody[] {
 const inRole = (persons: ReportPersons, role: string) => persons.people.filter((p) => p.roleValue === role);
 
 /**
- * The victims: the People part's, and from the NIBRS part the organizations, and a person who comes with a name record
- * that no victim in People has, by the text of their own row where People has them in another role. A victim whose name is
- * hidden comes there with no record, so nothing says whether they are one People lists: they are added only when People
- * lists no victim, where leaving them out would say there is none.
+ * The victims: the People part's, and from the NIBRS part the organizations, and a person whose name it shows by a record
+ * that no victim in People has, by the text of their own row where People has them in another role. One it shows with no
+ * record (a pseudonym) or with no name may be one People lists, so they are added only when People lists no victim, where
+ * leaving them out would say there is none. A record that comes without its name counts as no record: the name is not this
+ * user's to read, and the NIBRS part shows the two alike.
  */
 export function victimsOf(persons: ReportPersons, nibrs: IncidentNibrs | undefined): Somebody[] {
   const listed = inRole(persons, Roles.victim).map(personOf);
@@ -157,12 +158,12 @@ export function victimsOf(persons: ReportPersons, nibrs: IncidentNibrs | undefin
     (p) => p.roleValue === Roles.victim && p.snapshot?.nameType === 'Business',
   );
   const added = (nibrs?.victims ?? []).flatMap((v): Somebody[] => {
-    const id = idOf(v.details.nameId);
+    const id = v.nameDisplay ? idOf(v.details.nameId) : undefined;
     const kind = organizations[v.details.victimType ?? ''];
     if (id) {
       if (taken.has(id)) return [];
       const row = persons.people.find((p) => idOf(p.nameId) === id);
-      return [row ? personOf(row) : { id, name: v.nameDisplay ?? kind ?? 'Name not shown' }];
+      return [row ? personOf(row) : { id, name: v.nameDisplay ?? '' }];
     }
     if (kind) {
       // An organization with neither a record nor a name is the one People lists, as far as anyone can tell from here.
@@ -210,10 +211,10 @@ function whoCell(sources: IncidentSources, reader: SummaryReader): SummaryCell |
   if (victims.length > 0) notes.push(victims.length === 1 ? 'Victim' : 'Victims');
   else if (main.length > 0) notes.push(main.length === 1 ? 'Reporting party' : 'Reporting parties');
   if (!reported) notes.push('Victims in the NIBRS part could not be read');
-  if (main.some((p) => p.protectedName)) notes.push('Pseudonym on file');
-
   const arrested = arrestedOf(persons.data);
   const suspects = suspectsOf(persons.data, reported);
+  const accused = arrested.length > 0 ? arrested : suspects;
+  if ([...main, ...accused].some((p) => p.protectedName)) notes.push('Pseudonym on file');
   if (arrested.length > 0) notes.push(`Arrested: ${firstOf(arrested)}`);
   else if (suspects.length > 0) notes.push(`Suspect: ${firstOf(suspects)}`);
   // Said only when nothing could have been left out for this user's role.
@@ -247,6 +248,10 @@ function lossesOf(property: ReportProperty[]) {
   });
 }
 
+/** Each vehicle once: one can be on the report in two roles. One that comes without its record is counted by itself. */
+const eachVehicle = (rows: ReportVehicles['vehicles']) =>
+  rows.filter((row, i) => !idOf(row.vehicleId) || rows.findIndex((other) => other.vehicleId === row.vehicleId) === i);
+
 function whatCell({ charges, property, vehicles }: IncidentSources): SummaryCell | undefined {
   if (property.status === 'loading') return { label: 'What', loading: true };
   const lost = read(property) ? lossesOf(property.data) : [];
@@ -277,7 +282,7 @@ function whatCell({ charges, property, vehicles }: IncidentSources): SummaryCell
   if (property.status === 'notAllowed') notes.push('Your role cannot read property');
   if (property.status === 'failed') notes.push('Property could not be read');
   // The vehicles on the report, where nothing was taken: a crash, a stop, a pursuit is about one.
-  const [vehicle, ...moreVehicles] = read(vehicles) ? vehicles.data.vehicles : [];
+  const [vehicle, ...moreVehicles] = read(vehicles) ? eachVehicle(vehicles.data.vehicles) : [];
   if (vehicle)
     notes.push(
       `${vehicle.roleLabel}: ${vehicleTitle(vehicle)}${moreVehicles.length > 0 ? ` + ${moreVehicles.length} more` : ''}`,

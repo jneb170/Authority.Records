@@ -75,11 +75,11 @@ const baseReview = (actions: Record<string, boolean>, over: Partial<IncidentRevi
     ...over,
   }) as unknown as IncidentReview;
 
-function show() {
+function show(onStep?: () => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <ReviewSlot incident={incident} />
+      <ReviewSlot incident={incident} {...(onStep ? { onStep } : {})} />
     </QueryClientProvider>,
   );
   return client;
@@ -142,6 +142,21 @@ describe('Approve', () => {
     expect(await screen.findByRole('button', { name: 'Confirm approval' })).toBeInTheDocument();
     expect(screen.queryAllByRole('button', { name: 'Approve' })).toHaveLength(0);
   });
+
+  it.each(['Approve', 'Return to author'])(
+    'tells the screen as %s opens its question, before it is sent',
+    async (name) => {
+      review = pending({ canApprove: true, canReturn: true });
+      readiness = complete;
+      const onStep = vi.fn();
+      show(onStep);
+      const button = await screen.findByRole('button', { name });
+      expect(onStep).not.toHaveBeenCalled();
+      await userEvent.click(button);
+      expect(onStep).toHaveBeenCalledOnce();
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("the reviewer's checks (usability item 11)", () => {

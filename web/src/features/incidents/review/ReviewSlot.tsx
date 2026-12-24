@@ -47,7 +47,7 @@ export interface ReviewSlotProps {
   clock?: string;
   /** Where each required item is supplied on the screen, for the reviewer's links to what is missing. */
   readinessTargets?: Partial<ReadinessTargets>;
-  /** A step is being sent: from here on the slot has its outcome to say, so the screen must not move it. */
+  /** A step is begun: from here on the slot has its question open or its outcome to say, so the screen must not move it. */
   onStep?: () => void;
 }
 
@@ -224,7 +224,6 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onSt
   const run = async (step: ReviewStep, comments?: string, keepFailures = false): Promise<boolean> => {
     if (sending.current) return false;
     sending.current = true;
-    onStep?.();
     setBusy(true);
     setProblem(undefined);
     setMessage(undefined);
@@ -249,6 +248,7 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onSt
   };
 
   const press = (step: ReviewStep) => {
+    onStep?.();
     if (step === 'submit' || step === 'withdraw') void run(step);
     else setAsking(step);
   };

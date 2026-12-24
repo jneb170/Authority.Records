@@ -175,6 +175,8 @@ describe('who', () => {
   it('tells a user who sees the true name that a pseudonym is on file', () => {
     const persons = people([person('Victim', 'Pseudovictim, Alma', { pseudonym: 'A.B.' })]);
     expect(cell('Who', { persons })).toContain('Pseudonym on file');
+    const arrested = people([], [linked('Arrest', 'Pseudovictim, Alma', { pseudonym: 'A.B.' })]);
+    expect(cell('Who', { persons: arrested })).toContain('Pseudonym on file');
   });
 
   it('adds a NIBRS victim who is a person only when nobody in People has their name record', () => {
@@ -199,6 +201,27 @@ describe('who', () => {
     ]);
     const unnamed = nibrs({ victims: [victim('U', null, null), victim('I', null, null)] });
     expect(cell('Who', { nibrs: unnamed })).toEqual(['Not named', 'Not named', 'Victims', 'No suspect listed']);
+  });
+
+  it('says nothing of a name record that comes without its name, and shows the victim as one with no record', () => {
+    // Without name.read, and for a name closed to this user, the server sends the record's id and no name.
+    const others = [person('Witness', 'Roe, Bo', { nameId: 'n-2' })];
+    for (const listed of [[], [person('Victim', 'Smith, Al')]])
+      for (const type of ['I', 'B']) {
+        const [withRecord, without] = ['n-2', null].map((nameId) =>
+          cell('Who', {
+            persons: people([...others, ...listed]),
+            nibrs: nibrs({ victims: [victim(type, null, nameId)] }),
+          }),
+        );
+        expect(withRecord).toEqual(without);
+        expect(withRecord?.toString()).not.toContain('Roe');
+      }
+  });
+
+  it('counts two businesses with no name as two', () => {
+    const reported = nibrs({ victims: [victim('B', null, null), victim('B', null, null)] });
+    expect(cell('Who', { nibrs: reported })).toEqual(['A business', 'A business', 'Victims', 'No suspect listed']);
   });
 
   it('falls back on the reporting party, and never calls an agency’s own role a victim', () => {
@@ -270,6 +293,9 @@ describe('what', () => {
       propertyVehicles: [],
     } as never);
     expect(cell('What', { vehicles })).toEqual(['State jail felony', 'Suspect vehicle: 2015 Ford F-150 + 1 more']);
+    const twice = ['Towed', 'Evidence'].map((roleLabel) => ({ vehicleId: 'v-1', roleLabel, model: 'F-150' }));
+    const once = read({ vehicles: twice, propertyVehicles: [] } as never);
+    expect(cell('What', { vehicles: once })).toEqual(['State jail felony', 'Towed: F-150']);
   });
 
   it('says what the role cannot read and what failed, never that there is nothing', () => {
