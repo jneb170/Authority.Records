@@ -162,7 +162,20 @@ describe('Approve', () => {
 it('tells the screen when a list in it is opened, and not when it is closed', async () => {
   review = baseReview(
     {},
-    { amendments: [{ amendmentId: 'a-1', startedAtUtc: '2026-12-24T10:00:00Z', reason: 'A typo', isOpen: false }] },
+    {
+      amendments: [
+        {
+          amendmentId: 'a-1',
+          startedAtUtc: '2026-12-24T10:00:00Z',
+          reason: 'A typo',
+          endedAtUtc: null,
+          firstChangedAtUtc: null,
+          isOpen: false,
+          userId: 'u',
+          userName: null,
+        },
+      ],
+    },
   );
   readiness = complete;
   const onUse = vi.fn();
