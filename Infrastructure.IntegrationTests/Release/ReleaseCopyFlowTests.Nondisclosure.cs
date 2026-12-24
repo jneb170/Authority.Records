@@ -460,6 +460,27 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.DoesNotContain(open.Sections.SelectMany(s => s.Elements), e => e.Key.StartsWith("arrest", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// An arrest under an order of nondisclosure that the clerk cannot open is said to be withheld, without saying what it is. Once it is sealed as well
+    /// nothing is said: to them there is no such arrest.
+    /// </summary>
+    [Fact]
+    public async Task A_draft_does_not_say_that_the_law_withholds_an_arrest_that_is_sealed_too()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-ND7");
+        var copyId = await CopyAsync(report);
+        await MarkAsync(RestrictableRecordTypes.Arrest, arrestId, RecordRestrictions.Nondisclosed | RecordRestrictions.Sensitive);
+        ActWith(Permissions.Agency.Except([Permissions.RestrictedSealed, Permissions.RestrictedSensitive]).ToHashSet());
+        ActAs(UserB, AgencyA); // not who wrote the arrest
+        Assert.True((await WorkbenchAsync(copyId)).WithholdsUnseen);
+
+        await MarkAsync(RestrictableRecordTypes.Arrest, arrestId, RecordRestrictions.Sealed);
+        var open = await WorkbenchAsync(copyId);
+        Assert.Equal((ReleaseRefusals.Restricted, false), (open.Refusal, open.WithholdsUnseen));
+        Assert.DoesNotContain(open.Sections.SelectMany(s => s.Elements), e => e.Key.StartsWith("arrest", StringComparison.Ordinal));
+    }
+
     private const string CopyNotFound = "Copy record not found.";
 
     private async Task MarkAsync(string recordType, Guid recordId, RecordRestrictions restriction)

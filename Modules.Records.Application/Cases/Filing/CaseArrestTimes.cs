@@ -47,10 +47,11 @@ internal sealed class CaseArrestTimes
             return new CaseArrestTimes(null, [], isWithheld: true);
 
         // One too many is harmless (a deleted arrest, another agency's): the state worked out below is then the row's own.
-        var open = db.ArrestReadModels.AsNoTracking().WhereVisibleTo(access).Select(a => a.Id);
+        // Asked arrest by arrest: a list of every arrest the reader may open would be gone through for each case.
+        var open = db.ArrestReadModels.AsNoTracking().WhereVisibleTo(access);
         var behind = await cases
             .Where(c => (c.UnfiledArrestAtUtc != null || c.FilingInCustodySinceUtc != null)
-                        && db.IncidentArrestLinks.Any(l => l.IncidentId == c.IncidentId && !open.Contains(l.ArrestId)))
+                        && db.IncidentArrestLinks.Any(l => l.IncidentId == c.IncidentId && !open.Any(a => a.Id == l.ArrestId)))
             .Select(c => new Stored(c.Id, c.IncidentId, c.AgencyId, c.FilingDraftCount, c.FilingNeedsRefiling, c.UnfiledArrestAtUtc, c.FilingInCustodySinceUtc))
             .ToListAsync(cancellationToken);
         if (behind.Count == 0)

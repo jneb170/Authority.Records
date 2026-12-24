@@ -768,6 +768,37 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal(2, (await Send(new GetPreparedPublicOutputQuery(before.Id)))!.Blotter!.Rows.Count);
     }
 
+    /// <summary>
+    /// The same of somebody who is not an offender, a witness on the arrest alone: their age is asked of the custodian of records, and of nobody else
+    /// once the arrest is sealed. One who is on the report too is asked about as before.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_blotter_asks_no_age_of_a_witness_who_is_on_a_sealed_arrest_alone(bool onTheReportToo)
+    {
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var incident = await IncidentAsync("26-808001", null, ("220", Plain()));
+        var witness = await CreateNameAsync("NOAGE", "WITNESS");
+        if (onTheReportToo)
+            await LinkAsync(incident, witness, "Witness");
+        await OpenAsync(incident);
+        var arrest = await ArrestAsync(await CreateNameAsync("ARRESTED", "LEE", new DateTime(1980, 1, 1)), "AR-SB4", null, [theft], incident);
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, arrest, witness, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        var date = await ApprovedDateAsync(incident);
+        var question = Assert.Single(Row(await PrepareBlotterAsync(date), incident).HeldPeople);
+        Assert.Contains(witness.ToString("N"), question.Key);
+
+        await RestrictAsync(arrest, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed);
+        var row = Row(await PrepareBlotterAsync(date), incident);
+        Assert.Equal((BlotterTreatment.Held, !onTheReportToo), (row.Treatment, row.Unreadable));
+        Assert.Equal(onTheReportToo ? [question.Key] : [], row.HeldPeople.Select(p => p.Key));
+
+        row = Row(await PrepareBlotterAsync(date, permissions: RolePermissions.For(RoleNames.Command).Append(Permissions.RestrictedSealed).ToHashSet()), incident);
+        Assert.Equal((BlotterTreatment.Held, false), (row.Treatment, row.Unreadable));
+        Assert.Equal([question.Key], row.HeldPeople.Select(p => p.Key));
+    }
+
     /// <summary>A second person who may issue, and with it the custodian of records' own permission or not.</summary>
     private void AsIssuer(bool custodian)
     {

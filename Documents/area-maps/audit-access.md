@@ -82,6 +82,7 @@ Under `Modules.Records.Application/`:
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
 | `Abstractions/RecordAccess.cs` | 467-588 | `For` (467) | The only map from permissions to flags. Digest. |
 | `Common/Extensions/AgencyScopeExtensions.cs` | 935-1087 | `ReadToDecide` (935) | And `WhereVisibleTo`. Digest. |
+| `Common/SealedRecords.cs`, `Incidents/SealedBesideReports.cs`, `Cases/Filing/CaseArrestTimes.cs`, `Vehicles/VehicleStatusSeals.cs` | What stands beside a sealed record (roadmap 1.20; 3.3 D25), two questions never mixed: what one reader is shown asks `SealsClosedTo(access)`; what is one for everybody (a stored count, an alert, a check, a page for the public) leaves it out whoever asks (`SealedRecords.Ids`). The report's counts and its case's clock are stored, and worked out again in the save that seals or lifts (`SealedBesideReports.RefreshAsync`, called by the stamper); the case's arrest times are per reader, for every kind of mark. As built: `Documents/specs/3.3-sealing-and-expunction.md`, Progress, "Before PR 7b, what stands beside a sealed record". |
 | `Common/Extensions/CallScopeExtensions.cs` | 17-75 | `WhereVisibleTo` for `CallForService` (1G.0, D11): `call.read`, not a child's call unless juvenile records are seen, and never past a linked report the reader may not see. Detail: `interfaces.md`. |
 
 Under `Shared.Infrastructure/`:
