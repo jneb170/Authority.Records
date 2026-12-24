@@ -33,6 +33,17 @@ public sealed class SaveLocationCommandValidatorTests
         Assert.Equal(["Kind"], Fields(Valid with { Kind = "Corner" }));
     }
 
+    [Fact]
+    public void The_locations_confirmed_as_other_places_come_with_the_check_that_asked()
+    {
+        IReadOnlyList<Guid> shown = [Guid.NewGuid()];
+        Assert.Empty(Fields(Valid with { CheckMatches = true, ConfirmedDifferentFrom = shown }));
+        Assert.Empty(Fields(Valid with { ConfirmedDifferentFrom = [] }));
+        Assert.Equal(["ConfirmedDifferentFrom"], Fields(Valid with { ConfirmedDifferentFrom = shown }));
+        // No more than are shown.
+        Assert.Equal(["ConfirmedDifferentFrom"], Fields(Valid with { CheckMatches = true, ConfirmedDifferentFrom = [.. Enumerable.Range(0, 21).Select(_ => Guid.NewGuid())] }));
+    }
+
     public static TheoryData<string, SaveLocationCommand, string[]> Refused() => new()
     {
         { "address", Valid with { StreetAddress = " ", City = "" }, ["City", "StreetAddress"] },

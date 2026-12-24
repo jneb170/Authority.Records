@@ -629,15 +629,15 @@ public sealed class RecordVisibilityCoverageTests
 
     /// <summary>
     /// Roadmap 1.12 PR 4: a protected person's home that is named for them would answer who lives there to a caller who typed their name,
-    /// so a search by a place's name passes its test through <c>PlaceNameScreen</c>. The two files below are the only ones that make such
-    /// a test, and hand none on without the screen; every search of locations takes its tests from them.
+    /// so a search by a place's name passes its test through <c>PlaceNameScreen</c>. The three files below are the only ones that make such
+    /// a test, and hand none on without the screen; every search of locations, and every match of one by a name, takes its tests from them.
     /// </summary>
     [Fact]
     public void A_places_names_are_searched_only_through_the_screen_for_protected_people()
     {
         var found = Sources().Where(s => PlaceNameTest.IsMatch(s.Code)).ToList();
-        Assert.Equal(["Locations/Queries/LocationFilters.cs", "Search/Sources/LocationSearchSource.cs"], found.Select(s => s.Path).Order(StringComparer.Ordinal));
-        Assert.All(found, s => Assert.Matches(@"\.ByName\s*\(", s.Code));
+        Assert.Equal(["Locations/LocationMatchFinder.cs", "Locations/Queries/LocationFilters.cs", "Search/Sources/LocationSearchSource.cs"], found.Select(s => s.Path).Order(StringComparer.Ordinal));
+        Assert.All(found, s => Assert.Matches(@"\.(?:ByName|Names)\s*\(", s.Code));
 
         Assert.Matches(PlaceNameTest, "l => l.CommonPlaceName != null && l.CommonPlaceName.ToLower().Contains(text)");
         Assert.Matches(PlaceNameTest, "l => l.CommonPlaceName == typed");

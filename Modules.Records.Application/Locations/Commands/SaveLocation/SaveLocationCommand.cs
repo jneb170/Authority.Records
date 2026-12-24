@@ -10,6 +10,8 @@ namespace Modules.Records.Application.Locations.Commands.SaveLocation;
 /// The point is <see cref="Latitude"/> and <see cref="Longitude"/>. <see cref="Coordinates"/> is not read: it may be left out, or sent
 /// back as it was read, and a point given in it alone is refused rather than lost.
 /// </summary>
+/// <param name="CheckMatches">The caller can ask its user about a strong match in the index (D12). Asked only of a save that changes what the
+/// match is made of; left out, the save is refused for none.</param>
 [RequiresPermission(Permissions.LocationWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Location, SubjectKey = nameof(LocationId))]
 public sealed record SaveLocationCommand(
@@ -45,4 +47,6 @@ public sealed record SaveLocationCommand(
     double? Longitude = null,
     string? CoordinateSource = null,
     int? CoordinateAccuracyMeters = null,
-    string? GeocodeQuality = null) : IRequest, ILocationContentFields;
+    string? GeocodeQuality = null,
+    bool CheckMatches = false,
+    IReadOnlyList<Guid>? ConfirmedDifferentFrom = null) : IRequest, ILocationContentFields, IChecksForDuplicateLocations;

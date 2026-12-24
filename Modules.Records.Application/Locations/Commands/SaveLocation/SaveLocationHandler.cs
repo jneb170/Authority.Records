@@ -4,12 +4,14 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Locations.Commands.SaveLocation;
 
 public sealed class SaveLocationHandler(
     IApplicationDbContext dbContext,
     ITenantProvider tenantProvider,
+    ICurrentUserContext currentUser,
     IModificationContext modificationContext) : IRequestHandler<SaveLocationCommand>
 {
     public async Task Handle(SaveLocationCommand request, CancellationToken cancellationToken)
@@ -22,6 +24,7 @@ public sealed class SaveLocationHandler(
 
         var content = await LocationContents.OfAsync(dbContext, jurisdictionId, request, cancellationToken);
         var addressChanges = location.ChangesAddress(content);
+        var renamed = content.Kind == LocationKinds.NamedPlace && !content.PlaceNames.SequenceEqual(location.AllPlaceNames);
         var pointChanges = (location.Latitude, location.Longitude) != (content.Latitude, content.Longitude);
         // Text that nobody has read as a point is kept by a save that gives none, so sending it back says nothing.
         var unreadText = location.Latitude is null ? location.Coordinates?.Trim() : null;
@@ -38,6 +41,11 @@ public sealed class SaveLocationHandler(
         if (addressChanges || pointChanges)
             await LocationContents.EnsureRequiredFieldsAsync(
                 dbContext, tenantProvider.GetAgencyId(), content, coordinatesOnly: !addressChanges, cancellationToken);
+
+        // Nor is a location that was in the index twice before asked about by a save that leaves what matches as it was.
+        if (addressChanges || renamed)
+            location.ConfirmDifferentFrom(await LocationDuplicateCheck.EnsureConfirmedAsync(
+                dbContext, currentUser, jurisdictionId, tenantProvider.GetAgencyId(), request, content, location.Id, cancellationToken));
 
         await LocationMatchKeyBuilder.SetAsync(dbContext, location, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);

@@ -16,6 +16,7 @@ using Modules.Records.Application.Interfaces.Systems;
 using Modules.Records.Application.Configurations.AddedFields;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Locations.Commands;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
@@ -195,6 +196,9 @@ public static class ApiProblems
 
     /// <summary>A vehicle create, VIN change or restore stopped by the duplicate check (roadmap 1.9, D10).</summary>
     public const string VehiclePossibleDuplicateCode = "vehicle.possible-duplicate";
+
+    /// <summary>A location's create, or a save that changed its address, stopped by the duplicate check it asked for (roadmap 1.12, D12).</summary>
+    public const string LocationPossibleDuplicateCode = "location.possible-duplicate";
 
     /// <summary>A VIN that fails the standard checks, saved without a reason (roadmap 1.9, D2): 422 with the warning codes.</summary>
     public const string VinWarningCode = "vehicle.vin-warning";
@@ -420,6 +424,8 @@ public static class ApiProblems
         PossibleDuplicatePropertyException duplicate => PossibleDuplicate(duplicate),
 
         PossibleDuplicateVehicleException duplicate => PossibleDuplicate(duplicate),
+
+        PossibleDuplicateLocationException duplicate => PossibleDuplicate(duplicate),
 
         // The VIN's warnings (codes, never the VIN), so a screen can ask for the reason to keep it (roadmap 1.9, D2).
         VinWarningsException vin => Problem(StatusCodes.Status422UnprocessableEntity, vin.Code, "Check the VIN", vin.Message,
@@ -664,6 +670,15 @@ public static class ApiProblems
                 ["reasonRequired"] = duplicate.ReasonRequired,
                 ["reasonMissing"] = duplicate.ReasonMissing,
             });
+
+    /// <summary>
+    /// The duplicate check that stopped a location's create or changed address (roadmap 1.12, D12), asked for with <c>checkMatches</c>: the
+    /// strong matches, best first, as the caller's screens show them. Send the request again naming every one in
+    /// <c>confirmedDifferentFrom</c>, or use the location that is there. Nothing was saved.
+    /// </summary>
+    private static IResult PossibleDuplicate(PossibleDuplicateLocationException duplicate) =>
+        Problem(StatusCodes.Status409Conflict, LocationPossibleDuplicateCode, "Possible duplicate location", duplicate.Message,
+            new Dictionary<string, object?> { ["matches"] = duplicate.Matches });
 
     public static IResult ServerError() => Problem(StatusCodes.Status500InternalServerError, ServerErrorCode,
         "Something went wrong", "The request failed on the server. Quote the trace id if you report it.");

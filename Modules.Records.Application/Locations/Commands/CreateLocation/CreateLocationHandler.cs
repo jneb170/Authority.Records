@@ -9,11 +9,13 @@ public sealed class CreateLocationHandler : IRequestHandler<CreateLocationComman
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public CreateLocationHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public CreateLocationHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser    = currentUser;
     }
 
     public async Task<long> Handle(CreateLocationCommand request, CancellationToken cancellationToken)
@@ -25,6 +27,8 @@ public sealed class CreateLocationHandler : IRequestHandler<CreateLocationComman
                 _dbContext, _tenantProvider.GetAgencyId(), content, coordinatesOnly: false, cancellationToken);
 
         var location = new LocationFactory().Create(jurisdictionId, content);
+        location.ConfirmDifferentFrom(await LocationDuplicateCheck.EnsureConfirmedAsync(
+            _dbContext, _currentUser, jurisdictionId, _tenantProvider.GetAgencyId(), request, content, locationId: null, cancellationToken));
         await LocationMatchKeyBuilder.SetAsync(_dbContext, location, cancellationToken);
 
         _dbContext.Locations.Add(location);

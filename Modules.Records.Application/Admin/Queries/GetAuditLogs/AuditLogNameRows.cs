@@ -6,6 +6,9 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtectedNames;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Locations.Commands;
+using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Queries.FindLocationMatches;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
 using Modules.Records.Application.Names.Commands.CreateName;
@@ -67,7 +70,7 @@ internal static class AuditLogNameRows
         nameof(SearchAllQuery), nameof(GetNamesPageQuery), nameof(SearchNamesQuery), nameof(GetNamesByJurisdictionQuery),
         nameof(FindNameMatchesQuery), nameof(GetNameDuplicateCandidatesQuery), nameof(ExportNameListCommand),
         nameof(SearchFieldContactsQuery),
-        nameof(GetLocationsPageQuery), nameof(SearchLocationsQuery), nameof(ExportLocationListCommand),
+        nameof(GetLocationsPageQuery), nameof(SearchLocationsQuery), nameof(ExportLocationListCommand), nameof(FindLocationMatchesQuery),
     ];
 
     /// <summary>
@@ -84,14 +87,20 @@ internal static class AuditLogNameRows
     internal static readonly string[] FoundOnlyByTheirOwnRows = [AuditSubjects.Vehicle, AuditSubjects.PropertyItem];
 
     /// <summary>
-    /// The requests whose row is filed under the first record they found, not one they were asked about: the lookups, and a name's
-    /// creation refused for its possible duplicates. One by a user from whom a protected victim is left out is never filed under
+    /// The requests whose row is filed under the first record they found, not one they were asked about: the lookups, and a name's or a
+    /// location's creation refused for its possible duplicates. One by a user from whom a protected victim is left out is never filed under
     /// that victim, so to a reader these rows are withheld from, they show no record and no record's number finds them.
     /// </summary>
-    internal static readonly string[] FiledUnderWhatTheyFound = [.. NameLookups, nameof(CreateNameCommand)];
+    internal static readonly string[] FiledUnderWhatTheyFound = [.. NameLookups, nameof(CreateNameCommand), nameof(CreateLocationCommand)];
 
     /// <summary>How the payload of a refused request says that its file was withheld for a protected victim.</summary>
     private const string RefusedAsWithheld = "\"" + nameof(AttachmentWithheldException) + "\"";
+
+    /// <summary>
+    /// How the payload of a refused save of a location says that it was refused for its strong matches: with the names that were typed, beside the
+    /// locations known by one, as a search of the index by a name has them.
+    /// </summary>
+    private const string RefusedForItsMatches = "\"" + nameof(PossibleDuplicateLocationException) + "\"";
 
     /// <summary>What is asked only of a file that a victim's pseudonym withholds: to clear it, or to take the clearance back.</summary>
     private static readonly string[] ClearancesOfProtectedNames =
@@ -175,7 +184,7 @@ internal static class AuditLogNameRows
 
     /// <summary>
     /// A row about a name: typed as one or as a part of one, a photo of a person included; a lookup of the name or the location
-    /// index, or its list exported; a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>); about a file on one; saying that a name owns or is the subject of what it is about; or, for a refused
+    /// index, its list exported, or a location refused for the ones it matches; a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>); about a file on one; saying that a name owns or is the subject of what it is about; or, for a refused
     /// change or a comparison, listing a name among its records. A list of other records is theirs, though it was asked for by
     /// a person's name.
     /// </summary>
@@ -188,6 +197,7 @@ internal static class AuditLogNameRows
         return x => nameTypes.Contains(x.RecordType)
             || lookups.Contains(x.EventType)
             || vehicleLists.Contains(x.EventType)
+            || (x.Category == AuditCategories.Command && x.Payload.Contains(RefusedForItsMatches))
             || (!others.Contains(x.RecordType)
                 && ((x.RecordType == AuditSubjects.Attachment && files.Contains(x.AggregateId))
                     || x.Payload.Contains(OwnedByAName)

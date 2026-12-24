@@ -246,6 +246,16 @@ internal sealed class PlaceNameScreen
         return SearchPredicates.Both(named, l => !ids.Contains(l.Id));
     }
 
+    /// <summary>SHIM until #942: the places' names a search compares, as this caller is shown them.</summary>
+    public IQueryable<Modules.Records.Domain.Entities.LocationPlaceName> Names(IApplicationDbContext db)
+    {
+        var names = db.LocationPlaceNames.AsNoTracking();
+        if (_matchesNone)
+            return names.Where(_ => false);
+        var ids = _leftOut.ToArray();
+        return names.Where(n => !ids.Contains(n.LocationId));
+    }
+
     /// <summary>
     /// The locations a response shows. Where one is named for a protected person, what a holder typed can be that name, so the
     /// request's audit row keeps it only as its token, as a name search's does (<see cref="AuditScope.WithholdTypedCriteria"/>).

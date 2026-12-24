@@ -294,6 +294,23 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
         AddDetailsUpdated();
     }
 
+    /// <summary>
+    /// Records, on the create or save under way, the locations it matched that the person said are other places (D12). Kept on the change
+    /// row only: the two locations stay as they are, and a later match asks again.
+    /// </summary>
+    public void ConfirmDifferentFrom(IReadOnlyList<Guid> locationIds)
+    {
+        ArgumentNullException.ThrowIfNull(locationIds);
+        if (locationIds.Count == 0)
+            return;
+        CompleteLastEvent(change => change switch
+        {
+            LocationCreatedDomainEvent created => created with { ConfirmedDifferentFrom = locationIds },
+            LocationDetailsUpdatedDomainEvent saved => saved with { ConfirmedDifferentFrom = locationIds },
+            _ => throw new InvalidOperationException("Only a create or a save of a location is confirmed to be a different place."),
+        });
+    }
+
     /// <summary>The location as a save would send it back.</summary>
     private LocationContent Content() => new()
     {

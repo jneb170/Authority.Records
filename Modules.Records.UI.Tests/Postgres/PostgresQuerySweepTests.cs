@@ -467,6 +467,27 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             runs += 2;
         }
 
+        // The duplicate check (D12): each kind's strong lookup and the three that support, for a user who may see deleted locations and one who may not.
+        (object Body, JsonElement? Found)[] probes =
+        [
+            (new { streetNumber = Text(numbered, "streetNumber"), streetAddress = MixCase(Text(numbered, "streetAddress")!), streetTypeId = Text(numbered, "streetTypeId"),
+                preDirectionId = Text(numbered, "preDirectionId"), postDirectionId = Text(numbered, "postDirectionId"), aptSuite = Text(numbered, "aptSuite"),
+                city = MixCase(Text(numbered, "city")!), stateId = Text(numbered, "stateId"), zip = Text(numbered, "zip"), placeNames = new[] { "Nowhere" } }, numbered),
+            (new { kind = "Intersection", streetAddress = "15th St", crossStreetName = "K Ave", city = "Plano" }, null),
+            (new { kind = "NamedPlace", placeNames = new[] { MixCase(Text(named, "commonPlaceName")!), "Nowhere" }, city = Text(named, "city"), zip = Text(named, "zip") }, named),
+            (new { kind = "NamedPlace", placeNames = new[] { "Nowhere" }, zip = "75074" }, null),
+            (new { kind = "CoordinatesOnly", latitude, longitude, excludeLocationId = numbered.GetProperty("id").GetGuid() }, placed.GetProperty("id").GetGuid() == numbered.GetProperty("id").GetGuid() ? null : placed),
+        ];
+        using (var officer = await SignedInAsync(OfficerEmail))
+            foreach (var (body, found) in probes)
+            {
+                Assert.True((await officer.PostAsync("/api/v1/locations/matches", body)).IsSuccessStatusCode);
+                var matches = await ReadOkAsync(await client.PostAsync("/api/v1/locations/matches", body), "locations/matches");
+                if (found is { } expected)
+                    Assert.Contains(matches.EnumerateArray(), m => m.GetProperty("locationId").GetGuid() == expected.GetProperty("id").GetGuid());
+                runs += 2;
+            }
+
         // The older search, which no screen sends: it ignores case as the list does.
         Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(AddressContains: MixCase(street))), l => l.Id == id);
         Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(City: MixCase(city), Zip: zip)), l => l.Id == id);
