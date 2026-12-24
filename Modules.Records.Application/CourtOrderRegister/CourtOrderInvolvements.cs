@@ -174,6 +174,17 @@ public static class CourtOrderInvolvements
     public static async Task<ILookup<Guid, Guid>> PeopleAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
     {
+        var survivorOf = await SurvivorsAsync(db, access, nameIds, cancellationToken);
+        var standing = await CourtOrderCandidateSearch.NamesStandingForAsync(db, access, survivorOf.Values.Distinct().ToList(), cancellationToken);
+        var bySurvivor = standing.ToLookup(n => n.Value, n => n.Key);
+        return survivorOf.SelectMany(s => bySurvivor[s.Value].Append(s.Key).Append(s.Value).Distinct().Select(name => (Named: s.Key, Name: name)))
+            .ToLookup(x => x.Named, x => x.Name);
+    }
+
+    /// <summary>Each of <paramref name="nameIds"/> with the name record of that person today: itself, or the one it was merged into.</summary>
+    public static async Task<IReadOnlyDictionary<Guid, Guid>> SurvivorsAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
         var survivorOf = nameIds.Distinct().ToDictionary(id => id, id => id);
         // A merge into a record that was merged itself is moved to the one that stands, so a chain is short; a loop ends here.
         for (var round = 0; round < MaxMerges; round++)
@@ -186,10 +197,7 @@ public static class CourtOrderInvolvements
             foreach (var (id, survivor) in survivorOf.ToList())
                 survivorOf[id] = into.GetValueOrDefault(survivor, survivor);
         }
-        var standing = await CourtOrderCandidateSearch.NamesStandingForAsync(db, access, survivorOf.Values.Distinct().ToList(), cancellationToken);
-        var bySurvivor = standing.ToLookup(n => n.Value, n => n.Key);
-        return survivorOf.SelectMany(s => bySurvivor[s.Value].Append(s.Key).Append(s.Value).Distinct().Select(name => (Named: s.Key, Name: name)))
-            .ToLookup(x => x.Named, x => x.Name);
+        return survivorOf;
     }
 
     /// <summary>

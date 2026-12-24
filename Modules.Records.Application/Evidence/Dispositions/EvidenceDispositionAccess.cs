@@ -62,8 +62,11 @@ internal sealed class EvidenceDispositionAccess
     /// <summary>The items still on it whose destruction is recorded and waits for its witness, whether or not the caller sees them.</summary>
     public required IReadOnlySet<Guid> AwaitingWitness { get; init; }
 
-    /// <summary>Its terms name an order, and the caller may not open the register.</summary>
-    public required bool OrderUnseen { get; init; }
+    /// <summary>The orders of the register its terms name, in any version, that the caller may not open: all of them without the register.</summary>
+    public required IReadOnlySet<Guid> OrdersUnseen { get; init; }
+
+    /// <summary>Its terms name an order the caller may not open.</summary>
+    public bool OrderUnseen => Request.Terms.CourtOrderId is { } order && OrdersUnseen.Contains(order);
 
     /// <summary>
     /// It goes back, or did in an earlier version of its terms, to someone the caller may not see in the name index, or a victim the screens show
@@ -120,8 +123,24 @@ internal sealed class EvidenceDispositionAccess
     /// The terms as a reader is shown them, and what a read judges its items by: so nothing it says tells of an order they may not know of. To
     /// them, the order's hold blocks.
     /// </summary>
-    public static EvidenceDispositionTerms TermsAsShown(EvidenceDispositionRequest request, RecordAccess access) =>
-        access.CanReadCourtOrders ? request.Terms : request.Terms with { CourtOrderId = null, OrderDirectsDisposition = false };
+    /// <param name="ordersUnseen">What <see cref="OrdersUnseenAsync"/> answers for it.</param>
+    public static EvidenceDispositionTerms TermsAsShown(EvidenceDispositionRequest request, IReadOnlySet<Guid> ordersUnseen) =>
+        request.Terms.CourtOrderId is { } order && ordersUnseen.Contains(order)
+            ? request.Terms with { CourtOrderId = null, OrderDirectsDisposition = false }
+            : request.Terms;
+
+    /// <summary>
+    /// Of the orders the requests' terms name, in any version, those the caller may not open: every one of them without the register, and an order
+    /// to seal that was carried out for all but a custodian of records (3.3, D21).
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> OrdersUnseenAsync(
+        IApplicationDbContext db, IEnumerable<EvidenceDispositionRequest> requests, CancellationToken cancellationToken)
+    {
+        var named = requests.SelectMany(r => r.TermsVersions).Select(t => t.CourtOrderId).OfType<Guid>().ToHashSet();
+        if (named.Count > 0)
+            named.ExceptWith(await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).Where(o => named.Contains(o.Id)).Select(o => o.Id).ToListAsync(cancellationToken));
+        return named;
+    }
 
     /// <summary>The request, tracked with what is on it, or "Evidence disposition record not found."</summary>
     public static async Task<EvidenceDispositionAccess> FindAsync(
@@ -152,7 +171,7 @@ internal sealed class EvidenceDispositionAccess
                 Request = request, Seen = seen, OwnCases = own, Sealed = sealedToThem,
                 TagOnly = open.Where(i => tagOnly.Contains(i.Id)).ToDictionary(i => i.Id),
                 AwaitingWitness = open.Where(i => i.AwaitsDestructionWitness).Select(i => i.Id).ToHashSet(),
-                OrderUnseen = request.Terms.CourtOrderId is not null && !db.Access.CanReadCourtOrders,
+                OrdersUnseen = await OrdersUnseenAsync(db, [request], cancellationToken),
                 WordsUnseen = sealedToThem.Count > 0 || (request.RecipientNameId is not null
                     && (await EvidenceRecipients.RequestsWithUnseenAsync(db, user, request.JurisdictionId, [request.Id], cancellationToken)).Count > 0),
             };

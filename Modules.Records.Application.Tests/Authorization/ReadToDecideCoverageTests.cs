@@ -248,10 +248,17 @@ public sealed class ReadToDecideCoverageTests
             // Court orders (roadmap 1.20).
             ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = (36,
                 "Every record an order may reach, past the clerk's reach (D8): numbers and dates go out only for records the clerk "
-                + "may open, and only with name.read (CourtOrderQueries); the rest are counted."),
+                + "may open, and only with name.read (CourtOrderQueries); the rest are counted. Two say whether a warrant or a protection order names "
+                + "somebody whose other records are all sealed, who is then matched to the order's subject."),
             ["CourtOrderRegister/CourtOrderQueries.cs"] = (6, "Which shown candidates are deleted: their dates are withheld (D30)."),
             ["CourtOrderRegister/CourtOrderCommands.cs"] = (1,
                 "Whether a case on an order that restricts is of a report the order does not name: the order is refused, and nothing of either goes out."),
+            ["CourtOrderRegister/CourtOrderSealing.cs"] = (7,
+                "Whether a line of an order to seal reaches somebody else's matter, or is a case whose report is no line: a yes or no "
+                + "on the line, or a refusal that names nothing."),
+            ["CourtOrderRegister/CourtOrderClosesWith.cs"] = (7,
+                "What closes with a report on an order to seal, for the custodian of records alone: people, cases and warrants are "
+                + "shown only where the custodian may open them, and counted otherwise. Which arrests and citations are deleted, to leave them out."),
             ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = (7,
                 "Which records' copies count for a line the clerk can open: its case, its person's merged records, its reports "
                 + "and their rows on them, ended ones too. "

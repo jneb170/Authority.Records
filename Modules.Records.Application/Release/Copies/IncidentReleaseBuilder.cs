@@ -1806,8 +1806,13 @@ internal static class ReleaseDecideReads
     /// The names' facts, each merged name's survivor included, and which name each was merged into (followed to the
     /// end of the chain). A merged name's dates of birth count for its survivor too: either could be the true one.
     /// </summary>
+    /// <param name="closedSources">
+    /// Of the records asked about, those that give no date of birth here, for a caller to whom the answer would tell of one (a court order's search).
+    /// Without it every date of birth counts, wherever it was learned.
+    /// </param>
     public static async Task<(IReadOnlyDictionary<Guid, NameFacts> Names, IReadOnlyDictionary<Guid, Guid> SurvivorOf)> NamesAsync(
-        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> ids, CancellationToken cancellationToken,
+        Func<IReadOnlyList<Guid>, Task<IReadOnlySet<Guid>>>? closedSources = null)
     {
         var facts = new Dictionary<Guid, NameFacts>();
         var mergedInto = new Dictionary<Guid, Guid>();
@@ -1822,17 +1827,21 @@ internal static class ReleaseDecideReads
                     n.Id, n.MergedIntoNameId, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth,
                     n.DriversLicenseNumber, n.SocialSecurityNumber, n.PrimaryPhone, n.WorkPhone, n.OtherPhone,
                     n.PrimaryLocationId, n.SecondaryLocationId,
-                    Dobs = n.AdditionalDatesOfBirth.Where(d => d.RemovedAtUtc == null).Select(d => d.DateOfBirth).ToList(),
+                    Dobs = n.AdditionalDatesOfBirth.Where(d => d.RemovedAtUtc == null).Select(d => new { d.DateOfBirth, d.SourceOwnerId }).ToList(),
                     Identifiers = n.Identifiers.Where(i => i.RemovedAtUtc == null).Select(i => i.Value).ToList(),
                     Addresses = n.Addresses.Where(a => a.RemovedAtUtc == null).Select(a => a.LocationId).ToList(),
                     Aliases = n.Aliases.Where(a => a.RemovedAtUtc == null).Select(a => new { a.LastOrBusinessName, a.FirstName, a.MiddleName }).ToList(),
                 })
                 .ToListAsync(cancellationToken);
+            var closed = closedSources is null
+                ? new HashSet<Guid>()
+                : await closedSources(rows.SelectMany(n => n.Dobs).Select(d => d.SourceOwnerId).OfType<Guid>().Distinct().ToList());
             wanted.Clear();
             foreach (var n in rows)
             {
                 facts[n.Id] = new NameFacts(
-                    n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth, n.Dobs, n.DriversLicenseNumber,
+                    n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth,
+                    n.Dobs.Where(d => d.SourceOwnerId is not { } source || !closed.Contains(source)).Select(d => d.DateOfBirth).ToList(), n.DriversLicenseNumber,
                     n.SocialSecurityNumber, n.Identifiers,
                     new[] { n.PrimaryPhone, n.WorkPhone, n.OtherPhone }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!).ToList(),
                     n.Addresses.Concat(new[] { n.PrimaryLocationId, n.SecondaryLocationId }.OfType<Guid>()).Distinct().ToList(),
