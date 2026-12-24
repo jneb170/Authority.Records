@@ -15,13 +15,15 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
     private readonly IAgencyTimeZoneProvider? _timeZones;
 
-    public GetCitationsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null)
+    public GetCitationsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IAgencyTimeZoneProvider? timeZones = null)
     {
         _timeZones = timeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<PagedResult<CitationDto>> Handle(GetCitationsPageQuery request, CancellationToken cancellationToken)
@@ -77,7 +79,7 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
         var (page, totalCount, pageNumber) = await Sort(query, request.SortField, request.SortDescending, LegacyUtcShiftMinutes(_tenantProvider.GetAgencyId()), numberTerm)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
-        var dtos = await CitationDtoMapper.ToDtosAsync(page, _dbContext, cancellationToken);
+        var dtos = await CitationDtoMapper.ToDtosAsync(page, _dbContext, _currentUser, cancellationToken);
         return new PagedResult<CitationDto>(dtos, totalCount, pageNumber, request.PageSize);
     }
 

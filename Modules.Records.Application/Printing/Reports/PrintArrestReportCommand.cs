@@ -124,10 +124,7 @@ internal sealed class ArrestReportBuilder(
         var juvenile = facts.IsRestrictedAsJuvenile(arrest.Id) || Export.ExportContext.WasJuvenile(
             [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.ConductOfArrest(arrest.Id, p.Zone)],
             p.AdultCriminalAge);
-        PrintedPlace? location = null;
-        if (arrest.LocationId is { } locationId && p.Can(Permissions.LocationRead)
-            && await sender.Send(new GetLocationByIdQuery(locationId) { AsRecorded = true }, cancellationToken) is { } loc)
-            location = PrintedPlace.Of(loc);
+        var location = await p.PlaceCellAsync(sender, arrest.LocationId, pseudonyms, cancellationToken);
         var names = await p.NamesAsync([arrest.CreatedBy], cancellationToken);
         // The person as at the arrest: the name the arrest copied, not the name record as it reads today.
         var personName = personPseudonym ?? ReportPrinter.PersonName(person, arrest.SuspectName);
@@ -157,8 +154,7 @@ internal sealed class ArrestReportBuilder(
                     new("Record", arrest.RecordNumber.ToString(CultureInfo.InvariantCulture)),
                     new("Status", arrest.Status),
                     new("Arrested", p.WallClock(arrest.ArrestedAt, arrest.ArrestedAtZone, arrest.ArrestedAtTimeUnknown)),
-                    new("Location", pseudonyms.PlaceCell(arrest.LocationId, location)
-                        ?? (arrest.LocationId is null ? "Not recorded" : "Not shown")),
+                    new("Location", location ?? (arrest.LocationId is null ? "Not recorded" : "Not shown")),
                     new("Arresting officer", Officers(OfficerOfRecordRoles.Arresting) ?? "Not named"),
                     .. transporting is not null ? [new ReportField("Transporting officer", transporting)] : Array.Empty<ReportField>(),
                     .. assisting is not null ? [new ReportField("Assisting officers", assisting)] : Array.Empty<ReportField>(),
