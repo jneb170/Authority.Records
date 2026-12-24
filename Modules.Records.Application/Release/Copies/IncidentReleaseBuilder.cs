@@ -1579,10 +1579,20 @@ internal sealed class ReleaseProtections
 
     /// <summary>
     /// A name that somebody typed whole, first name first: an officer of another agency entered as "Garcia, John". The other way round it would be found in "he struck
-    /// Ms. Garcia, John ran", where the surname is hers.
+    /// Ms. Garcia, John ran", where the surname is hers. What stands behind the comma of "John Garcia, Jr." and "Garcia, Inc." is no first name.
     /// </summary>
-    private static string FirstNameFirst(string name) =>
-        name.IndexOf(',') is >= 0 and var comma ? $"{name[(comma + 1)..].Replace(',', ' ').Trim()} {name[..comma].Trim()}".Trim() : name;
+    private static string FirstNameFirst(string name)
+    {
+        if (name.IndexOf(',') is not (>= 0 and var comma))
+            return name;
+        var (before, behind) = (name[..comma].Trim(), name[(comma + 1)..].Replace(',', ' ').Trim());
+        return !Printing.PrintPseudonyms.Words(behind).All(NotFirstNames.Contains) ? $"{behind} {before}".Trim() : before.Contains(' ') ? before : name;
+    }
+
+    private static readonly HashSet<string> NotFirstNames = new(StringComparer.Ordinal)
+    {
+        "JR", "SR", "II", "III", "IV", "MD", "DDS", "PHD", "ESQ", "INC", "LLC", "LLP", "LP", "LTD", "CO", "CORP", "COMPANY", "CORPORATION", "INCORPORATED", "PC", "PLLC",
+    };
 
     private static HashSet<string> WordsOf(string name) => Printing.PrintPseudonyms.Words(name).ToHashSet(StringComparer.Ordinal);
 

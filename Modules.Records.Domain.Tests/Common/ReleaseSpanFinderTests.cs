@@ -293,6 +293,12 @@ public sealed class ReleaseSpanFinderTests
         Assert.Equal("Card [Withheld: Gov't Code 552.136] was used.", Redact($"Card {written} was used."));
     }
 
+    /// <summary>A case number, a dash with spaces and a time are no card, though the digits pass the check a card's do.</summary>
+    [Theory]
+    [InlineData("Case 2026-00001234 \u2013 2230 hrs.")]
+    [InlineData("Case 411111111111 \u2013 1111 hrs.")]
+    public void A_number_and_a_time_with_a_spaced_dash_between_are_no_card(string text) => Assert.Equal(text, Redact(text));
+
     /// <summary>
     /// Each number of a long run is looked at once. Copying the run for each of its digits took over ten minutes for this one, and nothing where the run is
     /// the whole text, which is not copied.
@@ -334,6 +340,11 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Listed:\n- Maria Garcia\n- John Garcia\n- Maria Garcia", "Garcia", "", "Maria Garcia|Maria Garcia")]
     [InlineData("John Garcia, also known as JJ, ran to Maria.", "Garcia", "", "Maria.")]
     [InlineData("John Garcia, 40, aka JJ, ran.", "Garcia", "", "")]
+    [InlineData("S1 (John Garcia) ran. John Garcia S1 fell.", "Garcia|Garcia", "", "")]
+    [InlineData("John Garcia (S1) struck Maria Garcia (V1).", "Garcia", "", "Maria Garcia")]
+    [InlineData("JOHN GARCIA - S1 RAN.", "GARCIA", "", "")]
+    [InlineData("John Garcia W/M ran. John Garcia (H/M) fell. W/M John Garcia left.", "Garcia|Garcia|Garcia", "", "")]
+    [InlineData("I arrested John Garcia I then left.", "Garcia", "", "")]
     [InlineData("He struck Ms. Garcia, John ran.", "", "Garcia", "")]
     [InlineData("Garcia, John ran.", "", "Garcia", "")]
     [InlineData("I spoke to John. Garcia left.", "", "Garcia", "")]
@@ -395,6 +406,8 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("John Garcia St. Lopez ran.")]
     [InlineData("John Garcia, also known as Luis, ran.")]
     [InlineData("JOHN GARCIA A. RAN.")]
+    [InlineData("JOHN GARCIA A LOPEZ RAN.")]
+    [InlineData("John Garcia L ran.")]
     [InlineData("Luis\u2011John Garcia ran.")]
     [InlineData("Luis\u2013John Garcia ran.")]
     [InlineData("Luis\u00ADJohn Garcia ran.")]
@@ -427,6 +440,9 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("he began to chase garcia down the street.", false)]
     [InlineData("Chase garcia ran.", false)]
     [InlineData("WILL GARCIA CALL?", false)]
+    [InlineData("It was in the van Garcia owns.", false)]
+    [InlineData("IT WAS IN THE VAN GARCIA OWNS.", false)]
+    [InlineData("Then Van Garcia ran.", true)]
     [InlineData("In May Garcia moved out.", false)]
     [InlineData("While in Austin Garcia was struck.", false)]
     [InlineData("WHILE IN AUSTIN GARCIA WAS STRUCK.", false)]
@@ -437,7 +453,7 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("austin garcia ran.", true)]
     public void A_first_name_that_is_an_ordinary_word_is_told_from_one(string text, bool isName)
     {
-        var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["Chase Garcia", "Will Garcia", "May Garcia", "Austin Garcia"], IsMarias).Settled();
+        var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["Chase Garcia", "Will Garcia", "May Garcia", "Austin Garcia", "Van Garcia"], IsMarias).Settled();
 
         Assert.Equal(isName ? (1, 0) : (0, 1), (finds.InOthersNames.Count, finds.Shared.Count));
     }

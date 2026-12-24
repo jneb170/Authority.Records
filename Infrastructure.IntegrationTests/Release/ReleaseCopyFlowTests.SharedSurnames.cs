@@ -162,6 +162,27 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.Equal("He struck Ms. [?], John ran. John Garcia fell.", await PrintedNarrativeAsync(copyId));
     }
 
+    /// <summary>"Garcia, Inc." is a whole name as it stands: turned round as a person's is, it would be found in "at Acme Inc. Garcia left".</summary>
+    [Fact]
+    public async Task A_business_with_the_victims_surname_is_looked_for_as_it_is_written()
+    {
+        var report = await SharedAsync(("Garcia", "Maria"), ("Garcia, Inc.", "John"), "She works at Acme Inc. Garcia left early. Garcia, Inc. was closed.");
+        await using (var db = CreateDb())
+        {
+            await db.NameInvolvements.Where(x => x.Id == report.People[1])
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Snapshot!.FirstName, (string?)null).SetProperty(x => x.Snapshot!.NameType, NameTypes.Business));
+            var nameId = await db.NameInvolvements.Where(x => x.Id == report.People[1]).Select(x => x.NameId).SingleAsync();
+            await db.Names.Where(n => n.Id == nameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.FirstName, (string?)null).SetProperty(n => n.NameType, NameTypes.Business));
+        }
+        await Send(new RebuildReadModelsCommand());
+        var copyId = await CopyAsync(report);
+        var name = Element(await WorkbenchAsync(copyId), $"person.{report.People[1]}.name");
+
+        await DecideNameAsync(copyId, name.Key, include: true);
+
+        Assert.Equal("She works at Acme Inc. [?] left early. Garcia, Inc. was closed.", await PrintedNarrativeAsync(copyId));
+    }
+
     /// <summary>
     /// The writer of a narrative has the victim's surname, and a second preparer may not read narratives. The text of the description withholds the same for both, so
     /// the second one's save takes nothing off what the first one read.

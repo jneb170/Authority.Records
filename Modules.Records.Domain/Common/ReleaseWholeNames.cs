@@ -68,16 +68,17 @@ internal static class ReleaseWholeNames
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
 
     /// <summary>
-    /// "He began to chase Garcia" does not name Chase Garcia: each word begins with a capital or none does (but for the particles of a surname). Where all or
-    /// none of the letters are capitals, that tells nothing, and a name with an ordinary word in it is not told from the sentence.
+    /// "He began to chase Garcia" does not name Chase Garcia, nor "in the van Garcia owns" Van Garcia: each word begins with a capital or none does (but for the
+    /// particles of a surname). Where all or none of the letters are capitals, that tells nothing, and a name with an ordinary word in it is not told from
+    /// the sentence.
     /// </summary>
     private static bool IsWrittenAsName(string text, ReleaseWholeName name)
     {
         var words = text[name.Start..name.End].Split([' ', '\u00A0', '-', '.'], StringSplitOptions.RemoveEmptyEntries)
-            .Where(word => char.IsLetter(word[0]) && !Particles.Contains(word)).ToList();
+            .Where((word, i) => char.IsLetter(word[0]) && (i == 0 || !Particles.Contains(word))).ToList();
         if (words.Select(word => char.IsUpper(word[0])).Distinct().Count() > 1)
             return false;
-        if (!IsMixed(text, name) && words.Any(NamesThatAreWords.IsWord))
+        if (!IsMixed(text, name) && words.Any(word => NamesThatAreWords.IsWord(word) || Particles.Contains(word)))
             return false;
         return !(words.Count > 0 && NamesThatAreWords.IsPlaceOrMonth(words[0]) && BeforePlaceOrTime.IsMatch(text[Math.Max(0, name.Start - 20)..name.Start]));
     }
@@ -117,13 +118,17 @@ internal static class ReleaseWholeNames
 
         bool Reaches(int step, int at, Func<string, bool> canBeName)
         {
-            for (var (names, any) = (0, false); NextWord(text, at, step, any) is var (word, next, hasStop); any = true)
+            for (var (names, any, isBehindWord) = (0, false, false); NextWord(text, at, step, any) is var (word, next, hasStop); any = true)
             {
                 if (word.Length == 1)
                 {
-                    // "JOHN GARCIA A 35 YEAR OLD MALE" is no initial, and "Garcia y Lopez" none either.
-                    if (step > 0 && !isMixed && !hasStop && word is "A" or "I")
-                        return false;
+                    // "JOHN GARCIA A 35 YEAR OLD MALE" and "I saw John Garcia I then left" are no initials, unless one of their words is next.
+                    if (step > 0 && !hasStop && !isBehindWord && word is "A" or "I")
+                    {
+                        (at, isBehindWord) = (next, true);
+                        continue;
+                    }
+                    // "Garcia y Lopez".
                     if (isSmall || hasStop || char.IsUpper(word[0]))
                         return true;
                 }
@@ -134,7 +139,7 @@ internal static class ReleaseWholeNames
                     return false;
                 if (isTheirs(isPossessive ? word[..^2] : word))
                     return true;
-                if ((hasStop && !isAbbreviated) || (!Particles.Contains(word) && (!canBeName(word) || ++names > 2)))
+                if (isBehindWord || (hasStop && !isAbbreviated) || (!Particles.Contains(word) && (!canBeName(word) || ++names > 2)))
                     return false;
                 at = step > 0 && hasStop ? next + 1 : next;
             }
@@ -145,7 +150,7 @@ internal static class ReleaseWholeNames
     /// <summary>
     /// The word next to a place in the text, before it or behind it, whatever joins the two: spaces, one line break, a hyphen or dash of any kind, a slash,
     /// quotation marks, a character nobody sees. Null where something parts them: a figure, a comma or another mark that ends a clause, an empty line, the
-    /// dash or star of a list's next line. Brackets join past the first word, and before that where they hold a word by itself ("Garcia (Lopez)", "Luis
+    /// dash or star of a list's next line, a label or a code ("S1", "W/M"). Brackets join past the first word, and before that where they hold a word by itself ("Garcia (Lopez)", "Luis
     /// (JJ) John Garcia"). A full stop behind the word is told.
     /// </summary>
     private static (string Word, int Next, bool HasStop)? NextWord(string text, int at, int step, bool withBrackets)
@@ -187,6 +192,8 @@ internal static class ReleaseWholeNames
         while (Has(at) && (IsOfWord(At(at)) || At(at) is '\'' or '-'))
             at += step;
         var word = (step > 0 ? text[end..at] : text[at..end]).Trim('\'', '-');
+        if (Has(at) && (char.IsDigit(At(at)) || (word.Length == 1 && At(at) == '/')))
+            return null;
         return word.Length == 0 ? null : (word, at, hasStop || (step > 0 && Has(at) && At(at) == '.'));
     }
 

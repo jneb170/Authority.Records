@@ -229,10 +229,10 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         await using (var db = CreateDb())
             await db.Names.Where(n => n.Id == r.NameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.DriversLicenseNumber, "44179902"));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report",
-            "Licence and call 44179902 \u2013 26000124, card 4111\u20131111\u20131111\u20131111."));
+            "Licence and call 44179902\u201326000124, card 4111\u20131111\u20131111\u20131111."));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
-        Assert.Equal(["44179902 \u2013 26000124"], Marked(Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content")));
+        Assert.Equal(["44179902\u201326000124"], Marked(Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content")));
     }
 
     /// <summary>What only a record the clerk cannot open says of the person is not given away by a mark on a report they can.</summary>
