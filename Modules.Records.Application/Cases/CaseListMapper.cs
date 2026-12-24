@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -15,6 +16,7 @@ internal static class CaseListMapper
         IReadOnlyCollection<CaseReadModel> rows,
         CaseClock clock,
         CaseScreeningSettings screening,
+        CaseArrestTimes arrests,
         CancellationToken cancellationToken)
     {
         if (rows.Count == 0)
@@ -29,9 +31,8 @@ internal static class CaseListMapper
         var units = await UnitLabelsAsync(db, rows.Select(r => r.AssignedUnitId), cancellationToken);
         var offenses = await TopOffensesAsync(db, rows.Select(r => r.IncidentId), cancellationToken);
 
-        var access = db.Access;
         return rows
-            .Select(r => ForReader(Map(r, names, units, clock, screening, offenses.GetValueOrDefault(r.IncidentId)), access))
+            .Select(r => Map(r, names, units, clock, screening, offenses.GetValueOrDefault(r.IncidentId), arrests))
             .ToList();
     }
 
@@ -52,28 +53,19 @@ internal static class CaseListMapper
         return rows.Select(r => r with { IncidentSummary = summary(r.IncidentId, r.IncidentSummary) ?? r.IncidentSummary }).ToList();
     }
 
-    /// <summary>
-    /// A case row as this reader may see it. A reader who cannot read arrests is not told an arrest is waiting to be
-    /// filed, nor how long a defendant has been in custody since an arrest (roadmap 1.3), as the case's filing list
-    /// does not tell them either.
-    /// </summary>
-    public static CaseListItemDto ForReader(CaseListItemDto dto, RecordAccess access) => access.CanReadArrests
-        ? dto
-        : dto with
-        {
-            UnfiledArrestAtUtc = null,
-            FilingInCustodySinceUtc = null,
-            DaysInCustodyUnfiled = null,
-            IsInCustodyFilingOverdue = null,
-        };
-
+    /// <param name="arrests">
+    /// The arrest times as this reader may see them. One who cannot read arrests is not told that an arrest is waiting to be filed, nor how
+    /// long a defendant has been in custody since an arrest (roadmap 1.3), as the case's filing list does not tell them either; one who may
+    /// not open an arrest on the report is told of the others alone.
+    /// </param>
     public static CaseListItemDto Map(
         CaseReadModel r,
         IReadOnlyDictionary<Guid, string> names,
         IReadOnlyDictionary<Guid, string> units,
         CaseClock clock,
         CaseScreeningSettings screening,
-        IncidentOffense? offense)
+        IncidentOffense? offense,
+        CaseArrestTimes arrests)
     {
         var score = screening.Score(r.SolvabilityFactors);
         var nowUtc = clock.NowUtc;
@@ -82,7 +74,8 @@ internal static class CaseListMapper
         var quietSince = QuietSince(r);
         int? daysSinceActivity = quietSince is { } since ? Math.Max(0, (int)(nowUtc - since).TotalDays) : null;
         var supplementDue = clock.SupplementDueOn(r);
-        int? inCustodyDays = IsOpenStatus(r.Status) && r.FilingInCustodySinceUtc is { } custody
+        var inCustodySince = arrests.InCustodySince(r);
+        int? inCustodyDays = IsOpenStatus(r.Status) && inCustodySince is { } custody
             ? Math.Max(0, (int)(nowUtc - custody).TotalDays)
             : null;
         return new CaseListItemDto(
@@ -130,10 +123,10 @@ internal static class CaseListMapper
             r.FilingDraftCount,
             r.FilingsAwaitingDecision,
             r.FilingNeedsRefiling,
-            r.UnfiledArrestAtUtc,
-            r.FilingInCustodySinceUtc,
+            arrests.UnfiledArrest(r),
+            inCustodySince,
             inCustodyDays,
-            IsInCustodyFilingOverdue: inCustodyDays is { } d && clock.InCustodyFilingDays > 0 && d > clock.InCustodyFilingDays,
+            IsInCustodyFilingOverdue: arrests.IsWithheld ? null : inCustodyDays is { } d && clock.InCustodyFilingDays > 0 && d > clock.InCustodyFilingDays,
             r.LatestFilingStatus);
     }
 

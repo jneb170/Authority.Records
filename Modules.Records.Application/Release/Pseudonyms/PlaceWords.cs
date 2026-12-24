@@ -9,6 +9,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Release.Pseudonyms;
@@ -257,6 +258,7 @@ internal sealed partial class PlaceWords
     internal sealed class Save(PlaceWords words, Location location)
     {
         private readonly TextsSent _texts = new();
+        private bool _tooManyNames;
         private readonly IReadOnlyList<string> _namesShown = words.NamesShown(location.Id, location.AllPlaceNames);
 
         /// <summary>
@@ -265,6 +267,13 @@ internal sealed partial class PlaceWords
         /// </summary>
         public bool ShowsNoName => _namesShown.Count == 0 && location.AllPlaceNames.Count > 0;
 
+        /// <summary>
+        /// The names sent hold one, as a match compares them, that is none of those the caller was shown. Never decided by what is stored of them (<see cref="Names"/>): a name sent that is also a
+        /// hidden one changes nothing there, and to treat it otherwise than a wrong guess would confirm it.
+        /// </summary>
+        public bool AddsAName(IReadOnlyList<string> sent) =>
+            sent.Select(LocationMatchKeyBuilder.Text).Except(_namesShown.Select(LocationMatchKeyBuilder.Text)).Any(key => key is not null);
+
         /// <summary>The names to store. One sent that is also a hidden one is not taken for another: a guess at it is neither refused nor answered.</summary>
         public IReadOnlyList<string> Names(IReadOnlyList<string> sent)
         {
@@ -272,6 +281,12 @@ internal sealed partial class PlaceWords
             var hidden = recorded.Except(_namesShown).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (hidden.Count == 0)
                 return sent;
+            // A guess counts as a name of its own: were only the right one to leave room for the rest, a full list would tell which it is.
+            if (sent.Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() + hidden.Count > LocationPlaceName.MaxPerLocation)
+            {
+                _tooManyNames = true;
+                return recorded;
+            }
             var kept = sent.Where(name => !hidden.Contains(name.Trim())).ToList();
             for (var i = 0; i < recorded.Count; i++)
                 if (hidden.Contains(recorded[i]))
@@ -327,8 +342,13 @@ internal sealed partial class PlaceWords
                 : Guid.NewGuid();
         }
 
-        /// <inheritdoc cref="TextsSent.EnsureNoneRefused"/>
-        public void EnsureNoneRefused() => _texts.EnsureNoneRefused();
+        /// <summary>Refuses the save for too many names, and for each text that was changed and could not be. After the lock and the version were checked.</summary>
+        public void EnsureNoneRefused()
+        {
+            if (_tooManyNames)
+                throw new DomainException("location.place-name", LocationRules.TooManyNames);
+            _texts.EnsureNoneRefused();
+        }
     }
 
     /// <summary>What to store of the texts a caller sends back after some of them were shown without a protected person's name.</summary>

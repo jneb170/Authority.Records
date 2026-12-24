@@ -287,7 +287,7 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
             new[]
             {
                 Links, Closes, ConfigurationKeys.HotkeyModify, ConfigurationKeys.HotkeyNew, ConfigurationKeys.HotkeyRelease, Save,
-                ConfigurationKeys.LocationRequiredFields, ConfigurationKeys.SessionAbsoluteLimitHours, Idle,
+                ConfigurationKeys.LocationRequiredFields, ConfigurationKeys.LocationDuplicateOnCreate, ConfigurationKeys.SessionAbsoluteLimitHours, Idle,
             }.Order(StringComparer.Ordinal),
             listing.Select(s => s.Key).Order(StringComparer.Ordinal));
         var save = listing.Single(s => s.Key == Save);

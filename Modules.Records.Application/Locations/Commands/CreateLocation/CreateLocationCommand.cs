@@ -10,6 +10,7 @@ namespace Modules.Records.Application.Locations.Commands.CreateLocation;
 /// makes a street address, and is never asked for what the agency requires of a location (<c>LocationRequiredFields</c>), which
 /// its form may not show.
 /// </summary>
+/// <param name="CheckMatches">The caller can ask its user about a strong match in the index (D12); left out, it is refused for none.</param>
 [RequiresPermission(Permissions.LocationWrite)]
 [Audited(AuditKind.Change)]
 public sealed record CreateLocationCommand(
@@ -42,4 +43,7 @@ public sealed record CreateLocationCommand(
     double? Longitude = null,
     string? CoordinateSource = null,
     int? CoordinateAccuracyMeters = null,
-    string? GeocodeQuality = null) : IRequest<long>, IRateLimitedCommand, ILocationContentFields, ICreatesLocationFromText;
+    string? GeocodeQuality = null,
+    bool CheckMatches = false,
+    IReadOnlyList<Guid>? ConfirmedDifferentFrom = null)
+    : IRequest<long>, IRateLimitedCommand, ILocationContentFields, ICreatesLocationFromText, IChecksForDuplicateLocations;

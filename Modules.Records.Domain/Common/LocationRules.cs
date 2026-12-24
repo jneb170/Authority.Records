@@ -18,7 +18,7 @@ public static class LocationRules
     public const int PlaceDescriptionMaxLength = 500;
     public const int MaxFloors = 200;
 
-    internal static readonly string TooManyNames = $"A location has at most {LocationPlaceName.MaxPerLocation} names.";
+    public static readonly string TooManyNames = $"A location has at most {LocationPlaceName.MaxPerLocation} names.";
 
     /// <summary>A position known no better than this is no position: it says which county, not which place.</summary>
     public const int MaxCoordinateAccuracyMeters = 100_000;

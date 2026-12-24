@@ -118,8 +118,10 @@ public sealed class VehicleStatusHandlers :
 
     public async Task Handle(RemoveVehicleStatusCommand request, CancellationToken cancellationToken)
     {
-        // The agency filter keeps another agency's entries out of reach.
+        // The agency filter keeps another agency's entries out of reach. One learned from a report whose seal is closed to the caller
+        // is not in the history they are shown, so it is not found either (3.3 D25).
         var entry = await _db.VehicleStatusEntries
+            .WhereSourceNotSealedTo(_db)
             .FirstOrDefaultAsync(e => e.Id == request.EntryId && e.VehicleId == request.VehicleId, cancellationToken)
             ?? throw new InvalidOperationException("Status entry not found.");
 
