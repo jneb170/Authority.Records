@@ -575,6 +575,14 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
 |---|---|---|---|---|---|
 | [0.134-step5](0.134-step5.md) | drop the old wall-clock columns | L | Opus `xhigh` | 5a, 5b, 5c (three releases) | a deploy the owner asks for, and a snapshot holding the finished backfill; three releases |
 
+## Sources for specifications not yet written
+
+Facts gathered ahead of a specification, so its author spends its time on design. They are not packets: they have no
+files or tests list, and the PR that writes the specification deletes them.
+
+- [4.13 PR 7, entry by type](4.13-pr7-sources.md)
+- [1G.0 PRs 18 and 19, NCIC, TCIC and TLETS](1G.0-pr18-19-sources.md)
+
 ## Not packeted, and why
 
 - **1G.0 Interface engine** (and 1G.7, with the no-vendor parts of 4.6, 1G.2, 1G.3, 1G.6, 1G.1, 1G.4 and 1G.5):
