@@ -1,7 +1,7 @@
 {
   "entries": [
-    { "rule": "R1", "route": "/app/incidents#*editing", "profile": "floor", "target": "document", "reason": "The incident editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 7" },
-    { "rule": "R1", "route": "/app/incidents#attachment-upload-dialog", "profile": "floor", "target": "document", "reason": "The Add a file dialog opens over the incident editor in Modify, which scrolls sideways at 320 px on some reports (the dialog itself fits)", "clearedBy": "1.23 PR 7" },
+    { "rule": "R1", "route": "/app/incidents?q=26-004596#incident-editing", "profile": "floor", "target": "document", "reason": "The incident editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 7" },
+    { "rule": "R1", "route": "/app/incidents?q=26-004596#attachment-upload-dialog", "profile": "floor", "target": "document", "reason": "The Add a file dialog opens over the incident editor in Modify, which scrolls sideways at 320 px on some reports (the dialog itself fits)", "clearedBy": "1.23 PR 7" },
     { "rule": "R1", "route": "/app/property?q=*#property-item*", "profile": "floor", "target": "document", "reason": "The property editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 8" },
     { "rule": "R1", "route": "/app/vehicles#vehicle*", "profile": "floor", "target": "document", "reason": "The vehicle editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 8" },
 
