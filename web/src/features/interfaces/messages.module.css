@@ -43,6 +43,16 @@
   gap: var(--space-3);
 }
 
+/* The report's answer: its sections and messages keep their own margins, as on the pages beside it. */
+.answer {
+  margin-bottom: var(--space-5);
+  outline: none;
+}
+
+.answer > .note {
+  margin-top: var(--space-3);
+}
+
 .listSection h2 {
   margin: 0;
 }

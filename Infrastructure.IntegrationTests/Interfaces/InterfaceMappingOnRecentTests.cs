@@ -95,6 +95,8 @@ public sealed class InterfaceMappingOnRecentTests : CallHarness
         // With no call number both are held.
         Assert.Equal((2, 0, 2, 0), (run.Messages, run.Mapped, run.Held, run.Same));
         Assert.Equal((1, 0), (run.HeldOnlyNow, run.HeldOnlyLive));
+        // The one held by both comes out another way too, so its fields are counted.
+        Assert.Contains((CallForServiceMessage.CallNumber, 1), run.Fields.Select(f => (f.Field, f.Messages)));
         Assert.Equal([(InterfaceHeldCause.RequiredFieldMissing, 2)], run.HeldFor.Select(h => (h.Cause, h.Messages)));
         Assert.Equal(2, run.Examples.Count);
         Assert.All(run.Examples, e => Assert.Equal(("Held", run.HeldFor[0].Reason), (e.NowOutcome, e.Reason)));

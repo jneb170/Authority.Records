@@ -50,10 +50,10 @@ test('tries a changed version on the messages that came, puts it live, and bring
   // A draft that no longer reads the city: what differs from the live version is said on its page.
   await page.getByRole('link', { name: 'Match fields' }).click();
   await page.getByRole('button', { name: 'Change the matches' }).click();
-  await expect(page.getByText('Version 2 is a draft.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Version 2 is a draft copied from version 1', { exact: false })).toBeVisible();
   await expect(page.getByText('Nothing: every field is matched as in version 1.')).toBeVisible();
-  await page.getByRole('button', { name: /Their field for “City”/ }).click();
-  await page.getByRole('option', { name: 'Not matched' }).click();
+  await page.getByRole('textbox', { name: /Their field for “City”/ }).fill('');
+  await page.keyboard.press('Tab');
   const differs = page.getByRole('region', { name: 'What differs from version 1, live now' });
   await expect(differs.getByRole('row').filter({ hasText: 'City' })).toContainText('Not matched');
   await page.getByRole('button', { name: 'Save the draft' }).click();
@@ -72,14 +72,14 @@ test('tries a changed version on the messages that came, puts it live, and bring
 
   // The first version again: what is not as it is now, then a draft that copies it, which goes live as any does.
   await page.getByRole('link', { name: 'Back to the fields' }).click();
-  await page.getByRole('link', { name: /^Version 1\b/ }).click();
+  await page.getByRole('row', { name: /^Version 1\b/ }).click();
   await expect(page.getByRole('region', { name: 'What differs from version 2, live now' })).toContainText('City');
   await keepsLayoutRules(page, 'an earlier version');
   await page.getByRole('button', { name: 'Bring back version 1' }).click();
-  await expect(page.getByText('Version 3 is a draft.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Version 3 is a draft copied from version 1', { exact: false })).toBeVisible();
   await answer(page, 'Put version 3 live', 'Put version 3 live?', 'Put it live');
   await expect(page.getByText('Version 3 is live.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Their field for “City”/ })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: /Their field for “City”/ })).toHaveCount(0);
 
   await back();
   await retire(page, name);
@@ -139,7 +139,7 @@ test('checks what the jail was sent against what is due, and offers it to nobody
 
   const visitor = await browser.newPage();
   await signInAsVisitor(visitor);
-  await visitor.goto('/app/admin/interfaces/messages');
+  await visitor.goto('/app/admin/interfaces/messages?view=All');
   await expect(visitor.getByRole('heading', { level: 1, name: 'Messages' })).toBeVisible();
   await expect(visitor.getByText('is neither listed nor counted here', { exact: false })).toBeVisible();
   await expect(visitor.getByRole('link', { name: /Check what was sent/ })).toHaveCount(0);

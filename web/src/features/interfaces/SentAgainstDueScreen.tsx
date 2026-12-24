@@ -123,7 +123,7 @@ function Page({
             : void navigate({ search: { from: a, to: b }, resetScroll: false })
         }
       />
-      <section ref={results} tabIndex={-1} aria-label={daysText(from, to)} className={styles.listSection}>
+      <section ref={results} tabIndex={-1} aria-label={daysText(from, to)} className={styles.answer}>
         <ReadProblem
           key={`${from} ${to}`}
           query={query}

@@ -45,7 +45,7 @@ public sealed record InterfaceRecentMessageDto(
 /// <param name="Same">Of those compared: how many come out just the same.</param>
 /// <param name="HeldOnlyNow">Of those compared: how many the version would hold and the live one takes.</param>
 /// <param name="HeldOnlyLive">Of those compared: how many the live one holds and the version would take.</param>
-/// <param name="Fields">Of those both take: which of our fields come out differently, the most met first.</param>
+/// <param name="Fields">Of those both take or both hold: which of our fields come out differently, the most met first.</param>
 /// <param name="Examples">The latest of those that come out differently or would be held, at most <see cref="RunInterfaceMappingOnRecentHandler.MostExamples"/>.</param>
 /// <param name="LeftOut">Messages that are about a record the reader may not see: they were not run, and are in no other number.</param>
 public sealed record InterfaceMappingOnRecentDto(
@@ -165,7 +165,7 @@ public sealed class RunInterfaceMappingOnRecentHandler(
                     same++;
                     continue;
                 }
-                if (!now.Held && !before.Held)
+                if (now.Held == before.Held)
                     foreach (var field in changes.Select(c => c.Field).Distinct())
                         fields[field] = fields.GetValueOrDefault(field) + 1;
             }

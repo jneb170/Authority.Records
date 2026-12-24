@@ -1,12 +1,13 @@
 // The words and the comparisons of roadmap 1G.0 PR 15b, on their own: two versions of a mapping or of a rule, a run on recent messages, and
 // what was sent against what is due.
+import { QueryClient } from '@tanstack/react-query';
 import { canHelp, differenceText, fieldsText, headline, restText, standingText } from './againstDue';
 import type { SentAgainstDue, SentDifference } from './ledger';
-import type { MappingLine, OnRecent, RecentMessage } from './mappingApi';
+import { mappingChanged, mappingKeys, type MappingLine, type OnRecent, type RecentMessage } from './mappingApi';
 import { linesOf } from './matching';
 import { comesOut, recentHeadline, recentTotals } from './recent';
 import { aRule, arrestForBooking, mapping as aVersion } from './testConnection';
-import { ourFields } from './testMapping';
+import { aMapping, ourFields } from './testMapping';
 import { comparedAtFirst } from './VersionChanges';
 import { matchChanges, matchText, ruleChanges } from './versions';
 
@@ -27,6 +28,29 @@ describe('two versions of a mapping', () => {
       ['title', 'Nature: copy as it is', 'Nature: part 2 between “,”'],
       ['note', 'Remark: copy as it is', 'Not matched'],
     ]);
+  });
+
+  it('says a field whose typed name was taken out is not matched, before the box is left', () => {
+    const live = linesOf([copy('title', 'Nature')]);
+    const said = (line: MappingLine) =>
+      matchChanges(ourFields, live, linesOf([line])).map((c) => matchText(c.field, c.after));
+    expect(said(copy('title', ''))).toEqual(['Not matched']);
+    expect(said({ to: 'title', change: 'Constant', from: [], value: 'A call' })).toEqual(['Always “A call”']);
+  });
+
+  it('is read again when another one changed: the live one has ended once a draft is live', async () => {
+    const queryClient = new QueryClient();
+    const [ended, live] = [
+      aMapping({ version: { id: 'v1', status: 'Live' } }),
+      aMapping({ version: { id: 'v2', status: 'Live' } }),
+    ];
+    queryClient.setQueryData(mappingKeys.mapping('c', 'v1'), ended);
+    queryClient.setQueryData(mappingKeys.mapping('other', 'v3'), ended);
+    await mappingChanged(queryClient, 'c', live);
+    const isOld = (id: string, version: string) =>
+      queryClient.getQueryState(mappingKeys.mapping(id, version))?.isInvalidated;
+    expect([isOld('c', 'v1'), isOld('c', 'v2'), isOld('other', 'v3')]).toEqual([true, false, false]);
+    expect(queryClient.getQueryData(mappingKeys.mapping('c', 'v2'))).toBe(live);
   });
 
   it('is compared with the live one at first, or with the one it was copied from while none is live', () => {

@@ -21,9 +21,10 @@ const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1
 
 /** "CALL_TYPE: match its codes", or that nothing makes the field. */
 export function matchText(field: OurField, line: MappingLine | undefined): string {
-  if (!line) return 'Not matched';
+  const from = line ? reads(line).filter((name) => name.trim()) : [];
+  // A name taken out of its box leaves a line that reads nothing until the box is left.
+  if (!line || (line.change !== 'Constant' && from.length === 0)) return 'Not matched';
   const how = describeChange(field, line);
-  const from = reads(line);
   return from.length ? `${from.join(' and ')}: ${lowerFirst(how)}` : how;
 }
 
