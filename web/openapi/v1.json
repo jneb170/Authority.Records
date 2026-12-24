@@ -81874,7 +81874,7 @@
         ]
       },
       "post": {
-        "description": "Days are the agency's own: a role starts and ends at its midnight, and counts at the next check of an open session, with no new sign-in. role is a role's key, one of the agency's own included; startsOn is today or later; endsOn, its last day, is startsOn or later, or left out for good. The role is held in this agency alone, beside whatever they hold already. Refused (403) for yourself, for a demo account while the demo is on, and when it grants a permission you don't hold on every one of those days, at a scope as wide: a role you hold until a date can't be given for longer. A conflict of duties the agency enforces on any of the days is refused too (403, separation-of-duties). A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true. 400 for a key that is not one of the agency's roles; 422, role-retired, for a retired one; 422 for days that can't be given (role-assignment.past-start) or on which they already have the role by an assignment (role-assignment.overlap). 404 for a person you don't manage or who is not of this agency.",
+        "description": "Days are the agency's own: a role starts and ends at its midnight, and counts from then on at the next check of an open session. One given from today counts at once, and the person signs in again. role is a role's key, one of the agency's own included; startsOn is today or later; endsOn, its last day, is startsOn or later, or left out for good. The role is held in this agency alone, beside whatever they hold already. Refused (403) for yourself, for a demo account while the demo is on, and when it grants a permission you don't hold on every one of those days, at a scope as wide: a role you hold until a date can't be given for longer. A conflict of duties the agency enforces on any of the days is refused too (403, separation-of-duties). A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true. 400 for a key that is not one of the agency's roles; 422, role-retired, for a retired one; 422 for days that can't be given (role-assignment.past-start) or on which they already have the role by an assignment (role-assignment.overlap). 404 for a person you don't manage or who is not of this agency.",
         "parameters": [
           {
             "in": "path",
@@ -86129,7 +86129,7 @@
     },
     "/api/v1/role-assignments/{id}": {
       "delete": {
-        "description": "It stays in the history as cancelled. 422 for a role that started before today (revoke it or end it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
+        "description": "It stays in the history as cancelled. Cancelled on the day it starts, the person signs in again. 422 for a role that started before today (revoke it or end it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
         "parameters": [
           {
             "in": "path",
@@ -86205,7 +86205,7 @@
     },
     "/api/v1/role-assignments/{id}/revoke": {
       "post": {
-        "description": "It grants nothing from the next check of an open session on. 422 for a role that has not started (cancel it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
+        "description": "It grants nothing from then on, and the person signs in again. 422 for a role that has not started (cancel it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
         "parameters": [
           {
             "in": "path",

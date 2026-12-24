@@ -14,8 +14,8 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 public static class RoleAssignmentApiEndpoints
 {
-    private const string Dates = "Days are the agency's own: a role starts and ends at its midnight, and counts at the next check of an open "
-        + "session, with no new sign-in. ";
+    private const string Dates = "Days are the agency's own: a role starts and ends at its midnight, and counts from then on at the next "
+        + "check of an open session. One given from today counts at once, and the person signs in again. ";
 
     private const string WhoMayTake = "Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and "
         + "for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. "
@@ -58,7 +58,7 @@ public static class RoleAssignmentApiEndpoints
         assignments.MapPost("/{id:guid}/revoke", async (Guid id, RevokeRoleAssignmentRequest body, ISender sender, CancellationToken ct) =>
                 new RoleAssignmentVersion(id, await sender.Send(new RevokeRoleAssignmentCommand(id, body.ExpectedVersion), ct)))
             .WithSummary("Stop a role given to somebody at once")
-            .WithDescription("It grants nothing from the next check of an open session on. 422 for a role that has not started (cancel it) or "
+            .WithDescription("It grants nothing from then on, and the person signs in again. 422 for a role that has not started (cancel it) or "
                 + "is over. " + WhoMayTake);
 
         assignments.MapDelete("/{id:guid}", async (Guid id, long expectedVersion, ISender sender, CancellationToken ct) =>
@@ -67,7 +67,7 @@ public static class RoleAssignmentApiEndpoints
                 return TypedResults.NoContent();
             })
             .WithSummary("Call off a role given to somebody, before it starts or on the day it does")
-            .WithDescription("It stays in the history as cancelled. 422 for a role that started before today (revoke it or end it) or is over. "
+            .WithDescription("It stays in the history as cancelled. Cancelled on the day it starts, the person signs in again. 422 for a role that started before today (revoke it or end it) or is over. "
                 + WhoMayTake);
 
         return assignments;

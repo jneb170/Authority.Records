@@ -225,8 +225,44 @@ public sealed class RoleAssignmentApiTests(ApiTestHost host) : IClassFixture<Api
             await acting.PutAsync($"/api/v1/users/{other.UserId}", Saved(true)), HttpStatusCode.Forbidden));
 
         Assert.Equal(HttpStatusCode.OK, (await acting.PostAsync($"/api/v1/users/{officer.UserId}/password-reset")).StatusCode);
+
+        // Restricted access of their own that ends does not cover somebody's who keeps theirs: the warning is written (D27), since
+        // whoever can sign in as a records clerk goes on reading what the clerk reads.
+        await GivenAsync(admin, actingAccount, Give(RoleNames.Records, today, today.AddDays(14), confirm: true));
+        using var clerkToo = await host.SignedInAsync(actingAccount);
+        var clerk = await host.CreateUserAsync(RoleNames.Records, agency);
+        Assert.Equal(HttpStatusCode.OK, (await clerkToo.PostAsync($"/api/v1/users/{clerk.UserId}/password-reset")).StatusCode);
+        var warning = Assert.Single(await host.AuditRowsOfAsync(actingAccount.UserId), r => r.ActionType == UserRoleAssignmentRule.RestrictedAccessGivenAction);
+        Assert.Equal("UserSignInReset", warning.EventType);
+        Assert.Contains(Permissions.RestrictedJuvenile, warning.Message);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{other.UserId}", Saved(true))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/users/{other.UserId}/password-reset")).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_administrator_by_dates_makes_no_role_by_way_of_a_configuration_file()
+    {
+        // R13: a role a file makes keeps what it holds, as one made on the screen does.
+        var source = await AgencyAsync("File Source Police");
+        var agency = await AgencyAsync("Import Assignment Police");
+        using var sourceAdmin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, source));
+        await MakeRoleAsync(sourceAdmin, "Role keeper", Permissions.AdminRoles, Permissions.ConfigRead);
+        var document = await JsonOfAsync(await sourceAdmin.GetAsync("/api/v1/configuration/export"));
+
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var actingAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        var today = await host.AgencyTodayAsync(agency);
+        await GivenAsync(admin, actingAccount, Give(RoleNames.Admin, today, today.AddDays(14), confirm: true));
+        using var acting = await host.SignedInAsync(actingAccount);
+
+        Assert.Equal("Add", (await RowAsync(admin)).GetProperty("kind").GetString());
+        var refused = await RowAsync(acting);
+        Assert.Equal("Refused", refused.GetProperty("kind").GetString());
+        Assert.Contains("or hold only until a date", refused.GetProperty("reason").GetString());
+
+        async Task<JsonElement> RowAsync(ApiClient by) =>
+            (await JsonOfAsync(await by.PostAsync("/api/v1/configuration/import/preview", new { document })))
+                .GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("section").GetString() == "roles" && r.GetProperty("title").GetString() == "Role keeper");
     }
 
     [Fact]

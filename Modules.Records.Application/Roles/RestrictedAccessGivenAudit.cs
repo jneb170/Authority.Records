@@ -55,19 +55,14 @@ public static class RestrictedAccessGivenAudit
         "The audit trail could not record this reactivation of a user who holds restricted access, so it was not made. Try again.";
 
     /// <summary>
-    /// The days the caller must hold the access for (roadmap 1.3R PR 5b): for good to give a standing role, which has no end, and
-    /// today to reset the sign-in of somebody who holds it or reactivate them. A role assigned for dates has its own.
-    /// </summary>
-    public static Func<Guid, RoleDays> DaysOf(RestrictedAccessGrant kind, IUserOrganization organization) =>
-        kind == RestrictedAccessGrant.RoleGiven ? RoleDays.ForGood(organization) : RoleDays.Today(organization);
-
-    /// <summary>
     /// The refusal of <paramref name="grants"/> where an agency enforces <see cref="SeparationRules.UserAdminRestricted"/> and
     /// they give a restricted-access permission the caller does not hold there (or holds narrower); null when there is none. The
     /// custodian of records given to a user is never refused (not a sign-in reset or a reactivation, which would hand over more).
     /// Writes nothing.
     /// </summary>
-    /// <param name="days">The days the caller must hold the access for in each agency (<see cref="DaysOf"/>, or the assignment's own).</param>
+    /// <param name="days">The days the caller must hold the access for in each agency: a role assigned for dates has its own, and
+    /// everything else is for good (<see cref="RoleDays.ForGood"/>). A sign-in reset and a reactivation are too: who can sign in as
+    /// somebody goes on having their access when a role of their own has ended.</param>
     public static async Task<SeparationOfDutiesRefusedException?> EnforcedRefusalAsync(
         IAgencyRolePermissions roles,
         ISeparationOfDuties separation,

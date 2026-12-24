@@ -150,13 +150,13 @@ public sealed class UserRoleAssignment(
     /// <see cref="SeparationOfDutiesRefusedException"/>). Writes nothing. <paramref name="caller"/> is the caller as stored
     /// (<see cref="CallerAsync"/>).
     /// </summary>
-    /// <param name="days">The days a role is assigned for; null for a standing role, a reset or a reactivation.</param>
+    /// <param name="days">The days a role is assigned for; null, for good, for a standing role, a reset or a reactivation.</param>
     public async Task ThrowIfRestrictedAccessEnforcedAsync(
         UserRoleAccount? caller, IReadOnlyCollection<(string Role, Guid AgencyId)> grants, RestrictedAccessGrant kind,
         CancellationToken cancellationToken, Func<Guid, RoleDays>? days = null)
     {
         if (await RestrictedAccessGivenAudit.EnforcedRefusalAsync(
-                roles, separation, caller, grants, kind, days ?? DaysOf(kind), cancellationToken)
+                roles, separation, caller, grants, kind, days ?? RoleDays.ForGood(organization), cancellationToken)
             is { } refused)
             throw refused;
     }
@@ -166,19 +166,16 @@ public sealed class UserRoleAssignment(
     /// agency's mode is Warn (<see cref="RestrictedAccessGivenAudit"/>), before anything is saved; refused where it enforces
     /// the rule (403) or when a row cannot be written (503 <c>audit-unavailable</c>), and then nothing may be saved.
     /// </summary>
-    /// <param name="days">The days a role is assigned for; null for a standing role, a reset or a reactivation.</param>
+    /// <param name="days">The days a role is assigned for; null, for good, for a standing role, a reset or a reactivation.</param>
     public async Task RecordRestrictedAccessGivenAsync(
         UserRoleAccount? caller, Guid userId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants, RestrictedAccessGrant kind,
         CancellationToken cancellationToken, Func<Guid, RoleDays>? days = null)
     {
         if (await RestrictedAccessGivenAudit.WriteAsync(
                 auditWriter, roles, separation, caller, (tenant.GetJurisdictionId(), tenant.GetUserId()), origin,
-                userId.ToString("D"), grants, kind, days ?? DaysOf(kind), logger, cancellationToken) is { } refused)
+                userId.ToString("D"), grants, kind, days ?? RoleDays.ForGood(organization), logger, cancellationToken) is { } refused)
             throw refused;
     }
-
-    /// <summary>The days the caller must hold restricted access for: for good to give it, today to reset or reactivate.</summary>
-    private Func<Guid, RoleDays> DaysOf(RestrictedAccessGrant kind) => RestrictedAccessGivenAudit.DaysOf(kind, organization);
 
     /// <summary>
     /// Refuses a change of a user's account from <paramref name="before"/> to <paramref name="after"/> (roles, agencies, active)

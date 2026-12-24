@@ -335,7 +335,7 @@ public sealed class UserManagementService(
             targetUserId,
             grants,
             kind,
-            RestrictedAccessGivenAudit.DaysOf(kind, Organization(scope)),
+            RoleDays.ForGood(Organization(scope)),
             logger);
         return refusal switch
         {
@@ -513,7 +513,8 @@ public sealed class UserManagementService(
                 return Refused();
 
             // Nobody gives what they do not hold (D37): an agency added gives the user's roles there (roles themselves change
-            // only through the role writer, refused above). Taking an agency away is allowed.
+            // only through the role writer, refused above). Taking one away is held to what the caller holds there by the request
+            // (UpdateUserAccountCommand; the owner's ruling of 13 December, Q1, #706).
             var finalAgencies = requestedAgencies.Append(primaryAgencyId).Where(a => a != Guid.Empty).ToHashSet();
             grantList = currentRoles
                 .SelectMany(role => finalAgencies.Where(a => !targetAgencies.Contains(a)).Select(agency => (role, agency)))
