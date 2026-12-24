@@ -107,6 +107,32 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
             .Single(c => c.GetProperty("callNumber").GetString() == "26-1").GetProperty("address").GetString();
     }
 
+    /// <summary>A jail calls back with a key of a connection that we send on (PR 13b). It is told whether its message was good, and never whether the arrest is there.</summary>
+    [Fact]
+    public async Task A_jail_hands_in_a_custody_status_and_is_told_to_send_again_what_could_not_be_used()
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var connection = (await JsonAsync(await admin.PostAsync(Connections, new { connectorKey = "jail-https", name = $"Jail {Guid.NewGuid():N}"[..20] }),
+            HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await MoveAsync(admin, connection, "start-testing");
+        var key = await KeyAsync(admin, connection, "Test");
+        var declared = (await JsonAsync(await admin.GetAsync($"{Connections}/{connection}"))).GetProperty("connector");
+        Assert.Equal((true, false), (declared.GetProperty("takesKeys").GetBoolean(), declared.GetProperty("needsKey").GetBoolean()));
+
+        const string custody = "/api/v1/systems/messages/custody-status";
+        async Task<Guid> SendsAsync(HttpContent body) => (await JsonAsync(await host.HandInAsync(key, body, path: custody), HttpStatusCode.Accepted)).GetProperty("id").GetGuid();
+        var json = await SendsAsync(Json(SystemsContract.CustodyExampleJson().ToJsonString()));
+        var xml = await SendsAsync(Body(SystemsContract.CustodyExampleXml(), "application/xml"));
+        var bad = await SendsAsync(Json("""{"record":"Arrest:5d2c9a1077f44a0e9b432f1f6b1e0c33","as-of":"2026-12-01T23:05:00-06:00","status":"gone home"}"""));
+        await host.ProcessInterfaceMessagesAsync();
+
+        Assert.Equal(("Tested", "Tested", "Held"), ((await StatusAsync(key, json)).Status, (await StatusAsync(key, xml)).Status, (await StatusAsync(key, bad)).Status));
+        var held = await JsonAsync(await host.CallAsync($"/api/v1/systems/messages/{bad}", key, host.NextAddress()));
+        Assert.Equal(("ValueNotRead", true), (held.GetProperty("problem").GetString(), held.GetProperty("sendAgain").GetBoolean()));
+        // What an arrest is sent with is ours to send, and never a jail's.
+        Assert.Equal("message-type-not-allowed", await CodeAsync(await host.HandInAsync(key, Json("{}"), path: "/api/v1/systems/messages/arrest-for-booking"), HttpStatusCode.Forbidden));
+    }
+
     [Fact]
     public async Task A_held_message_tells_its_sender_what_to_mend_in_fixed_words_and_nothing_of_the_agency()
     {
@@ -354,8 +380,16 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
             schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()).Order(StringComparer.Ordinal));
         Assert.Equal(CallForService.AddressMaxLength, schema.GetProperty("properties").GetProperty("address").GetProperty("maxLength").GetInt32());
         var body = document.GetProperty("paths").GetProperty("/api/v1/systems/messages/{type}").GetProperty("post").GetProperty("requestBody").GetProperty("content");
-        Assert.EndsWith("/" + SystemsContract.CallSchema, body.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString(), StringComparison.Ordinal);
-        Assert.Equal("26-104533", body.GetProperty("application/json").GetProperty("example").GetProperty("call-number").GetString());
+        Assert.Equal([SystemsContract.CallSchema, SystemsContract.CustodySchema],
+            body.GetProperty("application/json").GetProperty("schema").GetProperty("anyOf").EnumerateArray().Select(s => s.GetProperty("$ref").GetString()!.Split('/')[^1]));
+        var examples = body.GetProperty("application/json").GetProperty("examples");
+        Assert.Equal("26-104533", examples.GetProperty("call-for-service").GetProperty("value").GetProperty("call-number").GetString());
+        Assert.Equal("in-custody", examples.GetProperty("custody-status").GetProperty("value").GetProperty("status").GetString());
+        // The jail's message from its own type too (PR 13b), with the codes it may give.
+        var custody = document.GetProperty("components").GetProperty("schemas").GetProperty(SystemsContract.CustodySchema);
+        Assert.Equal(InterfaceMessageTypes.CustodyStatus.Fields.Select(f => f.Key), custody.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["as-of", "record"], custody.GetProperty("required").EnumerateArray().Select(r => r.GetString()).Order(StringComparer.Ordinal));
+        Assert.Equal(JailCustodyStatuses.All.Select(s => s.Code), custody.GetProperty("properties").GetProperty("status").GetProperty("enum").EnumerateArray().Select(s => s.GetString()));
         // Every route says what any of them can answer.
         var operations = document.GetProperty("paths").EnumerateObject().SelectMany(p => p.Value.EnumerateObject()).ToList();
         Assert.Equal(3, operations.Count);

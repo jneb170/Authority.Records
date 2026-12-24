@@ -421,8 +421,10 @@ function StatusQuestion({
           {practice && <p>It reaches no other system: its messages stay inside this server and change no record.</p>}
           {!practice && direction !== 'Outbound' && (
             <p>
-              What arrives from {other} is then real, not a test. Nothing it brings changes a report until a person
-              accepts it.
+              What arrives from {other} is then real, not a test.{' '}
+              {connection.connector?.systemKind === 'Jail'
+                ? 'It is shown on the arrest beside the jail’s name, and changes nothing in the report.'
+                : 'Nothing it brings changes a report until a person accepts it.'}
             </p>
           )}
           {!practice && direction !== 'Inbound' && <p>What is sent to {other} is then real, not a test.</p>}
@@ -547,7 +549,7 @@ function SetUp({
   testAction: ReactNode;
 }) {
   // A step nothing is known of yet is neither next nor passed over, and the count waits for it.
-  const first = steps.find((s) => !s.isDone);
+  const first = steps.find((s) => !s.isDone && !s.isOptional);
   const next = first?.isUnknown ? undefined : first?.key;
   const isKnown = steps.every((s) => !s.isUnknown);
   const params = { connectionId: matching.connectionId };
@@ -584,7 +586,7 @@ function SetUp({
       <h2 id="setup-title">Set-up</h2>
       {isKnown && (
         <p className={styles.note}>
-          {steps.filter((s) => s.isDone).length} of {steps.length} steps done
+          {steps.filter((s) => s.isDone).length} of {steps.filter((s) => s.isDone || !s.isOptional).length} steps done
         </p>
       )}
       {problems
@@ -609,7 +611,15 @@ function SetUp({
                 {s.key === 'test' && testAction}
               </div>
               <span className={styles.stepState}>
-                {s.isUnknown ? 'Not known yet' : s.isDone ? 'Done' : s.key === next ? 'Next' : 'To do'}
+                {s.isUnknown
+                  ? 'Not known yet'
+                  : s.isDone
+                    ? 'Done'
+                    : s.isOptional
+                      ? 'Optional'
+                      : s.key === next
+                        ? 'Next'
+                        : 'To do'}
               </span>
             </li>
           );

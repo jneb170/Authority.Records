@@ -3,7 +3,9 @@
 // are no part of it: the section saves by itself, without the arrest's lock, also on a closed or approved arrest and while
 // the arrest is being edited (Documents/specs/arrest-to-court.md, D4). What the numbers are called, and what one looks
 // like, is the server's to say for the agency's state (a TRN and a TRS in Texas), so no state's words are here.
-import { useEffect, useRef, useState } from 'react';
+// What a connected system, such as the jail's, says of the arrest (roadmap 1G.0, D24) stands under them with whose word it is
+// and since when. It is never copied into the agency's own numbers: a person who wants it there types it.
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Pencil } from 'lucide-react';
@@ -18,6 +20,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { useContainHotkeys } from '../../layout/containHotkeys';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   arrestChargesQuery,
   arrestKeys,
@@ -95,49 +98,49 @@ export function ArrestTracking({ arrestId, lines, mayChange, settings }: ArrestT
         </StatusMessage>
       )}
       {data && !open && (
-        <>
-          <dl className={styles.facts}>
-            <dt>Booking number</dt>
-            <dd className={styles.mono}>{data.bookingNumber ?? 'Not recorded'}</dd>
-            <dt>{data.labels.stateTrackingNumber}</dt>
-            <dd className={styles.mono}>{data.stateTrackingNumber ?? 'Not recorded'}</dd>
-            <dt>{data.labels.stateIdNumber}</dt>
-            <dd className={styles.mono}>{data.stateIdNumber ?? 'Not recorded'}</dd>
-            {/* A role that may not read charges is not told there are none. */}
-            {data.chargeNumbers && lines && lines.length > 0 && (
-              <>
-                <dt>{data.labels.chargeNumber}</dt>
-                <dd>
-                  {numbered.length === 0 ? (
-                    'Not recorded'
-                  ) : (
-                    <ul className={styles.plainList}>
-                      {numbered.map(({ line, place, own }) => (
-                        <li key={line.key}>
-                          <span className={styles.mono}>{own.join(', ')}</span> on charge {place},{' '}
-                          {line.charge.offenseName}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </dd>
-              </>
-            )}
-          </dl>
-          {mayChange && (
-            <div className={styles.linkRow}>
-              <Button
-                onPress={() => {
-                  setSaved(false);
-                  setOpen(true);
-                }}
-              >
-                <Pencil aria-hidden="true" />
-                Edit the numbers
-              </Button>
-            </div>
+        <dl className={styles.facts}>
+          <dt>Booking number</dt>
+          <dd className={styles.mono}>{data.bookingNumber ?? 'Not recorded'}</dd>
+          <dt>{data.labels.stateTrackingNumber}</dt>
+          <dd className={styles.mono}>{data.stateTrackingNumber ?? 'Not recorded'}</dd>
+          <dt>{data.labels.stateIdNumber}</dt>
+          <dd className={styles.mono}>{data.stateIdNumber ?? 'Not recorded'}</dd>
+          {/* A role that may not read charges is not told there are none. */}
+          {data.chargeNumbers && lines && lines.length > 0 && (
+            <>
+              <dt>{data.labels.chargeNumber}</dt>
+              <dd>
+                {numbered.length === 0 ? (
+                  'Not recorded'
+                ) : (
+                  <ul className={styles.plainList}>
+                    {numbered.map(({ line, place, own }) => (
+                      <li key={line.key}>
+                        <span className={styles.mono}>{own.join(', ')}</span> on charge {place},{' '}
+                        {line.charge.offenseName}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </dd>
+            </>
           )}
-        </>
+        </dl>
+      )}
+      {/* Beside the form too: a person who types the jail's number reads it here. */}
+      {data && <SaidByOthers said={data.saidByOthers} settings={settings} />}
+      {data && !open && mayChange && (
+        <div className={styles.linkRow}>
+          <Button
+            onPress={() => {
+              setSaved(false);
+              setOpen(true);
+            }}
+          >
+            <Pencil aria-hidden="true" />
+            Edit the numbers
+          </Button>
+        </div>
       )}
       {data && open && (
         <NumbersForm
@@ -153,6 +156,35 @@ export function ArrestTracking({ arrestId, lines, mayChange, settings }: ArrestT
         />
       )}
     </section>
+  );
+}
+
+const saidLabels: Record<ArrestTrackingNumbers['saidByOthers'][number]['kind'], string> = {
+  BookingNumber: 'booking number',
+  CustodyStatus: 'custody status',
+};
+
+/** What other systems say of the arrest, each with its source: to read, never to edit. */
+function SaidByOthers({ said, settings }: { said: ArrestTrackingNumbers['saidByOthers']; settings: AgencySettings }) {
+  if (said.length === 0) return null;
+  return (
+    <>
+      <h3 className={styles.subTitle}>From other systems</h3>
+      <dl className={styles.facts}>
+        {said.map((s, i) => (
+          // Two connections can have the same other party, so its name and the kind do not tell one from another.
+          <Fragment key={i}>
+            <dt>
+              {s.source}: {saidLabels[s.kind]}
+            </dt>
+            <dd>
+              <span className={s.kind === 'BookingNumber' ? styles.mono : undefined}>{s.value}</span>, since{' '}
+              {formatInstant(utcInstant(s.asOfUtc), settings.timeZoneId, settings.timeDisplayFormat)}
+            </dd>
+          </Fragment>
+        ))}
+      </dl>
+    </>
   );
 }
 

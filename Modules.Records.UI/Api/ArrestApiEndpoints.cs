@@ -176,7 +176,8 @@ public static class ArrestApiEndpoints
         arrests.MapGet("/{id:guid}/tracking", GetTrackingAsync).Produces<ArrestTrackingDto>()
             .WithSummary("The arrest's booking number, state tracking number (TRN), state ID number (SID) and each charge's number (TRS)")
             .WithDescription("labels holds the agency's state's names for them. chargeNumbers is null without charge.read. sameNumber lists other "
-                + "arrests you may see with the same state tracking number: one arrest has one, so it is worth a look.");
+                + "arrests you may see with the same state tracking number: one arrest has one, so it is worth a look. saidByOthers is what connected systems, "
+                + "such as the jail's, say of the arrest, each with its source: it is never copied into the arrest's own numbers.");
         arrests.MapPut("/{id:guid}/tracking", SaveTrackingAsync).Produces<ArrestTrackingDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record the arrest's booking and state numbers (needs no lock, and changes no approval)")
             .WithDescription("The numbers come from the jail or the Livescan station, often after the report is approved or closed, so they are not "

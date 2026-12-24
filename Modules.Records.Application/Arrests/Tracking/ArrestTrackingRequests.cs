@@ -10,6 +10,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.Arrests.Tracking;
 
@@ -27,6 +28,8 @@ public sealed record GetArrestTrackingQuery(Guid ArrestId) : IRequest<ArrestTrac
 /// <param name="SameNumber">Other arrests the reader may see that carry the same state tracking number (D8): one arrest has one, so it is worth a look.</param>
 /// <param name="MissingDueOn">When the arrest still lacks the state tracking number its charges need, the day its report is due at the
 /// state (<see cref="ArrestsLackingNumber"/>); null when it lacks none.</param>
+/// <param name="SaidByOthers">What connected systems, such as the jail's, say of the arrest (roadmap 1G.0, D24): shown with whose word it is, and never one of
+/// the numbers above, which are the agency's own.</param>
 public sealed record ArrestTrackingDto(
     string? BookingNumber,
     string? StateTrackingNumber,
@@ -35,7 +38,14 @@ public sealed record ArrestTrackingDto(
     Guid? Version,
     ArrestTrackingLabels Labels,
     IReadOnlyList<ArrestSameNumberDto> SameNumber,
-    DateOnly? MissingDueOn);
+    DateOnly? MissingDueOn,
+    IReadOnlyList<ArrestOutsideReferenceDto> SaidByOthers);
+
+/// <summary>One thing another system says of the arrest.</summary>
+/// <param name="Source">Whose word it is: the other party of the connection's agreement, else the connection's name.</param>
+/// <param name="Value">The booking number, or the custody status in words.</param>
+/// <param name="AsOfUtc">Since when it is so, by the other system.</param>
+public sealed record ArrestOutsideReferenceDto(string Source, InterfaceReferenceKind Kind, string Value, DateTime AsOfUtc);
 
 public sealed record ArrestChargeNumbersDto(Guid LineId, IReadOnlyList<string> Numbers);
 
@@ -111,6 +121,11 @@ public sealed class GetArrestTrackingHandler(IApplicationDbContext db, ICurrentU
                 .Select(a => new ArrestSameNumberDto(a.Id, a.RecordNumber, a.ArrestNum))
                 .Take(MaxSameNumber).ToListAsync(cancellationToken)
             : [];
+        var said = await (from r in db.InterfaceOutsideReferences.AsNoTracking()
+                          join c in db.InterfaceConnections.AsNoTracking() on r.ConnectionId equals c.Id
+                          where r.RecordType == RestrictableRecordTypes.Arrest && r.RecordId == arrest.Id && r.AgencyId == arrest.AgencyId
+                          orderby c.Name, c.Id, r.Kind
+                          select new { c.Name, OtherParty = c.AgreementOtherParty, r.Kind, r.Value, r.AsOfUtc }).ToListAsync(cancellationToken);
 
         return new ArrestTrackingDto(
             numbers?.BookingNumber, numbers?.StateTrackingNumber, numbers?.StateIdNumber,
@@ -119,7 +134,9 @@ public sealed class GetArrestTrackingHandler(IApplicationDbContext db, ICurrentU
                     .Select(g => new ArrestChargeNumbersDto(g.Key, g.Select(s => s.Suffix).Order(StringComparer.Ordinal).ToList())).ToList(),
             numbers?.NumbersVersion, ArrestTrackingLabels.From(rules), same,
             (await ArrestsLackingNumber.AmongAsync(db, settings, [arrest.Id], cancellationToken)).Count > 0
-                ? ArrestsLackingNumber.DueOn(arrest.ArrestedAt, settings) : null);
+                ? ArrestsLackingNumber.DueOn(arrest.ArrestedAt, settings) : null,
+            said.Select(r => new ArrestOutsideReferenceDto(string.IsNullOrWhiteSpace(r.OtherParty) ? r.Name : r.OtherParty, r.Kind,
+                r.Kind == InterfaceReferenceKind.CustodyStatus ? JailCustodyStatuses.LabelOf(r.Value) : r.Value, r.AsOfUtc)).ToList());
     }
 
     private const int MaxSameNumber = 10;

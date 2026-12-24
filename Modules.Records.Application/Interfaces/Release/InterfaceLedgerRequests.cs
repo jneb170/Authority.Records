@@ -143,7 +143,8 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
         var (rows, total, page) = await entries.OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
         var arrestIds = rows.Where(r => r.RecordType == RestrictableRecordTypes.Arrest).Select(r => r.RecordId).Distinct().ToList();
-        var numbers = await db.Arrests.AsNoTracking().WhereVisibleTo(access).Where(a => arrestIds.Contains(a.Id))
+        // A voided one's number too, for who may see those: a line of a cancel message is always about one (PR 13b).
+        var numbers = await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().WhereVisibleTo(access).Where(a => arrestIds.Contains(a.Id))
             .Select(a => new { a.Id, a.ArrestNum }).ToDictionaryAsync(a => a.Id, a => a.ArrestNum, cancellationToken);
         var messageIds = currentUser.HasPermission(Permissions.InterfaceContent)
             ? rows.Where(r => r.MessageId is not null).Select(r => r.MessageId!.Value).Distinct().ToList()

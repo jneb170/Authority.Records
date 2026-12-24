@@ -17,7 +17,9 @@ public enum InterfaceMessageOutcome
     /// <summary>A repeat of a message already held: acknowledged, not applied again.</summary>
     Duplicate,
 
-    /// <summary>A call was added or updated (PR 5a).</summary>
+    /// <summary>
+    /// A call was added or updated (PR 5a). Of a custody status (PR 13b) it says only that it was read: whether an arrest took it is told by no outcome, since that would tell of an order.
+    /// </summary>
     Stored,
 
     /// <summary>A suggestion was made (PR 5b).</summary>
@@ -488,6 +490,15 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
         EarlierAttempts = Attempts;
         ProcessAgainUtc = nowUtc;
         ProcessAgainByUserId = byUserId;
+    }
+
+    /// <summary>What it carried is deleted with its outcome (PR 13b), before the agency's content period: it is of a type that says so.</summary>
+    public void ContentGoes(DateTime nowUtc)
+    {
+        if (Outcome == InterfaceMessageOutcome.Waiting)
+            throw new InvalidOperationException($"Message {Id} is waiting: what it carries is still needed.");
+        if (ContentDigest is not null)
+            ContentClearedUtc ??= nowUtc;
     }
 
     /// <summary>A message is a log, never soft deleted: its own rules clear it.</summary>

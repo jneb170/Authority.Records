@@ -92,6 +92,41 @@ public class InterfaceSendStateTests
         Assert.Equal((true, 2L), (changed.IsNew, changed.Sequence));
     }
 
+    /// <summary>The answer to the first was lost, so they may have it, and a refusal of the next says nothing of that (1G.0 PR 13b).</summary>
+    [Fact]
+    public void A_message_that_was_never_answered_is_remembered_when_they_refuse_the_one_after_it()
+    {
+        var first = Try("a", Start.AddMinutes(1));
+        _state.TryFailed(InterfaceFailureCause.TimedOut, "Too late.", Tries, TimeSpan.FromSeconds(30), Start.AddMinutes(1));
+        Assert.Null(_state.UnansweredMessageId);
+
+        _state.Raise(Start.AddMinutes(3));
+        Try("b", Start.AddMinutes(4));
+        _state.Refused("It wants a date of birth.", Start.AddMinutes(4));
+        Assert.Equal((first.MessageId, null, null), (_state.UnansweredMessageId, _state.PendingMessageId, _state.SentMessageId));
+        // Another that they refuse changes nothing of it.
+        _state.Raise(Start.AddMinutes(5));
+        Try("c", Start.AddMinutes(6));
+        _state.Refused("It wants a date of birth.", Start.AddMinutes(6));
+        Assert.Equal(first.MessageId, _state.UnansweredMessageId);
+
+        _state.Raise(Start.AddMinutes(7));
+        var taken = Try("d", Start.AddMinutes(8));
+        _state.Delivered(2, null, Start.AddMinutes(8));
+        Assert.Equal((null, taken.MessageId), (_state.UnansweredMessageId, _state.SentMessageId));
+    }
+
+    [Fact]
+    public void A_message_refused_when_it_is_tried_again_leaves_nothing_that_they_may_have()
+    {
+        Try("a", Start.AddMinutes(1));
+        _state.TryFailed(InterfaceFailureCause.TimedOut, "Too late.", Tries, TimeSpan.FromSeconds(30), Start.AddMinutes(1));
+        Try("a", Start.AddMinutes(2));
+        _state.Refused("It wants a date of birth.", Start.AddMinutes(2));
+
+        Assert.Equal((null, null, null), (_state.UnansweredMessageId, _state.PendingMessageId, _state.SentMessageId));
+    }
+
     [Fact]
     public void What_was_sent_before_an_unanswered_message_is_sent_again_since_the_other_system_may_have_either()
     {
@@ -105,6 +140,30 @@ public class InterfaceSendStateTests
         var back = Try("a", Start.AddMinutes(5));
 
         Assert.Equal((true, 3L), (back.IsNew, back.Sequence));
+    }
+
+    /// <summary>They took the first, never answered the second and refused the third: they may have the second still, so the first goes again (1G.0 PR 13b).</summary>
+    [Fact]
+    public void What_was_sent_before_an_unanswered_message_is_sent_again_also_when_one_after_it_was_refused()
+    {
+        Try("a", Start.AddMinutes(1));
+        _state.Delivered(1, null, Start.AddMinutes(1));
+        _state.Raise(Start.AddMinutes(2));
+        Try("b", Start.AddMinutes(3));
+        _state.TryFailed(InterfaceFailureCause.TimedOut, "Too late.", Tries, TimeSpan.Zero, Start.AddMinutes(3));
+        _state.Raise(Start.AddMinutes(4));
+        Try("c", Start.AddMinutes(5));
+        _state.Refused("It wants a date of birth.", Start.AddMinutes(5));
+
+        _state.Raise(Start.AddMinutes(6));
+        var back = Try("a", Start.AddMinutes(7));
+        Assert.Equal((true, 4L), (back.IsNew, back.Sequence));
+        _state.Delivered(1, null, Start.AddMinutes(7));
+
+        // Answered, so that is what they have, and it goes no more.
+        _state.Raise(Start.AddMinutes(8));
+        Assert.True(_state.Claim(Tries, Start.AddMinutes(9)));
+        Assert.True(_state.EndIfNothingNew("a", Start.AddMinutes(9)));
     }
 
     [Fact]
