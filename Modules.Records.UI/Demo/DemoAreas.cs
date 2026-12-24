@@ -19,7 +19,7 @@ namespace Modules.Records.UI.Demo;
 internal static class DemoAreas
 {
     private const double South = 33.0150, DistrictLine = 33.0210, North = 33.0350;
-    private const double West = -96.7150, KAvenue = -96.7005, MovedLine = -96.6995, East = -96.6900;
+    private const double West = -96.7150, Middle = -96.7012, MovedLine = -96.6995, East = -96.6900;
 
     public static async Task EnsureSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, ILogger logger)
     {
@@ -37,7 +37,7 @@ internal static class DemoAreas
                 new("2", "South district", null, South, DistrictLine, West, East));
 
             var beats = await sender.Send(new CreateAreaLayerCommand(AreaLayerKinds.Beat, "Patrol beats", districts.Id, false));
-            await LoadAsync(sender, beats.Id, today.AddDays(-30), "patrol-beats.geojson", Beats(KAvenue));
+            await LoadAsync(sender, beats.Id, today.AddDays(-30), "patrol-beats.geojson", Beats(Middle));
             await LoadAsync(sender, beats.Id, today.AddDays(-10), "patrol-beats-15th-street.geojson", Beats(MovedLine));
         }
         catch (Exception ex)
@@ -48,8 +48,8 @@ internal static class DemoAreas
 
     private static Block[] Beats(double southernLine) =>
     [
-        new("11", "Park Blvd west", "1", DistrictLine, North, West, KAvenue),
-        new("12", "Park Blvd east", "1", DistrictLine, North, KAvenue, East),
+        new("11", "Park Blvd west", "1", DistrictLine, North, West, Middle),
+        new("12", "Park Blvd east", "1", DistrictLine, North, Middle, East),
         new("21", "Downtown west", "2", South, DistrictLine, West, southernLine),
         new("22", "Downtown east", "2", South, DistrictLine, southernLine, East),
     ];
