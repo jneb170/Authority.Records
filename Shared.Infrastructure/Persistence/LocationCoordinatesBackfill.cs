@@ -154,7 +154,7 @@ public static class LocationCoordinatesBackfill
 
             // One marked before is only read again for the text that a version from before the mark can have corrected since.
             var todo = rows.Where(r => !r.Marked || GeoCoordinates.TryReadPoint(r.Text, out _, out _)).ToList();
-            foreach (var (row, written) in await WriteBatchAsync(db, todo, (r, token) => ReadOneAsync(db, r, token), r => r.RecordNumber, result, logger, ct))
+            await WriteBatchAsync(db, todo, (r, token) => ReadOneAsync(db, r, token), (row, written) =>
             {
                 if (!written)
                     missed = true;
@@ -162,7 +162,7 @@ public static class LocationCoordinatesBackfill
                     result.Filled++;
                 else
                     result.Unreadable++;
-            }
+            }, r => r.RecordNumber, result, logger, ct);
         }
     }
 
@@ -226,8 +226,8 @@ public static class LocationCoordinatesBackfill
                 return;
             after = rows[^1].RecordNumber;
 
-            var written = await WriteBatchAsync(db, rows, (row, token) => CopyOneAsync(db, row, token), r => r.RecordNumber, result, logger, ct);
-            result.ReadModelsCopied += written.Count(x => x.Written);
+            await WriteBatchAsync(db, rows, (row, token) => CopyOneAsync(db, row, token), (_, written) => result.ReadModelsCopied += written ? 1 : 0,
+                r => r.RecordNumber, result, logger, ct);
         }
     }
 
@@ -289,29 +289,30 @@ public static class LocationCoordinatesBackfill
 
     /// <summary>
     /// Writes one batch in a transaction. If it fails it is rolled back and written again a location at a time, each in a transaction of
-    /// its own, so one bad row is logged and skipped. Says for each row whether it was written.
+    /// its own, so one bad row is logged and skipped. Says for each row whether it was written, as soon as that is committed: a run that is
+    /// stopped between two has counted the first.
     /// </summary>
-    private static async Task<List<(T Row, bool Written)>> WriteBatchAsync<T>(
-        AppDbContext db, IReadOnlyList<T> rows, Func<T, CancellationToken, Task<bool>> write, Func<T, long> recordNumber,
+    private static async Task WriteBatchAsync<T>(
+        AppDbContext db, IReadOnlyList<T> rows, Func<T, CancellationToken, Task<bool>> write, Action<T, bool> saved, Func<T, long> recordNumber,
         LocationCoordinatesBackfillResult result, ILogger logger, CancellationToken ct)
     {
         if (rows.Count == 0)
-            return [];
+            return;
         try
         {
-            return await InTransactionAsync(rows);
+            await InTransactionAsync(rows);
+            return;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Location coordinates backfill: a batch failed; writing its locations one at a time.");
         }
 
-        var written = new List<(T, bool)>();
         foreach (var row in rows)
         {
             try
             {
-                written.AddRange(await InTransactionAsync([row]));
+                await InTransactionAsync([row]);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -319,16 +320,16 @@ public static class LocationCoordinatesBackfill
                 logger.LogWarning(ex, "Location coordinates backfill: skipped location {RecordNumber}, which could not be written.", recordNumber(row));
             }
         }
-        return written;
 
-        async Task<List<(T, bool)>> InTransactionAsync(IReadOnlyList<T> some)
+        async Task InTransactionAsync(IReadOnlyList<T> some)
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var done = new List<(T, bool)>(some.Count);
             foreach (var row in some)
                 done.Add((row, await write(row, ct)));
             await transaction.CommitAsync(ct);
-            return done;
+            foreach (var (row, written) in done)
+                saved(row, written);
         }
     }
 

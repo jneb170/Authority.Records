@@ -68,7 +68,7 @@ The server makes no call to Google (the Places client went with the test-data pa
 
 - `Modules.Records.Domain.Tests/`: `Entities/LocationTests.cs`, `Entities/LocationKindTests.cs`, `Entities/LocationCoordinatesTests.cs`; the hundred block in `Common/ReportClassificationTests.cs`.
 - `Modules.Records.Application.Tests/Locations/`; `Modules.Records.Application.Tests/Common/Queries/GetMapMarkers/MarkerCoordinatesTests.cs`; `Reports/PublicOutputRulesTests.cs`.
-- `Infrastructure.IntegrationTests/`: `MasterIndices/LocationKindsFlowTests.cs`, `MasterIndices/LocationCoordinatesBackfillTests.cs`, `MasterIndices/LocationListPagingFlowTests.cs`, `MasterIndices/DriversLicenseScanFlowTests.cs`, `Projections/SoftDeleteRestoreProjectionTests.cs`, `Projections/ProjectionReplayTests.cs`, `AgencyIsolation/ParentIdQueryGuardTests.cs`, `Reports/PublicOutputTests.cs`.
+- `Infrastructure.IntegrationTests/`: `MasterIndices/LocationKindsFlowTests.cs`, `MasterIndices/LocationCoordinatesBackfillTests.cs`, `Postgres/PostgresLocationCoordinatesTests.cs`, `MasterIndices/LocationListPagingFlowTests.cs`, `MasterIndices/DriversLicenseScanFlowTests.cs`, `Projections/SoftDeleteRestoreProjectionTests.cs`, `Projections/ProjectionReplayTests.cs`, `AgencyIsolation/ParentIdQueryGuardTests.cs`, `Reports/PublicOutputTests.cs`.
 - `Modules.Records.UI.Tests/`: `Api/LocationApiTests.cs`, `Api/IndexRecordLifecycleApiTests.cs`, `Api/ScreenSupportApiTests.cs`, `Postgres/PostgresQuerySweepTests.cs`.
 - Web: tests beside the feature's files; `web/e2e/locations.spec.ts`.
 

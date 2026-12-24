@@ -98,6 +98,12 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("30.27,-97.74", "30.2700\u00b0 North, -97.7400")]
     [InlineData("30.27,-97.74", "30.27. -97.74")]
     [InlineData("30.27,-97.74", "30.27, , -97.74")]
+    [InlineData("30.27,-97.74", "30.27\r\nLong: -97.74")]
+    [InlineData("30.27,-97.74", "30.27 N, 97.74 W")]
+    [InlineData("30.27,-97.74", "30.2700\u00b0 N, 97.7400\u00b0 West")]
+    [InlineData("30.27,-97.74", "97.74W 30.27N")]
+    [InlineData("-14.3,-170.7", "14.3 S, 170.7 W")]
+    [InlineData("30,-97", "30 N, 97 W")]
     public void A_home_known_by_its_point_is_found_however_its_numbers_are_written(string recorded, string written)
     {
         Assert.Equal("Tent at [Withheld: Gov't Code 552.101], by the creek.", Redact($"Tent at {written}, by the creek.", [new(recorded, false, null)]));
@@ -113,6 +119,9 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("30.267153,-97.743061", "30.267153, -97.74306612")]
     [InlineData("30.27,-97.74", "30.27 miles, -97.74")]
     [InlineData("30.27,-97.74", "30.275, -97.74")]
+    [InlineData("30.27,-97.74", "30.27, 97.74")] // so round, it is any two numbers
+    [InlineData("30.27,-97.74", "30.27 S, 97.74 W")]
+    [InlineData("30,-97", "30 N, 97 Waco")]
     [InlineData("30,-97", "30 days, 97 dollars")]
     [InlineData("30,-97", "30.5, -97.25")]
     public void Another_point_is_not_the_home(string recorded, string written) =>
@@ -135,6 +144,8 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("30.2672 , , , , , , , , ")]
     [InlineData("30.2672                                 ")]
     [InlineData("30.27N          ")]
+    [InlineData("30.27 N, 97.74 , . , ")]
+    [InlineData("30.27          \u00b0          ")]
     [InlineData("00000000000000000000")]
     [InlineData("          ")]
     public void A_text_made_to_look_like_the_point_is_searched_in_one_pass(string repeated)

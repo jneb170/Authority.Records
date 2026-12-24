@@ -292,9 +292,14 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         Assert.DoesNotContain(_log.Entries, e => e.Level >= LogLevel.Error);
     }
 
-    /// <summary>Its batches are saved as it goes, so what a stopped run changed is on the audit log too.</summary>
-    [Fact]
-    public async Task A_run_that_is_stopped_says_what_it_changed()
+    /// <summary>
+    /// Its batches are saved as it goes, so what a stopped run changed is on the audit log too: stopped between two batches, or while the
+    /// locations of one that failed are written one at a time.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(3, 2)]
+    public async Task A_run_that_is_stopped_says_what_it_changed(int batchSize, int stopsAtWarning)
     {
         var first = await OldLocationAsync("33.02, -96.699");
         await OldLocationAsync("stop here");
@@ -303,9 +308,14 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         await db.Database.ExecuteSqlRawAsync(
             "CREATE TRIGGER stop BEFORE UPDATE ON Locations WHEN OLD.Coordinates = 'stop here' BEGIN SELECT RAISE(ABORT, 'stop'); END;");
         using var stopping = new CancellationTokenSource();
-        var log = new WarningLogger(_log, stopping.Cancel);
+        var warnings = 0;
+        var log = new WarningLogger(_log, () =>
+        {
+            if (++warnings == stopsAtWarning)
+                stopping.Cancel();
+        });
 
-        await LocationCoordinatesBackfill.RunAsync(Provider, log, batchSize: 1, stopping.Token);
+        await LocationCoordinatesBackfill.RunAsync(Provider, log, batchSize, stopping.Token);
 
         Assert.Equal((33.02, (double?)null), ((await RecordAsync(first)).Latitude, (await RecordAsync(last)).Latitude));
         var row = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(r => r.ActionType == IntegrityActions.MaintenanceUpdate).ToListAsync());

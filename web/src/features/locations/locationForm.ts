@@ -134,7 +134,7 @@ export function toUpdateLocationRequest(
  * decides (GeoCoordinates.TryReadPoint), and refuses new text that is no point (422 `location.coordinates-unreadable`).
  */
 export function parseCoordinates(value: string | null | undefined): { lat: number; lng: number } | null {
-  const match = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(value ?? '');
+  const match = /^\s*([+-]?\d+(?:\.\d*)?)\s*,\s*([+-]?\d+(?:\.\d*)?)\s*$/.exec(value ?? '');
   if (!match) return null;
   const lat = Number(match[1]);
   const lng = Number(match[2]);
@@ -154,7 +154,7 @@ export function coordinatesHint(value: string): string | undefined {
   }
   // Less than half of the sixth decimal, the last one that is kept, is 0.
   if (Math.abs(point.lat) < 5e-7 && Math.abs(point.lng) < 5e-7) {
-    return '0, 0 is what a device gives when it has no position. Correct or clear it: it cannot be saved.';
+    return '0, 0 is what a device gives when it has no position. Correct or clear it: new coordinates like these cannot be saved.';
   }
   if (point.lat < 0 && point.lng > 0) {
     return 'These look swapped. Put the latitude first (for example 33.0198, -96.6989): new coordinates in this order cannot be saved.';

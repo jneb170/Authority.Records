@@ -454,7 +454,7 @@ public sealed record FindNameMatchesRequest(
 /// </summary>
 /// <param name="Address">The full address as one line, when it was captured that way.</param>
 /// <param name="Coordinates">The point as text, "latitude, longitude", from a caller that does not send the two numbers, which decide where both
-/// are sent. Text that is no point is a 422 <c>location.coordinates-unreadable</c>.</param>
+/// are sent. Text that is no point is a 422 <c>location.coordinates-unreadable</c>, or a 400 <c>validation</c> where the location needs a point.</param>
 /// <param name="Kind">What the location is: Address, Intersection (two streets and a city, no number or unit), NamedPlace (a name, with a
 /// city or coordinates), DescribedPlace (a description, with a city or coordinates) or CoordinatesOnly. Left out, it is an Address.</param>
 /// <param name="CrossStreetName">An intersection's second street; the three beside it are its directions and type, as the street's are.</param>

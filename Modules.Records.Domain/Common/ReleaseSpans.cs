@@ -281,29 +281,35 @@ public static class ReleaseSpanFinder
     /// (about 11 m; a point recorded with fewer is found as it was recorded). Either number can come first, with zeros before it
     /// ("097.7431"), and the signs, a degree sign, a hemisphere, a label, a line end or a map link's "%2C" can stand between them
     /// ("Lat 30.2672\nLong -97.7431", "30.2672° N, 97.7431° W"): two such numbers are no coincidence. Where they are so round that they
-    /// could be ("30.5, -97"), only the pair itself is found, a hemisphere after a number aside.
+    /// could be ("30.5, -97"), only a pair that reads as a point is found: with its signs, or with both hemispheres ("30.5 N, 97 W").
     /// </summary>
     private static IEnumerable<Regex> PointPatterns(string term, double latitude, double longitude)
     {
         // A run of spaces counts as one, and nothing here can be read in two ways, so no text makes the search slow.
         const string Near = @"(?>\s+|%[0-9A-F]{2}|![34]d|[^\d\s]){1,60}?";
-        const string Beside = @"(?:(?>\s*)\u00b0)?(?:(?>\s*)(?:NORTH|SOUTH|EAST|WEST|[NSEW])(?!\p{L}))?\.?(?>[\s,]+)";
+        const string Label = @"(?:(?:LAT(?:ITUDE)?|LON(?:GITUDE|G)?|LNG)(?>[\s.:=]+))?";
+        const string Beside = @"(?:(?>\s*)\u00b0)?(?:(?>\s*)(?:NORTH|SOUTH|EAST|WEST|[NSEW])(?!\p{L}))?\.?(?>[\s,]+)" + Label;
 
         foreach (var asWritten in NamePatterns(term))
             yield return asWritten;
         var (lat, latDecimals) = DegreeForms(latitude);
         var (lng, lngDecimals) = DegreeForms(longitude);
         var isTelling = latDecimals + lngDecimals >= GeoCoordinates.Decimals;
-        yield return Pair(latitude, lat, longitude, lng);
-        yield return Pair(longitude, lng, latitude, lat);
+        var ofLatitude = Hemisphere(latitude < 0 ? "S(?:OUTH)?" : "N(?:ORTH)?");
+        var ofLongitude = Hemisphere(longitude < 0 ? "W(?:EST)?" : "E(?:AST)?");
+        yield return Pair((latitude, lat, ofLatitude), (longitude, lng, ofLongitude));
+        yield return Pair((longitude, lng, ofLongitude), (latitude, lat, ofLatitude));
 
         // The digits before it are another number's, unless they end a link's "%20".
-        Regex Pair(double first, string firstForms, double second, string secondForms) => new(
+        Regex Pair((double Degrees, string Forms, string Hemisphere) first, (double Degrees, string Forms, string Hemisphere) second) => new(
             @"(?:(?<!\d)|(?<=%[0-9A-F]{2}))"
-            + (isTelling ? $"[-+]?0*{firstForms}{Near}0*{secondForms}" : $"{Sign(first)}0*{firstForms}{Beside}{Sign(second)}0*{secondForms}"),
+            + (isTelling ? $"[-+]?0*{first.Forms}{Near}0*{second.Forms}"
+                : $"(?:{Sign(first.Degrees)}0*{first.Forms}{Beside}{Sign(second.Degrees)}0*{second.Forms}"
+                    + $@"|0*{first.Forms}{first.Hemisphere}(?>[\s,.]+){Label}0*{second.Forms}{second.Hemisphere})"),
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
 
         static string Sign(double degrees) => degrees < 0 ? @"[-\u2212\u2013]" : @"\+?";
+        static string Hemisphere(string word) => $@"(?>\s*)\u00b0?(?>\s*){word}(?!\p{{L}})";
     }
 
     /// <summary>The ways one of a point's numbers is written, without its sign, and how many decimals it is recorded with.</summary>

@@ -185,6 +185,7 @@ describe('coordinates', () => {
   it('reads "latitude, longitude" in range and nothing else', () => {
     expect(parseCoordinates('33.0198, -96.6989')).toEqual({ lat: 33.0198, lng: -96.6989 });
     expect(parseCoordinates('33,-96')).toEqual({ lat: 33, lng: -96 });
+    expect(parseCoordinates('+33.0198, -96.')).toEqual({ lat: 33.0198, lng: -96 });
     expect(parseCoordinates('91, 0')).toBeNull();
     expect(parseCoordinates('behind the grain elevator')).toBeNull();
     expect(parseCoordinates('')).toBeNull();
