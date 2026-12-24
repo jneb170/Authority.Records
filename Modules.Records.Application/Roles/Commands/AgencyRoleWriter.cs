@@ -444,6 +444,10 @@ internal static class AgencyRoleWriter
         bool? confirmRestrictedAccess,
         CancellationToken cancellationToken)
     {
+        // One role alone can open a sealed record (3.3 D18): refused for any other, whatever the editor holds.
+        if (RolePermissions.CannotHold(roleName, chosen.Keys) is { } heldByAnother)
+            throw new InvalidOperationException(heldByAnother);
+
         var widened = RoleGrants.Widened(current, chosen);
 
         // Nobody grants what they do not hold, nor wider than they hold it (D37, PR 5). "Holds" is by role, before module

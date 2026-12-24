@@ -6,11 +6,17 @@ namespace Shared.Infrastructure.Persistence;
 
 /// <summary>
 /// Keeps <see cref="JuvenileOnlyNameRecord"/> current inside the save that changes it (roadmap 1.3, D15, PR 4c fourth part):
-/// the names of the shared index that are only a juvenile subject, each with the records it is on. Run by
+/// the names of the shared index every live record of which is closed to somebody, each with the records it is on. Run by
 /// <see cref="RecordRestrictionStamper"/> after it has stamped the save's records, in the same transaction, from the same
 /// facts, so a name is never committed visible when it should be hidden.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Roadmap 1.20 (3.3 D18) widened the rule from Juvenile to every restriction, so the table, which keeps its name, holds each name
+/// that is on at least one live record and that every live record it is on closes: as a juvenile subject of it, or because the
+/// record carries a mark of its own (Sealed, Sensitive, Internal, held for a court order, nondisclosure), which closes everybody
+/// on it. Whether a mark closes the name to a given reader is the reader's test (<see cref="RecordAccess.NameClosingRestrictions"/>).
+/// </para>
 /// <para>
 /// A name is juvenile-only when it is on at least one incident, arrest, citation or field contact as a juvenile subject (its own part made
 /// the record Juvenile: a person in a restricting role, a NIBRS offender, the arrestee or defendant, or the arrestee of an
@@ -53,8 +59,9 @@ internal static class JuvenileOnlyNames
     {
         // The names concerned: those the save linked, unlinked, moved or changed, every name on a record it touched itself,
         // and every name with a row for one of those records (a place the save took away). The other records of a name it
-        // changed are read below, for that name, but their other names are not concerned (Touched.SeedRecords).
-        var records = touched.SeedRecords.ToList();
+        // changed are read below, for that name, but their other names are not concerned (Touched.SeedRecords). A mark the save wrote
+        // on a record itself concerns every name on it (Touched.Marked).
+        var records = touched.SeedRecords.Union(touched.Marked).ToList();
         var seeds = new HashSet<Guid>(touched.NameIds);
         seeds.UnionWith(touched.Names);
         if (records.Count > 0)
@@ -85,6 +92,8 @@ internal static class JuvenileOnlyNames
             .Where(a => factsOf.ContainsKey(a.RecordId))
             .ToLookup(a => survivorOf[a.NameId]);
 
+        var marked = await MarkedAsync(db, factsOf.Keys.ToList(), cancellationToken);
+
         var stored = (await db.Set<JuvenileOnlyNameRecord>()
                 .Where(j => everyMember.Contains(j.NameId))
                 .ToListAsync(cancellationToken))
@@ -95,9 +104,11 @@ internal static class JuvenileOnlyNames
             var family = members.ToHashSet();
             var on = appearancesOf[survivor].Select(a => (a.RecordType, a.RecordId)).Distinct().ToList();
             bool JuvenileSubjectOf(Guid recordId) => factsOf[recordId].JuvenileSubjects.Overlaps(family);
-            var juvenileOnly = on.Any(r => JuvenileSubjectOf(r.RecordId))
-                               && on.All(r => JuvenileSubjectOf(r.RecordId) || factsOf[r.RecordId].IsDeleted);
-            var wanted = juvenileOnly ? on : [];
+            // A deleted record never opens a name; one that marks it as closed still counts, as a deleted juvenile's does.
+            bool ClosedBy(Guid recordId) => JuvenileSubjectOf(recordId) || marked.Contains(recordId);
+            var closed = on.Any(r => ClosedBy(r.RecordId))
+                         && on.All(r => ClosedBy(r.RecordId) || factsOf[r.RecordId].IsDeleted);
+            var wanted = closed ? on : [];
 
             foreach (var member in family)
             {
@@ -116,6 +127,24 @@ internal static class JuvenileOnlyNames
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The records among <paramref name="recordIds"/> that carry a mark which closes everybody on them: any but Juvenile, which
+    /// closes only its juvenile subjects (D15). As stored, with what this save has changed and not written yet.
+    /// </summary>
+    private static async Task<HashSet<Guid>> MarkedAsync(AppDbContext db, List<Guid> recordIds, CancellationToken cancellationToken)
+    {
+        const int others = ~(int)RecordRestrictions.Juvenile;
+        var marked = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
+            .Where(r => recordIds.Contains(r.RecordId) && (r.Restrictions & others) != 0)
+            .Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
+        foreach (var entry in db.ChangeTracker.Entries<RestrictedRecord>().Where(e => recordIds.Contains(e.Entity.RecordId)))
+            if (entry.State is not (EntityState.Deleted or EntityState.Detached) && (entry.Entity.Restrictions & others) != 0)
+                marked.Add(entry.Entity.RecordId);
+            else
+                marked.Remove(entry.Entity.RecordId);
+        return marked;
     }
 
     /// <summary>

@@ -119,6 +119,31 @@ describe('location form', () => {
     expect(body).toMatchObject({ streetAddress: 'Maple', zip: '75075' });
   });
 
+  it('sends neither the kind nor any field it does not show, so the server keeps them (1.12 PR 2)', () => {
+    // A location another client gave a county and a second name: a body with `kind` would replace the whole of it.
+    const latest = { ...stored, kind: 'Address', county: 'Collin', unitType: 'STE', placeNames: ['City Hall', 'The Annex'], floors: 3 };
+    const save = toUpdateLocationRequest({ ...locationValues(latest), comments: 'Call first' }, latest, () => true, null);
+    const create = toLocationRequest({ ...locationValues(), streetAddress: 'Main', city: 'Plano' });
+    for (const body of [save, create]) {
+      expect(Object.keys(body)).toEqual(expect.arrayContaining(['streetAddress', 'commonPlaceName']));
+      for (const field of [
+        'kind',
+        'crossPreDirectionId',
+        'crossStreetName',
+        'crossStreetTypeId',
+        'crossPostDirectionId',
+        'unitType',
+        'county',
+        'placeDescription',
+        'placeNames',
+        'premiseTypeCode',
+        'floors',
+      ]) {
+        expect(body).not.toHaveProperty(field);
+      }
+    }
+  });
+
   it('builds a new location from the values alone', () => {
     const body = toLocationRequest({ ...locationValues(), streetAddress: 'Main', city: 'Plano', zip: '' });
     expect(body).toMatchObject({ streetAddress: 'Main', city: 'Plano', zip: null, stateId: null });

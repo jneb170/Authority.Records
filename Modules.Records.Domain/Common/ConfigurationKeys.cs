@@ -338,6 +338,13 @@ public static class ConfigurationKeys
     public const string OrganizationRequiredFields = "OrganizationRequiredFields";
 
     /// <summary>
+    /// What a location must carry beyond what its kind needs (roadmap 1.12, D2): a comma-separated list of
+    /// <c>Common.LocationRequiredFields</c> codes (Zip, County, Coordinates), or "None", the default. It binds a create that says
+    /// the location's kind, and a full save that changes the kind or where the location is.
+    /// </summary>
+    public const string LocationRequiredFields = "LocationRequiredFields";
+
+    /// <summary>
     /// How many months after its last review (or after it was recorded, when never reviewed) an organization's contact is
     /// shown as due for review (roadmap 1.13, D13, owner decision 7): a whole number from 0 to
     /// <see cref="MaxOrganizationContactReviewMonths"/>, 0 for never. A due contact is shown, never hidden. Worked out with the

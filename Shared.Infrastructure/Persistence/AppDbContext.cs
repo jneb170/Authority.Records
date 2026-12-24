@@ -109,6 +109,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Charge> Charges => Set<Charge>();
     public DbSet<Name> Names => Set<Name>();
     public DbSet<Location> Locations => Set<Location>();
+    public DbSet<LocationPlaceName> LocationPlaceNames => Set<LocationPlaceName>();
     public DbSet<PropertyItem> PropertyItems => Set<PropertyItem>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<VehiclePlate> VehiclePlates => Set<VehiclePlate>();
@@ -609,11 +610,15 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     // ---- The Visibility filter on names (roadmap 1.3, D15), read by EF Core on each query of the name index ----
     //
-    // A name that is only a juvenile subject is hidden from a user who does not qualify for Juvenile, unless they can see
-    // one of its records. As above, none of these asks for the user in system mode.
+    // A name every live record of which is closed to somebody (roadmap 1.20 widened it from a juvenile subject's: 3.3 D18) is
+    // hidden from a user to whom they are, unless they can see one of its records. As above, none of these asks for the user in
+    // system mode.
 
-    /// <summary>True in system mode, or for a user who qualifies for Juvenile: the name filter then lets every row through.</summary>
-    public bool NameVisibilityOff => SystemAccess.IsActive || _recordAccess is null || VisibilityAccess().QualifiesForJuvenile;
+    /// <summary>True in system mode: the name filter then lets every row through. A user's names are always tested, a custodian's too.</summary>
+    public bool NameVisibilityOff => SystemAccess.IsActive || _recordAccess is null;
+
+    /// <summary>The marks that close a record's names to the user (<see cref="RecordAccess.NameClosingRestrictions"/>).</summary>
+    public int NameVisibilityClosing => NameVisibilityOff ? 0 : VisibilityAccess().NameClosingRestrictions;
 
     /// <summary>The active agency: only its records can show a juvenile-only name to the user.</summary>
     public Guid NameVisibilityAgencyId => NameVisibilityOff ? Guid.Empty : VisibilityAccess().AgencyId;
@@ -1820,7 +1825,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         // A vehicle's plates are a child with no aggregate filters; they get the jurisdiction's by hand.
         modelBuilder.Entity<VehiclePlate>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, p => p.JurisdictionId == CurrentTenantId);
-        // So do its person links (D5).
+        // So do a location's names (1.12, D6).
+        modelBuilder.Entity<LocationPlaceName>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, n => n.JurisdictionId == CurrentTenantId);
+        // So do a vehicle's person links (D5).
         modelBuilder.Entity<VehiclePersonLink>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, l => l.JurisdictionId == CurrentTenantId);
         // The register of vehicle numbers on reports (D13) is not an aggregate either: it gets the jurisdiction and agency

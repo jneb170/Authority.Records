@@ -134,10 +134,9 @@ public sealed class GetMyLocksHandler(
             var ids = at.Keys.ToList();
             rows.AddRange((await db.LocationReadModels.AsNoTracking().WhereVisibleTo(access)
                     .Where(r => r.JurisdictionId == jurisdictionId && ids.Contains(r.Id))
-                    .Select(r => new { r.Id, r.RecordNumber, r.Address, r.CommonPlaceName, r.StreetAddress })
                     .ToListAsync(cancellationToken))
                 .Select(r => Row("Location", r.Id, r.RecordNumber,
-                    FirstText(r.Address, r.CommonPlaceName, r.StreetAddress) ?? $"#{r.RecordNumber}", null, null, at)));
+                    LocationAddressText.PlaceLabel(r) ?? FirstText(r.Address, r.CommonPlaceName, r.StreetAddress) ?? $"#{r.RecordNumber}", null, null, at)));
         }
         if (narrativeLocks.Count > 0)
         {

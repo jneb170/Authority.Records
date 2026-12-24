@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Evidence.Dispositions;
+using Modules.Records.Application.Mugshots;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
@@ -50,8 +51,9 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         int movedBack = 0, kept = 0;
 
         // Every agency's links move back, but only those the user can see are counted (roadmap 1.3, D35): their agency's
-        // records of a type they can read. The names' own rows (detail rows, photos, employer rows) always count, but an
-        // organization contact row only where the user may see its contact and its organization (roadmap 1.13, D14).
+        // records of a type they can read. The names' own rows (detail rows, photos, employer rows) count, but a detail row or a
+        // photo not where a report closed to the user told of it (3.3 D18), and an organization contact row only where the user
+        // may see its contact and its organization (roadmap 1.13, D14).
         var view = await NameMergeLinkView.LoadAsync(_db, merge.Entries.Select(e => (e.Kind, e.ItemId, e.Detail)), cancellationToken);
 
         void Count(bool moved, bool seen = true)
@@ -297,6 +299,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         var photos = await _db.MugshotLinks
             .Where(l => l.JurisdictionId == jurisdictionId && photoIds.Contains(l.Id))
             .ToListAsync(cancellationToken);
+        var hiddenPhotographs = await SealedMugshots.HiddenAsync(_db, photos.Select(l => l.MugshotId).ToList(), cancellationToken);
         foreach (var link in photos)
         {
             var moved = link.OwnerType == MugshotOwnerTypes.Name && link.OwnerId == survivorId;
@@ -305,7 +308,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 var (wasPrimary, order) = PhotoPlacement(photoEntries[link.Id].Detail);
                 link.MoveToOwner(retiredId, wasPrimary, order, userId);
             }
-            Count(moved);
+            Count(moved, !hiddenPhotographs.Contains(link.MugshotId));
         }
         kept += photoIds.Count - photos.Count;
 
@@ -382,18 +385,13 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             Count(moved, Guid.TryParse(entry.Detail, out var ownerId) && seenOwners.Contains(ownerId));
         }
 
-        // The organization's own contact rows the merge moved count only where the reviewer may see the contact (D14, D19),
-        // as the merge's result counted them: those given back, and those that stay.
-        var contactRowIds = merge.EntriesOf(NameMergeEntryKinds.ProfileItem)
-            .Where(e => e.Detail == NameProfileItemKinds.OrganizationContact && e.ItemId is not null)
-            .Select(e => e.ItemId!.Value)
-            .ToHashSet();
-        var givenBack = retired.OrganizationContacts.Where(c => contactRowIds.Contains(c.Id)).ToList();
-        var stayed = survivor.OrganizationContacts.Where(c => contactRowIds.Contains(c.Id)).ToList();
-        var seenContacts = await NameMergeLinkView.VisibleNamesAsync(
-            _db, givenBack.Concat(stayed).Select(c => c.ContactNameId), cancellationToken);
-        var hiddenGivenBack = givenBack.Count(c => !seenContacts.Contains(c.ContactNameId));
-        var hiddenStayed = stayed.Count(c => !seenContacts.Contains(c.ContactNameId));
+        // The detail rows the merge moved count only where the reviewer may see them (3.3 D18; a contact row: D14, D19), as the
+        // merge's result counted them: those given back, and those that stay.
+        var movedRowIds = Ids(merge, NameMergeEntryKinds.ProfileItem);
+        var givenBack = NameProfileItemKinds.All.SelectMany(retired.ProfileItems).Where(i => movedRowIds.Contains(i.Id)).ToList();
+        var stayed = NameProfileItemKinds.All.SelectMany(survivor.ProfileItems).Where(i => movedRowIds.Contains(i.Id)).ToList();
+        var hiddenGivenBack = givenBack.Count - await NameMergeLinkView.VisibleDetailRowsAsync(_db, givenBack, cancellationToken);
+        var hiddenStayed = stayed.Count - await NameMergeLinkView.VisibleDetailRowsAsync(_db, stayed, cancellationToken);
 
         var nowUtc = DateTime.UtcNow;
         var pairs = await _db.NameDuplicateCandidates

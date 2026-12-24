@@ -387,6 +387,7 @@ public static class CourtOrderStoreCatalog
 
         // ---- Index entries that are not the person ----
         new("Locations", CourtOrderStoreClass.Index),
+        Row("LocationPlaceNames", CourtOrderStoreClass.Index, "Locations").GoesWith("LocationId"),
         new("PropertyItems", CourtOrderStoreClass.Index),
         Row("Vehicles", CourtOrderStoreClass.Index).Empties("CreatedFromOwnerId", "CreatedFromOwnerType", Reports),
         Row("VehiclePlates", CourtOrderStoreClass.Index, "Vehicles").GoesWith("VehicleId").Empties("SourceOwnerId", "SourceOwnerType", Reports),

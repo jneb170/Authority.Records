@@ -30,6 +30,9 @@ public interface IApplicationDbContext
     DbSet<Charge> Charges { get; }
     DbSet<Name> Names { get; }
     DbSet<Location> Locations { get; }
+
+    /// <summary>The names each location is known by (roadmap 1.12, D6), the jurisdiction's; read with the location, whose first name is a column.</summary>
+    DbSet<LocationPlaceName> LocationPlaceNames { get; }
     DbSet<PropertyItem> PropertyItems { get; }
     DbSet<Vehicle> Vehicles { get; }
     DbSet<VehiclePlate> VehiclePlates { get; }

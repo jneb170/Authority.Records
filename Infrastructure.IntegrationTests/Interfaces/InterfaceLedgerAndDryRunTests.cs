@@ -24,9 +24,9 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
     /// <summary>Holds everything of the agency: the custodian of court orders too.</summary>
     private void AsCustodian() => ActWith(new HashSet<string>(Permissions.Agency));
 
-    /// <summary>Sets connections up and reads the ledger, and sees every kind of record except a court's: no order to carry out, no register.</summary>
+    /// <summary>Sets connections up and reads the ledger, and sees every kind of record except a court's: no order to carry out, no register, no sealed record.</summary>
     private void AsInterfaceAdmin(params string[] without) =>
-        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut, Permissions.CourtOrderRead, .. without]).ToHashSet());
+        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut, Permissions.CourtOrderRead, Permissions.RestrictedSealed, .. without]).ToHashSet());
 
     /// <summary>Opens what is held for an order, and may not read the register: a role can hold the one without the other.</summary>
     private void AsCustodianWithoutTheRegister() => ActWith(Permissions.Agency.Except([Permissions.CourtOrderRead]).ToHashSet());
@@ -281,9 +281,15 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         Assert.Equal((0, true), (rest.TotalCount, rest.CourtOrdersLeftOut));
         Assert.Equal(0, (await LedgerPageAsync(reason: InterfaceWithheldReason.HeldForCourtOrder)).TotalCount);
 
-        // Who reads the register and carries nothing out: the nondisclosure's line alone.
-        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
+        // Who reads the register, carries nothing out and opens no sealed record: the nondisclosure's line alone.
+        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut, Permissions.RestrictedSealed]).ToHashSet());
         Assert.Equal(undisclosed, Assert.Single((await LedgerPageAsync()).Items).RecordId);
+
+        // Who carries orders out and opens no sealed record (3.3, D18), and the other way round: each is told of their own.
+        ActWith(Permissions.Agency.Except([Permissions.RestrictedSealed]).ToHashSet());
+        Assert.Equivalent(new[] { held, restored, undisclosed }, (await LedgerPageAsync()).Items.Select(i => i.RecordId), strict: true);
+        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
+        Assert.Equivalent(new[] { later, undisclosed }, (await LedgerPageAsync()).Items.Select(i => i.RecordId), strict: true);
     }
 
     /// <summary>

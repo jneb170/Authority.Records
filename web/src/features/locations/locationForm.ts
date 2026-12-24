@@ -53,20 +53,41 @@ export function locationValues(location?: Location): LocationFormValues {
 }
 
 /**
- * The POST or PUT body. A save replaces every field (LocationRequest: a field left out is cleared), so the body names
- * every field the contract has: `satisfies Required<...>` makes a field the contract gains (roadmap 1.12) a type error
- * here until it is handled.
+ * What roadmap 1.12 PR 2 added to the contract. This form does not show these fields yet (PR 8), so it sends none of
+ * them, `kind` least of all: a PUT that says the kind saves the location whole, and would clear every field here that
+ * the form does not know. Without `kind` the server keeps them. PR 8 removes this list.
+ */
+type FieldsNotShownYet =
+  | 'kind'
+  | 'crossPreDirectionId'
+  | 'crossStreetName'
+  | 'crossStreetTypeId'
+  | 'crossPostDirectionId'
+  | 'unitType'
+  | 'county'
+  | 'placeDescription'
+  | 'placeNames'
+  | 'premiseTypeCode'
+  | 'floors';
+
+type LocationBody = Required<Omit<LocationRequest, FieldsNotShownYet>>;
+type UpdateLocationBody = Required<Omit<UpdateLocationRequest, FieldsNotShownYet>>;
+
+/**
+ * The POST or PUT body. A save replaces every field of a street address (LocationRequest: one left out is cleared), so
+ * the body names every field the contract has but the ones above: `satisfies` makes a field the contract gains a type
+ * error here until it is handled.
  *
  * `changed` says which fields the user edited (React Hook Form's dirty fields). Every other field goes back exactly as
  * `latest` (the newest read of the record) has it, so a field someone else changed while this user's lock had lapsed
- * is kept, not reverted to what this screen loaded earlier. An edited field is sent as typed (never trimmed: the
- * server stores what it gets), blank as null. A new location (no `latest`) is built from the values alone.
+ * is kept, not reverted to what this screen loaded earlier. An edited field is sent as typed (never trimmed here), blank
+ * as null. A new location (no `latest`) is built from the values alone.
  */
 export function toLocationRequest(
   values: LocationFormValues,
   latest?: Location,
   changed: (field: keyof LocationFormValues) => boolean = () => true,
-): Required<LocationRequest> {
+): LocationBody {
   const field = <K extends keyof LocationFormValues>(key: K, stored: string | null | undefined) =>
     latest && !changed(key) ? (stored ?? null) : values[key].trim() ? values[key] : null;
   return {
@@ -85,7 +106,7 @@ export function toLocationRequest(
     coordinates: field('coordinates', latest?.coordinates),
     address: field('address', latest?.address),
     comments: field('comments', latest?.comments),
-  } satisfies Required<LocationRequest>;
+  } satisfies LocationBody;
 }
 
 /**
@@ -98,8 +119,8 @@ export function toUpdateLocationRequest(
   latest: Location,
   changed: (field: keyof LocationFormValues) => boolean,
   expectedVersion: string | null,
-): UpdateLocationRequest {
-  return { ...toLocationRequest(values, latest, changed), expectedVersion } satisfies Required<UpdateLocationRequest>;
+): UpdateLocationBody {
+  return { ...toLocationRequest(values, latest, changed), expectedVersion } satisfies UpdateLocationBody;
 }
 
 /**

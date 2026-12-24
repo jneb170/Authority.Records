@@ -31,11 +31,11 @@ internal static partial class AuditLogEntryFactory
         [typeof(EvidenceItemNotesUpdatedDomainEvent)] = [nameof(EvidenceItemNotesUpdatedDomainEvent.TagNumber)],
         [typeof(EvidenceHoldPlacedDomainEvent)] = [nameof(EvidenceHoldPlacedDomainEvent.TagNumber)],
         [typeof(EvidenceHoldLiftedDomainEvent)] = [nameof(EvidenceHoldLiftedDomainEvent.TagNumber)],
-        [typeof(LocationCreatedDomainEvent)] = [nameof(LocationCreatedDomainEvent.StreetAddress)],
+        [typeof(LocationCreatedDomainEvent)] = [nameof(LocationCreatedDomainEvent.StreetAddress), nameof(LocationCreatedDomainEvent.CrossStreetName)],
         [typeof(LocationDetailsUpdatedDomainEvent)] =
         [
             nameof(LocationDetailsUpdatedDomainEvent.StreetNumber), nameof(LocationDetailsUpdatedDomainEvent.StreetAddress),
-            nameof(LocationDetailsUpdatedDomainEvent.Address),
+            nameof(LocationDetailsUpdatedDomainEvent.Address), nameof(LocationDetailsUpdatedDomainEvent.CrossStreetName),
         ],
     };
 
@@ -45,7 +45,7 @@ internal static partial class AuditLogEntryFactory
         /// <summary>Replaced by its token, or by "provided" (<see cref="AuditIdentifierNames.KindOf"/>).</summary>
         Identifier,
 
-        /// <summary>Kept readable, each SSN- or phone-shaped run in it replaced.</summary>
+        /// <summary>Kept readable, each SSN- or phone-shaped run in it replaced; each text of a list of them (a location's names).</summary>
         TypedText,
 
         /// <summary>A record of the Domain (an incident's details), or a list of them: masked inside by the same rules.</summary>
@@ -68,7 +68,7 @@ internal static partial class AuditLogEntryFactory
     {
         if (AuditCriteria.MaskedByName(property))
             return KeptThoughNamedAsIdentifiers.TryGetValue(owner, out var kept) && kept.Contains(property.Name) ? null : PayloadMask.Identifier;
-        if (property.PropertyType == typeof(string))
+        if (property.PropertyType == typeof(string) || ItemType(property.PropertyType) == typeof(string))
             return TypedTextName().IsMatch(property.Name) ? PayloadMask.TypedText : null;
         return IsDomainRecord(property.PropertyType) || ItemType(property.PropertyType) is { } item && IsDomainRecord(item) ? PayloadMask.Nested : null;
 
@@ -96,6 +96,9 @@ internal static partial class AuditLogEntryFactory
             {
                 case PayloadMask.Identifier:
                     properties[property.Name] = AuditCriteria.MaskIdentifier(AuditIdentifierNames.KindOf(property.Name), value, tokenizer);
+                    break;
+                case PayloadMask.TypedText when value is IEnumerable<string> texts:
+                    properties[property.Name] = new JsonArray([.. texts.Select(text => (JsonNode?)Scrubbed(text, tokenizer))]);
                     break;
                 case PayloadMask.TypedText:
                     properties[property.Name] = Scrubbed(value, tokenizer);

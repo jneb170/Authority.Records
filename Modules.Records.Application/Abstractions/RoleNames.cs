@@ -8,8 +8,8 @@ namespace Modules.Records.Application.Abstractions;
 /// </summary>
 /// <remarks>
 /// The keys are stored (Identity roles, <c>AgencyRoles.RoleName</c>, settings that list roles), so a key never changes once
-/// released; what people read is <see cref="DisplayName"/>. The thirteen agency roles are 1.3's default role set (PR 6,
-/// <c>Documents/specs/1.3-permissions-remaining.md</c>, "Default roles").
+/// released; what people read is <see cref="DisplayName"/>. Thirteen of the agency roles are 1.3's default role set (PR 6,
+/// <c>Documents/specs/1.3-permissions-remaining.md</c>, "Default roles"); the custodian of records is roadmap 1.20's.
 /// </remarks>
 public static class RoleNames
 {
@@ -60,6 +60,12 @@ public static class RoleNames
     public const string Auditor = "Auditor";
 
     /// <summary>
+    /// Custodians of records (roadmap 1.20; 3.3 D18): the one role that opens a record a court sealed, with the court order
+    /// register's work beside it. It reads no record type by itself, so its members hold a role that does, and a new agency has none.
+    /// </summary>
+    public const string CustodianOfRecords = "CustodianOfRecords";
+
+    /// <summary>
     /// Roles whose members can be made primary investigator on a case. Officers are included
     /// because a sergeant can assign follow-up back to the reporting officer, and at a small
     /// agency that is the normal path; supervisors are included because they work cases too, and investigations
@@ -71,7 +77,7 @@ public static class RoleNames
     public static readonly IReadOnlyList<string> All =
     [
         Super, Admin, Command, Supervisor, Officer, Investigator, InvestigationsSupervisor, Dispatcher, Records, RecordsSupervisor,
-        EvidenceTechnician, InternalAffairs, Analyst, Auditor,
+        EvidenceTechnician, InternalAffairs, Analyst, Auditor, CustodianOfRecords,
     ];
 
     /// <summary>The roles an agency assigns and tailors: every one but the jurisdiction-level <see cref="Super"/>.</summary>
@@ -100,6 +106,7 @@ public static class RoleNames
         [InternalAffairs] = "Internal affairs investigator",
         [Analyst] = "Crime analyst",
         [Auditor] = "Auditor",
+        [CustodianOfRecords] = "Custodian of records",
     };
 
     /// <summary>What people read for <paramref name="role"/>; the key itself for a name that is not a role.</summary>

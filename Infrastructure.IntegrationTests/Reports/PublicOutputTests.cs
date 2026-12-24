@@ -422,6 +422,57 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal("ZIP code 78701", row.Printed.Where);
     }
 
+    /// <summary>
+    /// Roadmap 1.12, D24: a place's name or description can be a shelter's or a person's, so it never leaves, whatever the agency's
+    /// precision; a place with no street prints its ZIP code, or nothing. An intersection prints its two streets.
+    /// </summary>
+    [Fact]
+    public async Task A_place_prints_its_area_only_and_an_intersection_its_two_streets()
+    {
+        async Task<Guid> PlaceAsync(LocationContent content)
+        {
+            var location = new LocationFactory().Create(JurisdictionId, content);
+            await using var db = CreateDb();
+            db.Locations.Add(location);
+            await db.SaveChangesAsync();
+            return location.Id;
+        }
+        var shelter = await IncidentAsync("26-651001", await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Marigold Shelter", "The Yellow House"], City = "Austin", Zip = "78701",
+        }), ("220", Plain()));
+        var camp = await IncidentAsync("26-651002", await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.DescribedPlace, PlaceDescription = "Tent behind the grain elevator", City = "Austin",
+        }), ("220", Plain()));
+        var point = await IncidentAsync("26-651003", await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2672, -97.7431",
+        }), ("220", Plain()));
+        var corner = await IncidentAsync("26-651004", await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.Intersection, StreetAddress = "1234 Lamar", CrossStreetName = "Fifth", City = "Austin", Zip = "78701",
+            PlaceNames = ["Marigold Corner"], PlaceDescription = "By the Marigold sign",
+        }), ("220", Plain()));
+        var named = await IncidentAsync("26-651005", await PlaceAsync(new LocationContent
+        {
+            StreetNumber = "4521", StreetAddress = "Maple", AptSuite = "400", UnitType = "STE", City = "Austin", Zip = "78702", PlaceNames = ["Marigold Court"],
+        }), ("220", Plain()));
+        foreach (var incident in new[] { shelter, camp, point, corner, named })
+            await OpenAsync(incident);
+
+        var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(shelter));
+
+        Assert.Equal("ZIP code 78701", Row(blotter, shelter).Printed.Where);
+        Assert.True(string.IsNullOrEmpty(Row(blotter, camp).Printed.Where));
+        Assert.True(string.IsNullOrEmpty(Row(blotter, point).Printed.Where));
+        Assert.Equal("Lamar & Fifth", Row(blotter, corner).Printed.Where);
+        Assert.Equal("4500 block of Maple", Row(blotter, named).Printed.Where);
+        var printed = System.Text.Json.JsonSerializer.Serialize(blotter);
+        Assert.All(["Marigold", "Yellow House", "grain elevator", "30.2672", "1234", "STE"],
+            secret => Assert.DoesNotContain(secret, printed, StringComparison.OrdinalIgnoreCase));
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Who may prepare, and when (D27, D34, D37, question 2)
     // ---------------------------------------------------------------------------------------------
@@ -1659,14 +1710,21 @@ public sealed class PublicOutputTests : MasterIndexHarness
     // The hundred block stays current (spec Review, PR 3, item 12)
     // ---------------------------------------------------------------------------------------------
 
-    [Fact]
-    public async Task Relabelling_a_street_direction_queues_the_locations_that_use_it()
+    [Theory]
+    [InlineData(false, "1200 block of N Main", "1200 block of North Main")]
+    [InlineData(true, "Main & N Fifth", "Main & North Fifth")]
+    public async Task Relabelling_a_street_direction_queues_the_locations_that_use_it(bool onCrossStreet, string before, string after)
     {
         var north = await RoleAsync(PicklistTypes.Direction, "N");
         Guid locationId;
         await using (var db = CreateDb())
         {
-            var location = new LocationFactory().Create(JurisdictionId, "Main", "Austin", streetNumber: "1234", preDirectionId: north, zip: "78701");
+            var location = new LocationFactory().Create(JurisdictionId, onCrossStreet
+                ? new LocationContent
+                {
+                    Kind = LocationKinds.Intersection, StreetAddress = "Main", CrossPreDirectionId = north, CrossStreetName = "Fifth", City = "Austin", Zip = "78701",
+                }
+                : new LocationContent { StreetNumber = "1234", PreDirectionId = north, StreetAddress = "Main", City = "Austin", Zip = "78701" });
             db.Locations.Add(location);
             await db.SaveChangesAsync();
             locationId = location.Id;
@@ -1676,7 +1734,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await using (var db = CreateDb())
         {
             await db.ReportFactsQueue.IgnoreQueryFilters().ExecuteDeleteAsync();
-            Assert.Equal("1200 block of N Main", await db.IncidentFacts.Where(f => f.IncidentId == incident).Select(f => f.HundredBlock).SingleAsync());
+            Assert.Equal(before, await db.IncidentFacts.Where(f => f.IncidentId == incident).Select(f => f.HundredBlock).SingleAsync());
             var item = await db.PicklistItems.SingleAsync(p => p.Id == north);
             item.UpdateLabel("North");
             await db.SaveChangesAsync();
@@ -1687,7 +1745,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
                 q => q.RecordType == ReportFactRecordTypes.Location && q.RecordId == locationId);
         await RunFactsWorkerAsync();
         await using (var db = CreateDb())
-            Assert.Equal("1200 block of North Main", await db.IncidentFacts.Where(f => f.IncidentId == incident).Select(f => f.HundredBlock).SingleAsync());
+            Assert.Equal(after, await db.IncidentFacts.Where(f => f.IncidentId == incident).Select(f => f.HundredBlock).SingleAsync());
     }
 
     // ---------------------------------------------------------------------------------------------

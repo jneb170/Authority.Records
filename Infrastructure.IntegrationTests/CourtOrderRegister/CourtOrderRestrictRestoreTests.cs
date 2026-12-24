@@ -190,6 +190,25 @@ public sealed class CourtOrderRestrictRestoreTests : CourtOrderRestoreHarness
         await AssertSettledAsync(entries: 3);
     }
 
+    /// <summary>It marked nothing, so the journal has its lift alone, and that is all there is to know of it.</summary>
+    [Fact]
+    public async Task An_order_with_no_line_that_was_carried_out_and_lifted_since_the_backup_is_so_again()
+    {
+        var r = await ArrestAsync();
+        var orderId = await WarrantOrderAsync(r);
+        BackUp();
+        await CarryOutAsync(orderId);
+        await LiftAsync(orderId);
+        await RestoreAsync();
+        Assert.Equal(CourtOrders.Confirmed, (await OrderAsync(orderId))!.Status);
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0, 1), await CheckAsync());
+
+        Assert.True(await OrderAsync(orderId) is { Status: CourtOrders.CarriedOut, IsLifted: true, ScopeLines.Count: 0 });
+        Assert.DoesNotContain("cannot be relied on", await SaidAsync(), StringComparison.Ordinal);
+        await AssertSettledAsync(entries: 1);
+    }
+
     [Fact]
     public async Task Of_two_orders_on_a_record_the_one_that_was_not_lifted_keeps_its_mark()
     {

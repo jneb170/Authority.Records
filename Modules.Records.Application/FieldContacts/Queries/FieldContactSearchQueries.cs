@@ -217,7 +217,7 @@ public sealed class FieldContactSearchHandlers(
         }
 
         var screen = await ScreenPseudonyms.ForNameSearchAsync(db, currentUser, cancellationToken, settings);
-        var names = Names(request, screen, settings).Select(n => n.Id);
+        var names = (await NamesAsync(request, screen, settings, cancellationToken)).Select(n => n.Id);
         var people = Contacts().SelectMany(c => c.Persons, (c, p) => p).Where(p => p.NameId != null && names.Contains(p.NameId.Value));
         if (request.AsksForVehicle)
             rows = await HidingNobodyAsync(rows, cancellationToken);
@@ -337,14 +337,15 @@ public sealed class FieldContactSearchHandlers(
     }
 
     /// <summary>The people of the name index that fit all the search says of one, as the name searches find them for this caller.</summary>
-    private IQueryable<NameReadModel> Names(SearchFieldContactsQuery request, NameSearchScreen screen, AgencySettings settings)
+    private async Task<IQueryable<NameReadModel>> NamesAsync(
+        SearchFieldContactsQuery request, NameSearchScreen screen, AgencySettings settings, CancellationToken cancellationToken)
     {
         var jurisdictionId = tenant.GetJurisdictionId();
         var names = screen.Findable(db.NameReadModels.AsNoTracking().WhereVisibleTo(db.Access)
             .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null));
         if (request.NameId is { } nameId)
             names = names.Where(n => n.Id == nameId);
-        var match = NameMatchContext.For(db, jurisdictionId, settings, time ?? TimeProvider.System);
+        var match = await NameMatchContext.ReadAsync(db, jurisdictionId, settings, time ?? TimeProvider.System, cancellationToken);
         if (!string.IsNullOrWhiteSpace(request.Name))
         {
             var term = NameSearchTerm.Read(request.Name, match.Today);

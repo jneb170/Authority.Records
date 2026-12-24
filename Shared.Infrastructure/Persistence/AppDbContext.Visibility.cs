@@ -55,8 +55,9 @@ public partial class AppDbContext
     }
 
     /// <summary>
-    /// The Visibility filter on the name index (roadmap 1.3, D15): a name that is only a juvenile subject
-    /// (<see cref="JuvenileOnlyNameRecord"/>) is not found by a user who does not qualify for Juvenile, unless one of the
+    /// The Visibility filter on the name index (roadmap 1.3, D15, widened by 3.3 D18 from Juvenile to every restriction): a name
+    /// every live record of which is closed to somebody (<see cref="JuvenileOnlyNameRecord"/>) is not found by a user to whom
+    /// each of them is, by a mark they do not qualify for (<see cref="RecordAccess.NameClosingRestrictions"/>), unless one of the
     /// records it is on is one they can see: of their agency, of a type they read, not deleted unless they may see deleted
     /// ones of its type, passing the records' own Visibility test (a grant, or a unit on its access list), and, from PR 5,
     /// within their read scope for its type. The same test as <c>WhereVisibleTo</c> on the name read model. Off only in
@@ -66,6 +67,10 @@ public partial class AppDbContext
     {
         modelBuilder.Entity<Name>().HasQueryFilter(QueryFilterNames.Visibility, Inline<Name>(n => !Held(n.Id) && (NameVisibilityOff
             || !Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id)
+            || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id && !j.RecordDeleted
+                && !Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & NameVisibilityClosing) != 0))
+            || !Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id
+                && (!j.RecordDeleted || Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & NameVisibilityClosing) != 0)))
             || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id
                 && j.AgencyId == NameVisibilityAgencyId
                 && NameVisibilityTypes.Contains(j.RecordType)
@@ -150,7 +155,8 @@ public partial class AppDbContext
         || ScopeGrant(recordId, VisibilityFieldContactScope);
 
     /// <summary>
-    /// The record is held for a court order (roadmap 1.20, D29) and the user may not open one: whatever part they took in it. A
+    /// The record carries a court's mark that hides it from the user whatever part they took in it
+    /// (<see cref="RecordAccess.HiddenWhateverTheirPart"/>: held for its order, sealed, or under one of nondisclosure). A
     /// report's mark is asked for beside its other restrictions, a case's and a name's by the filter itself.
     /// </summary>
     private Expression<Func<Guid, bool>> HeldTemplate => recordId =>

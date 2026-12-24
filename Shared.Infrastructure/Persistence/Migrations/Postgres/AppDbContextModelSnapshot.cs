@@ -1074,11 +1074,31 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("CountryId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("County")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CrossPostDirectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CrossPreDirectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CrossStreetName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("CrossStreetTypeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("Floors")
+                        .HasColumnType("integer");
 
                     b.Property<bool>("IsLocked")
                         .HasColumnType("boolean");
@@ -1086,17 +1106,32 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Address");
+
                     b.Property<Guid?>("LockedByUserId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("PlaceDescription")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<Guid?>("PostDirectionId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("PreDirectionId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("PremiseTypeCode")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
 
                     b.Property<long>("RecordNumber")
                         .HasColumnType("bigint");
@@ -1116,8 +1151,25 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("StreetTypeId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("UnitType")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("VerificationStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Unverified");
+
+                    b.Property<DateTime?>("VerifiedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("VerifiedByUserId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Zip")
                         .HasMaxLength(10)
@@ -10263,10 +10315,27 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("CountryId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("County")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CrossPostDirectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CrossPreDirectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CrossStreetName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("CrossStreetTypeId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("DeletedAtUtc")
@@ -10275,11 +10344,21 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("DeletedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("Floors")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Address");
 
                     b.Property<DateTime?>("LockedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -10296,11 +10375,19 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("PlaceDescription")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<Guid?>("PostDirectionId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("PreDirectionId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("PremiseTypeCode")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
 
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
@@ -10330,6 +10417,23 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(20)");
 
                     b.Property<Guid?>("StreetTypeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UnitType")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("VerificationStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Unverified");
+
+                    b.Property<DateTime?>("VerifiedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("VerifiedByUserId")
                         .HasColumnType("uuid");
 
                     b.Property<long>("Version")
@@ -10438,6 +10542,33 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsUnique();
 
                     b.ToTable("LocationInvolvements", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.LocationPlaceName", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LocationId", "SortOrder")
+                        .IsUnique();
+
+                    b.ToTable("LocationPlaceNames", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Mugshot", b =>
@@ -17771,6 +17902,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.LocationPlaceName", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Location", null)
+                        .WithMany("PlaceNames")
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameAdditionalDateOfBirth", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Name", null)
@@ -20049,6 +20189,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
             modelBuilder.Entity("Modules.Records.Domain.Entities.JurisdictionPicklist", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Location", b =>
+                {
+                    b.Navigation("PlaceNames");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Name", b =>

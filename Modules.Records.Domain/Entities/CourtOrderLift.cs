@@ -112,10 +112,10 @@ public sealed partial class CourtOrder
     /// says what was carried out, so that is the order's scope now, whatever the backup had: another person on a line, a line more or a line less, a
     /// scope that was open again. Who confirmed it and who carried it out are not in the journal.
     /// </summary>
-    /// <param name="lines">Every line the journal has of the order.</param>
+    /// <param name="lines">Every line the journal has of the order; none only for an order that has none, as all it reaches is handled by hand.</param>
     public void MarkAgain(IReadOnlyCollection<CourtOrderMarkedLine> lines, DateTime carriedOutAtUtc)
     {
-        if (!MarksRecords || CarriedOutAtUtc is not null || CourtOrders.FinalOutcomes.Contains(Status) || lines.Count == 0)
+        if (!MarksRecords || CarriedOutAtUtc is not null || CourtOrders.FinalOutcomes.Contains(Status) || (lines.Count == 0 && _scopeLines.Count > 0))
             throw new InvalidOperationException("The order is not one that can have been carried out since.");
         _scopeLines.RemoveAll(l => !lines.Any(j => j.LineId == l.Id && j.RecordType == l.RecordType && j.RecordId == l.RecordId));
         foreach (var line in lines)

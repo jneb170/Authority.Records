@@ -471,6 +471,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<Charge> Charges => throw new NotImplementedException();
     public DbSet<Name> Names { get; set; } = null!;
     public DbSet<Location> Locations => throw new NotImplementedException();
+    public DbSet<LocationPlaceName> LocationPlaceNames => throw new NotImplementedException();
     public DbSet<Mugshot> Mugshots { get; set; } = null!;
     public DbSet<MugshotLink> MugshotLinks { get; set; } = null!;
     public DbSet<Attachment> Attachments { get; set; } = null!;

@@ -924,6 +924,27 @@ public static class SettingsCatalog
             Check = ChoiceCheck(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
         },
 
+        // ---- Locations (1.12) ----
+        new()
+        {
+            Key = ConfigurationKeys.LocationRequiredFields,
+            Area = SettingAreas.Locations,
+            Title = "Required for a location",
+            Description = "What a location must carry beyond what its kind needs: a ZIP code, a county or coordinates. It is asked of a new " +
+                          "location whose kind is given, and of a save that changes the kind or where the location is, except a location " +
+                          "that is a point on the map and nothing else. A save that only adds a name or a comment is never refused, nor is a " +
+                          "scanned licence's address or a form that cannot show the fields. Until the location form shows them, only an API " +
+                          "client is asked.",
+            Kind = SettingKind.ChoiceList,
+            // The agencies of a region share one location index, so the region may say what it needs.
+            Layers = SettingLayers.Region | SettingLayers.Agency,
+            AllowedValues = LocationRequiredFields.All.Select(c => new SettingChoice(c, LocationRequiredFields.Label(c))).ToList(),
+            DefaultFor = _ => LocationRequiredFields.DefaultValue,
+            ToCanonical = v => LocationRequiredFields.TryParse(v, out var codes, out _) ? JoinOrNone(codes, LocationRequiredFields.None) : v,
+            Check = v => LocationRequiredFields.TryParse(v, out _, out var error) ? null : $"LocationRequiredFields: {error}",
+            ResolveWith = (stored, _state) => JoinOrNone(LocationRequiredFields.FromSetting(stored), LocationRequiredFields.None),
+        },
+
         // ---- Property (1.10) ----
         new()
         {

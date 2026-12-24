@@ -395,6 +395,9 @@ public static class SettingAreas
     public const string RecordLocks = "Record locks";
     public const string Incidents = "Incidents";
     public const string Names = "Names";
+
+    /// <summary>The Master Location Index (roadmap 1.12): what a location must carry.</summary>
+    public const string Locations = "Locations";
     public const string Arrests = "Arrests";
     public const string Property = "Property";
 
@@ -448,5 +451,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Arrests, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Arrests, Names, Locations, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
 }
