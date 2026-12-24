@@ -249,7 +249,10 @@ public sealed class OwnSealedRecordAuditLogTests : AuditLogOfRecordsHarness
         // To anybody else they are a sealed record's, each that is filed under it and each search that found it.
         AsAnother();
         var toAnother = await TheirsAsync();
-        Assert.All(filedUnderIt.Concat(changed), id => AssertSealed(full[id], toAnother[id]));
+        var found = await context.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(r => r.UserId == Reader && r.Category == AuditCategories.Search && r.Subjects.Any(s => s.RecordId == closed)).Select(r => r.Id).ToListAsync();
+        Assert.Contains(found, id => !filedUnderIt.Contains(id));
+        Assert.All(filedUnderIt.Union(changed).Union(found), id => AssertSealed(full[id], toAnother[id]));
         AsCustodian();
         Assert.All(await TheirsAsync(), r => Assert.False(r.Value.RecordRestricted));
 

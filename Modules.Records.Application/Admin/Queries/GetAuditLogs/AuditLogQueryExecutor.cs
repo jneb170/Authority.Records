@@ -667,7 +667,7 @@ internal static class AuditLogQueryExecutor
     /// file attached to it included, roadmap 1.8 D34), or by id in its payload (a person linked to it, a print or a release copy of it, a case task's incident), so
     /// every id in the payload is a candidate too. A row naming a record of an agency that is not the reader's by number only,
     /// or a case of one (a file on one written with no incident stamped), cannot be worked out: it is
-    /// <see cref="AuditRowRecords.Undecided"/>. Nothing is read when neither
+    /// <see cref="AuditRowRecords.Undecided"/>, but by number not what the reader asked for themselves (<see cref="AskedBy"/>). Nothing is read when neither
     /// rule can withhold anything from this reader.
     /// </summary>
     private static async Task<AuditRowRecords> NamedRecordsAsync(
@@ -888,7 +888,8 @@ internal static class AuditLogQueryExecutor
     /// release copy of it, a victim's pseudonym on it). Such a row keeps its time, user, record type, action and record number, so audit readers
     /// always see who did what to which record; its message, payload and link are withheld. Decided past the reader's own
     /// read permissions (D36), and closed when the record cannot be worked out (a row naming a record of an agency that is
-    /// not the reader's by number only, written before rows were stamped with their record). Every record the row names
+    /// not the reader's by number only, written before rows were stamped with their record, but for what the reader asked for themselves,
+    /// <see cref="AskedBy"/>). Every record the row names
     /// counts: the one stamped on it when it was written (<see cref="AuditLogReadModel.RestrictedRecordId"/>), and those it
     /// names now. A row about a name of the index that is only a juvenile subject the reader may not see (D15), or naming
     /// one in its payload, is withheld the same way.
