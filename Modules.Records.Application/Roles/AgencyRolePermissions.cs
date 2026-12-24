@@ -68,6 +68,9 @@ internal sealed class AgencyRolePermissions(
     public IReadOnlyList<string> ActiveRoles(Guid agencyId)
         => agencyId == Guid.Empty ? RoleNames.Agency : cache.Get(agencyId, Load).Active;
 
+    public IReadOnlyCollection<string> RetiredRoles(Guid agencyId)
+        => agencyId == Guid.Empty ? [] : cache.Get(agencyId, Load).Retired;
+
     public bool HasRole(Guid agencyId, string role)
         => AgencyRoleNames.IsDefaultKey(role)
            || (agencyId != Guid.Empty && cache.Get(agencyId, Load) is var stored && (stored.Retired.Contains(role) || stored.Active.Contains(role)));
@@ -118,8 +121,9 @@ internal sealed class AgencyRolePermissions(
     public bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole)
         => RolesGrant(agencyId, permission, isInRole) && modules.Allows(agencyId, userId, permission);
 
-    // Held through the user's roles, with what it requires (D34): requirements are in the same area, so in the same module,
-    // and the module check above answers for them too.
+    // Held through the user's roles, with what it requires (D34): requirements are in the same area, so in the same module, and
+    // the module check above answers for them too; config.read, which admin.org and admin.roles require, is of a core module,
+    // which is never off or limited.
     private bool RolesGrant(Guid agencyId, string permission, Func<string, bool> isInRole)
         => HeldByRoles(agencyId, permission, isInRole)
            && PermissionCatalog.Requires(permission).All(required => HeldByRoles(agencyId, required, isInRole));

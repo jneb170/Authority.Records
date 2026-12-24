@@ -157,7 +157,7 @@ describe('the search screen', () => {
                 },
                 { kind: 'Vehicle', items: [item('Vehicle', 10003, { title: 'BXR4518 TX' })] },
               ],
-              ['Person', 'Location', 'Vehicle', 'Incident'],
+              ['Person', 'Location', 'Vehicle', 'Incident', 'FieldContact'],
             ),
           });
       });
@@ -191,7 +191,7 @@ describe('the search screen', () => {
       'Incidents, 1',
       'Vehicles, 1',
     ]);
-    expect(screen.getByText('Nothing found in locations.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing found in locations and field contacts.')).toBeInTheDocument();
     expect(screen.getByRole('status', { name: '' })).toHaveTextContent(
       'Found persons, more than 10; incidents, 1; vehicles, 1.',
     );
@@ -199,6 +199,27 @@ describe('the search screen', () => {
     // The term is in the entry's state, and nowhere in the address.
     expect(router.state.location.href).toBe('/search');
     expect(router.state.location.state.typedSearch?.search).toEqual({ term: 'venn' });
+  });
+
+  it('shows a field contact by its number with its kind, reason, day and standing, linked to its screen', async () => {
+    const contact = item('FieldContact', 70003, {
+      title: '#70003',
+      details: ['Consensual encounter', 'Suspicious person'],
+      date: '2026-07-14',
+      status: 'Awaiting review',
+    });
+    answer = () => ({ data: result([{ kind: 'FieldContact', items: [contact] }], ['Incident', 'FieldContact']) });
+    mount();
+    await searchFor('70003');
+    const contacts = await screen.findByRole('region', { name: 'Field contacts, 1' });
+    expect(within(contacts).getByRole('link', { name: '#70003' })).toHaveAttribute(
+      'href',
+      `/app/field-contacts/${contact.recordId}`,
+    );
+    for (const text of ['Consensual encounter', 'Suspicious person', 'Jul 14, 2026', 'Awaiting review'])
+      expect(within(contacts).getByText(text)).toBeInTheDocument();
+    // Its number is its title, so it is not said twice.
+    expect(within(contacts).getAllByText('#70003')).toHaveLength(1);
   });
 
   it('says nothing matched and names the kinds searched', async () => {

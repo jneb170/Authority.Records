@@ -215,7 +215,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         public List<(string Key, string Value)> Saved { get; } = [];
 
         public Task<AgencySettingsView> GetSettingsAsync() => Task.FromResult(View);
-        public Task SetAsync(string key, string value)
+        public Task SetAsync(string key, string value, bool confirmRestrictedAccess = false)
         {
             Saved.Add((key, value));
             return Task.CompletedTask;
@@ -224,7 +224,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         public Task<IReadOnlyList<AgencyConfigurationDto>> GetAllAsync() => throw new NotSupportedException();
         public Task<AgencyConfigurationDto?> GetAsync(string key) => throw new NotSupportedException();
         public Task DeleteAsync(string key) => throw new NotSupportedException();
-        public Task ResetAsync(string key) => throw new NotSupportedException();
+        public Task ResetAsync(string key, bool confirmRestrictedAccess = false) => throw new NotSupportedException();
         public Task<AgencyConfigurationDocument> ExportAsync() => throw new NotSupportedException();
         public Task<ConfigurationImportPreview> PreviewImportAsync(AgencyConfigurationDocument document, bool changeStateAndTimeZone) =>
             Task.FromResult(Preview ?? throw new NotSupportedException());

@@ -3195,6 +3195,10 @@
       },
       "AssignUserRequest": {
         "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
           "endsOn": {
             "format": "date",
             "type": [
@@ -12446,6 +12450,10 @@
       },
       "EndAssignmentRequest": {
         "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
           "endsOn": {
             "format": "date",
             "type": [
@@ -46307,6 +46315,10 @@
       },
       "SetAgencyModuleRequest": {
         "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -46641,6 +46653,10 @@
       },
       "SetModuleUnitsRequest": {
         "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
           "expectedVersion": {
             "format": "int64",
             "type": "integer"
@@ -46866,6 +46882,10 @@
       },
       "SetSettingRequest": {
         "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
           "locked": {
             "type": [
               "null",
@@ -50387,6 +50407,10 @@
               "null",
               "string"
             ]
+          },
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
           },
           "expectedVersion": {
             "format": "int64",
@@ -58121,6 +58145,7 @@
     },
     "/api/v1/assignments/{id}/end": {
       "post": {
+        "description": "A later last day than it has now gives the days between. A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -62572,7 +62597,7 @@
     },
     "/api/v1/configuration/settings/{key}": {
       "delete": {
-        "description": "Removes the agency's value, so its region's applies from then on, or the recommended default where the region has none. A required setting (required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.",
+        "description": "Removes the agency's value, so its region's applies from then on, or the recommended default where the region has none. A required setting (required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited. Taking OrganizationScope back to AgencyWide while a role holds restricted access, or a module limited to units, at unit or division scope is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -62580,6 +62605,13 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirmRestrictedAccess",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -62594,7 +62626,7 @@
         ]
       },
       "put": {
-        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is; for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. The change is audited with the old and new value.",
+        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is; for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. The change is audited with the old and new value. Taking OrganizationScope back to AgencyWide while a role holds restricted access, or a module limited to units, at unit or division scope is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -75289,7 +75321,7 @@
     },
     "/api/v1/modules/{key}": {
       "put": {
-        "description": "Core modules (names, locations, records, reference data, administration, audit) cannot be switched off. Answers the module's new version. A change based on an old version is refused (422, refused): reload and try again.",
+        "description": "Core modules (names, locations, records, reference data, administration, audit) cannot be switched off. Answers the module's new version. A change based on an old version is refused (422, refused): reload and try again. A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -75330,7 +75362,7 @@
     },
     "/api/v1/modules/{key}/units": {
       "put": {
-        "description": "limited true with unitIds: only members of those units (and of units beneath them) hold the module's permissions; limited true with no units hides it from everyone; limited false lifts the limit. Core modules cannot be limited.",
+        "description": "limited true with unitIds: only members of those units (and of units beneath them) hold the module's permissions; limited true with no units hides it from everyone; limited false lifts the limit. Core modules cannot be limited. A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -79758,6 +79790,7 @@
         ]
       },
       "post": {
+        "description": "A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -84440,7 +84473,7 @@
     },
     "/api/v1/search": {
       "post": {
-        "description": "Needs records.read. A POST so that the term never travels in a URL. The term is read once: a record or report number, a plate, VIN or serial, a date of birth, a name (\"Last, First\", a year of birth, sounds-like), an address, or a vehicle's year, make and model. At most 100 characters and 6 words, and at least 3 letters or digits unless it is a number (400 validation, keyed Term). A kind you cannot read is not searched: its group is absent and it is not in searchedKinds, which lists what \"nothing found\" covers. A record you may not open is neither shown nor counted. Where the agency shows pseudonyms on screens (its PseudonymOnScreens setting), a victim with a pseudonym in force is left out unless your records.pseudonym covers the incident, when the row shows the true name with the pseudonym beside it. Without kind (one of Person, Organization, Location, Vehicle, Property, Incident, Arrest, Citation, Case) each group gives the agency's first rows (its SearchResultsPerGroup setting), count and countIsCapped (more than count matched); with kind, that group alone is paged: page (1-based; past the last is empty) and pageSize (default 50, at most 200), counted up to 200. An organization is matched without its legal-form and article words and by its words without a final S (\"Walgreen Co.\" finds \"Walgreens #4412\"); its row carries organizationType (null when not recorded) and closedOn, and a closed one follows the open ones it ranks with. organizationType (a code of GET /names/organization-types) or organizationTypeNotRecorded narrows the Organization group alone, with that kind or none (400 validation otherwise, and for both at once). A search is complete or it fails, never in part: 503 search-timeout after 10 seconds (add a word or search one kind), 503 search-rebuilding while the lists are rebuilt, 503 audit-unavailable when its audit row cannot be written. 429 search-busy while 2 of your searches are running, from any session: nothing is searched or recorded, so send it again once one ends.",
+        "description": "Needs records.read. A POST so that the term never travels in a URL. The term is read once: a record or report number, a plate, VIN or serial, a date of birth, a name (\"Last, First\", a year of birth, sounds-like), an address, or a vehicle's year, make and model. At most 100 characters and 6 words, and at least 3 letters or digits unless it is a number (400 validation, keyed Term). A kind you cannot read is not searched: its group is absent and it is not in searchedKinds, which lists what \"nothing found\" covers. A record you may not open is neither shown nor counted. Where the agency shows pseudonyms on screens (its PseudonymOnScreens setting), a victim with a pseudonym in force is left out unless your records.pseudonym covers the incident, when the row shows the true name with the pseudonym beside it. Without kind (one of Person, Organization, Location, Vehicle, Property, Incident, Arrest, Citation, FieldContact, Case) each group gives the agency's first rows (its SearchResultsPerGroup setting), count and countIsCapped (more than count matched); with kind, that group alone is paged: page (1-based; past the last is empty) and pageSize (default 50, at most 200), counted up to 200. An organization is matched without its legal-form and article words and by its words without a final S (\"Walgreen Co.\" finds \"Walgreens #4412\"); its row carries organizationType (null when not recorded) and closedOn, and a closed one follows the open ones it ranks with. organizationType (a code of GET /names/organization-types) or organizationTypeNotRecorded narrows the Organization group alone, with that kind or none (400 validation otherwise, and for both at once). A search is complete or it fails, never in part: 503 search-timeout after 10 seconds (add a word or search one kind), 503 search-rebuilding while the lists are rebuilt, 503 audit-unavailable when its audit row cannot be written. 429 search-busy while 2 of your searches are running, from any session: nothing is searched or recorded, so send it again once one ends.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -84503,7 +84536,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Search persons, organizations, locations, vehicles, property, incidents, arrests, citations and cases at once",
+        "summary": "Search persons, organizations, locations, vehicles, property, incidents, arrests, citations, field contacts and cases at once",
         "tags": [
           "Search"
         ]
@@ -85073,7 +85106,7 @@
     },
     "/api/v1/units/{id}": {
       "put": {
-        "description": "Replaces every field. A parentId of null moves the unit to the top. Send back the version the list returned.",
+        "description": "Replaces every field. A parentId of null moves the unit to the top. Send back the version the list returned. A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",

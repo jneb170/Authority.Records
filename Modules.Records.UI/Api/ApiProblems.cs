@@ -204,8 +204,15 @@ public static class ApiProblems
     public const string ReportTooLargeCode = ReportTooLargeException.ErrorCode;
     public const string ReportNeedsPermissionCode = ReportNeedsPermissionException.ErrorCode;
 
-    /// <summary>A role change that widens restricted access without <c>confirmRestrictedAccess</c> (roadmap 1.3R, R10): 422 with <c>permissions</c>.</summary>
+    /// <summary>
+    /// A change to a role or to the agency's structure that widens restricted access without <c>confirmRestrictedAccess</c>
+    /// (roadmap 1.3R, R10): 422 with <c>permissions</c>, and <c>opens</c>, each with its module and description for a screen to show.
+    /// </summary>
     public const string ConfirmationRequiredCode = Modules.Records.Application.Roles.ConfirmationRequiredException.Code;
+
+    /// <summary>What the description of each route that can answer <see cref="ConfirmationRequiredCode"/> for the structure says of it.</summary>
+    internal const string ConfirmationNote = "A change that opens restricted access, or a module limited to some units, is refused "
+        + "(422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.";
 
     /// <summary>A change to a retired role (roadmap 1.3R, R5): 422; reinstate it first.</summary>
     public const string RoleRetiredCode = Modules.Records.Application.Roles.RoleRetiredException.Code;
@@ -514,7 +521,12 @@ public static class ApiProblems
         // for it (R10); a change to a retired role (R5); and retiring a role in use (R5).
         Modules.Records.Application.Roles.ConfirmationRequiredException confirm => Problem(StatusCodes.Status422UnprocessableEntity,
             ConfirmationRequiredCode, "Confirmation required", confirm.Message,
-            new Dictionary<string, object?> { ["permissions"] = confirm.Permissions }),
+            new Dictionary<string, object?>
+            {
+                ["permissions"] = confirm.Permissions,
+                ["opens"] = confirm.Permissions.Select(PermissionCatalog.Describe)
+                    .Select(p => new { permission = p.Permission, area = p.Area, description = p.Description }).ToList(),
+            }),
         Modules.Records.Application.Roles.RoleRetiredException retired => Problem(StatusCodes.Status422UnprocessableEntity,
             RoleRetiredCode, "Role retired", retired.Message),
         // Retiring a role in use (R5): who holds it, or which settings name it, so a screen names them.

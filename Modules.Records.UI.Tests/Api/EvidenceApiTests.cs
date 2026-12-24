@@ -312,7 +312,7 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         finally
         {
             Assert.Equal(HttpStatusCode.OK,
-                (await adminClient.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version })).StatusCode);
+                (await adminClient.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version, confirmRestrictedAccess = true })).StatusCode);
         }
 
         // Switched back on, the location is there as it was.

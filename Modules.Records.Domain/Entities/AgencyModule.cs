@@ -66,7 +66,8 @@ public sealed class AgencyModule : AggregateRoot, IMultiTenant
     /// Limits the module to members of <paramref name="unitIds"/> and the units beneath them, or (null) lifts the
     /// limit. A limit to no unit hides the module from everyone. A choice that changes nothing records nothing.
     /// </summary>
-    public void LimitToUnits(IReadOnlyCollection<Guid>? unitIds)
+    /// <param name="confirmed">The access the request confirmed (roadmap 1.3R, R10), for the audit row; null or empty when none needed it.</param>
+    public void LimitToUnits(IReadOnlyCollection<Guid>? unitIds, IReadOnlyCollection<string>? confirmed = null)
     {
         var stored = unitIds is null
             ? null
@@ -78,16 +79,18 @@ public sealed class AgencyModule : AggregateRoot, IMultiTenant
 
         LimitedToUnits = stored;
         AddDomainEvent(new AgencyModuleUnitsChangedDomainEvent(
-            Id, JurisdictionId, AgencyId, ModuleKey, LimitedToUnitIds?.ToArray()));
+            Id, JurisdictionId, AgencyId, ModuleKey, LimitedToUnitIds?.ToArray(), confirmed is { Count: > 0 } ? [.. confirmed] : null));
     }
 
     /// <summary>Switches the module on or off for the agency. A choice that changes nothing records nothing.</summary>
-    public void SetEnabled(bool enabled)
+    /// <param name="confirmed">The access the request confirmed (roadmap 1.3R, R10), for the audit row; null or empty when none needed it.</param>
+    public void SetEnabled(bool enabled, IReadOnlyCollection<string>? confirmed = null)
     {
         if (IsEnabled == enabled)
             return;
 
         IsEnabled = enabled;
-        AddDomainEvent(new AgencyModuleChangedDomainEvent(Id, JurisdictionId, AgencyId, ModuleKey, IsEnabled));
+        AddDomainEvent(new AgencyModuleChangedDomainEvent(
+            Id, JurisdictionId, AgencyId, ModuleKey, IsEnabled, confirmed is { Count: > 0 } ? [.. confirmed] : null));
     }
 }
