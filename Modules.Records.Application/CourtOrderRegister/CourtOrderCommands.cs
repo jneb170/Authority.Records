@@ -473,7 +473,7 @@ internal static class CourtOrderRules
     /// <summary>
     /// The set-asides of <paramref name="order"/> whose record the caller can open, by the same rule as its lines, to a
     /// caller who reads name records: a set-aside is a judgement about who the person on a record is, as the candidates
-    /// it answers are, which a reader without <c>name.read</c> is not shown. One of a field contact that hides someone from the caller is not
+    /// it answers are, which a reader without <c>name.read</c> is not shown. One of a field contact that keeps something of a victim from the caller is not
     /// theirs to read either (<see cref="CourtOrderInvolvements.WithheldContactsAsync"/>): beside the order's subject it says who that is.
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> ReadableSetAsidesAsync(
@@ -546,9 +546,9 @@ internal static class CourtOrderRules
     }
 
     /// <summary>
-    /// A set-aside is taken back only by someone who could have made it: the record readable by the caller, or no longer
-    /// there at all (as for a scope line). Otherwise not found, as one the order page hides (<see cref="ReadableSetAsidesAsync"/>). One that is not on
-    /// the order is left to the order's refusal.
+    /// A set-aside is taken back only by someone who could have made it: the record readable by the caller and no field contact that is withheld from
+    /// them (<see cref="ReadableSetAsidesAsync"/>), or no longer there at all (as for a scope line). Otherwise not found. One that is not on the
+    /// order is left to the order's refusal.
     /// </summary>
     public static async Task RequireSetAsideReadableAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, Guid setAsideId, CancellationToken cancellationToken)
@@ -675,7 +675,7 @@ internal static class CourtOrderRules
     /// never of a victim or a pseudonym.
     /// </summary>
     private const string ContactWithheldMessage =
-        "Someone on this field contact, or someone a vehicle on it leads back to, is not shown to you. Only a user who may see their name can decide what an order does with it.";
+        "Something on this field contact is kept from you. Only a user who may see it can decide what an order does with it.";
 
     /// <summary>
     /// Whether what <paramref name="order"/> does with an arrest tells who is on it: an order for mistaken identity takes a person off one, and any other takes the
@@ -744,7 +744,8 @@ internal static class CourtOrderRules
 
     /// <summary>
     /// A second person must be able to open every record they approve: each line in the scope and each candidate set
-    /// aside from it (D8, D32). Refused otherwise, naming no record.
+    /// aside from it (D8, D32). Refused otherwise, naming no record; and since they may be able to open the record itself, and only what the
+    /// order says of it is kept from them (1.27), it speaks of what is shown.
     /// </summary>
     public static async Task RequireAllReadableAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, string what, CancellationToken cancellationToken)
@@ -753,7 +754,7 @@ internal static class CourtOrderRules
         var setAsides = await ReadableSetAsidesAsync(db, user, access, order, cancellationToken);
         if (lines.Count != order.ScopeLines.Count || setAsides.Count != order.SetAsides.Count)
             throw new DomainException("court-order.scope.unreadable",
-                $"This order's scope holds a record you cannot open, in it or set aside from it, so you cannot {what}.");
+                $"This order's scope holds a record that is not shown to you, in it or set aside from it, so you cannot {what}.");
     }
 }
 

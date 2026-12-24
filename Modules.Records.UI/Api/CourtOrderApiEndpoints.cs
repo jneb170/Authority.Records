@@ -78,7 +78,8 @@ public static class CourtOrderApiEndpoints
             .WithDescription("Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order "
                 + "(its type's read, the record in your reach, and the read of name records where a line names a person), or that names a "
                 + "person on an incident, its case or its arrest with a victim whose name a pseudonym keeps from you, or somebody in a wrongly named "
-                + "person's place whose name record is closed to you, has readable false and nothing of it but its id and who added it. canBeConfirmedByCaller and "
+                + "person's place whose name record is closed to you, or a set-aside of a field contact that keeps something from you, "
+                + "has readable false and nothing of it but its id and who added it. canBeConfirmedByCaller and "
                 + "closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do "
                 + "not say whether you hold court-order.confirm. Audited as a view of the order.");
 
@@ -126,8 +127,8 @@ public static class CourtOrderApiEndpoints
                 + "(Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it "
                 + "(suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, "
                 + "Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim "
-                + "whose name a pseudonym keeps from you, unless the order shows you what was decided on it, and a field contact that hides someone on it, "
-                + "or a vehicle that leads back to them, from you, whatever was decided on it; a sealed record is neither shown "
+                + "whose name a pseudonym keeps from you, unless the order shows you what was decided on it, and a field contact that keeps something from you "
+                + "(someone on it, their vehicle, or their details in a text), whatever was decided on it; a sealed record is neither shown "
                 + "nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be "
                 + "declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read "
                 + "every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record "
@@ -201,14 +202,14 @@ public static class CourtOrderApiEndpoints
                 + "reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a "
                 + "warrant, a protection order or a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by "
                 + "whom it is dealt with outside the register. An incident or a case (for mistaken identity an arrest too) with a victim whose name a "
-                + "pseudonym keeps from you, or a field contact that hides someone, or their vehicle, from you, is not yours to decide on: 422 "
+                + "pseudonym keeps from you, or a field contact that keeps something from you, is not yours to decide on: 422 "
                 + "court-order.pseudonym, whether or not the search proposes it. A record in the scope is refused until it is taken out. It opens "
                 + "a declared or confirmed scope again, as a change to the scope does.");
 
         orders.MapDelete("/{id:guid}/set-aside/{setAsideId:guid}", RemoveSetAsideAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a set-aside back, so its record is undecided again; 200 with the order")
-            .WithDescription("Needs court-order.write and the record readable by you, unless it no longer exists; a set-aside the order "
-                + "does not show you is a 422. expectedVersion (query) is the version you read.");
+            .WithDescription("Needs court-order.write and, unless the record no longer exists, a set-aside the order shows you (otherwise a 422). "
+                + "expectedVersion (query) is the version you read.");
 
         orders.MapPost("/{id:guid}/scope/complete", DeclareScopeCompleteAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Declare the scope complete; 200 with the order")

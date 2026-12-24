@@ -102,7 +102,7 @@ public sealed record CourtOrderScopeLineDto(
 
 /// <summary>A candidate set aside: the record is not covered by the order (D8).</summary>
 /// <param name="Readable">
-/// False when the caller cannot open the record, or it is a field contact that hides someone, or their vehicle, from them: counted, and nothing of it shown but its id, not even when or by whom,
+/// False when the caller cannot open the record, or it is a field contact that keeps something of a victim from them: counted, and nothing of it shown but its id, not even when or by whom,
 /// since set-asides made together share both and would give its reason and note away. Listed after the readable ones.
 /// </param>
 /// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact.</param>
@@ -513,8 +513,8 @@ public sealed class GetCourtOrderCandidatesHandler(
         // (their name, their date of birth, the reports they are on), which a reader without name.read is never shown.
         // Without it every candidate is counted (D8), and so, too, the record of a line that names a person, which the
         // order page hides from such a reader. A report with a victim whose name is kept from the caller is counted as well, unless the order
-        // page shows them what was decided on it: that a hidden line is on it, or that none is, is not told here either. A field contact that hides
-        // someone from the caller is counted whatever was decided, since the page hides its set-aside too: its row says who is on it, and as what.
+        // page shows them what was decided on it: that a hidden line is on it, or that none is, is not told here either. A field contact that keeps
+        // something of a victim from the caller is counted whatever was decided, since the page hides its set-aside too: its row says who is on it, and as what.
         var withheld = await CourtOrderInvolvements.WithheldAsync(
             db, currentUser, access, found.Candidates.Select(c => (c.RecordType, c.RecordId)), CourtOrderRules.WithholdsArrests(order), cancellationToken);
         bool IsDecisionShown(CourtOrderCandidate c) =>

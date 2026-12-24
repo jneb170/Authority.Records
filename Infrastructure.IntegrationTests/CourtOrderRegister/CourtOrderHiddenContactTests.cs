@@ -115,7 +115,7 @@ public sealed class CourtOrderHiddenContactTests : FieldContactHarness
         }
         // As the contact's own page says it: the reader may be unable to open the report that protects them.
         var message = Assert.Single(said.Distinct());
-        Assert.StartsWith("Someone on this field contact, or someone a vehicle on it leads back to, is not shown to you.", message, StringComparison.Ordinal);
+        Assert.StartsWith("Something on this field contact is kept from you.", message, StringComparison.Ordinal);
         Assert.DoesNotContain("victim", message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("pseudonym", message, StringComparison.OrdinalIgnoreCase);
 
@@ -203,17 +203,22 @@ public sealed class CourtOrderHiddenContactTests : FieldContactHarness
 
     /// <summary>
     /// The search finds it by the victim's citation, and the contact's page does not name a linked record the reader cannot open: that it is on an order
-    /// about the victim would be the only place that says whose the vehicle is.
+    /// about the victim would be the only place that says whose the vehicle is, or whom the pseudonym in a text stands for.
     /// </summary>
-    [Fact]
-    public async Task A_contact_that_hides_the_victims_vehicle_alone_is_not_shown_by_the_citation_it_is_linked_to()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_contact_that_hides_the_victims_vehicle_or_name_in_a_text_alone_is_not_shown_by_the_citation_it_is_linked_to(bool byVehicle)
     {
         var (_, incident, victim, _) = await ContactAsync();
         Guid vehicle;
         await using (var db = CreateDb())
             vehicle = (await db.Vehicles.SingleAsync()).Id;
         await Send(new LinkVehiclePersonCommand(vehicle, victim, VehiclePersonRoles.RegisteredOwner, VehiclePersonBases.OwnerStatement));
-        var contact = (await CreateAsync(await EntryAsync() with { Vehicles = [new() { PlateNumber = "ABC1234", PlateStateCode = "TX" }] })).Id;
+        var entry = await EntryAsync();
+        var contact = (await CreateAsync(byVehicle
+            ? entry with { Vehicles = [new() { PlateNumber = "ABC1234", PlateStateCode = "TX" }] }
+            : entry with { Narrative = $"{VictimName} walked past" })).Id;
         await LinkAsync(contact, InvolvementOwnerTypes.Incident, incident);
         var citation = await CitationAsync();
         await using (var db = CreateDb())
@@ -225,7 +230,11 @@ public sealed class CourtOrderHiddenContactTests : FieldContactHarness
         Assert.Empty(Row(await CandidatesAsync(orderId), contact)!.PersonNameIds);
         AsReader();
         var view = await ViewAsync(contact);
-        Assert.Equal((true, false), (view.Vehicles[0].VehicleWithheld, view.Persons[0].NameWithheld));
+        Assert.False(view.Persons[0].NameWithheld);
+        if (byVehicle)
+            Assert.True(view.Vehicles[0].VehicleWithheld);
+        else
+            Assert.Equal("[A.B.] walked past", view.Narrative);
         TellsNothingOf(contact, await CandidatesAsync(orderId));
         await RefusedAsync(CourtOrders.PseudonymCode, () => SetAsideAsync(orderId, contact));
     }
