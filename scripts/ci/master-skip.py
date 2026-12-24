@@ -59,7 +59,11 @@ SMOKE_SKIP_RE = re.compile(
     r"^(web/|\.claude/|\.agents/|\.github/copilot-instructions\.md$|"
     r"Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$"
 )
-FRONT_END_RE = re.compile(r"^(web/|Dockerfile$|\.github/workflows/deploy\.yml$)")
+# With the host's files that the front end's tests read (web/src/layout/hostFrame.test.tsx, theme/classicTheme.test.ts).
+FRONT_END_RE = re.compile(
+    r"^(web/|Dockerfile$|\.github/workflows/deploy\.yml$"
+    r"|Modules\.Records\.UI/(Shared/menu\.json|wwwroot/(css/tokens\.css|js/theme\.js))$)"
+)
 GATED = ("Build & Test", "Front end", "Accessibility crawl", "PostgreSQL smoke")
 MAX_WALK = 30
 

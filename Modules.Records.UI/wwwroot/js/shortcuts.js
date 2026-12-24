@@ -26,6 +26,8 @@ function parseBinding(str) {
 
 function handleKeyDown(e) {
     if (!_dotnetRef) return;
+    // While the menu is open as a drawer over the page, the keys are its own: Escape closes it, and releases no record.
+    if (document.querySelector('.sidebar-open')) return;
 
     for (const [action, parsed] of Object.entries(_parsedBindings)) {
         if (!parsed) continue;

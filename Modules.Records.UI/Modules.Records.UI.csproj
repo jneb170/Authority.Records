@@ -36,6 +36,12 @@
     <EmbeddedResource Include="Fonts\Arimo\Arimo-Bold.ttf" />
   </ItemGroup>
 
+  <!-- The menu, written from the React app's own (Shared/HostMenu.cs). -->
+  <ItemGroup>
+    <Content Remove="Shared\menu.json" />
+    <EmbeddedResource Include="Shared\menu.json" />
+  </ItemGroup>
+
   <!-- Generated placeholder portraits for the demo names (DemoMugshots); never photographs. -->
   <ItemGroup>
     <EmbeddedResource Include="Demo\Mugshots\*.png" />

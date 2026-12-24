@@ -6,6 +6,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Citations;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -18,14 +19,17 @@ public sealed class UpdateCitationDetailsHandler : IRequestHandler<UpdateCitatio
     private readonly IModificationContext _modificationContext;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
+    private readonly ICurrentUserContext? _currentUser;
 
     public UpdateCitationDetailsHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IModificationContext modificationContext,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
-        ILocalTimeEntryPolicyProvider? entryPolicies = null)
+        ILocalTimeEntryPolicyProvider? entryPolicies = null,
+        ICurrentUserContext? currentUser = null)
     {
+        _currentUser = currentUser;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
@@ -72,11 +76,16 @@ public sealed class UpdateCitationDetailsHandler : IRequestHandler<UpdateCitatio
 
         var snapshot = await _dbContext.CitationNameSnapshots
             .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
-        var snapshotBefore = snapshot is null ? null : Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot));
+        var stored = snapshot is null ? null : CitationNameSnapshotBuilder.ToDto(snapshot);
+        var snapshotBefore = stored is null ? null : Unstamped(stored);
         var snapshotAdded = false;
 
-        if (request.AtTimeOfName is not null)
+        if (request.AtTimeOfName is { } sent)
         {
+            // The defendant's addresses come back as they were shown, which can be without a protected person's name (roadmap 1.12).
+            var addresses = await CopiedAddressWords.SaveOfAsync(_dbContext, _currentUser, stored, cancellationToken);
+            var atTimeOfName = addresses.Kept(sent);
+            addresses.EnsureNoneRefused();
             if (snapshot is null)
             {
                 snapshotAdded = true;
@@ -85,12 +94,12 @@ public sealed class UpdateCitationDetailsHandler : IRequestHandler<UpdateCitatio
                         citation,
                         name?.Id,
                         name?.RecordNumber,
-                        request.AtTimeOfName,
+                        atTimeOfName,
                         _tenantProvider.GetUserId()));
             }
             else
             {
-                CitationNameSnapshotBuilder.UpdateFromInput(snapshot, name?.Id, name?.RecordNumber, request.AtTimeOfName, _tenantProvider.GetUserId());
+                CitationNameSnapshotBuilder.UpdateFromInput(snapshot, name?.Id, name?.RecordNumber, atTimeOfName, _tenantProvider.GetUserId());
             }
         }
         else if (name is not null && (nameChanged || snapshot is null))

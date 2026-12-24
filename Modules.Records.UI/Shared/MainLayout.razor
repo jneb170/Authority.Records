@@ -15,91 +15,87 @@
 
 @* Skip link (WCAG 2.4.1): the first focusable element on every page. js/skipLink.js moves focus
    to <main>; the href keeps the current page so Blazor's router doesn't navigate away. *@
-<a class="skip-link" href="@SkipLinkHref">Skip to main content</a>
+<a class="skip-link" href="@SkipLinkHref" inert="@_sidebarOpen">Skip to main content</a>
+@* The frame of the React app (web/src/layout/AppFrame.tsx), in css/frame.css: its menu, its header, its colours and type. *@
 <div class="app-shell">
     @if (_sidebarOpen)
     {
-        <div class="sidebar-backdrop" @onclick="CloseSidebar"></div>
+        <div class="sidebar-backdrop" @onclick="DismissSidebar"></div>
     }
-    <div id="app-sidebar" class="sidebar @(_sidebarOpen ? "sidebar-open" : "")">
-        <NavMenu OnNavLinkClicked="CloseSidebar" />
+    @* Focusable while it is a dialog, so a tap on its background keeps the focus, and with it Escape, inside. *@
+    <div id="app-sidebar" tabindex="@(_sidebarOpen ? "-1" : null)" class="sidebar @(_sidebarOpen ? "sidebar-open" : "")" @onkeydown="OnSidebarKeyDown"
+         role="@(_sidebarOpen ? "dialog" : null)" aria-modal="@(_sidebarOpen ? "true" : null)" aria-label="@(_sidebarOpen ? "Menu" : null)">
+        <NavMenu IsOpen="_sidebarOpen" OnClose="DismissSidebar" HasOwnAccount="!CurrentUser.IsDemoUser" />
     </div>
-    <div class="content-shell">
+    <div class="content-shell" inert="@_sidebarOpen">
         <AuthorizeView>
             <Authorized>
                 @if (!_suppressBody)
                 {
                     <header class="top-header">
-                        <button type="button" class="hamburger-btn" @onclick="ToggleSidebar" title="Menu"
-                                aria-label="Menu" aria-controls="app-sidebar" aria-expanded="@(_sidebarOpen ? "true" : "false")">
+                        <button type="button" class="menu-icon-button hamburger-btn" @ref="_menuButton" @onclick="OpenSidebar"
+                                aria-label="Menu" aria-haspopup="dialog" aria-expanded="@(_sidebarOpen ? "true" : "false")">
                             <i class="bi bi-list" aria-hidden="true"></i>
                         </button>
-                        <div class="top-header-context">
-                            <span class="top-header-context-label">@CurrentWorkspaceLabel</span>
-                            <span class="top-header-context-name">@(_agencyName ?? "Operational workspace")</span>
-                        </div>
-                         <div class="top-header-user">
-                            @if (!_isSuper)
+                        <div class="top-header-agency">
+                            @if (!_isSuper && AgencyContext.AvailableAgencies.Count > 1)
                             {
-                                <div class="top-header-agency">
-                                    <label class="top-header-agency-label" for="active-agency-selector">Agency</label>
-                                    @* Keyed, so a switch that did not happen puts back the agency the session works in. *@
-                                    <select @key="_agencySelectorVersion"
-                                            id="active-agency-selector"
-                                            class="form-select form-select-sm top-header-agency-select"
-                                            value="@ActiveAgencyValue"
-                                            @onchange="OnActiveAgencyChanged"
-                                            disabled="@IsAgencySelectorDisabled">
-                                        @if (!AgencyContext.HasAvailableAgencies)
-                                        {
-                                            <option value="">No agencies assigned</option>
-                                        }
-                                        else
-                                        {
-                                            @foreach (var agency in AgencyContext.AvailableAgencies)
-                                            {
-                                                <option value="@agency.Id">@agency.Name</option>
-                                            }
-                                        }
-                                    </select>
-                                    <span class="top-header-agency-note">@AgencySelectorNote</span>
-                                    @if (_agencySwitchProblem is not null)
+                                <label class="top-header-agency-label" for="active-agency-selector">Agency</label>
+                                @* Keyed, so a switch that did not happen puts back the agency the session works in. *@
+                                <select @key="_agencySelectorVersion"
+                                        id="active-agency-selector"
+                                        class="top-header-agency-select"
+                                        value="@ActiveAgencyValue"
+                                        @onchange="OnActiveAgencyChanged"
+                                        disabled="@AgencyContext.IsSelectionLocked">
+                                    @foreach (var agency in AgencyContext.AvailableAgencies)
                                     {
-                                        <span class="top-header-agency-note" role="alert">@_agencySwitchProblem</span>
+                                        <option value="@agency.Id">@agency.Name</option>
                                     }
-                                </div>
-                            }
-                            @* Roadmap 5.4: the same ar.theme choice the React app stores; js/theme.js applies it. *@
-                            <div class="top-header-theme">
-                                <label class="top-header-agency-label" for="theme-selector">Theme</label>
-                                <select id="theme-selector" class="form-select form-select-sm top-header-agency-select">
-                                    <option value="system">System</option>
-                                    <option value="light">Light</option>
-                                    <option value="dark">Dark</option>
                                 </select>
-                            </div>
-                            <div class="top-header-avatar">@_initials</div>
-                            <div class="top-header-user-copy">
+                                @if (AgencyContext.IsSelectionLocked)
+                                {
+                                    <span class="top-header-agency-note">Locked while editing</span>
+                                }
+                            }
+                            else
+                            {
+                                <span class="top-header-agency-label">Agency</span>
+                                <span class="top-header-agency-name">@(_isSuper ? "No agency" : _agencyName ?? "No agency")</span>
+                            }
+                            @if (_agencySwitchProblem is not null)
+                            {
+                                <span class="top-header-agency-note" role="alert">@_agencySwitchProblem</span>
+                            }
+                        </div>
+                        <AuthorizeView Policy="@Permissions.RecordsRead" Context="searchAuth">
+                            <a href="/app/search" target="_top" class="top-header-action">
+                                <i class="bi bi-search" aria-hidden="true"></i><span class="top-header-action-text">Search</span>
+                            </a>
+                        </AuthorizeView>
+                        <div class="top-header-user">
+                            <span class="top-header-avatar" aria-hidden="true">@_initials</span>
+                            <span class="top-header-user-copy">
                                 <span class="top-header-user-name">@_displayName</span>
                                 @if (_role is not null)
                                 {
                                     <span class="top-header-user-role">@_role</span>
                                 }
-                            </div>
-                            @if (_role is not null)
-                            {
-                                <span class="top-header-role-pill">@_role</span>
-                            }
-                            @if (!CurrentUser.IsDemoUser)
-                            {
-                                <a href="/account/change-password" title="Change Password" aria-label="Change Password" class="top-header-pwd-link">
-                                    <i class="bi bi-key" aria-hidden="true"></i>
-                                </a>
-                                <a href="/account/mfa" title="Two-step sign-in" aria-label="Two-step sign-in" class="top-header-pwd-link">
-                                    <i class="bi bi-shield-lock" aria-hidden="true"></i>
-                                </a>
-                            }
+                            </span>
                         </div>
+                        @if (!CurrentUser.IsDemoUser)
+                        {
+                            @* In the menu on a narrower window (NavMenu), where the agency needs the room. *@
+                            <a href="/account/change-password" title="Change password" aria-label="Change password" class="top-header-action top-header-icon">
+                                <i class="bi bi-key" aria-hidden="true"></i>
+                            </a>
+                            <a href="/account/mfa" title="Two-step sign-in" aria-label="Two-step sign-in" class="top-header-action top-header-icon">
+                                <i class="bi bi-shield-lock" aria-hidden="true"></i>
+                            </a>
+                        }
+                        <a href="/account/logout" class="top-header-action" aria-label="Sign out">
+                            <i class="bi bi-box-arrow-right" aria-hidden="true"></i><span class="top-header-action-text">Sign out</span>
+                        </a>
                     </header>
                 }
             </Authorized>
@@ -187,6 +183,8 @@
     private bool _isSuper;
     private Guid _homeAgencyId;
     private bool _sidebarOpen;
+    private bool _focusMenuButton;
+    private ElementReference _menuButton;
     private string? _displayName;
     private string? _agencyName;
     private string? _role;
@@ -200,17 +198,7 @@
     private bool _loadingFromServer;
     // Same page plus the fragment: a bare "#main-content" resolves against <base href="/"> and would go home.
     private string SkipLinkHref => "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('#')[0] + "#main-content";
-    private string CurrentWorkspaceLabel => GetWorkspaceLabel(new Uri(Nav.Uri).AbsolutePath);
     private string ActiveAgencyValue => AgencyContext.HasSelectedAgency ? AgencyContext.ActiveAgencyId.ToString() : string.Empty;
-    private bool IsAgencySelectorDisabled =>
-        AgencyContext.IsSelectionLocked ||
-        !AgencyContext.HasAvailableAgencies ||
-        AgencyContext.AvailableAgencies.Count <= 1;
-    private string AgencySelectorNote =>
-        !AgencyContext.HasAvailableAgencies ? "No agencies assigned" :
-        AgencyContext.IsSelectionLocked ? "Locked while editing" :
-        AgencyContext.AvailableAgencies.Count == 1 ? "Single assigned agency" :
-        "Applies to this session";
     private string? AgencyBannerMessage =>
         _suppressBody || _isSuper || !AgencyContext.HasLoaded || AgencyContext.HasSelectedAgency
             ? null
@@ -339,8 +327,20 @@
         Nav.NavigateTo(context.TargetLocation, forceLoad: true);
     }
 
-    private void ToggleSidebar() => _sidebarOpen = !_sidebarOpen;
-    private void CloseSidebar() => _sidebarOpen = false;
+    private void OpenSidebar() => _sidebarOpen = true;
+
+    // Close, Escape or the scrim: the focus goes back to Menu, once the page behind can take it again (OnAfterRenderAsync).
+    private void DismissSidebar()
+    {
+        _focusMenuButton = _sidebarOpen;
+        _sidebarOpen = false;
+    }
+
+    private void OnSidebarKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+            DismissSidebar();
+    }
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
@@ -369,27 +369,25 @@
         _suppressBody = !path.StartsWith("/super", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string GetWorkspaceLabel(string absolutePath)
-    {
-        if (absolutePath.StartsWith("/admin", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Administration";
-        }
-
-        if (absolutePath.StartsWith("/super", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Super Administration";
-        }
-
-        return "Operations";
-    }
-
     // The demo banner can be dismissed; the choice is remembered in this browser (issue #101).
     private const string DemoBannerStorageKey = "ar.demoBannerDismissed";
     private bool _demoBannerDismissed;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_focusMenuButton)
+        {
+            _focusMenuButton = false;
+            try
+            {
+                await _menuButton.FocusAsync();
+            }
+            catch (JSException)
+            {
+                // The window is wide now, or the page went: there is no Menu button to go back to.
+            }
+        }
+
         if (!firstRender) return;
 
         if (_suppressBody)

@@ -414,7 +414,7 @@ so a sign-in on the React screen lands there too. The location
 addresses (`/locations`, `/locations/{n}` since A4 and `/locations/{n}/relationships`, to React routes that ask for
 `location.read`) and the name relationships address ask only for a signed-in user as well; the removed create forms' and the case list's
 addresses keep their pages' policies (`location.write`, `name.write`, `case.read` with `incident.read`).
-`NavMenu.razor` guards each link with the permission of the page it opens, or for those record pages
+The menu (`web/src/layout/navigation.tsx`, drawn by `NavMenu.razor` too) guards each link with the permission of the page it opens, or for those record pages
 with the area's read permission. `NavMenuAuthorizationTests` checks both ways: every role that sees a
 link can open its page, and every role a narrowed page admits sees its link.
 `PagePermissionBaselineTests` records the roles each page admits in `PageRolesBaseline.tsv`, as the

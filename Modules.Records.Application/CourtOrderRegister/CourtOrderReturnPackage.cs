@@ -140,7 +140,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
         await RequireLinkedAsync(access, records, cancellationToken);
         var part = PackagePart.Of(records.Count, request.Part);
 
-        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage) { PlacesAsRecorded = true };
         await p.LoadAsync(cancellationToken);
         var bodies = new List<RecordReportBody>();
         var opened = new List<(RecordReportBody Body, AuditScope Scope)>();
