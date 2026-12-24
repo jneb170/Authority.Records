@@ -17,7 +17,9 @@ public enum InterfaceMessageOutcome
     /// <summary>A repeat of a message already held: acknowledged, not applied again.</summary>
     Duplicate,
 
-    /// <summary>A call was added or updated (PR 5a).</summary>
+    /// <summary>
+    /// A call was added or updated (PR 5a). Of a custody status (PR 13b) it says only that it was read: whether an arrest took it is told by no outcome, since that would tell of an order.
+    /// </summary>
     Stored,
 
     /// <summary>A suggestion was made (PR 5b).</summary>

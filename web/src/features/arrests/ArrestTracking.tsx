@@ -98,50 +98,49 @@ export function ArrestTracking({ arrestId, lines, mayChange, settings }: ArrestT
         </StatusMessage>
       )}
       {data && !open && (
-        <>
-          <dl className={styles.facts}>
-            <dt>Booking number</dt>
-            <dd className={styles.mono}>{data.bookingNumber ?? 'Not recorded'}</dd>
-            <dt>{data.labels.stateTrackingNumber}</dt>
-            <dd className={styles.mono}>{data.stateTrackingNumber ?? 'Not recorded'}</dd>
-            <dt>{data.labels.stateIdNumber}</dt>
-            <dd className={styles.mono}>{data.stateIdNumber ?? 'Not recorded'}</dd>
-            {/* A role that may not read charges is not told there are none. */}
-            {data.chargeNumbers && lines && lines.length > 0 && (
-              <>
-                <dt>{data.labels.chargeNumber}</dt>
-                <dd>
-                  {numbered.length === 0 ? (
-                    'Not recorded'
-                  ) : (
-                    <ul className={styles.plainList}>
-                      {numbered.map(({ line, place, own }) => (
-                        <li key={line.key}>
-                          <span className={styles.mono}>{own.join(', ')}</span> on charge {place},{' '}
-                          {line.charge.offenseName}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </dd>
-              </>
-            )}
-          </dl>
-          <SaidByOthers said={data.saidByOthers} settings={settings} />
-          {mayChange && (
-            <div className={styles.linkRow}>
-              <Button
-                onPress={() => {
-                  setSaved(false);
-                  setOpen(true);
-                }}
-              >
-                <Pencil aria-hidden="true" />
-                Edit the numbers
-              </Button>
-            </div>
+        <dl className={styles.facts}>
+          <dt>Booking number</dt>
+          <dd className={styles.mono}>{data.bookingNumber ?? 'Not recorded'}</dd>
+          <dt>{data.labels.stateTrackingNumber}</dt>
+          <dd className={styles.mono}>{data.stateTrackingNumber ?? 'Not recorded'}</dd>
+          <dt>{data.labels.stateIdNumber}</dt>
+          <dd className={styles.mono}>{data.stateIdNumber ?? 'Not recorded'}</dd>
+          {/* A role that may not read charges is not told there are none. */}
+          {data.chargeNumbers && lines && lines.length > 0 && (
+            <>
+              <dt>{data.labels.chargeNumber}</dt>
+              <dd>
+                {numbered.length === 0 ? (
+                  'Not recorded'
+                ) : (
+                  <ul className={styles.plainList}>
+                    {numbered.map(({ line, place, own }) => (
+                      <li key={line.key}>
+                        <span className={styles.mono}>{own.join(', ')}</span> on charge {place},{' '}
+                        {line.charge.offenseName}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </dd>
+            </>
           )}
-        </>
+        </dl>
+      )}
+      {/* Beside the form too: a person who types the jail's number reads it here. */}
+      {data && <SaidByOthers said={data.saidByOthers} settings={settings} />}
+      {data && !open && mayChange && (
+        <div className={styles.linkRow}>
+          <Button
+            onPress={() => {
+              setSaved(false);
+              setOpen(true);
+            }}
+          >
+            <Pencil aria-hidden="true" />
+            Edit the numbers
+          </Button>
+        </div>
       )}
       {data && open && (
         <NumbersForm
@@ -172,8 +171,9 @@ function SaidByOthers({ said, settings }: { said: ArrestTrackingNumbers['saidByO
     <>
       <h3 className={styles.subTitle}>From other systems</h3>
       <dl className={styles.facts}>
-        {said.map((s) => (
-          <Fragment key={`${s.source} ${s.kind}`}>
+        {said.map((s, i) => (
+          // Two connections can have the same other party, so its name and the kind do not tell one from another.
+          <Fragment key={i}>
             <dt>
               {s.source}: {saidLabels[s.kind]}
             </dt>

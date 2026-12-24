@@ -22979,6 +22979,9 @@
               }
             ]
           },
+          "isKept": {
+            "type": "boolean"
+          },
           "late": {
             "format": "int32",
             "type": "integer"
@@ -23039,6 +23042,7 @@
           "messages",
           "oldestUtc",
           "newestUtc",
+          "isKept",
           "canProcessAgain",
           "whyNot",
           "retrying",
@@ -23093,6 +23097,9 @@
           "messageType": {
             "type": "string"
           },
+          "messageTypeKey": {
+            "type": "string"
+          },
           "nextAttemptUtc": {
             "format": "date-time",
             "type": [
@@ -23131,6 +23138,7 @@
           "id",
           "connectionId",
           "connectionName",
+          "messageTypeKey",
           "messageType",
           "testMode",
           "receivedUtc",

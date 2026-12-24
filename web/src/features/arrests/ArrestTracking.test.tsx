@@ -149,8 +149,11 @@ describe('the booking and tracking numbers', () => {
     );
     expect(screen.getByText('Booking number').nextElementSibling).toHaveTextContent('Not recorded');
     expect((await axe(container)).violations).toEqual([]);
+    // Still there beside the form, to type the arrest's own number from.
     await edit();
     expect(box('Booking number')).toHaveValue('');
+    expect(screen.getByText('Example County Jail: booking number').nextElementSibling).toHaveTextContent('26-008812');
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it('keeps what was typed when someone else saved first, and starts again from the newest', async () => {

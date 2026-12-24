@@ -109,9 +109,11 @@ internal sealed class RecordRemainderBuilder(
         {
             if (tracking.StateIdNumber is { } stateId)
                 Add([new(tracking.Labels.StateIdNumber, pseudonym is null ? stateId : PseudonymSubstitution.WithheldCell)]);
-            // What the jail's system says of the arrest goes with it too (1G.0 PR 13b). The report leaves it out: it is not the agency's word.
-            Add([.. tracking.SaidByOthers.Select(s => new ReportField(
-                $"{s.Source}: {(s.Kind == InterfaceReferenceKind.BookingNumber ? "booking number" : "custody status")}", $"{s.Value}, since {p.Time(s.AsOfUtc)}"))]);
+            // What the jail's system says of the arrest goes with it too (1G.0 PR 13b). The report leaves it out: it is not the agency's word. A booking number leads to
+            // the person, so it is withheld where the report withholds the agency's own.
+            Add([.. tracking.SaidByOthers.Select(s => s.Kind == InterfaceReferenceKind.BookingNumber
+                ? new ReportField($"{s.Source}: booking number", pseudonym is null ? $"{s.Value}, since {p.Time(s.AsOfUtc)}" : PseudonymSubstitution.WithheldCell)
+                : new ReportField($"{s.Source}: custody status", $"{s.Value}, since {p.Time(s.AsOfUtc)}"))]);
         }
         Add([new("Person arrested", pseudonym ?? name), .. ReportParts.PersonCopy(person, label, pseudonyms, withheld: pseudonym is not null)]);
     }

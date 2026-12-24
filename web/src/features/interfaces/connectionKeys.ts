@@ -104,7 +104,6 @@ export function onReplacing(keys: ConnectionKeys, old: ConnectionKey, other: str
 /** Which key the other system needs now: a test one until the connection is on, then a live one. */
 export const neededMode = (status: ConnectionStatus): KeyMode => (inTestMode(status) ? 'Test' : 'Live');
 
-/** Where the keys stand, for the set-up step. */
 /** What the other system sends us with its key, by name. */
 export const sentBack = (connection: Pick<Connection, 'connector'>) =>
   (connection.connector?.messageTypes ?? [])
@@ -112,6 +111,7 @@ export const sentBack = (connection: Pick<Connection, 'connector'>) =>
     .map((t) => t.name.toLowerCase())
     .join(', ');
 
+/** Where the keys stand, for the set-up step. */
 export function keyStep(
   connection: Connection,
   keys: ConnectionKeys,

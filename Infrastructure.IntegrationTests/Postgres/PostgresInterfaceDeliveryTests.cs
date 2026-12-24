@@ -3,8 +3,10 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Application.Interfaces.References;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -111,6 +113,47 @@ public sealed class PostgresInterfaceDeliveryTests : InterfaceDeliveryHarness
         ActWith(Modules.Records.Application.Abstractions.Permissions.Agency
             .Except([Modules.Records.Application.Abstractions.Permissions.CourtOrderCarryOut, Modules.Records.Application.Abstractions.Permissions.CourtOrderRead]).ToHashSet());
         Assert.Equal(2, (await Send(new GetInterfaceLedgerPageQuery())).TotalCount);
+    }
+
+    /// <summary>
+    /// What a jail says of an arrest (PR 13b), on PostgreSQL and at the same moment: one row of each kind, whose text is the number as given; the one that loses is refused, so its message is
+    /// read again.
+    /// </summary>
+    [PostgresFact]
+    public async Task What_a_jail_says_at_the_same_moment_is_kept_once_on_postgres()
+    {
+        var connection = await SendingAsync(Told);
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Delivered("TOLD") with { BookingNumber = "BK-00001" });
+        var arrest = await ArrestAsync("AR-26-0530");
+        await DeliverAsync();
+        using var together = new Barrier(2);
+
+        var refused = await Task.WhenAll(new[] { "in-custody", "released" }.Select(status => Task.Run(async () =>
+        {
+            await using var db = CreateDb();
+            var state = await db.InterfaceSendStates.IgnoreQueryFilters().SingleAsync(s => s.ConnectionId == connection.Id && s.RecordId == arrest);
+            await OutsideReferences.SayAsync(db, state, InterfaceReferenceKind.CustodyStatus, status, Now, Guid.NewGuid(), Now, CancellationToken.None);
+            Assert.True(together.SignalAndWait(TimeSpan.FromSeconds(30)));
+            try
+            {
+                await db.SaveChangesAsync();
+                return 0;
+            }
+            catch (DbUpdateException)
+            {
+                return 1;
+            }
+        })));
+
+        Assert.Equal(1, refused.Sum());
+        await using var after = CreateDb();
+        var said = await after.InterfaceOutsideReferences.IgnoreQueryFilters().AsNoTracking().OrderBy(r => r.Kind).ToListAsync();
+        Assert.Equal([InterfaceReferenceKind.BookingNumber, InterfaceReferenceKind.CustodyStatus], said.Select(r => r.Kind));
+        Assert.Equal("BK-00001", said[0].Value);
+        Assert.Contains(said[1].Value, new[] { "in-custody", "released" });
+        Assert.Equal(DateTimeKind.Utc, said[1].AsOfUtc.Kind);
+        Assert.Equal(2, (await Send(new GetArrestTrackingQuery(arrest)))!.SaidByOthers.Count);
+        Assert.True(await OutsideReferences.SaysBookedAsync(after, connection.Id, RestrictableRecordTypes.Arrest, arrest, CancellationToken.None));
     }
 
     /// <summary>A rate limit's usual shape: of two messages under way one is taken and the other is asked to slow down. The answer that comes last does not end the wait (PR 13).</summary>

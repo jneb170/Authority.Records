@@ -224,7 +224,7 @@ Answer within 30 seconds (a check, 10), and only once you have the message safe.
 
 | You answer | What we do |
 | --- | --- |
-| Any `2xx` | It arrived. With `{"reference":"..."}` we keep the number you gave it: up to 64 letters, digits and `-`, `.`, `_`, `/`, `:`, `#`, a digit among them, and never a name. Anything else is not kept. With `{"booking-number":"..."}` beside it we show that number on the arrest, with your name: the same signs. Give it if your system makes one as the arrest arrives; otherwise [send it later](#telling-us-the-booking-number-and-custody-status) |
+| Any `2xx` | It arrived. With `{"reference":"..."}` we keep the number you gave it: up to 64 letters, digits and `-`, `.`, `_`, `/`, `:`, `#`, a digit among them, and never a name. Anything else is not kept. With `{"booking-number":"..."}` beside it we show that number on the arrest, with your name: the same signs. Give it if your system makes one as the arrest arrives; otherwise [send it later](#telling-us-the-booking-number-and-custody-status). A number that you sent us that way stands: no answer changes it |
 | `208` | You had it already, and it is safe with you. It is not sent again |
 | `401`, `403` | You do not take our signature. Everything for you waits, one message at a time is tried to see, and the agency is told |
 | `429` | You ask us to slow down. Everything for you waits, at least as long as `Retry-After` says, up to an hour. Then one message goes to see |

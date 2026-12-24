@@ -85,7 +85,7 @@ public sealed class GetInterfaceSentContentHandler(IApplicationDbContext db, ITe
         var access = db.Access;
         // The one kind of record that is sent so far; the next brings its own question here.
         if (request.RecordType != RestrictableRecordTypes.Arrest
-            || !await db.Arrests.AsNoTracking().WhereVisibleTo(access).AnyAsync(a => a.Id == request.RecordId, cancellationToken))
+            || !await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().WhereVisibleTo(access).AnyAsync(a => a.Id == request.RecordId, cancellationToken))
             return null;
         // As the ledger shows it: a line about a court order is not there for who may not know of one, nor is a sealed record's to any but its custodian.
         var entry = await InterfaceLedgerReading.ShownTo(access, db.InterfaceLedgerEntries.AsNoTracking().Include(e => e.People).Where(e => e.AgencyId == agencyId))

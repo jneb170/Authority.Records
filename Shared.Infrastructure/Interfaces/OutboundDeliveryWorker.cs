@@ -367,7 +367,7 @@ public sealed class OutboundDeliveryWorker(
             var outcome = await SendAsync(connector,
                 new InterfaceDelivery(handOver.MessageId, message.Type, CustodyStatusMessage.RecordKeyOf(state.RecordType, state.RecordId), handOver.Sequence, message.Content),
                 sending, stateId, cancellationToken);
-            return await AnswerAsync(served, stateId, tryId, handOver.MessageId, outcome, message.RecordVersion, tries);
+            return await AnswerAsync(served, stateId, tryId, handOver.MessageId, outcome, message.RecordVersion, message.Type == ArrestCancelledMessage.Type, tries);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -441,14 +441,14 @@ public sealed class OutboundDeliveryWorker(
 
     /// <summary>Saves what the other system said: on the send state, and on the ledger's line where it took or refused the message.</summary>
     private async Task<Look> AnswerAsync(
-        Served served, Guid stateId, Guid tryId, Guid messageId, InterfaceDeliveryOutcome outcome, long recordVersion, int tries)
+        Served served, Guid stateId, Guid tryId, Guid messageId, InterfaceDeliveryOutcome outcome, long recordVersion, bool cancels, int tries)
     {
         logger.LogInformation("Send state {StateId} on interface connection {ConnectionId}: message {MessageId} {Outcome} ({Cause}).",
             stateId, served.Id, messageId, outcome.Kind, outcome.Cause);
         switch (outcome.Kind)
         {
             case InterfaceOutcomeKind.Delivered:
-                await SettleAsync(served, stateId, tryId, (s, now) => s.Delivered(recordVersion, outcome.OtherSystemReference, now), messageId, InterfaceLedgerOutcome.Sent, outcome);
+                await SettleAsync(served, stateId, tryId, (s, now) => s.Delivered(recordVersion, outcome.OtherSystemReference, now, cancels), messageId, InterfaceLedgerOutcome.Sent, outcome);
                 return Look.Ended;
             case InterfaceOutcomeKind.NeedsPerson:
                 await SettleAsync(served, stateId, tryId, (s, now) => s.Refused(outcome.Reason!, now), messageId, InterfaceLedgerOutcome.Refused, outcome);
@@ -483,10 +483,11 @@ public sealed class OutboundDeliveryWorker(
                 var state = await StateAsync(db, served, stateId, timeout.Token);
                 if (state is not null && state.TryId == tryId)
                     end(state, Now);
-                // What the other system calls the person is so whichever try asked it (D24), as long as this is the message they have: an order that took
+                // What the other system calls the person is so whichever try asked it (D24), as long as this is a message they have: an order that took
                 // the person off the arrest while it was on its way had the state forget it.
-                if (state is not null && messageId is { } ours && (state.SentMessageId == ours || state.PendingMessageId == ours) && outcome?.BookingNumber is { } number)
-                    await OutsideReferences.SayAsync(db, state, InterfaceReferenceKind.BookingNumber, number, Now, ours, Now, timeout.Token);
+                if (state is not null && messageId is { } ours && (state.SentMessageId == ours || state.PendingMessageId == ours || state.UnansweredMessageId == ours)
+                    && outcome?.BookingNumber is { } number)
+                    await OutsideReferences.SayAsync(db, state, InterfaceReferenceKind.BookingNumber, number, asOfUtc: null, ours, Now, timeout.Token);
                 // The last line that tells of the message: it can have left twice, long apart (InterfaceLedger.TellsOfAsync).
                 if (state is not null && answer is { } said && await db.InterfaceLedgerEntries.IgnoreQueryFilters()
                         .Where(e => e.RecordId == state.RecordId && e.ConnectionId == served.Id && e.MessageId == messageId)
