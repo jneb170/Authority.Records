@@ -150,18 +150,20 @@ public static class AreaGeometry
         && Side(from, to, point) == 0;
 
     /// <summary>
-    /// Whether a ring lies outside another, by its first point that is not on the other's edge. One that is on the edge all round does not.
+    /// Whether a hole lies outside the ring it is in, by the first of its points, or else of the middles of its sides, that is not on the
+    /// ring's edge. One that is on the edge all round is the ring again, and leaves nothing: it counts as outside.
     /// </summary>
     public static bool LiesOutside(IReadOnlyList<AreaPoint> ring, IReadOnlyList<AreaPoint> other, AreaCheckBudget budget)
     {
-        foreach (var point in ring)
+        var middles = ring.Zip(ring.Skip(1), (a, b) => new AreaPoint((a.Longitude + b.Longitude) / 2, (a.Latitude + b.Latitude) / 2));
+        foreach (var point in ring.Concat(middles))
         {
             // Placing a point by a side is an eighth of the work of comparing two sides.
             budget.Spend(other.Count / 8 + 1);
             if (PlaceIn(other, point) is var place and not RingPlace.OnEdge)
                 return place == RingPlace.Outside;
         }
-        return false;
+        return true;
     }
 
     /// <summary>

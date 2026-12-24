@@ -23,7 +23,7 @@ public static class AreaFileLimits
     /// <summary>The most refusals an answer lists; the version says how many there were.</summary>
     public const int MaxProblemsListed = 200;
 
-    /// <summary>A version whose nearest edge is farther than this from where the agency's map opens may be in the wrong place.</summary>
+    /// <summary>A version whose nearest edge is farther than this from the map start the agency has set may be in the wrong place.</summary>
     public const double FarMeters = 100_000;
 }
 

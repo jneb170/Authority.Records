@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using FluentValidation;
+using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -170,6 +171,29 @@ public sealed class GeofileFlowTests : MasterIndexHarness
         Assert.Equal(AreaLayer.ParentCode, await RefusedAsync(() => LayerAsync("Within theirs", within: theirs.Id)));
         await using var db = CreateDb();
         Assert.Equal((0, 0), (await db.Areas.CountAsync(), await db.AreaLayerVersions.CountAsync()));
+    }
+
+    /// <summary>The tables that are not aggregates have their filters written by hand, and every handler names the agency too: here, only the filters.</summary>
+    [Fact]
+    public async Task What_a_version_holds_is_filtered_by_agency_and_by_jurisdiction()
+    {
+        var layer = await LayerAsync();
+        await ImportAsync(layer.Id, Past);
+        await Send(new ImportAreaVersionCommand(layer.Id, Past, "AddressRanges", "ranges.csv", "StreetName,FromNumber,ToNumber,Side,City,AreaCode\nMain,1,99,Both,Plano,101"u8.ToArray()));
+
+        await using var mine = CreateDb();
+        Assert.Equal((3, 1), await HeldAsync(mine));
+        // Work with no user is the whole jurisdiction's, so only the other filter is left to keep another jurisdiction out.
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(mine.Database.GetDbConnection()).Options;
+        await using var ours = new AppDbContext(options, new TestTenantProvider(JurisdictionId), new TestDomainEventDispatcher());
+        Assert.Equal((3, 1), await HeldAsync(ours));
+        await using var elsewhere = new AppDbContext(options, new TestTenantProvider(Guid.NewGuid()), new TestDomainEventDispatcher());
+        Assert.Equal((0, 0), await HeldAsync(elsewhere));
+        ActAs(UserB, AgencyB);
+        await using var theirs = CreateDb();
+        Assert.Equal((0, 0), await HeldAsync(theirs));
+
+        static async Task<(int, int)> HeldAsync(AppDbContext db) => (await db.Areas.CountAsync(), await db.AreaAddressRanges.CountAsync());
     }
 
     [Fact]

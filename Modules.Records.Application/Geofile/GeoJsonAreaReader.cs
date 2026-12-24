@@ -186,10 +186,10 @@ public static class GeoJsonAreaReader
                 polygons.Add(new(rings));
         }
         if (problem is null && polygons.SelectMany(p => p.Rings).Any(r => AreaGeometry.CrossesItself(r, budget)))
-            problem = "A line of its shape crosses itself or runs back over itself. Repair the shape in your GIS.";
+            problem = "A line of its shape crosses itself or runs back over itself, points less than a centimeter apart being one. Repair the shape in your GIS.";
         // Two parts written as one polygon: the second would be a hole in nothing, and the area would lack that part unsaid.
         if (problem is null && polygons.Any(p => p.Rings.Skip(1).Any(hole => AreaGeometry.LiesOutside(hole, p.Rings[0], budget))))
-            problem = "It has a hole that lies outside it. Parts of one area that lie apart are written as a MultiPolygon: repair the shape in your GIS.";
+            problem = "It has a hole that lies outside it or is the whole of it. Parts of one area that lie apart are written as a MultiPolygon: repair the shape in your GIS.";
         return problem is null ? (new AreaShape(polygons), null) : (null, problem);
     }
 
@@ -217,7 +217,7 @@ public static class GeoJsonAreaReader
         }
         if (points.Count > 0 && points[0] != points[^1])
             return ([], "A line of its shape is not closed: its last point is not its first.");
-        return points.Count < 4 ? ([], "A line of its shape has fewer than four points, its first counted again as its last.") : (points, null);
+        return points.Count < 4 ? ([], "A line of its shape, perhaps of a sliver or a hole too small to see, has fewer than four points, its first counted again as its last and points less than a centimeter apart as one.") : (points, null);
     }
 
     private static bool TryNumber(JsonElement element, out double number)

@@ -57,6 +57,8 @@ public sealed class AddressRangeCsvReaderTests
     [InlineData("StreetName,FromNumber,ToNumber,Side,AreaCode", "City or Zip")]
     [InlineData("StreetName,FromNumber,ToNumber,City,AreaCode", "Side")]
     [InlineData("StreetName,FromNumber,ToNumber,Side,City,AreaCode,Remarks", "Column 7")]
+    [InlineData("StreetName,FromNumber,ToNumber,Side,Zip,AreaCode,Zip+4", "Column 7")]
+    [InlineData("StreetName,FromNumber,ToNumber,Side,City,AreaCode_2", "Column 6")]
     [InlineData("StreetName,StreetName,FromNumber,ToNumber,Side,City,AreaCode", "twice")]
     [InlineData("101,Main,1,99", "Column 1")]
     public void A_table_without_a_column_it_needs_or_with_one_not_known_is_refused_whole(string header, string says)
@@ -159,8 +161,8 @@ public sealed class AddressRangeCsvReaderTests
             Header + "\n\n,\"Main\",St,,1,99,Both,\"Plano\",75074,101\n,,,,,,,,,\n,\"Elm\nwood\",St,,1,99,Both,Plano,75074,101\n,Oak,St,,5,1,Both,Plano,75074,101")]);
 
         Assert.Equal("Main", content.AddressRanges[0].StreetName);
-        // Line 5 starts the street of two lines, so the last line is 7.
-        Assert.Equal(7, content.Refused[^1].Number);
+        // The header is 1, the blank lines are 2 and 4, and the street written on two lines is one row, 5.
+        Assert.Equal([5, 6], content.Refused.Select(r => r.Number));
     }
 
     [Fact]

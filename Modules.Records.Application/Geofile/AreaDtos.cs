@@ -17,7 +17,7 @@ public sealed record AreaLayerDto(
 /// <param name="Status">Draft, Active (the activated one with the latest date) or Superseded.</param>
 /// <param name="RefusedCount">What of the file was refused and is not in the version.</param>
 /// <param name="Box">The box around its shapes; null for a version loaded from address ranges.</param>
-/// <param name="FarFromAgency">It lies more than 100 km from where the agency's map opens: it may be another place, or have its axes swapped.</param>
+/// <param name="FarFromAgency">It lies more than 100 km from the map start the agency has set (never, when it has set none): it may be another place, or have its axes swapped.</param>
 /// <param name="InForceToday">It is the one in force on the agency's today.</param>
 /// <param name="InForceThrough">
 /// The last day it is in force on, from <paramref name="EffectiveOn"/>; null when no later version ends it, and for a draft or a replaced

@@ -58,7 +58,7 @@ public static class AreaApiEndpoints
             .WithSummary("A layer's boundary versions, the latest date first, drafts among them")
             .WithDescription(Reads + "The version in force on a day is the latest one put in force whose effectiveOn is not after that day. status is Draft, "
                 + "Active (the one put in force with the latest date) or Superseded; one replaced by another of the same date (replacedByVersionId) is in "
-                + "force on no day. farFromAgency says that its areas lie more than 100 km from where the agency's map opens.");
+                + "force on no day. farFromAgency says that its areas lie more than 100 km from the map start the agency has set; false when it has set none.");
 
         layers.MapPost("/{id:guid}/versions", (Guid id, HttpRequest http, ISender sender, CancellationToken ct) => ImportAsync(id, http, sender, uploads, ct))
             .Accepts<AreaVersionUploadForm>("multipart/form-data")

@@ -183,6 +183,11 @@ public sealed class GeoJsonAreaReaderTests
         Assert.Single(ReadFeatures(Beat("101", Polygon($"[{outer},[[-96.8,33.05],[-96.78,33.04],[-96.78,33.06],[-96.8,33.05]]]"))).Areas);
         Assert.Contains("lies outside", Problem(Beat("102", Polygon($"[{outer},{Ring(Square(-96.5, 33))}]"))), StringComparison.Ordinal);
         Assert.Contains("lies outside", Problem(Beat("102", Polygon($"[{outer},[[-96.8,33.05],[-96.82,33.04],[-96.82,33.06],[-96.8,33.05]]]"))), StringComparison.Ordinal);
+        // The whole polygon as its own hole would hold no point; one whose corners are all on the line round it is a hole like another.
+        Assert.Contains("the whole of it", Problem(Beat("102", Polygon($"[{outer},{outer}]"))), StringComparison.Ordinal);
+        Assert.Single(ReadFeatures(Beat("101", Polygon($"[{outer},[[-96.75,33],[-96.7,33.05],[-96.8,33.05],[-96.75,33]]]"))).Areas);
+        // One that rounding to a centimeter leaves nothing of: the message says so, since a GIS may show no fault.
+        Assert.Contains("less than a centimeter", Problem(Beat("102", Polygon($"[{outer},[[-96.75,33.05],[-96.74999999,33.05],[-96.75,33.05000001],[-96.75,33.05]]]"))), StringComparison.Ordinal);
     }
 
     [Fact]

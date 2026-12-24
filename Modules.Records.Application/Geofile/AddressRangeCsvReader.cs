@@ -19,7 +19,7 @@ public static class AddressRangeCsvReader
         FromNumber = "FromNumber", ToNumber = "ToNumber", Side = "Side", City = "City", Zip = "Zip", AreaCode = "AreaCode",
         AreaName = "AreaName", ParentCode = "ParentCode";
 
-    /// <summary>The columns, read whatever their case and spacing ("Street name").</summary>
+    /// <summary>The columns, read whatever their case, spacing and marks ("Street name", "street_name"): "Zip4" is another one.</summary>
     public static readonly IReadOnlyList<string> Columns =
         [PreDirection, StreetName, StreetType, PostDirection, FromNumber, ToNumber, Side, City, Zip, AreaCode, AreaName, ParentCode];
 
@@ -98,8 +98,8 @@ public static class AddressRangeCsvReader
         var known = new List<string>();
         foreach (var field in fields.Take(used))
         {
-            var letters = string.Concat(field.Where(char.IsLetter));
-            var column = Columns.FirstOrDefault(c => c.Equals(letters, StringComparison.OrdinalIgnoreCase))
+            var written = string.Concat(field.Where(char.IsLetterOrDigit));
+            var column = Columns.FirstOrDefault(c => c.Equals(written, StringComparison.OrdinalIgnoreCase))
                 ?? throw new AreaImportRefusedException(
                     $"Column {known.Count + 1} of the header is not one this import reads. Take it out, or name it as one of: {string.Join(", ", Columns)}.");
             if (known.Contains(column))
@@ -238,18 +238,18 @@ public static class AddressRangeCsvReader
         && ((one.CityKey is not null && other.CityKey is not null) || (one.Zip is not null && other.Zip is not null));
 
     /// <summary>
-    /// The rows of the text as RFC 4180 writes them, blank lines left out: each with the number of the line it starts on, the first being
-    /// 1. A quoted field can hold commas, quotes written twice and line breaks. Of a row with more fields than there are columns, the
+    /// The rows of the text as RFC 4180 writes them, blank ones left out: each with the number a spreadsheet gives it, the first being 1
+    /// and a blank one counted. A quoted field can hold commas, quotes written twice and line breaks. Of a row with more fields than there are columns, the
     /// fields past those are counted and not kept; <c>Used</c> counts them up to the last that is not blank. Each character is looked at
     /// once, whatever the file holds.
     /// </summary>
     private static IEnumerable<(int Number, IReadOnlyList<string> Fields, int Count, int Used)> Rows(string text, CancellationToken cancellationToken)
     {
-        var (at, line, read) = (0, 1, 0);
+        var (at, row, read) = (0, 0, 0);
         var field = new StringBuilder();
         while (at < text.Length)
         {
-            var start = line;
+            row++;
             var fields = new List<string>();
             var (count, used) = (0, 0);
             // Whether the field holds nothing but spaces so far.
@@ -265,9 +265,7 @@ public static class AddressRangeCsvReader
                 if (quoted)
                 {
                     if (atEnd)
-                        throw new AreaImportRefusedException($"A quotation mark opened on line {start} is never closed.");
-                    if (c == '\n')
-                        line++;
+                        throw new AreaImportRefusedException($"A quotation mark opened on line {row} is never closed.");
                     if (c != '"')
                         Append(c);
                     else if (at < text.Length && text[at] == '"')
@@ -279,8 +277,6 @@ public static class AddressRangeCsvReader
                 {
                     if (c == '\r' && at < text.Length && text[at] == '\n')
                         at++;
-                    if (!atEnd)
-                        line++;
                     EndField();
                     ended = true;
                 }
@@ -299,7 +295,7 @@ public static class AddressRangeCsvReader
                 }
             }
             if (used > 0)
-                yield return (start, fields, count, used);
+                yield return (row, fields, count, used);
 
             void Append(char c)
             {
