@@ -6,6 +6,7 @@
 @inject NavigationManager Nav
 @inject ICurrentUserContext CurrentUser
 @using Microsoft.AspNetCore.Authorization
+@using Modules.Records.Application.Roles
 @using Modules.Records.Application.Configurations.Queries.GetAgencySettings
 @using Modules.Records.Application.Configurations.Settings
 @using Modules.Records.Domain.Common
@@ -169,6 +170,24 @@ else if (_view is not null)
                                     }
                                 </td>
                             </tr>
+                            @if (_confirmation is { } confirmation && confirmation.Key == s.Key)
+                            {
+                                <tr>
+                                    <td colspan="4">
+                                        <div class="alert alert-warning mb-0" role="alert">
+                                            <p class="mb-1"><strong>This gives restricted access.</strong> Roles that hold these for a unit or a division will hold them for the whole agency:</p>
+                                            <ul class="mb-2">
+                                                @foreach (var opened in confirmation.Opens)
+                                                {
+                                                    <li>@opened.Area: @opened.Description</li>
+                                                }
+                                            </ul>
+                                            <button class="btn btn-sm btn-danger me-1" @onclick="confirmation.Confirm">Give the access and save<span class="visually-hidden"> @s.Title</span></button>
+                                            <button class="btn btn-sm btn-outline-secondary" @onclick="CancelEdit">Cancel</button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
                         }
                     </tbody>
                 </table>
@@ -235,6 +254,7 @@ else if (_view is not null)
     private string? _successMessage;
     private string? _editingKey;
     private string? _confirmResetKey;
+    private Confirmation? _confirmation;
     private string _editValue = string.Empty;
     private HashSet<string> _editCodes = new(StringComparer.Ordinal);
     private string _examplePreview = string.Empty;
@@ -302,6 +322,7 @@ else if (_view is not null)
     private void StartEdit(AgencySettingDto s)
     {
         _confirmResetKey = null;
+        _confirmation = null;
         _editingKey = s.Key;
         _fieldError = null;
         // A choice or list starts from the value in use, which is canonical: a stored value in another case or with
@@ -329,6 +350,7 @@ else if (_view is not null)
 
     private void CancelEdit()
     {
+        _confirmation = null;
         _editingKey = null;
         _fieldError = null;
     }
@@ -353,22 +375,31 @@ else if (_view is not null)
             var codes = s.AllowedValues.Select(c => c.Code).Where(c => _editCodes.Contains(c) != leftOut).ToList();
             value = codes.Count == 0 ? "None" : string.Join(",", codes);
         }
+        await SaveAsync(s, value, confirmed: false);
+    }
+
+    private async Task SaveAsync(AgencySettingDto s, string value, bool confirmed)
+    {
         _fieldError = null;
-        if (await RunActionAsync(() => ConfigService.SetAsync(s.Key, value), $"{s.Title} saved."))
+        if (await RunActionAsync(() => ConfigService.SetAsync(s.Key, value, confirmed), $"{s.Title} saved.", s.Key, () => SaveAsync(s, value, confirmed: true)))
         {
             _editingKey = null;
             SayWhatWaits(s.Key);
             return;
         }
+        if (_confirmation is not null)
+            return;
         // Show why the value was refused beside the field being edited, not as a page banner.
         _fieldError = _error;
         _error = null;
     }
 
-    private async Task ResetAsync(AgencySettingDto s)
+    private async Task ResetAsync(AgencySettingDto s, bool confirmed = false)
     {
         _confirmResetKey = null;
-        if (await RunActionAsync(() => ConfigService.ResetAsync(s.Key), s.InheritedSource == SettingSource.Region ? $"{s.Title} reset to the region's value." : $"{s.Title} reset to the default."))
+        if (await RunActionAsync(() => ConfigService.ResetAsync(s.Key, confirmed),
+                s.InheritedSource == SettingSource.Region ? $"{s.Title} reset to the region's value." : $"{s.Title} reset to the default.",
+                s.Key, () => ResetAsync(s, confirmed: true)))
             SayWhatWaits(s.Key);
     }
 
@@ -384,8 +415,12 @@ else if (_view is not null)
     private async Task DeleteUnrecognisedAsync(string key) =>
         await RunActionAsync(() => ConfigService.DeleteAsync(key), $"{key} deleted.");
 
-    private async Task<bool> RunActionAsync(Func<Task> action, string successMsg)
+    /// <summary>A change refused until the user confirms the restricted access it gives (roadmap 1.3R, R10), and how to make it then.</summary>
+    private sealed record Confirmation(string Key, IReadOnlyList<PermissionInfo> Opens, Func<Task> Confirm);
+
+    private async Task<bool> RunActionAsync(Func<Task> action, string successMsg, string? key = null, Func<Task>? whenConfirmed = null)
     {
+        _confirmation = null;
         _error = null;
         _successMessage = null;
         try
@@ -398,6 +433,10 @@ else if (_view is not null)
         catch (FluentValidation.ValidationException ex)
         {
             _error = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
+        }
+        catch (ConfirmationRequiredException ex) when (key is not null && whenConfirmed is not null)
+        {
+            _confirmation = new Confirmation(key, ex.Permissions.Select(PermissionCatalog.Describe).ToList(), whenConfirmed);
         }
         catch (Exception ex)
         {

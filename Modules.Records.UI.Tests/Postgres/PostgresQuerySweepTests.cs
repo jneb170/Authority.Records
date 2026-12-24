@@ -839,7 +839,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     {
         var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Evidence);
         if (!module.IsSwitchedOn)
-            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, true, module.Version));
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, true, module.Version, ConfirmRestrictedAccess: true));
         try
         {
             await SendAsync(AdminEmail, new Modules.Records.Application.Evidence.Locations.SeedEvidenceDefaultsCommand());
@@ -944,7 +944,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         {
             var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Evidence);
             if (now.IsSwitchedOn != module.IsSwitchedOn)
-                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, module.IsSwitchedOn, now.Version));
+                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, module.IsSwitchedOn, now.Version, ConfirmRestrictedAccess: true));
         }
     }
 
@@ -1088,7 +1088,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     {
         var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Warrants);
         if (!module.IsSwitchedOn)
-            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, true, module.Version));
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, true, module.Version, ConfirmRestrictedAccess: true));
         try
         {
             using var client = await SignedInAsync(DemoEmail);
@@ -1195,7 +1195,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         {
             var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Warrants);
             if (now.IsSwitchedOn != module.IsSwitchedOn)
-                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, module.IsSwitchedOn, now.Version));
+                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, module.IsSwitchedOn, now.Version, ConfirmRestrictedAccess: true));
         }
     }
 
@@ -1209,7 +1209,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     {
         var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.FieldContacts);
         if (!module.IsSwitchedOn)
-            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, true, module.Version));
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, true, module.Version, ConfirmRestrictedAccess: true));
         try
         {
             using var client = await SignedInAsync(DemoEmail);
@@ -1295,7 +1295,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         {
             var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.FieldContacts);
             if (now.IsSwitchedOn != module.IsSwitchedOn)
-                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, module.IsSwitchedOn, now.Version));
+                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, module.IsSwitchedOn, now.Version, ConfirmRestrictedAccess: true));
         }
     }
 

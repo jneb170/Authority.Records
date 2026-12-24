@@ -6,6 +6,13 @@ export interface LockHolder {
   displayName?: string | null;
 }
 
+/** One permission a change opens (422 `confirmation-required`), in the words the Roles page uses. */
+export interface OpenedPermission {
+  permission: string;
+  area: string;
+  description: string;
+}
+
 export interface ProblemDetails {
   type?: string;
   title?: string;
@@ -20,6 +27,10 @@ export interface ProblemDetails {
   incidentRecordNumber?: number;
   /** With a citation not ready to issue (422 `citation.issue.incomplete`), what blocks it, in the server's words. */
   problems?: { code: string; message: string }[];
+  /** With a change that opens restricted access unconfirmed (422 `confirmation-required`), the permissions it opens. */
+  permissions?: string[];
+  /** With `permissions`: each one's area and description. */
+  opens?: OpenedPermission[];
   /** With a lock conflict (409 `record.lock*`), who holds the lock. */
   lockedBy?: LockHolder | null;
   /**
@@ -81,6 +92,11 @@ export const ProblemCodes = {
   searchRebuilding: 'search-rebuilding',
   /** 429: a third search while two of the user's are running (roadmap 1.14, A6): nothing was searched. */
   searchBusy: 'search-busy',
+  /**
+   * 422: a change to a role or to the agency's structure opens restricted access, or a module limited to units (roadmap 1.3R,
+   * R10). Nothing was saved: `opens` says what it gives, and the change is sent again with `confirmRestrictedAccess`.
+   */
+  confirmationRequired: 'confirmation-required',
 } as const;
 
 /** An API error. Thrown by `unwrap` and by the query and mutation hooks. */

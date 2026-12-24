@@ -16,9 +16,11 @@ namespace Modules.Records.Application.Configurations.Commands.ResetAgencySetting
 /// or a later release changes it. A required setting can't be reset.
 /// Audited as a reset, with the value it had.
 /// </summary>
+/// <param name="ConfirmRestrictedAccess">Confirms the restricted access that taking <c>OrganizationScope</c> back to the whole agency
+/// gives (roadmap 1.3R, R10); without it such a change is refused (<see cref="Roles.ConfirmationRequiredException"/>). No other setting asks.</param>
 [RequiresPermission(Permissions.AdminConfig)]
 [Audited(AuditKind.Admin)]
-public sealed record ResetAgencySettingCommand(string Key) : IRequest;
+public sealed record ResetAgencySettingCommand(string Key, bool ConfirmRestrictedAccess = false) : IRequest;
 
 public sealed class ResetAgencySettingCommandValidator : AbstractValidator<ResetAgencySettingCommand>
 {
@@ -50,13 +52,19 @@ public sealed class ResetAgencySettingHandler : IRequestHandler<ResetAgencySetti
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
+    private readonly IAgencyModules? _modules;
 
-    public ResetAgencySettingHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext? currentUser = null)
+    public ResetAgencySettingHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
+        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _agencyRoles = agencyRoles;
         _currentUser = currentUser;
+        _modules = modules;
     }
 
     public async Task Handle(ResetAgencySettingCommand request, CancellationToken cancellationToken)
@@ -64,7 +72,8 @@ public sealed class ResetAgencySettingHandler : IRequestHandler<ResetAgencySetti
         SetAgencyConfigurationHandler.EnsureMayChange(SettingsCatalog.Get(request.Key), _currentUser);
 
         var agencyId = _tenantProvider.GetAgencyId();
-        await SetAgencyConfigurationHandler.EnsureMayResetAsync(_dbContext, SettingsCatalog.Get(request.Key), _currentUser, agencyId, cancellationToken);
+        var confirmed = await SetAgencyConfigurationHandler.EnsureMayResetAsync(
+            _dbContext, SettingsCatalog.Get(request.Key), _currentUser, _agencyRoles, _modules, agencyId, request.ConfirmRestrictedAccess, cancellationToken);
         // Roadmap 1.11, D27: going back to a looser default waits like any other loosening.
         if (SettingsCatalog.Get(request.Key) is { Loosening: not null } delayed)
         {
@@ -80,7 +89,7 @@ public sealed class ResetAgencySettingHandler : IRequestHandler<ResetAgencySetti
         if (config is null)
             return;
 
-        config.SoftDelete(_tenantProvider.GetUserId());
+        config.Reset(_tenantProvider.GetUserId(), confirmed);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

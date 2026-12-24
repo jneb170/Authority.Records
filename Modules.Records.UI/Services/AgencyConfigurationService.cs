@@ -22,8 +22,9 @@ public sealed class AgencyConfigurationService : IAgencyConfigurationService
     public Task<AgencyConfigurationDto?> GetAsync(string key) =>
         _sender.Send(new GetAgencyConfigurationQuery(key));
 
-    public async Task SetAsync(string key, string value) =>
-        await _sender.Send(new SetAgencyConfigurationCommand(key, value));
+    /// <param name="confirmRestrictedAccess">The user confirmed the restricted access the change gives (roadmap 1.3R, R10).</param>
+    public async Task SetAsync(string key, string value, bool confirmRestrictedAccess = false) =>
+        await _sender.Send(new SetAgencyConfigurationCommand(key, value, ConfirmRestrictedAccess: confirmRestrictedAccess));
 
     public async Task DeleteAsync(string key) =>
         await _sender.Send(new DeleteAgencyConfigurationCommand(key));
@@ -31,8 +32,9 @@ public sealed class AgencyConfigurationService : IAgencyConfigurationService
     public Task<AgencySettingsView> GetSettingsAsync() =>
         _sender.Send(new GetAgencySettingsQuery());
 
-    public async Task ResetAsync(string key) =>
-        await _sender.Send(new ResetAgencySettingCommand(key));
+    /// <param name="confirmRestrictedAccess">As on <see cref="SetAsync"/>.</param>
+    public async Task ResetAsync(string key, bool confirmRestrictedAccess = false) =>
+        await _sender.Send(new ResetAgencySettingCommand(key, confirmRestrictedAccess));
 
     public Task<AgencyConfigurationDocument> ExportAsync() =>
         _sender.Send(new ExportAgencyConfigurationQuery());

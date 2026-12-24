@@ -163,7 +163,7 @@ public sealed class AgencySettingResetFlowTests : IDisposable
     private async Task ResetAsync(string key)
     {
         await using var db = CreateContext();
-        await new ResetAgencySettingHandler(db, _tenant).Handle(new ResetAgencySettingCommand(key), CancellationToken.None);
+        await new ResetAgencySettingHandler(db, _tenant, new DefaultRoles()).Handle(new ResetAgencySettingCommand(key), CancellationToken.None);
     }
 
     private SqliteTestAppDbContext CreateContext() => new(_options, _tenant, new TestDomainEventDispatcher());

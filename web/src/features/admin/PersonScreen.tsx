@@ -36,6 +36,7 @@ import {
   type Personnel,
   type UnitAssignment,
 } from './api';
+import { notConfirmed, useConfirmedChange } from './ConfirmRestrictedAccessDialog';
 import {
   AssignmentKind,
   AssignmentPosition,
@@ -433,6 +434,7 @@ function AssignDialog({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
   const set = (field: keyof AssignmentValues) => (value: string) => setValues((v) => ({ ...v, [field]: value }));
+  const confirmed = useConfirmedChange();
   const server = serverErrors(problem, assignmentServerFields);
   const fieldError = (field: keyof AssignmentValues) => errors[field] ?? server?.fields[field];
 
@@ -457,7 +459,11 @@ function AssignDialog({
     setBusy(true);
     setProblem(undefined);
     try {
-      await assignUser(person.userId, toAssignUser(values));
+      // A unit a module is limited to, or one beneath it, opens that module to the person (R10).
+      const saved = await confirmed.run((confirmRestrictedAccess) =>
+        assignUser(person.userId, { ...toAssignUser(values), confirmRestrictedAccess }),
+      );
+      if (saved === notConfirmed) return;
       const unit = unitOptions.find((u) => u.id === values.unit)?.label ?? 'the unit';
       await onSaved(`${person.displayName} is assigned to ${unit} from ${formatDate(values.startsOn)}.`);
     } catch (err) {
@@ -553,6 +559,7 @@ function AssignDialog({
           </Button>
         </div>
       </form>
+      {confirmed.dialog}
     </FormDialog>
   );
 }
@@ -579,6 +586,7 @@ function EndDialog({
   const [errors, setErrors] = useState<FieldErrors<keyof EndValues>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
+  const confirmed = useConfirmedChange();
   const server = serverErrors(problem, endServerFields);
 
   const submit = async (e: FormEvent) => {
@@ -593,7 +601,11 @@ function EndDialog({
     setBusy(true);
     setProblem(undefined);
     try {
-      await endAssignment(assignment.id, toEndAssignment(values));
+      // A later last day gives the days between, as a new assignment would (R10).
+      const saved = await confirmed.run((confirmRestrictedAccess) =>
+        endAssignment(assignment.id, { ...toEndAssignment(values), confirmRestrictedAccess }),
+      );
+      if (saved === notConfirmed) return;
       await onSaved(`The assignment to ${assignment.unitName} ends on ${formatDate(values.endsOn)}, its last day.`);
     } catch (err) {
       setProblem(err);
@@ -639,6 +651,7 @@ function EndDialog({
           </Button>
         </div>
       </form>
+      {confirmed.dialog}
     </FormDialog>
   );
 }

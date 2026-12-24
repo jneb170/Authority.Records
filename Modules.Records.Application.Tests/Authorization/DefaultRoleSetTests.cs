@@ -181,7 +181,10 @@ public sealed class DefaultRoleSetTests
         Assert.Equal([Permissions.CourtOrderRead], PermissionCatalog.Requires(Permissions.CourtOrderWrite));
         Assert.Empty(PermissionCatalog.Requires(Permissions.IncidentRead));
         Assert.Empty(PermissionCatalog.Requires(Permissions.NameMerge));
-        Assert.Empty(PermissionCatalog.Requires(Permissions.AdminRoles));
+        // Who edits the structure or the roles reads the settings that shape them (1.3R, rulings of #642 and #709).
+        Assert.Equal([Permissions.ConfigRead], PermissionCatalog.Requires(Permissions.AdminOrg));
+        Assert.Equal([Permissions.ConfigRead], PermissionCatalog.Requires(Permissions.AdminRoles));
+        Assert.Empty(PermissionCatalog.Requires(Permissions.AdminUsers));
         // Every write and delete of the catalogue has its area's read.
         foreach (var permission in Permissions.Agency.Where(p => p.EndsWith(".write", StringComparison.Ordinal) || p.EndsWith(".delete", StringComparison.Ordinal)))
             Assert.Equal([permission[..permission.IndexOf('.')] + ".read"], PermissionCatalog.Requires(permission));

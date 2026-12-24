@@ -165,12 +165,21 @@ public static class PermissionCatalog
     /// <summary>
     /// The permissions <paramref name="permission"/> requires (roadmap 1.3, D34): every <c>*.write</c> and <c>*.delete</c>,
     /// <c>incident.approve</c>, <c>incident.reopen</c>, <c>incident.archive</c>, <c>incident.void</c>, <c>incident.correct-number</c>, <c>arrest.approve</c>,
-    /// <c>case.work</c>, <c>case.supervise</c> and every <c>evidence.*</c> and <c>fieldcontact.*</c> act require their area's <c>*.read</c>. A permission is held only together with
+    /// <c>case.work</c>, <c>case.supervise</c> and every <c>evidence.*</c> and <c>fieldcontact.*</c> act require their area's <c>*.read</c>, and
+    /// <c>admin.org</c> and <c>admin.roles</c> require <c>config.read</c>, which reads the units, shifts and settings their screens
+    /// work on (1.3R PR 4, the rulings of 9 and 13 December 2026). A permission is held only together with
     /// what it requires (<see cref="IAgencyRolePermissions.IsGranted(Guid, string, Func{string, bool})"/>), and a role is
     /// saved only with them; empty for a permission that requires nothing.
     /// </summary>
     public static IReadOnlySet<string> Requires(string permission)
         => RequiresByPermission.TryGetValue(permission, out var required) ? required : NothingRequired;
+
+    /// <summary>
+    /// <paramref name="permission"/> with its area and description, for a message or a screen; a name the catalogue does not
+    /// have describes itself.
+    /// </summary>
+    public static PermissionInfo Describe(string permission)
+        => AgencyPermissions.FirstOrDefault(p => p.Permission == permission) ?? new PermissionInfo(permission, "", permission);
 
     /// <summary>
     /// The refusal for a role holding <paramref name="permissions"/> (names, at any scope) without what one of them requires:
@@ -207,6 +216,8 @@ public static class PermissionCatalog
             if (agency.Contains(read))
                 requires[permission] = new HashSet<string>([read], StringComparer.Ordinal);
         }
+        foreach (var structure in new[] { Permissions.AdminOrg, Permissions.AdminRoles })
+            requires[structure] = new HashSet<string>([Permissions.ConfigRead], StringComparer.Ordinal);
         return requires;
     }
 

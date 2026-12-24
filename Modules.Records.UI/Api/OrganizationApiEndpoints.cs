@@ -37,9 +37,11 @@ public static class OrganizationApiEndpoints
             .WithSummary("Add a unit, under a parent or at the top");
         units.MapPut("/{id:guid}", async (Guid id, UpdateOrgUnitRequest body, ISender sender, CancellationToken ct) =>
                 new VersionResponse(await sender.Send(new UpdateOrgUnitCommand(
-                    id, body.Name ?? "", body.Code, Required(body.Kind, "kind"), body.TypeLabel, body.ParentId, body.ExpectedVersion), ct)))
+                    id, body.Name ?? "", body.Code, Required(body.Kind, "kind"), body.TypeLabel, body.ParentId, body.ExpectedVersion,
+                    body.ConfirmRestrictedAccess), ct)))
             .WithSummary("Rename, recode, re-kind or move a unit")
-            .WithDescription("Replaces every field. A parentId of null moves the unit to the top. Send back the version the list returned.");
+            .WithDescription("Replaces every field. A parentId of null moves the unit to the top. Send back the version the list returned. "
+                + ApiProblems.ConfirmationNote);
         units.MapPost("/{id:guid}/deactivate", async (Guid id, ISender sender, CancellationToken ct) =>
             {
                 await sender.Send(new DeactivateOrgUnitCommand(id), ct);
@@ -97,10 +99,11 @@ public static class OrganizationApiEndpoints
             {
                 var id = await sender.Send(new AssignUserCommand(
                     userId, body.UnitId, Required(body.Position, "position"), Required(body.Kind, "kind"), body.ShiftId,
-                    Required(body.StartsOn, "startsOn"), body.EndsOn), ct);
+                    Required(body.StartsOn, "startsOn"), body.EndsOn, body.ConfirmRestrictedAccess), ct);
                 return TypedResults.Created((string?)null, new CreatedIdResponse(id));
             })
-            .WithSummary("Assign a user to a unit from a date (nobody changes their own assignments)");
+            .WithSummary("Assign a user to a unit from a date (nobody changes their own assignments)")
+            .WithDescription(ApiProblems.ConfirmationNote);
         personnel.MapPut("/{userId:guid}/badge", async (Guid userId, SetBadgeNumberRequest body, ISender sender, CancellationToken ct) =>
             {
                 await sender.Send(new SetBadgeNumberCommand(userId, body.BadgeNumber), ct);
@@ -114,10 +117,11 @@ public static class OrganizationApiEndpoints
         var assignments = api.MapGroup("/assignments").WithTags("Organization");
         assignments.MapPost("/{id:guid}/end", async (Guid id, EndAssignmentRequest body, ISender sender, CancellationToken ct) =>
             {
-                await sender.Send(new EndAssignmentCommand(id, Required(body.EndsOn, "endsOn")), ct);
+                await sender.Send(new EndAssignmentCommand(id, Required(body.EndsOn, "endsOn"), body.ConfirmRestrictedAccess), ct);
                 return TypedResults.NoContent();
             })
-            .WithSummary("End an assignment on a date, its last day");
+            .WithSummary("End an assignment on a date, its last day")
+            .WithDescription("A later last day than it has now gives the days between. " + ApiProblems.ConfirmationNote);
         assignments.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
             {
                 await sender.Send(new CancelAssignmentCommand(id), ct);
@@ -128,11 +132,13 @@ public static class OrganizationApiEndpoints
         api.MapPut("/modules/{key}/units", async (string key, SetModuleUnitsRequest body, ISender sender, CancellationToken ct) =>
                 new SetAgencyModuleResponse(key, await sender.Send(new SetAgencyModuleUnitsCommand(
                     // Limited with no unitIds is refused (400) rather than read as "no unit", which would hide the module.
-                    key, Required(body.Limited, "limited"), body.Limited == true ? body.UnitIds! : body.UnitIds ?? [], body.ExpectedVersion), ct)))
+                    key, Required(body.Limited, "limited"), body.Limited == true ? body.UnitIds! : body.UnitIds ?? [], body.ExpectedVersion,
+                    body.ConfirmRestrictedAccess), ct)))
             .WithTags("Modules")
             .WithSummary("Limit a module to members of some units, or lift the limit")
             .WithDescription("limited true with unitIds: only members of those units (and of units beneath them) hold the module's "
-                + "permissions; limited true with no units hides it from everyone; limited false lifts the limit. Core modules cannot be limited.");
+                + "permissions; limited true with no units hides it from everyone; limited false lifts the limit. Core modules cannot be limited. "
+                + ApiProblems.ConfirmationNote);
 
         api.MapPut("/records/{type}/{id:guid}/owning-unit", async Task<IResult> (string type, Guid id, SetOwningUnitRequest body, ISender sender,
                 IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>

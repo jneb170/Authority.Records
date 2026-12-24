@@ -41,16 +41,18 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
     private readonly Roles.ISeparationOfDuties _separation;
+    private readonly IAgencyModules? _modules;
 
     public PreviewAgencyConfigurationImportHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        Roles.ISeparationOfDuties separation, ICurrentUserContext? currentUser = null)
+        Roles.ISeparationOfDuties separation, ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
         _separation = separation;
         _currentUser = currentUser;
+        _modules = modules;
     }
 
     public async Task<ConfigurationImportPreview> Handle(PreviewAgencyConfigurationImportQuery request, CancellationToken cancellationToken)
@@ -59,17 +61,23 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
         var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
 
+        // A row that opens restricted access says so, since approving the plan confirms it (1.3R, R10).
+        var preview = plan.Preview with
+        {
+            Rows = ImportAgencyConfigurationHandler.WithConfirmations(plan.Preview.Rows, target, _agencyRoles, _modules, agencyId),
+        };
+
         // A role change a separation rule the agency enforces refuses (roadmap 1.3 PR 7c) is shown refused, with the rule's
         // words, on each role row the import would change, as the import refuses them all (it checks them together).
         if (await ImportAgencyConfigurationHandler.SeparationRefusalAsync(_dbContext, _separation, agencyId, plan.Roles, cancellationToken)
             is not { } refused)
-            return plan.Preview;
+            return preview;
         var changed = plan.Roles.Select(r => r.Role).ToHashSet(StringComparer.Ordinal);
-        var rows = plan.Preview.Rows
+        var rows = preview.Rows
             .Select(r => r.Section == ConfigurationSections.Roles && changed.Contains(r.Key) && r.Kind != ImportRowKind.Refused
                 ? r with { Kind = ImportRowKind.Refused, Reason = refused.Message }
                 : r)
             .ToList();
-        return plan.Preview with { Rows = rows, CanImport = false };
+        return preview with { Rows = rows, CanImport = false };
     }
 }

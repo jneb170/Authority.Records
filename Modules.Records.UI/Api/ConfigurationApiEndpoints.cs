@@ -43,13 +43,15 @@ public static class ConfigurationApiEndpoints
             .WithDescription("The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 "
                 + "with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused "
                 + "the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is; "
-                + "for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. The change is audited with the old and new value.");
+                + "for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. The change is audited with the old and new value. "
+                + ScopeConfirmationNote);
 
         configuration.MapDelete("/settings/{key}", ResetAsync)
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take the agency's own value of one setting away")
             .WithDescription("Removes the agency's value, so its region's applies from then on, or the recommended default where the region has none. A required setting "
-                + "(required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.");
+                + "(required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited. "
+                + ScopeConfirmationNote);
 
         configuration.MapGet("/export", ExportAsync)
             .WithSummary("The agency's configuration as a file, to import into another agency")
@@ -126,15 +128,20 @@ public static class ConfigurationApiEndpoints
     private static Task<ConfigurationImportResult> ImportAsync(ImportConfigurationRequest body, ISender sender, CancellationToken ct) =>
         sender.Send(body.ToCommand(), ct);
 
+    // Roadmap 1.3R, R10: of the settings, only this one can open restricted access.
+    private const string ScopeConfirmationNote = "Taking OrganizationScope back to AgencyWide while a role holds restricted access, or a "
+        + "module limited to units, at unit or division scope is refused (422 confirmation-required; permissions names what it opens and "
+        + "opens describes each) until it is sent again with confirmRestrictedAccess true.";
+
     private static async Task<IResult> SetAsync(string key, SetSettingRequest body, ISender sender, CancellationToken ct)
     {
         await sender.Send(body.ToCommand(key), ct);
         return Results.NoContent();
     }
 
-    private static async Task<IResult> ResetAsync(string key, ISender sender, CancellationToken ct)
+    private static async Task<IResult> ResetAsync(string key, bool? confirmRestrictedAccess, ISender sender, CancellationToken ct)
     {
-        await sender.Send(new ResetAgencySettingCommand(key), ct);
+        await sender.Send(new ResetAgencySettingCommand(key, confirmRestrictedAccess ?? false), ct);
         return Results.NoContent();
     }
 

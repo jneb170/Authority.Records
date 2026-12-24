@@ -42,7 +42,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the notice for every agency (1.6 PR 5: `/installation/maintenance-notice`, and Super's `/installation/maintenance-notice/setting`)
 - the narrative templates of jurisdiction administrators who have left (3.11 PR 13c: Super's `/installation/former-administrators/narrative-templates`, a list of counts, and a delete per person, 422 `narrative-template.still-writes`)
 - the region's settings (3.11 PR 5: `/region/settings`, `/region/settings/{key}` and its `/preview`) and its picklists (3.11 PR 12: `/region/picklists`, `/region/picklists/{type}` and its `/preview`; an agency's change to a list the region locked is a 422 `picklist.region-locked`); a jurisdiction admin only
-- the agency's modules
+- the agency's modules (`/modules`; switching one on, and widening its unit limit, can need `confirmRestrictedAccess`, 1.3R PR 4a)
 - the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`; 1.3R PR 3a: custom and retired roles, `?includeRetired=`, `POST /roles`, `PUT /roles/{role}`, `/roles/{role}/retire` and `/reinstate`, `confirmRestrictedAccess` and the `confirmation-required`, `role-retired` and `role-in-use` codes; 3.11 PR 10: the order of the roles and the settings of a role, `/roles/settings`, `/roles/order`, `/roles/{role}/settings/{key}`)
 - the record prints and list exports
 - NIBRS
@@ -306,7 +306,7 @@ in the remarks on `ApiProblems`:
 | 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata. An attachment over the host's `Attachments:MaxUploadMegabytes` (the reader stops one byte past it, and answers Kestrel's own refusal of a longer body alike; no audit row) or over the agency's or the demo's limit (the validator's `too-large` error code, audited), both with `errors` keyed `Upload` |
 | 415 | `unsupported-media-type`, `attachment-kind-not-allowed` | A body of a type the route does not take (routing's, from `Accepts`); an attachment whose bytes are no kind the agency takes (the validator's error code, audited), with `errors` |
 | 422 | `incident.link.voided`, `incident.link.archived` | A link to or from a voided or archived incident (`IncidentLinkRefusedException`, 1.25 PR 8), with `incidentId` and `incidentRecordNumber` |
-| 422 | `confirmation-required` | A role change that gives or widens restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess: true` (roadmap 1.3R, R10), with `permissions` naming each: nothing changed |
+| 422 | `confirmation-required` | A change to a role, or to the structure (a module, its unit limit, a unit's parent, an assignment, `OrganizationScope`; 1.3R PR 4a), that gives or widens restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess: true` (roadmap 1.3R, R10), with `permissions` naming each and `opens` describing each (`permission`, `area`, `description`): nothing changed |
 | 422 | `dps-file-refused` | A DPS import's file that is not the workbook it reads, or holds rows it cannot read, or is far larger than any DPS file once unpacked (`DpsOffenseCodeFileException`, 1.25 PR 14), with the reader's message |
 | 422 | `role-retired` | A change to a retired role (roadmap 1.3R, R5): reinstate it first |
 | 422 | `attachment-limit-reached` | An upload or a restore on a record that holds as many attachments as the agency allows (1.8, D11) |

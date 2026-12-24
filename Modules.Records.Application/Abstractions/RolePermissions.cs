@@ -272,12 +272,13 @@ public static partial class RolePermissions
 
     /// <summary>
     /// Permissions a role keeps whatever the agency chooses, so the agency can always manage its users and roles:
-    /// the agency administrator always holds <see cref="Permissions.AdminUsers"/> and <see cref="Permissions.AdminRoles"/>.
+    /// the agency administrator always holds <see cref="Permissions.AdminUsers"/> and <see cref="Permissions.AdminRoles"/>, with
+    /// <see cref="Permissions.ConfigRead"/>, which the second needs (<see cref="PermissionCatalog.Requires"/>).
     /// </summary>
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> LockedByRole =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
-            [RoleNames.Admin] = Set(Permissions.AdminUsers, Permissions.AdminRoles),
+            [RoleNames.Admin] = Set(Permissions.AdminUsers, Permissions.AdminRoles, Permissions.ConfigRead),
         };
 
     /// <summary>

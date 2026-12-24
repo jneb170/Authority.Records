@@ -295,8 +295,8 @@ internal static partial class AuditLogEntryFactory
     private static string RoleShown(string key, string? displayName, IAuditIdentifierTokenizer tokenizer)
         => string.IsNullOrWhiteSpace(displayName) ? key : $"{key} (\"{Scrubbed(displayName, tokenizer)}\")";
 
-    // The restricted access a role change confirmed (1.3R, R10), ahead of the lists so truncation never cuts it; nothing when
-    // none needed it.
+    // The restricted access a change to a role or to the structure confirmed (1.3R, R10), ahead of the lists so truncation never
+    // cuts it; nothing when none needed it.
     private static string Confirmed(string[]? confirmed)
         => confirmed is { Length: > 0 } ? $" (confirmed as restricted access or limited to units: {string.Join(", ", confirmed)})" : "";
 
@@ -536,7 +536,8 @@ internal static partial class AuditLogEntryFactory
                     $"Configuration {set.Key} {(nowLocked ? "locked against roles' and people's own" : "unlocked")} at \"{set.Value}\".{by}");
             return set.PreviousValue is null
                 ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} {also}set to \"{set.Value}\".{by}")
-                : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} {also}changed from \"{set.PreviousValue}\" to \"{set.Value}\".{by}");
+                : new AuditLogMetadata("Warning", "Configuration", "Updated", Truncate(
+                    $"Configuration {set.Key} {also}changed from \"{set.PreviousValue}\" to \"{set.Value}\"{Confirmed(set.Confirmed)}.{by}", AuditMessageMaxLength));
         }
 
         // A print or export of records (1.7): what, how, and the output number printed on the paper.
@@ -798,7 +799,7 @@ internal static partial class AuditLogEntryFactory
         {
             var name = ModuleCatalog.Find(module.ModuleKey)?.Name ?? module.ModuleKey;
             return new AuditLogMetadata("Warning", "Module", module.IsEnabled ? "SwitchedOn" : "SwitchedOff",
-                $"Module {name} switched {(module.IsEnabled ? "on" : "off")}.");
+                Truncate($"Module {name} switched {(module.IsEnabled ? "on" : "off")}{Confirmed(module.Confirmed)}.", AuditMessageMaxLength));
         }
 
         // Picklist changes (roadmap 1.26): which item, of which picklist, and what it was before.
@@ -833,7 +834,7 @@ internal static partial class AuditLogEntryFactory
                     Truncate($"Unit default restriction changed: {Scrubbed(unit.Description, tokenizer)}.", AuditMessageMaxLength));
             var severity = unit.Change is OrgUnitChanges.Deactivated or OrgUnitChanges.Moved ? "Warning" : "Information";
             return new AuditLogMetadata(severity, "Unit", unit.Change,
-                Truncate($"Unit {unit.Change.ToLowerInvariant()}: {Scrubbed(unit.Description, tokenizer)}.", AuditMessageMaxLength));
+                Truncate($"Unit {unit.Change.ToLowerInvariant()}{Confirmed(unit.Confirmed)}: {Scrubbed(unit.Description, tokenizer)}.", AuditMessageMaxLength));
         }
 
         // Evidence storage locations (1.11, D10): the code and kind, and an update's changed fields; never a name or address
@@ -947,7 +948,7 @@ internal static partial class AuditLogEntryFactory
         if (domainEvent is PersonnelAssignmentChangedDomainEvent assignment)
         {
             return new AuditLogMetadata("Warning", "Assignment", assignment.Change,
-                Truncate($"{Scrubbed(assignment.Description, tokenizer)}.", AuditMessageMaxLength));
+                Truncate($"{Scrubbed(assignment.Description, tokenizer)}{Confirmed(assignment.Confirmed)}.", AuditMessageMaxLength));
         }
 
         // A badge number is printed on every report the person is named on from now (officers of record), so its change is
@@ -984,7 +985,7 @@ internal static partial class AuditLogEntryFactory
                 { Length: 0 } => "limited to no unit, so hidden from everyone",
                 var ids => $"limited to {ids.Length} unit(s)",
             };
-            return new AuditLogMetadata("Warning", "Module", "UnitsChanged", $"Module {name} {what}.");
+            return new AuditLogMetadata("Warning", "Module", "UnitsChanged", Truncate($"Module {name} {what}{Confirmed(limited.Confirmed)}.", AuditMessageMaxLength));
         }
 
         if (domainEvent is PicklistCodeTableImportedDomainEvent imported)
@@ -1008,7 +1009,7 @@ internal static partial class AuditLogEntryFactory
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
                 SettingsCatalog.Find(deleted.Key) is null
                     ? $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); it is not a setting."
-                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\"{(deleted.WasLocked ? ", locked" : string.Empty)}).{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
+                    : Truncate($"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\"{(deleted.WasLocked ? ", locked" : string.Empty)}){Confirmed(deleted.Confirmed)}.{(deleted.Imported ? " By import of a configuration file." : string.Empty)}", AuditMessageMaxLength));
         }
 
         // NIBRS exceptional clearance (DE 4, DE 5): the code, date and reason, and the case behind it.
