@@ -20,6 +20,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import type { AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { restrictionKeys } from '../../api/restrictions';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -364,6 +365,8 @@ export function useCitationEditing(
       try {
         const updated = await saveCitation(citation.id, body);
         if (updated) queryClient.setQueryData(citationKeys.detail(citation.id), updated);
+        // Another person cited may be a juvenile, which marks the citation (Juvenile): the line at its top says so.
+        void queryClient.invalidateQueries({ queryKey: restrictionKeys.marks('citations', citation.id) });
         // The issue checklist, charges and incidents are under the detail key: all read again.
         await queryClient.invalidateQueries({ queryKey: citationKeys.all });
         let savedVersion: string | null = updated?.version ?? null;

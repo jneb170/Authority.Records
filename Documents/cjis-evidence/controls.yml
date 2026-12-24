@@ -218,6 +218,7 @@ controls:
       - test: AgencyIsolationTests.Other_agency_cannot_see_or_change_incidents_arrests_or_citations
       - test: SessionAgencyOnEveryRequestTests.Every_signed_in_request_has_its_agency_resolved_and_checked
       - test: RecordVisibilityCoverageTests.Every_read_of_a_restrictable_read_model_applies_WhereVisibleTo_unless_listed
+      - test: RecordRestrictionLedgerTests.Who_only_took_part_in_a_record_is_told_it_is_marked_and_not_why_by_whom_or_who_else_may_look
       - test: AuthApiTests.A_role_given_or_taken_counts_at_the_next_request_of_the_same_session
 
   - id: "AC-3(14)"
@@ -826,7 +827,8 @@ controls:
     stops_at: >-
       Released copies and public outputs are logged with who asked and what left. The interface engine writes the
       recipient with its ORI, the record and the fields in its ledger and in the audit trail before a message leaves, and
-      what was held back; who holds the permission for it reads and prints both. What was sent is kept encrypted for the
+      what was held back; who holds the permission for it reads and prints both, and who also answers for the court order
+      register checks what a system has against what may go to it now. What was sent is kept encrypted for the
       agency's period and opened under a permission of its own, with an audit row. A connector to a jail's system is built, and the server allows it no traffic yet. The application
       is connected to no state system, and validating the requestor is the agency's.
     closed_by: [1G.1, O15]
@@ -834,6 +836,7 @@ controls:
       - test: ReleaseApiTests.A_request_is_logged_a_copy_prepared_by_one_clerk_issued_by_another_and_downloaded_as_issued
       - test: InterfaceLedgerAndDryRunTests.The_ledger_lists_what_left_and_what_was_held_back_the_latest_first
       - test: InterfaceLedgerPrintTests.It_prints_the_lines_that_were_asked_for_the_latest_first_and_nothing_that_a_record_said
+      - test: InterfaceSentAgainstDueTests.Every_difference_is_found_counted_and_listed_the_most_pressing_first_and_nothing_is_sent_or_written
       - test: OutboundDeliveryWorkerTests.An_arrest_is_sent_once_it_is_quiet_with_a_line_in_the_ledger_and_an_audit_row_and_nothing_of_it_in_a_log
       - test: InterfaceSentContentTests.Who_may_open_content_still_opens_only_what_they_may_see_now
 

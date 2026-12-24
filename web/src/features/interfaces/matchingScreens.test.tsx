@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { Connection, MappingVersion } from './api';
-import type { Crosswalk, Mapping, Preview } from './mappingApi';
+import type { Crosswalk, Mapping, OnRecent, Preview } from './mappingApi';
 import { aCadConnection, aConnection } from './testConnection';
 import { aList, aMapping, anEntry, aPreview, aSample, mappingId } from './testMapping';
 
@@ -38,6 +38,10 @@ vi.mock('../../api/agency', () => ({
 let connection: Connection;
 let versions: MappingVersion[];
 let mapping: Mapping;
+/** The versions beside the one shown, by id. */
+let others: Record<string, Mapping>;
+let onRecent: OnRecent;
+const runOnRecent = vi.fn();
 let lists: Crosswalk[];
 let preview: Preview;
 let previewFails: Error | false = false;
@@ -71,7 +75,15 @@ vi.mock('./mappingApi', async (original) => {
     ...real,
     mappingQuery: (id: string, m: string) => ({
       queryKey: real.mappingKeys.mapping(id, m),
-      queryFn: () => Promise.resolve(mapping),
+      queryFn: () => Promise.resolve(others[m] ?? mapping),
+    }),
+    onRecentQuery: (id: string, v: { id: string; revision: number }, isAskedFor: boolean) => ({
+      enabled: isAskedFor,
+      queryKey: [...real.mappingKeys.previews(id), 'recent', v.id, v.revision],
+      queryFn: () => {
+        runOnRecent(v.id);
+        return Promise.resolve(onRecent);
+      },
     }),
     sampleQuery: (id: string, s: { id: string }) => ({
       queryKey: real.mappingKeys.sample(id, s.id),
@@ -98,6 +110,7 @@ vi.mock('./mappingApi', async (original) => {
 const { MatchFieldsScreen } = await import('./MatchFieldsScreen');
 const { MatchCodesScreen } = await import('./MatchCodesScreen');
 const { SampleTestScreen } = await import('./SampleTestScreen');
+const { RecentMessagesScreen } = await import('./RecentMessagesScreen');
 const { mappingKeys } = await import('./mappingApi');
 const { ApiProblem } = await import('../../api/problems');
 
@@ -137,6 +150,7 @@ beforeEach(() => {
   connection = aCadConnection();
   mapping = aMapping();
   versions = [mapping.version];
+  others = {};
   lists = [aList()];
   preview = aPreview();
   previewFails = false;
@@ -408,6 +422,71 @@ describe('matching fields', () => {
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ search: { mapping: 'new' } }));
   });
 
+  describe('beside another version', () => {
+    const line = (to: string, from: string) => ({ to, change: 'Copy' as const, from: [from] });
+    const live = aMapping({
+      version: { id: 'v2', number: 2, status: 'Live', wentLiveUtc: '2026-12-10T15:00:00' },
+      lines: [line('reference', 'Ref'), line('title', 'Nature')],
+    });
+    const earlier = aMapping({
+      version: { number: 1, status: 'Earlier', wentLiveUtc: '2026-12-01T15:00:00' },
+      lines: [line('reference', 'Ref'), line('note', 'Remark')],
+      beforeLive: [],
+      sample: null,
+    });
+
+    it('shows what an earlier one matches another way than the live one, and brings it back as a draft', async () => {
+      mapping = earlier;
+      others = { v2: live };
+      versions = [live.version, earlier.version];
+      const { container } = await fieldsPage({ mapping: mappingId });
+      const differs = await screen.findByRole('region', { name: 'What differs from version 2, live now' });
+      const grid = await within(differs).findByRole('grid', { name: 'Fields matched another way, 2 of 6' });
+      expect(within(grid).getByText('Title').closest('[role="row"]')).toHaveTextContent('Nature: copy as it is');
+      expect(within(grid).getByText('Note').closest('[role="row"]')).toHaveTextContent('Not matched');
+      expect(within(grid).queryByText('Reference')).toBeNull();
+      expect(differs).toHaveTextContent('those of today count, whichever is live');
+      expect(screen.getByRole('link', { name: 'Try it on recent messages' })).toBeInTheDocument();
+      expect((await axe(container)).violations).toEqual([]);
+
+      calls.startDraft.mockResolvedValue(aMapping({ version: { id: 'new', number: 3, copiedFromNumber: 1 } }));
+      await userEvent.click(screen.getByRole('button', { name: 'Bring back version 1' }));
+      expect(await screen.findByText(/Version 3 is a draft copied from version 1/)).toBeInTheDocument();
+      expect(calls.startDraft.mock.calls[0]?.[2]).toBe(mappingId);
+    });
+
+    it('says that a draft is in the way of bringing one back', async () => {
+      const draft = aMapping({ version: { id: 'v3', number: 3 } });
+      mapping = earlier;
+      others = { v2: live, v3: draft };
+      versions = [draft.version, live.version, earlier.version];
+      await fieldsPage({ mapping: mappingId });
+      expect(screen.queryByRole('button', { name: /Bring back/ })).toBeNull();
+      expect(screen.getByText(/first put version 3 live or discard it/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Open the draft, version 3' })).toBeInTheDocument();
+    });
+
+    it('compares a draft with what is on the page, saved or not, and with another version when asked', async () => {
+      permissions = ['interface.read', 'interface.configure'];
+      const draft = aMapping({ version: { number: 3 }, lines: live.lines });
+      mapping = draft;
+      others = { v2: live, v1: earlier };
+      versions = [draft.version, live.version, { ...earlier.version, id: 'v1' }];
+      await fieldsPage();
+      expect(await screen.findByText('Nothing: every field is matched as in version 2.')).toBeInTheDocument();
+      const box = screen.getByRole('textbox', { name: /Their field for “Title”/ });
+      await userEvent.clear(box);
+      await userEvent.type(box, 'Type');
+      const differs = screen.getByRole('region', { name: 'What differs from version 2, live now' });
+      expect(await within(differs).findByRole('grid')).toHaveTextContent('Type: copy as it is');
+    });
+
+    it('takes no room where there is only one version', async () => {
+      await fieldsPage();
+      expect(screen.queryByRole('heading', { name: /^(Compare|What differs)/ })).toBeNull();
+    });
+  });
+
   it('lets a reader look and change nothing', async () => {
     permissions = ['interface.read'];
     await fieldsPage();
@@ -642,6 +721,90 @@ describe('matching codes', () => {
     await codesPage();
     expect(screen.queryByRole('button', { name: 'Add a code to Kind of item' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Add a code to Call type' })).toBeInTheDocument();
+  });
+});
+
+describe('a version on recent messages', () => {
+  const recentPage = () => open(RecentMessagesScreen, 'Try it on recent messages');
+  beforeEach(() => {
+    onRecent = {
+      mappingId,
+      number: 2,
+      comparedWith: 1,
+      messages: 12,
+      oldestUtc: '2026-12-20T20:30:00',
+      mapped: 9,
+      held: 2,
+      skipped: 0,
+      notRead: 1,
+      same: 6,
+      different: 3,
+      heldOnlyNow: 2,
+      heldOnlyLive: 0,
+      fields: [{ field: 'title', name: 'Title', messages: 3 }],
+      heldFor: [{ cause: 'UnmatchedCode', reason: 'Kind has a code nobody has answered', messages: 2 }],
+      examples: [
+        {
+          messageId: '0f0f0f0f-0000-4000-8000-0000000000d1',
+          receivedUtc: '2026-12-23T15:00:00',
+          liveOutcome: 'Mapped',
+          nowOutcome: 'Mapped',
+          reason: null,
+          changes: [{ item: 1, field: 'title', name: 'Title', live: 'THEFT', now: null }],
+        },
+      ],
+      leftOut: 1,
+    };
+    mapping = aMapping({ version: { number: 2 }, beforeLive: [] });
+    versions = [mapping.version];
+  });
+
+  it('says first what would newly be held, then the fields, and shows a message as both versions make it', async () => {
+    const { container } = await recentPage();
+    expect(await screen.findByText('2 of 11 recent messages would be held that version 1 takes')).toBeInTheDocument();
+    expect(screen.getByText(/Messages since Dec 20, 2026, 14:30/)).toBeInTheDocument();
+    expect(screen.getByText('Fields that come out another way: Title (3).')).toBeInTheDocument();
+    expect(screen.getByText('Kind has a code nobody has answered (2)')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Match codes' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: 'Title THEFT Empty' })).toBeInTheDocument();
+    expect(screen.getByText(/1 more was left out: you may not see what it is about\./)).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Put version 2 live' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('2 of 11 recent messages would be held');
+  });
+
+  it('is not run for who may open no such message: it says why, and offers the test with a sample', async () => {
+    mapping = { ...mapping, recentRefusal: 'It reads them. This takes call.remarks.' };
+    await recentPage();
+    expect(await screen.findByText('It reads them. This takes call.remarks.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Test it with a sample of your own' })).toBeInTheDocument();
+    expect(runOnRecent).not.toHaveBeenCalled();
+  });
+
+  it('runs once when it opens, and again only when asked', async () => {
+    await recentPage();
+    await waitFor(() => expect(runOnRecent).toHaveBeenCalledExactlyOnceWith(mappingId));
+    await userEvent.click(await screen.findByRole('button', { name: 'Run it again' }));
+    await waitFor(() => expect(runOnRecent).toHaveBeenCalledTimes(2));
+  });
+
+  it('is not run by itself on the version it was put live as, and says so beside the way to', async () => {
+    await recentPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Put version 2 live' }));
+    calls.putLive.mockResolvedValue(
+      aMapping({
+        version: { ...mapping.version, status: 'Live', revision: mapping.version.revision + 1 },
+        beforeLive: [],
+      }),
+    );
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Put it live' }));
+    expect(await screen.findByText(/Version 2 is live/)).toBeInTheDocument();
+    expect(screen.getByText('The version has changed since it was tried.')).toBeInTheDocument();
+    expect(screen.queryByText(/live now/)).toBeNull();
+    expect(runOnRecent).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Run it again' }));
+    await waitFor(() => expect(runOnRecent).toHaveBeenCalledTimes(2));
   });
 });
 

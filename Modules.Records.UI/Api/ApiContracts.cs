@@ -2078,7 +2078,10 @@ public sealed record RestrictRecordRequest(string? Category, string? Reason);
 public sealed record LiftRecordRestrictionRequest(string? Reason);
 
 /// <summary>Body of <c>PUT /api/v1/records/{type}/{id}/access-list</c> (roadmap 1.3, PR 4c): the whole list.</summary>
-public sealed record SetRecordAccessListRequest(IReadOnlyList<Guid>? UserIds, IReadOnlyList<Guid>? UnitIds);
+/// <param name="FromUserIds">The users on the list as it was read; when given, a list changed since is refused (409).</param>
+/// <param name="FromUnitIds">The units on the list as it was read, the same way.</param>
+public sealed record SetRecordAccessListRequest(IReadOnlyList<Guid>? UserIds, IReadOnlyList<Guid>? UnitIds,
+    IReadOnlyList<Guid>? FromUserIds = null, IReadOnlyList<Guid>? FromUnitIds = null);
 
 /// <summary>Body of <c>PUT /api/v1/units/{unitId}/default-restriction</c> (roadmap 1.3, PR 4c).</summary>
 /// <param name="Category"><c>Sensitive</c> or <c>Internal</c>; null or empty clears the unit's default.</param>

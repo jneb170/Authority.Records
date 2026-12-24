@@ -12,6 +12,9 @@ export type LedgerOutcome = LedgerLine['outcome'];
 export type WithheldReason = LedgerLine['reasons'][number]['reason'];
 export type SentContent = components['schemas']['InterfaceSentContentDto'];
 export type DeliveryRecord = components['schemas']['InterfaceDeliveryRecordDto'];
+export type SentAgainstDue = components['schemas']['InterfaceSentAgainstDueDto'];
+export type SentDifference = SentAgainstDue['records'][number];
+export type DifferenceKind = SentDifference['difference'];
 export type FailureCause = NonNullable<DeliveryRecord['cause']>;
 
 /** Which lines are asked for, by the page and by its print. */
@@ -59,6 +62,8 @@ const ledgerKeys = {
   all: ['interface-ledger'] as const,
   list: (c: LedgerChoices, page: number, size: number) => ['interface-ledger', c, page, size] as const,
   content: (line: string) => ['interface-sent-content', line] as const,
+  againstDue: (connection: string, from: string, to: string) =>
+    ['interface-sent-against-due', connection, from, to] as const,
   records: (p: DeliveryRecordsParams) => ['interface-deliveries', 'records', p] as const,
 };
 
@@ -151,6 +156,23 @@ export const deliveryRecordsQuery = (p: DeliveryRecordsParams) =>
       ),
     placeholderData: keepPreviousData,
     refetchOnMount: 'always',
+  });
+
+/** What a connection was sent over some days against what its live rule sends now. Each look is recorded, so it is read when asked for. */
+export const sentAgainstDueQuery = (connection: string, from: string, to: string) =>
+  queryOptions({
+    queryKey: ledgerKeys.againstDue(connection, from, to),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/interfaces/connections/{id}/sent-against-due', {
+          signal,
+          params: { path: { id: connection }, query: { from, to } },
+        }),
+      ),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 
 export const sendRecordAgain = (connection: string, recordType: string, recordId: string) =>

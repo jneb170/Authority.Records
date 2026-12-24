@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -31,6 +32,7 @@ namespace Modules.Records.Application.Interfaces.Connections;
 /// while there is longer to go, for a connection that is not live or paused, and where a person revoked the last one that worked.
 /// </param>
 /// <param name="SecretEndsUtc">The same for the secret the connection signs what it sends with (PR 13): from then on nothing is sent.</param>
+/// <param name="RecordCallsLeftOut">What the other system says of records of ours is in none of the counts, nor in the last message; see <see cref="InterfaceMessagePageDto"/>.</param>
 public sealed record InterfaceConnectionActivityDto(
     Guid ConnectionId,
     bool TestMode,
@@ -42,7 +44,8 @@ public sealed record InterfaceConnectionActivityDto(
     int Failed,
     int CodesToAnswer,
     DateTime? KeyEndsUtc,
-    DateTime? SecretEndsUtc);
+    DateTime? SecretEndsUtc,
+    bool RecordCallsLeftOut);
 
 /// <summary>
 /// The traffic of each of the agency's connections, retired ones included, in counts. Counts only, so <c>interface.read</c>
@@ -58,7 +61,7 @@ public sealed record InterfaceConnectionActivityDto(
 [Audited(AuditKind.Reference)]
 public sealed record GetInterfaceActivityQuery : IRequest<IReadOnlyList<InterfaceConnectionActivityDto>>;
 
-public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, TimeProvider clock)
     : IRequestHandler<GetInterfaceActivityQuery, IReadOnlyList<InterfaceConnectionActivityDto>>
 {
     /// <summary>From this many days before a live key ends, people are told: another agency's change takes weeks.</summary>
@@ -77,10 +80,11 @@ public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenan
 
         var connections = await db.InterfaceConnections.AsNoTracking()
             .Where(c => c.AgencyId == agencyId)
-            .Select(c => new { c.Id, c.Status })
+            .Select(c => new { c.Id, c.Status, c.ConnectorKey })
             .ToListAsync(cancellationToken);
         var traffic = await db.InterfaceMessages.AsNoTracking()
             .Where(m => m.AgencyId == agencyId && m.ReceivedUtc >= from && (!m.TestMode || m.ReceivedUtc >= testFrom))
+            .ToldTo(db.Access)
             .GroupBy(m => new { m.ConnectionId, m.TestMode })
             .Select(g => new
             {
@@ -116,7 +120,8 @@ public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenan
                 var t = traffic.FirstOrDefault(m => m.ConnectionId == c.Id && m.TestMode == test);
                 return new InterfaceConnectionActivityDto(c.Id, test, test ? testDays : days, t?.Last, t?.Today ?? 0, t?.Waiting ?? 0, t?.Held ?? 0,
                     t?.Failed ?? 0, codes.GetValueOrDefault(c.Id), KeyEnds(c.Id, c.Status),
-                    c.Status is InterfaceConnectionStatus.Live or InterfaceConnectionStatus.Paused && secrets.TryGetValue(c.Id, out var ends) ? ends : null);
+                    c.Status is InterfaceConnectionStatus.Live or InterfaceConnectionStatus.Paused && secrets.TryGetValue(c.Id, out var ends) ? ends : null,
+                    !test && InterfaceMessageReading.LeavesCallsOut(db.Access, registry, [c.ConnectorKey]));
             })
             .ToList();
 

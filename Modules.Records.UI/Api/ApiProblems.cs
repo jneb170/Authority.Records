@@ -494,6 +494,10 @@ public static class ApiProblems
         DomainException { Code: Modules.Records.Application.Evidence.Locations.EvidenceDefaults.ChangedMeanwhileCode } seeded =>
             Problem(StatusCodes.Status409Conflict, seeded.Code, "Changed meanwhile", seeded.Message),
 
+        // A record's access list is no longer the one the change started from (roadmap 1.3R PR 10): read it again.
+        DomainException { Code: Modules.Records.Application.Restrictions.RecordAccessListCodes.Changed } listed =>
+            Problem(StatusCodes.Status409Conflict, listed.Code, "Changed meanwhile", listed.Message),
+
         // A second count of a location one is already open of (roadmap 1.11, D19): open it when that one is completed or cancelled.
         DomainException { Code: Modules.Records.Application.Evidence.Inventories.EvidenceInventoryCodes.AlreadyOpen } counted =>
             Problem(StatusCodes.Status409Conflict, counted.Code, "Count already open", counted.Message),

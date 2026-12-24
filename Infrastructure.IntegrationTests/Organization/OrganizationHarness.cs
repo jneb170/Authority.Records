@@ -351,6 +351,10 @@ public abstract class OrganizationHarness : IDisposable
         public void AddNameless(Guid userId, Guid agencyId, string signInName, string role)
             => _users.Add((userId, agencyId, new AgencyUserDto(userId, signInName, null, true, [role], HasName: false, JurisdictionId: JurisdictionId)));
 
+        /// <summary>A member of the agency whose account is switched off.</summary>
+        public void AddInactive(Guid userId, Guid agencyId, string name, string role)
+            => _users.Add((userId, agencyId, new AgencyUserDto(userId, name, null, false, [role], JurisdictionId: JurisdictionId)));
+
         /// <summary>A member of the agency whose account is of another jurisdiction, which cannot work in it.</summary>
         public void AddFromAnotherJurisdiction(Guid userId, Guid agencyId, string name, string role)
             => _users.Add((userId, agencyId, new AgencyUserDto(userId, name, null, true, [role], JurisdictionId: Guid.NewGuid())));
