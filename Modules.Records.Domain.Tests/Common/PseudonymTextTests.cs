@@ -94,6 +94,11 @@ public sealed class PseudonymTextTests
     [InlineData("John Smith2 struck Smith2.", "John Smith2 struck [Withheld]2.")]
     [InlineData("12/01/26John Smith ran.", "12/01/26John Smith ran.")]
     [InlineData("Marys2 ran.", "Marys2 ran.")]
+    // Inside his name it can part two people's, or be a date's.
+    [InlineData("I spoke to John1 Smith then fell.", "I spoke to John1 [Withheld] then fell.")]
+    [InlineData("Ms. Smith, 2John ran.", "Ms. [Withheld], 2John ran.")]
+    [InlineData("I met Smith, May2026.", "I met [Withheld], May2026.")]
+    [InlineData("On 12May Smith ran.", "On 12May [Withheld] ran.")]
     public void A_figure_typed_onto_a_name_is_no_part_of_it(string text, string printed)
     {
         var terms = new ProtectedTerm[]
@@ -104,7 +109,7 @@ public sealed class PseudonymTextTests
             new("Smith", IsPhone: false, null, IsExact: true, IsShared: true),
         };
 
-        Assert.Equal(printed, PseudonymText.Substitute(text, terms, ["John Smith"]));
+        Assert.Equal(printed, PseudonymText.Substitute(text, terms, ["John Smith", "Smith, John", "May Smith", "Smith, May"]));
     }
 
     [Fact]
@@ -158,6 +163,7 @@ public sealed class PseudonymTextTests
     [InlineData("June 1, 1980Mary", "[Withheld]Mary")]
     [InlineData("01JUN1980Mary", "[Withheld]Mary")]
     [InlineData("DOB06/01/1980", "DOB[Withheld]")]
+    [InlineData("DOBJune 1, 1980", "DOB[Withheld]")]
     [InlineData("DOB1June1980", "DOB[Withheld]")]
     [InlineData("DOB106/01/1980", "DOB106/01/1980")]
     public void A_date_of_birth_with_letters_typed_onto_it_is_withheld(string text, string printed)

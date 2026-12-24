@@ -60,6 +60,16 @@ public sealed class ReleaseSpanFinderTests
     public void A_date_or_a_measure_is_no_name_with_a_figure_typed_onto_it(string name, string text, int found) =>
         Assert.Equal(found, ReleaseSpanFinder.Find(text, Texas, [new(name, false, null)], []).Count);
 
+    /// <summary>The same beside another name of theirs: "[A.B.]2026" would say that it is a month.</summary>
+    [Theory]
+    [InlineData("I met Garcia, June2026.", "I met [A.B.], June2026.")]
+    [InlineData("On 01June2026, Garcia ran.", "On 01June2026, [A.B.] ran.")]
+    [InlineData("On 01June, Garcia ran.", "On 01June, [A.B.] ran.")]
+    [InlineData("12/01/26June Garcia ran.", "12/01/26[A.B.] ran.")]
+    [InlineData("June2 Garcia ran.", "[A.B.] ran.")]
+    public void A_date_beside_a_name_is_no_part_of_it(string text, string printed) =>
+        Assert.Equal(printed, Redact(text, [new("Garcia", false, "A.B."), new("June", false, "A.B."), new("June Garcia", false, "A.B."), new("Garcia June", false, "A.B.")]));
+
     /// <summary>A line that itself begins or ends with a figure has no other beside it.</summary>
     [Theory]
     [InlineData("FM 544", "On FM 5441.", false)]
@@ -501,6 +511,7 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Luis\u2013John Garcia ran.")]
     [InlineData("Luis\u00ADJohn Garcia ran.")]
     [InlineData("Luis\u200B John Garcia ran.")]
+    [InlineData("Luis\u00B2 John Garcia ran.")]
     [InlineData("Luis-\nJohn Garcia ran.")]
     [InlineData("Luis/John Garcia ran.")]
     [InlineData("Luis a/k/a John Garcia ran.")]
@@ -540,9 +551,17 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Then Austin Garcia ran.", true)]
     [InlineData("AUSTIN GARCIA RAN.", true)]
     [InlineData("austin garcia ran.", true)]
+    // With a figure typed onto it, the end of a date or a time, or what the figure counts.
+    [InlineData("In 2026Austin Garcia was struck.", false)]
+    [InlineData("12/01/26Austin Garcia ran.", true)]
+    [InlineData("On 12May Garcia was struck.", false)]
+    [InlineData("12/01/26May Garcia ran.", true)]
+    [InlineData("He waited 15min Garcia left.", false)]
+    [InlineData("HE WAITED 15MIN GARCIA LEFT.", false)]
+    [InlineData("12/01/26Min Garcia ran.", true)]
     public void A_first_name_that_is_an_ordinary_word_is_told_from_one(string text, bool isName)
     {
-        var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["Chase Garcia", "Will Garcia", "May Garcia", "Austin Garcia", "Van Garcia"], IsMarias).Settled();
+        var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["Chase Garcia", "Will Garcia", "May Garcia", "Austin Garcia", "Van Garcia", "Min Garcia"], IsMarias).Settled();
 
         Assert.Equal(isName ? (1, 0) : (0, 1), (finds.InOthersNames.Count, finds.Shared.Count));
     }

@@ -52,21 +52,20 @@ internal static class ReleaseWholeNames
 
     /// <summary>
     /// The name as it is given, any case, on one line with nothing but spaces between its words (and the full stop of an initial or an abbreviation): "I
-    /// spoke to John. Garcia left" is not his name. A figure typed onto its end is no part of it ("John Garcia2"), as in the search for a protected person's.
+    /// spoke to John. Garcia left" is not his name. A figure typed onto its end is no part of it ("John Garcia2"), as in the search for a protected person's, and "12May Garcia"
+    /// and "15MIN GARCIA" are a date and a time before the surname.
     /// </summary>
     private static Regex Pattern(string name)
     {
-        name = name.Trim();
-        var figure = (Before: char.IsLetter(name[0]) ? "" : @"\p{N}", Behind: char.IsLetter(name[^1]) ? "" : @"\p{N}");
-        var words = ReleaseSpanFinder.FoldApostrophes(name).Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
-            .Select(word => word.TrimEnd('.') is var bare && (bare.Length == 1 || bare.Length < word.Length) ? Regex.Escape(bare) + @"\.?" : Regex.Escape(word));
-        return new Regex($@"(?<![\p{{L}}\p{{M}}{figure.Before}]|\p{{L}}-){string.Join(@"\p{Zs}{1,3}", words)}(?![\p{{L}}\p{{M}}{figure.Behind}]|-\p{{L}})",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+        var parts = ReleaseSpanFinder.FoldApostrophes(name).Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        var words = parts.Select(word => word.TrimEnd('.') is var bare && (bare.Length == 1 || bare.Length < word.Length) ? Regex.Escape(bare) + @"\.?" : Regex.Escape(word));
+        return new Regex($@"(?<![\p{{L}}\p{{M}}]|\p{{L}}-){ReleaseSpanFinder.NoFigureBefore(parts[0])}{string.Join(@"\p{Zs}{1,3}", words)}"
+            + $@"{ReleaseSpanFinder.NoFigureBehind(parts[^1])}(?![\p{{L}}\p{{M}}]|-\p{{L}})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     }
 
-    // A preposition before a place or a month, in which "Austin Garcia" can be the city and somebody else.
+    // A preposition before a place or a month, in which "Austin Garcia" can be the city and somebody else ("in 2026Austin Garcia was struck").
     private static readonly Regex BeforePlaceOrTime = new(
-        @"(?<!\p{L})(?:in|near|around|outside|from|to|toward|towards|through|at|of|for|leaving|visiting|since|until|till|by|before|after|during|last|next|this|early|late|mid|every)\s+$",
+        @"(?<!\p{L})(?:in|near|around|outside|from|to|toward|towards|through|at|of|for|leaving|visiting|since|until|till|by|before|after|during|last|next|this|early|late|mid|every)\s+\p{N}*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
 
     /// <summary>
@@ -169,9 +168,9 @@ internal static class ReleaseWholeNames
         for (; Has(at) && !IsOfWord(At(at)); at += step)
         {
             var c = At(at);
-            if (char.IsNumber(c))
+            if (char.IsDigit(c))
             {
-                while (Has(at + step) && char.IsNumber(At(at + step)))
+                while (Has(at + step) && char.IsDigit(At(at + step)))
                     at += step;
                 if (!Has(at + step) || !IsOfWord(At(at + step)))
                     return null;
@@ -209,7 +208,7 @@ internal static class ReleaseWholeNames
             at += step;
         var word = (step > 0 ? text[end..at] : text[at..end]).Trim('\'', '-');
         // A figure typed onto a whole word makes no label of it: "Lopez2", "12/01/26Luis".
-        if (word.Length == 1 && (isFigured || (Has(at) && (char.IsNumber(At(at)) || At(at) == '/'))))
+        if (word.Length == 1 && (isFigured || (Has(at) && (char.IsDigit(At(at)) || At(at) == '/'))))
             return null;
         return word.Length == 0 ? null : (word, at, hasStop || (step > 0 && Has(at) && At(at) == '.'), isFigured);
     }
