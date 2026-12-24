@@ -59,7 +59,7 @@ public sealed class UnlinkArrestFromIncidentHandler : IRequestHandler<UnlinkArre
         if (arrest.PrimaryIncidentId == request.IncidentId)
             _dbContext.TouchConcurrencyToken(arrest);
         else
-            await ArrestPseudonyms.LeaveIncidentsAsync(_dbContext, _currentUser, arrest.Id, [request.IncidentId], cancellationToken);
+            await ArrestPseudonyms.LeaveIncidentsAsync(_dbContext, _currentUser, arrest, [request.IncidentId], cancellationToken);
 
         link.Unlink(userId);
         _dbContext.IncidentArrestLinks.Remove(link);

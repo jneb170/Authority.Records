@@ -239,8 +239,9 @@ internal static class RecordRestrictionStamper
                 case CitationNameSnapshot snapshot:
                     touched.Citations.Add(snapshot.CitationId);
                     break;
+                // One that keeps the arrest on an incident hidden from the user is no part of theirs in that incident (D44, roadmap 1.27).
                 case IncidentArrestLink link:
-                    touched.Add(RestrictableRecordTypes.Incident, link.IncidentId, hasUser);
+                    touched.Add(RestrictableRecordTypes.Incident, link.IncidentId, hasUser && !link.KeepsHiddenIncident);
                     touched.Add(RestrictableRecordTypes.Arrest, link.ArrestId, hasUser);
                     touched.CaseIncidents.Add(link.IncidentId);
                     break;

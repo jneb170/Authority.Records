@@ -6,6 +6,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Commands.ReleaseArrestLock;
+using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
+using Modules.Records.Application.Arrests.Review;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
@@ -156,6 +159,38 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         Assert.All(searches, r => Assert.False(ShowsTrueName(rows[r.Id])));
         foreach (var text in new[] { Surname, "Alma Pseudovictim" })
             Assert.DoesNotContain(await RowsAsync(text), r => searches.Any(s => s.Id == r.Id));
+    }
+
+    /// <summary>
+    /// The arrest's own rows keep their text (the rulings of 7 December), but for what was typed in its review, which its screens show under
+    /// the incident's pseudonyms since the owner's ruling of 24 December: why an approved report was changed or its lock taken over, and what a
+    /// reviewer wrote, which only a refused attempt's row holds.
+    /// </summary>
+    [Fact]
+    public async Task What_was_typed_in_an_arrests_review_is_withheld_as_its_screens_hide_it()
+    {
+        var report = await ReportAsync();
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == report.ArrestId).ExecuteUpdateAsync(u => u
+                .SetProperty(a => a.Status, RecordStatus.Open).SetProperty(a => a.ReviewStatus, ReviewStatuses.Approved));
+        await Send(new StartArrestAmendmentCommand(report.ArrestId, "Alma Pseudovictim called with a correction."));
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Supervisor, Holder);
+        await Send(new TakeOverArrestLockCommand(report.ArrestId, "Alma Pseudovictim is waiting."));
+        await Send(new ReleaseArrestLockCommand(report.ArrestId));
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new ReturnArrestReportCommand(report.ArrestId, Guid.NewGuid(), "Ask Alma Pseudovictim.")));
+        ActAs(UserA, AgencyA);
+
+        var typed = (await RowsAsync()).Where(r => r.AggregateId == report.ArrestId && AuditLogPseudonyms.ArrestReviewRows.Contains(r.EventType)).ToList();
+        // The amendment, the takeover and the amendment it opened.
+        Assert.Equal(3, typed.Count(ShowsTrueName));
+        ActInRole(RoleNames.Command);
+        var rows = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.All(typed, r => Assert.True(rows[r.Id].VictimPseudonymWithheld, r.EventType));
+        Assert.DoesNotContain(rows.Values, ShowsTrueName);
+        await NeverFoundByTheirMessageAsync(typed.Where(ShowsTrueName).ToList());
+        // The rest of the arrest's own rows read in full.
+        Assert.Contains(rows.Values, r => r.AggregateId == report.ArrestId && !r.VictimPseudonymWithheld && r.RecordType == "Arrest");
     }
 
     [Fact]

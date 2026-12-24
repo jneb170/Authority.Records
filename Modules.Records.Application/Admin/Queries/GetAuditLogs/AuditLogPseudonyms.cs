@@ -1,11 +1,15 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
+using Modules.Records.Application.Arrests.Review;
 using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 
@@ -45,8 +49,9 @@ internal sealed record AuditRowRecords(
 /// arrest's incidents, or names a field contact linked to it (roadmap 1.17), whose own screen shows its texts and the reasons
 /// typed on it under the incident's pseudonyms. An arrest's and a citation's own rows keep their text unless they name the
 /// incident (an arrest created for it, a link to it), as their own screens keep the true name (the owner's rulings of
-/// 7 December 2026). The rows about name records are withheld together, whichever name they are about
-/// (<see cref="WithholdsNameRows"/>, <see cref="AuditLogNameRows"/>).
+/// 7 December 2026), but for an arrest's that hold a review comment or an amendment reason (<see cref="ArrestReviewRows"/>), which
+/// its screens show under those incidents since the ruling of 24 December. The rows about name records are withheld together,
+/// whichever name they are about (<see cref="WithholdsNameRows"/>, <see cref="AuditLogNameRows"/>).
 /// The pseudonyms, the links, the cases and the copies are read past the tenant filters, only to decide, so the super-user's
 /// viewer, which has no agency, decides the same rows; a holder's grant covers only their own agency's incidents.
 /// </remarks>
@@ -58,6 +63,18 @@ internal sealed class AuditLogPseudonyms
     /// <summary>The text shown instead of a row's own when it is tied to an incident with a pseudonym in force.</summary>
     public const string WithheldMessage =
         "A victim on this record has a pseudonym. The details are shown only to those who may see the victim's name.";
+
+    /// <summary>
+    /// The arrest's own rows that can hold what was typed in its review: why an approved report was changed, and what a reviewer wrote (the
+    /// row of the attempt keeps it where it was refused). A takeover's reason is an amendment's too, on an approved report.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> ArrestReviewRows = new HashSet<string>(StringComparer.Ordinal)
+    {
+        AuditEventTypeFormatter.FromType(typeof(ArrestAmendmentStartedDomainEvent)),
+        AuditEventTypeFormatter.FromType(typeof(LockOverriddenDomainEvent<Arrest>)),
+        nameof(StartArrestAmendmentCommand), nameof(TakeOverArrestLockCommand),
+        nameof(ApproveArrestReportCommand), nameof(ReturnArrestReportCommand),
+    };
 
     private readonly RecordAccess? _reader;
     private readonly ICurrentUserContext? _user;
@@ -146,8 +163,10 @@ internal sealed class AuditLogPseudonyms
 
         // Each row's incidents: those it names, and, for a row that is not an arrest's or a citation's own, the incidents of
         // an arrest it names (a person, narrative or vehicle on the arrest is shown under them) and of a field contact it names.
+        // So for an arrest's own row that holds what was typed in its review.
         var incidentsOf = rows.ToDictionary(r => r.Id, r => named.Of.TryGetValue(r.Id, out var ids) ? new HashSet<Guid>(ids) : []);
-        var partRows = rows.Where(r => r.RecordType != RestrictableRecordTypes.Arrest && r.RecordType != RestrictableRecordTypes.Citation).ToList();
+        var partRows = rows.Where(r => r.RecordType != RestrictableRecordTypes.Arrest && r.RecordType != RestrictableRecordTypes.Citation
+            || ArrestReviewRows.Contains(AuditEventTypeFormatter.Format(r.EventType, r.RecordType))).ToList();
         var maybeLinked = partRows.SelectMany(r => incidentsOf[r.Id]).Distinct().ToList();
         if (maybeLinked.Count > 0)
         {
