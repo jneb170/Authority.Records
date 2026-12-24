@@ -199,7 +199,10 @@ public sealed class CustomRoleTransferTests : IDisposable
         var preview = await Send(new PreviewAgencyConfigurationImportQuery(file));
         var given = preview.Rows.Where(r => r.Kind is ImportRowKind.Add or ImportRowKind.Change).ToList();
         Assert.Equal(["Dispatcher", "Night sergeant"], given.Select(r => r.Title).Order(StringComparer.Ordinal));
-        Assert.All(given, r => Assert.Contains("Importing it confirms restricted access this role is given", r.Reason));
+        // First on the row, before anything it says of the file.
+        Assert.All(given, r => Assert.StartsWith("Importing it confirms restricted access this role is given", r.Reason));
+        Assert.EndsWith("It is based on Patrol supervisor: a reset gives it what that role holds by default, and what a later version adds to that "
+            + "default is offered to it. Its description: \"Runs the night shift\"", given.Single(r => r.Title == "Night sergeant").Reason);
 
         // Held to what the preview said: a plan that opens it is not the plan of someone who was not told.
         var unsaid = await Send(new PreviewAgencyConfigurationImportQuery(file with
@@ -285,7 +288,8 @@ public sealed class CustomRoleTransferTests : IDisposable
         // B has neither: the retired one is not made. Then B has both, retired the other way round: both are left as they are.
         ActIn(AgencyB);
         var preview = await Send(new PreviewAgencyConfigurationImportQuery(file));
-        Assert.Equal(ImportRowKind.Skipped, preview.Rows.Single(r => r.Title == "Night sergeant").Kind);
+        var notMade = preview.Rows.Single(r => r.Title == "Night sergeant");
+        Assert.Equal((ImportRowKind.Skipped, Sergeant, "Your agency has no role of this name"), (notMade.Kind, notMade.Key, notMade.CurrentValue));
         Assert.Equal(ImportRowKind.Add, preview.Rows.Single(r => r.Title == "Day sergeant").Kind);
 
         var day = NightSergeant(AgencyB, "custom-day000000001", "Day sergeant", [Permissions.IncidentRead]);
@@ -340,6 +344,34 @@ public sealed class CustomRoleTransferTests : IDisposable
         ActIn(AgencyB);
         await RefusedAsync(Sergeant, "is not one of this agency's roles");
         await RefusedAsync("Night sergeant", "Night sergeant");
+    }
+
+    [Fact]
+    public async Task A_name_that_could_pass_for_other_roles_reads_as_one_roles_name()
+    {
+        await StoreAsync(AgencyA, NightSergeant(AgencyA, name: "Supervisor, Admin"));
+        ActIn(AgencyA);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, Sergeant));
+        var file = await Send(new ExportAgencyConfigurationQuery());
+
+        ActIn(AgencyB);
+        var takeover = (await Send(new PreviewAgencyConfigurationImportQuery(file))).Rows.Single(r => r.Key == ConfigurationKeys.LockTakeoverRoles);
+        Assert.Equal("the role \"Supervisor, Admin\"", takeover.IncomingNames);
+    }
+
+    [Fact]
+    public async Task Whoever_cannot_change_a_setting_is_told_only_the_roles_it_names()
+    {
+        await StoreAsync(AgencyA, NightSergeant(AgencyA), NightSergeant(AgencyA, Volunteer, "Internal affairs detective"));
+        ActIn(AgencyA);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, Sergeant));
+        async Task<List<string>> ChoicesAsync() => (await Send(new GetAgencySettingsQuery())).Areas.SelectMany(c => c.Settings)
+            .Single(s => s.Key == ConfigurationKeys.LockTakeoverRoles).AllowedValues.Select(c => c.Code).ToList();
+        Assert.Contains(Volunteer, await ChoicesAsync());
+
+        _actor.Role = RoleNames.Officer;
+        // The value it has and the default it would go back to.
+        Assert.Equal([RoleNames.Admin, RoleNames.Supervisor, Sergeant], (await ChoicesAsync()).Order(StringComparer.Ordinal));
     }
 
     private void ActIn(Guid agencyId) => _actor.AgencyId = agencyId;
@@ -406,6 +438,7 @@ public sealed class CustomRoleTransferTests : IDisposable
     private sealed class Actor
     {
         public Guid AgencyId { get; set; } = AgencyA;
+        public string Role { get; set; } = RoleNames.Admin;
         public Guid UserId { get; } = Guid.NewGuid();
     }
 
@@ -417,10 +450,10 @@ public sealed class CustomRoleTransferTests : IDisposable
         public void SetJurisdictionId(Guid jurisdictionId) { }
     }
 
-    /// <summary>An administrator of the agency they act in, holding what its Admin role holds there.</summary>
+    /// <summary>Somebody of the agency they act in, an administrator unless the test says otherwise, holding what that role holds there.</summary>
     private sealed class AgencyRoleUser(Actor actor, IAgencyRolePermissions roles) : ICurrentUserContext
     {
-        public bool IsInRole(string roleName) => roleName == RoleNames.Admin;
+        public bool IsInRole(string roleName) => roleName == actor.Role;
         public bool HasPermission(string permission) => roles.IsGranted(actor.AgencyId, actor.UserId, permission, IsInRole);
         public PermissionScope? ScopeOf(string permission) => roles.ScopeOf(actor.AgencyId, actor.UserId, permission, IsInRole);
         public bool IsDemoUser => false;

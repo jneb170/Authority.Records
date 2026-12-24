@@ -104,8 +104,11 @@ internal static partial class ConfigurationImportPlan
             return Row(ImportRowKind.Refused, null, refusal);
         var row = PlanRole(key, chosen, target, currentUser, planned, Row);
         return row.Kind == ImportRowKind.Refused ? row : Noted(row,
+            // Only what could be a role's name is repeated: text the file made up never reads as this application's own words.
             role.Name?.Trim() is { Length: > 0 } called && called != name
-                ? $"The file's agency calls it \"{called}\"; your agency's name for it stays." : null,
+                ? Roles.AgencyRoleNames.NameRefusal(called, key, []) is null
+                    ? $"The file's agency calls it \"{called}\"; your agency's name for it stays."
+                    : "The file gives it a name no role can have, which is not used; your agency's name for it stays." : null,
             role.Retired == true ? "It is retired in the file's agency; an import never retires a role, so yours stays in use." : null);
     }
 
@@ -122,8 +125,10 @@ internal static partial class ConfigurationImportPlan
         var name = own?.DisplayName ?? called;
         var key = own?.RoleName ?? (called.Length == 0 ? fileKey
             : Roles.AgencyRoleNames.NewCustomKeyFor(agencyId, called, k => target.HasUsedKey(k) || planned.ContainsKey(k)));
+        // A role that is not here and won't be made reads by the file's key: the one it would have had is no role's.
         ImportRow Row(ImportRowKind kind, string? incoming, string? reason = null, string? current = null) =>
-            new(ConfigurationSections.Roles, key, name.Length == 0 ? fileKey : name, kind, current, incoming, reason);
+            new(ConfigurationSections.Roles, own is null && kind != ImportRowKind.Add ? fileKey : key, name.Length == 0 ? fileKey : name, kind,
+                current ?? (own is null ? NoSuchRole : null), incoming, reason);
 
         if (called.Length == 0)
             return Row(ImportRowKind.Refused, null, "The file doesn't name this role. A role an agency made for itself is brought over by its name.");
@@ -157,10 +162,13 @@ internal static partial class ConfigurationImportPlan
         var granted = chosen.Order(StringComparer.Ordinal).ToList();
         var holds = granted.Count == 0 ? "no permissions" : Describe(granted, []);
         if (NotTheImportersToGive(new Dictionary<string, PermissionScope>(StringComparer.Ordinal), PermissionScopes.Read(chosen), currentUser) is { } notHeld)
-            return Row(ImportRowKind.Refused, holds, notHeld, NoSuchRole);
+            return Row(ImportRowKind.Refused, holds, notHeld);
         planned[key] = new RoleChange(key, name, new HashSet<string>(StringComparer.Ordinal), chosen, new NewRole(role.Description, basedOn));
         keys[fileKey] = key;
-        return Row(ImportRowKind.Add, holds, "A new role of your agency. Nobody holds it until somebody is given it.", NoSuchRole);
+        // What it is based on decides what a reset gives it and which later defaults it is offered (R8), so the importer is told.
+        return Noted(Row(ImportRowKind.Add, holds, "A new role of your agency. Nobody holds it until somebody is given it."),
+            basedOn is null ? null : $"It is based on {target.NameOf(basedOn)}: a reset gives it what that role holds by default, and what a later version adds to that default is offered to it.",
+            role.Description?.Trim() is { Length: > 0 } described ? $"Its description: \"{described}\"" : null);
     }
 
     private const string NoSuchRole = "Your agency has no role of this name";

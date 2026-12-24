@@ -813,6 +813,17 @@ public sealed class ConfigurationImportPlanTests
         Assert.Contains("an import never retires a role", row.Reason);
     }
 
+    [Theory]
+    [InlineData("Deputy\". Nothing restricted is given.")]
+    [InlineData("Deputy \u202Eelor")]
+    [InlineData("Supervisor")] // another default role's
+    public void What_no_role_could_be_called_is_not_repeated_from_the_file(string called)
+    {
+        var row = OnlyRow(new ExportedRole(RoleNames.Officer, [.. Perms(RoleNames.Officer, "-incident.write")], called));
+
+        Assert.Equal("The file gives it a name no role can have, which is not used; your agency's name for it stays.", row.Reason);
+    }
+
     [Fact]
     public void A_setting_names_the_files_roles_by_their_keys_here_and_leaves_out_one_this_agency_will_not_have()
     {

@@ -10,8 +10,8 @@ namespace Modules.Records.Application.Roles;
 /// </summary>
 public static class NamedRoles
 {
-    /// <summary>The value of a setting that names no role; never read as a role's name in a list.</summary>
-    private const string None = "None";
+    /// <summary>The value of a setting that names no role; never read as a role's name in a list, and no role may be called it.</summary>
+    internal const string None = "None";
 
     /// <summary>
     /// The key <paramref name="part"/> is, of any agency: a default role's in any letter case, or one shaped as a custom role's; null
@@ -57,11 +57,25 @@ public static class NamedRoles
 
     /// <summary>The agency's active roles to choose from (R12), each by key and labelled with its name.</summary>
     public static IReadOnlyList<SettingChoice> Choices(IAgencyRolePermissions roles, Guid agencyId) =>
-        roles.ActiveRoles(agencyId).Select(key => new SettingChoice(key, roles.NameOf(agencyId, key))).ToList();
+        roles.ActiveRoles(agencyId).Select(key => new SettingChoice(key, InAList(roles.NameOf(agencyId, key)))).ToList();
+
+    /// <summary>The keys <paramref name="values"/> name, of any agency.</summary>
+    internal static IReadOnlySet<string> KeysIn(params string?[] values) =>
+        values.OfType<string>().SelectMany(Parts).Select(KeyOf).OfType<string>().ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A role's name as it reads among others: put in quotes as one role's name where it could pass for several roles, for none
+    /// or for a key (<c>the role "Supervisor, Admin"</c>), so nobody approves a list that says less than it does. A name holds no
+    /// double quote (R4), so nothing in it can close them.
+    /// </summary>
+    public static string InAList(string name) =>
+        name.Contains(',') || name.Contains(';') || AgencyRoleNames.IsCustomKey(name)
+            || string.Equals(name, None, StringComparison.OrdinalIgnoreCase)
+            ? $"the role \"{name}\"" : name;
 
     /// <summary><paramref name="value"/> as people read it: each role by its name. What is no role of the agency reads as it is.</summary>
     public static string Shown(string value, IAgencyRolePermissions roles, Guid agencyId) =>
-        string.Join(", ", Parts(value).Select(p => roles.HasRole(agencyId, p) ? roles.NameOf(agencyId, p) : p));
+        string.Join(", ", Parts(value).Select(p => roles.HasRole(agencyId, p) ? InAList(roles.NameOf(agencyId, p)) : p));
 
     /// <summary>
     /// Why the agency cannot name one of <paramref name="keys"/> in a setting, or null when it can name them all: a role it does not
@@ -73,7 +87,7 @@ public static class NamedRoles
         var unknown = named.Where(k => !roles.HasRole(agencyId, k)).ToList();
         if (unknown.Count > 0)
             return $"{string.Join(", ", unknown)} {(unknown.Count == 1 ? "is not one" : "are not")} of this agency's roles.";
-        var retired = named.Where(roles.RetiredRoles(agencyId).Contains).Select(k => roles.NameOf(agencyId, k)).ToList();
+        var retired = named.Where(roles.RetiredRoles(agencyId).Contains).Select(k => InAList(roles.NameOf(agencyId, k))).ToList();
         return retired.Count == 0
             ? null
             : $"{string.Join(", ", retired)} {(retired.Count == 1 ? "is" : "are")} retired in this agency. Reinstate the role on the Roles page first, or leave it out.";

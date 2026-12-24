@@ -381,7 +381,8 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         static ImportRow Saying(ImportRow row, string what, IReadOnlyList<string> permissions)
         {
             var said = $"{what}: {string.Join("; ", permissions.Select(p => PermissionCatalog.Describe(p).Description))}.";
-            return row with { Reason = row.Reason is null ? said : $"{row.Reason} {said}" };
+            // First, before anything the row says of the file: it is what the importer agrees to.
+            return row with { Reason = row.Reason is null ? said : $"{said} {row.Reason}" };
         }
     }
 

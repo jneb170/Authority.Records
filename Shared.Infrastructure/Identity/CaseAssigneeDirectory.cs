@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Roles;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.Identity;
@@ -48,7 +49,7 @@ public sealed class CaseAssigneeDirectory(
             .Select(r => new CaseAssigneeDto(
                 Guid.Parse(r.User.Id),
                 string.IsNullOrWhiteSpace(r.User.FullName) ? (r.User.Email ?? r.User.UserName ?? r.User.Id) : r.User.FullName,
-                string.Join(", ", r.Roles.Select(role => agencyRoles.NameOf(agencyId, role)))))
+                string.Join(", ", r.Roles.Select(role => NamedRoles.InAList(agencyRoles.NameOf(agencyId, role))))))
             .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(a => a.UserId)
             .ToList();

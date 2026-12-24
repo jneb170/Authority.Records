@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Configurations.Queries.GetAgencySettings;
@@ -190,6 +191,12 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
             var current = settings.Effective(d.Key);
             choices = choices.Where(c => d.PermissionToMove(current, d.Resolve(c.Code, state)) is not { } needed
                                          || _currentUser?.HasPermission(needed) == true).ToList();
+        }
+        // The agency's roles are listed for whoever may choose among them; a reader is told only the roles the setting names.
+        if (d.NamesRoles && !canChange)
+        {
+            var named = NamedRoles.KeysIn(stored, defaultValue, settings.Effective(d.Key));
+            choices = choices.Where(c => named.Contains(c.Code)).ToList();
         }
         var maxLength = d.Kind is SettingKind.Text or SettingKind.Structured ? d.MaxLength ?? Domain.Common.ConfigurationKeys.MaxValueLength : (int?)null;
 
