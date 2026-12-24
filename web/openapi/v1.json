@@ -22626,6 +22626,9 @@
           "messageType": {
             "type": "string"
           },
+          "messageTypeKey": {
+            "type": "string"
+          },
           "nextAttemptUtc": {
             "format": "date-time",
             "type": [
@@ -22664,6 +22667,7 @@
           "id",
           "connectionId",
           "connectionName",
+          "messageTypeKey",
           "messageType",
           "testMode",
           "receivedUtc",
