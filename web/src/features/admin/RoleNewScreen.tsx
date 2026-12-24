@@ -94,7 +94,7 @@ export function RoleNewScreen() {
       await navigate({
         to: '/admin/roles/$role',
         params: { role: made.role },
-        state: { roleNotice: `${name.trim()} is made. Nobody holds it, and it cannot be given to people yet: that comes with a later update.` },
+        state: { roleNotice: `${name.trim()} is made. Nobody holds it yet. The screen for giving it to people comes with a later update.` },
       });
     } catch (err) {
       const refused = serverErrors(err, roleServerFields);

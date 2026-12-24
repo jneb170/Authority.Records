@@ -37,6 +37,7 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
     {
         services.AddSingleton<IAgencyNameLookup, NoAgencyNames>();
         services.AddSingleton<IUserRoleStore, NoAccountsRoleStore>();
+        services.AddSingleton<IRoleAssignments, NoRoleAssignments>();
     }
 
     // ---- The merged list ----

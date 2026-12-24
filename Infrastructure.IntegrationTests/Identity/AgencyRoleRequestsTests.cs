@@ -16,6 +16,7 @@ using Modules.Records.Application.Roles.Commands.RetireAgencyRole;
 using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
 using Modules.Records.Application.Roles.Commands.UpdateAgencyRole;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
+using Modules.Records.Application.Tests.Roles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -60,6 +61,7 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         services.AddScoped<IUserLookupService, NoUserNames>();
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddSingleton<IUserRoleStore>(_holders);
+        services.AddSingleton<IRoleAssignments, NoRoleAssignments>();
         services.AddApplication();
 
         _provider = services.BuildServiceProvider();
@@ -124,6 +126,27 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         var made = await Send(new CreateAgencyRoleCommand("Youth detective two", null, source.RoleName,
             [new RoleGrantInput(Permissions.IncidentRead, "agency")], false));
         Assert.Equal(Permissions.IncidentRead, (await RowAsync(made.Role)).Permissions);
+    }
+
+    [Fact]
+    public async Task Somebody_who_holds_their_role_until_a_date_puts_nothing_into_one_and_may_still_take_out()
+    {
+        // 1.3R PR 5b (D37 over time, R13): a role keeps what is put into it, so an acting administrator would pass it on for good.
+        await StoreAsync(AgencyA, AgencyRole.CreateCustom(JurisdictionId, AgencyA, "custom-abcdef123456", "Front desk", null, null,
+            [Permissions.IncidentRead, Permissions.ConfigRead], null));
+        _actor.UntilADate = true;
+
+        var made = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new CreateAgencyRoleCommand("Second desk", null, "custom-abcdef123456", null, false)));
+        Assert.Contains(Permissions.IncidentRead, made.Message);
+        var widened = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRoleGrantsCommand("custom-abcdef123456",
+            [new(Permissions.IncidentRead, "agency"), new(Permissions.ConfigRead, "agency"), new(Permissions.AdminUsers, "agency")], 1, true)));
+        Assert.Contains(Permissions.AdminUsers, widened.Message);
+
+        // Taking out gives nobody anything, and an empty role holds nothing.
+        await Send(new SetAgencyRoleGrantsCommand("custom-abcdef123456", [new(Permissions.IncidentRead, "agency")], 1, false));
+        Assert.Equal(Permissions.IncidentRead, (await RowAsync("custom-abcdef123456")).Permissions);
+        Assert.Equal("", (await RowAsync((await Send(new CreateAgencyRoleCommand("Second desk", null, null, null, false))).Role)).Permissions ?? "");
     }
 
     [Fact]
@@ -486,6 +509,9 @@ public sealed class AgencyRoleRequestsTests : IDisposable
     private sealed class Actor
     {
         public string Role { get; set; } = RoleNames.Admin;
+
+        /// <summary>Whether the role is held only until a date (roadmap 1.3R PR 5b).</summary>
+        public bool UntilADate { get; set; }
         public Guid AgencyId { get; set; } = AgencyA;
         public Guid UserId { get; } = Guid.NewGuid();
     }
@@ -501,6 +527,7 @@ public sealed class AgencyRoleRequestsTests : IDisposable
     private sealed class AgencyRoleUser(Actor actor, IAgencyRolePermissions roles) : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => roleName == actor.Role;
+        public bool HoldsRoleForGood(string roleName) => IsInRole(roleName) && !actor.UntilADate;
         public bool HasPermission(string permission) => roles.IsGranted(actor.AgencyId, actor.UserId, permission, IsInRole);
         public bool IsDemoUser => false;
     }
@@ -528,7 +555,8 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         public Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AccountWithoutHomeAgency>>([]);
 
-        public Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(Guid agencyId, string role, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(
+            Guid agencyId, string role, DateOnly from, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<RoleHolder>>(agencyId == AgencyA && Holders.TryGetValue(role, out var names)
                 ? names.Select(n => new RoleHolder(Guid.NewGuid(), n)).ToList()
                 : []);
@@ -554,11 +582,15 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         Assert.Equal(RoleGrants.Defaults(RoleNames.Officer), roles.KeptGrantsFor(AgencyA, RoleNames.Officer));
 
         var dispatcher = new UserRoleAccount(Guid.NewGuid(), JurisdictionId, AgencyA, IsActive: true, [RoleNames.Dispatcher], [AgencyA]);
-        var refused = UserRoleAssignmentRule.Refusal(roles, dispatcher, new HashSet<Guid> { AgencyA }, [(RoleNames.Officer, AgencyA)]);
+        static RoleDays Days(Guid agency) => new(new DateOnly(2026, 12, 14), null);
+        var refused = UserRoleAssignmentRule.Refusal(roles, new AgencyDays(), dispatcher, new HashSet<Guid> { AgencyA }, [(RoleNames.Officer, AgencyA)], Days);
         Assert.NotNull(refused);
         Assert.Contains($"The {RoleNames.Officer} role grants permissions you don't hold", refused);
         Assert.Equal([Permissions.RestrictedJuvenile],
-            UserRoleAssignmentRule.RestrictedAccessGiven(roles, dispatcher, [(juvenile.RoleName, AgencyA)]));
+            UserRoleAssignmentRule.RestrictedAccessGiven(roles, dispatcher, [(juvenile.RoleName, AgencyA)], Days));
+        // A refusal or a warning names a role of the agency's own as people know it, never by its key.
+        Assert.Equal("Youth detective", UserRoleAssignmentRule.Named(roles, AgencyA, juvenile.RoleName));
+        Assert.Equal(RoleNames.Officer, UserRoleAssignmentRule.Named(roles, AgencyA, RoleNames.Officer));
     }
 
     [Fact]

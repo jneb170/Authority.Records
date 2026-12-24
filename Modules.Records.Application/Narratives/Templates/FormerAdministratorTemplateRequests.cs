@@ -24,12 +24,13 @@ public sealed record FormerAdministratorTemplatesDto(Guid UserId, string Name, s
 [Audited(AuditKind.Admin)]
 public sealed record GetFormerAdministratorTemplatesQuery : IRequest<IReadOnlyList<FormerAdministratorTemplatesDto>>;
 
-public sealed class GetFormerAdministratorTemplatesHandler(IUserRoleStore store, IAgencyRolePermissions roles, IPeoplesOwnTemplates templates)
+public sealed class GetFormerAdministratorTemplatesHandler(
+    IUserRoleStore store, IAgencyRolePermissions roles, IUserOrganization organization, IPeoplesOwnTemplates templates)
     : IRequestHandler<GetFormerAdministratorTemplatesQuery, IReadOnlyList<FormerAdministratorTemplatesDto>>
 {
     public async Task<IReadOnlyList<FormerAdministratorTemplatesDto>> Handle(GetFormerAdministratorTemplatesQuery request, CancellationToken cancellationToken)
     {
-        var left = (await store.GetAccountsWithoutHomeAgencyAsync(cancellationToken)).Where(a => !Departed.StillWrites(a.Account, roles)).ToList();
+        var left = (await store.GetAccountsWithoutHomeAgencyAsync(cancellationToken)).Where(a => !Departed.StillWrites(a.Account, roles, organization)).ToList();
         var counts = await templates.CountsAsync([.. left.Select(a => a.Account.UserId)], cancellationToken);
         return
         [
@@ -53,7 +54,8 @@ public sealed class DeleteFormerAdministratorTemplatesValidator : AbstractValida
     public DeleteFormerAdministratorTemplatesValidator() => RuleFor(x => x.UserId).NotEqual(Guid.Empty);
 }
 
-public sealed class DeleteFormerAdministratorTemplatesHandler(IUserRoleStore store, IAgencyRolePermissions roles, IPeoplesOwnTemplates templates)
+public sealed class DeleteFormerAdministratorTemplatesHandler(
+    IUserRoleStore store, IAgencyRolePermissions roles, IUserOrganization organization, IPeoplesOwnTemplates templates)
     : IRequestHandler<DeleteFormerAdministratorTemplatesCommand>
 {
     public async Task Handle(DeleteFormerAdministratorTemplatesCommand request, CancellationToken cancellationToken)
@@ -61,7 +63,7 @@ public sealed class DeleteFormerAdministratorTemplatesHandler(IUserRoleStore sto
         var account = await store.FindAsync(request.UserId, cancellationToken);
         if (account is null || account.HomeAgencyId != Guid.Empty)
             throw UserAccountRefusals.NotFound();
-        if (Departed.StillWrites(account, roles))
+        if (Departed.StillWrites(account, roles, organization))
             throw new DomainException(Departed.StillWritesCode,
                 "This person can still write reports, so their narrative templates are theirs to delete. Take their Admin role away first if they have left.");
         await templates.DeleteAllAsync(request.UserId, cancellationToken);

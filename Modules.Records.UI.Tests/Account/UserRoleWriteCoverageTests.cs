@@ -38,6 +38,18 @@ public sealed partial class UserRoleWriteCoverageTests
     }
 
     [Fact]
+    public void Only_the_assignment_requests_give_a_role_for_dates()
+    {
+        // Roadmap 1.3R PR 5b (R13): RoleAssignmentRequests asks D27, D37 over the days, the separation rules and R10 before the store
+        // (RoleAssignments), which checks the dates alone. Any other caller would skip them all.
+        var giving = ProductSource.Files(ProductSource.Root(), ".cs")
+            .Where(path => DatedRoleWrite().IsMatch(File.ReadAllText(Path.Combine(ProductSource.Root(), path))))
+            .Order(StringComparer.Ordinal);
+
+        Assert.Equal(["Modules.Records.Application/Roles/RoleAssignmentRequests.cs", "Shared.Infrastructure/Identity/RoleAssignments.cs"], giving);
+    }
+
+    [Fact]
     public void The_scan_finds_every_allowed_role_write_in_the_product()
     {
         // The scan's exclusions must never hide product code: each allowed file adds roles, so the scan must find it.
@@ -143,6 +155,10 @@ public sealed partial class UserRoleWriteCoverageTests
 
     [GeneratedRegex(@"\bAddToRoles?Async\s*\(")]
     private static partial Regex RoleWrite();
+
+    /// <summary>A dated role made, added to the accounts context, or given by whoever takes the store (<c>IRoleAssignments</c>).</summary>
+    [GeneratedRegex(@"\bRoleAssignment\.Give\s*\(|\bRoleAssignments\.Add(Range)?(Async)?\s*\(|\bIRoleAssignments\b[\s\S]*\.GiveAsync\s*\(")]
+    private static partial Regex DatedRoleWrite();
 
     /// <summary>The files under <paramref name="root"/>, relative to it, that add Identity roles to users.</summary>
     private static List<string> RoleWritingFiles(string root) =>

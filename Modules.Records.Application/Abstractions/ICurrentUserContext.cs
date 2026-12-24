@@ -24,6 +24,21 @@ public interface ICurrentUserContext
     bool IsInRole(string roleName);
 
     /// <summary>
+    /// Whether the user holds <paramref name="roleName"/> today and on every later day (<see cref="IUserAgencyRoles.RolesForGood"/>):
+    /// not one assigned to them until a date. Ask it, not <see cref="IsInRole"/>, of whoever puts a permission into a role: the role
+    /// keeps it for good, so nobody passes on for good what they hold for a while (D37 over time, roadmap 1.3R, R13). This default
+    /// is for hosts and tests whose roles have no dates.
+    /// </summary>
+    bool HoldsRoleForGood(string roleName) => IsInRole(roleName);
+
+    /// <summary>
+    /// Whether the user holds <paramref name="roleName"/> today or on any later day (<see cref="IUserAgencyRoles.RolesNowOrLater"/>):
+    /// whether a change of the role is a change of their own access (roadmap 1.3R, R9 and R24). This default is for hosts and tests
+    /// whose roles have no dates.
+    /// </summary>
+    bool HoldsRoleNowOrLater(string roleName) => IsInRole(roleName);
+
+    /// <summary>
     /// True when one of the user's roles holds <paramref name="permission"/> (one of <see cref="Permissions"/>).
     /// Check permissions, not role names: roles are bundles each agency edits (roadmap 1.3). This default asks the
     /// default role set only; the hosts' implementations ask <see cref="IAgencyRolePermissions"/> for the user's
@@ -39,6 +54,12 @@ public interface ICurrentUserContext
     /// <see cref="IAgencyRolePermissions"/>, so an agency's narrower grants apply.
     /// </summary>
     PermissionScope? ScopeOf(string permission) => HasPermission(permission) ? PermissionScope.Agency : null;
+
+    /// <summary>
+    /// As <see cref="ScopeOf"/>, by the roles the user holds for good (<see cref="HoldsRoleForGood"/>): what they may put into a
+    /// role through a configuration file. This default is for hosts and tests whose roles have no dates.
+    /// </summary>
+    PermissionScope? ScopeForGood(string permission) => ScopeOf(permission);
 
     /// <summary>
     /// True when the current user is on the public demo: the shared "Try the demo" account or a visitor's own.

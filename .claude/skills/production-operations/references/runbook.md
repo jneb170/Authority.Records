@@ -192,6 +192,14 @@ everything entered since is lost. `deploy.sh rollback` makes that restore automa
 which is right for the demo's fictional data and wrong for an agency's records. Decide
 which kind of release it is before merging, not during the outage.
 
+**Rolling back to an image from before 1.3R PR 5b** (roles given for dates): that image does not read `auth."RoleAssignments"`, so
+everybody holds their standing roles only until the newer image runs again, and what was given by date grants nothing meanwhile. No
+agency is left without an administrator: one by date never stands in for the last standing one. The rows are kept. Somebody
+who left an agency while the older image ran still has open rows there; joining it again under the newer image withdraws them.
+Somebody who left **and** joined again while the older image ran holds the old roles by date once the newer one runs, with no check
+and no line in the log. So after going forward again, compare the open rows with the changes of agencies made meanwhile (the audit
+log's account entries), and revoke what should have ended.
+
 ## Reset the demo data
 
 `.github/workflows/demo-reset.yml` runs `deploy.sh reset` every night (09:07 UTC) and
