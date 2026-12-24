@@ -22,56 +22,8 @@ namespace Infrastructure.IntegrationTests.Restrictions;
 /// What the audit log shows of a search that found a record its reader may not see (3.3 D25; roadmap 1.3, PR 4c): every record it found
 /// counts, not only the first, which its row is filed under.
 /// </summary>
-public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
+public sealed class SearchedRecordAuditLogTests : AuditLogOfRecordsHarness
 {
-    private static readonly Guid Reader = Guid.NewGuid();
-    private static readonly Guid Custodian = Guid.NewGuid();
-
-    private const string Number = "26-FND07";
-
-    private void AsCustodian() { ActAs(Custodian, AgencyA); ActWith(Permissions.All.ToHashSet()); }
-
-    private void AsReaderWithout(params string[] permissions) { ActAs(Reader, AgencyA); ActWith(Permissions.All.Except(permissions).ToHashSet()); }
-
-    private static AuditLogSearchRequest Asked(AuditLogSearchRequest? asked = null) =>
-        (asked ?? new()) with { PageSize = 200, FromUtc = DateTime.UtcNow.AddDays(-1), ToUtc = DateTime.UtcNow.AddDays(1) };
-
-    private async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(AuditLogSearchRequest? asked = null) =>
-        (await Send(new GetJurisdictionAuditLogsQuery(Asked(asked)))).Items;
-
-    /// <summary>A report, an arrest and a citation of one number, which the search box finds in that order.</summary>
-    private async Task<Dictionary<string, (Guid Id, long Number)>> OfOneNumberAsync(string number = Number)
-    {
-        ActAs(UserA, AgencyA);
-        ActWith(Permissions.All.ToHashSet());
-        var incidentId = await CreateIncidentAsync(number: number);
-        var arrest = new Arrest(JurisdictionId, AgencyA, await CreateNameAsync("MARLOW", "OTTO"), new DateTime(2026, 12, 1, 9, 0, 0), number, null);
-        var citation = new Citation(JurisdictionId, AgencyA, "Speeding", new DateTime(2026, 12, 2), number);
-        await using var db = CreateDb();
-        db.Arrests.Add(arrest);
-        db.Citations.Add(citation);
-        await db.SaveChangesAsync();
-        var incident = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
-        return new()
-        {
-            [AuditSubjects.Incident] = (incidentId, incident),
-            [AuditSubjects.Arrest] = (arrest.Id, arrest.RecordNumber),
-            [AuditSubjects.Citation] = (citation.Id, citation.RecordNumber),
-        };
-    }
-
-    /// <summary>A victim's pseudonym in force on a report of its own: who does not hold <c>records.pseudonym</c> reads every search's row withheld.</summary>
-    private async Task<(Guid Victim, Guid Report)> PseudonymInForceAsync()
-    {
-        ActAs(UserA, AgencyA);
-        ActWith(Permissions.All.ToHashSet());
-        var (victim, report) = (await CreateNameAsync("HOLLAND", "VERA"), await CreateIncidentAsync());
-        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report, victim,
-            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
-        await Send(new RecordVictimPseudonymCommand(involvement, "V.H.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
-        return (victim, report);
-    }
-
     /// <summary>The custodian's search of the number, as they read it themselves: its row, and the records it found.</summary>
     private async Task<(AuditLogEntryDto Row, List<string> Found)> SearchedAsync(string term = Number, string? kind = null)
     {
@@ -85,28 +37,6 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
     private AuditLogReadModel Searched(params AuditSubject[] found) => SearchedBy(nameof(SearchAllQuery), found);
 
     private AuditLogReadModel SearchedBy(string request, params AuditSubject[] found) => Logged(AuditKind.Search, nameof(AuditKind.Search), request, found);
-
-    private AuditLogReadModel Logged(AuditKind kind, string act, string request, params AuditSubject[] found) =>
-        AuditLogReadModel.CreateAccess(Entry(kind, act, request, found), "Custodian");
-
-    private AuditAccessEntry Entry(AuditKind kind, string act, string request, params AuditSubject[] found) => new()
-    {
-        Category = AuditCategories.Of(kind), ActionType = act, EventType = request, RequestName = request,
-        Outcome = AuditOutcomes.Succeeded, Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = JurisdictionId,
-        AgencyId = AgencyA, UserId = Custodian, Source = "Web", Message = "Searched.", Payload = "{\"Term\":\"typed\"}", Subjects = found,
-    };
-
-    private static void AssertSealed(AuditLogEntryDto full, AuditLogEntryDto shown)
-    {
-        Assert.Equal((AuditLogQueryExecutor.SealedRecordType, AuditLogQueryExecutor.SealedRecordType, full.Category),
-            (shown.RecordType, shown.EventType, shown.ActionType));
-        Assert.Equal((AuditLogQueryExecutor.SealedMessage, string.Empty), (shown.Message, shown.Payload));
-        Assert.Equal((null, null, Guid.Empty, null), (shown.RecordNumber, shown.NavigationUrl, shown.AggregateId, shown.CorrelationId));
-        Assert.True(shown.RecordRestricted);
-        Assert.False(shown.NameDetailsWithheld);
-        // Who, when and from where stay, so that somebody else can review the custodian.
-        Assert.Equal((full.UserId, full.OccurredOnUtc, full.SessionId), (shown.UserId, shown.OccurredOnUtc, shown.SessionId));
-    }
 
     /// <summary>Whichever of the records is sealed, first or not, and whether or not the names in the log are withheld from the reader as well.</summary>
     [Theory]
@@ -239,18 +169,21 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
             .. numbers.Select(n => Searched(first, AuditSubject.ByNumber(n.Key, n.Value))),
             .. numbers.Select(n => Logged(AuditKind.View, nameof(AuditKind.View), "Viewed" + n.Key, AuditSubject.ByNumber(n.Key, n.Value))),
         ];
-        // The numbers are the agency's: a filter does not take the same ones on a row of no agency for its records. (Beside a row of the
-        // agency's that names them, the page does: Documents/build-packets/1.20-pr7.md.)
+        // On a row of no agency, a platform administrator's, a number is the same record's: no two of a type share one in any agency.
         AuditLogReadModel OfNoAgency(AuditKind kind, string act, string request, params AuditSubject[] found) =>
             AuditLogReadModel.CreateAccess(Entry(kind, act, request, found) with { AgencyId = null }, "Custodian");
-        var elsewhere = numbers.Select(n => OfNoAgency(AuditKind.Search, nameof(AuditKind.Search), nameof(SearchAllQuery), first, AuditSubject.ByNumber(n.Key, n.Value))).ToList();
-        var viewedElsewhere = numbers.ToDictionary(n => n.Key, n => OfNoAgency(AuditKind.View, nameof(AuditKind.View), "Viewed" + n.Key, AuditSubject.ByNumber(n.Key, n.Value)));
+        AuditLogReadModel[] ofNoAgency =
+        [
+            .. numbers.Select(n => OfNoAgency(AuditKind.Search, nameof(AuditKind.Search), nameof(SearchAllQuery), first, AuditSubject.ByNumber(n.Key, n.Value))),
+            .. numbers.Select(n => OfNoAgency(AuditKind.View, nameof(AuditKind.View), "Viewed" + n.Key, AuditSubject.ByNumber(n.Key, n.Value))),
+        ];
+        var openElsewhere = OfNoAgency(AuditKind.View, nameof(AuditKind.View), "Viewed", AuditSubject.ByNumber(AuditSubjects.Incident, open.Number));
         var plain = Searched(first, AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid()));
         await using (var db = CreateDb())
         {
-            db.AuditLogReadModels.AddRange([.. sealedRows.Values, .. byNumber, .. elsewhere, .. viewedElsewhere.Values, plain]);
+            db.AuditLogReadModels.AddRange([.. sealedRows.Values, .. byNumber, .. ofNoAgency, openElsewhere, plain]);
             await db.SaveChangesAsync();
-            var viewed = byNumber.Where(r => r.Category != AuditCategories.Search).Select(r => r.Id).ToList();
+            var viewed = byNumber.Concat(ofNoAgency).Where(r => r.Category != AuditCategories.Search).Select(r => r.Id).ToList();
             Assert.Equal(viewed.Count, await db.AuditLogReadModels.Where(r => viewed.Contains(r.Id) && r.RestrictedRecordId != null)
                 .ExecuteUpdateAsync(u => u.SetProperty(r => r.RestrictedRecordId, (Guid?)null)));
         }
@@ -258,17 +191,16 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
         AsReaderWithout(Permissions.RestrictedSealed);
         var shown = (await RowsAsync(new(UserId: Custodian))).ToDictionary(r => r.Id);
         Assert.All(sealedRows, r => Assert.Equal((r.Key, AuditLogQueryExecutor.SealedRecordType), (r.Key, shown[r.Value.Id].RecordType)));
-        Assert.All(byNumber, r => Assert.Equal((r.EventType, AuditLogQueryExecutor.SealedRecordType), (r.EventType, shown[r.Id].RecordType)));
-        Assert.Equal((AuditSubjects.Incident, "Searched.", false), (shown[plain.Id].RecordType, shown[plain.Id].Message, shown[plain.Id].RecordRestricted));
-        var masked = sealedRows.Values.Concat(byNumber).Select(r => r.Id).ToHashSet();
+        Assert.All(byNumber.Concat(ofNoAgency), r => Assert.Equal((r.EventType, AuditLogQueryExecutor.SealedRecordType), (r.EventType, shown[r.Id].RecordType)));
+        Assert.All(new[] { plain, openElsewhere }, r =>
+            Assert.Equal((AuditSubjects.Incident, "Searched.", false), (shown[r.Id].RecordType, shown[r.Id].Message, shown[r.Id].RecordRestricted)));
+        var masked = sealedRows.Values.Concat(byNumber).Concat(ofNoAgency).Select(r => r.Id).ToHashSet();
         foreach (var type in RestrictableRecordTypes.All)
         {
             var ofType = (await RowsAsync(new(RecordType: type, UserId: Custodian))).ToDictionary(r => r.Id);
             Assert.DoesNotContain(ofType.Keys, masked.Contains);
-            if (viewedElsewhere.TryGetValue(type, out var viewedThere))
-                Assert.Equal((type, false), (ofType[viewedThere.Id].RecordType, ofType[viewedThere.Id].RecordRestricted));
             if (type == AuditSubjects.Incident)
-                Assert.All(elsewhere.Append(plain), r => Assert.Equal(("Searched.", false), (ofType[r.Id].Message, ofType[r.Id].RecordRestricted)));
+                Assert.All(new[] { plain, openElsewhere }, r => Assert.Contains(r.Id, ofType.Keys));
         }
     }
 

@@ -29,13 +29,27 @@ internal static class ClosedNameDetails
     /// The names that have such a detail, of the jurisdiction or among <paramref name="nameIds"/>: what the duplicate queue, which is kept
     /// for the whole jurisdiction and matched on every detail, says of one of them is worked out again for the reader. A detail since taken
     /// off its name counts too: the queue keeps the pair it made, open until the next scan and closed after it, and a merge keeps its reason.
-    /// One that a merge or its undoing has moved counts on the name it is on now alone (a known limit: 3.3, "After PR 7a, the scheduled scan").
+    /// So does one that a merge moved, or put back when it was undone, on each name it has been on: the pairs it made there are kept as well.
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> NamesAsync(
-        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, CancellationToken cancellationToken) =>
-        nameIds is { Count: 0 } || Rows(db, jurisdictionId, nameIds, takenOffToo: true) is not { } rows
-            ? []
-            : await rows.Select(r => r.NameId).Distinct().ToListAsync(cancellationToken);
+        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, CancellationToken cancellationToken)
+    {
+        if (nameIds is { Count: 0 } || Rows(db, jurisdictionId, nameIds, takenOffToo: true) is not { } rows)
+            return [];
+        var names = await rows.Select(r => r.NameId).Distinct().ToHashSetAsync(cancellationToken);
+
+        // Where each detail that a merge moved was before and after: the merge keeps that when it is undone.
+        var merges = db.NameMerges.Where(m => m.JurisdictionId == jurisdictionId);
+        if (nameIds is not null)
+            merges = merges.Where(m => nameIds.Contains(m.SurvivorNameId) || nameIds.Contains(m.RetiredNameId));
+        var moved = await merges
+            .SelectMany(m => m.Entries.Where(e => e.Kind == NameMergeEntryKinds.ProfileItem && e.ItemId != null),
+                (m, e) => new { ItemId = e.ItemId!.Value, m.SurvivorNameId, m.RetiredNameId })
+            .Join(Rows(db, jurisdictionId, nameIds: null, takenOffToo: true)!, m => m.ItemId, r => r.Id, (m, _) => new { m.SurvivorNameId, m.RetiredNameId })
+            .Distinct().ToListAsync(cancellationToken);
+        names.UnionWith(moved.SelectMany(m => new[] { m.SurvivorNameId, m.RetiredNameId }).Where(id => nameIds is null || nameIds.Contains(id)));
+        return [.. names];
+    }
 
     /// <summary>
     /// Null for a reader from whom nothing is closed, and in system mode, where nobody reads: the duplicate scan matches the whole index,

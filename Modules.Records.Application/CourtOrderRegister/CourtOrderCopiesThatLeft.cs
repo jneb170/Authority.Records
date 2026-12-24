@@ -318,7 +318,8 @@ internal static class CourtOrderCopies
             .Where(a => a.AgencyId == access.AgencyId && a.Category == nameof(AuditKind.Export)
                         && a.Outcome == AuditOutcomes.Succeeded && a.CorrelationId != null);
         var listed = await exports
-            .SelectMany(a => a.Subjects.Where(s => s.RecordId != null && ids.Contains(s.RecordId.Value)),
+            // What was in the file, and not that a part of it was sealed then: the file held no more of the record for that.
+            .SelectMany(a => a.Subjects.Where(s => s.RecordType != AuditSubjects.SealedRecord && s.RecordId != null && ids.Contains(s.RecordId.Value)),
                 (a, s) => new { Request = a.CorrelationId!.Value, RecordId = s.RecordId!.Value })
             .Distinct().ToListAsync(cancellationToken);
         // The row itself holds its first record, and the only one of a list of one, which has no list of subjects.

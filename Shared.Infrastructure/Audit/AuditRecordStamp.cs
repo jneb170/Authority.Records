@@ -5,6 +5,7 @@ using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
 
 namespace Shared.Infrastructure.Audit;
 
@@ -12,12 +13,14 @@ namespace Shared.Infrastructure.Audit;
 /// Stamps each audit row a save adds with the restrictable record it is about (roadmap 1.3, PR 4c,
 /// <see cref="AuditLogReadModel.RestrictedRecordId"/>), while what the row is about can still be read as it was: an
 /// incident, arrest, citation or field contact named by id is stamped when the row is built; this finds the rest. A row naming its
-/// record by number only is resolved in the row's agency; a row whose payload names an owner or an incident, arrest,
+/// record by number only is resolved in the row's agency, and one of no agency (a platform administrator's) in any, since no two agencies'
+/// records of a type share a number; a row whose payload names an owner or an incident, arrest,
 /// citation or field contact takes that; a row about a part of a record (a case, its task, activity entry or filing, a narrative, a person
 /// or item on a report, a photo, an attachment, a victim's pseudonym, a release copy) takes the part's record as it is now, so a refused
 /// command naming only the part is withheld as a refused view of the record is (roadmap 1.4, #500). A row about a detail of a name in the
 /// index takes the record the detail was learned from (roadmap 1.20; 3.3 D25), as its content names it. A row about no
-/// record (a setting, a unit, a name in the index and nothing it was learned from) stays unstamped.
+/// record (a setting, a unit, a name in the index and nothing it was learned from) stays unstamped. The row of a list or an export is
+/// marked, too, with each record on it that a court had sealed by then (<see cref="MarkSealedAsync"/>).
 /// </summary>
 /// <remarks>
 /// The audit viewer withholds a row's text from a reader who may not see the stamped record, as it does for every record it
@@ -36,13 +39,14 @@ internal static class AuditRecordStamp
 
     public static async Task ApplyAsync(DbContext db, CancellationToken cancellationToken)
     {
-        var rows = db.ChangeTracker.Entries<AuditLogReadModel>()
-            .Where(e => e.State == EntityState.Added && e.Entity.RestrictedRecordId is null)
-            .Select(e => e.Entity)
-            .ToList();
-        if (rows.Count == 0)
-            return;
+        var added = db.ChangeTracker.Entries<AuditLogReadModel>().Where(e => e.State == EntityState.Added).Select(e => e.Entity).ToList();
+        await StampAsync(db, added.Where(r => r.RestrictedRecordId is null).ToList(), cancellationToken);
+        foreach (var row in added.Where(r => r.Category is AuditCategories.List or AuditCategories.Export))
+            await MarkSealedAsync(db, row, cancellationToken);
+    }
 
+    private static async Task StampAsync(DbContext db, List<AuditLogReadModel> rows, CancellationToken cancellationToken)
+    {
         var byNumber = new List<AuditLogReadModel>();
         var parts = new List<AuditLogReadModel>();
         foreach (var row in rows)
@@ -57,7 +61,7 @@ internal static class AuditRecordStamp
                     row.StampRestrictedRecord(own);
                 else if (row.AggregateId != Guid.Empty)
                     row.StampRestrictedRecord(row.AggregateId);
-                else if (row.RecordNumber is not null && row.AgencyId is not null)
+                else if (row.RecordNumber is not null)
                     byNumber.Add(row);
                 continue;
             }
@@ -123,33 +127,96 @@ internal static class AuditRecordStamp
             ? id
             : null;
 
-    /// <summary>A row naming an incident, arrest, citation or field contact by number only, resolved in the row's own agency.</summary>
+    /// <summary>The most ids one query is given.</summary>
+    private const int IdsPerQuery = 5_000;
+
+    /// <summary>
+    /// Marks the row of a list or an export with the records on it that a court has sealed (roadmap 1.20; 3.3 D25): each it names, by id or by
+    /// number, and the record of each part of one that it names (a case, a file, an evidence item), as the audit viewer reads a row about it.
+    /// Now, because a seal says nothing later of when it was put on, and what a list held before it was on everybody's.
+    /// </summary>
+    private static async Task MarkSealedAsync(DbContext db, AuditLogReadModel row, CancellationToken cancellationToken)
+    {
+        List<(string Type, Guid? Id, long? Number)> named =
+            [(row.RecordType, row.AggregateId == Guid.Empty ? null : row.AggregateId, row.RecordNumber),
+             .. row.ListedSubjects.Select(s => (s.RecordType, s.RecordId, s.RecordNumber))];
+        var ids = named.Select(n => n.Id).Append(row.RestrictedRecordId).OfType<Guid>().ToHashSet();
+        foreach (var byNumber in named.Where(n => n.Id is null && n.Number is not null && RestrictableRecordTypes.All.Contains(n.Type)).GroupBy(n => n.Type))
+            ids.UnionWith((await ByNumberAsync(db, byNumber.Key, row.AgencyId, byNumber.Select(n => n.Number!.Value).Distinct().ToList(), cancellationToken)).Values);
+        foreach (var some in named.Where(n => n.Id is not null).Select(n => (n.Type, Id: n.Id!.Value)).Distinct().Chunk(IdsPerQuery))
+        {
+            List<Guid> Ids(string type) => some.Where(n => n.Type == type).Select(n => n.Id).ToList();
+            ids.UnionWith((await StoredOwnersAsync(db, Ids, cancellationToken)).Select(o => o.Record));
+            ids.UnionWith((await EvidenceOwnersAsync(db, Ids, cancellationToken)).Select(o => o.Record));
+        }
+
+        var marked = new List<Guid>();
+        foreach (var some in ids.Chunk(IdsPerQuery))
+            marked.AddRange(await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
+                .Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && some.Contains(r.RecordId))
+                .Select(r => r.RecordId).ToListAsync(cancellationToken));
+        if (marked.Count > 0)
+            db.AddRange(row.MarkSealed(marked));
+    }
+
+    /// <summary>The report that evidence was taken in on: an item's, that of a hold on it or on the report, and those of a request to dispose of items.</summary>
+    private static async Task<List<(Guid Part, Guid Record)>> EvidenceOwnersAsync(
+        DbContext db, Func<string, List<Guid>> idsOf, CancellationToken cancellationToken)
+    {
+        var owners = new List<(Guid Part, Guid Record)>();
+        var items = db.Set<EvidenceItem>().IgnoreQueryFilters().AsNoTracking();
+        if (idsOf(AuditSubjects.EvidenceItem) is { Count: > 0 } itemIds)
+            owners.AddRange((await items.Where(i => itemIds.Contains(i.Id)).Select(i => new { i.Id, i.OwnerId }).ToListAsync(cancellationToken))
+                .Select(i => (i.Id, i.OwnerId)));
+        if (idsOf(AuditSubjects.EvidenceHold) is { Count: > 0 } holdIds)
+        {
+            var holds = db.Set<EvidenceHold>().IgnoreQueryFilters().AsNoTracking().Where(h => holdIds.Contains(h.Id));
+            owners.AddRange((await holds.Where(h => h.OwnerId != null).Select(h => new { h.Id, OwnerId = h.OwnerId!.Value }).ToListAsync(cancellationToken))
+                .Concat(await holds.Join(items, h => h.EvidenceItemId, i => (Guid?)i.Id, (h, i) => new { h.Id, i.OwnerId }).ToListAsync(cancellationToken))
+                .Select(h => (h.Id, h.OwnerId)));
+        }
+        if (idsOf(AuditSubjects.EvidenceDisposition) is { Count: > 0 } requestIds)
+            owners.AddRange((await db.Set<EvidenceDispositionItem>().IgnoreQueryFilters().AsNoTracking()
+                    .Where(d => requestIds.Contains(d.EvidenceDispositionRequestId))
+                    .Join(items, d => d.EvidenceItemId, i => i.Id, (d, i) => new { Id = d.EvidenceDispositionRequestId, i.OwnerId })
+                    .Distinct().ToListAsync(cancellationToken))
+                .Select(d => (d.Id, d.OwnerId)));
+        return owners;
+    }
+
+    /// <summary>A row naming an incident, arrest, citation or field contact by number only, resolved in the row's own agency; in any for one of no agency.</summary>
     private static async Task StampByNumberAsync(DbContext db, List<AuditLogReadModel> rows, CancellationToken cancellationToken)
     {
-        foreach (var group in rows.GroupBy(r => (r.RecordType, AgencyId: r.AgencyId!.Value)))
+        foreach (var group in rows.GroupBy(r => (r.RecordType, r.AgencyId)))
         {
-            var numbers = group.Select(r => r.RecordNumber!.Value).Distinct().ToList();
-            var agencyId = group.Key.AgencyId;
-            var found = group.Key.RecordType switch
-            {
-                RestrictableRecordTypes.Incident => await db.Set<Incident>().IgnoreQueryFilters().AsNoTracking()
-                    .Where(x => x.AgencyId == agencyId && numbers.Contains(x.RecordNumber))
-                    .Select(x => new { Number = (long)x.RecordNumber, x.Id }).ToListAsync(cancellationToken),
-                RestrictableRecordTypes.Arrest => await db.Set<Arrest>().IgnoreQueryFilters().AsNoTracking()
-                    .Where(x => x.AgencyId == agencyId && numbers.Contains(x.RecordNumber))
-                    .Select(x => new { Number = (long)x.RecordNumber, x.Id }).ToListAsync(cancellationToken),
-                RestrictableRecordTypes.FieldContact => await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
-                    .Where(x => x.AgencyId == agencyId && numbers.Contains(x.RecordNumber))
-                    .Select(x => new { Number = (long)x.RecordNumber, x.Id }).ToListAsync(cancellationToken),
-                _ => await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
-                    .Where(x => x.AgencyId == agencyId && numbers.Contains(x.RecordNumber))
-                    .Select(x => new { Number = (long)x.RecordNumber, x.Id }).ToListAsync(cancellationToken),
-            };
-            var byNumber = found.GroupBy(f => f.Number).ToDictionary(g => g.Key, g => g.First().Id);
+            var found = await ByNumberAsync(
+                db, group.Key.RecordType, group.Key.AgencyId, group.Select(r => r.RecordNumber!.Value).Distinct().ToList(), cancellationToken);
             foreach (var row in group)
-                if (byNumber.TryGetValue(row.RecordNumber!.Value, out var id))
+                if (found.TryGetValue(row.RecordNumber!.Value, out var id))
                     row.StampRestrictedRecord(id);
         }
+    }
+
+    /// <summary>The records of a restrictable type that have these numbers, by number: those of <paramref name="agencyId"/>, or of any agency.</summary>
+    private static async Task<Dictionary<long, Guid>> ByNumberAsync(
+        DbContext db, string recordType, Guid? agencyId, List<long> numbers, CancellationToken cancellationToken)
+    {
+        var found = recordType switch
+        {
+            RestrictableRecordTypes.Incident => await db.Set<Incident>().IgnoreQueryFilters().AsNoTracking()
+                .Where(x => (agencyId == null || x.AgencyId == agencyId) && numbers.Contains(x.RecordNumber))
+                .Select(x => new { Number = (long)x.RecordNumber, x.Id }).ToListAsync(cancellationToken),
+            RestrictableRecordTypes.Arrest => await db.Set<Arrest>().IgnoreQueryFilters().AsNoTracking()
+                .Where(x => (agencyId == null || x.AgencyId == agencyId) && numbers.Contains(x.RecordNumber))
+                .Select(x => new { Number = (long)x.RecordNumber, x.Id }).ToListAsync(cancellationToken),
+            RestrictableRecordTypes.FieldContact => await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
+                .Where(x => (agencyId == null || x.AgencyId == agencyId) && numbers.Contains(x.RecordNumber))
+                .Select(x => new { Number = (long)x.RecordNumber, x.Id }).ToListAsync(cancellationToken),
+            _ => await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
+                .Where(x => (agencyId == null || x.AgencyId == agencyId) && numbers.Contains(x.RecordNumber))
+                .Select(x => new { Number = (long)x.RecordNumber, x.Id }).ToListAsync(cancellationToken),
+        };
+        return found.GroupBy(f => f.Number).ToDictionary(g => g.Key, g => g.First().Id);
     }
 
     /// <summary>
@@ -178,54 +245,64 @@ internal static class AuditRecordStamp
             .Select(e => (e.Entity.Id, e.Entity.OwnerId)));
         owners.AddRange(db.ChangeTracker.Entries<ReleaseCopy>().Where(e => e.State == EntityState.Added && restrictable.Contains(e.Entity.RecordType))
             .Select(e => (e.Entity.Id, e.Entity.RecordId)));
+        owners.AddRange(await StoredOwnersAsync(db, Ids, cancellationToken));
 
-        if (Ids(AuditSubjects.Case) is { Count: > 0 } cases)
+        var ownerOf = owners.Where(o => o.Record != Guid.Empty).GroupBy(o => o.Part).ToDictionary(g => g.Key, g => g.First().Record);
+        foreach (var row in rows)
+            if (ownerOf.TryGetValue(row.AggregateId, out var record))
+                row.StampRestrictedRecord(record);
+    }
+
+    /// <summary>Each restrictable record that the named parts of records are on, as stored, the first one put on it first.</summary>
+    /// <param name="idsOf">The ids of the parts of a kind (<see cref="PartTypes"/>).</param>
+    private static async Task<List<(Guid Part, Guid Record)>> StoredOwnersAsync(
+        DbContext db, Func<string, List<Guid>> idsOf, CancellationToken cancellationToken)
+    {
+        var owners = new List<(Guid Part, Guid Record)>();
+        string[] restrictable = [.. RestrictableRecordTypes.All];
+        if (idsOf(AuditSubjects.Case) is { Count: > 0 } cases)
             owners.AddRange((await db.Set<Case>().IgnoreQueryFilters().AsNoTracking().Where(c => cases.Contains(c.Id))
                 .Select(c => new { c.Id, c.IncidentId }).ToListAsync(cancellationToken)).Select(c => (c.Id, c.IncidentId)));
-        if (Ids(AuditSubjects.CaseFiling) is { Count: > 0 } filings)
+        if (idsOf(AuditSubjects.CaseFiling) is { Count: > 0 } filings)
             owners.AddRange((await db.Set<CaseFiling>().IgnoreQueryFilters().AsNoTracking().Where(f => filings.Contains(f.Id))
                 .Select(f => new { f.Id, f.IncidentId }).ToListAsync(cancellationToken)).Select(f => (f.Id, f.IncidentId)));
         // A case's task or activity entry carries its incident, as its change rows do.
-        if (Ids(AuditSubjects.CaseTask) is { Count: > 0 } tasks)
+        if (idsOf(AuditSubjects.CaseTask) is { Count: > 0 } tasks)
             owners.AddRange((await db.Set<CaseTask>().IgnoreQueryFilters().AsNoTracking().Where(t => tasks.Contains(t.Id))
                 .Select(t => new { t.Id, t.IncidentId }).ToListAsync(cancellationToken)).Select(t => (t.Id, t.IncidentId)));
-        if (Ids(AuditSubjects.CaseActivity) is { Count: > 0 } activities)
+        if (idsOf(AuditSubjects.CaseActivity) is { Count: > 0 } activities)
             owners.AddRange((await db.Set<CaseActivity>().IgnoreQueryFilters().AsNoTracking().Where(a => activities.Contains(a.Id))
                 .Select(a => new { a.Id, a.IncidentId }).ToListAsync(cancellationToken)).Select(a => (a.Id, a.IncidentId)));
-        if (Ids(AuditSubjects.VictimPseudonym) is { Count: > 0 } pseudonyms)
+        if (idsOf(AuditSubjects.VictimPseudonym) is { Count: > 0 } pseudonyms)
             owners.AddRange((await db.Set<VictimPseudonym>().IgnoreQueryFilters().AsNoTracking()
                 .Where(p => pseudonyms.Contains(p.Id) && restrictable.Contains(p.OwnerType))
                 .Select(p => new { p.Id, p.OwnerId }).ToListAsync(cancellationToken)).Select(p => (p.Id, p.OwnerId)));
-        if (Ids(AuditSubjects.ReleaseCopy) is { Count: > 0 } copies)
+        if (idsOf(AuditSubjects.ReleaseCopy) is { Count: > 0 } copies)
             owners.AddRange((await db.Set<ReleaseCopy>().IgnoreQueryFilters().AsNoTracking()
                 .Where(c => copies.Contains(c.Id) && restrictable.Contains(c.RecordType))
                 .Select(c => new { c.Id, c.RecordId }).ToListAsync(cancellationToken)).Select(c => (c.Id, c.RecordId)));
-        if (Ids(AuditSubjects.Narrative) is { Count: > 0 } narratives)
+        if (idsOf(AuditSubjects.Narrative) is { Count: > 0 } narratives)
             owners.AddRange((await db.Set<NarrativeLink>().IgnoreQueryFilters().AsNoTracking()
                 .Where(l => narratives.Contains(l.NarrativeId) && restrictable.Contains(l.OwnerType))
                 .OrderBy(l => l.CreatedAt)
                 .Select(l => new { l.NarrativeId, l.OwnerId }).ToListAsync(cancellationToken)).Select(l => (l.NarrativeId, l.OwnerId)));
-        if (Ids(AuditSubjects.Involvement) is { Count: > 0 } involvements)
+        if (idsOf(AuditSubjects.Involvement) is { Count: > 0 } involvements)
         {
             owners.AddRange(await InvolvementOwnersAsync<NameInvolvement>(db, involvements, restrictable, cancellationToken));
             owners.AddRange(await InvolvementOwnersAsync<PropertyInvolvement>(db, involvements, restrictable, cancellationToken));
             owners.AddRange(await InvolvementOwnersAsync<VehicleInvolvement>(db, involvements, restrictable, cancellationToken));
             owners.AddRange(await InvolvementOwnersAsync<LocationInvolvement>(db, involvements, restrictable, cancellationToken));
         }
-        if (Ids(AuditSubjects.Mugshot) is { Count: > 0 } mugshots)
+        if (idsOf(AuditSubjects.Mugshot) is { Count: > 0 } mugshots)
             owners.AddRange((await db.Set<MugshotLink>().IgnoreQueryFilters().AsNoTracking()
                 .Where(l => (mugshots.Contains(l.Id) || mugshots.Contains(l.MugshotId)) && restrictable.Contains(l.OwnerType))
                 .OrderBy(l => l.CreatedAt)
                 .Select(l => new { l.Id, l.MugshotId, l.OwnerId }).ToListAsync(cancellationToken))
                 .SelectMany(l => new[] { (l.Id, l.OwnerId), (l.MugshotId, l.OwnerId) }));
 
-        if (Ids(AuditSubjects.Attachment) is { Count: > 0 } attachments)
+        if (idsOf(AuditSubjects.Attachment) is { Count: > 0 } attachments)
             owners.AddRange(await AttachmentOwnersAsync(db, attachments, restrictable, cancellationToken));
-
-        var ownerOf = owners.Where(o => o.Record != Guid.Empty).GroupBy(o => o.Part).ToDictionary(g => g.Key, g => g.First().Record);
-        foreach (var row in rows)
-            if (ownerOf.TryGetValue(row.AggregateId, out var record))
-                row.StampRestrictedRecord(record);
+        return owners;
     }
 
     /// <summary>

@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.Persistence;
 using static Infrastructure.IntegrationTests.Audit.Integrity.AuditTombstoneScenarios;
@@ -61,6 +63,39 @@ public sealed class AuditTombstoneTests : IAsyncLifetime
         Assert.Equal((AuditTombstone.Message, """{"Sort":"Date"}"""), await WordsAsync(view));
         Assert.Equal((AuditTombstone.Message, "{}"), await WordsAsync(shown));
         Assert.Equal(stays, (await _h.RowAsync(shown)).AggregateId);
+        await AssertVerifiesAsync();
+    }
+
+    /// <summary>
+    /// A list's row is marked with the sealed records it had, after them (3.3 D25). The mark is part of what the row's MAC covers, whether the
+    /// lines are saved with the row or in one statement after it, and it goes with the record like the line that names it.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task The_mark_of_a_sealed_record_on_a_list_verifies_and_goes_with_the_record(int records)
+    {
+        var (gone, stays) = (Guid.NewGuid(), Guid.NewGuid());
+        await using (var db = _h.RawRecords())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(gone, AuditIntegrityHarness.Jurisdiction, AuditIntegrityHarness.AgencyA, AuditSubjects.Arrest,
+                RecordRestrictions.Sealed, new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Utc)));
+            await db.SaveChangesAsync();
+        }
+        AuditSubject[] listed = [new(AuditSubjects.Arrest, gone, 71402), new(AuditSubjects.Arrest, stays, 71403)];
+        var id = await _h.AccessAsync("Listed (GetArrests).", "{}", AuditKind.List, subjects: listed[..records]);
+
+        // One record alone is on the row itself, and has no line.
+        var lines = await _h.SubjectsOfAsync(id);
+        Assert.Equal(records == 1 ? [(1, AuditSubjects.SealedRecord, gone)]
+            : [(0, AuditSubjects.Arrest, gone), (1, AuditSubjects.Arrest, stays), (2, AuditSubjects.SealedRecord, gone)],
+            lines.Select(s => (s.Ordinal, s.RecordType, s.RecordId!.Value)));
+        Assert.Equal(records == 1 ? null : records, (await _h.RowAsync(id)).SubjectCount);
+        await AssertVerifiesAsync();
+
+        await _h.TombstoneAsync(Removal(gone));
+
+        Assert.DoesNotContain(await _h.SubjectsOfAsync(id), s => s.RecordId == gone);
         await AssertVerifiesAsync();
     }
 

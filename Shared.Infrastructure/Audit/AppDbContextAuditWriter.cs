@@ -101,7 +101,7 @@ internal sealed class AppDbContextAuditWriter(
         await context.SaveChangesAsync(cancellationToken);
 
         if (entry.Subjects.Count > 1)
-            await InsertSubjectsAsync(context, row.Id, entry.Subjects, cancellationToken);
+            await InsertSubjectsAsync(context, row.ListedSubjects, cancellationToken); // the save has marked the sealed ones among them
         if (entry.ConfirmsOutputs.Count > 0)
             await ConfirmOutputsAsync(context, entry.ConfirmsOutputs, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -129,7 +129,7 @@ internal sealed class AppDbContextAuditWriter(
     /// provider's own type mapping, so a Guid or a null is stored exactly as EF Core stores it.
     /// </summary>
     private static async Task InsertSubjectsAsync(
-        DbContext context, Guid entryId, IReadOnlyList<AuditSubject> subjects, CancellationToken cancellationToken)
+        DbContext context, IReadOnlyList<AuditEntrySubjectReadModel> subjects, CancellationToken cancellationToken)
     {
         var mappings = context.GetService<IRelationalTypeMappingSource>();
         RelationalTypeMapping Map(Type type) => mappings.FindMapping(type)
@@ -162,9 +162,9 @@ internal sealed class AppDbContextAuditWriter(
             {
                 var subject = subjects[start + i];
                 var p = i * 5;
-                command.Parameters.Add(guid.CreateParameter(command, $"@p{p}", entryId));
-                command.Parameters.Add(integer.CreateParameter(command, $"@p{p + 1}", start + i));
-                command.Parameters.Add(text.CreateParameter(command, $"@p{p + 2}", AuditEntrySubjectReadModel.BoundRecordType(subject.RecordType)));
+                command.Parameters.Add(guid.CreateParameter(command, $"@p{p}", subject.AuditEntryId));
+                command.Parameters.Add(integer.CreateParameter(command, $"@p{p + 1}", subject.Ordinal));
+                command.Parameters.Add(text.CreateParameter(command, $"@p{p + 2}", subject.RecordType));
                 command.Parameters.Add(guid.CreateParameter(command, $"@p{p + 3}", subject.RecordId, nullable: true));
                 command.Parameters.Add(number.CreateParameter(command, $"@p{p + 4}", subject.RecordNumber, nullable: true));
             }

@@ -1,0 +1,325 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Printing.Export;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+
+namespace Infrastructure.IntegrationTests.Restrictions;
+
+/// <summary>
+/// What the audit log tells whoever is no custodian of records of a list, an export or a read of the log itself that had to do with a sealed
+/// record (roadmap 1.20; 3.3 D25).
+/// </summary>
+public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
+{
+    private async Task<(Guid Id, long Number)> ReportAsync()
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Permissions.All.ToHashSet());
+        var id = await CreateIncidentAsync();
+        await using var db = CreateDb();
+        return (id, await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == id).Select(i => i.RecordNumber).SingleAsync());
+    }
+
+    private async Task SaveAsync(params AuditLogReadModel[] rows)
+    {
+        await using var db = CreateDb();
+        db.AuditLogReadModels.AddRange(rows);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<List<AuditEntrySubjectReadModel>> LinesAsync(Guid rowId)
+    {
+        await using var db = CreateDb();
+        return await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.Id == rowId).SelectMany(r => r.Subjects).OrderBy(s => s.Ordinal).ToListAsync();
+    }
+
+    /// <summary>
+    /// The list is filed under the newest report, which stays open. The one read before the seal keeps its text for everybody, and once the
+    /// seal is lifted so does the other.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_list_that_had_a_record_on_it_after_it_was_sealed_reads_as_a_sealed_records(bool seesNames)
+    {
+        await PseudonymInForceAsync();
+        var closed = await ReportAsync();
+        var open = await ReportAsync();
+        async Task<AuditLogEntryDto> ListedAsync(int pageSize)
+        {
+            AsCustodian();
+            Assert.Equal(3, (await Send(new GetIncidentsPageQuery(PageSize: pageSize))).Page.TotalCount);
+            var row = (await RowsAsync()).First(r => r.EventType == nameof(GetIncidentsPageQuery));
+            Assert.Equal((AuditSubjects.Incident, open.Number, "Listed (GetIncidentsPage): 3 results."), (row.RecordType, row.RecordNumber, row.Message));
+            return row;
+        }
+        var before = await ListedAsync(25);
+        await SealAsync(AuditSubjects.Incident, closed.Id);
+        var after = await ListedAsync(50); // the same list again, seconds later, would write no row of its own
+        Assert.NotEqual(before.Id, after.Id);
+        Assert.Equal([AuditSubjects.Incident, AuditSubjects.Incident, AuditSubjects.Incident], (await LinesAsync(before.Id)).Select(s => s.RecordType));
+        Assert.Equal((AuditSubjects.SealedRecord, closed.Id, null, 3),
+            (await LinesAsync(after.Id)).Skip(3).Select(s => (s.RecordType, s.RecordId!.Value, s.RecordNumber, s.Ordinal)).Single());
+
+        void AsReader() => AsReaderWithout(seesNames ? [Permissions.RestrictedSealed] : [Permissions.RestrictedSealed, Permissions.RecordsPseudonym]);
+        AsReader();
+        var shown = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.Equal((before.Message, before.Payload, before.RecordNumber, false),
+            (shown[before.Id].Message, shown[before.Id].Payload, shown[before.Id].RecordNumber, shown[before.Id].RecordRestricted));
+        AssertSealed(after, shown[after.Id]);
+
+        // Found by who and when, and by nothing the page leaves out of it.
+        Assert.Contains(await RowsAsync(new(UserId: Custodian)), r => r.Id == after.Id);
+        foreach (var asked in (AuditLogSearchRequest[])
+                 [
+                     new(RecordType: AuditSubjects.Incident), new(ActionType: after.ActionType), new(CorrelationId: after.CorrelationId), new(SearchText: "3 results"),
+                     new(SortField: AuditLogSortFields.RecordType), new(SortField: AuditLogSortFields.ActionType), new(SortField: AuditLogSortFields.EventType),
+                     new(RecordNumber: open.Number), new(RecordNumber: open.Number, SubjectRecordType: AuditSubjects.Incident),
+                     new(RecordNumber: closed.Number), new(RecordNumber: closed.Number, SubjectRecordType: AuditSubjects.Incident),
+                 ])
+        {
+            var rows = await RowsAsync(asked);
+            Assert.DoesNotContain(rows, r => r.Id == after.Id);
+            if (asked.CorrelationId is null)
+                Assert.Equal(asked.RecordNumber != closed.Number, rows.Any(r => r.Id == before.Id));
+        }
+
+        await SealAsync(AuditSubjects.Incident, closed.Id, sealedNow: false);
+        var lifted = (await RowsAsync()).Single(r => r.Id == after.Id);
+        Assert.Equal((after.Message, after.Payload, after.RecordNumber, false), (lifted.Message, lifted.Payload, lifted.RecordNumber, lifted.RecordRestricted));
+    }
+
+    /// <summary>An export says how many records it had twice: on its own row, and on the row of the entry in the output log that the same request wrote.</summary>
+    [Fact]
+    public async Task Every_row_of_an_export_that_had_a_sealed_record_in_it_read_as_a_sealed_records()
+    {
+        var closed = await ReportAsync();
+        await ReportAsync();
+        async Task<List<AuditLogEntryDto>> ExportedAsync(params string[] also)
+        {
+            AsCustodian();
+            await Send(new ExportIncidentListCommand(new GetIncidentsPageQuery()));
+            var row = (await RowsAsync(new(Category: AuditCategories.Export))).First(r => r.EventType == nameof(ExportIncidentListCommand));
+            var all = (await RowsAsync(new(CorrelationId: row.CorrelationId))).ToList();
+            Assert.Equal(new[] { nameof(ExportIncidentListCommand) }.Concat(also).Order(), all.Where(r => r.Category != AuditCategories.Change).Select(r => r.EventType).Order());
+            Assert.Single(all, r => r.Category == AuditCategories.Change && r.Message.Contains("2 rows", StringComparison.Ordinal));
+            return all;
+        }
+        var before = await ExportedAsync();
+        await SealAsync(AuditSubjects.Incident, closed.Id);
+        // The custodian's opening of the sealed one is a row of its own.
+        var after = await ExportedAsync(IRestrictedRecordAccessLog.Opened);
+
+        AsReaderWithout(Permissions.RestrictedSealed);
+        var shown = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.All(after, r => AssertSealed(r, shown[r.Id]));
+        Assert.All(before, r => Assert.Equal((r.Message, r.Payload, false), (shown[r.Id].Message, shown[r.Id].Payload, shown[r.Id].RecordRestricted)));
+        Assert.Empty(await RowsAsync(new(CorrelationId: after[0].CorrelationId)));
+        foreach (var asked in after.SelectMany(r => new AuditLogSearchRequest[] { new(RecordType: r.RecordType), new(ActionType: r.ActionType) }).Append(new(SearchText: "2 rows")))
+            Assert.DoesNotContain(await RowsAsync(asked), r => after.Exists(a => a.Id == r.Id));
+        Assert.Equal(before.Count, (await RowsAsync(new(CorrelationId: before[0].CorrelationId))).Count);
+    }
+
+    /// <summary>Whatever a list has of a sealed record marks it: the record by its number alone, a case or a citation of one, the first line or the only one.</summary>
+    [Fact]
+    public async Task A_list_is_marked_by_every_record_and_part_on_it_and_by_none_that_is_not_sealed()
+    {
+        var open = await ReportAsync();
+        var records = await OfOneNumberAsync();
+        var report = records[AuditSubjects.Incident];
+        Guid caseId;
+        await using (var db = CreateDb())
+        {
+            var opened = CaseFactory.Open(await db.Incidents.SingleAsync(i => i.Id == report.Id), UserA, DateTime.UtcNow);
+            db.Add(opened);
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(records[AuditSubjects.Citation].Id, JurisdictionId, AgencyA, AuditSubjects.Citation,
+                RecordRestrictions.Sensitive, new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Utc)));
+            await db.SaveChangesAsync();
+            caseId = opened.Id;
+        }
+        await SealAsync(AuditSubjects.Incident, report.Id);
+        await SealAsync(AuditSubjects.Arrest, records[AuditSubjects.Arrest].Id);
+
+        var first = new AuditSubject(AuditSubjects.Incident, open.Id, open.Number);
+        AuditLogReadModel Listed(params AuditSubject[] on) => Logged(AuditKind.List, nameof(AuditKind.List), "Listed", on);
+        var ofCase = AuditSubject.ById(AuditSubjects.Case, caseId);
+        var byNumber = AuditSubject.ByNumber(AuditSubjects.Arrest, records[AuditSubjects.Arrest].Number);
+        var marked = new Dictionary<AuditLogReadModel, Guid[]>
+        {
+            [Listed(first, ofCase)] = [report.Id],
+            [Listed(ofCase)] = [report.Id],
+            [Listed(first, byNumber, ofCase)] = [report.Id, records[AuditSubjects.Arrest].Id],
+            [Listed(byNumber)] = [records[AuditSubjects.Arrest].Id],
+            [Listed(first, AuditSubject.ById(AuditSubjects.Citation, records[AuditSubjects.Citation].Id))] = [],
+            [Listed(AuditSubject.ByNumber(AuditSubjects.Arrest, records[AuditSubjects.Arrest].Number + 1000))] = [],
+            [Listed()] = [],
+            // A view, a print or a change is its record's, whatever else it names.
+            [Logged(AuditKind.View, nameof(AuditKind.View), "Viewed", first, ofCase)] = [],
+        };
+        await SaveAsync([.. marked.Keys]);
+        AsReaderWithout(Permissions.RestrictedSealed);
+        var shown = (await RowsAsync(new(UserId: Custodian))).ToDictionary(r => r.Id);
+        foreach (var (row, by) in marked)
+        {
+            var lines = await LinesAsync(row.Id);
+            Assert.Equal(by.Order(), lines.Where(s => s.RecordType == AuditSubjects.SealedRecord).Select(s => s.RecordId!.Value).Order());
+            Assert.Equal(lines.Count, lines.Select(s => s.Ordinal).Distinct().Count());
+            Assert.Equal(by.Length > 0, shown[row.Id].RecordType == AuditLogQueryExecutor.SealedRecordType);
+        }
+
+        // Of two sealed records on a list, one is enough.
+        var ofBoth = marked.Single(m => m.Value.Length == 2).Key.Id;
+        await SealAsync(AuditSubjects.Arrest, records[AuditSubjects.Arrest].Id, sealedNow: false);
+        Assert.Equal(AuditLogQueryExecutor.SealedRecordType, (await RowsAsync()).Single(r => r.Id == ofBoth).RecordType);
+        await SealAsync(AuditSubjects.Incident, report.Id, sealedNow: false);
+        Assert.Equal((AuditSubjects.Incident, open.Number), (await RowsAsync()).Where(r => r.Id == ofBoth).Select(r => (r.RecordType, r.RecordNumber!.Value)).Single());
+    }
+
+    /// <summary>The mark is not a record of the list: the report's number does not find the list that had its case, for the custodian either.</summary>
+    [Fact]
+    public async Task A_list_is_found_by_the_numbers_it_had_and_not_by_a_mark()
+    {
+        var (open, closed) = (await ReportAsync(), await ReportAsync());
+        Guid caseId;
+        await using (var db = CreateDb())
+        {
+            var opened = CaseFactory.Open(await db.Incidents.SingleAsync(i => i.Id == closed.Id), UserA, DateTime.UtcNow);
+            db.Add(opened);
+            await db.SaveChangesAsync();
+            caseId = opened.Id;
+        }
+        await SealAsync(AuditSubjects.Incident, closed.Id);
+        var first = new AuditSubject(AuditSubjects.Incident, open.Id, open.Number);
+        var ofCase = Logged(AuditKind.List, nameof(AuditKind.List), "Listed", first, AuditSubject.ById(AuditSubjects.Case, caseId));
+        var ofReport = Logged(AuditKind.List, nameof(AuditKind.List), "Listed", first, new AuditSubject(AuditSubjects.Incident, closed.Id, closed.Number));
+        await SaveAsync(ofCase, ofReport);
+
+        AsCustodian();
+        var found = (await RowsAsync(new(RecordNumber: closed.Number))).Select(r => r.Id).ToList();
+        Assert.Contains(ofReport.Id, found);
+        Assert.DoesNotContain(ofCase.Id, found);
+    }
+
+    /// <summary>
+    /// Whoever reads the log by a sealed record's number leaves the number on their row. It is masked like any other row about the record, whenever
+    /// it was written; what the reader typed themselves is not, or typing one number after another would tell which are sealed.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_read_of_the_log_by_a_sealed_records_number_reads_as_a_sealed_records_but_to_who_made_it(bool withType)
+    {
+        var records = await OfOneNumberAsync();
+        var (type, closed) = (AuditSubjects.Arrest, records[AuditSubjects.Arrest]);
+        var asked = new AuditLogSearchRequest(RecordNumber: closed.Number, SubjectRecordType: withType ? type : null);
+        async Task<AuditLogEntryDto> ReadByAsync(AuditLogSearchRequest by)
+        {
+            await RowsAsync(by);
+            var mine = (await RowsAsync(new(Category: AuditCategories.AuditRead))).First();
+            Assert.Contains($"\"RecordNumber\":{by.RecordNumber}", mine.Payload.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+            return mine;
+        }
+        AsCustodian();
+        var before = await ReadByAsync(asked);
+        await SealAsync(type, closed.Id);
+        var after = await ReadByAsync(asked);
+        var ofOpen = await ReadByAsync(new(RecordNumber: closed.Number + 1000));
+        var ofAnotherType = await ReadByAsync(new(RecordNumber: closed.Number, SubjectRecordType: AuditSubjects.Vehicle));
+        // In another agency the number is no record's.
+        var elsewhere = AuditLogReadModel.CreateAccess(
+            Entry(AuditKind.View, nameof(AuditKind.View), nameof(GetJurisdictionAuditLogsQuery)) with
+            {
+                Category = AuditCategories.AuditRead, AgencyId = AgencyB, Payload = after.Payload,
+            }, "Custodian");
+        await SaveAsync(elsewhere);
+
+        AsReaderWithout(Permissions.RestrictedSealed);
+        var own = await ReadByAsync(asked);
+        var shown = (await RowsAsync()).ToDictionary(r => r.Id);
+        AssertSealed(before, shown[before.Id]);
+        AssertSealed(after, shown[after.Id]);
+        Assert.All(new[] { ofOpen, ofAnotherType, own }, r => Assert.Equal((r.Message, r.Payload, r.EventType, false),
+            (shown[r.Id].Message, shown[r.Id].Payload, shown[r.Id].EventType, shown[r.Id].RecordRestricted)));
+
+        foreach (var by in (AuditLogSearchRequest[])
+                 [
+                     new(ActionType: after.ActionType), new(SearchText: "GetJurisdictionAuditLogs"),
+                     new(SortField: AuditLogSortFields.EventType), new(CorrelationId: after.CorrelationId),
+                 ])
+        {
+            var rows = (await RowsAsync(by)).Select(r => r.Id).ToList();
+            Assert.DoesNotContain(before.Id, rows);
+            Assert.DoesNotContain(after.Id, rows);
+            Assert.Equal(by.CorrelationId is null, rows.Contains(own.Id));
+        }
+
+        // The super-user's viewer reads every agency's rows, and is no custodian of any.
+        ActAs(Guid.NewGuid(), Guid.Empty);
+        ActInRole(RoleNames.Super);
+        var all = (await Send(new GetSuperAuditLogsQuery(Asked()))).Items.ToDictionary(r => r.Id);
+        Assert.All(new[] { before, after, own }, r => Assert.Equal(AuditLogQueryExecutor.SealedRecordType, all[r.Id].RecordType));
+        Assert.Equal((after.Payload, false), (all[elsewhere.Id].Payload, all[elsewhere.Id].RecordRestricted));
+    }
+
+    /// <summary>
+    /// A platform administrator's row is of no agency, and names a record by its number alone. It is stamped with the record when it is saved;
+    /// one from before that is decided by the number, in the agency's log and in the super-user's.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_row_of_no_agency_that_names_a_sealed_records_number_reads_as_a_sealed_records(bool stamped)
+    {
+        var records = await OfOneNumberAsync();
+        var closed = records[AuditSubjects.Citation];
+        AuditLogReadModel Viewed(string type, long number) => AuditLogReadModel.CreateAccess(
+            Entry(AuditKind.View, nameof(AuditKind.View), "Viewed", AuditSubject.ByNumber(type, number)) with { AgencyId = null }, "Custodian");
+        var ofClosed = Viewed(AuditSubjects.Citation, closed.Number);
+        var ofOpen = Viewed(AuditSubjects.Arrest, records[AuditSubjects.Arrest].Number);
+        var ofNone = Viewed(AuditSubjects.Citation, closed.Number + 1000);
+        await SaveAsync(ofClosed, ofOpen, ofNone);
+        await using (var db = CreateDb())
+        {
+            var rows = db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.AgencyId == null);
+            Assert.Equal([closed.Id], await rows.Where(r => r.Id == ofClosed.Id).Select(r => r.RestrictedRecordId!.Value).ToListAsync());
+            Assert.Null((await rows.SingleAsync(r => r.Id == ofNone.Id)).RestrictedRecordId);
+            if (!stamped)
+                await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.RestrictedRecordId, (Guid?)null));
+        }
+        await SealAsync(AuditSubjects.Citation, closed.Id);
+
+        foreach (var asSuper in new[] { false, true })
+        {
+            async Task<IReadOnlyList<AuditLogEntryDto>> ReadAsync(AuditLogSearchRequest? by = null) =>
+                asSuper ? (await Send(new GetSuperAuditLogsQuery(Asked(by)))).Items : await RowsAsync(by);
+            if (asSuper)
+            {
+                ActAs(Reader, Guid.Empty);
+                ActInRole(RoleNames.Super);
+            }
+            else
+            {
+                AsReaderWithout(Permissions.RestrictedSealed);
+            }
+            var shown = (await ReadAsync()).ToDictionary(r => r.Id);
+            Assert.Equal((AuditLogQueryExecutor.SealedRecordType, AuditLogQueryExecutor.SealedMessage, null, string.Empty),
+                (shown[ofClosed.Id].RecordType, shown[ofClosed.Id].Message, shown[ofClosed.Id].RecordNumber, shown[ofClosed.Id].Payload));
+            Assert.Equal((AuditSubjects.Arrest, "Searched.", false), (shown[ofOpen.Id].RecordType, shown[ofOpen.Id].Message, shown[ofOpen.Id].RecordRestricted));
+            Assert.Equal((AuditSubjects.Citation, "Searched.", false), (shown[ofNone.Id].RecordType, shown[ofNone.Id].Message, shown[ofNone.Id].RecordRestricted));
+            foreach (var by in (AuditLogSearchRequest[])
+                     [new(RecordType: AuditSubjects.Citation), new(RecordNumber: closed.Number, SubjectRecordType: AuditSubjects.Citation), new(SearchText: "Searched.")])
+            {
+                var rows = (await ReadAsync(by)).Select(r => r.Id).ToList();
+                Assert.DoesNotContain(ofClosed.Id, rows);
+                Assert.Equal(by.RecordNumber is null, rows.Contains(ofNone.Id));
+            }
+        }
+    }
+}

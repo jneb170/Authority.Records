@@ -27,6 +27,25 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
 {
     private static readonly IReadOnlySet<string> NoExecutor = new HashSet<string>(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]));
 
+    /// <summary>The backup has the pairs and the merges as they were, with what the arrest told: they are put right with the details.</summary>
+    [Fact]
+    public async Task What_names_were_matched_on_is_put_right_again_after_a_restore()
+    {
+        var r = await ArrestWithEverythingAsync();
+        var matched = await MatchedByTheArrestAsync(r);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId); // why the names were merged
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await using (var db = CreateDb())
+            Assert.Equal(3, await db.NameDuplicateCandidates.CountAsync());
+
+        Assert.Equal(1, (await CheckAsync()).RemovedAgain);
+
+        await AssertMatchedOnWhatIsLeftAsync(matched);
+    }
+
     [Fact]
     public async Task What_a_restored_backup_brought_back_is_removed_again_and_the_order_says_so()
     {

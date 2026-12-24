@@ -25,6 +25,7 @@ using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Commands.SaveNameScarMarkTattoo;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Warrants;
@@ -407,6 +408,47 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
             await db.SaveChangesAsync();
         }
         return new Arrested(incidentId, incidentNumber, arrestId, nameId, otherId, witnessId, vehicle, photo, kept);
+    }
+
+    /// <param name="Merge">The merge that moved an alias the arrest told from the witness to somebody else's record.</param>
+    /// <param name="Kept">The pair that an alias from no report makes too: of the arrest's other person, merged since.</param>
+    /// <param name="KeptEvidence">On what that pair was matched, of which nothing was the arrest's.</param>
+    protected sealed record Matched(Guid Merge, Guid Kept, string KeptEvidence);
+
+    /// <summary>Two pairs that only an alias told by the arrest makes, one before a merge moved it and one after, and one that stands without.</summary>
+    protected async Task<Matched> MatchedByTheArrestAsync(Arrested r)
+    {
+        await Send(new SaveNameAliasCommand(r.WitnessId, null, null, "Zabrowski", "Tamsin", null, InvolvementOwnerTypes.Arrest, r.ArrestId));
+        var alike = await CreateNameAsync("Zabrowski", "Tamsin", new DateTime(1982, 6, 7));
+        var survivor = await CreateNameAsync("Ostrander", "Viola", new DateTime(1955, 1, 9));
+        var second = await CreateNameAsync("Harbin", "Odie", new DateTime(1971, 2, 3));
+        await RunNameDuplicateScanAsync();
+        async Task<List<NameDuplicateCandidate>> OfAsync(Guid nameId)
+        {
+            await using var db = CreateDb();
+            return await db.NameDuplicateCandidates.AsNoTracking().Where(c => c.FirstNameId == nameId || c.SecondNameId == nameId).ToListAsync();
+        }
+        Assert.True(Assert.Single(await OfAsync(alike)).Involves(r.WitnessId));
+        var kept = Assert.Single(await OfAsync(second));
+        Assert.True(kept.Involves(r.OtherNameId));
+        await Send(new MergeNamesCommand(r.OtherNameId, second, [], "The same person.", kept.Id));
+        var merge = (await Send(new MergeNamesCommand(survivor, r.WitnessId, [], "The same person."))).MergeId;
+        await RunNameDuplicateScanAsync();
+        Assert.Contains(await OfAsync(alike), p => p.Involves(survivor));
+        await using var after = CreateDb();
+        Assert.Equal(3, await after.NameDuplicateCandidates.CountAsync());
+        Assert.Contains(await after.NameMerges.Select(m => m.EvidenceCodes).ToListAsync(), codes => codes.Length > 0);
+        return new Matched(merge, kept.Id, kept.EvidenceCodes);
+    }
+
+    protected async Task AssertMatchedOnWhatIsLeftAsync(Matched matched)
+    {
+        await using var db = CreateDb();
+        var pair = Assert.Single(await db.NameDuplicateCandidates.IgnoreQueryFilters().ToListAsync());
+        Assert.Equal((matched.Kept, NameDuplicateStatuses.Merged, matched.KeptEvidence), (pair.Id, pair.Status, pair.EvidenceCodes));
+        var merges = await db.NameMerges.IgnoreQueryFilters().ToListAsync();
+        Assert.Equal(2, merges.Count);
+        Assert.All(merges, m => Assert.Equal((string.Empty, "The same person."), (m.EvidenceCodes, m.Reason)));
     }
 
     /// <summary>The table that names a removed record by design: the order itself.</summary>
