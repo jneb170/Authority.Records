@@ -316,6 +316,7 @@ public static class DependencyInjection
         services.AddScoped<ICaseAssigneeDirectory, CaseAssigneeDirectory>();
         services.AddScoped<IUserRecordAccess, UserRecordAccess>();
         services.AddScoped<IUserDirectory, UserDirectory>();
+        services.AddScoped<IRecordsCustodians, RecordsCustodians>();
         services.AddScoped<IUserRoleStore, UserRoleStore>();
         services.AddScoped<IRoleAssignments, RoleAssignments>();
         services.Replace(ServiceDescriptor.Scoped<IAccessChangeLock, AccessChangeLock>());

@@ -38,9 +38,10 @@ public sealed record CourtOrderDateRule(int? Days, bool BusinessDays, string? Ba
 /// Where the kind's law reaches every record of the person rather than the matters the order lists (Texas juvenile sealing:
 /// Family Code 58.259(a)(3)), what is said beside its candidates (D8); null otherwise.
 /// </param>
+/// <param name="ExemptHelp">For a Seal kind: which records the state's law leaves out of sealing, as help text beside <c>Exempt</c> (D16); null where nothing is on file.</param>
 public sealed record CourtOrderKind(
     string Code, string Label, string Effect, string? Authority, CourtOrderDateRule DateRule, string? ReturnOnlyHelp = null,
-    string? JuvenileNote = null, string? ReachesPersonNote = null)
+    string? JuvenileNote = null, string? ReachesPersonNote = null, string? ExemptHelp = null)
 {
     /// <summary>True when the clerk must type the authority the order cites.</summary>
     public bool NeedsAuthority => Authority is null;
@@ -82,6 +83,22 @@ public static class CourtOrderKinds
         + "court's order is a sealing or destruction order. The person this record concerns was under the adult criminal age at "
         + "the time: type the adviser's instruction.";
 
+    /// <summary>
+    /// B5, read from the statute text on 2026-12-24: Family Code 58.259(a)(3) has a law enforcement entity seal "all records relating to the person", and
+    /// 58.251 calls a record "any documentation related to a juvenile matter". No legal adviser has read this text.
+    /// </summary>
+    public const string TexasJuvenileSealingReachNote =
+        "This order reaches the records relating to the person's juvenile matters, not only the conduct it lists (Family Code sec. "
+        + "58.259(a)(3); 'record' and 'juvenile matter' are defined in sec. 58.251). Whether a record on which the person is only a "
+        + "victim or a witness, a record from after the person became an adult, or a citation heard in a municipal or justice court is "
+        + "one of them is for the agency's legal adviser.";
+
+    /// <summary>B15, read from the statute text on 2026-12-24: the three kinds of record that Family Code 58.252 leaves out of sealing.</summary>
+    public const string TexasJuvenileSealingExemptHelp =
+        "Family Code sec. 58.252 exempts three kinds of record: gang records kept under Code of Criminal Procedure ch. 67, sex offender "
+        + "registration records kept under ch. 62, and records the Texas Juvenile Justice Department holds for statistics and research. "
+        + "An arrest or an offense report is none of them. Say which of the three this record is.";
+
     private static readonly IReadOnlyList<CourtOrderKind> Generic =
     [
         new(GenericRemove, "Order to destroy records", CourtOrders.Remove, null, CourtOrderDateRule.AgencyTarget),
@@ -103,7 +120,7 @@ public static class CourtOrderKinds
             new CourtOrderDateRule(TexasNondisclosureBusinessDays, true, "Government Code sec. 411.075(d)")),
         new(TexasJuvenileSealing, "Juvenile sealing order", CourtOrders.Seal, "Family Code ch. 58, subch. C-1",
             new CourtOrderDateRule(TexasJuvenileSealingDays, false, "Family Code sec. 58.259(a)", TexasJuvenileSealingNoticeDays),
-            ReachesPersonNote: "This order reaches all records relating to the person, not only the conduct it lists (Family Code sec. 58.259(a)(3))."),
+            ReachesPersonNote: TexasJuvenileSealingReachNote, ExemptHelp: TexasJuvenileSealingExemptHelp),
         new(TexasJuvenileDestruction, "Juvenile records destruction order (no probable cause)", CourtOrders.Remove,
             "Family Code sec. 58.263", CourtOrderDateRule.AgencyTarget),
     ];

@@ -75,7 +75,8 @@ public static class UserApiEndpoints
             .WithSummary("What the user form offers: the roles, and the jurisdiction's agencies with those you may grant")
             .WithDescription("roles is every role a user can be given (all but Super); giving one whose permissions you do not hold in "
                 + "each of the user's agencies is refused at save (403). agencies is every agency of your jurisdiction, canGrant on "
-                + "those you belong to and hold admin.users in: only they can be given or taken away.");
+                + "those you belong to and hold admin.users in: only they can be given or taken away. custodianNotice says what stops while "
+                + "nobody in your agency holds the Custodian of records role and it holds a record a court sealed; null otherwise.");
 
         users.MapGet("/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetManagedUserQuery(id), ct))
             .WithSummary("One user you manage")

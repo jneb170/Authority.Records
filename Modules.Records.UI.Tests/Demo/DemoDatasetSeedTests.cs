@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Configurations.Commands;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
@@ -386,6 +387,37 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.NotNull(keyHolder.ReviewedOn);
         Assert.Null(emergency.ReviewedOn);
         Assert.True(emergency.RecordedAtUtc < DateTime.UtcNow.AddMonths(-13));
+    }
+
+    /// <summary>Roadmap 1.12 PR 5b: every seeded place falls where its story has it, and one block changed beats ten days ago.</summary>
+    [Fact]
+    public async Task Two_districts_and_four_beats_hold_every_seeded_place_but_one()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var layers = await db.AreaLayers.IgnoreQueryFilters().AsNoTracking().OrderBy(l => l.Name).ToListAsync();
+        Assert.Equal([("Beat", "Patrol beats"), ("District", "Patrol districts")], layers.Select(l => (l.Kind, l.Name)));
+        Assert.Equal(layers[1].Id, layers[0].ParentLayerId);
+        var beats = await db.AreaLayerVersions.IgnoreQueryFilters().AsNoTracking().Where(v => v.LayerId == layers[0].Id).OrderBy(v => v.EffectiveOn).ToListAsync();
+        Assert.Equal(20, beats[1].EffectiveOn.DayNumber - beats[0].EffectiveOn.DayNumber);
+
+        var (before, now) = (await BeatsOfPlacesAsync(beats[0].Id), await BeatsOfPlacesAsync(beats[1].Id));
+
+        Assert.Equal(["11", "12", "21", "22"], now.Values.OfType<string>().Distinct().Order());
+        Assert.Equal(["Public Storage"], now.Where(p => p.Value is null).Select(p => p.Key));
+        Assert.Equal(["Junction 15 Apartments", "The Fillmore Pub"], now.Where(p => p.Value != before[p.Key]).Select(p => p.Key).Order());
+        Assert.Equal(("22", "21"), (before["The Fillmore Pub"], now["The Fillmore Pub"]));
+
+        async Task<Dictionary<string, string?>> BeatsOfPlacesAsync(Guid versionId)
+        {
+            var areas = (await db.Areas.IgnoreQueryFilters().AsNoTracking().Where(a => a.VersionId == versionId).ToListAsync())
+                .Select(a => new AreaWithShape(a.Code, AreaShape.Parse(a.GeometryJson!))).ToList();
+            var places = await db.Locations.IgnoreQueryFilters().AsNoTracking()
+                .Where(l => l.CommonPlaceName != null && l.Latitude != null)
+                .Select(l => new { l.CommonPlaceName, l.Latitude, l.Longitude }).ToListAsync();
+            return places.GroupBy(l => l.CommonPlaceName!).ToDictionary(g => g.Key, 
+                g => AreaAssigner.Assign(new(Guid.Empty, null, null, null, null, g.First().Latitude, g.First().Longitude), [], areas).AreaCode);
+        }
     }
 
     [Fact]

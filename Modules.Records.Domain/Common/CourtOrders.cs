@@ -93,12 +93,17 @@ public static class CourtOrders
     public const string CaseRecord = "Case";
     public const string NameRecord = "Name";
 
-    public static readonly IReadOnlyList<string> RecordTypes = [ArrestRecord, CitationRecord, IncidentRecord, CaseRecord, NameRecord];
+    /// <summary>
+    /// The record types an order can name on a line. A field contact is one under an order to seal alone (<see cref="AllowedDispositions"/>): under any
+    /// other effect it is one of the person's other records (<see cref="IsOtherRecord"/>).
+    /// </summary>
+    public static readonly IReadOnlyList<string> RecordTypes = [ArrestRecord, CitationRecord, IncidentRecord, CaseRecord, NameRecord, FieldContactRecord];
 
     /// <summary>The record types the candidate search proposes for a scope line (D8).</summary>
     public static readonly IReadOnlyList<string> CandidateRecordTypes = [ArrestRecord, CitationRecord, IncidentRecord, CaseRecord];
 
-    // ---- The person's other records: they name the person, but no scope line can carry them (Out of Scope) ----
+    // ---- The person's other records: they name the person, but no scope line can carry them (Out of Scope), a field contact under an order to seal
+    // apart (the specification's amendment B4) ----
 
     /// <summary>A warrant (roadmap 1.16) whose subject is the person.</summary>
     public const string WarrantRecord = "Warrant";
@@ -108,16 +113,21 @@ public static class CourtOrders
     public const string FieldContactRecord = RestrictableRecordTypes.FieldContact;
 
     /// <summary>
-    /// Records the search lists beside the candidates as the person's other records: each is set aside or handled by hand,
+    /// The record types the search finds the person's other records among: each is set aside or handled by hand,
     /// never put on a scope line; those the order reaches (handled by hand) the certificate lists as not covered (3.3 PR 3b
-    /// and PR 10).
+    /// and PR 10). Whether one is such a record on an order is <see cref="IsOtherRecord"/>.
     /// </summary>
     public static readonly IReadOnlyList<string> OtherRecordTypes = [WarrantRecord, ProtectionOrderRecord, FieldContactRecord];
 
     /// <summary>The record types a set-aside can name: a candidate, or one of the person's other records.</summary>
     public static readonly IReadOnlyList<string> SetAsideRecordTypes = [.. CandidateRecordTypes, .. OtherRecordTypes];
 
-    public static bool IsOtherRecord(string recordType) => OtherRecordTypes.Contains(recordType);
+    /// <summary>
+    /// Whether a record of this type is one that no line of an order with <paramref name="effect"/> can carry, so that it is set aside or handled by hand.
+    /// A field contact is one under every effect but <see cref="Seal"/>: it carries the mark that a sealed report does, so a line seals it.
+    /// </summary>
+    public static bool IsOtherRecord(string effect, string recordType) =>
+        OtherRecordTypes.Contains(recordType) && AllowedDispositions(effect, recordType, returnOnly: false).Count == 0;
 
     // ---- Statuses (D6) ----
 
@@ -204,7 +214,7 @@ public static class CourtOrders
     /// <summary>
     /// One of the person's other records (<see cref="OtherRecordTypes"/>) that the order reaches but no scope line can carry:
     /// the agency deals with it outside the register, and the note says how and by whom. The certificate lists it as not
-    /// covered (PR 10). Refused for any other record, which the order covers through a scope line.
+    /// covered (PR 10). Refused for any other record, which the order covers through a scope line (<see cref="IsOtherRecord"/>).
     /// </summary>
     public const string HandledByHand = "HandledByHand";
 
@@ -250,9 +260,15 @@ public static class CourtOrders
     public const string PseudonymCode = "court-order.pseudonym";
 
     /// <summary>
-    /// The refusal of a line that restricts a case whose report is not on the order: a case has no mark of its own, and carries its report's.
+    /// The refusal of a line that restricts or seals a case whose report the order does not: a case has no mark of its own, and carries its report's.
     /// </summary>
     public const string CaseAloneCode = "court-order.case-alone";
+
+    /// <summary>The refusal of a step that a custodian of records takes, by somebody who is not one (D8, D18).</summary>
+    public const string CustodianCode = "court-order.custodian";
+
+    /// <summary>The refusal of a step that a custodian of records takes, in an agency that has none (D18).</summary>
+    public const string NoCustodianCode = "court-order.no-custodian";
 
     /// <summary>The refusal of what was typed as the authority for a lift (D20).</summary>
     public const string LiftAuthorityCode = "court-order.lift.authority";
@@ -346,12 +362,15 @@ public static class CourtOrders
     /// incident or a case is the report of the offense and names other people, so the person is taken out of it, unless
     /// the order is return-only (D14). A name record is only ever removed, as its own line. A record is exempt only from
     /// sealing, the one effect the law on file exempts records from (D16; Texas: Family Code sec. 58.252); a matched
-    /// record another order does not cover is left out of the scope, never kept in it untouched.
+    /// record another order does not cover is left out of the scope, never kept in it untouched. A field contact is sealed or
+    /// exempt as a report is (B4), and no other effect reaches one.
     /// </summary>
     public static IReadOnlyList<string> AllowedDispositions(string effect, string recordType, bool returnOnly)
     {
         var isReport = recordType is IncidentRecord or CaseRecord;
         var isEvent = recordType is ArrestRecord or CitationRecord;
+        if (recordType == FieldContactRecord)
+            return effect == Seal ? [Seal, Exempt] : [];
         if (!isReport && !isEvent && recordType != NameRecord)
             return [];
 
@@ -398,6 +417,15 @@ public static class CourtOrders
     public const string SharedReportNote =
         "This report concerns someone else as well: another person on it, a victim, or another arrest or citation. Removing "
         + "it whole removes their report too. Type the adviser's instruction, or take the person out of it instead.";
+
+    /// <summary>
+    /// Why sealing a report that carries somebody else's criminal matter needs the adviser's instruction (B5): a report is sealed whole
+    /// (D18), so their matter is closed to everybody who works it. Cites no statute, as <see cref="SharedReportNote"/>.
+    /// </summary>
+    public const string OthersMatterNote =
+        "This report also carries somebody else's criminal matter: another person on it as a suspect or an offender, another person's "
+        + "arrest or citation, or a case filed against another person. Sealing it closes that too, to everybody but a custodian of "
+        + "records. Type the adviser's instruction.";
 
     /// <summary>
     /// Why removing an arrest, a citation or a name record that is not the person's needs the adviser's instruction: the

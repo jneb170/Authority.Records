@@ -110,7 +110,7 @@ public sealed record EvidenceDispositionDto(
 }
 
 /// <summary>What was asked for, in one version of it.</summary>
-/// <param name="CourtOrderId">The order of the register that is its basis, for a reader who may open the register.</param>
+/// <param name="CourtOrderId">The order of the register that is its basis, for a reader who may open it.</param>
 /// <param name="OrderCourt">The court of an order the request names without the register, with <paramref name="OrderNumber"/>.</param>
 /// <param name="State">What the law of the agency's state asks for; null where it asks for nothing, and where the words are withheld.</param>
 /// <param name="RecipientNameId">Whom a return goes back to, by the record they have now; null for a reader who is not shown them.</param>
@@ -311,7 +311,6 @@ public sealed class GetEvidenceDispositionHandler(
             ? recipients.Values.ToHashSet()
             : await EvidenceRecipients.UnseenAsync(db, currentUser, disposition.JurisdictionId, recipients.Values.Distinct().ToList(), cancellationToken);
         var seesWords = worksOnThis && !hasSealed && hidden.Count == 0;
-        var seesOrders = db.Access.CanReadCourtOrders;
         // Deleted from the index since: for whoever is shown them, as everyone else is told that part of the request is out of their sight.
         var recipientGone = seesWords && disposition.RecipientNameId is { } to
             && await EvidenceRecipients.FindAsync(db, currentUser, disposition.JurisdictionId, to, cancellationToken) is null;
@@ -320,7 +319,7 @@ public sealed class GetEvidenceDispositionHandler(
         var shown = access.Seen.Values.Concat(access.OwnCases.Values).Distinct().ToList();
         var open = disposition.OpenItemIds.ToHashSet();
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, shown.Where(i => open.Contains(i.Id)).ToList(), cancellationToken);
-        var terms = EvidenceDispositionAccess.TermsAsShown(disposition, db.Access);
+        var terms = EvidenceDispositionAccess.TermsAsShown(disposition, access.OrdersUnseen);
         // Why an item was denied before is for its own case officer, not for that of another item here.
         var denials = await EarlierDenialsAsync(agencyId, disposition.Id, shown.Select(i => i.Id).ToList(),
             itemId => worksOnThem || access.OwnCases.ContainsKey(itemId), cancellationToken);
@@ -382,11 +381,12 @@ public sealed class GetEvidenceDispositionHandler(
         var last = disposition.Items.GroupBy(i => i.EvidenceItemId).ToDictionary(g => g.Key, g => g.MaxBy(i => (i.State == EvidenceDispositionItemState.Open, i.AddedAtUtc))!);
         if (!request.IsForPrint)
             await EvidenceRecipients.RecordShownAsync(db, currentUser, recipients.Values.Distinct().Except(hidden).ToList(), cancellationToken);
+        bool SeesOrder(EvidenceDispositionTermsVersion t) => t.CourtOrderId is { } order && !access.OrdersUnseen.Contains(order);
         Guid? RecipientOf(EvidenceDispositionTermsVersion t) => t.RecipientNameId is { } named && recipients.TryGetValue(named, out var now) && !hidden.Contains(now) ? now : null;
 
         var versions = disposition.TermsVersions.OrderByDescending(t => t.Version).Select(t => new EvidenceDispositionTermsDto(
             t.Version, seesWords ? t.Reason : null, hasSealed ? null : t.PartyCode, seesWords ? t.PartyReference : null, t.DestructionMethodCode, t.ReviewOn,
-            seesOrders ? t.CourtOrderId : null, seesOrders && t.OrderDirectsDisposition,
+            SeesOrder(t) ? t.CourtOrderId : null, SeesOrder(t) && t.OrderDirectsDisposition,
             seesWords ? t.OrderCourt : null, seesWords ? t.OrderNumber : null, seesWords ? t.Terms.State : null,
             RecipientOf(t), RecipientOf(t) is null ? null : t.RecipientName, RecipientNotShown: worksOnThis && t.RecipientNameId is not null && RecipientOf(t) is null,
             RecipientMergedSince: RecipientOf(t) is { } now && now != t.RecipientNameId,
@@ -503,9 +503,10 @@ public sealed class GetEvidenceDispositionsPageHandler(IApplicationDbContext db,
         var items = await db.EvidenceItems.AsNoTracking().Where(i => i.AgencyId == agencyId && itemIds.Contains(i.Id)).ToListAsync(cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, items, cancellationToken);
+        var ordersUnseen = await EvidenceDispositionAccess.OrdersUnseenAsync(db, requests, cancellationToken);
         return requests
             .Where(r => ownCases[r.Id].Any(itemId => !r.HasApproved(itemId, userId)
-                && r.MissingSignOffs(itemId, checks.Verdict(itemId, r.Kind, EvidenceDispositionAccess.TermsAsShown(r, db.Access))).Contains(EvidenceSignOffKind.CaseOfficer)))
+                && r.MissingSignOffs(itemId, checks.Verdict(itemId, r.Kind, EvidenceDispositionAccess.TermsAsShown(r, ordersUnseen))).Contains(EvidenceSignOffKind.CaseOfficer)))
             .Select(r => r.Id)
             .ToList();
     }

@@ -31,9 +31,9 @@ Under `Modules.Records.Application/Common/`:
 | `Audit/AuditRequestRules.cs` | 12-164 | `For` (66), `IsRead`, `RequestSubjects` (122), `ResponseSubjects` (141) | Per request type; subjects from the request's own properties. |
 | `Audit/AuditCriteria.cs` | 30-446 | `Serialize` (71), `Walk` (206), `MaskedByName` (355), `ScrubFreeText` (426) | Criteria JSON, fail closed. |
 | `Audit/AuditReadCoalescer.cs`, `Audit/RequestExceptionClassifier.cs` | The 10-second window; exception to outcome. |
-| `Audit/RestrictedRecordAccessLog.cs` | 89-215 | `RecordOpenedAsync` (118), `RefusalCheck` (154), `DecideRefusalAsync` (185) | Restricted opens; was a "not found" a refusal. A case's and a name record's own mark (held for a court order, 1.20) too. `RecordOpenedAsync` has a second caller besides `AuditBehavior`: the return package, below. |
+| `Audit/RestrictedRecordAccessLog.cs` | 89-215 | `RecordOpenedAsync` (118), `RefusalCheck` (154), `DecideRefusalAsync` (185) | Restricted opens; was a "not found" a refusal. A case's and a name record's own mark (held for a court order, 1.20) too. `RecordOpenedAsync` has a second caller besides `AuditBehavior`: `CourtOrderRecordTrail`, below. |
 
-Three handlers open an `AuditScope` of their own, through `Modules.Records.Application/CourtOrderRegister/CourtOrderRecordTrail.cs` (`OpenScope`, `RecordOpenAsync`), one for each record in a court order's return package (`CourtOrderReturnPackage.cs`) or whose text its review shows (`CourtOrderTextReviews.cs`), or that put the details on the indices which an order for mistaken identity decides, and for each name record those stand on (`CourtOrderLineRows.cs`), and write through `IAuditWriter` themselves, so that each record's restricted-open and pseudonym rows stand apart from the order's row (1.20 D25).
+Four handlers open an `AuditScope` of their own, through `Modules.Records.Application/CourtOrderRegister/CourtOrderRecordTrail.cs` (`OpenScope`, `RecordOpenAsync`), one for each record in a court order's return package (`CourtOrderReturnPackage.cs`) or whose text its review shows (`CourtOrderTextReviews.cs`), or that put the details on the indices which an order for mistaken identity decides, and for each name record those stand on (`CourtOrderLineRows.cs`), or whose people are shown with what closes when it is sealed (`CourtOrderClosesWith.cs`, 1.20 PR 7b-1a), and write through `IAuditWriter` themselves, so that each record's restricted-open and pseudonym rows stand apart from the order's row (1.20 D25).
 
 Two commands save inside a transaction of their own: carrying out a court order and confirming the lift of one (`Shared.Infrastructure/CourtOrderRegister/CourtOrderRemoval.cs` and, for an order of nondisclosure, `CourtOrderMarking.cs`, `CommitAsync` of each). `SaveChangesAsync` does not call `AuditScope.MarkChangeRowsWritten` inside a caller's transaction; `CommitAsync` calls it after the commit, so a carry-out that was rolled back is audited as one that changed nothing.
 
@@ -89,8 +89,8 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 770-919 | `SaveChangesAsync` (770), `Collect` (898), `ApplyAsync` (914) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1576-1627 | `ApplyGlobalFilters` (1576) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 774-923 | `SaveChangesAsync` (774), `Collect` (902), `ApplyAsync` (918) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1580-1631 | `ApplyGlobalFilters` (1580) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-65 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 165-345 | `Collect` (165), `ApplyAsync` (345) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
