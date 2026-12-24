@@ -91,16 +91,15 @@ public static class PendingDefaults
     }
 
     /// <summary>
-    /// Why accepting <paramref name="permission"/> would give, besides itself, what only someone who holds it gives; null when it
-    /// would not. A role stored before a release may keep a permission without what it now needs, which grants nothing (D34);
-    /// accepting that need switches the kept one on. (In a role the editor holds there is nothing more to ask: whoever may accept
-    /// the need there holds it already, and with it what the role keeps.)
+    /// Why accepting <paramref name="permission"/> would give, besides itself, what the editor does not hold; null when it would
+    /// not. A role stored before a release may keep a permission without what it now needs, which grants nothing (D34); accepting
+    /// that need switches the kept one on. The default did not gain that one, so the exception does not cover it, whatever it is.
     /// </summary>
     private static string? SwitchesOn(
         string permission, IReadOnlyDictionary<string, PermissionScope> held, IReadOnlyDictionary<string, PermissionScope> editorHolds)
     {
         var woken = held
-            .Where(g => PermissionCatalog.Requires(g.Key).Contains(permission) && HeldToGive(g.Key) is not null
+            .Where(g => PermissionCatalog.Requires(g.Key).Contains(permission)
                 && !(editorHolds.TryGetValue(g.Key, out var own) && own >= g.Value))
             .Select(g => g.Key).Order(StringComparer.Ordinal).ToList();
         return woken.Count == 0

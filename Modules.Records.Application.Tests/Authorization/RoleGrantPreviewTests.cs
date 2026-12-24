@@ -38,8 +38,10 @@ public sealed class RoleGrantPreviewTests
         "only cases they investigate or have an open task on, and cases on reports they wrote or are the reporting officer of")]
     [InlineData(Permissions.EvidenceRead, PermissionScope.Own, "only items they submitted, hold, or must receive or confirm")]
     [InlineData(Permissions.EvidenceRead, PermissionScope.Unit,
-        "items of their unit and the units under it, those no unit owns, and those they submitted, hold or are assigned to")]
-    [InlineData(Permissions.RecordsPrint, PermissionScope.Own, "only records they wrote or are the reporting or arresting officer of")]
+        "items of their unit and the units under it, those no unit owns, and those they submitted, hold, must receive or confirm, or are assigned to")]
+    [InlineData(Permissions.RecordsPrint, PermissionScope.Own,
+        "only records they wrote or are the reporting or arresting officer of, and evidence they submitted, hold, or must receive or confirm")]
+    [InlineData(Permissions.RecordsWrite, PermissionScope.Own, "only records they wrote or are the reporting or arresting officer of")]
     [InlineData(Permissions.RestrictedJuvenile, PermissionScope.Unit, "records of their unit and the units under it, and those no unit owns")]
     [InlineData(Permissions.RecordsRoute, PermissionScope.Unit,
         "records of their unit and the units under it, those no unit owns, and those they wrote, are the reporting or arresting officer of, or are assigned to, moved only to one of those units")]
@@ -47,6 +49,11 @@ public sealed class RoleGrantPreviewTests
     [InlineData(Permissions.NameRead, PermissionScope.Agency, "the whole index, which the agencies of the jurisdiction share")]
     [InlineData(Permissions.VehicleWrite, PermissionScope.Agency, "the whole index, which the agencies of the jurisdiction share")]
     [InlineData(Permissions.RecordsRead, PermissionScope.Agency, "every record they may see")]
+    [InlineData(Permissions.RecordsWrite, PermissionScope.Agency, "every record they may see")]
+    [InlineData(Permissions.NibrsSubmit, PermissionScope.Agency, "the whole agency")]
+    [InlineData(Permissions.AdminNameIndex, PermissionScope.Agency, "every agency of the jurisdiction")]
+    [InlineData(Permissions.AdminMaintenance, PermissionScope.Agency, "every agency of the jurisdiction")]
+    [InlineData(Permissions.AdminUsers, PermissionScope.Agency, "the whole agency")]
     [InlineData(Permissions.RecordsExport, PermissionScope.Agency, "the records they may see")]
     public void A_scope_reads_as_it_reaches_where_the_agency_organizes_access_by_unit(string permission, PermissionScope scope, string expected)
         => Assert.Equal(expected, PermissionScopeTexts.Of(permission, scope, scopesByUnit: true));
@@ -140,6 +147,48 @@ public sealed class RoleGrantPreviewTests
     }
 
     [Fact]
+    public void An_act_or_a_case_reaches_only_what_the_role_reads_and_a_narrower_read_is_said()
+    {
+        const string ownReports = "It reaches only what the role reads, and incident.read covers only reports they wrote or are the reporting officer of.";
+        var own = Notes(false, (Permissions.IncidentRead, PermissionScope.Own), (Permissions.IncidentWrite, PermissionScope.Agency),
+            (Permissions.CaseRead, PermissionScope.Agency), (Permissions.EvidenceRead, PermissionScope.Own),
+            (Permissions.EvidenceIntake, PermissionScope.Agency), (Permissions.EvidenceManage, PermissionScope.Agency));
+        Assert.Null(own[Permissions.IncidentRead]);
+        Assert.Equal(ownReports, own[Permissions.IncidentWrite]);
+        Assert.Equal(ownReports, own[Permissions.CaseRead]);
+        Assert.Equal("It reaches only what the role reads, and evidence.read covers only items they submitted, hold, or must receive or confirm.",
+            own[Permissions.EvidenceIntake]);
+        // The storage locations hold no item of their own.
+        Assert.Null(own[Permissions.EvidenceManage]);
+
+        // Unit scope is narrower than agency only where the agency organizes access by unit; a read as wide needs no word.
+        (string, PermissionScope)[] byUnit = [(Permissions.IncidentRead, PermissionScope.Unit), (Permissions.IncidentWrite, PermissionScope.Agency),
+            (Permissions.CaseRead, PermissionScope.Own)];
+        Assert.All(Notes(false, byUnit).Values, Assert.Null);
+        Assert.StartsWith("It reaches only what the role reads, and incident.read covers reports of their unit", Notes(true, byUnit)[Permissions.IncidentWrite]);
+        Assert.Null(Notes(true, byUnit)[Permissions.CaseRead]);
+    }
+
+    [Fact]
+    public void Restricted_access_without_the_read_it_adds_to_says_it_opens_nothing_by_itself()
+    {
+        var alone = Notes(false, (Permissions.RestrictedJuvenile, PermissionScope.Agency), (Permissions.WarrantConfidential, PermissionScope.Agency),
+            (Permissions.ProtectionOrderConfidential, PermissionScope.Agency), (Permissions.CallRemarks, PermissionScope.Agency));
+        Assert.Equal("By itself it opens nothing: a record is read with incident.read or arrest.read or citation.read or fieldcontact.read, which the role does not hold.",
+            alone[Permissions.RestrictedJuvenile]);
+        Assert.Contains("warrant.read", alone[Permissions.WarrantConfidential]);
+        Assert.Contains("protection-order.read", alone[Permissions.ProtectionOrderConfidential]);
+        Assert.Contains("call.read", alone[Permissions.CallRemarks]);
+
+        Assert.All(Notes(false, (Permissions.RestrictedJuvenile, PermissionScope.Agency), (Permissions.ArrestRead, PermissionScope.Own),
+            (Permissions.WarrantConfidential, PermissionScope.Agency), (Permissions.WarrantRead, PermissionScope.Agency)).Values, Assert.Null);
+
+        // The custodian of records reads no records by itself, as its description says.
+        var custodian = RoleGrantPreview.Build(Source(new FakeModules(), RoleNames.CustodianOfRecords, [])).Modules.SelectMany(m => m.Lines);
+        Assert.StartsWith("By itself it opens nothing", custodian.Single(l => l.Permission == Permissions.RestrictedSealed).Note);
+    }
+
+    [Fact]
     public void A_role_always_holds_its_locked_permissions()
     {
         var preview = RoleGrantPreview.Build(Source(new FakeModules(), RoleNames.Admin, []));
@@ -149,6 +198,10 @@ public sealed class RoleGrantPreviewTests
 
     private static RoleGrantPreviewDto Preview(FakeModules modules, params (string Permission, PermissionScope Scope)[] grants)
         => RoleGrantPreview.Build(Source(modules, role: null, grants));
+
+    private static Dictionary<string, string?> Notes(bool scopesByUnit, params (string Permission, PermissionScope Scope)[] grants)
+        => RoleGrantPreview.Build(Source(new FakeModules(), role: null, grants) with { ScopesByUnit = scopesByUnit })
+            .Modules.SelectMany(m => m.Lines).ToDictionary(l => l.Permission, l => l.Note);
 
     private static RoleGrantPreview.Source Source(FakeModules modules, string? role, (string Permission, PermissionScope Scope)[] grants)
         => new(Agency, role, role, false, grants.ToDictionary(g => g.Permission, g => g.Scope), null, new Dictionary<string, PermissionScope>(),

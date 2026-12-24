@@ -36,6 +36,28 @@ internal static class RoleGrantPreview
         bool ScopesByUnit,
         StateProfile State);
 
+    /// <summary>
+    /// Acts that need their area's read and are not about the records it covers: the storage locations, which hold no item of
+    /// their own (roadmap 1.11, D23), and the agency's one queue of expired field contacts (1.17, D19 and D20).
+    /// </summary>
+    private static readonly IReadOnlySet<string> NotAboutARecordRead =
+        new HashSet<string>([Permissions.EvidenceManage, Permissions.FieldContactManage], StringComparer.Ordinal);
+
+    /// <summary>
+    /// The reads of which a restricted-access permission needs one to open anything: it adds the closed records of a type to
+    /// those the role reads (<see cref="RecordAccess"/>). Empty for a permission that opens something by itself.
+    /// </summary>
+    private static IReadOnlyList<string> OpensOnlyWith(string permission) => permission switch
+    {
+        Permissions.RestrictedJuvenile or Permissions.RestrictedSensitive or Permissions.RestrictedInternal
+            or Permissions.RestrictedNondisclosure or Permissions.RestrictedSealed or Permissions.RecordRestrict
+            => [Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.FieldContactRead],
+        Permissions.WarrantConfidential => [Permissions.WarrantRead],
+        Permissions.ProtectionOrderConfidential => [Permissions.ProtectionOrderRead],
+        Permissions.CallRemarks => [Permissions.CallRead],
+        _ => [],
+    };
+
     private static readonly IReadOnlyDictionary<string, PermissionScope> Nothing = new Dictionary<string, PermissionScope>(StringComparer.Ordinal);
 
     public static RoleGrantPreviewDto Build(Source source)
@@ -113,12 +135,30 @@ internal static class RoleGrantPreview
             return limitedToNobody is not null ? LimitNote(module, limitedToNobody, new HashSet<Guid>()) : null;
         }
 
-        // A case is read only with its incident (RecordAccess), so a case permission without incident.read is granted and
-        // reaches no case.
+        // What stops a permission short of its own scope, which the check of the permission alone does not say: a record is reached
+        // only where it is read.
         string? NoteOf(string permission, ModuleInfo module)
-            => UserAccessReading.ReadOnlyWith(module) is { } alsoNeeds && !canHold.Contains(alsoNeeds)
-                ? $"A case is read only with its incident: without {alsoNeeds}, which the role does not hold, it reaches no case."
-                : null;
+        {
+            var notes = new List<string>();
+            // A case is read only with its incident (RecordAccess), so a case permission without incident.read is granted and
+            // reaches no case.
+            var withCases = UserAccessReading.ReadOnlyWith(module);
+            if (withCases is not null && !canHold.Contains(withCases))
+                notes.Add($"A case is read only with its incident: without {withCases}, which the role does not hold, it reaches no case.");
+            if (OpensOnlyWith(permission) is { Count: > 0 } reads && !reads.Any(canHold.Contains))
+                notes.Add($"By itself it opens nothing: a record is read with {string.Join(" or ", reads)}, which the role does not hold.");
+            // An act, and a case, reach only what the role reads (the Visibility filter), so a narrower read is as far as they go.
+            if (!NotAboutARecordRead.Contains(permission))
+                notes.AddRange(PermissionCatalog.Requires(permission).Order(StringComparer.Ordinal)
+                    .Concat(withCases is null ? [] : [withCases])
+                    .Where(read => canHold.Contains(read) && Effective(grants[read]) < Effective(grants[permission]))
+                    .Select(read => $"It reaches only what the role reads, and {read} covers {PermissionScopeTexts.Of(read, grants[read], source.ScopesByUnit)}."));
+            return notes.Count == 0 ? null : string.Join(" ", notes);
+        }
+
+        // Unit and division scope reach the whole agency until it organizes access by unit (D8), as RecordAccess.Effective.
+        PermissionScope Effective(PermissionScope scope)
+            => scope is PermissionScope.Unit or PermissionScope.Division && !source.ScopesByUnit ? PermissionScope.Agency : scope;
 
         string LimitNote(ModuleInfo module, ModuleInfo limited, IReadOnlySet<Guid> units)
         {

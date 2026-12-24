@@ -215,8 +215,8 @@ public sealed class AcceptDefaultPermissionsTests : OrganizationHarness
     [Fact]
     public async Task Holding_what_is_accepted_is_not_enough_to_switch_on_restricted_access_the_editor_does_not_hold()
     {
-        // As above, by an editor who holds evidence.read itself: custody would come with it, and they don't hold that.
-        await StoreAsync(EditorRole(Permissions.EvidenceRead), Holder(Permissions.EvidenceCustody),
+        // As above, by an editor who holds evidence.read and the rest of it: custody would come with it, and they don't hold that.
+        await StoreAsync(EditorRole(Permissions.EvidenceRead, Permissions.EvidenceIntake, Permissions.EvidenceManage), Holder(Permissions.EvidenceCustody),
             Edited(RoleNames.EvidenceTechnician, without: [], unseen: [Permissions.EvidenceRead]));
         ActAs(AdminB, AgencyB, Editor);
         var refused = Assert.Single((await RoleAsync(RoleNames.EvidenceTechnician)).Pending);
@@ -234,6 +234,40 @@ public sealed class AcceptDefaultPermissionsTests : OrganizationHarness
         await Send(new AcceptDefaultPermissionsCommand(RoleNames.EvidenceTechnician, [Permissions.EvidenceRead], technician.Version, true));
         Assert.Empty((await RoleAsync(RoleNames.EvidenceTechnician)).Pending);
         Assert.Contains("(confirmed as restricted access or limited to units: evidence.custody): added evidence.read", Assert.Single(await RoleMessagesAsync()));
+    }
+
+    [Fact]
+    public async Task The_exception_covers_what_the_default_gained_and_no_ordinary_permission_that_would_switch_on()
+    {
+        // name.write is no restricted access, but the default did not gain it: the role kept it without name.read.
+        var records = Edited(RoleNames.Records, without: [], unseen: [Permissions.NameRead]);
+        Assert.Contains(Permissions.NameWrite, RoleGrants.Held(records).Keys);
+        await StoreAsync(EditorRole(), records);
+        ActAs(AdminB, AgencyB, Editor);
+
+        var listed = await RoleAsync(RoleNames.Records);
+        var pending = Assert.Single(listed.Pending);
+        Assert.False(pending.CanAccept);
+        Assert.Contains("name.write", pending.Refusal);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new AcceptDefaultPermissionsCommand(RoleNames.Records, [Permissions.NameRead], listed.Version, true)));
+    }
+
+    [Fact]
+    public async Task A_permission_of_a_module_limited_to_units_needs_the_confirmation_as_well()
+    {
+        var patrol = await CreateUnitAsync("Patrol", agencyId: AgencyB);
+        var version = (await Send(new Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules.GetAgencyModulesQuery()))
+            .Single(m => m.Key == ModuleCatalog.Arrests).Version;
+        await Send(new Modules.Records.Application.ModuleAccess.Commands.SetAgencyModuleUnits.SetAgencyModuleUnitsCommand(
+            ModuleCatalog.Arrests, Limited: true, [patrol], version, ConfirmRestrictedAccess: true));
+        await StoreAsync(Edited(RoleNames.Analyst, without: [], unseen: [Permissions.ArrestRead]));
+        var analyst = await RowAsync(RoleNames.Analyst);
+
+        var asked = await Assert.ThrowsAsync<ConfirmationRequiredException>(() =>
+            Send(new AcceptDefaultPermissionsCommand(RoleNames.Analyst, [Permissions.ArrestRead], analyst.Version, ConfirmRestrictedAccess: false)));
+        Assert.Equal([Permissions.ArrestRead], asked.Permissions);
+        await Send(new AcceptDefaultPermissionsCommand(RoleNames.Analyst, [Permissions.ArrestRead], analyst.Version, ConfirmRestrictedAccess: true));
     }
 
     [Fact]

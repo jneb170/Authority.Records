@@ -596,6 +596,24 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task An_import_does_not_switch_on_what_a_role_keeps_and_the_importer_does_not_hold()
+    {
+        // Agency B's role keeps evidence.custody without evidence.read, which grants nothing (1.3, D34); the file adds the read.
+        _tenant.AgencyId = AgencyA;
+        var file = await ExportAsync(new AdminUser()) with
+        {
+            Roles = [new ExportedRole(RoleNames.EvidenceTechnician, [.. RolePermissions.For(RoleNames.EvidenceTechnician)])],
+        };
+        _tenant.AgencyId = AgencyB;
+        await StoreEditedRoleAsync(RoleNames.EvidenceTechnician, without: Permissions.EvidenceRead);
+
+        var row = (await PreviewAsync(file, false)).Rows.Single(r => r.Section == ConfigurationSections.Roles && r.Key == RoleNames.EvidenceTechnician);
+
+        Assert.Equal(ImportRowKind.Refused, row.Kind);
+        Assert.Contains("evidence.custody", row.Reason);
+    }
+
+    [Fact]
     public async Task A_grant_travels_with_its_scope_and_an_import_gives_no_scope_the_importer_cannot()
     {
         // Roadmap 1.3, PR 5: a role's grant is a permission and its scope, written permission@scope in the file (D24).

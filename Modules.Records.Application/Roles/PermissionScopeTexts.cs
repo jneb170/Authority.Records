@@ -29,9 +29,11 @@ internal static class PermissionScopeTexts
 
     private static string Whole(string permission) => permission switch
     {
-        // They follow the scope each record's type is read at (PermissionScopes.AgencyWideOnly).
-        Permissions.RecordsRead => "every record they may see",
         Permissions.RecordsExport => "the records they may see",
+        // They follow the scope each record's type is read at (PermissionScopes.AgencyWideOnly, and the Visibility filter).
+        _ when ModuleCatalog.AreaOf(permission) == "records" => "every record they may see",
+        // The nickname list and the read models are the jurisdiction's.
+        Permissions.AdminNameIndex or Permissions.AdminMaintenance => "every agency of the jurisdiction",
         _ => ModuleOf(permission) is ModuleCatalog.Names or ModuleCatalog.Locations or ModuleCatalog.Property or ModuleCatalog.Vehicles
             ? "the whole index, which the agencies of the jurisdiction share"
             : "the whole agency",
@@ -46,6 +48,9 @@ internal static class PermissionScopeTexts
         ModuleCatalog.FieldContacts => "field contacts they wrote or are the reporting officer of",
         ModuleCatalog.Cases => "cases on reports they wrote or are the reporting officer of",
         ModuleCatalog.Evidence => "items they submitted, hold, or must receive or confirm",
+        // A print of evidence is held to its own scope over the items (EvidencePrintRequests).
+        _ when permission == Permissions.RecordsPrint
+            => "records they wrote or are the reporting or arresting officer of, and evidence they submitted, hold, or must receive or confirm",
         _ => "records they wrote or are the reporting or arresting officer of",
     };
 
@@ -72,7 +77,7 @@ internal static class PermissionScopeTexts
     private static string Part(string permission) => ModuleOf(permission) switch
     {
         ModuleCatalog.Citations => "wrote or are assigned to",
-        ModuleCatalog.Evidence => "submitted, hold or are assigned to",
+        ModuleCatalog.Evidence => "submitted, hold, must receive or confirm, or are assigned to",
         ModuleCatalog.FieldContacts => "wrote or are the reporting officer of",
         ModuleCatalog.Arrests => "wrote, are the arresting officer of, or are assigned to",
         ModuleCatalog.Incidents or ModuleCatalog.Cases => "wrote, are the reporting officer of, or are assigned to",

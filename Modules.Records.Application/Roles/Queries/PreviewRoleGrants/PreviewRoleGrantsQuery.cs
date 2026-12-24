@@ -66,7 +66,7 @@ public sealed record PreviewUnitDto(Guid Id, string Name);
 /// <summary>
 /// One permission in words: <see cref="Text"/> what it lets somebody do, <see cref="ScopeText"/> how far. <see cref="NotHeldBecause"/> is
 /// why nobody holds it through this role in this agency; null when somebody with the role does (in a limited module, somebody in
-/// its units). <see cref="Note"/> is what else limits it.
+/// its units). <see cref="Note"/> is what stops it short of its scope: a record is reached only where the role reads it.
 /// </summary>
 public sealed record PreviewLineDto(string Permission, string Text, string Scope, string ScopeText, string? NotHeldBecause, string? Note);
 
