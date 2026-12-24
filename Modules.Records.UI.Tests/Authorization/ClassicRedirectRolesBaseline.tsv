@@ -2,6 +2,7 @@
 /admin/charges	Admin,Supervisor
 /admin/picklists	Admin,Supervisor
 /admin/picklists/{PicklistType}	Admin,Supervisor
+/admin/roles	Admin
 /admin/users	Admin
 /arrests	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /arrests/create	Admin,Investigator,Officer,Records,RecordsSupervisor,Supervisor

@@ -7,7 +7,6 @@
 /admin/name-index-settings	Admin
 /admin/nicknames	Admin
 /admin/read-model-rebuild	Admin
-/admin/roles	Admin
 /super/jurisdictions	Super
 /super/jurisdictions/{JurisdictionId:guid}/admins	Super
 /super/logs	Super

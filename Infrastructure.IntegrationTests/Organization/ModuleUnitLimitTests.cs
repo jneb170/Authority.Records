@@ -8,7 +8,7 @@ using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModuleUnits;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
 using Modules.Records.Application.Organization.Commands;
-using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
+using Infrastructure.IntegrationTests.Identity;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -350,19 +350,19 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
         AsAdminA();
         var investigator = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Investigator);
         var withoutCaseWork = investigator.Permissions.Where(p => p != Permissions.CaseWork).ToList();
-        var version = await Send(new SetAgencyRolePermissionsCommand(RoleNames.Investigator, withoutCaseWork, investigator.Version));
+        var version = await Send(RoleSaves.Of(RoleNames.Investigator, withoutCaseWork, investigator.Version));
 
         await LimitAsync(ModuleCatalog.Cases, _investigations);
         Assert.False(Holds(AdminA, RoleNames.Admin, Permissions.CaseWork));
 
         AsAdminA();
-        await Send(new SetAgencyRolePermissionsCommand(RoleNames.Investigator, [.. withoutCaseWork, Permissions.CaseWork], version));
+        await Send(RoleSaves.Of(RoleNames.Investigator, [.. withoutCaseWork, Permissions.CaseWork], version));
         Assert.Contains(Permissions.CaseWork, (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Investigator).Permissions);
 
         // A permission no role of theirs grants is still refused.
         var dispatcher = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
         await SetRolePermissionsAsync(AgencyA, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.AuditRead).ToList());
-        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(RoleSaves.Of(
             RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.AuditRead], dispatcher.Version)));
         Assert.Contains("You don't hold: audit.read.", refused.Message);
     }
@@ -374,14 +374,14 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
         // investigators' role to its default, which adds it back, is not a grant of something they do not hold.
         AsAdminA();
         var investigator = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Investigator);
-        var version = await Send(new SetAgencyRolePermissionsCommand(
+        var version = await Send(RoleSaves.Of(
             RoleNames.Investigator, investigator.Permissions.Where(p => p != Permissions.CaseWork).ToList(), investigator.Version));
 
         var modules = (await Send(new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Cases).Version;
         await Send(new SetAgencyModuleCommand(ModuleCatalog.Cases, Enabled: false, ExpectedVersion: modules));
         Assert.False(CurrentUserHas(Permissions.CaseWork));
 
-        await Send(new SetAgencyRolePermissionsCommand(RoleNames.Investigator, RolePermissions.For(RoleNames.Investigator).ToList(), version));
+        await Send(RoleSaves.Of(RoleNames.Investigator, RolePermissions.For(RoleNames.Investigator).ToList(), version));
         var reset = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Investigator);
         Assert.Contains(Permissions.CaseWork, reset.Permissions);
     }

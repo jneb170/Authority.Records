@@ -10,9 +10,9 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Roles.Commands;
 
 /// <summary>
-/// Saves a change to one of the active agency's roles for every request that makes one: the Roles page's permission list
-/// (<c>SetAgencyRolePermissionsCommand</c>), the grants with their scopes (<c>SetAgencyRoleGrantsCommand</c>) and a reset to
-/// the default (<c>ResetAgencyRoleCommand</c>). One rule for all three (roadmap 1.3, D37 and PR 5): the editor may give a role
+/// Saves a change to one of the active agency's roles for every request that makes one, the grants with their scopes
+/// (<c>SetAgencyRoleGrantsCommand</c>) and a reset to the default (<c>ResetAgencyRoleCommand</c>) among them. One rule for all
+/// (roadmap 1.3, D37 and PR 5): the editor may give a role
 /// only what they hold themselves, and at a scope no wider than they hold it; removing a permission or narrowing its scope
 /// is always allowed. The code's defaults set an agency up; Super holds no <c>admin.roles</c>. And no save, Super's reset
 /// included, adds to a conflict the agency enforces (roadmap 1.3 PR 7c, D27, <see cref="ISeparationOfDuties"/>).
@@ -39,8 +39,6 @@ internal static class AgencyRoleWriter
     /// default role, grants equal to the default store no list, so the role follows the default from then on. Returns the
     /// role's new version (0 for a default role that was never changed and still follows the default).
     /// </summary>
-    /// <param name="confirmRestrictedAccess">The request's R10 confirmation; null on a path that does not ask it (the Blazor
-    /// Roles page until 1.3R PR 6 replaces it), where nothing is checked or recorded as confirmed.</param>
     public static Task<long> WriteAsync(
         IApplicationDbContext db,
         ITenantProvider tenant,
@@ -51,7 +49,7 @@ internal static class AgencyRoleWriter
         string roleName,
         Func<RoleWriteState, IReadOnlyDictionary<string, PermissionScope>> choose,
         long expectedVersion,
-        bool? confirmRestrictedAccess,
+        bool confirmRestrictedAccess,
         CancellationToken cancellationToken)
     {
         var agencyId = ActiveAgency(tenant);
@@ -73,14 +71,14 @@ internal static class AgencyRoleWriter
         ISeparationOfDuties separation,
         string roleName,
         long expectedVersion,
-        bool? confirmRestrictedAccess,
+        bool confirmRestrictedAccess,
         CancellationToken cancellationToken)
         => WriteCoreAsync(db, tenant.GetJurisdictionId(), ActiveAgency(tenant), roles, modules, separation, currentUser.IsInRole,
             roleName, state => state.Defaults, expectedVersion, confirmRestrictedAccess, reset: true, cancellationToken);
 
     /// <summary>
     /// Super's reset of <paramref name="roleName"/> of <paramref name="agencyId"/> (roadmap 1.3 PR 7b), as
-    /// <see cref="ResetAsync(IApplicationDbContext, ITenantProvider, IAgencyRolePermissions, IAgencyModules, ICurrentUserContext, ISeparationOfDuties, string, long, bool?, CancellationToken)"/>
+    /// <see cref="ResetAsync(IApplicationDbContext, ITenantProvider, IAgencyRolePermissions, IAgencyModules, ICurrentUserContext, ISeparationOfDuties, string, long, bool, CancellationToken)"/>
     /// for any agency, held to no D37 and asking no confirmation. A retired role is refused (<see cref="RoleRetiredException"/>):
     /// it grants nothing, so a reset gives nobody anything, and reinstating it is the agency's decision under D37 and R10.
     /// </summary>
@@ -96,31 +94,12 @@ internal static class AgencyRoleWriter
         => WriteCoreAsync(db, jurisdictionId, agencyId, roles, modules, separation, editorIsInRole: null, roleName,
             state => state.Defaults, expectedVersion: null, confirmRestrictedAccess: null, reset: true, cancellationToken);
 
-    /// <summary>
-    /// Gives <paramref name="roleName"/> of <paramref name="agencyId"/> the grants <paramref name="choose"/> makes, as the
-    /// overload above, for any agency: Super's reset (roadmap 1.3 PR 7b), which works outside every agency. The context must
-    /// work in <paramref name="jurisdictionId"/> (the tenant's jurisdiction), as its query filter and its save's rows do.
-    /// </summary>
     /// <param name="editorIsInRole">The editor's roles, held to D37; null for Super, who may grant anything (D37) and holds no
     /// agency role to compare with.</param>
-    /// <param name="expectedVersion">The version the change was based on; null to change whatever is stored now.</param>
-    /// <param name="confirmRestrictedAccess">The request's R10 confirmation; null on a path that does not ask it.</param>
-    public static Task<long> WriteAsync(
-        IApplicationDbContext db,
-        Guid jurisdictionId,
-        Guid agencyId,
-        IAgencyRolePermissions roles,
-        IAgencyModules modules,
-        ISeparationOfDuties separation,
-        Func<string, bool>? editorIsInRole,
-        string roleName,
-        Func<RoleWriteState, IReadOnlyDictionary<string, PermissionScope>> choose,
-        long? expectedVersion,
-        bool? confirmRestrictedAccess,
-        CancellationToken cancellationToken)
-        => WriteCoreAsync(db, jurisdictionId, agencyId, roles, modules, separation, editorIsInRole, roleName, choose,
-            expectedVersion, confirmRestrictedAccess, reset: false, cancellationToken);
-
+    /// <param name="expectedVersion">The version the change was based on; null to change whatever is stored now (Super's
+    /// reset).</param>
+    /// <param name="confirmRestrictedAccess">The request's R10 confirmation; null where none is asked (Super's reset, whose
+    /// request has no body).</param>
     private static async Task<long> WriteCoreAsync(
         IApplicationDbContext db,
         Guid jurisdictionId,
@@ -378,18 +357,20 @@ internal static class AgencyRoleWriter
                 throw new InvalidOperationException(refusal);
         }
 
-        // A default role named as the code names it keeps no name of its own, so the screens and the log read the code's.
+        // A default role named or described as the code does keeps none of its own, so the screens and the log read the code's: a
+        // form sends back the text it was shown.
         var stored = !isCustom && name?.Trim() == RoleNames.DisplayName(roleName) ? null : name;
+        var text = !isCustom && description?.Trim() == PermissionCatalog.DescribeRole(roleName) ? null : description;
         var isNew = row is null;
         if (row is null)
         {
-            if (string.IsNullOrWhiteSpace(stored) && string.IsNullOrWhiteSpace(description))
+            if (string.IsNullOrWhiteSpace(stored) && string.IsNullOrWhiteSpace(text))
                 return 0;
             row = AgencyRole.Create(tenant.GetJurisdictionId(), agencyId, roleName);
             db.AgencyRoles.Add(row);
         }
 
-        row.Rename(stored, description);
+        row.Rename(stored, text);
         if (!row.DomainEvents.Any())
             return row.Version;
         await SaveAsync(db, roles, agencyId, isNew, cancellationToken);

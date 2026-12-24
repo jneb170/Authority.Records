@@ -150,24 +150,6 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             Assert.Equal("assigned", ScopeOf(officer, Permissions.CaseRead));
             Assert.Equal("agency", ScopeOf(officer, Permissions.ArrestRead));
             Assert.True(officer.GetProperty("isCustomized").GetBoolean());
-
-            // The Roles page chooses permissions without scopes: saving it keeps each scope a permission already has.
-            await host.SendAsAsync(admin, new Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand(
-                RoleNames.Officer,
-                officer.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()!).Where(p => p != Permissions.CitationWrite).ToList(),
-                version));
-            officer = await RoleAsync(client, RoleNames.Officer);
-            Assert.Equal("unit", ScopeOf(officer, Permissions.IncidentRead));
-            Assert.Equal("assigned", ScopeOf(officer, Permissions.CaseRead));
-            Assert.DoesNotContain(officer.GetProperty("permissions").EnumerateArray(), p => p.GetString() == Permissions.CitationWrite);
-
-            // Even choosing exactly the default permissions there keeps the scopes: only "Use the Default" (the reset) puts them back.
-            await host.SendAsAsync(admin, new Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand(
-                RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer)], officer.GetProperty("version").GetInt64()));
-            officer = await RoleAsync(client, RoleNames.Officer);
-            Assert.True(officer.GetProperty("isCustomized").GetBoolean());
-            Assert.Equal("unit", ScopeOf(officer, Permissions.IncidentRead));
-            Assert.Contains(officer.GetProperty("permissions").EnumerateArray(), p => p.GetString() == Permissions.CitationWrite);
         }
         finally
         {
