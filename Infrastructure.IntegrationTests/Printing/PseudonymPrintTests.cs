@@ -1,6 +1,8 @@
 using System.Text;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Tracking;
@@ -39,6 +41,8 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
     private static readonly DateTime Adult = new(1980, 6, 1);
 
     public PseudonymPrintTests() => ActWith(new HashSet<string>(Permissions.Agency));
+
+    private ICurrentUserContext CurrentUser() => Provider.CreateScope().ServiceProvider.GetRequiredService<ICurrentUserContext>();
 
     private sealed record Report(Guid IncidentId, long RecordNumber, Guid VictimInvolvement, Guid VictimNameId, Guid SuspectNameId);
 
@@ -351,7 +355,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
             null, null, [], [], []);
         DailyActivityDto given;
         await using (var db = CreateDb())
-            given = await DailyActivityPseudonyms.ApplyAsync(db, day, CancellationToken.None);
+            given = await DailyActivityPseudonyms.ApplyAsync(db, CurrentUser(), day, CancellationToken.None);
 
         Assert.Equal("A.B. (pseudonym)", Assert.Single(given.Arrests!).Arrestee);
         Assert.Equal(["Harassment of [A.B.]", "Alma Pseudovictim, parking"], given.Citations!.Select(c => c.Description));
@@ -381,7 +385,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
             [], [], null, null, [], [], []);
         DailyActivityDto given;
         await using (var db = CreateDb())
-            given = await DailyActivityPseudonyms.ApplyAsync(db, day, CancellationToken.None);
+            given = await DailyActivityPseudonyms.ApplyAsync(db, CurrentUser(), day, CancellationToken.None);
 
         // The victim's home (found through their name record's address, though the report writes its street line with a full stop) is withheld
         // on the incident whose victim has the pseudonym, and another address there is kept; another incident at the home,
@@ -616,12 +620,20 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         Assert.Equal("Trailer behind [A.B.]'s shop, Austin", LocationOf(printed));
         Assert.DoesNotContain("Pseudovictim", Printed(printed));
 
-        var row = new DailyIncidentRow(incidentId, 1, "26-1", DateTime.UtcNow, DateTime.UtcNow, new DateOnly(2026, 11, 2),
-            null, false, [], "Trailer behind Alma Pseudovictim's shop, Austin", null, "Open", "Approved");
+        // Another report at the same place, which protects nobody.
+        var other = await CreateIncidentAsync(open: true, NextIncidentNumber("26-PSO"));
         await using var db = CreateDb();
-        var given = await DailyActivityPseudonyms.ApplyAsync(db,
-            new DailyActivityDto(new DateOnly(2026, 11, 2), null, null, DateTime.UtcNow, false, [row], [], [], null, null, [], [], []), CancellationToken.None);
-        Assert.Equal("Trailer behind [A.B.]'s shop, Austin", Assert.Single(given.Incidents!).Address);
+        var place = await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.LocationId).SingleAsync();
+        await db.Incidents.Where(i => i.Id == other).ExecuteUpdateAsync(s => s.SetProperty(i => i.LocationId, place));
+        DailyIncidentRow Row(Guid id) => new(id, 1, "26-1", DateTime.UtcNow, DateTime.UtcNow, new DateOnly(2026, 11, 2),
+            null, false, [], "Trailer behind Alma Pseudovictim's shop, Austin", null, "Open", "Approved");
+        async Task<List<string?>> FileAsync() => (await DailyActivityPseudonyms.ApplyAsync(db, CurrentUser(),
+            new DailyActivityDto(new DateOnly(2026, 11, 2), null, null, DateTime.UtcNow, false, [Row(incidentId), Row(other)], [], [], null, null, [], [], []),
+            CancellationToken.None)).Incidents!.Select(i => i.Address).ToList();
+        Assert.Equal(["Trailer behind [A.B.]'s shop, Austin", "Trailer behind Alma Pseudovictim's shop, Austin"], await FileAsync());
+        // Who may not see the name reads it there no more than on the screen (roadmap 1.12).
+        ActWith(new HashSet<string>(Permissions.Agency.Where(p => p != Permissions.RecordsPseudonym)));
+        Assert.Equal(["Trailer behind [A.B.]'s shop, Austin", "Trailer behind [Withheld] shop, Austin"], await FileAsync());
     }
 
     /// <summary>Roadmap 1.12: in the street and the city behind a place's name, a word that is also the victim's name is the street's or the city's.</summary>
@@ -706,7 +718,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         var row = new DailyIncidentRow(incidentId, 1, "26-1", DateTime.UtcNow, DateTime.UtcNow, new DateOnly(2026, 11, 2),
             null, false, [], "Blue trailer, second on the left, Austin", null, "Open", "Approved");
         await using var db = CreateDb();
-        var given = await DailyActivityPseudonyms.ApplyAsync(db,
+        var given = await DailyActivityPseudonyms.ApplyAsync(db, CurrentUser(),
             new DailyActivityDto(new DateOnly(2026, 11, 2), null, null, DateTime.UtcNow, false, [row], [], [], null, null, [], [], []), CancellationToken.None);
 
         Assert.Equal(PseudonymSubstitution.WithheldCell, Assert.Single(given.Incidents!).Address);

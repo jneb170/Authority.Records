@@ -4,6 +4,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.ReadModels;
@@ -250,6 +251,12 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         Assert.Equal([untied.Id], onName.Contacts.Items.Select(i => i.Id));
         Assert.Equal([plain.Id], (await sections.Handle(new GetFieldContactsForVehicleQuery(car.Id), CancellationToken.None))!.Items.Select(i => i.Id));
         Assert.Equal([tied.Id], (await sections.Handle(new GetFieldContactsForLocationQuery(tied.LocationId!.Value), CancellationToken.None))!.Items.Select(i => i.Id));
+
+        // What a court order asks of the contacts it speaks of (roadmap 1.20).
+        Task<IReadOnlySet<Guid>> WithheldAsync(params string[] without) => CourtOrderInvolvements.WithheldContactsAsync(
+            context, new HoldsEverything(without), context.Access, [plain.Id, tied.Id, untied.Id, onArrest.Id, onCitation.Id], CancellationToken.None);
+        Assert.Equal(new[] { tied.Id, onArrest.Id, onCitation.Id }.Order(), (await WithheldAsync(pseudonym)).Order());
+        Assert.Empty(await WithheldAsync());
     }
 
     /// <summary>The reads that say which vehicles are a protected victim's (<see cref="VictimVehicles"/>), each in the shape its SQL takes.</summary>

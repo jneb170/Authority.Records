@@ -101,6 +101,10 @@ public static class SettingsCatalog
     private static Func<string, string?> ChoiceCheck(string key, IReadOnlyList<string> all) =>
         v => all.Contains(v.Trim()) ? null : $"{key} must be one of: {string.Join(", ", all)}.";
 
+    /// <summary>The code's roles by name, for a setting that names roles; an agency's are <see cref="SettingDefinition.AllowedValuesFor"/>'s.</summary>
+    private static IReadOnlyList<SettingChoice> DefaultRoleChoices =>
+        RoleNames.Agency.Select(r => new SettingChoice(r, RoleNames.DisplayName(r))).ToList();
+
     private static IReadOnlyList<SettingChoice> Choices(params (string Code, string Label)[] choices) =>
         choices.Select(c => new SettingChoice(c.Code, c.Label)).ToList();
 
@@ -556,7 +560,8 @@ public static class SettingsCatalog
                           "off shift with a report still in modify mode. Each takeover is audited. Only roles that edit records in this agency " +
                           "can be named; None turns takeover off.",
             Kind = SettingKind.ChoiceList,
-            AllowedValues = LockTakeoverRoles.Eligible.Select(r => new SettingChoice(r, r)).ToList(),
+            NamesRoles = true,
+            AllowedValues = DefaultRoleChoices,
             DefaultFor = _ => LockTakeoverRoles.DefaultValue,
             ToCanonical = v => LockTakeoverRoles.TryParse(v, out var roles, out _) ? JoinOrNone(roles, LockTakeoverRoles.None) : v,
             Check = v => LockTakeoverRoles.TryParse(v, out _, out var error) ? null : $"LockTakeoverRoles: {error}",
@@ -564,9 +569,11 @@ public static class SettingsCatalog
             {
                 if (!LockTakeoverRoles.TryParse(v, out var roles, out _))
                     return null;
+                if (NamedRoles.Refusal(roles, ctx.Roles, ctx.AgencyId) is { } notNamed)
+                    return $"LockTakeoverRoles: {notNamed}";
                 var readOnly = LockTakeoverRoles.NotEditingRecords(roles, ctx.Roles, ctx.AgencyId);
                 return readOnly.Count == 0 ? null
-                    : $"LockTakeoverRoles: {string.Join(", ", readOnly)} cannot edit records or see who holds a lock in this agency, so cannot take over a record. " +
+                    : $"LockTakeoverRoles: {string.Join(", ", readOnly.Select(r => NamedRoles.InAList(ctx.Roles.NameOf(ctx.AgencyId, r))))} cannot edit records or see who holds a lock in this agency, so cannot take over a record. " +
                       "Give the role records.write and records.read on the Roles page first, or leave it out.";
             },
             // What a takeover is checked against: any parsable list, the records.write rule not applied.
@@ -2435,20 +2442,22 @@ public static class SettingsCatalog
                           "since preparing reads juvenile and sensitive records to leave them out. Issuing takes reports.public alone, " +
                           "so someone outside these roles can read and issue what was prepared. None: nobody prepares them.",
             Kind = SettingKind.ChoiceList,
-            AllowedValues = PublicOutputPreparerRoles.Eligible.Select(r => new SettingChoice(r, r)).ToList(),
+            NamesRoles = true,
+            AllowedValues = DefaultRoleChoices,
             DefaultFor = _ => ConfigurationKeys.DefaultPublicOutputPreparerRoles,
             ToCanonical = PublicOutputPreparerRoles.Canonical,
             Check = v => PublicOutputPreparerRoles.TryParse(v) is null
-                ? $"PublicOutputPreparerRoles must be {PublicOutputPreparerRoles.None} or role names separated by commas, from " +
-                  $"{string.Join(", ", PublicOutputPreparerRoles.Eligible)}."
+                ? $"PublicOutputPreparerRoles must be {PublicOutputPreparerRoles.None} or one or more of the agency's roles, separated by commas."
                 : null,
             CheckForAgency = (v, ctx) =>
             {
                 if (PublicOutputPreparerRoles.TryParse(v) is not { } roles)
                     return null;
+                if (NamedRoles.Refusal(roles, ctx.Roles, ctx.AgencyId) is { } notNamed)
+                    return $"PublicOutputPreparerRoles: {notNamed}";
                 var lacking = PublicOutputPreparerRoles.Lacking(roles, ctx.Roles, ctx.AgencyId);
                 return lacking.Count == 0 ? null
-                    : "PublicOutputPreparerRoles: " + string.Join("; ", lacking.Select(l => $"{l.Role} does not hold {string.Join(", ", l.Missing)}")) +
+                    : "PublicOutputPreparerRoles: " + string.Join("; ", lacking.Select(l => $"{NamedRoles.InAList(ctx.Roles.NameOf(ctx.AgencyId, l.Role))} does not hold {string.Join(", ", l.Missing)}")) +
                       " in this agency. Give the role those permissions on the Roles page first, or leave it out.";
             },
             // It hands out the preparing of what leaves the agency, which the administrator is kept out of (reports.public is
@@ -2802,14 +2811,14 @@ public static class SettingsCatalog
             Ordered = true,
             Purpose = SettingPurpose.Experience,
             Permission = Abstractions.Permissions.AdminRoles,
-            AllowedValues = RoleNames.Agency.Select(r => new SettingChoice(r, RoleNames.DisplayName(r))).ToList(),
+            NamesRoles = true,
+            AllowedValues = DefaultRoleChoices,
             DefaultFor = _ => RoleOrder.DefaultValue,
             ToCanonical = RoleOrder.Canonical,
             Check = RoleOrder.Problem,
             CheckForAgency = (v, ctx) => RoleOrder.Unknown(v, ctx.Roles, ctx.AgencyId) is { Count: > 0 } unknown
                 ? $"RoleOrder: {string.Join(", ", unknown)} {(unknown.Count == 1 ? "is not a role" : "are not roles")} of this agency."
                 : null,
-            PartUsableHere = (v, ctx) => RoleOrder.KnownHere(v, ctx.Roles, ctx.AgencyId),
         },
 
         // ---- Audit: the audit log's own settings (roadmap 1.4, D6 and D20), changed only through SetAuditSettingsCommand ----

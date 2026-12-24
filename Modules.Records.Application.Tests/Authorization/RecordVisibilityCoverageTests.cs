@@ -637,7 +637,10 @@ public sealed class RecordVisibilityCoverageTests
     {
         var found = Sources().Where(s => PlaceNameTest.IsMatch(s.Code)).ToList();
         Assert.Equal(["Locations/Queries/LocationFilters.cs", "Search/Sources/LocationSearchSource.cs"], found.Select(s => s.Path).Order(StringComparer.Ordinal));
-        Assert.All(found, s => Assert.Matches(@"\.ByName\s*\(", s.Code));
+        Assert.All(found, s => Assert.Matches(@"\.ByFirstName\s*\(", s.Code));
+        // The rows of the names are read through the screen too, never from their table.
+        Assert.All(found, s => Assert.Matches(@"\.Names\(db\)", s.Code));
+        Assert.All(found, s => Assert.DoesNotContain("LocationPlaceNames", s.Code));
 
         Assert.Matches(PlaceNameTest, "l => l.CommonPlaceName != null && l.CommonPlaceName.ToLower().Contains(text)");
         Assert.Matches(PlaceNameTest, "l => l.CommonPlaceName == typed");

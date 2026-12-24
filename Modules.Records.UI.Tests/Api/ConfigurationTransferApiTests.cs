@@ -76,6 +76,40 @@ public sealed class ConfigurationTransferApiTests(ApiTestHost host) : IClassFixt
     }
 
     [Fact]
+    public async Task ARoleAnAgencyMade_TravelsByItsName_WithTheSettingThatNamesIt()
+    {
+        // Roadmap 1.3R, R16 and R17.
+        using var a = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        using var b = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var takeover = $"/api/v1/configuration/settings/{ConfigurationKeys.LockTakeoverRoles}";
+        var made = await ApiRecords.JsonAsync(await a.PostAsync("/api/v1/roles", new { name = "Reserve officer", copyFrom = RoleNames.Officer }), HttpStatusCode.Created);
+        var key = made.GetProperty("role").GetString()!;
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PutAsync(takeover, new { value = "Reserve officer" })).StatusCode);
+        var setting = (await ReadAsync(await a.GetAsync("/api/v1/configuration/settings"))).GetProperty("areas").EnumerateArray()
+            .SelectMany(x => x.GetProperty("settings").EnumerateArray()).Single(s => s.GetProperty("key").GetString() == ConfigurationKeys.LockTakeoverRoles);
+        Assert.Equal(key, setting.GetProperty("storedValue").GetString());
+        Assert.Equal("Reserve officer", setting.GetProperty("allowedValues").EnumerateArray()
+            .Single(c => c.GetProperty("code").GetString() == key).GetProperty("label").GetString());
+
+        var document = await ReadAsync(await a.GetAsync("/api/v1/configuration/export"));
+        var role = document.GetProperty("roles").EnumerateArray().Single(r => r.GetProperty("role").GetString() == key);
+        Assert.Equal(("Reserve officer", RoleNames.Officer), (role.GetProperty("name").GetString(), role.GetProperty("basedOn").GetString()));
+        Assert.False(role.TryGetProperty("retired", out _));
+
+        var preview = await ReadAsync(await b.PostAsync("/api/v1/configuration/import/preview", new { document }));
+        var rows = preview.GetProperty("rows").EnumerateArray().ToList();
+        var added = rows.Single(r => r.GetProperty("section").GetString() == "roles");
+        var here = added.GetProperty("key").GetString();
+        Assert.Equal(("Add", "Reserve officer"), (added.GetProperty("kind").GetString(), added.GetProperty("title").GetString()));
+        var named = rows.Single(r => r.GetProperty("key").GetString() == ConfigurationKeys.LockTakeoverRoles);
+        Assert.Equal((here, "Reserve officer"), (named.GetProperty("incomingValue").GetString(), named.GetProperty("incomingNames").GetString()));
+
+        await ReadAsync(await b.PostAsync("/api/v1/configuration/import", new { document, baseFingerprint = preview.GetProperty("baseFingerprint").GetString() }));
+        var listed = (await ReadAsync(await b.GetAsync("/api/v1/roles"))).GetProperty("roles").EnumerateArray().Single(r => r.GetProperty("name").GetString() == here);
+        Assert.Equal(("Custom", "Reserve officer"), (listed.GetProperty("kind").GetString(), listed.GetProperty("displayName").GetString()));
+    }
+
+    [Fact]
     public async Task ARefusedRow_StopsTheImport_WithItsReasonUnderItsKey()
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));

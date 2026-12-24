@@ -17,7 +17,8 @@
         <p class="small text-muted mb-2">
             Export saves your agency's settings to a file. Import compares a file, from a test agency or a starter
             configuration, with your settings, shows what would change, and applies it only when you confirm.
-            A setting the file leaves out goes back to your region's value or the default, a role to its default, and a picklist item it leaves out is switched off.
+            A setting the file leaves out goes back to your region's value or the default, a default role to its default permissions, and a picklist item it leaves out is switched off.
+            A role the file's agency made for itself is matched with your own role of the same name, or made new; your own roles the file leaves out stay as they are.
             Where a region may set a value for its agencies, your own stays if it is in use, is what the file's agency had, and you would otherwise have another. The file also lists what your agency has from its region, to compare: an import
             never changes a region's value, and leaves out a value your region's lock would keep out of use.
             Official code tables are never imported, and no role gains a permission you do not hold. The file holds no records,
@@ -93,8 +94,8 @@
                                     <td class="text-break">@(r.Title ?? r.Key)<br /><small class="text-muted"><code>@r.Key</code></small></td>
                                     @* The result in words, and for a refusal in bold red as well (not colour alone, nor a row colour that dims the key). *@
                                     <td class="@(r.Kind == ImportRowKind.Refused ? "text-danger fw-semibold" : null)">@KindText(r)</td>
-                                    <td class="text-break">@ShownFor(r, r.CurrentValue, Now(r), fromFile: false)</td>
-                                    <td class="text-break">@ShownFor(r, r.IncomingValue, r.Kind == ImportRowKind.ResetToDefault ? Without(r) : "", fromFile: true)</td>
+                                    <td class="text-break">@ShownFor(r, r.CurrentNames ?? r.CurrentValue, Now(r), fromFile: false)</td>
+                                    <td class="text-break">@ShownFor(r, r.IncomingNames ?? r.IncomingValue, r.Kind == ImportRowKind.ResetToDefault ? Without(r) : "", fromFile: true)</td>
                                     <td class="text-break">@r.Reason</td>
                                 </tr>
                             }

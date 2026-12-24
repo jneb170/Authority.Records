@@ -36,7 +36,8 @@ public sealed class ExportFieldContactListValidator : AbstractValidator<ExportFi
     public ExportFieldContactListValidator() => RuleFor(x => x.Query).NotNull();
 }
 
-public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider timeZones)
+public sealed class ExportFieldContactListHandler(
+    ISender sender, IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider timeZones, ICurrentUserContext user)
     : ExportListHandlerBase(sender, db, tenant, timeZones), IRequestHandler<ExportFieldContactListCommand, CsvExport>
 {
     private readonly ISender _sender = sender;
@@ -54,7 +55,7 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
         // The agency's words for what a person was to the contact, as the list has them.
         var roles = (await _sender.Send(new GetFieldContactOptionsQuery(), cancellationToken)).PersonRoles.ToDictionary(r => r.Value, r => r.Label);
 
-        return await Exporter.ExportAsync(Shape(Context, new RowFacts(Db), roles),
+        return await Exporter.ExportAsync(Shape(Context, new RowFacts(Db, user), roles),
             (s, page, ct) => s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize, AsRecorded = true }, ct),
             description, cancellationToken);
     }
@@ -77,13 +78,14 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
         r.IsDeleted ? "Deleted" : FieldContactRules.Standing(r.Status, r.IsReviewed, r.AwaitsReview);
 
     /// <summary>What decides each row's person and place in a file: read for the whole file before it is written, and never put in it.</summary>
-    private sealed class RowFacts(IApplicationDbContext db)
+    private sealed class RowFacts(IApplicationDbContext db, ICurrentUserContext user)
     {
         private readonly LinkedRecordFacts _names = new(db);
         private readonly ExportPseudonyms _pseudonyms = new(db);
         private Dictionary<Guid, FieldContactPerson> _people = [];
         private Dictionary<Guid, Guid?> _places = [];
         private Func<Guid?, string, PrintedPlace> _placeOf = (_, text) => new PrintedPlace(text);
+        private Func<Guid?, string, string?, string?> _shownPlace = (_, _, cell) => cell;
         private HashSet<Guid> _juveniles = [];
 
         public async Task LoadAsync(IReadOnlyList<FieldContactListItemDto> rows, CancellationToken cancellationToken)
@@ -96,6 +98,7 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
                 .ToDictionaryAsync(p => p.FieldContactId, cancellationToken);
             _places = await contacts.Select(c => new { c.Id, c.LocationId }).ToDictionaryAsync(c => c.Id, c => c.LocationId, cancellationToken);
             _placeOf = await PrintedPlace.ReaderAsync(db, _places.Values, cancellationToken);
+            _shownPlace = await ScreenPseudonyms.ForPlaceCellsAsync(db, user, _places.Values, cancellationToken);
             await _pseudonyms.LoadForContactsAsync(ids, cancellationToken);
             await _names.LoadAsync(_people.Values.Select(p => p.NameId), [], cancellationToken);
             _juveniles = (await db.RestrictedRecords
@@ -127,6 +130,6 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
         public string? PlaceCell(FieldContactListItemDto row) =>
             row.Place is not { } place ? null
             : !_places.TryGetValue(row.Id, out var at) ? PseudonymSubstitution.WithheldCell
-            : _pseudonyms.For(row.Id).PlaceCell(at, _placeOf(at, place));
+            : _shownPlace(at, place, _pseudonyms.For(row.Id).PlaceCell(at, _placeOf(at, place)));
     }
 }

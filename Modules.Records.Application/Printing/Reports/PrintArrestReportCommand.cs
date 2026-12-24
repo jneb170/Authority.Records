@@ -126,7 +126,7 @@ internal sealed class ArrestReportBuilder(
             p.AdultCriminalAge);
         PrintedPlace? location = null;
         if (arrest.LocationId is { } locationId && p.Can(Permissions.LocationRead)
-            && await sender.Send(new GetLocationByIdQuery(locationId), cancellationToken) is { } loc)
+            && await sender.Send(new GetLocationByIdQuery(locationId) { AsRecorded = true }, cancellationToken) is { } loc)
             location = PrintedPlace.Of(loc);
         var names = await p.NamesAsync([arrest.CreatedBy], cancellationToken);
         // The person as at the arrest: the name the arrest copied, not the name record as it reads today.
