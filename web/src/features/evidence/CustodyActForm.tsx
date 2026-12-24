@@ -127,6 +127,10 @@ export interface CustodyActFormProps {
   target: { itemIds: string[] } | { tags: string[] };
   /** The one item acted on, for a resubmission's values. */
   item?: EvidenceItem | undefined;
+  /** The act is recorded as happening now, and no time is asked for: the server takes none on an item under a legal hold. */
+  isRecordedAsNow?: boolean | undefined;
+  /** Added under "When it happened", where the time is asked for and one of the items takes none. */
+  whenNote?: string | undefined;
   /** A location label scanned elsewhere (the scan station's tag field), chosen here when the act takes a location. */
   scannedLocation?: { code: string; at: number } | undefined;
   settings: AgencySettings;
@@ -146,6 +150,8 @@ export function CustodyActForm({
   kinds,
   target,
   item,
+  isRecordedAsNow = false,
+  whenNote,
   scannedLocation,
   settings,
   onRecorded,
@@ -723,7 +729,9 @@ export function CustodyActForm({
                     ? 'Why it is sent back: the submitter reads it.'
                     : k === 'ReportedMissing'
                       ? 'Where it was expected, and what was searched.'
-                      : 'Needed for an act recorded more than 15 minutes after it happened.'
+                      : isRecordedAsNow
+                        ? undefined
+                        : 'Needed for an act recorded more than 15 minutes after it happened.'
                 }
                 multiline
                 rows={2}
@@ -732,18 +740,20 @@ export function CustodyActForm({
                 maxLength={500}
                 error={errors.reason}
               />
-              <DateTimeField
-                id={id('when')}
-                label="When it happened"
-                description={`Leave blank for now. In ${zone}.`}
-                value={v.when ?? ''}
-                onChange={(x) => {
-                  set('when', x);
-                  setOccurrence('');
-                }}
-                timeZone={zone}
-                error={errors.when}
-              />
+              {!isRecordedAsNow && (
+                <DateTimeField
+                  id={id('when')}
+                  label="When it happened"
+                  description={`Leave blank for now. In ${zone}.${whenNote ? ` ${whenNote}` : ''}`}
+                  value={v.when ?? ''}
+                  onChange={(x) => {
+                    set('when', x);
+                    setOccurrence('');
+                  }}
+                  timeZone={zone}
+                  error={errors.when}
+                />
+              )}
               {needsOccurrence(v.when ?? '', zone, settings) && (
                 <SelectField
                   // A new time asks afresh which of the repeated hour's two it was.

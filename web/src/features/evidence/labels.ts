@@ -3,9 +3,9 @@
 // picklist codes (category, packaging, purpose, party) are labelled from the picklists, never here.
 import type { components } from '../../api/schema.gen';
 
-export type EvidenceStatus = components['schemas']['EvidenceStatus'];
+export type EvidenceStatus = NonNullable<components['schemas']['EvidenceStatus']>;
 export type CustodyKind = components['schemas']['EvidenceCustodyKind'];
-export type CustodyReason = components['schemas']['EvidenceCustodyReason'];
+export type CustodyReason = NonNullable<components['schemas']['EvidenceCustodyReason']>;
 export type SeizureBasis = NonNullable<components['schemas']['EvidenceSeizureBasis']>;
 
 export const statusLabels: Record<EvidenceStatus, string> = {

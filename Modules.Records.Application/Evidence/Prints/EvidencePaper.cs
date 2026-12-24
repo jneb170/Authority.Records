@@ -21,6 +21,12 @@ internal abstract class EvidencePaper(
 {
     protected const string NotShown = "Not shown to the person who printed this";
 
+    /// <summary>What is said of an item the reader is told of by its tag alone (<see cref="EvidenceItemDto.TagOnly"/>), beside the tag and the shelf.</summary>
+    internal const string LegalHold = "Legal hold";
+
+    /// <summary>Where such an item is while it is on no shelf: out, missing or gone for good, which is not told.</summary>
+    internal const string OnNoShelf = "Not on a shelf";
+
     /// <summary>Whether a victim is named by a pseudonym in what the paper says, once its sections are made.</summary>
     public bool NamesByPseudonym { get; private set; } = namesByPseudonym;
 
@@ -67,7 +73,8 @@ internal abstract class EvidencePaper(
     /// How an item's custody ended, or what it is kept until, from the act that says so, a line for each thing: the method, the day to look again,
     /// whom it went back to and what they showed, what was attested and why.
     /// </summary>
-    protected IEnumerable<string> Ended(EvidenceCustodyEvent e, EvidenceChainRelease? release, bool toJuvenile)
+    /// <param name="withholdsWords">The request it carries out has or had an item from a report sealed to the printing person: the reason may be about that one.</param>
+    protected IEnumerable<string> Ended(EvidenceCustodyEvent e, EvidenceChainRelease? release, bool toJuvenile, bool withholdsWords)
     {
         if (e.DestructionMethodCode is { } method)
             yield return $"Method: {Word(PicklistTypes.EvidenceDestructionMethod, method)}";
@@ -83,7 +90,7 @@ internal abstract class EvidencePaper(
         foreach (var attested in e.Attested)
             yield return $"Attested: {Attestation(attested)}";
         if (e.Reason is { } reason)
-            yield return $"Reason: {(e.Kind == EvidenceCustodyKind.ReleasedToOwner && release is not { WordsWithheld: false } ? NotShown : Line(reason))}";
+            yield return $"Reason: {(withholdsWords || e.Kind == EvidenceCustodyKind.ReleasedToOwner && release is not { WordsWithheld: false } ? NotShown : Line(reason))}";
     }
 
     // ---- Disposition ----

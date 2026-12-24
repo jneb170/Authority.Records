@@ -6,7 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import { aListItem, locations, people, settings } from './testEvidence';
+import { aListItem, aTagOnlyItem, locations, people, settings } from './testEvidence';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -77,6 +77,7 @@ beforeEach(() => {
     const tag = (init as { params: { path: { tag: string } } }).params.path.tag;
     if (tag === 'E26-1001') return inLocker(tag, 'id-1');
     if (tag === 'E26-1002') return inLocker(tag, 'id-2');
+    if (tag === 'E26-1077') return aTagOnlyItem({ tagNumber: tag });
     return new ApiProblem(404, { code: 'not-found', status: 404, detail: 'Not found' });
   });
 });
@@ -96,6 +97,19 @@ describe('ScanStationScreen', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Tag NOPE-9 scanned; 3 in the list, 1 not found.');
     expect(tagField()).toHaveValue('');
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says of a tag under a legal hold that, and its shelf', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.keyboard('E26-1077{Enter}');
+    expect(await screen.findByText('Legal hold')).toBeInTheDocument();
+    expect(scanned()[0]).toHaveTextContent('Main property room / General shelving');
+    // The server takes no time for it, so the act's time says to leave it blank, while the list has such a tag.
+    const note = /Leave it blank with a tag under a legal hold on the list\./;
+    expect(screen.getByText(note)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Remove tag E26-1077' }));
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 
   it('reads a pasted list of tags, one a line', async () => {

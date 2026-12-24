@@ -20,17 +20,18 @@ internal static class EvidencePrintRecipients
     /// <param name="name">Their name as the act or the terms keep it.</param>
     /// <param name="isHidden">The printing person may not see them.</param>
     /// <param name="areWordsHidden">Nor someone the request ever named, whom what was typed may name.</param>
+    /// <param name="hasSealedItem">The request has, or had, an item from a report sealed to them (1.20): what was typed may be about it, and stays hidden whoever is named.</param>
     /// <param name="everNamed">Everyone the request ever named (<see cref="EvidencePrintRules.EverNamedAsync"/>).</param>
     /// <param name="onUtc">When it went back to them, or when it was asked that it should.</param>
     public static async Task<(EvidenceChainRelease Said, bool ToJuvenile)> SayAsync(
-        IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, Guid? recipient, string? name, bool isHidden, bool areWordsHidden,
+        IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, Guid? recipient, string? name, bool isHidden, bool areWordsHidden, bool hasSealedItem,
         IReadOnlyCollection<Guid> everNamed, DateTime onUtc, PseudonymSubstitution pseudonyms, ReportPrinter printer, CancellationToken cancellationToken)
     {
         DateTime? born = recipient is { } id
             ? await db.Names.AsNoTracking().ReadToDecide(db.Access).Where(n => n.Id == id).Select(n => n.DateOfBirth).FirstOrDefaultAsync(cancellationToken)
             : null;
         var victim = recipient is null ? null : pseudonyms.VictimOf(recipient, name, born);
-        if (areWordsHidden)
+        if (areWordsHidden && !hasSealedItem)
         {
             // What was typed says a victim by the pseudonym. Of anyone else out of the printing person's sight, it is left out whole.
             var unseen = await EvidenceRecipients.UnseenAsync(db, user, jurisdictionId, everNamed, cancellationToken);

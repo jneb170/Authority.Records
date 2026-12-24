@@ -45,6 +45,8 @@ public sealed record EvidenceEndpointInput(Guid? LocationId = null, Guid? UserId
 /// </list>
 /// <para>Receiving and witnessing are <see cref="ConfirmEvidenceActCommand"/>; a correction, a reclassification and the notes have
 /// requests of their own.</para>
+/// <para>An item the caller is told of by its tag alone (<see cref="EvidenceItemDto.TagOnly"/>, roadmap 1.20) is moved and checked in, as of now;
+/// any other act on it, and whatever stands in the way of these two, is refused as under a legal hold, which says nothing of its state.</para>
 /// </remarks>
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.Change)]
@@ -179,6 +181,26 @@ internal static class EvidenceBatchActs
             [EvidenceCustodyKind.MissingConfirmed] = (Permissions.EvidenceApproveDisposition, Field.None),
             [EvidenceCustodyKind.Found] = (Permissions.EvidenceCustody, Field.Location),
         };
+
+    /// <summary>
+    /// The acts recorded on an item the caller is told of by its tag alone: what puts a thing that is in the room, or comes back to it, on a shelf.
+    /// Neither names anybody nor takes anything out.
+    /// </summary>
+    public static bool TakesTagOnly(EvidenceCustodyKind kind) => kind is EvidenceCustodyKind.Moved or EvidenceCustodyKind.CheckedIn;
+
+    /// <summary>
+    /// Why such an act on such an item was refused: about the place it was to go to as it is, and anything else, which would tell what state the
+    /// item is in, as the legal hold. That it is on that shelf already is what they are told of it, whatever else waits on the item.
+    /// </summary>
+    public static EvidenceBatchRefusal RefusedTagOnly(EvidenceItem item, EvidenceCustodyKind kind, Guid? toLocationId, DomainException refusal) =>
+        kind == EvidenceCustodyKind.Moved && item.LocationId is { } shelf && shelf == toLocationId
+            ? new(item.TagNumber, "evidence.move.same", "It is already in that location.")
+            : refusal.Code.StartsWith("evidence.location.", StringComparison.Ordinal)
+                ? new(item.TagNumber, refusal.Code, refusal.Message)
+                : EvidenceItemRules.OnLegalHold(item);
+
+    /// <summary>A time given for it is refused: whether it is before the item's last event would tell when that was.</summary>
+    public const string LegalHoldTimeCode = "evidence.legal-hold.time";
 
     public static bool Takes(EvidenceCustodyKind kind, Field field) => Acts.TryGetValue(kind, out var act) && act.Takes.HasFlag(field);
 
@@ -369,7 +391,8 @@ public sealed class RecordCustodyEventsHandler(
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
         var act = new EvidenceAct(actor, DateTime.UtcNow, EvidenceItemRules.OccurredUtc(request.OccurredAtUtc), request.Reason);
         var occurred = act.OccurredAtUtc ?? act.NowUtc;
-        var (named, refusals) = await EvidenceItemRules.NamedAsync(db, agencyId, request.ItemIds, request.Tags, cancellationToken);
+        var (named, refusals, tagOnly) = await EvidenceItemRules.NamedAsync(
+            db, agencyId, request.ItemIds, request.Tags, EvidenceBatchActs.TakesTagOnly(request.Kind), cancellationToken);
 
         // What every item's act shares, checked once: a refusal here is the request's, not an item's.
         var people = new EvidencePeople(db, directory, roles, userAccess, agencyId);
@@ -403,12 +426,19 @@ public sealed class RecordCustodyEventsHandler(
             : [];
 
         var recorded = new List<(EvidenceItem Item, Guid? LocationBefore, EvidenceCustodyEvent Event)>();
-        var seenRefused = new List<Guid>();
+        var seenRefused = tagOnly.Keys.Except(named.Select(i => i.Id)).ToList();
         foreach (var item in named)
         {
             var before = item.LocationId;
             try
             {
+                if (request.OccurredAtUtc is not null && tagOnly.ContainsKey(item.Id))
+                {
+                    refusals.Add(new EvidenceBatchRefusal(item.TagNumber, EvidenceBatchActs.LegalHoldTimeCode,
+                        "The item is under a legal hold, so this is recorded as happening now. Leave the time out."));
+                    seenRefused.Add(item.Id);
+                    continue;
+                }
                 // A rejection sends the item back to its submitter, who alone can submit it again: refused when they cannot act on
                 // it (inactive, without the permissions, or unable to see an item from a restricted report), rather than leaving it
                 // with no one to take it on.
@@ -458,7 +488,9 @@ public sealed class RecordCustodyEventsHandler(
             }
             catch (DomainException refusal)
             {
-                refusals.Add(new EvidenceBatchRefusal(item.TagNumber, refusal.Code, refusal.Message));
+                refusals.Add(tagOnly.ContainsKey(item.Id)
+                    ? EvidenceBatchActs.RefusedTagOnly(item, request.Kind, request.LocationId, refusal)
+                    : new EvidenceBatchRefusal(item.TagNumber, refusal.Code, refusal.Message));
                 seenRefused.Add(item.Id);
             }
         }
@@ -471,7 +503,8 @@ public sealed class RecordCustodyEventsHandler(
         await EvidenceItemRules.TouchLocationsAsync(db, agencyId, recorded.Select(r => (r.Item, r.LocationBefore)), cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return new EvidenceBatchRecorded(recorded
-            .Select(r => new EvidenceActRecorded(r.Item.Id, r.Item.TagNumber, r.Event.Id, r.Event.Sequence, r.Event.Kind, r.Item.Version))
+            .Select(r => new EvidenceActRecorded(r.Item.Id, r.Item.TagNumber, r.Event.Id, tagOnly.ContainsKey(r.Item.Id) ? null : r.Event.Sequence, r.Event.Kind,
+                tagOnly.ContainsKey(r.Item.Id) ? null : r.Item.Version))
             .ToList());
     }
 

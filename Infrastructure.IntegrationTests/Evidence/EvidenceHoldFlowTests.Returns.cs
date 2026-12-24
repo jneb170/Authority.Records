@@ -224,10 +224,14 @@ public sealed partial class EvidenceHoldFlowTests
                 (await db.Set<RestrictedRecord>().SingleAsync(r => r.RecordId == coat.Incident)).Set(mark, Now);
                 await db.SaveChangesAsync();
             }
+            // Of a sealed one, not its chain at all.
             AsCustodian();
             Assert.False(await IndexedAsync());
-            Assert.Equal((null, null, true), await WentToAsync());
+            Assert.Null(await Send(new GetEvidenceChainQuery(coat.Item)));
+            Assert.True((await Send(new GetEvidenceItemQuery(coat.Item)))!.TagOnly);
         }
+        AsCommander();
+        Assert.Equal(("Brooks, Hannah", "Theo Brooks", false), await WentToAsync());
     }
 
     /// <summary>Leaves somebody only a juvenile on another agency's report, whom the name index hides.</summary>

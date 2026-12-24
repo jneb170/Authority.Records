@@ -22,7 +22,8 @@ namespace Modules.Records.Application.Evidence.Prints;
 /// <param name="Recipient">Who the copy is for, printed on the first page and logged.</param>
 /// <remarks>
 /// Needs <c>evidence.read</c> and whatever the count itself needs to be read (<see cref="EvidenceInventoryRules.Readable"/>) besides
-/// <c>records.print</c>. An item the caller may not see is on the paper by its tag alone, as on the count's page (D24).
+/// <c>records.print</c>. An item the caller may not see is on the paper by its tag alone, as on the count's page (D24); one they are told of by
+/// its tag alone (<see cref="EvidenceInventoryItemDto.TagOnly"/>) by the tag, "Legal hold" and where it is kept now.
 /// </remarks>
 [RequiresPermission(Permissions.RecordsPrint)]
 [ScopeCheckedInHandler("Shows more than its tag only of an item the user's records.print scope covers, as evidence.read's scope covers it.")]
@@ -159,10 +160,11 @@ internal sealed class EvidenceDiscrepancyDocument(
             Of(result).Select(l => (IReadOnlyList<string?>)
             [
                 l.TagNumber,
-                l.Item is { } item ? Word(PicklistTypes.EvidenceCategory, item.CategoryCode) : NotShown,
-                l.Item is { } then ? Place(then.StatusThen, then.LocationPathThen) : NotShown,
+                l.Item is { } item ? item.TagOnly ? LegalHold : Word(PicklistTypes.EvidenceCategory, item.CategoryCode!) : NotShown,
+                l.Item is { StatusThen: { } statusThen } then ? Place(statusThen, then.LocationPathThen) : NotShown,
                 .. scanned ? [Scanned(l), By(l.RecordedAtUtc, l.RecordedByName)] : Array.Empty<string?>(),
-                l.Item is { } now ? OrReportedMissing(Place(now.StatusNow, now.LocationPathNow, now.DisposedKindNow), now.IsReportedMissingNow) : NotShown,
+                l.Item is { StatusNow: { } statusNow } now ? OrReportedMissing(Place(statusNow, now.LocationPathNow, now.DisposedKindNow), now.IsReportedMissingNow)
+                    : l.Item is { TagOnly: true } held ? held.LocationPathNow is { } shelf ? EvidencePrintRules.OneLine(shelf) : OnNoShelf : NotShown,
             ]).ToList(), empty, Widths: scanned ? [1.6f, 1.5f, 2.3f, 2, 2.2f, 2.3f] : [1.8f, 1.8f, 3.4f, 3.4f]);
     }
 
