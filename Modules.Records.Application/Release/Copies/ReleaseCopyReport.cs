@@ -65,7 +65,7 @@ internal static class ReleaseCopyReport
         var withheldList = new List<IReadOnlyList<string?>>();
         var (included, withheld, underRuling, protectedWithheld) = (0, 0, false, false);
 
-        foreach (var group in build.For(copy.Kind).GroupBy(e => e.Section).OrderBy(g => Array.IndexOf(SectionOrder, g.Key)))
+        foreach (var group in build.For(copy).GroupBy(e => e.Section).OrderBy(g => Array.IndexOf(SectionOrder, g.Key)))
         {
             var fields = new List<ReportField>();
             var texts = new List<ReportBlock>();
