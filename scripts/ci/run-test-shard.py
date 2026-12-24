@@ -88,7 +88,7 @@ def validate_classes(classes: list[str]) -> None:
 # The balanced strategy weighs a class by its listed test count times the first multiplier whose
 # prefix matches (default 1). Test count is a poor stand-in for time where a class starts real
 # PostgreSQL databases or builds a volume fixture, so those have rows. A multiplier is roughly the class's
-# seconds a test over an ordinary test's (about 0.8 s on 4 cores). Measured 22 Dec 2026 with a trx logger,
+# seconds a test over an ordinary test's (about 0.8 s on 4 cores). Measured 22 and 24 Dec 2026 with a trx logger,
 # AUTHORITY_TEST_POSTGRES set; time the classes again if a shard climbs towards the job's timeout-minutes.
 # Rows are for the classes that move the balance: the slow-to-start and the long-running ones.
 # NIBRS submission on PostgreSQL turns parallel running off, so its minutes add to a shard's wall time on
@@ -97,6 +97,7 @@ def validate_classes(classes: list[str]) -> None:
 WEIGHT_MULTIPLIERS: tuple[tuple[str, int], ...] = (
     ("Infrastructure.IntegrationTests.Postgres.PostgresNibrsSubmissionTests", 500),
     ("Infrastructure.IntegrationTests.Postgres.PostgresCourtOrderCarryOutTests", 60),
+    ("Infrastructure.IntegrationTests.Postgres.PostgresFamilyViolenceTests", 24),
     ("Infrastructure.IntegrationTests.Postgres.PostgresStandardReportTests", 40),
     ("Infrastructure.IntegrationTests.Postgres.PostgresReportBuilderTests", 28),
     ("Infrastructure.IntegrationTests.Postgres.AgencyRolesAsDataTests", 21),
@@ -105,17 +106,22 @@ WEIGHT_MULTIPLIERS: tuple[tuple[str, int], ...] = (
     ("Infrastructure.IntegrationTests.Postgres.PostgresCourtOrderExecutorTests", 12),
     ("Infrastructure.IntegrationTests.Postgres.PostgresEvidenceHoldTests", 10),
     ("Infrastructure.IntegrationTests.Postgres.PostgresUserSettingTests", 9),
+    ("Infrastructure.IntegrationTests.Postgres.PostgresRoleSettingTests", 10),
     ("Infrastructure.IntegrationTests.Postgres.RetiredVehicleRolesOffTests", 8),
     ("Infrastructure.IntegrationTests.Postgres.PostgresDatabaseStartupTests", 7),
     ("Infrastructure.IntegrationTests.Postgres.", 4),
     ("Infrastructure.IntegrationTests.Evidence.PostgresEvidenceInventoryTests", 12),
+    ("Infrastructure.IntegrationTests.Evidence.PostgresEvidenceAppendOnlyTests", 10),
     ("Infrastructure.IntegrationTests.Evidence.PostgresEvidence", 7),
-    ("Infrastructure.IntegrationTests.Search.SearchAllTests", 7),
+    ("Infrastructure.IntegrationTests.Search.SearchAllTests", 9),
     ("Infrastructure.IntegrationTests.Printing.PseudonymWithdrawalTests", 7),
     ("Infrastructure.IntegrationTests.Reports.StandardReportTests", 5),
     ("Infrastructure.IntegrationTests.Projections.ProjectionReplayTests", 5),
     ("Infrastructure.IntegrationTests.Calls.CallImportTests", 4),
     ("Infrastructure.IntegrationTests.MasterIndices.NameMatchingFlowTests", 4),
+    ("Infrastructure.IntegrationTests.CourtOrderRegister.CourtOrderReIdentifyRestoreTests", 6),
+    ("Infrastructure.IntegrationTests.CourtOrderRegister.CourtOrderReIdentifyCarryOutTests", 3),
+    ("Infrastructure.IntegrationTests.Interfaces.OutboundDeliveryWorkerTests", 2),
     ("Infrastructure.IntegrationTests.Reports.PublicOutputTests", 3),
     ("Infrastructure.IntegrationTests.CourtOrderRegister.CourtOrderRestoreCheckTests", 3),
     ("Infrastructure.IntegrationTests.Evidence.EvidenceHoldFlowTests", 2),
