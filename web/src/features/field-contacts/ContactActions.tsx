@@ -276,7 +276,7 @@ export function ContactLinks({ contact, stopData }: { contact: FieldContact; sto
                 </Button>
               )}
               {l.heldByPseudonym && (
-                <span className={styles.muted}>Kept: it protects the name of someone on this contact.</span>
+                <span className={styles.muted}>Kept: it protects someone’s name or details.</span>
               )}
             </li>
           ))}

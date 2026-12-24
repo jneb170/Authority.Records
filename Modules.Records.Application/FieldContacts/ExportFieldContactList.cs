@@ -22,7 +22,7 @@ namespace Modules.Records.Application.FieldContacts;
 /// by page, so the file holds the contacts the caller sees on the page and no other, one person on each row and nothing of
 /// anyone else. A search is not exported: only the list.
 /// <para>
-/// As in every file that leaves (1.19, D26), a victim with a pseudonym in force on a linked incident is written by it, and
+/// As in every file that leaves (1.19, D26), a victim with a pseudonym in force on a linked incident, or on a linked arrest's, is written by it, and
 /// their address withheld, whoever exports; and a juvenile's row is withheld and counted.
 /// </para>
 /// </summary>
@@ -96,9 +96,7 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
                 .ToDictionaryAsync(p => p.FieldContactId, cancellationToken);
             _places = await contacts.Select(c => new { c.Id, c.LocationId }).ToDictionaryAsync(c => c.Id, c => c.LocationId, cancellationToken);
             _placeOf = await PrintedPlace.ReaderAsync(db, _places.Values, cancellationToken);
-            var incidents = await contacts.SelectMany(c => c.Links, (c, l) => new { l.FieldContactId, l.RecordType, l.RecordId })
-                .Where(l => l.RecordType == InvolvementOwnerTypes.Incident).ToListAsync(cancellationToken);
-            await _pseudonyms.LoadAsync(incidents.Select(l => (l.FieldContactId, l.RecordId)), cancellationToken);
+            await _pseudonyms.LoadForContactsAsync(ids, cancellationToken);
             await _names.LoadAsync(_people.Values.Select(p => p.NameId), [], cancellationToken);
             _juveniles = (await db.RestrictedRecords
                 .Where(r => r.RecordType == RestrictableRecordTypes.FieldContact && (r.Restrictions & (int)RecordRestrictions.Juvenile) != 0

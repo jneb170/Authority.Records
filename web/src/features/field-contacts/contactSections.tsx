@@ -4,12 +4,11 @@
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { yesNo, yesNoText } from '../../components/ChoiceField';
-import { vehicleWithheldHint } from '../../components/PseudonymNote';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { describeOfficer } from '../incidents/officers';
 import type { FieldContact, FieldContactOptions, StopAnswers, StopDataOptions } from './api';
 import { noVehicleWords, vehicleLabel } from './fieldContactForm';
-import { kindLabel, personText, roleLabel } from './labels';
+import { kindLabel, personText, roleLabel, vehicleNotShown } from './labels';
 import { stopLabels } from './stopData';
 import styles from './field-contacts.module.css';
 
@@ -121,7 +120,7 @@ export function ContactVehicles({ contact, mayOpen }: { contact: FieldContact; m
                   <span className={styles.mono}>{[v.plateNumber, v.plateStateCode].filter(Boolean).join(' ')}</span>
                 </>
               )}
-              {v.vehicleWithheld && <p className={styles.note}>{vehicleWithheldHint}</p>}
+              {v.vehicleWithheld && <p className={styles.note}>{vehicleNotShown}</p>}
               {v.description && <p className={styles.prose}>{v.description}</p>}
               {v.descriptionWithheld && <Withheld />}
             </li>

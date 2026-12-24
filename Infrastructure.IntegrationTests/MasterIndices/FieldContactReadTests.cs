@@ -89,23 +89,6 @@ public sealed class FieldContactReadTests : FieldContactHarness
         return ((await CreateAsync(entry)).Id, driver, vehicle, entry);
     }
 
-    /// <summary>What a form that loaded <paramref name="view"/> sends back: every line, and nothing the view did not show.</summary>
-    private static FieldContactEntry SentBack(FieldContactDto view) => new()
-    {
-        Kind = view.Kind, ReasonId = view.ReasonId, ContactedAt = view.ContactedAt, EndedAt = view.EndedAt, LocationId = view.LocationId,
-        LocationDetail = view.LocationDetail, LegalBasis = view.LegalBasis, Narrative = view.Narrative,
-        Persons = view.Persons.Select(p => new FieldContactPersonEntry
-        {
-            LineId = p.LineId, Role = p.Role, NameId = p.NameId, EstimatedAgeLow = p.EstimatedAgeLow, EstimatedAgeHigh = p.EstimatedAgeHigh,
-            DescriptionAtTime = p.DescriptionAtTime, VehicleNumber = p.VehicleNumber,
-        }).ToList(),
-        Vehicles = view.Vehicles.Select(v => new FieldContactVehicleEntry
-        {
-            LineId = v.LineId, VehicleId = v.VehicleId, PlateNumber = v.PlateNumber, PlateStateCode = v.PlateStateCode, Description = v.Description,
-        }).ToList(),
-        Actions = view.Actions.Select(a => new FieldContactActionInput(a.ActionId, a.Basis)).ToList(),
-    };
-
     // ---- One contact ----
 
     [Fact]
