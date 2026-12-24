@@ -12,7 +12,7 @@ public static class LocationRequiredFields
     public const string Zip = "Zip";
     public const string County = "County";
 
-    /// <summary>Coordinates that can be read as a point (<see cref="GeoCoordinates"/>).</summary>
+    /// <summary>A point: a latitude and a longitude, not coordinate text that nobody could read (<see cref="GeoCoordinates"/>).</summary>
     public const string Coordinates = "Coordinates";
 
     /// <summary>Setting value that requires nothing.</summary>
@@ -45,7 +45,7 @@ public static class LocationRequiredFields
         {
             Zip => string.IsNullOrWhiteSpace(content.Zip),
             County => string.IsNullOrWhiteSpace(content.County),
-            Coordinates => !GeoCoordinates.TryRead(content.Coordinates, out _, out _),
+            Coordinates => content.Latitude is null || content.Longitude is null,
             _ => false,
         }).ToList();
 

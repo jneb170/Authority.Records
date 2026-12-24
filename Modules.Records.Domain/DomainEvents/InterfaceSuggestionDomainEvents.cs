@@ -4,6 +4,8 @@ namespace Modules.Records.Domain.DomainEvents;
 /// A report was started or changed by a suggestion a person accepted (roadmap 1G.0, D15): ids and the names of the fields, never
 /// what they hold. <paramref name="IncidentId"/> is the report.
 /// </summary>
+/// <param name="AcceptedByUserId">Who accepted it; <see cref="Guid.Empty"/> when the engine made the draft (D17).</param>
+/// <param name="DraftedForUserId">The officer the engine made the draft for; null for what a person accepted.</param>
 public sealed record InterfaceSuggestionAppliedDomainEvent(
     Guid SourceId,
     Guid IncidentId,
@@ -14,7 +16,8 @@ public sealed record InterfaceSuggestionAppliedDomainEvent(
     Guid AgencyId,
     Guid AcceptedByUserId,
     bool MadeReport,
-    IReadOnlyList<string> Fields)
+    IReadOnlyList<string> Fields,
+    Guid? DraftedForUserId = null)
     : DomainEvent;
 
 /// <summary>What a suggestion did to a report was undone (roadmap 1G.0, D16): ids and the names of the fields put back.</summary>

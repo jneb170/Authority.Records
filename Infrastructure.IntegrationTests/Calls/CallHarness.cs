@@ -81,11 +81,14 @@ public abstract class CallHarness : InterfaceMessageHarness
 
     private void Person(Guid id, string name, string role, bool active = true, Guid? agencyId = null)
     {
-        _people[id] = (new AgencyUserDto(id, name, null, active, [role]), agencyId ?? AgencyA);
+        _people[id] = (new AgencyUserDto(id, name, null, active, [role], JurisdictionId: JurisdictionId), agencyId ?? AgencyA);
         UserNames[id] = name;
         UserAgencies[id] = agencyId ?? AgencyA;
         UserRoles[id] = role;
     }
+
+    /// <summary>Changes the person's account as an administrator would, after what a test did with it as it was.</summary>
+    protected void ChangeAccount(Guid id, Func<AgencyUserDto, AgencyUserDto> change) => _people[id] = (change(_people[id].User), _people[id].AgencyId);
 
     protected static InterfaceMappingLineDto Copy(string to, string from) => new(to, InterfaceMappingChangeKind.Copy, [from]);
 

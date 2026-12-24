@@ -233,7 +233,7 @@ Each mirrors `CreateLocationCommandValidator` and `UpdateLocationDetailsCommandV
 | Street # | ≤ 20 |
 | ZIP | ≤ 10 |
 | Apt / suite | ≤ 50 |
-| GPS coordinates | ≤ 100; when not "latitude, longitude" in range, a hint under the field, not an error (the server accepts any text) |
+| GPS coordinates | ≤ 100; when not "latitude, longitude" in range, a hint under the field, not an error (the server refuses new text it cannot read, 422 `location.coordinates-unreadable`, and takes back what was stored before: roadmap 1.12 PR 3) |
 | Common place name | ≤ 250 |
 | Comments | ≤ 500 |
 | Full address | ≤ 500 |
@@ -317,7 +317,7 @@ classic retirement A4 removed that page), a neutral label where it does not.
 | After a save | Release the lock (Blazor keeps it) | The same as the React incident editor; a lock held after the work is done blocks others until it lapses |
 | After create | Open the record read-only, no lock; plus "Save and new" | No lock nobody asked for; batches of addresses are a clerk's real workflow |
 | Possible matches | On leaving street name or city, five rows, non-blocking, over-matching | Search before create without a request per keystroke; two units at one address are valid |
-| Coordinates format | A hint, not an error | The server accepts any text up to 100; the client must not refuse what the server allows |
+| Coordinates format | A hint, not an error | The server takes back stored text that nobody could read (roadmap 1.12 PR 3), so the client must not refuse it; new text it cannot read is the server's to refuse |
 | Map in read mode | "Show map", not loaded by itself | Each load sends a location to Google; the user decides |
 | Map search | Our own labelled field geocoded by Google, not `PlaceAutocompleteElement` | Its input lives in Google's markup, out of reach of our label, errors and keys |
 | Map pin | `google.maps.Marker` until a map id setting exists | `AdvancedMarkerElement` needs a map id; `Marker` still works |

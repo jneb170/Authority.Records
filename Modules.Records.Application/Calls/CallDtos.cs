@@ -33,7 +33,8 @@ public sealed record CallListItemDto(
 }
 
 /// <summary>A report started from a call (D12).</summary>
-public sealed record CallReportDto(Guid IncidentId, long RecordNumber, string IncidentNum, string Status, DateTime LinkedUtc, string LinkedBy);
+/// <param name="LinkedBy">Who linked it; null when nobody did: the draft was started by itself (D17).</param>
+public sealed record CallReportDto(Guid IncidentId, long RecordNumber, string IncidentNum, string Status, DateTime LinkedUtc, string? LinkedBy);
 
 /// <summary>
 /// One call as dispatch keeps it, read-only here (D10). <paramref name="OfficerName"/> and <paramref name="UnitName"/> are who and

@@ -6,7 +6,8 @@ namespace Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 
 /// <summary>
 /// The save of a form that knows only a street address's first fields (the React screen before 1.12 PR 8, the demo): it changes
-/// those and leaves the location's other fields as they are, and is refused for a location of another kind (D9).
+/// those and leaves the location's other fields as they are, and is refused for a location of another kind (D9). It gives the point
+/// as text, which is read when it was changed (<c>Location.UpdateDetails</c>).
 /// <c>SaveLocationCommand</c> saves a location whole.
 /// </summary>
 [RequiresPermission(Permissions.LocationWrite)]

@@ -13,6 +13,8 @@ namespace Modules.Records.Application.Interfaces;
 /// the alerts and the review queue), all through here.
 /// </summary>
 /// <param name="CallDays">Null until the agency sets it: no call is deleted.</param>
+/// <param name="CallDrafts">Whether the engine starts a draft report from a call dispatch marks "report needed" (D17).</param>
+/// <param name="CallDraftDays">How many days after a call one is still started.</param>
 public sealed record InterfaceSettings(
     int ContentDays,
     int? CallDays,
@@ -22,7 +24,9 @@ public sealed record InterfaceSettings(
     int NoAnswerAlertMinutes,
     int AlertDays,
     int QueueFlagMinutes,
-    bool SecondPersonActivates)
+    bool SecondPersonActivates,
+    bool CallDrafts,
+    int CallDraftDays)
 {
     public static async Task<InterfaceSettings> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
         From(await AgencySettings.ReadAsync(db, agencyId, cancellationToken));
@@ -36,5 +40,7 @@ public sealed record InterfaceSettings(
         settings.EffectiveInt(ConfigurationKeys.InterfaceNoAnswerAlertMinutes),
         settings.EffectiveInt(ConfigurationKeys.InterfaceAlertDays),
         settings.EffectiveInt(ConfigurationKeys.InterfaceQueueFlagMinutes),
-        string.Equals(settings.Effective(ConfigurationKeys.InterfaceSecondPersonActivates), AttachmentSettingValues.On, StringComparison.Ordinal));
+        string.Equals(settings.Effective(ConfigurationKeys.InterfaceSecondPersonActivates), AttachmentSettingValues.On, StringComparison.Ordinal),
+        string.Equals(settings.Effective(ConfigurationKeys.InterfaceCallDrafts), AttachmentSettingValues.On, StringComparison.Ordinal),
+        settings.EffectiveInt(ConfigurationKeys.InterfaceCallDraftDays));
 }

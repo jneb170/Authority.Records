@@ -4,13 +4,15 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Shared.Infrastructure.Persistence;
 
 /// <summary>
-/// Roadmap 1G.0, D24: no interface engine worker ever saves an incident, an arrest, a citation, a field contact or a case. Run first in every
+/// Roadmap 1G.0, D24: no interface engine worker ever saves an incident, an arrest, a citation, a field contact or a case, but the one draft
+/// report it starts for an officer where the agency has chosen that (D17). Run first in every
 /// save of <see cref="AppDbContext"/>; inside an <see cref="InterfaceEngineWork"/> scope a tracked change to one of those
 /// records or to any row that is part of one fails the whole save. Such a save has no user, so the lock and the review
 /// freeze would let it through and the change would carry nobody's name.
@@ -28,6 +30,11 @@ namespace Shared.Infrastructure.Persistence;
 /// engine's scope. A later PR whose worker writes a row that names a record without being part of what it says (as PR 13b's
 /// outside references, D24) adds the row's type to <see cref="NotRecordContent"/>, with the reason. Bulk SQL bypasses the
 /// tracker: no engine code uses it on those tables.
+/// </para>
+/// <para>
+/// The one exception (D17): while <see cref="InterfaceEngineWork.DraftId"/> names a report, a save may add that report, as a draft, with its
+/// reporting officer, its link to the call and where it came from, all by nobody, and the read models' copies of it
+/// (<see cref="IsPartOfTheDraft"/>). A change to it, and any other row of a record, is refused as ever.
 /// </para>
 /// </remarks>
 internal static class InterfaceEngineSaveGuard
@@ -82,15 +89,36 @@ internal static class InterfaceEngineSaveGuard
 
         var refused = tracker.Entries()
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
-            .Where(e => IsRecordContent(e.Metadata))
+            .Where(e => IsRecordContent(e.Metadata) && !IsPartOfTheDraft(e, InterfaceEngineWork.DraftId))
             .Select(e => e.Metadata.ClrType.Name)
             .Distinct()
             .ToList();
         if (refused.Count > 0)
             throw new InvalidOperationException(
                 "An interface engine worker may not save an incident, arrest, citation, field contact or case, or a part of one (roadmap 1G.0, D24): "
-                + string.Join(", ", refused) + ". What an outside system sends reaches a record only as a suggestion a person accepts.");
+                + string.Join(", ", refused) + ". What an outside system sends reaches a record only as a suggestion a person accepts, or a draft made for an officer (D17).");
     }
+
+    /// <summary>Whether <paramref name="entry"/> is what making the draft <paramref name="draftId"/> adds, and nothing more (D17).</summary>
+    private static bool IsPartOfTheDraft(EntityEntry entry, Guid? draftId)
+    {
+        if (draftId is not { } id)
+            return false;
+        // The projections of the draft, written while its save's events are delivered.
+        if (entry.Metadata.GetTableName() is { } table && CopiesOfIncidents.Contains(table))
+            return entry.State != EntityState.Deleted && entry.Property("IncidentId").CurrentValue is Guid of && of == id;
+        return entry.State == EntityState.Added && entry.Entity switch
+        {
+            Incident report => report.Id == id && report.Status == RecordStatus.Draft,
+            OfficerOfRecord officer => officer.OwnerType == RestrictableRecordTypes.Incident && officer.OwnerId == id && officer.NamedByUserId == Guid.Empty,
+            CallIncidentLink link => link.IncidentId == id && link.LinkedByUserId == Guid.Empty,
+            InterfaceRecordSource source => source.RecordId == id && source.MadeRecord && source.AcceptedByUserId == Guid.Empty,
+            _ => false,
+        };
+    }
+
+    /// <summary>The statistics' copies of a report, which name it by its id.</summary>
+    private static readonly IReadOnlySet<string> CopiesOfIncidents = new HashSet<string>(StringComparer.Ordinal) { "IncidentFacts" };
 
     /// <summary>Whether a row of <paramref name="type"/> is one of <see cref="Records"/> or part of one.</summary>
     internal static bool IsRecordContent(IEntityType type) => Decided.GetOrAdd(type, t => Decide(t, []));

@@ -43,6 +43,25 @@ public sealed class PostgresSuggestionTests : SuggestionHarness
     }
 
     [PostgresFact]
+    public async Task Two_workers_at_once_make_one_draft_of_each_call_on_postgres()
+    {
+        await DraftsOnAsync();
+        var numbers = Enumerable.Range(1, 6).Select(n => $"26-{n:D4}").ToArray();
+        await ImportAsync(await DispatchAsync(), [.. numbers.Select(n => Needed(n) with { Badge = "412" })]);
+
+        await MakeDraftsAsync(workers: 3).WaitAsync(TimeSpan.FromMinutes(2));
+        // One that lost to another worker's try, or for the agency's next number, is made on the pass after its wait.
+        Time.Advance(InterfaceSuggestion.DraftTryWait);
+        await MakeDraftsAsync();
+
+        var reports = await ReportsAsync();
+        Assert.Equal(numbers, reports.Select(r => r.CFSNum).Order());
+        Assert.Equal(numbers.Length, reports.Select(r => r.IncidentNum).Distinct().Count());
+        Assert.All(await StoredSuggestionsAsync(), s => Assert.Equal((InterfaceSuggestionStatus.Accepted, (Guid?)Officer), (s.Status, s.DraftedForUserId)));
+        Assert.DoesNotContain(Logs.Lines, l => l.StartsWith("[Error]", StringComparison.Ordinal));
+    }
+
+    [PostgresFact]
     public async Task Two_accepts_at_once_make_one_report_on_postgres()
     {
         var rows = Enumerable.Range(1, 6).Select(n => Needed($"26-{n:D4}")).ToArray();

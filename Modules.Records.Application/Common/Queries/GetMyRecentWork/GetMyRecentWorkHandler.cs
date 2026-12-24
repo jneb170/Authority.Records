@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Incidents.Review.Queries;
+using Modules.Records.Application.Officers;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -23,6 +24,8 @@ namespace Modules.Records.Application.Common.Queries.GetMyRecentWork;
 /// A row's time and order are the user's last change, else their creation, so neither says anything about a colleague.
 /// The store keeps the user's changes in the agency they were working in, from the release that added it: a record the
 /// user changed before then, and did not create, is not listed.
+/// A draft the interface engine started from a dispatch call (roadmap 1G.0, D17) was created by nobody: it is among the drafts of its
+/// reporting officer, whoever that is now, from when it was made.
 /// </remarks>
 public sealed class GetMyRecentWorkHandler(
     IApplicationDbContext db,
@@ -33,6 +36,7 @@ public sealed class GetMyRecentWorkHandler(
 {
     private const int Rows = GetMyRecentWorkQuery.RowsPerSection;
     private const string Draft = nameof(RecordStatus.Draft);
+    private const string FromCall = "FromCall";
 
     public async Task<MyRecentWorkDto> Handle(GetMyRecentWorkQuery request, CancellationToken cancellationToken)
     {
@@ -76,7 +80,10 @@ public sealed class GetMyRecentWorkHandler(
             ? []
             : await WithMyLastChange(incidents.Where(r => returnedIds.Contains(r.Id)), myIncidentChanges).ToListAsync(cancellationToken);
 
-        var incidentDrafts = incidents.Where(r => r.CreatedBy == me && r.Status == Draft && !returnedIds.Contains(r.Id));
+        // A draft the interface engine started for the user (roadmap 1G.0, D17), which nobody created, is theirs to finish.
+        var startedForMe = ReportWriters.StartedFor(db, me);
+        var incidentDrafts = incidents.Where(r => (r.CreatedBy == me || (r.CreatedBy == Guid.Empty && startedForMe.Contains(r.Id)))
+                                                  && r.Status == Draft && !returnedIds.Contains(r.Id));
         var arrestDrafts = arrests.Where(r => r.CreatedBy == me && r.Status == Draft);
         var citationDrafts = citations.Where(r => r.CreatedBy == me && !r.IsIssued);
 
@@ -86,7 +93,7 @@ public sealed class GetMyRecentWorkHandler(
             + await citationDrafts.CountAsync(cancellationToken);
 
         var startedDrafts = new List<MyWorkItemDto>();
-        startedDrafts.AddRange((await MineLastWorkedFirst(WithMyLastChange(incidentDrafts, myIncidentChanges), me)
+        startedDrafts.AddRange((await LastWorkedFirst(WithMyLastChange(incidentDrafts, myIncidentChanges))
                 .Take(Rows).ToListAsync(cancellationToken))
             .Select(x => Incident(x, me)));
         startedDrafts.AddRange((await MineLastWorkedFirst(WithMyLastChange(arrestDrafts, myArrestChanges), me)
@@ -109,7 +116,8 @@ public sealed class GetMyRecentWorkHandler(
         // started, a report returned to them) is left out, so no record is in both.
         var recent = new List<MyWorkItemDto>();
         recent.AddRange((await MineLastWorkedFirst(WithMyLastChange(
-                    incidents.Where(r => !(r.CreatedBy == me && r.Status == Draft) && !returnedIds.Contains(r.Id)), myIncidentChanges), me)
+                    incidents.Where(r => !((r.CreatedBy == me || (r.CreatedBy == Guid.Empty && startedForMe.Contains(r.Id))) && r.Status == Draft)
+                                         && !returnedIds.Contains(r.Id)), myIncidentChanges), me)
                 .Take(Rows).ToListAsync(cancellationToken))
             .Select(x => Incident(x, me)));
         recent.AddRange((await MineLastWorkedFirst(WithMyLastChange(
@@ -155,8 +163,11 @@ public sealed class GetMyRecentWorkHandler(
     /// </summary>
     private static IQueryable<Stamped<T>> MineLastWorkedFirst<T>(IQueryable<Stamped<T>> rows, Guid me)
         where T : class, IStampedReadModel =>
-        rows.Where(x => x.Row.CreatedBy == me || x.MyChangeAtUtc != null)
-            .OrderByDescending(x => x.MyChangeAtUtc ?? x.Row.CreatedAtUtc)
+        LastWorkedFirst(rows.Where(x => x.Row.CreatedBy == me || x.MyChangeAtUtc != null));
+
+    private static IQueryable<Stamped<T>> LastWorkedFirst<T>(IQueryable<Stamped<T>> rows)
+        where T : class, IStampedReadModel =>
+        rows.OrderByDescending(x => x.MyChangeAtUtc ?? x.Row.CreatedAtUtc)
             .ThenByDescending(x => x.Row.RecordNumber);
 
     private static IEnumerable<MyWorkItemDto> Newest(IEnumerable<MyWorkItemDto> items) =>
@@ -166,13 +177,14 @@ public sealed class GetMyRecentWorkHandler(
     /// What the user last did to a record: their last change as the per-user store keeps it
     /// (<paramref name="myChangeAtUtc"/>), the same whoever changed the record since, else its creation. A change within a
     /// minute of their own create is still the create, as the create pages save straight after creating. Only called for a
-    /// record the user created or changed.
+    /// record the user created or changed, or a draft started for them that nobody created, which is "FromCall" until they
+    /// change it (roadmap 1G.0, D17).
     /// </summary>
     internal static (string Activity, DateTime AtUtc) LastActivity(Guid me, Guid createdBy, DateTime createdAtUtc, DateTime? myChangeAtUtc)
     {
         if (myChangeAtUtc is { } atUtc)
             return (createdBy == me && atUtc <= createdAtUtc.AddMinutes(1) ? "Created" : "Changed", atUtc);
-        return ("Created", createdAtUtc);
+        return (createdBy == Guid.Empty ? FromCall : "Created", createdAtUtc);
     }
 
     private static (string Activity, DateTime AtUtc) LastActivity<T>(Stamped<T> x, Guid me) where T : class, IStampedReadModel =>

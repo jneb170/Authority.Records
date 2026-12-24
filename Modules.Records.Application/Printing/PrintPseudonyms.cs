@@ -585,9 +585,13 @@ internal sealed class PrintPseudonyms
             ? null
             : $"{last.Trim()}, {string.Join(' ', new[] { first, middle }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()))}";
 
-    /// <summary>A street line in one form for comparing: upper case, single spaces, no full stops or commas.</summary>
+    /// <summary>
+    /// A street line in one form for comparing: upper case, single spaces, no full stops or commas. A place given by its coordinates
+    /// is compared by the point, so "33.019800, -96.698900" copied from its record before the numbers is still that place.
+    /// </summary>
     internal static string NormaliseStreet(string street) =>
-        string.Join(' ', street.ToUpperInvariant().Split([' ', '\t', '.', ','], StringSplitOptions.RemoveEmptyEntries));
+        string.Join(' ', (GeoCoordinates.TryRead(street, out var latitude, out var longitude) ? GeoCoordinates.Text(latitude, longitude) : street)
+            .ToUpperInvariant().Split([' ', '\t', '.', ','], StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>A phone number by its last seven digits, for comparing; null for fewer than seven.</summary>
     internal static string? PhoneKey(string? phone)

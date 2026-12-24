@@ -69,8 +69,8 @@ public sealed class InboundMessageWorkerOptions
 /// quote what it failed to read. The opened content is cleared when the try ends.
 /// </para>
 /// <para>
-/// No engine worker ever saves an incident, arrest, citation or case (D24): the pass runs inside <see cref="InterfaceEngineWork"/>,
-/// and the context refuses such a save.
+/// This worker never saves an incident, arrest, citation or case (D24): the pass runs inside <see cref="InterfaceEngineWork"/>,
+/// and the context refuses such a save. The draft of a call it reads is <see cref="CallDraftWorker"/>'s to make (D17).
 /// </para>
 /// </remarks>
 public sealed class InboundMessageWorker(

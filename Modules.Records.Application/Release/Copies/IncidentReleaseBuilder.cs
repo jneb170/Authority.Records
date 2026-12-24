@@ -214,7 +214,11 @@ public sealed class IncidentReleaseBuilder(
         elements.Add(await LocationAsync(incident, protections, p, cancellationToken));
         elements.Add(await OffensesAsync(incident.Id, p, cancellationToken));
         var authors = await StaffNamesAsync([incident.CreatedBy], cancellationToken);
-        elements.Add(Plain("incident.officer", OffenseReport, "Reporting officer", authors.GetValueOrDefault(incident.CreatedBy, "Unknown"), basic: true));
+        // A draft the interface engine started (roadmap 1G.0, D17) was created by nobody: the officer who answers for it wrote it.
+        elements.Add(Plain("incident.officer", OffenseReport, "Reporting officer",
+            incident.CreatedBy == Guid.Empty && incident.Officers.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting) is { } reporting
+                ? reporting.Name : authors.GetValueOrDefault(incident.CreatedBy, "Unknown"),
+            basic: true));
         elements.Add(new ReleaseElement("incident.description", OffenseReport, "Description",
             string.IsNullOrWhiteSpace(incident.Details.Description) ? "None entered." : incident.Details.Description,
             IsFreeText: true, IsBasic: true, StartsUndecidedInBasic: true, ReleaseProtection.None, null, null, []));
@@ -695,7 +699,7 @@ internal sealed class ReleaseProtections
     public bool IsProtectedAddress(Guid locationId, string streetLine, out string? under)
     {
         var byId = _protectedAddressIds.TryGetValue(locationId, out var idUnder);
-        var byStreet = _protectedStreetLines.TryGetValue(NormaliseStreet(streetLine), out var streetUnder);
+        var byStreet = _protectedStreetLines.TryGetValue(Printing.PrintPseudonyms.NormaliseStreet(streetLine), out var streetUnder);
         under = byId && byStreet ? (idUnder == streetUnder ? idUnder : null) : byId ? idUnder : streetUnder;
         return byId || byStreet;
     }
@@ -1026,7 +1030,7 @@ internal sealed class ReleaseProtections
             foreach (var line in AddressLines.Of(address))
             {
                 result.AddTerms([line], null, under);
-                Protect(result._protectedStreetLines, NormaliseStreet(line), under);
+                Protect(result._protectedStreetLines, Printing.PrintPseudonyms.NormaliseStreet(line), under);
             }
         }
         void ProtectAddresses(ReleaseDecideReads.SnapshotFacts snapshot, string? under)
@@ -1121,7 +1125,7 @@ internal sealed class ReleaseProtections
         foreach (var address in await ReleaseDecideReads.StreetLinesAsync(db, access, addresses.Keys.ToList(), cancellationToken))
         {
             var under = addresses[address.Id];
-            Protect(result._protectedStreetLines, NormaliseStreet(address.StreetLine), under);
+            Protect(result._protectedStreetLines, Printing.PrintPseudonyms.NormaliseStreet(address.StreetLine), under);
             result.AddTerms([address.StreetLine], null, under);
         }
 
@@ -1417,9 +1421,6 @@ internal sealed class ReleaseProtections
             static string Key(string? value) => Printing.PrintPseudonyms.NameKey(value ?? "");
         }
     }
-
-    private static string NormaliseStreet(string street) =>
-        string.Join(' ', street.ToUpperInvariant().Split([' ', '\t', '.', ','], StringSplitOptions.RemoveEmptyEntries));
 }
 
 /// <summary>The decide-only reads the protections need beyond <c>AgencyScopeExtensions</c>' overloads.</summary>
@@ -1694,7 +1695,7 @@ internal static class ReleaseDecideReads
             .Select(l => new
             {
                 l.Id, l.JurisdictionId, l.Kind, l.StreetNumber, l.PreDirectionId, l.StreetAddress, l.StreetTypeId, l.PostDirectionId, l.CrossStreetName,
-                l.Address, l.City, l.CommonPlaceName, l.PlaceDescription, l.Coordinates,
+                l.Address, l.City, l.CommonPlaceName, l.PlaceDescription, l.Coordinates, l.Latitude, l.Longitude,
                 OtherNames = l.PlaceNames.Where(n => n.SortOrder > 0).Select(n => n.Name).ToList(),
             })
             .ToListAsync(cancellationToken);
@@ -1710,15 +1711,17 @@ internal static class ReleaseDecideReads
                 // With the direction and the street type its picklists give, as a print writes it: "100 N Larkspur Ln".
                 var written = LocationAddressFormatter.StreetLine(
                     l.StreetNumber, labelOf(l.PreDirectionId), l.StreetAddress, labelOf(l.StreetTypeId), labelOf(l.PostDirectionId));
+                // Its text and its numbers, which a version from before the numbers can have left saying two places.
+                string?[] point = [l.Coordinates, l is { Latitude: { } latitude, Longitude: { } longitude } ? GeoCoordinates.Text(latitude, longitude) : null];
                 IEnumerable<string?> lines = l.Kind switch
                 {
                     LocationKinds.Address => [street, written],
                     // Its one-line address, which the server writes, has the street types that the names alone lack.
                     LocationKinds.Intersection => [street, l.Address?.Split(',')[0]],
-                    LocationKinds.NamedPlace => [street, written, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City)],
+                    LocationKinds.NamedPlace => [street, written, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City), .. point.Where(IsPoint)],
                     LocationKinds.DescribedPlace =>
-                        [street, written, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City)],
-                    _ => [l.Coordinates, .. OneLine(l.Address, l.City)],
+                        [street, written, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City), .. point.Where(IsPoint)],
+                    _ => [.. point, .. OneLine(l.Address, l.City)],
                 };
                 // "Trailer" finds nothing alone, and would be withheld wherever a text says it.
                 return lines.Where(line => !string.IsNullOrWhiteSpace(line))
@@ -1726,6 +1729,8 @@ internal static class ReleaseDecideReads
                     .Where(line => AddressLines.TellsAPlace(line)).Distinct().Select(line => (l.Id, line));
             })
             .ToList();
+
+        static bool IsPoint(string? text) => GeoCoordinates.TryRead(text, out _, out _);
 
         // The street of a place whose record gives it only in its one-line address; its city alone says nothing.
         static IEnumerable<string> OneLine(string? address, string city) => AddressLines.Of(address).Where(line =>

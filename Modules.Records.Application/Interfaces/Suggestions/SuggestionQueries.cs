@@ -13,6 +13,7 @@ using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Search.Sources;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.Interfaces.Suggestions;
@@ -190,11 +191,12 @@ public sealed class GetIncidentSourcesHandler(IApplicationDbContext db, IUserLoo
             .ToListAsync(cancellationToken);
         var connections = await SuggestionReading.ConnectionNamesAsync(db, rows.Select(r => r.ConnectionId), cancellationToken);
         var names = await users.GetDisplayNamesAsync(
-            rows.SelectMany(r => new[] { r.AcceptedByUserId, r.UndoneByUserId ?? Guid.Empty }).Where(id => id != Guid.Empty).Distinct(), cancellationToken);
+            rows.SelectMany(r => new[] { r.AcceptedByUserId, r.UndoneByUserId ?? Guid.Empty, r.DraftedForUserId ?? Guid.Empty })
+                .Where(id => id != Guid.Empty).Distinct(), cancellationToken);
         return rows.Select(r => new RecordSourceDto(
             r.Id, r.MadeRecord, r.Changes.Select(c => c.Field).ToList(), r.ConnectionId, connections.GetValueOrDefault(r.ConnectionId) ?? string.Empty,
-            r.MessageId, r.SuggestionId, SuggestionReading.NameOf(names, r.AcceptedByUserId)!, r.AcceptedUtc, SuggestionReading.NameOf(names, r.UndoneByUserId),
-            r.UndoneUtc)).ToList();
+            r.MessageId, r.SuggestionId, r.AcceptedByUserId == Guid.Empty ? null : SuggestionReading.NameOf(names, r.AcceptedByUserId), r.AcceptedUtc,
+            SuggestionReading.NameOf(names, r.UndoneByUserId), r.UndoneUtc, SuggestionReading.NameOf(names, r.DraftedForUserId))).ToList();
     }
 }
 
@@ -234,7 +236,10 @@ internal static class SuggestionReading
             .Select(i => new { i.Id, i.RecordNumber, i.IncidentNum }).ToDictionaryAsync(i => i.Id, cancellationToken);
         var connections = await ConnectionNamesAsync(db, rows.Select(r => r.ConnectionId), cancellationToken);
         var names = await users.GetDisplayNamesAsync(
-            rows.SelectMany(r => new[] { r.AnsweredByUserId, r.UndoneByUserId, r.LastRefusedByUserId }).OfType<Guid>().Distinct(), cancellationToken);
+            rows.SelectMany(r => new[] { r.AnsweredByUserId, r.UndoneByUserId, r.LastRefusedByUserId, r.DraftedForUserId }).OfType<Guid>().Distinct(), cancellationToken);
+        var reported = await ReportShownAsync(
+            db, rows.Where(r => open.Contains(r.Id) && r.NoDraftReason == InterfaceNoDraftReason.ReportMayExist)
+                .Select(r => (r.CallId, calls[r.CallId].CallNumber, calls[r.CallId].CallReceivedUtc)).ToList(), cancellationToken);
         var overdueAfter = await OverdueAfterAsync(db, rows[0].AgencyId, cancellationToken);
 
         return rows.Select(r =>
@@ -248,8 +253,49 @@ internal static class SuggestionReading
                 incident?.Id, incident?.RecordNumber, incident?.IncidentNum, r.Proposed.Select(v => v.Field).ToList(), r.MadeUtc, r.RefreshedUtc,
                 open.Contains(r.Id) && nowUtc - r.MadeUtc > overdueAfter,
                 r.LastRefusal, NameOf(names, r.LastRefusedByUserId), r.LastRefusedUtc,
-                r.Rejection, NameOf(names, r.AnsweredByUserId), r.AnsweredUtc, NameOf(names, r.UndoneByUserId), r.UndoneUtc);
+                r.Rejection, NameOf(names, r.AnsweredByUserId), r.AnsweredUtc, NameOf(names, r.UndoneByUserId), r.UndoneUtc,
+                open.Contains(r.Id) ? ShownReason(r.NoDraftReason, reported.Contains(r.CallId)) : null,
+                NameOf(names, r.DraftedForUserId));
         }).ToList();
+    }
+
+    /// <summary>
+    /// Why there is no draft, as the queue says it. A report the reader may not see is not hinted at: it reads as an officer who could not
+    /// start it, which is an everyday reason, and both as <see cref="InterfaceNoDraftReason.NotMade"/>, which says neither. So the queue
+    /// tells nothing of a colleague's access either.
+    /// </summary>
+    private static InterfaceNoDraftReason? ShownReason(InterfaceNoDraftReason? reason, bool reportShown) => reason switch
+    {
+        InterfaceNoDraftReason.OfficerCannotStart => InterfaceNoDraftReason.NotMade,
+        InterfaceNoDraftReason.ReportMayExist when !reportShown => InterfaceNoDraftReason.NotMade,
+        _ => reason,
+    };
+
+    /// <summary>
+    /// Of the calls the engine made no draft of because a report of them may exist, those of which the reader may see such a report: one
+    /// linked to the call, which who sees the call may read (D11) unless it was deleted and they may not see deleted reports, or one that has
+    /// its number. A report they may not see is not hinted at.
+    /// </summary>
+    private static async Task<IReadOnlySet<Guid>> ReportShownAsync(
+        IApplicationDbContext db, IReadOnlyList<(Guid Id, string Number, DateTime ReceivedUtc)> calls, CancellationToken cancellationToken)
+    {
+        if (calls.Count == 0)
+            return new HashSet<Guid>();
+        var ids = calls.Select(c => c.Id).ToList();
+        var seesDeleted = db.Access.CanSeeDeletedOwner(RestrictableRecordTypes.Incident);
+        var shown = (await db.CallIncidentLinks.AsNoTracking()
+                .Where(l => ids.Contains(l.CallId) && (seesDeleted || db.Incidents.Any(i => i.Id == l.IncidentId)))
+                .Select(l => l.CallId).Distinct().ToListAsync(cancellationToken))
+            .ToHashSet();
+        if (!db.Access.CanReadIncidents)
+            return shown;
+        var numbers = calls.Select(c => CallReportMatch.KeyOf(c.Number)).Distinct().ToList();
+        var agencyId = db.Access.AgencyId;
+        var reports = await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access).Where(i => i.AgencyId == agencyId).WhereNumberedAs(numbers)
+            .Select(i => new { i.CFSNum, At = i.ReportedOnUtc ?? i.CreatedAt }).ToListAsync(cancellationToken);
+        shown.UnionWith(calls.Where(c => reports.Any(r => CallReportMatch.KeyOf(r.CFSNum) == CallReportMatch.KeyOf(c.Number) && CallReportMatch.AboutWhen(r.At, c.ReceivedUtc)))
+            .Select(c => c.Id));
+        return shown;
     }
 
     public static Task<Dictionary<Guid, string>> ConnectionNamesAsync(IApplicationDbContext db, IEnumerable<Guid> connectionIds, CancellationToken cancellationToken)

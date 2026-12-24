@@ -16,7 +16,8 @@ namespace Modules.Records.Application.Arrests;
 /// <summary>
 /// Victim pseudonyms on an arrest that leaves an incident (roadmap 1.27). An arrest's narratives, files, juvenile's custody record, review
 /// comments and amendment reasons are shown under the pseudonyms of the incidents it is linked to: the texts with the victim's details
-/// replaced, the files not at all. The audit log withholds the reason its lock was taken over for. So is a field contact linked to the arrest. Off the incident all of it is shown in full, so one from whom
+/// replaced, the files not at all. So is a field contact linked to the arrest, and the reason its lock, or a narrative's, was taken over
+/// for, in the notice to whoever lost it; the audit log withholds that. Off the incident all of it is shown in full, so one from whom
 /// something is kept may not take it off, as with a field contact's own links (<see cref="FieldContactPseudonyms.EnsureMayUnlinkAsync"/>).
 /// Both requests that take an arrest off an incident ask here, the arrest's page and the unlink; a court order that removes the incident
 /// itself does not (roadmap 1.20).
@@ -39,10 +40,10 @@ internal static class ArrestPseudonyms
 
     /// <summary>Said to one who may not read the comments too: that there are some is told to every reader (<c>CommentsHidden</c>).</summary>
     public const string ReviewHeldMessage =
-        "A review comment, an amendment reason or the reason for a lock takeover on this arrest holds the name or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+        "A review comment, an amendment reason or the reason for a lock takeover on this arrest or a narrative of it holds the name or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     public const string ContactHeldMessage =
-        "A field contact linked to this arrest holds the name, the vehicle or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+        "A field contact linked to this arrest, or the reason that contact's lock was taken over for, holds the name, the vehicle or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     /// <summary>As <see cref="ContactHeldMessage"/>, for a contact the caller cannot see: that there is one is not theirs to learn.</summary>
     public const string UnseenHeldMessage =
@@ -69,11 +70,12 @@ internal static class ArrestPseudonyms
         // A removed file too: whoever may remove one may restore it.
         var hasFiles = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
             .AnyAsync(a => a.OwnerType == AttachmentOwnerTypes.Arrest && a.OwnerId == arrestId, cancellationToken);
-        // What a reviewer wrote, why an approved report was changed, and why the arrest's lock was taken over: that is an amendment's reason on an
-        // approved report alone, and on any other only the audit log holds it, whose viewers withhold it while the arrest is on the incident
-        // (AuditLogPseudonyms.ArrestReviewRows). No form sends any of them back, so none is stale.
+        // What a reviewer wrote, why an approved report was changed, and why the arrest's lock was taken over (a narrative's: LeaveNarrativesAsync):
+        // an amendment's reason on an approved report alone, and otherwise only in the audit log, whose viewers withhold it while the arrest is
+        // on the incident (AuditLogPseudonyms), as the notice to whoever lost the lock does (GetLockTakeoverNoticeHandler). No form sends any
+        // of them back, so none is stale.
         var reviewTexts = arrest.Reviews.Select(r => r.Comments).Concat(arrest.Amendments.Select(a => a.Reason)).OfType<string>()
-            .Concat(await LockTakeoverRows.ReasonsAsync(db, arrestId, cancellationToken)).ToList();
+            .Concat((await LockTakeoverRows.ReasonsAsync(db, [arrestId], cancellationToken))[arrestId]).ToList();
         var hasContacts = await db.FieldContacts.AsNoTracking().ReadToDecide(db.Access)
             .AnyAsync(c => c.Links.Any(l => l.RecordType == InvolvementOwnerTypes.Arrest && l.RecordId == arrestId), cancellationToken);
         if (custodyNames is null && narrativeIds.Count == 0 && !hasFiles && reviewTexts.Count == 0 && !hasContacts)
@@ -113,10 +115,10 @@ internal static class ArrestPseudonyms
     }
 
     /// <summary>
-    /// Refused where a narrative's title or text names a victim of an incident left whom the caller may not see (<paramref name="hiding"/>).
-    /// Otherwise a new version, which the caller saves, for each that names a victim of any incident left (<paramref name="left"/>) or that
-    /// the arrest was on (<paramref name="before"/>): a name is shown only to one who may see it on all of them, so leaving one can show them the victim of
-    /// another. A deleted one too: whoever may delete it may restore it.
+    /// Refused where a narrative's title or text, or the reason its lock was taken over for, names a victim of an incident left whom the caller may
+    /// not see (<paramref name="hiding"/>). Otherwise a new version, which the caller saves, for each that names a victim of any incident left
+    /// (<paramref name="left"/>) or that the arrest was on (<paramref name="before"/>): a name is shown only to one who may see it on all of them,
+    /// so leaving one can show them the victim of another. A deleted one too: whoever may delete it may restore it.
     /// </summary>
     private static async Task LeaveNarrativesAsync(
         IApplicationDbContext db, IReadOnlyCollection<ScreenSubstitution> hiding, ScreenSubstitution left, ScreenSubstitution before,
@@ -129,8 +131,16 @@ internal static class ArrestPseudonyms
             .Where(n => narrativeIds.Contains(n.Id)).ToListAsync(cancellationToken);
         if (narratives.Exists(n => hiding.Any(screen => Names(screen, n))))
             throw new DomainException(HeldCode, NarrativeHeldMessage);
-        foreach (var narrative in narratives.Where(n => Names(left, n) || Names(before, n)))
-            narrative.MarkContentChanged();
+        // Read after the narratives, each of which the save holds as it was read: words that name a victim, typed since then in one of them or to take
+        // over its lock, conflict with it.
+        var takeovers = await LockTakeoverRows.ReasonsAsync(db, narrativeIds, cancellationToken);
+        if (takeovers.SelectMany(r => r).Any(reason => hiding.Any(screen => screen.MatchesText(reason))))
+            throw new DomainException(HeldCode, ReviewHeldMessage);
+        foreach (var narrative in narratives)
+            if (Names(left, narrative) || Names(before, narrative))
+                narrative.MarkContentChanged();
+            else
+                db.TouchConcurrencyToken(narrative);
     }
 
     private static bool Names(ScreenSubstitution screen, Narrative narrative) =>
