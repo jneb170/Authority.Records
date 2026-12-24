@@ -380,7 +380,7 @@ internal static class AgencyScopeExtensions
     /// module on); those its scope covers (<see cref="EvidenceInScope"/>); and of those taken in from a report that carries a
     /// restriction (juvenile, sensitive, internal or sealed), only what a holder of <c>evidence.custody</c> sees within that scope,
     /// or a user who qualifies for the report (<see cref="WhereEvidenceReportAllows{T}"/>: the categories they hold, their part in
-    /// it, or its access list; never a role for a sealed one). A custodian who does not qualify sees the
+    /// it, or its access list; for a sealed one only a custodian of records). A custodian of evidence who does not qualify sees the
     /// item and its chain, never the report: whether a read may name the report is the report's own read
     /// (<c>EvidenceItemViews.VisibleReportsAsync</c>: its type, scope, restrictions and deletion). Another agency's item is
     /// never seen, whatever the property item it holds. Every read, count and list of items, and every command's lookup of the
@@ -454,16 +454,13 @@ internal static class AgencyScopeExtensions
     /// Keeps the rows whose report (<paramref name="recordId"/>), the one an evidence item was taken in from, lets
     /// <paramref name="access"/>'s user see the item (D24): every row for a holder of <c>evidence.custody</c>; otherwise a report
     /// that carries no restriction they do not qualify for, or one they took part in or are listed on, as
-    /// <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/> tests it, except that a
-    /// sealed report is never qualified for by a role (D11): <see cref="RecordAccess.SeesEveryRestriction"/>'s short-cut, which
-    /// lets a user who holds every other category past a sealed record until roadmap 1.20 closes it, is not taken here, so the
-    /// evidence of a sealed report fails closed. What <see cref="WhereVisibleTo(IQueryable{EvidenceItem}, RecordAccess)"/> applies,
+    /// <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/> tests it. What <see cref="WhereVisibleTo(IQueryable{EvidenceItem}, RecordAccess)"/> applies,
     /// and, for a decision about another user (one an act names), on their access carrying this context's restriction tables.
     /// </summary>
     internal static IQueryable<T> WhereEvidenceReportAllows<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId)
     {
         if (access.ScopeFor(Permissions.EvidenceCustody) is not null
-            || RecordAllows(access, UnitOf.LookedUp, sealedByNoRole: true) is not { } allows)
+            || RecordAllows(access) is not { } allows)
             return query;
         var body = new ReplaceParameter(allows.Parameters[0], recordId.Body).Visit(allows.Body);
         return query.Where(Expression.Lambda<Func<T, bool>>(body, recordId.Parameters[0]));
@@ -519,6 +516,82 @@ internal static class AgencyScopeExtensions
         return query.Where(Expression.Lambda<Func<T, bool>>(body, parameter));
     }
 
+    /// <summary>
+    /// Keeps the rows the user may see for where they were learned (roadmap 1.20; 3.3 D18): details of a person or a vehicle in the
+    /// shared index whose source, a report picked by <paramref name="sourceId"/>, is none or carries no mark that closes it to them.
+    /// A row learned from a closed report is left out whole, value and source. A report that is only another agency's, or of a type the
+    /// user does not read, is not closed: its row stays without naming it, as before.
+    /// </summary>
+    internal static IQueryable<T> WhereSourceAllows<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid?>> sourceId) =>
+        SourceAllows(access, sourceId) is { } allows ? query.Where(allows) : query;
+
+    /// <summary>
+    /// The rows <see cref="WhereSourceAllows{T}"/> leaves out; none for a user from whom no record is closed. Asked of every detail of the
+    /// index on each name search, so it starts from the closed records, few beside the details, and not from each detail.
+    /// </summary>
+    internal static IQueryable<T> WhereSourceCloses<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid?>> sourceId)
+    {
+        if (ClosedRecords(access) is not { } closed)
+            return query.Where(_ => false);
+        Expression<Func<Guid?, bool>> closes = id => id != null && closed.Contains(id.Value);
+        return query.Where(Expression.Lambda<Func<T, bool>>(
+            new ReplaceParameter(closes.Parameters[0], sourceId.Body).Visit(closes.Body), sourceId.Parameters[0]));
+    }
+
+    /// <summary>
+    /// Which of <paramref name="sourceIds"/>, the reports details were learned from, are closed to the reader
+    /// (<see cref="WhereSourceAllows{T}"/>): for details already read, to be changed or counted.
+    /// </summary>
+    internal static async Task<IReadOnlySet<Guid>> ClosedSourcesAsync(
+        RecordAccess access, IEnumerable<Guid?> sourceIds, CancellationToken cancellationToken)
+    {
+        var ids = sourceIds.OfType<Guid>().Distinct().ToList();
+        return ids.Count == 0 || ClosedRecords(access) is not { } closed
+            ? new HashSet<Guid>()
+            : await closed.Where(id => ids.Contains(id)).ToHashSetAsync(cancellationToken);
+    }
+
+    private static Expression<Func<T, bool>>? SourceAllows<T>(RecordAccess access, Expression<Func<T, Guid?>> sourceId)
+    {
+        if (ClosedRecords(access) is not { } closed)
+            return null;
+        Expression<Func<Guid?, bool>> allows = id => id == null || !closed.Any(c => c == id.Value);
+        return Expression.Lambda<Func<T, bool>>(
+            new ReplaceParameter(allows.Parameters[0], sourceId.Body).Visit(allows.Body), sourceId.Parameters[0]);
+    }
+
+    /// <summary>
+    /// The records a mark closes to the reader, of every agency (3.3 D18): those the records' own test does not let through, and, for a
+    /// custodian of records, whom that test lets past every seal, the ones another agency sealed. Null where nobody in particular reads.
+    /// </summary>
+    private static IQueryable<Guid>? ClosedRecords(RecordAccess access)
+    {
+        if (SystemAccess.IsActive || access.SeesEverySeal)
+            return null;
+        var restricted = access.RestrictedRecords!;
+        var agencyId = access.AgencyId;
+        Expression<Func<RestrictedRecord, bool>> anothersSeal = r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && r.AgencyId != agencyId;
+        if (RecordAllows(access) is not { } allows)
+            return restricted.Where(anothersSeal).Select(r => r.RecordId);
+        Expression<Func<RestrictedRecord, Guid>> recordId = r => r.RecordId;
+        var record = recordId.Parameters[0];
+        Expression closed = Expression.Not(new ReplaceParameter(allows.Parameters[0], recordId.Body).Visit(allows.Body));
+        if (!access.SealedRecordsHidden)
+            closed = Expression.OrElse(new ReplaceParameter(anothersSeal.Parameters[0], record).Visit(anothersSeal.Body), closed);
+        return restricted.Where(Expression.Lambda<Func<RestrictedRecord, bool>>(closed, record)).Select(r => r.RecordId);
+    }
+
+    /// <summary>
+    /// Of <paramref name="restricted"/>, the records whose seal closes them to the reader (3.3 D18): every sealed one, less, for a
+    /// custodian of records, those of the agency they are signed in to. For what is shared by the agencies of a jurisdiction (a detail in
+    /// the index, a photograph, the audit log); an agency's own records are never another's to read.
+    /// </summary>
+    internal static IQueryable<Guid> SealsClosedTo(this IQueryable<RestrictedRecord> restricted, RecordAccess access)
+    {
+        var (all, agencyId) = (access.SealedRecordsHidden, access.AgencyId);
+        return restricted.Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && (all || r.AgencyId != agencyId)).Select(r => r.RecordId);
+    }
+
     /// <summary>The records' test on a record id (see <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>); null when it lets every record through.</summary>
     private static Expression<Func<Guid, bool>>? RecordAllows(RecordAccess access)
         => RecordAllows(access, UnitOf.LookedUp) is { } allows
@@ -543,22 +616,18 @@ internal static class AgencyScopeExtensions
 
     /// <summary>
     /// The records' test on a record id and a unit the second parameter holds, read as <paramref name="unitOf"/> says; null
-    /// when it lets every record through. With <paramref name="sealedByNoRole"/>, a user who qualifies for every category a role
-    /// can qualify for is still tested for Sealed, which no role qualifies for (D11), instead of being let through
-    /// (<see cref="RecordAccess.SeesEveryRestriction"/>'s short-cut until roadmap 1.20).
+    /// when it lets every record through.
     /// </summary>
-    private static Expression<Func<Guid, Guid?, bool>>? RecordAllows(RecordAccess access, UnitOf unitOf, bool sealedByNoRole = false)
+    private static Expression<Func<Guid, Guid?, bool>>? RecordAllows(RecordAccess access, UnitOf unitOf)
     {
-        if (SystemAccess.IsActive || access.RestrictedRecords is null || access.Grants is null)
-            return null;
-        if (access.SeesEveryRestriction && !(sealedByNoRole && access.UnqualifiedRestrictions != 0))
+        if (SystemAccess.IsActive || access.SeesEveryRestriction)
             return null;
         var restricted = access.RestrictedRecords!;
         var grants = access.Grants!;
         var unqualified = access.UnqualifiedRestrictions;
         var userId = access.UserId;
         var units = access.CoveringUnitIds.ToList();
-        // Asked only of a record the user does not qualify for: a held one is closed to them whatever their part in it (1.20, D29).
+        // Asked only of a record the user does not qualify for: a held or sealed one is closed to them whatever their part in it (1.20, D18 and D29).
         var held = access.HiddenWhateverTheirPart;
         Expression<Func<Guid, Guid?, bool>> template = access.AccessLists is not { } lists || units.Count == 0
             ? (id, unit) => !restricted.Any(r => r.RecordId == id && Lacks(r, unqualified, unit))
@@ -626,19 +695,22 @@ internal static class AgencyScopeExtensions
                 Expression<Func<Guid?, bool>> within = u => u == null || ids.Contains(u.Value);
                 return new ReplaceParameter(within.Parameters[0], unit).Visit(within.Body);
             }
-            // Looked up in the record type's read model; a record with no row there is within nothing (fails closed).
+            // Looked up in the record type's read model; a record with no row there is within nothing (fails closed), nor is another
+            // agency's, with a unit or without: a unit or division grant reaches the reader's own agency (a detail in the shared index
+            // can come from any).
             Expression lookedUpBody = Expression.Constant(false);
             if (access.RecordUnits is { } sources)
             {
-                Expression<Func<RestrictedRecord, bool>> lookedUp = r =>
-                    (r.RecordType == RestrictableRecordTypes.Incident
-                     && sources.Incidents.Any(i => i.Id == r.RecordId && (i.OwningUnitId == null || ids.Contains(i.OwningUnitId.Value))))
-                    || (r.RecordType == RestrictableRecordTypes.Arrest
-                        && sources.Arrests.Any(a => a.Id == r.RecordId && (a.OwningUnitId == null || ids.Contains(a.OwningUnitId.Value))))
-                    || (r.RecordType == RestrictableRecordTypes.Citation
-                        && sources.Citations.Any(c => c.Id == r.RecordId && (c.OwningUnitId == null || ids.Contains(c.OwningUnitId.Value))))
-                    || (r.RecordType == RestrictableRecordTypes.FieldContact
-                        && sources.FieldContacts.Any(f => f.Id == r.RecordId && (f.OwningUnitId == null || ids.Contains(f.OwningUnitId.Value))));
+                var agencyId = access.AgencyId;
+                Expression<Func<RestrictedRecord, bool>> lookedUp = r => r.AgencyId == agencyId
+                    && ((r.RecordType == RestrictableRecordTypes.Incident
+                         && sources.Incidents.Any(i => i.Id == r.RecordId && (i.OwningUnitId == null || ids.Contains(i.OwningUnitId.Value))))
+                        || (r.RecordType == RestrictableRecordTypes.Arrest
+                            && sources.Arrests.Any(a => a.Id == r.RecordId && (a.OwningUnitId == null || ids.Contains(a.OwningUnitId.Value))))
+                        || (r.RecordType == RestrictableRecordTypes.Citation
+                            && sources.Citations.Any(c => c.Id == r.RecordId && (c.OwningUnitId == null || ids.Contains(c.OwningUnitId.Value))))
+                        || (r.RecordType == RestrictableRecordTypes.FieldContact
+                            && sources.FieldContacts.Any(f => f.Id == r.RecordId && (f.OwningUnitId == null || ids.Contains(f.OwningUnitId.Value)))));
                 lookedUpBody = new ReplaceParameter(lookedUp.Parameters[0], record).Visit(lookedUp.Body);
             }
             if (unitOf == UnitOf.LookedUp)
@@ -654,8 +726,10 @@ internal static class AgencyScopeExtensions
 
     /// <summary>
     /// Keeps the rows whose name (picked by <paramref name="nameId"/>) the user may see under D15 (roadmap 1.3, PR 4c, fourth
-    /// part): a name that is not only a juvenile subject, or one of whose records the user can see (of their agency, of a
-    /// type they read, not deleted unless they may see deleted ones of its type, and passing <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>).
+    /// part), widened from Juvenile to every restriction (roadmap 1.20; 3.3 D18): a name some live record of which is closed to
+    /// nobody, or one of whose records the user can see (of their agency, of a type they read, not deleted unless they may see
+    /// deleted ones of its type, and passing <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>),
+    /// or a live record of which carries no mark that closes its names to them (<see cref="RecordAccess.NameClosingRestrictions"/>).
     /// The same test as the Visibility filter on names. Whether the user reads names at all is the caller's to check.
     /// </summary>
     internal static IQueryable<T> WhereNameAllows<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> nameId)
@@ -727,8 +801,9 @@ internal static class AgencyScopeExtensions
     }
 
     /// <summary>
-    /// D15's test on a name id: not a juvenile-only name, or one with a record the user can see. Only for an access that
-    /// does not see every name (<see cref="RecordAccess.SeesEveryName"/> false), whose sources are all set.
+    /// D15's test on a name id: a name with no row, or one with a record the user can see, or one a live record of which (or, where
+    /// none is live, each of which) carries no mark that closes its names to them. Only for an access that does not see every name
+    /// (<see cref="RecordAccess.SeesEveryName"/> false), whose sources are all set. The same test as the Visibility filter on names.
     /// </summary>
     private static Expression<Func<Guid, bool>> NameAllows(RecordAccess access)
     {
@@ -736,7 +811,13 @@ internal static class AgencyScopeExtensions
         var agencyId = access.AgencyId;
         var types = access.ReadableRestrictableTypes.ToList();
         var deleted = access.DeletedRestrictableTypesSeen.ToList();
+        var restricted = access.RestrictedRecords!;
+        var closing = access.NameClosingRestrictions;
         Expression<Func<Guid, bool>> template = id => !names.Any(j => j.NameId == id)
+            || names.Any(j => j.NameId == id && !j.RecordDeleted
+                              && !restricted.Any(r => r.RecordId == j.RecordId && (r.Restrictions & closing) != 0))
+            || !names.Any(j => j.NameId == id
+                               && (!j.RecordDeleted || restricted.Any(r => r.RecordId == j.RecordId && (r.Restrictions & closing) != 0)))
             || names.Any(j => j.NameId == id
                               && j.AgencyId == agencyId
                               && types.Contains(j.RecordType)

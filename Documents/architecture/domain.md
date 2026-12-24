@@ -20,6 +20,7 @@ Entity
 #### `Name`, `Location` and `Narrative`
 
 - Master-index aggregates shared across an agency's reports. Each inherits `LockableAggregateRoot<T>`, so each is edited under the same pessimistic lock as an incident. `Narrative` is attached to a record through `NarrativeLink`.
+- `Location` has a kind (street address, intersection, named place, described place, coordinates only), which decides the fields it needs (`LocationRules`). It is created by `LocationFactory` only and holds its other names as child rows (`LocationPlaceName`). Roadmap 1.12's specification, "As built".
 - `NarrativeTemplate` (roadmap 2.4) is not one of them: it is agency-owned (`IAgencyOwned`, so the agency query filter applies), with a name, an optional list of NIBRS offense codes and plain text, switched off rather than deleted. Requests are in `Narratives/Templates/NarrativeTemplateRequests.cs` (managed with `admin.picklists`; the writer's `for-report` read needs `picklist.read`), the routes under `/api/v1/narrative-templates`. Its text never reaches an audit row (`AuditMask.Omit`; the event carries the name only, scrubbed as typed text). The React picker (`NarrativeTemplatePicker`) inserts a template into a new narrative at the cursor and never replaces text; the incident passes its NIBRS offense codes. The region's, roles' and people's own templates: 3.11's specification, "As built: PR 13a".
 
 #### `Charge`

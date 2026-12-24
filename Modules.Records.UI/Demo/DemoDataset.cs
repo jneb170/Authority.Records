@@ -579,6 +579,8 @@ internal static partial class DemoDataset
 
         var stale = await db.Locations.AsNoTracking()
             .Where(l => l.JurisdictionId == jurisdictionId
+                     // The save below is a street address's (roadmap 1.12, D9): somebody who made one an intersection has edited it.
+                     && l.Kind == LocationKinds.Address
                      && l.Coordinates != null
                      && legacyValues.Contains(l.Coordinates))
             .ToListAsync();

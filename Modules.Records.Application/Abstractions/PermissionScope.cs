@@ -112,6 +112,8 @@ public static class PermissionScopes
                                       + "record's type narrows.",
         // Roadmap 1.20 (3.3 D15): where the setting asks for it, its holders alone see the record, whatever unit wrote it.
         [Permissions.RestrictedNondisclosure] = "an order of nondisclosure binds the whole agency, whichever unit owns the record.",
+        // Roadmap 1.20 (3.3 D18): the custodian of records is the agency's, not a unit's.
+        [Permissions.RestrictedSealed] = "a sealed record is closed to the whole agency but its custodian of records, whichever unit owns it.",
         // Roadmap 1.15, D23: NIBRS reporting is complete or it is wrong, so a submission cut to part of the agency would
         // under-report.
         [Permissions.NibrsSubmit] = "it acts on the agency's whole monthly submission.",

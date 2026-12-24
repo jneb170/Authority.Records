@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Mugshots;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
@@ -284,15 +285,10 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             merge.Entries.Select(e => (e.Kind, e.ItemId, e.Detail)).Concat(left), cancellationToken);
         var reportLinks = merge.Entries.Count(e => NameMergeEntryKinds.IsReportLink(e.Kind) && view.Sees(e));
         var involvementsLeft = left.Count(l => view.Sees(l.Kind, l.ItemId, l.Detail));
-        // Detail rows moved, a contact row only where the reviewer may see its contact (D14, D19), as the preview counts them.
-        var movedRows = merge.EntriesOf(NameMergeEntryKinds.ProfileItem).ToList();
-        var movedContactIds = movedRows
-            .Where(e => e.Detail == NameProfileItemKinds.OrganizationContact && e.ItemId is not null)
-            .Select(e => e.ItemId!.Value)
-            .ToHashSet();
-        var detailRowsMoved = movedRows.Count - movedContactIds.Count
-            + await NameMergeLinkView.VisibleContactRowsAsync(
-                _db, survivor.OrganizationContacts.Where(c => movedContactIds.Contains(c.Id)).ToList(), cancellationToken);
+        // Detail rows moved, those the reviewer may see (3.3 D18; a contact row: D14, D19), as the preview counts them.
+        var movedRowIds = merge.EntriesOf(NameMergeEntryKinds.ProfileItem).Select(e => e.ItemId).ToHashSet();
+        var detailRowsMoved = await NameMergeLinkView.VisibleDetailRowsAsync(
+            _db, NameProfileItemKinds.All.SelectMany(survivor.ProfileItems).Where(i => movedRowIds.Contains(i.Id)).ToList(), cancellationToken);
 
         merge.Complete(reviewerAgencyId, linksByAgency);
         _db.NameMerges.Add(merge);
@@ -371,6 +367,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         }
     }
 
+    /// <returns>How many photographs moved that the reviewer may see (3.3 D18).</returns>
     private async Task<int> MovePhotosAsync(
         Guid jurisdictionId, Guid survivorId, Guid retiredId, NameMerge merge, Guid userId, CancellationToken cancellationToken)
     {
@@ -383,7 +380,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         var survivorHasPrimary = survivorLinks.Any(l => l.IsPrimary);
         var nextOrder = survivorLinks.Count == 0 ? 0 : survivorLinks.Max(l => l.DisplayOrder) + 1;
 
-        var moved = 0;
+        var moved = new List<Guid>();
         foreach (var link in links.Where(l => l.OwnerId == retiredId).OrderBy(l => l.DisplayOrder).ThenBy(l => l.LinkedAtUtc))
         {
             // The same photo is already on the survivor: leave this copy on the retired record.
@@ -395,10 +392,10 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             survivorHasPrimary |= isPrimary;
             link.MoveToOwner(survivorId, isPrimary, nextOrder++, userId);
             merge.Record(NameMergeEntryKinds.Mugshot, link.Id, detail);
-            moved++;
+            moved.Add(link.MugshotId);
         }
 
-        return moved;
+        return moved.Count - (await SealedMugshots.HiddenAsync(_db, moved, cancellationToken)).Count;
     }
 
     /// <summary>

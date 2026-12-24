@@ -166,7 +166,7 @@ internal sealed class RecordRemainderBuilder(
                 new("Eyes", s?.EyeColor),
                 new("Skin tone", s?.SkinTone),
                 new("Unidentified", s is { IsUnidentified: true } ? "Yes" : null),
-                new("Address", pseudonyms.IsVictimAddress(null, s?.Address) ? PseudonymSubstitution.WithheldCell : Kept(s?.Address)),
+                new("Address", Kept(pseudonyms.AddressCell(null, s?.Address))),
                 new("Phone", pseudonyms.IsVictimPhone(s?.Phone) ? PseudonymSubstitution.WithheldCell : Kept(ReportParts.Joined(" ext. ", s?.Phone, s?.PhoneExtension))),
                 new("On the report since", p.Time(x.LinkedAtUtc)),
                 new("Date", ReportPrinter.Date(x.InvolvedOn)),
@@ -389,9 +389,8 @@ internal sealed class RecordRemainderBuilder(
         };
     }
 
-    private static string? Place(Guid? locationId, string? line, PseudonymSubstitution pseudonyms) => locationId is null ? null
-        : pseudonyms.IsVictimAddress(locationId, line) ? PseudonymSubstitution.WithheldCell
-        : line ?? "Not shown";
+    private static string? Place(Guid? locationId, PrintedPlace? place, PseudonymSubstitution pseudonyms) =>
+        locationId is null ? null : pseudonyms.PlaceCell(locationId, place) ?? "Not shown";
 
     private static string? YesNo(bool? value) => value switch { true => "Yes", false => "No", _ => null };
 

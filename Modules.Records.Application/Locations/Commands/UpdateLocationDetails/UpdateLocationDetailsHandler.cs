@@ -24,6 +24,7 @@ public sealed class UpdateLocationDetailsHandler : IRequestHandler<UpdateLocatio
     public async Task Handle(UpdateLocationDetailsCommand request, CancellationToken cancellationToken)
     {
         var location = await _dbContext.Locations
+            .Include(l => l.PlaceNames)
             .FirstOrDefaultAsync(l =>
                 l.Id == request.LocationId &&
                 l.JurisdictionId == _tenantProvider.GetJurisdictionId(),

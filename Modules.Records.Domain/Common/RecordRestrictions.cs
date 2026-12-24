@@ -12,7 +12,7 @@ public enum RecordRestrictions
     /// <summary>A subject was under the juvenile age on the conduct date. Computed, never set by hand (D12).</summary>
     Juvenile = 1,
 
-    /// <summary>Sealed by court order. Reserved for roadmap 1.20; nothing applies it yet.</summary>
+    /// <summary>Sealed by court order (roadmap 1.20; 3.3 D18): open to the custodian of records alone.</summary>
     Sealed = 2,
 
     /// <summary>Applied by a person with <c>record.restrict</c>, with a reason (PR 4c).</summary>

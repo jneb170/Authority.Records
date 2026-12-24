@@ -27,10 +27,14 @@ using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Commands.SaveNameScarMarkTattoo;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Vehicles.Commands;
+using Modules.Records.Application.Warrants;
+using Modules.Records.Application.Warrants.Commands;
+using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
+using Modules.Records.Domain.Warrants;
 using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.Outbox;
@@ -252,6 +256,35 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         foreach (var (type, id) in records)
             await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Restrict,
                 CourtOrders.NeedsPerson(CourtOrders.Restrict, type) ? personNameId : null));
+        await ConfirmAsync(orderId);
+        return orderId;
+    }
+
+    /// <summary>A confirmed order of nondisclosure with no line: all it reaches is a warrant for the person, which is handled by hand.</summary>
+    protected async Task<Guid> WarrantOrderAsync(Record r)
+    {
+        var options = await Send(new GetWarrantOptionsQuery());
+        var warrant = (await Send(new CreateWarrantCommand(new WarrantDetails
+        {
+            TypeId = options.Types.Single(t => t.Value == TexasWarrantTypes.CapiasProFine).Id,
+            WarrantNumber = "MC-2026-0118",
+            CourtCaseNumber = "C-118-2026",
+            IssuingCourtName = "Springfield Municipal Court",
+            IssuedOn = Today.AddDays(-10),
+            ReceivedOn = Today.AddDays(-9),
+            SubjectNameId = r.NameId,
+            SubjectNameAsOnWarrant = "QUILLFEATHER, MARLOWE",
+            Level = WarrantLevel.Misdemeanor,
+            Charges = [new(null, "Failure to appear (traffic)", 1, "5015", "C-118-2026")],
+            BondKind = WarrantBondKind.Amount,
+            BondAmount = 425m,
+            BondTypeId = options.BondTypes.Single(b => b.Value == "Cash").Id,
+            CautionIds = [],
+            Extradition = ExtraditionLimit.InStatePickupOnly,
+            ExtraditionLimits = "Within the county only",
+        }))).Id;
+        var orderId = await LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasNondisclosure);
+        await Send(new SetAsideCourtOrderCandidatesCommand(orderId, null, [new(CourtOrders.WarrantRecord, warrant)], CourtOrders.HandledByHand, "Told the court."));
         await ConfirmAsync(orderId);
         return orderId;
     }

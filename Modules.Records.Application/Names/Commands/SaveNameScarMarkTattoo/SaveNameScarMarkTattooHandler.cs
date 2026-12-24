@@ -25,6 +25,7 @@ public sealed class SaveNameScarMarkTattooHandler : IRequestHandler<SaveNameScar
     public async Task<Guid> Handle(SaveNameScarMarkTattooCommand request, CancellationToken cancellationToken)
     {
         var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.ScarMarkTattoo, cancellationToken);
+        request = request with { ItemId = await NameProfileRules.OpenItemAsync(_dbContext, name, NameProfileItemKinds.ScarMarkTattoo, request.ItemId, cancellationToken) };
         var existing = name.ScarsMarksTattoos.FirstOrDefault(i => i.Id == request.ItemId);
         await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.ScarMarkTattooType,
             request.TypeId, existing?.TypeId, "scar, mark or tattoo type", cancellationToken);

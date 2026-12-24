@@ -53,6 +53,12 @@ namespace Modules.Records.Application.Abstractions;
 /// record opens it (<see cref="HiddenWhateverTheirPart"/>). What leaves the agency does not ask this at all: it is closed for
 /// every reader (<c>PublicOutputRestrictions</c>).
 /// </para>
+/// <para>
+/// Sealed records (roadmap 1.20; 3.3 D18): <see cref="RecordRestrictions.Sealed"/> is qualified for by
+/// <see cref="Permissions.RestrictedSealed"/> alone, which one role can hold (<see cref="RolePermissions.HeldOnlyBy"/>), and nobody's
+/// part in the record opens it (<see cref="HiddenWhateverTheirPart"/>): not its writer's, an investigator's or a place on its access
+/// list. Each other mark the record carries still needs its own permission (D11), the custodian's as anybody's.
+/// </para>
 /// </remarks>
 public sealed class RecordAccess
 {
@@ -84,7 +90,8 @@ public sealed class RecordAccess
         Lazy<ReadScopes>? readScopes = null,
         Lazy<ScopeUnits>? scopeUnits = null,
         RecordUnitSources? recordUnits = null,
-        Func<string, PermissionScope?>? scopeOf = null)
+        Func<string, PermissionScope?>? scopeOf = null,
+        bool everything = false)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -114,7 +121,11 @@ public sealed class RecordAccess
         _scopeUnits = scopeUnits ?? NoScopeUnits;
         RecordUnits = recordUnits;
         _scopeOf = scopeOf ?? HeldAgencyWide;
+        _everything = everything;
     }
+
+    // Nobody in particular reads (AllOf): nothing is hidden, a name on another agency's sealed record included.
+    private readonly bool _everything;
 
     // The scope at which the user's roles hold a permission, before OrganizationScope applies (PR 5, third part).
     private readonly Func<string, PermissionScope?> _scopeOf;
@@ -182,15 +193,16 @@ public sealed class RecordAccess
         RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal
         | RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed;
 
-    /// <summary>The marks nobody's part in a record lets them past: held for a court order, and under an order of nondisclosure.</summary>
-    private const RecordRestrictions WhateverTheirPart = RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed;
+    /// <summary>The marks nobody's part in a record lets them past, all a court's: held for its order, under an order of nondisclosure, and sealed.</summary>
+    private const RecordRestrictions WhateverTheirPart =
+        RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed | RecordRestrictions.Sealed;
 
     /// <summary>
     /// The restriction categories the user sees on every record of the agency without taking part in it:
     /// <see cref="Permissions.RestrictedJuvenile"/>, <see cref="Permissions.RestrictedSensitive"/> and
     /// <see cref="Permissions.RestrictedInternal"/> held at agency scope (or at unit or division scope while the agency's
-    /// <c>OrganizationScope</c> is <c>AgencyWide</c>, D8). Sealed is never qualified for by a role (D11: inspection by court
-    /// order, roadmap 1.20). What does not decide record by record (a report's juvenile split, the protection-order mask, a
+    /// <c>OrganizationScope</c> is <c>AgencyWide</c>, D8), and Sealed for the custodian of records
+    /// (<see cref="Permissions.RestrictedSealed"/>, 3.3 D18). What does not decide record by record (a report's juvenile split, the protection-order mask, a
     /// public output) asks this, so a category held only for some units counts there as not held: it fails closed.
     /// </summary>
     public RecordRestrictions Qualifies => _qualifies.Value.Agency;
@@ -257,9 +269,8 @@ public sealed class RecordAccess
             : lackingOnIncident & UnqualifiedOn(restrictions, assigned);
 
     /// <summary>
-    /// True when no restricted record is hidden from the user: they qualify for every category a role can qualify for,
-    /// or the context has no restriction tables (design time, hand-built test contexts). Sealed records do not exist
-    /// before roadmap 1.20, which must close this short-cut before it applies one (see <see cref="QualifiesForEveryRestriction"/>).
+    /// True when no restricted record is hidden from the user: they qualify for every category, a sealed record's among them,
+    /// or the context has no restriction tables (design time, hand-built test contexts).
     /// </summary>
     public bool SeesEveryRestriction => RestrictedRecords is null || Grants is null || QualifiesForEveryRestriction;
 
@@ -279,10 +290,10 @@ public sealed class RecordAccess
     public IQueryable<RecordAccessListEntry>? AccessLists { get; }
 
     /// <summary>
-    /// True when the user holds the permission for every category a role can qualify for (Sealed is 1.20's), and may open a
-    /// record held for a court order.
+    /// True when the user holds the permission for every category, a sealed record's among them (only a custodian of records
+    /// does), and may open a record held for a court order.
     /// </summary>
-    public bool QualifiesForEveryRestriction => (UnqualifiedRestrictions & ~(int)RecordRestrictions.Sealed) == 0;
+    public bool QualifiesForEveryRestriction => UnqualifiedRestrictions == 0;
 
     /// <summary>True when the user holds the permission for every category a person or the system marks a record with in ordinary use.</summary>
     public bool QualifiesForEveryCategory =>
@@ -290,13 +301,24 @@ public sealed class RecordAccess
 
     /// <summary>
     /// The marks that hide a record from the user whatever part they took in it: <see cref="RecordRestrictions.HeldForCourtOrder"/>
-    /// (roadmap 1.20, D29) for a user who may not open a held record, and <see cref="RecordRestrictions.Nondisclosed"/> (3.3 D15)
-    /// for one without its permission in an agency that keeps such records to its holders. 0 for a user neither hides one from.
+    /// (roadmap 1.20, D29) for a user who may not open a held record, <see cref="RecordRestrictions.Nondisclosed"/> (3.3 D15)
+    /// for one without its permission in an agency that keeps such records to its holders, and <see cref="RecordRestrictions.Sealed"/>
+    /// (3.3 D18) for everyone but a custodian of records. 0 for a user none of them hides one from.
     /// </summary>
     public int HiddenWhateverTheirPart => UnqualifiedRestrictions & (int)WhateverTheirPart;
 
     /// <summary>True when a record held for a court order (roadmap 1.20, D29), a case or a name among them, is closed to the user.</summary>
     public bool HeldRecordsHidden => (UnqualifiedRestrictions & (int)RecordRestrictions.HeldForCourtOrder) != 0;
+
+    /// <summary>True when a record a court sealed (roadmap 1.20; 3.3 D18) is closed to the user: they are no custodian of records.</summary>
+    public bool SealedRecordsHidden => (UnqualifiedRestrictions & (int)RecordRestrictions.Sealed) != 0;
+
+    /// <summary>
+    /// True when no seal can close anything to the reader: nobody in particular reads, or the context has no such table (design time,
+    /// hand-built test contexts). Never for a user: the custodian of records of one agency is not another's, so what the shared index
+    /// took from a record another agency sealed is closed to them too (<see cref="AgencyScopeExtensions.SealsClosedTo"/>).
+    /// </summary>
+    public bool SeesEverySeal => _everything || RestrictedRecords is null;
 
     /// <summary>The restricted records of the context this snapshot was taken from; null for a context without them.</summary>
     public IQueryable<RestrictedRecord>? RestrictedRecords { get; }
@@ -305,8 +327,8 @@ public sealed class RecordAccess
     public IQueryable<RecordAccessGrant>? Grants { get; }
 
     /// <summary>
-    /// The names that are only a juvenile subject, with their records (D15), of the context this snapshot was taken from;
-    /// null for a context without them.
+    /// The names every live record of which is closed to somebody, with their records (D15; 3.3 D18), of the context this snapshot
+    /// was taken from; null for a context without them.
     /// </summary>
     public IQueryable<JuvenileOnlyNameRecord>? JuvenileOnlyNames { get; }
 
@@ -317,10 +339,18 @@ public sealed class RecordAccess
     public bool QualifiesForJuvenile => (Qualifies & RecordRestrictions.Juvenile) != 0;
 
     /// <summary>
-    /// True when no name of the index is hidden from the user by D15: they qualify for Juvenile, or the context has no
-    /// juvenile-only names or restriction tables to decide with (design time, hand-built test contexts).
+    /// True when no name of the index can be hidden from the user by D15, which 3.3 D18 widened to every restriction: nobody in
+    /// particular reads, or the context has no such names or restriction tables to decide with (design time, hand-built test
+    /// contexts). Never for a user: a name that is only on another agency's sealed record is hidden from a custodian too.
     /// </summary>
-    public bool SeesEveryName => QualifiesForJuvenile || JuvenileOnlyNames is null || RestrictedRecords is null || Grants is null;
+    public bool SeesEveryName => _everything || JuvenileOnlyNames is null || RestrictedRecords is null || Grants is null;
+
+    /// <summary>
+    /// The marks that close a record's names (D15; 3.3 D18) to the user where they cannot open the record itself: the categories they do
+    /// not qualify for agency-wide, and always Sealed, since the custodian of one agency is not another's. A name on a record of
+    /// another agency, or of a type they do not read, that carries none of these stays visible, as the index is shared (D29).
+    /// </summary>
+    public int NameClosingRestrictions => UnqualifiedRestrictions | (int)RecordRestrictions.Sealed;
 
     /// <summary>
     /// This snapshot, checking restrictions against <paramref name="restrictedRecords"/> and <paramref name="grants"/>: the
@@ -336,7 +366,7 @@ public sealed class RecordAccess
             CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
             CanReadVehicles, CanReadCalls, CanReadFieldContacts, _deleted, _qualifies, restrictedRecords, grants, _coveringUnits, accessLists,
             juvenileOnlyNames,
-            _readScopes, _scopeUnits, recordUnits, _scopeOf);
+            _readScopes, _scopeUnits, recordUnits, _scopeOf, _everything);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }
@@ -474,6 +504,8 @@ public sealed class RecordAccess
                 (Permissions.CourtOrderCarryOut, RecordRestrictions.HeldForCourtOrder),
                 // A record under an order of nondisclosure (3.3 D15), where the agency's setting keeps it to the permission.
                 (Permissions.RestrictedNondisclosure, RecordRestrictions.Nondisclosed),
+                // A record a court sealed (3.3 D18): its custodian alone.
+                (Permissions.RestrictedSealed, RecordRestrictions.Sealed),
             }
             .Where(c => hasPermission(c.Item1))
             .Select(c => (Category: c.Item2, Scope: Held(c.Item1, true)))
@@ -561,12 +593,7 @@ public sealed class RecordAccess
     /// </summary>
     public static RecordAccess AllOf(Guid agencyId, Guid userId = default) =>
         new(agencyId, userId, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
-            AllQualified);
-
-    private static readonly Lazy<RestrictedQualification> AllQualified = new(() => new RestrictedQualification(
-        RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal | RecordRestrictions.HeldForCourtOrder
-            | RecordRestrictions.Nondisclosed,
-        RecordRestrictions.None, RecordRestrictions.None));
+            QualifiesEverywhere, everything: true);
 
     /// <summary>
     /// True when the user can read records of <paramref name="ownerType"/>, one of the owner types narratives,

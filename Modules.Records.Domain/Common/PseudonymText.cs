@@ -24,10 +24,12 @@ public static class PseudonymText
     /// Other people's full names, as recorded: a find of a shared word (<see cref="ProtectedTerm.IsShared"/>) inside one of
     /// them is left as written ("John Smith" stays when the victim, Mary, shares his surname).
     /// </param>
-    public static string Substitute(string text, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlyCollection<string>? kept = null)
+    /// <param name="leaves">Whether the find of a term from one place in the text to another is left as written.</param>
+    public static string Substitute(
+        string text, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlyCollection<string>? kept = null, Func<ProtectedTerm, int, int, bool>? leaves = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var merged = Find(text, terms, kept);
+        var merged = Find(text, terms, kept, leaves);
         if (merged.Count == 0)
             return text;
 
@@ -68,7 +70,7 @@ public static class PseudonymText
 
     /// <summary>The stretches to replace, in order and apart, each with its pseudonym or null for <see cref="Withheld"/>.</summary>
     private static List<(int Start, int End, string? Replacement)> Find(
-        string text, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlyCollection<string>? kept)
+        string text, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlyCollection<string>? kept, Func<ProtectedTerm, int, int, bool>? leaves = null)
     {
         if (text.Length == 0 || terms.Count == 0)
             return [];
@@ -91,6 +93,8 @@ public static class PseudonymText
                     if (!term.IsPhone && m.Length > 1 && text[end - 1] == '.')
                         end--;
                     if (term.IsShared && keptSpans is not null && keptSpans.Any(k => k.Start <= m.Index && end <= k.End))
+                        continue;
+                    if (leaves?.Invoke(term, m.Index, end) == true)
                         continue;
                     found.Add((m.Index, end, term.IsPhone || term.IsShared ? null : term.Replacement, term.IsShared));
                 }

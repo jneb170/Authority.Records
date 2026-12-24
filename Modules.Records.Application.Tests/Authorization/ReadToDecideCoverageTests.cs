@@ -100,6 +100,9 @@ public sealed class ReadToDecideCoverageTests
             ["Reports/Public/MediaBlotter.cs"] = (["whole rows: ToList"],
                 "Whole incidents, for IncidentPublicFacts: the flags that drop or reduce a row, and the number printed only on rows "
                 + "of incidents the preparer already sees through WhereVisibleTo on the fact tables (D37)."),
+            ["Names/Profile/ClosedNameDetails.cs"] = ([Open],
+                "The jurisdiction's names as a query, reduced in the same method to the ids of the detail rows learned from a report closed to "
+                + "the reader, which the search and the matcher then leave out (roadmap 1.20; 3.3 D18); nothing of them is shown."),
             ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = ([Open, Open, Open],
                 "Deleted names and the arrest and citation name snapshots, kept as queries and reduced in the next statement to ids "
                 + "and a match profile (Snapshot) for the order's subject; nothing of them is shown."),
@@ -182,9 +185,13 @@ public sealed class ReadToDecideCoverageTests
         new Dictionary<string, (int, string)>(StringComparer.Ordinal)
         {
             // Audit, access and scope.
-            ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = (8,
+            ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = (12,
                 "A typed record number to its ids, a case's incident and assigned unit (a case's own or a case file's, roadmap 1.8 D34): "
-                + "which audit rows the reader sees or has withheld."),
+                + "which audit rows the reader sees or has withheld. And the numbers and cases of sealed records, whose rows a filter by record "
+                + "leaves out for whoever is no custodian (roadmap 1.20; 3.3 D25)."),
+            ["Names/Profile/ClosedNameDetails.cs"] = (1,
+                "The names whose details were learned from a report closed to the reader: which of those details no search or duplicate check "
+                + "uses for them (roadmap 1.20; 3.3 D18)."),
             ["Arrests/Custody/JuvenileCustody.cs"] = (1,
                 "The date of birth in an arrest's copy of the person: whether a restricted arrest is a juvenile's custody, so which answers and clocks it "
                 + "has and whether the list's filter names it (post-MVP item 6, D2)."),
@@ -292,16 +299,18 @@ public sealed class ReadToDecideCoverageTests
             ["Printing/NondisclosureMarking.cs"] = (3,
                 "A case's report and the orders of nondisclosure on records the reader was already shown: whether the print says so, "
                 + "and which law; nothing for a reader who may not see such records."),
-            ["Printing/PrintPseudonyms.cs"] = (8,
+            ["Printing/PrintPseudonyms.cs"] = (9,
                 "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
                 + "records and field contacts have them: the terms a print or screen replaces, with the pseudonym shown only on "
-                + "incidents the reader sees."),
+                + "incidents the reader sees; and which places are named or described in typed text, where the victims' names are replaced."),
             ["Printing/VictimVehicles.cs"] = (11,
                 "The vehicles any record ties to a victim with a pseudonym, the role Victim Vehicle on a report they are a victim on among them, and "
                 + "their plates, VINs and owner-applied numbers: which rows show a "
                 + "vehicle without its numbers and the terms replaced in text (the owner's ruling of 23 December 2026, 1.17); none is shown."),
             ["Printing/Reports/PrintCaseReportCommand.cs"] = (1, "A case found by its incident's number; the printed number comes from the case's own query."),
-            ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (4, "An arrestee's name and birth date, to tell a protected victim from a namesake: the pseudonym replaces the name."),
+            ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (5,
+                "An arrestee's name and birth date, to tell a protected victim from a namesake: the pseudonym replaces the name. An "
+                + "incident's location id, to tell a victim's home, which is withheld."),
             ["Reports/Outputs/ExportJuveniles.cs"] = (6, "NIBRS ages, birth dates and victims' ages: the juvenile and child ids whose rows are withheld or marked."),
 
             // Protection orders and warrants.

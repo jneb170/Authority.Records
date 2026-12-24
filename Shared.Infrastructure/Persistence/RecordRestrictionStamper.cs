@@ -71,6 +71,15 @@ internal static class RecordRestrictionStamper
         /// <summary>Records whose access list changed (PR 4c): their access-list grants are set to the list.</summary>
         public HashSet<Guid> AccessLists { get; } = [];
 
+        /// <summary>
+        /// Records whose marks this save wrote itself, not through this stamper (a court order's: sealed, held, nondisclosure). The names
+        /// on them can be closed by it or opened again (D15; 3.3 D18); the records' own flags are left as they were written.
+        /// </summary>
+        public HashSet<Guid> Marked { get; } = [];
+
+        /// <summary>Records this save sealed, or whose seal it took off (roadmap 1.20; 3.3 D18): their photographs are no name's any more, or may be again.</summary>
+        public HashSet<Guid> SealChanged { get; } = [];
+
         /// <summary>Records whose ledger changed (PR 4c): a list left with no active entry ends.</summary>
         public HashSet<Guid> Ledger { get; } = [];
 
@@ -97,7 +106,7 @@ internal static class RecordRestrictionStamper
 
         public bool Any =>
             Incidents.Count + Arrests.Count + Citations.Count + FieldContacts.Count + Names.Count + Narratives.Count
-            + CaseIncidents.Count + Agencies.Count + Contributed.Count + AccessLists.Count + NameIds.Count > 0;
+            + CaseIncidents.Count + Agencies.Count + Contributed.Count + AccessLists.Count + NameIds.Count + Marked.Count > 0;
 
         /// <summary>The name ids <paramref name="entry"/>'s <paramref name="property"/> holds now and held when it was read.</summary>
         public void AddNameIds(EntityEntry entry, string property)
@@ -277,6 +286,12 @@ internal static class RecordRestrictionStamper
                 case CaseTask task:
                     touched.CaseIncidents.Add(task.IncidentId);
                     break;
+                // A mark written past this stamper (a court order's): the names on its record (Touched.Marked).
+                case RestrictedRecord marked:
+                    touched.Marked.Add(marked.RecordId);
+                    if (IsSealed(entry, now: true) != IsSealed(entry, now: false))
+                        touched.SealChanged.Add(marked.RecordId);
+                    break;
                 // A person's restriction (the ledger) or the access list (PR 4c): the record's flags and its access-list grants.
                 case RecordRestriction restriction:
                     touched.Add(restriction.RecordType, restriction.RecordId, contributed: false);
@@ -292,6 +307,15 @@ internal static class RecordRestrictionStamper
             }
         }
         return touched;
+    }
+
+    /// <summary>Whether the marks <paramref name="entry"/> holds, after this save or before it, say that the record is sealed.</summary>
+    private static bool IsSealed(EntityEntry entry, bool now)
+    {
+        if (entry.State == (now ? EntityState.Deleted : EntityState.Added))
+            return false;
+        var marks = entry.Property(nameof(RestrictedRecord.Restrictions));
+        return ((int)(now ? marks.CurrentValue : marks.OriginalValue)! & (int)RecordRestrictions.Sealed) != 0;
     }
 
     /// <summary>The field contact whose person <paramref name="entry"/>, a person's copy, belongs to; null for a copy on a report.</summary>
@@ -320,7 +344,7 @@ internal static class RecordRestrictionStamper
         var now = DateTime.UtcNow;
         await ExpandAsync(db, touched, cancellationToken);
 
-        await LockRecordsAsync(db, [.. touched.Records], cancellationToken);
+        await LockRecordsAsync(db, [.. touched.Records.Union(touched.Marked)], cancellationToken);
         await EndOrphanedListsAsync(db, touched, userId, now, cancellationToken);
 
         var facts = new FactsCache(db);
@@ -331,6 +355,7 @@ internal static class RecordRestrictionStamper
         changes.AddRange(await StampAsync(db, facts, RestrictableRecordTypes.FieldContact, touched.FieldContacts, now, cancellationToken));
         // The names on those records that are only a juvenile subject (D15), from the same facts.
         await JuvenileOnlyNames.StampAsync(db, touched, facts, now, cancellationToken);
+        await SealedPhotographs.RefreshAsync(db, touched.SealChanged, cancellationToken);
 
         var grants = new GrantWriter(db, now);
         await grants.LoadAsync(touched.Records, cancellationToken);

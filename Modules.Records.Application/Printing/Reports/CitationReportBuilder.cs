@@ -142,8 +142,7 @@ internal sealed class CitationReportBuilder(
             built.Select(s => s.Code).Where(code => code != PrintSections.Front).ToList(), [], juvenile, files.Count,
             FilesWithheld: files.Any(f => f.Withheld));
 
-        string? Place(Guid? locationId, string? line) => locationId is null ? null
-            : pseudonyms.IsVictimAddress(locationId, line) ? PseudonymSubstitution.WithheldCell
-            : line ?? "Not shown";
+        string? Place(Guid? locationId, PrintedPlace? place) =>
+            locationId is null ? null : pseudonyms.PlaceCell(locationId, place) ?? "Not shown";
     }
 }
