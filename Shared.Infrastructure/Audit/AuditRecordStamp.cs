@@ -134,12 +134,17 @@ internal static class AuditRecordStamp
     /// Marks the row of a list or an export with the records on it that a court has sealed (roadmap 1.20; 3.3 D25): each it names, by id or by
     /// number, and the record of each part of one that it names (a case, a file, an evidence item), as the audit viewer reads a row about it.
     /// Now, because a seal says nothing later of when it was put on, and what a list held before it was on everybody's.
+    /// <para>
+    /// Not the report of a victim's pseudonym, which the row notes because the list showed the true name
+    /// (<see cref="IAuditScope.ProtectedShown"/>) and not because the report was on it: a mark for that one would tell whoever looks the
+    /// person up that they are on a sealed report.
+    /// </para>
     /// </summary>
     private static async Task MarkSealedAsync(DbContext db, AuditLogReadModel row, CancellationToken cancellationToken)
     {
         List<(string Type, Guid? Id, long? Number)> named =
             [(row.RecordType, row.AggregateId == Guid.Empty ? null : row.AggregateId, row.RecordNumber),
-             .. row.ListedSubjects.Select(s => (s.RecordType, s.RecordId, s.RecordNumber))];
+             .. row.ListedSubjects.Where(s => s.RecordType != AuditSubjects.VictimPseudonym).Select(s => (s.RecordType, s.RecordId, s.RecordNumber))];
         var ids = named.Select(n => n.Id).Append(row.RestrictedRecordId).OfType<Guid>().ToHashSet();
         foreach (var byNumber in named.Where(n => n.Id is null && n.Number is not null && RestrictableRecordTypes.All.Contains(n.Type)).GroupBy(n => n.Type))
             ids.UnionWith((await ByNumberAsync(db, byNumber.Key, row.AgencyId, byNumber.Select(n => n.Number!.Value).Distinct().ToList(), cancellationToken)).Values);

@@ -1,9 +1,13 @@
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -182,6 +186,75 @@ public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
         Assert.Equal((AuditSubjects.Incident, open.Number), (await RowsAsync()).Where(r => r.Id == ofBoth).Select(r => (r.RecordType, r.RecordNumber!.Value)).Single());
     }
 
+    /// <summary>
+    /// A blotter issued before the seal is handed out as issued: who downloads it again reads their own row as they would any, and is not told by
+    /// it that a record in the file is sealed. Somebody else, who reads the log, is told that and not which file.
+    /// </summary>
+    [Fact]
+    public async Task What_the_reader_listed_or_downloaded_themselves_does_not_tell_them_that_a_record_in_it_is_sealed()
+    {
+        var (open, closed) = (await ReportAsync(), await ReportAsync());
+        await SealAsync(AuditSubjects.Incident, closed.Id);
+        AuditLogReadModel Of(AuditKind kind, Guid user, Guid request, params AuditSubject[] on) =>
+            AuditLogReadModel.CreateAccess(Entry(kind, kind.ToString(), "Downloaded", on) with { UserId = user, CorrelationId = request }, "Somebody");
+        AuditSubject[] both = [new(AuditSubjects.Incident, open.Id, open.Number), new(AuditSubjects.Incident, closed.Id, closed.Number)];
+        var (mine, theirs) = (Guid.NewGuid(), Guid.NewGuid());
+        AuditLogReadModel[] own = [Of(AuditKind.Export, Reader, mine, both), Of(AuditKind.Change, Reader, mine)];
+        AuditLogReadModel[] others = [Of(AuditKind.Export, Custodian, theirs, both), Of(AuditKind.Change, Custodian, theirs)];
+        await SaveAsync([.. own, .. others]);
+
+        AsReaderWithout(Permissions.RestrictedSealed);
+        var shown = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.All(own, r => Assert.Equal(("Searched.", r.RecordType, false), (shown[r.Id].Message, shown[r.Id].RecordType, shown[r.Id].RecordRestricted)));
+        Assert.All(others, r => Assert.Equal(AuditLogQueryExecutor.SealedRecordType, shown[r.Id].RecordType));
+        foreach (var by in (AuditLogSearchRequest[])[new(ActionType: nameof(AuditKind.Export)), new(RecordNumber: open.Number), new(CorrelationId: mine), new(SearchText: "Searched.")])
+        {
+            var rows = (await RowsAsync(by)).Select(r => r.Id).ToList();
+            Assert.Contains(own[0].Id, rows);
+            Assert.All(others, r => Assert.DoesNotContain(r.Id, rows));
+        }
+        // By the sealed one's number neither is found: it would say that the number is on that file.
+        Assert.DoesNotContain(await RowsAsync(new(RecordNumber: closed.Number)), r => own.Concat(others).Any(o => o.Id == r.Id));
+    }
+
+    /// <summary>
+    /// The list twin of <see cref="SearchedRecordAuditLogTests.A_search_that_showed_a_victims_name_says_nothing_of_the_report_their_pseudonym_is_on"/>:
+    /// the row notes the pseudonym because the list showed the true name, and that report was not on the list.
+    /// </summary>
+    [Fact]
+    public async Task A_list_that_showed_a_victims_name_is_not_marked_by_the_sealed_report_their_pseudonym_is_on()
+    {
+        var (victim, report) = await PseudonymInForceAsync();
+        var open = await CreateIncidentAsync();
+        var suspect = await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, open, victim, suspect));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, open, await CreateNameAsync("MARLOW", "IRIS"), suspect));
+        await SealAsync(AuditSubjects.Incident, report);
+
+        // Who lists the names opens no sealed record: to them the two people are alike.
+        ActAs(UserB, AgencyA);
+        ActWith(Permissions.All.Except([Permissions.RestrictedSealed]).ToHashSet());
+        foreach (var name in new[] { "HOLLAND", "MARLOW" })
+        {
+            Assert.Single((await Send(new GetNamesPageQuery(new NameSearchCriteria(NameContains: name)))).Items);
+            await Send(new ExportNameListCommand(new GetNamesPageQuery(new NameSearchCriteria(NameContains: name))));
+        }
+        AsReaderWithout(Permissions.RestrictedSealed);
+        foreach (var asked in (AuditLogSearchRequest[])[new(UserId: UserB), new(UserId: UserB, RecordType: AuditSubjects.Name)])
+        {
+            var rows = (await RowsAsync(asked)).Where(r => r.Category is AuditCategories.List or AuditCategories.Export).ToList();
+            Assert.Equal(4, rows.Count);
+            foreach (var act in rows.GroupBy(r => r.EventType))
+                Assert.Single(act.Select(r => (r.RecordType, r.Message, r.RecordRestricted)).Distinct());
+            Assert.All(rows, r => Assert.False(r.RecordRestricted));
+            var lines = new List<string>();
+            foreach (var row in rows)
+                lines.AddRange((await LinesAsync(row.Id)).Select(l => l.RecordType));
+            Assert.Equal(2, lines.Count(t => t == AuditSubjects.VictimPseudonym));
+            Assert.DoesNotContain(AuditSubjects.SealedRecord, lines);
+        }
+    }
+
     /// <summary>The mark is not a record of the list: the report's number does not find the list that had its case, for the custodian either.</summary>
     [Fact]
     public async Task A_list_is_found_by_the_numbers_it_had_and_not_by_a_mark()
@@ -232,6 +305,10 @@ public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
         var after = await ReadByAsync(asked);
         var ofOpen = await ReadByAsync(new(RecordNumber: closed.Number + 1000));
         var ofAnotherType = await ReadByAsync(new(RecordNumber: closed.Number, SubjectRecordType: AuditSubjects.Vehicle));
+        // One that was refused, or that the browser gave up on, keeps what was asked under what went wrong.
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new GetJurisdictionAuditLogsQuery(asked with { SearchText = "without dates" })));
+        var refused = (await RowsAsync(new(Category: AuditCategories.AuditRead, Outcome: AuditOutcomes.Rejected))).Single();
+        Assert.Contains("\"Criteria\":{\"Request\"", refused.Payload.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
         // In another agency the number is no record's.
         var elsewhere = AuditLogReadModel.CreateAccess(
             Entry(AuditKind.View, nameof(AuditKind.View), nameof(GetJurisdictionAuditLogsQuery)) with
@@ -243,8 +320,7 @@ public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
         AsReaderWithout(Permissions.RestrictedSealed);
         var own = await ReadByAsync(asked);
         var shown = (await RowsAsync()).ToDictionary(r => r.Id);
-        AssertSealed(before, shown[before.Id]);
-        AssertSealed(after, shown[after.Id]);
+        Assert.All(new[] { before, after, refused }, r => AssertSealed(r, shown[r.Id]));
         Assert.All(new[] { ofOpen, ofAnotherType, own }, r => Assert.Equal((r.Message, r.Payload, r.EventType, false),
             (shown[r.Id].Message, shown[r.Id].Payload, shown[r.Id].EventType, shown[r.Id].RecordRestricted)));
 
@@ -255,8 +331,7 @@ public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
                  ])
         {
             var rows = (await RowsAsync(by)).Select(r => r.Id).ToList();
-            Assert.DoesNotContain(before.Id, rows);
-            Assert.DoesNotContain(after.Id, rows);
+            Assert.All(new[] { before, after, refused }, r => Assert.DoesNotContain(r.Id, rows));
             Assert.Equal(by.CorrelationId is null, rows.Contains(own.Id));
         }
 
@@ -264,7 +339,7 @@ public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
         ActAs(Guid.NewGuid(), Guid.Empty);
         ActInRole(RoleNames.Super);
         var all = (await Send(new GetSuperAuditLogsQuery(Asked()))).Items.ToDictionary(r => r.Id);
-        Assert.All(new[] { before, after, own }, r => Assert.Equal(AuditLogQueryExecutor.SealedRecordType, all[r.Id].RecordType));
+        Assert.All(new[] { before, after, refused, own }, r => Assert.Equal(AuditLogQueryExecutor.SealedRecordType, all[r.Id].RecordType));
         Assert.Equal((after.Payload, false), (all[elsewhere.Id].Payload, all[elsewhere.Id].RecordRestricted));
     }
 
