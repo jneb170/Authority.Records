@@ -181,6 +181,12 @@ internal static class InterfaceReleaseReading
     /// <summary>The agency keeps records marked as under nondisclosure to a permission the person does not hold (3.3, D15).</summary>
     public static bool HidesNondisclosed(RecordAccess access) => (access.HiddenWhateverTheirPart & (int)RecordRestrictions.Nondisclosed) != 0;
 
+    /// <summary>The courts' marks that close a record to the person, whatever their part in it: one of them is in no number they are told (3.3, D15, D18, D25).</summary>
+    public static RecordRestrictions MarksClosedTo(RecordAccess access) =>
+        (access.SealedRecordsHidden ? RecordRestrictions.Sealed : RecordRestrictions.None)
+        | (CarriesOutOrders(access) ? RecordRestrictions.None : RecordRestrictions.HeldForCourtOrder)
+        | (HidesNondisclosed(access) ? RecordRestrictions.Nondisclosed : RecordRestrictions.None);
+
     /// <summary>The agency's arrests that were made on the days, on its own calendar. The caller says as whom they are read.</summary>
     public static IQueryable<Arrest> ArrestsOf(IApplicationDbContext db, Guid agencyId, AgencySettings settings, DateOnly from, DateOnly to)
     {

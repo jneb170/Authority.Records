@@ -60,6 +60,9 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
     public const int ReasonMaxLength = 500;
     public const int ReferenceMaxLength = 200;
 
+    /// <summary>How far a record's numbering goes on past messages that it does not know of: further than a restored backup can have lost.</summary>
+    public const int NumbersPastUnknown = 1000;
+
     /// <summary>The reason of a record that says again what the other system refused, where that refusal's own words are gone.</summary>
     public const string RefusedBeforeReason = "The other system refused just this before, so it was not sent again.";
 
@@ -102,7 +105,7 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
     /// <summary>Why the last try failed, in plain words that carry nothing of the message.</summary>
     public string? LastReason { get; private set; }
 
-    /// <summary>The record's messages on the connection so far.</summary>
+    /// <summary>The number of the record's last message on the connection: how many there were, until one of them was found behind theirs (<see cref="KeptALaterOne"/>).</summary>
     public long Messages { get; private set; }
 
     /// <summary>A message handed over that the other system has not answered: it may have it.</summary>
@@ -112,7 +115,7 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
 
     /// <summary>
     /// The last message that was handed over, was never answered and gave its place to a later one: the other system may have it, also where it refuses the later one.
-    /// Null once it took one since.
+    /// Also one they left for a later one that is not known here (<see cref="KeptALaterOne"/>). Null once it took one since.
     /// </summary>
     public Guid? UnansweredMessageId { get; private set; }
 
@@ -291,6 +294,18 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
         End(InterfaceSendOutcome.Failed, nowUtc);
         LastCause = InterfaceFailureCause.RecordRefused;
         LastReason = Cut(reason, ReasonMaxLength);
+    }
+
+    /// <summary>
+    /// The try ends with the other system keeping a later message about the record, which this row does not know of: a restored backup has forgotten it. They did not
+    /// take ours, so it waits for a person as one they refused does, or for the record to change. Its numbering goes on well past theirs, so the next message is the latest.
+    /// </summary>
+    public void KeptALaterOne(string reason, DateTime nowUtc)
+    {
+        // They have something of it, and not what they took last as far as this row knows: a void is told to them, and what they took before goes again.
+        UnansweredMessageId ??= PendingMessageId;
+        Refused(reason, nowUtc);
+        Messages += NumbersPastUnknown;
     }
 
     /// <summary>The try ends with nothing sent and nothing to try again: held back, or matched by no rule.</summary>

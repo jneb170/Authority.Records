@@ -61,6 +61,16 @@ internal static class InterfaceMessageContents
             return "Opening what a message carried takes the permission interface.content.";
         if (InterfaceMessageTypes.Find(message.MessageTypeKey, message.MessageTypeVersion) is not { } type)
             return "This release does not know the message's type, so it cannot say who may open it.";
+        if (TypeRefusal(currentUser, access, type) is { } refusal)
+            return refusal;
+        if (recordWithheld)
+            return RecordWithheld;
+        return message.ContentDigest is null || message.ContentClearedUtc is not null ? "What it carried is no longer kept." : null;
+    }
+
+    /// <summary>Why the reader can open what no message of <paramref name="type"/> carried, in plain words; null when they can, whatever record each is about.</summary>
+    public static string? TypeRefusal(ICurrentUserContext currentUser, RecordAccess access, InterfaceMessageType type)
+    {
         // Not while it waits either: it can be of a record its reader may not see, or that a court closed, and nothing has asked yet.
         if (type.ContentGoesWithOutcome)
             return $"What {type.Name} messages carry is shown to nobody, and deleted once they are read. What one said is on the record it is about.";
@@ -69,9 +79,7 @@ internal static class InterfaceMessageContents
         // Asked whatever the call's type is today: an earlier message of it can carry another one.
         if (type.ContentMayTellOfAChild && !access.QualifiesForUnownedJuvenile)
             return $"{type.Name} messages can be about a child, so they also take the permission {Permissions.RestrictedJuvenile} to open.";
-        if (recordWithheld)
-            return RecordWithheld;
-        return message.ContentDigest is null || message.ContentClearedUtc is not null ? "What it carried is no longer kept." : null;
+        return null;
     }
 
     /// <summary>
@@ -81,6 +89,11 @@ internal static class InterfaceMessageContents
     /// call's, whichever connection of the agency brought the call. It errs toward refusing.
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> CallsSeenAsync(
+        IApplicationDbContext db, InterfaceMessage message, InterfaceMessageType type, IReadOnlyList<InterfaceReadItem> items, CancellationToken cancellationToken) =>
+        await CallsAsync(db, message, type, items, cancellationToken) ?? throw new UnauthorizedAccessException(RecordWithheld);
+
+    /// <summary>The same, null where <see cref="CallsSeenAsync"/> refuses: for a reader of many messages, who is told of the others.</summary>
+    public static async Task<IReadOnlyList<Guid>?> CallsAsync(
         IApplicationDbContext db, InterfaceMessage message, InterfaceMessageType type, IReadOnlyList<InterfaceReadItem> items, CancellationToken cancellationToken)
     {
         if (type.Key != CallForServiceMessage.Key)
@@ -108,7 +121,7 @@ internal static class InterfaceMessageContents
                     r.MessageId == message.DuplicateOfMessageId && r.RecordType == InterfaceMessageRecord.CallForServiceType && r.RecordId == c.Id))));
         var seen = db.CallsForService.WhereVisibleTo(db.Access, db);
         if (await about.AnyAsync(c => !seen.Any(s => s.Id == c.Id), cancellationToken))
-            throw new UnauthorizedAccessException(RecordWithheld);
+            return null;
         return await about.OrderBy(c => c.Id).Select(c => c.Id).Take(MostCallsNamed).ToListAsync(cancellationToken);
     }
 }

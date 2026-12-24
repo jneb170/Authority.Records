@@ -273,17 +273,18 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
         Assert.Equal([(InterfaceMessageOutcome.Held, 3, 3, 0), (InterfaceMessageOutcome.Waiting, 1, 0, 1)],
             groups.Select(g => (g.Outcome, g.Messages, g.CanProcessAgain, g.Late)));
 
+        var registry = _services!.GetRequiredService<IInterfaceConnectorRegistry>();
         var alert = new GetInterfaceAlertHandler(
-            db, tenant, _services!.GetRequiredService<IInterfaceConnectorRegistry>(), _keys.Protector, new FixedMonitor(new InterfaceHostOptions()), new InterfaceDeliveryWatch(), _time);
+            db, tenant, registry, _keys.Protector, new FixedMonitor(new InterfaceHostOptions()), new InterfaceDeliveryWatch(), _time);
         var problem = Assert.Single((await alert.Handle(new GetInterfaceAlertQuery(), CancellationToken.None)).Problems);
         Assert.Equal((3, 0, 1, Now.AddHours(-10), Now.AddHours(-3)), (problem.Held, problem.Failed, problem.NotProcessed, problem.SinceUtc, problem.LatestUtc));
 
         // Noon on the 21st in Chicago, and 7 PM: 01:00 UTC on the 22nd.
         var day = new DateOnly(2026, 12, 21);
-        var traffic = await new GetInterfaceTrafficHandler(db, tenant, _time).Handle(new GetInterfaceTrafficQuery(connection.Id, day, day, ByHour: true), CancellationToken.None);
+        var traffic = await new GetInterfaceTrafficHandler(db, tenant, registry, _time).Handle(new GetInterfaceTrafficQuery(connection.Id, day, day, ByHour: true), CancellationToken.None);
         Assert.Equal([(18, 3, 3, 0), (1, 1, 0, 1)], traffic.Rows.Select(r => (r.HourStartUtc!.Value.Hour, r.Received, r.Held, r.Waiting)));
 
-        var page = await new GetInterfaceMessagesPageHandler(db, tenant, _time)
+        var page = await new GetInterfaceMessagesPageHandler(db, tenant, registry, _time)
             .Handle(new GetInterfaceMessagesPageQuery(ReasonKey: groups[0].ReasonKey, Day: day), CancellationToken.None);
         Assert.Equal((3, 3), (page.TotalCount, page.Items.Count));
 

@@ -85,6 +85,16 @@ public static class InterfaceMappingApiEndpoints
                 + "mapped, those with a problem taken first. Times without an offset are read in the agency's time zone, the repeated hour at the end of daylight "
                 + "saving as the first. unmatchedCodes lists the values of the whole sample no crosswalk answers, at most 500. Refused when no sample is stored (interface.sample.none).");
 
+        connection.MapGet("/mappings/{mappingId:guid}/recent", (Guid id, Guid mappingId, ISender sender, CancellationToken ct) =>
+                sender.Send(new RunInterfaceMappingOnRecentQuery(id, mappingId), ct))
+            .Produces<InterfaceMappingOnRecentDto>()
+            .WithSummary("Run a mapping version on the last messages that came")
+            .WithDescription("Needs interface.configure and interface.content. Any version, a draft or an earlier one, on the last 100 messages of its type whose "
+                + "content is kept, beside the live version (comparedWith; null when none is live, or it is the one that was run), both with today's crosswalk answers. "
+                + "Nothing is applied. The counts are of messages: mapped, held and skipped by the version; same, different, heldOnlyNow and heldOnlyLive against the live "
+                + "one. fields says which of our fields differ, and in how many messages. examples shows at most 25 messages with what each version makes "
+                + "of them, only to a caller who could open the message (GET /interfaces/messages/{id}/content); examplesRefusal says why there are none.");
+
         connection.MapPut("/samples/{messageTypeKey}/{messageTypeVersion:int}", UploadSampleAsync)
             .Accepts<byte[]>("text/csv", "text/plain", "application/json", "application/xml", "text/xml")
             .Produces<InterfaceMappingSampleSummaryDto>()

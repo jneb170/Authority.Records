@@ -99,6 +99,10 @@ public sealed class OutboundDeliveryWorker(
     /// <summary>A try's reason when the other system did not answer in time. It may have the message.</summary>
     public const string TimedOutReason = "The other system did not answer in time.";
 
+    /// <summary>The reason of a record whose message the other system left for a later one that is not known here (<see cref="InterfaceSendState.KeptALaterOne"/>).</summary>
+    public const string KeptALaterOneReason =
+        "The other system has a later message about this record than we know of, as after a restored backup, and kept that one. Compare the two, then send it again: it goes as the latest.";
+
     /// <summary>How often a save of an answer is tried again when the record was raised again at the same moment.</summary>
     private const int SaveTries = 10;
 
@@ -344,7 +348,7 @@ public sealed class OutboundDeliveryWorker(
                 return await SaveLookAsync();
             }
 
-            var digest = await services.GetRequiredService<IFieldProtector>().DigestAsync(message.Content, DigestContext(state), cancellationToken);
+            var digest = await services.GetRequiredService<IFieldProtector>().DigestAsync(message.Content, InterfaceOutbound.DigestContext(state), cancellationToken);
             if (state.EndIfNothingNew(digest, Now))
                 return await SaveLookAsync();
 
@@ -368,7 +372,7 @@ public sealed class OutboundDeliveryWorker(
             var outcome = await SendAsync(connector,
                 new InterfaceDelivery(handOver.MessageId, message.Type, CustodyStatusMessage.RecordKeyOf(state.RecordType, state.RecordId), handOver.Sequence, message.Content),
                 sending, stateId, cancellationToken);
-            return await AnswerAsync(served, stateId, tryId, handOver.MessageId, outcome, message.RecordVersion, message.Type == ArrestCancelledMessage.Type, tries);
+            return await AnswerAsync(served, stateId, tryId, handOver, outcome, message.RecordVersion, message.Type == ArrestCancelledMessage.Type, tries);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -442,12 +446,21 @@ public sealed class OutboundDeliveryWorker(
 
     /// <summary>Saves what the other system said: on the send state, and on the ledger's line where it took or refused the message.</summary>
     private async Task<Look> AnswerAsync(
-        Served served, Guid stateId, Guid tryId, Guid messageId, InterfaceDeliveryOutcome outcome, long recordVersion, bool cancels, int tries)
+        Served served, Guid stateId, Guid tryId, InterfaceHandOver handOver, InterfaceDeliveryOutcome outcome, long recordVersion, bool cancels, int tries)
     {
+        var messageId = handOver.MessageId;
         logger.LogInformation("Send state {StateId} on interface connection {ConnectionId}: message {MessageId} {Outcome} ({Cause}).",
             stateId, served.Id, messageId, outcome.Kind, outcome.Cause);
         switch (outcome.Kind)
         {
+            // It was never handed over before, so they cannot have had it: what they have is a later one, from before a restored backup (D22).
+            case InterfaceOutcomeKind.Delivered when outcome.AlreadyHad && handOver.IsNew:
+                logger.LogWarning("Send state {StateId} on interface connection {ConnectionId}: the other system keeps a later message about the record than is known here.",
+                    stateId, served.Id);
+                await SettleAsync(served, stateId, tryId, (s, now) => s.KeptALaterOne(KeptALaterOneReason, now), messageId, InterfaceLedgerOutcome.Refused,
+                    // The number in their answer goes with the later one, which can be about somebody who is off the record since.
+                    outcome with { BookingNumber = null });
+                return Look.Ended;
             case InterfaceOutcomeKind.Delivered:
                 await SettleAsync(served, stateId, tryId, (s, now) => s.Delivered(recordVersion, outcome.OtherSystemReference, now, cancels), messageId, InterfaceLedgerOutcome.Sent, outcome);
                 return Look.Ended;
@@ -584,9 +597,6 @@ public sealed class OutboundDeliveryWorker(
                     && (s.NextTryUtc == null || s.NextTryUtc <= now)
                     && (s.TryingSinceUtc == null || s.TryingSinceUtc <= claimedBefore);
     }
-
-    /// <summary>What a message is compared with: this connection's messages about this record, and nobody else's.</summary>
-    private static string DigestContext(InterfaceSendState state) => $"interface-sent:{state.ConnectionId:N}:{state.RecordType}:{state.RecordId:N}";
 
     /// <summary>The engine's growing wait (D27), and up to a fifth more, so records that failed together do not all come back together.</summary>
     private static TimeSpan WaitAfter(int failedTries) =>

@@ -116,6 +116,33 @@ public class InterfaceSendStateTests
         Assert.Equal((null, taken.MessageId), (_state.UnansweredMessageId, _state.SentMessageId));
     }
 
+    /// <summary>A restored backup knows of fewer messages than the other system holds (1G.0 PR 15b).</summary>
+    [Fact]
+    public void A_message_left_for_a_later_one_waits_for_a_person_and_the_next_goes_as_the_latest()
+    {
+        Try("a", Start.AddMinutes(1));
+        _state.Delivered(1, null, Start.AddMinutes(1));
+        _state.Raise(Start.AddMinutes(2));
+        var behind = Try("b", Start.AddMinutes(3));
+        _state.KeptALaterOne("They have a later one.", Start.AddMinutes(3));
+
+        Assert.Equal((InterfaceSendOutcome.Failed, InterfaceFailureCause.RecordRefused, "They have a later one.", null),
+            (_state.Outcome, _state.LastCause, _state.LastReason, _state.DueSinceUtc));
+        // What they have is neither this one nor, as far as is known, the one they took last.
+        Assert.Equal((behind.MessageId, null), (_state.UnansweredMessageId, _state.PendingMessageId));
+
+        // The same is not sent again by itself.
+        _state.Raise(Start.AddMinutes(4));
+        Assert.True(_state.Claim(Tries, Start.AddMinutes(5)));
+        Assert.True(_state.EndIfNothingNew("b", Start.AddMinutes(5)));
+        Assert.Equal("They have a later one.", _state.LastReason);
+
+        // What they took last as far as we know goes again, since they have something else, and as the latest.
+        _state.Raise(Start.AddMinutes(6));
+        var next = Try("a", Start.AddMinutes(7));
+        Assert.Equal((true, behind.Sequence + InterfaceSendState.NumbersPastUnknown + 1), (next.IsNew, next.Sequence));
+    }
+
     [Fact]
     public void A_message_refused_when_it_is_tried_again_leaves_nothing_that_they_may_have()
     {
