@@ -1837,10 +1837,11 @@ internal static partial class AuditLogEntryFactory
     private static string DescribeAreaLayer(AreaLayerSavedDomainEvent layer, IAuditIdentifierTokenizer tokenizer)
     {
         var shown = layer.UsableInPublicOutputs ? "may be used in what is published" : "not used in what is published";
+        var within = layer.ParentLayerName is { } parent ? $"; within \"{Scrubbed(parent, tokenizer)}\"" : null;
         if (layer.Created)
-            return $"Area layer \"{Scrubbed(layer.LayerName, tokenizer)}\" added (kind {layer.LayerKind}; {shown}).";
+            return $"Area layer \"{Scrubbed(layer.LayerName, tokenizer)}\" added (kind {layer.LayerKind}; {shown}{within}).";
         var renamed = layer.PreviousLayerName is { } name ? $", renamed from \"{Scrubbed(name, tokenizer)}\"" : null;
-        return $"Area layer \"{Scrubbed(layer.LayerName, tokenizer)}\" changed{renamed}: {layer.ChangedFields} (kind {layer.LayerKind}; {shown}).";
+        return $"Area layer \"{Scrubbed(layer.LayerName, tokenizer)}\" changed{renamed}: {layer.ChangedFields} (kind {layer.LayerKind}; {shown}{within}).";
     }
 
     /// <summary>The file by its name, size, counts and digest, by which it can be told from another; never what it holds (1.12, D23).</summary>

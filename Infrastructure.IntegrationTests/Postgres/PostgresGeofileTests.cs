@@ -100,7 +100,7 @@ public sealed class PostgresGeofileTests : IDisposable
     }
 
     [PostgresFact]
-    public async Task A_draft_deleted_while_it_is_put_in_force_is_deleted_and_never_both()
+    public async Task A_draft_put_in_force_and_deleted_at_once_is_what_the_first_made_it()
     {
         var layer = await CreateAsync("Beats");
         var draft = await ImportAsync(layer.Id, Past);
@@ -112,6 +112,17 @@ public sealed class PostgresGeofileTests : IDisposable
 
         await using var after = Database.CreateAppContext();
         Assert.Equal((AreaVersionStatuses.Active, 2), ((await after.AreaLayerVersions.SingleAsync()).Status, await after.Areas.CountAsync()));
+
+        // Deleted first: it is put in force no more.
+        var second = await ImportAsync(layer.Id, Past.AddDays(1));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => RaceAsync(
+            db => new ActivateAreaVersionHandler(db, Tenant, Users, Clock).Handle(new(layer.Id, second.Id), default),
+            () => RunAsync(async db =>
+            {
+                await new DeleteAreaVersionHandler(db, Tenant).Handle(new(layer.Id, second.Id), default);
+                return true;
+            })));
+        Assert.Equal(draft.Id, (await after.AreaLayerVersions.AsNoTracking().SingleAsync()).Id);
     }
 
     [PostgresFact]

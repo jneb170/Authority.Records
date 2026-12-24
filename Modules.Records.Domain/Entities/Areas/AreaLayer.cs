@@ -66,7 +66,7 @@ public sealed class AreaLayer : AggregateRoot, IMultiTenant, IAgencyOwned
         var layer = new AreaLayer(Guid.NewGuid(), jurisdictionId, agencyId);
         layer.Set(kind, name, parentLayerId, usableInPublicOutputs, layers);
         layer.AddDomainEvent(new AreaLayerSavedDomainEvent(
-            layer.Id, agencyId, layer.Name, PreviousLayerName: null, layer.Kind, usableInPublicOutputs, ChangedFields: null, Created: true));
+            layer.Id, agencyId, layer.Name, PreviousLayerName: null, layer.Kind, layer.ParentName(layers), usableInPublicOutputs, ChangedFields: null, Created: true));
         return layer;
     }
 
@@ -85,8 +85,11 @@ public sealed class AreaLayer : AggregateRoot, IMultiTenant, IAgencyOwned
             return;
 
         AddDomainEvent(new AreaLayerSavedDomainEvent(
-            Id, AgencyId, Name, before.Name == Name ? null : before.Name, Kind, UsableInPublicOutputs, string.Join(",", changed), Created: false));
+            Id, AgencyId, Name, before.Name == Name ? null : before.Name, Kind, ParentName(layers), UsableInPublicOutputs, string.Join(",", changed),
+            Created: false));
     }
+
+    private string? ParentName(IEnumerable<AreaLayer> layers) => layers.FirstOrDefault(l => l.Id == ParentLayerId)?.Name;
 
     private void Set(string? kind, string? name, Guid? parentLayerId, bool usableInPublicOutputs, IReadOnlyCollection<AreaLayer> layers)
     {

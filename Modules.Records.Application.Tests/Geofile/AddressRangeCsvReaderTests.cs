@@ -63,7 +63,7 @@ public sealed class AddressRangeCsvReaderTests
     {
         var message = Refused(header, "Main,1,99,Both,Plano,101");
         Assert.Contains(says, message, StringComparison.Ordinal);
-        // What the file wrote is not repeated: the message is written to the audit log.
+        // What the file wrote is not repeated: the message may be logged.
         Assert.DoesNotContain("Remarks", message, StringComparison.Ordinal);
     }
 
@@ -95,6 +95,8 @@ public sealed class AddressRangeCsvReaderTests
     [InlineData(",Main,St,,1,99,Odd,Plano,75074,101", ",Main,St,,2,98,Even,Plano,75074,102", false)]
     [InlineData(",Main,St,,1,99,Both,Plano,,101", ",Main,St,,1,99,Both,Allen,,102", false)]
     [InlineData(",Main,St,,1,99,Both,,75074,101", ",Main,St,,1,99,Both,,75013,102", false)]
+    // One says the town and the other the ZIP code: perhaps two towns.
+    [InlineData(",Main,St,,1,99,Both,Plano,,101", ",Main,St,,1,99,Both,,75074,102", false)]
     [InlineData("N,Main,St,,1,99,Both,Plano,75074,101", "S,Main,St,,1,99,Both,Plano,75074,102", false)]
     // The one number both hold is on the other side.
     [InlineData(",Main,St,,1,100,Odd,Plano,75074,101", ",Main,St,,100,199,Both,Plano,75074,102", false)]

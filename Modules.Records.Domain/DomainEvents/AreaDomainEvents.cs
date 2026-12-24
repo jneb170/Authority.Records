@@ -2,9 +2,10 @@ namespace Modules.Records.Domain.DomainEvents;
 
 /// <summary>An agency's area layer was added or changed (roadmap 1.12, D14): what it says of itself, never a boundary.</summary>
 /// <param name="PreviousLayerName">The name it had, where that changed.</param>
+/// <param name="ParentLayerName">The layer it is within now, or null.</param>
 /// <param name="ChangedFields">What changed, comma-separated; null for a new one.</param>
 public sealed record AreaLayerSavedDomainEvent(
-    Guid AreaLayerId, Guid AgencyId, string LayerName, string? PreviousLayerName, string LayerKind, bool UsableInPublicOutputs,
+    Guid AreaLayerId, Guid AgencyId, string LayerName, string? PreviousLayerName, string LayerKind, string? ParentLayerName, bool UsableInPublicOutputs,
     string? ChangedFields, bool Created) : DomainEvent;
 
 /// <summary>What happened to a boundary version.</summary>

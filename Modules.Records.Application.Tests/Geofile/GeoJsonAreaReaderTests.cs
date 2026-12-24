@@ -131,9 +131,8 @@ public sealed class GeoJsonAreaReaderTests
         Assert.Contains("longer than 20", Problem(Beat(new string('1', 21))), StringComparison.Ordinal);
         Assert.Contains("longer than 100", Problem(Feature($$"""{"BEAT":"102","NAME":"{{new string('n', 101)}}"}""")), StringComparison.Ordinal);
         Assert.Contains("parent area", Problem(Feature($$"""{"BEAT":"102","NAME":"n","DISTRICT":"{{new string('d', 21)}}"}""")), StringComparison.Ordinal);
-        // A character that draws nothing, and half of one.
+        // A character that draws nothing.
         Assert.NotEmpty(Problem(Feature("""{"BEAT":"10\u202E2","NAME":"n"}""")));
-        Assert.Contains("no code", Problem(Feature("""{"BEAT":"\uD800","NAME":"n"}""")), StringComparison.Ordinal);
         Assert.NotEmpty(Problem("null"));
     }
 
@@ -194,7 +193,7 @@ public sealed class GeoJsonAreaReaderTests
         Assert.Contains("for the code", Refused(() => Read(file, new("BEATS", null, null))).Message, StringComparison.Ordinal);
         Assert.Contains("for the name", Refused(() => Read(file, new("BEAT", "TITLE", null))).Message, StringComparison.Ordinal);
         Assert.Contains("for the parent", Refused(() => Read(file, new("BEAT", null, "SECTOR"))).Message, StringComparison.Ordinal);
-        // The message does not repeat what was typed or what the file holds: it is written to the audit log.
+        // The message, which may be logged, does not repeat what was typed or what the file holds.
         Assert.DoesNotContain("BEATS", Refused(() => Read(file, new("BEATS", null, null))).Message, StringComparison.Ordinal);
     }
 
@@ -238,17 +237,42 @@ public sealed class GeoJsonAreaReaderTests
         Assert.Contains("100,000", Refused(() => ReadFeatures(Beat("101"), Beat("102", $$"""{"type":"MultiPolygon","coordinates":[{{empty}}]}"""))).Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("""{"BEAT":"\uD800"}""")]
+    [InlineData("""{"BEAT":"101","NAME":"\uD83D."}""")]
+    [InlineData("""{"BEAT":"101","NAME":"\uDE00\uD83D"}""")]
+    [InlineData("""{"BEAT":"101","NAME":"\uD83D\u0041"}""")]
+    [InlineData("""{"BEAT":"101","NAME":"\\\uD83D"}""")]
+    [InlineData("""{"BEAT":"101","\udc00 and more":1}""")]
+    public void Half_of_an_escaped_character_anywhere_refuses_the_file(string properties) =>
+        Assert.Contains("half of an escaped character", Refused(() => ReadFeatures(Beat("102"), Feature(properties))).Message, StringComparison.Ordinal);
+
     [Fact]
-    public void A_member_whose_name_is_half_a_character_is_passed_over_wherever_it_stands()
+    public void Whole_escaped_characters_and_an_escaped_backslash_are_read()
     {
-        const string half = "\"\\uD800 and more than any name looked for\":1";
-        var geometry = $$"""{{{half}},"type":"Polygon","coordinates":{{Square(-96.7, 33.0)}},{{half}}}""";
-        var feature = $$"""{"type":"Feature","properties":{{{half}},"beat":"101","NAME":"North",{{half}}},"geometry":{{geometry}},{{half}}}""";
+        var area = Assert.Single(ReadFeatures(Feature("""{"BEAT":"1","NAME":"\uD83D\uDE00 \\uD83D \u00f1","DISTRICT":"D1"}""")).Areas);
 
-        var area = Assert.Single(Read($$"""{"type":"FeatureCollection","features":[{{feature}}],{{half}}}""", new("BEAT", "NAME", null)).Areas);
-
-        Assert.Equal(("101", "North"), (area.Code, area.Name));
+        Assert.Equal("😀 \\uD83D ñ", area.Name);
     }
+
+    [Fact]
+    public void A_file_made_to_be_slow_ends()
+    {
+        // Two million names that cannot be read: throwing for each took minutes.
+        var halves = string.Join(',', Enumerable.Repeat("\"\\ud800\":0", 1_800_000));
+        Assert.Contains("half of an escaped", Refused(() => ReadFeatures(Feature("{" + halves + "}"))).Message, StringComparison.Ordinal);
+
+        // A line of thousands of sides that lie beside each other along both axes is checked, and a file of several is given up: the limit
+        // is one for the file.
+        var tangled = Enumerable.Range(1, 3).Select(n => Beat($"{n}", Polygon(Zigzag(12_000)))).ToArray();
+        Assert.Single(ReadFeatures(tangled[0]).Areas);
+        Assert.Contains("too tangled", Refused(() => ReadFeatures(tangled)).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>One line that goes to and fro between two corners, each time a little to the right, and closes round the outside.</summary>
+    private static string Zigzag(int points) => "[[" + string.Join(',', Enumerable.Range(0, points)
+        .Select(n => FormattableString.Invariant($"[{-96 + n % 2 + n * 1e-6},{33 + n % 2 - n * 1e-6}]"))
+        .Append("[-94,32]").Append("[-96.5,32]").Append("[-96.5,33]").Append("[-96,33]")) + "]]";
 
     [Fact]
     public void A_reading_given_up_stops()
@@ -256,5 +280,12 @@ public sealed class GeoJsonAreaReaderTests
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         Assert.Throws<OperationCanceledException>(() => GeoJsonAreaReader.Read(Encoding.UTF8.GetBytes(Collection(Beat("101"))), Names, cancelled.Token));
+
+        // While the file is read, too, and not only before.
+        using var soon = new CancellationTokenSource();
+        var budget = new AreaCheckBudget(soon.Token);
+        budget.Spend(1);
+        soon.Cancel();
+        Assert.Throws<OperationCanceledException>(() => budget.Spend(1));
     }
 }

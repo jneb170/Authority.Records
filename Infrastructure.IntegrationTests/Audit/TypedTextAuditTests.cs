@@ -326,15 +326,15 @@ public sealed class TypedTextAuditTests
     public void The_name_an_agency_gives_a_layer_of_its_areas_and_the_file_it_loads_are_masked_in_their_rows()
     {
         // Roadmap 1.12, D14, D23: typed by the agency's administrator, or by whoever named the file.
-        Assert.Equal(["LayerName", "PreviousLayerName"], AuditLogEntryFactory.TypedTextProperties(typeof(AreaLayerSavedDomainEvent)).Order(StringComparer.Ordinal));
+        Assert.Equal(["LayerName", "ParentLayerName", "PreviousLayerName"], AuditLogEntryFactory.TypedTextProperties(typeof(AreaLayerSavedDomainEvent)).Order(StringComparer.Ordinal));
         Assert.Equal(["FileName", "LayerName"], AuditLogEntryFactory.TypedTextProperties(typeof(AreaVersionChangedDomainEvent)).Order(StringComparer.Ordinal));
 
         const string Masked = "Duplicate of a report for [SSN], called back on [PHONE]";
         var (id, agency, digest) = (Guid.NewGuid(), Guid.NewGuid(), new string('a', 64));
         Assert.Equal($"Area layer \"{Masked}\" added (kind Beat; not used in what is published).",
-            Message(new AreaLayerSavedDomainEvent(id, agency, Typed, null, "Beat", false, null, true)));
-        Assert.Equal($"Area layer \"{Masked}\" changed, renamed from \"{Masked}\": name,public outputs (kind Beat; may be used in what is published).",
-            Message(new AreaLayerSavedDomainEvent(id, agency, Typed, Typed, "Beat", true, "name,public outputs", false)));
+            Message(new AreaLayerSavedDomainEvent(id, agency, Typed, null, "Beat", null, false, null, true)));
+        Assert.Equal($"Area layer \"{Masked}\" changed, renamed from \"{Masked}\": name,parent,public outputs (kind Beat; may be used in what is published; within \"{Masked}\").",
+            Message(new AreaLayerSavedDomainEvent(id, agency, Typed, Typed, "Beat", Typed, true, "name,parent,public outputs", false)));
         Assert.Equal($"Boundaries of area layer \"{Masked}\" from 2026-01-01 put in force (27 areas, 2 refused). It replaced the version of the same date. File of 2048 bytes, SHA-256 {digest}, named \"{Masked}\".",
             Message(new AreaVersionChangedDomainEvent(id, id, agency, AreaVersionChanges.Activated, Typed, new(2026, 1, 1), "GeoJson", Typed, 2048, digest, 27, 2, Guid.NewGuid())));
         Assert.Equal($"Boundaries of area layer \"Beats\" from 2026-01-01 loaded as a draft (27 areas). File of 2048 bytes, SHA-256 {digest}, named \"beats.csv\".",

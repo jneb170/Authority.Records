@@ -57957,7 +57957,7 @@
         ]
       },
       "post": {
-        "description": "Needs admin.geofile. Another agency's layer is a 404. multipart/form-data: file, format (GeoJson or AddressRanges), effectiveOn (the first day it applies, as 2026-01-31) and, for GeoJson, codeProperty, nameProperty and parentCodeProperty, the names of the properties that hold an area's code, its name and the code of the area above it. GeoJson is a FeatureCollection of polygons in longitude and latitude (WGS 84). AddressRanges is CSV with the columns StreetName, FromNumber, ToNumber, Side (Odd, Even or Both), AreaCode and City or Zip, and optionally PreDirection, StreetType, PostDirection, AreaName and ParentCode; a column of another name is refused. At most 20 MB, 2,000 areas, 100,000 points and 50,000 address ranges. 200 with the draft and what was left out of it, by feature or line (the first 200); 422 area.import-refused, with problems, when nothing of the file could be loaded; 413 for a file over the limit. Nothing is in force until the draft is activated. The demo takes no file (422 area.import-demo). A layer keeps at most 10 drafts (422 area.version-too-many-drafts). Audited: a loaded file's name, size and SHA-256, and why one was refused; never what it holds.",
+        "description": "Needs admin.geofile. Another agency's layer is a 404. multipart/form-data: file, format (GeoJson or AddressRanges), effectiveOn (the first day it applies, as 2026-01-31) and, for GeoJson, codeProperty, nameProperty and parentCodeProperty, the names of the properties that hold an area's code, its name and the code of the area above it. GeoJson is a FeatureCollection of polygons in longitude and latitude (WGS 84). AddressRanges is CSV with the columns StreetName, FromNumber, ToNumber, Side (Odd, Even or Both), AreaCode and City or Zip, and optionally PreDirection, StreetType, PostDirection, AreaName and ParentCode; a column of another name is refused. At most 20 MB, 2,000 areas, 100,000 points and 50,000 address ranges. 200 with the draft and what was left out of it, by feature or line (the first 200); 422 area.import-refused, with problems, when nothing of the file could be loaded; 413 for a file over the limit. Nothing is in force until the draft is activated. The demo takes no file (422 area.import-demo). A layer keeps at most 10 drafts (422 area.version-too-many-drafts). Audited: a loaded file's name, size and SHA-256, and that one was refused, not why; never what it holds.",
         "parameters": [
           {
             "in": "path",
@@ -58049,7 +58049,7 @@
     },
     "/api/v1/area-layers/{id}/versions/{versionId}": {
       "delete": {
-        "description": "Needs admin.geofile. Another agency's layer is a 404. One put in force is never deleted (409 area.version-not-draft): load another and put that in force. Audited.",
+        "description": "Needs admin.geofile. Another agency's layer is a 404. One put in force is never deleted (409 area.version-not-draft, or 409 concurrency when that happened at the same moment): load another and put that in force. Audited.",
         "parameters": [
           {
             "in": "path",
@@ -58093,7 +58093,7 @@
     },
     "/api/v1/area-layers/{id}/versions/{versionId}/activate": {
       "post": {
-        "description": "Needs admin.geofile. Another agency's layer is a 404. Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, 409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft. Reports already written keep the areas they have. Audited.",
+        "description": "Needs admin.geofile. Another agency's layer is a 404. Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, 409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft, and 409 concurrency means that somebody else changed the layer or its versions at the same moment. Reports already written keep the areas they have. Audited.",
         "parameters": [
           {
             "in": "path",

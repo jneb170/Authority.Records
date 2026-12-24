@@ -98,6 +98,14 @@ public sealed class AreaLayerTests
         layer.Update(AreaLayerKinds.Zone, "Zones", null, true, [layer]);
         var saved = Assert.IsType<AreaLayerSavedDomainEvent>(Assert.Single(layer.DomainEvents));
         Assert.Equal(("Zones", "Patrol beats", "kind,name,public outputs", false), (saved.LayerName, saved.PreviousLayerName, saved.ChangedFields, saved.Created));
+        Assert.Null(saved.ParentLayerName);
+
+        // Moved under another, it says which.
+        var districts = AreaLayer.Create(Jurisdiction, Agency, AreaLayerKinds.District, "Districts", null, false, []);
+        layer.ClearDomainEvents();
+        layer.Update(AreaLayerKinds.Zone, "Zones", districts.Id, true, [layer, districts]);
+        saved = Assert.IsType<AreaLayerSavedDomainEvent>(Assert.Single(layer.DomainEvents));
+        Assert.Equal(("parent", "Districts"), (saved.ChangedFields, saved.ParentLayerName));
     }
 
     [Fact]

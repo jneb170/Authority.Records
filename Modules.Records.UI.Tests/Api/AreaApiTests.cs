@@ -246,7 +246,7 @@ public sealed class AreaApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         await Problem.ReadAsync(await admin.PostAsync(versions, Form(Beats(Beat("ZULU99", "null")))), HttpStatusCode.UnprocessableEntity);
 
         var rows = await host.AuditRowsOfAsync(account.UserId);
-        // One done is its change row, which says which file it was; one refused a row of its own, which says why.
+        // One done is its change row, which says which file it was; one refused a row of its own, which says that it was.
         var refused = Assert.Single(rows, r => r.RequestName == nameof(ImportAreaVersionCommand));
         Assert.Contains("area.import-refused", refused.Payload, StringComparison.Ordinal);
         Assert.Matches("loaded as a draft \\(1 areas\\)\\. File of [0-9]+ bytes, SHA-256 [0-9a-f]{64}, named \"beats\\.geojson\"\\.", Assert.Single(rows, r => r.ActionType == "VersionLoaded").Message);

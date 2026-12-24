@@ -97,14 +97,30 @@ public enum RingPlace
     Inside,
 }
 
+/// <summary>
+/// What checking the shapes of a file may still cost, so that one made to have no end has one. It is one for the whole file: a limit for
+/// each line would let a file of many lines have it many times over.
+/// </summary>
+public sealed class AreaCheckBudget(CancellationToken cancellationToken = default)
+{
+    /// <summary>Sides compared: some seconds' work, and a thousand for each point of the largest file.</summary>
+    public const long Most = 100_000_000;
+
+    private long _spent;
+
+    public void Spend(long comparisons)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if ((_spent += comparisons) > Most)
+            throw new AreaImportRefusedException("The lines of the file's shapes are too tangled to be checked. Simplify the layer in your GIS.");
+    }
+}
+
 /// <summary>The arithmetic of area shapes (roadmap 1.12, D15, D16), on a flat map of degrees: pure, the same answer every time.</summary>
 public static class AreaGeometry
 {
     /// <summary>Two points nearer than this in degrees, a tenth of a millimeter, are one: far below what a coordinate is kept to.</summary>
     private const double Same = 1e-9;
-
-    /// <summary>Sides compared for one ring: some seconds' work, and hundreds of times what a real boundary needs.</summary>
-    private const long MaxComparisons = 500_000_000;
 
     /// <summary>The area that holds a point: of several, as on an edge they share, the one whose code sorts first.</summary>
     public static T? FirstHolding<T>(IEnumerable<T> areas, Func<T, string> codeOf, Func<T, AreaShape> shapeOf, double latitude, double longitude)
@@ -136,11 +152,12 @@ public static class AreaGeometry
     /// <summary>
     /// Whether a ring lies outside another, by its first point that is not on the other's edge. One that is on the edge all round does not.
     /// </summary>
-    public static bool LiesOutside(IReadOnlyList<AreaPoint> ring, IReadOnlyList<AreaPoint> other, CancellationToken cancellationToken = default)
+    public static bool LiesOutside(IReadOnlyList<AreaPoint> ring, IReadOnlyList<AreaPoint> other, AreaCheckBudget budget)
     {
         foreach (var point in ring)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            // Placing a point by a side is an eighth of the work of comparing two sides.
+            budget.Spend(other.Count / 8 + 1);
             if (PlaceIn(other, point) is var place and not RingPlace.OnEdge)
                 return place == RingPlace.Outside;
         }
@@ -148,15 +165,14 @@ public static class AreaGeometry
     }
 
     /// <summary>
-    /// True when the ring crosses itself between its points, as a bowtie does, or goes back over a line it has drawn. One that meets itself
-    /// only at a point of its own does not, whether it touches there or passes through: two squares that share a corner can be drawn either
-    /// way, and they are the same area.
+    /// True when the ring crosses itself, between its points as a bowtie does or at one of them, or goes back over a line it has drawn. One
+    /// that only touches itself at a point does not: no part of it is drawn twice, and which side of it a point is on is still plain.
     /// </summary>
     /// <remarks>
     /// Each side is compared with those it lies beside along one axis, the one along which fewer do, so a real boundary of a hundred
-    /// thousand points is checked in one pass. A ring too tangled for that (<see cref="MaxComparisons"/>) counts as one that crosses itself.
+    /// thousand points is checked in one pass.
     /// </remarks>
-    public static bool CrossesItself(IReadOnlyList<AreaPoint> ring, CancellationToken cancellationToken = default)
+    public static bool CrossesItself(IReadOnlyList<AreaPoint> ring, AreaCheckBudget budget)
     {
         var sides = ring.Count - 1;
         for (var i = 0; i < sides; i++)
@@ -174,21 +190,18 @@ public static class AreaGeometry
         }
         Array.Sort((double[])starts.Clone(), order);
 
-        long comparisons = 0;
         for (var a = 0; a < sides; a++)
         {
-            if (a % 256 == 0)
-                cancellationToken.ThrowIfCancellationRequested();
             var i = order[a];
-            for (var b = a + 1; b < sides && starts[order[b]] <= ends[i] + Same; b++)
+            var b = a + 1;
+            for (; b < sides && starts[order[b]] <= ends[i] + Same; b++)
             {
-                if (++comparisons > MaxComparisons)
-                    return true;
                 var j = order[b];
                 var apart = Math.Abs(i - j);
-                if (apart != 1 && apart != sides - 1 && Cross(ring[i], ring[i + 1], ring[j], ring[j + 1]))
+                if (apart != 1 && apart != sides - 1 && Cross(ring, i, j, budget))
                     return true;
             }
+            budget.Spend(b - a);
         }
         return false;
     }
@@ -219,25 +232,71 @@ public static class AreaGeometry
         return on <= back ? Side(middle, from, to) == 0 : Side(middle, to, from) == 0;
     }
 
-    /// <summary>Two lines cross at a point that is an end of neither, or lie on each other for some length.</summary>
-    private static bool Cross(AreaPoint a, AreaPoint b, AreaPoint c, AreaPoint d)
+    /// <summary>
+    /// Two sides, given by the points they start at, cross or lie on each other for some length, or the ring passes at the start of one
+    /// through the other.
+    /// </summary>
+    private static bool Cross(IReadOnlyList<AreaPoint> ring, int one, int other, AreaCheckBudget budget)
     {
+        var (a, b, c, d) = (ring[one], ring[one + 1], ring[other], ring[other + 1]);
         if (Math.Max(a.Longitude, b.Longitude) < Math.Min(c.Longitude, d.Longitude) - Same
             || Math.Max(c.Longitude, d.Longitude) < Math.Min(a.Longitude, b.Longitude) - Same
             || Math.Max(a.Latitude, b.Latitude) < Math.Min(c.Latitude, d.Latitude) - Same
             || Math.Max(c.Latitude, d.Latitude) < Math.Min(a.Latitude, b.Latitude) - Same)
             return false;
         var (cSide, dSide) = (Side(a, b, c), Side(a, b, d));
+        if (cSide * dSide > 0)
+            return false;
         var (aSide, bSide) = (Side(c, d, a), Side(c, d, b));
+        if (aSide * bSide > 0)
+            return false;
         if (cSide * dSide < 0 && aSide * bSide < 0)
             return true;
-        if ((cSide, dSide, aSide, bSide) != (0, 0, 0, 0))
-            return false;
+        if ((cSide, dSide, aSide, bSide) == (0, 0, 0, 0))
+        {
+            // On one line: they share more than a point when they overlap along it.
+            Func<AreaPoint, double> along = Math.Abs(b.Longitude - a.Longitude) >= Math.Abs(b.Latitude - a.Latitude) ? p => p.Longitude : p => p.Latitude;
+            if (Math.Min(Math.Max(along(a), along(b)), Math.Max(along(c), along(d)))
+                - Math.Max(Math.Min(along(a), along(b)), Math.Min(along(c), along(d))) > Same)
+                return true;
+        }
+        // They touch. The points they end at are the starts of the next sides, and are looked at with those.
+        budget.Spend(20);
+        return (aSide == 0 && PassesThrough(ring, one, other)) || (cSide == 0 && PassesThrough(ring, other, one));
+    }
 
-        // On one line: they share more than a point when they overlap along it.
-        Func<AreaPoint, double> along = Math.Abs(b.Longitude - a.Longitude) >= Math.Abs(b.Latitude - a.Latitude) ? p => p.Longitude : p => p.Latitude;
-        return Math.Min(Math.Max(along(a), along(b)), Math.Max(along(c), along(d)))
-               - Math.Max(Math.Min(along(a), along(b)), Math.Min(along(c), along(d))) > Same;
+    /// <summary>
+    /// The ring goes, at the start of one of its sides, from one side of another to the other. Where both start at that point, it does when
+    /// just one of the two lines the second makes there lies between the two the first makes.
+    /// </summary>
+    private static bool PassesThrough(IReadOnlyList<AreaPoint> ring, int at, int line)
+    {
+        var (point, start, end) = (ring[at], ring[line], ring[line + 1]);
+        if (point == end || !IsOn(start, end, point))
+            return false;
+        var (before, after) = (Before(at), ring[at + 1]);
+        return point == start
+            ? IsBetween(point, before, after, Before(line)) != IsBetween(point, before, after, end)
+            : Side(start, end, before) * Side(start, end, after) < 0;
+
+        AreaPoint Before(int index) => ring[index == 0 ? ring.Count - 2 : index - 1];
+    }
+
+    /// <summary>Seen from a point, and turning left, a third comes after the first and before the second.</summary>
+    private static bool IsBetween(AreaPoint from, AreaPoint first, AreaPoint second, AreaPoint third) =>
+        Turn(from, first, second) > 0
+            ? Turn(from, first, third) > 0 && Turn(from, third, second) > 0
+            : !(Turn(from, second, third) >= 0 && Turn(from, third, first) >= 0);
+
+    /// <summary>
+    /// 1 when one turns left from the first point to the second, seen from another, -1 for right, 0 when they are on one line with it. In
+    /// decimal, which holds the decimals of a coordinate exactly: two lines can leave a point a hair apart.
+    /// </summary>
+    private static int Turn(AreaPoint from, AreaPoint first, AreaPoint second)
+    {
+        var (longitude, latitude) = ((decimal)from.Longitude, (decimal)from.Latitude);
+        return Math.Sign(((decimal)first.Longitude - longitude) * ((decimal)second.Latitude - latitude)
+                         - ((decimal)first.Latitude - latitude) * ((decimal)second.Longitude - longitude));
     }
 
     /// <summary>Which side of the line through two points a third is on: 1, -1, or 0 when it is on the line.</summary>

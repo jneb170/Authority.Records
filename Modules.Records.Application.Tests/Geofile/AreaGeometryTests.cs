@@ -106,26 +106,57 @@ public sealed class AreaGeometryTests
     [Fact]
     public void A_bowtie_crosses_itself_and_a_plain_shape_does_not()
     {
-        Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (2, 2), (2, 0), (0, 2))));
-        Assert.False(AreaGeometry.CrossesItself(Square(0, 0, 1)));
-        Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (3, 0), (3, 3), (2, 3), (2, 1), (1, 1), (1, 3), (0, 3))));
+        Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (2, 2), (2, 0), (0, 2)), new()));
+        Assert.False(AreaGeometry.CrossesItself(Square(0, 0, 1), new()));
+        Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (3, 0), (3, 3), (2, 3), (2, 1), (1, 1), (1, 3), (0, 3)), new()));
     }
 
     [Fact]
     public void A_shape_that_runs_back_over_itself_is_refused_and_one_that_touches_itself_at_a_point_is_not()
     {
         // A spike out and back along one line, with and without points on the way.
-        Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (1, 0), (1, 1), (1, 2), (1, 1), (0, 1))));
-        Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (1, 0), (1, 2), (1, 1), (0, 1))));
+        Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (1, 0), (1, 1), (1, 2), (1, 1), (0, 1)), new()));
+        Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (1, 0), (1, 2), (1, 1), (0, 1)), new()));
         // Two sides on one line for some length, far apart in the ring.
-        Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (4, 0), (4, 1), (3, 1), (3, 0), (2, 0), (2, 1), (0, 1))));
+        Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (4, 0), (4, 1), (3, 1), (3, 0), (2, 0), (2, 1), (0, 1)), new()));
         // Two squares that meet in one corner, drawn in one line.
-        Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (1, 0), (1, 1), (2, 1), (2, 2), (1, 2), (1, 1), (0, 1))));
-        // The same two, the line passing through the corner instead of turning at it, and through a point that only one of the lines has.
-        Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (1, 0), (1, 1), (1, 2), (2, 2), (2, 1), (1, 1), (0, 1))));
-        Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (10, 0), (10, 5), (5, 5), (5, 0), (5, -5), (0, -5))));
+        Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (1, 0), (1, 1), (2, 1), (2, 2), (1, 2), (1, 1), (0, 1)), new()));
+        // One that comes to the middle of another of its sides and turns back.
+        Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (4, 0), (4, 2), (2, 0), (0, 2)), new()));
         // Points along a straight side are no fault.
-        Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (1, 0), (2, 0), (3, 0), (3, 1), (0, 1))));
+        Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (1, 0), (2, 0), (3, 0), (3, 1), (0, 1)), new()));
+    }
+
+    /// <summary>Its points hide none of these: what such a line draws twice would be outside the area, and nothing would say so.</summary>
+    [Fact]
+    public void A_shape_that_crosses_itself_at_one_of_its_points_is_refused()
+    {
+        // Two squares that meet in one corner, the line going straight on there; in every order of its points, and the other way round.
+        (double, double)[] squares = [(0, 0), (1, 0), (1, 1), (1, 2), (2, 2), (2, 1), (1, 1), (0, 1)];
+        for (var first = 0; first < squares.Length; first++)
+        {
+            (double, double)[] turned = [.. squares[first..], .. squares[..first]];
+            Assert.True(AreaGeometry.CrossesItself(Ring(turned), new()));
+            Assert.True(AreaGeometry.CrossesItself(Ring([.. turned.Reverse()]), new()));
+        }
+        // Through the middle of a side, at a point that side does not have.
+        Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (10, 0), (10, 5), (5, 5), (5, 0), (5, -5), (0, -5)), new()));
+        // A bowtie with a point where it crosses, once and twice.
+        Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (1, 1), (2, 2), (2, 0), (0, 2)), new()));
+        Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (1, 1), (2, 2), (2, 0), (1, 1), (0, 2)), new()));
+        // The square in the middle is drawn twice.
+        Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (2, 0), (2, 1), (1, 1), (1, 3), (3, 3), (3, 1), (2, 1), (2, 2), (1, 2), (0, 2)), new()));
+    }
+
+    [Fact]
+    public void Many_corners_at_one_point_are_no_crossing_and_one_out_of_turn_is()
+    {
+        // Petals round one point, drawn one after another; then with two of them in the other order, none lying on another.
+        static (double, double) At(double degrees) => (Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180));
+        var petals = Enumerable.Range(0, 12).SelectMany(n => new[] { (0d, 0d), At(n * 30), At(n * 30 + 20) }).ToArray();
+
+        Assert.False(AreaGeometry.CrossesItself(Ring(petals), new()));
+        Assert.True(AreaGeometry.CrossesItself(Ring([.. petals[..3], .. petals[6..9], .. petals[3..6], .. petals[9..]]), new()));
     }
 
     [Fact]
@@ -140,10 +171,10 @@ public sealed class AreaGeometryTests
             points[i] = (radius * Math.Cos(angle), radius * Math.Sin(angle));
         }
 
-        Assert.False(AreaGeometry.CrossesItself(Ring(points)));
+        Assert.False(AreaGeometry.CrossesItself(Ring(points), new()));
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
-        Assert.Throws<OperationCanceledException>(() => AreaGeometry.CrossesItself(Ring(points), cancelled.Token));
+        Assert.Throws<OperationCanceledException>(() => AreaGeometry.CrossesItself(Ring(points), new(cancelled.Token)));
     }
 
     [Fact]

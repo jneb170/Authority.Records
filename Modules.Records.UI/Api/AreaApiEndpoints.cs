@@ -82,7 +82,7 @@ public static class AreaApiEndpoints
                 + string.Create(CultureInfo.InvariantCulture, $"At most {AreaFileLimits.MaxMegabytes} MB, {AreaFileLimits.MaxAreas:N0} areas, {AreaFileLimits.MaxVertices:N0} points and {AreaFileLimits.MaxAddressRanges:N0} address ranges. ")
                 + $"200 with the draft and what was left out of it, by feature or line (the first {AreaFileLimits.MaxProblemsListed}); 422 area.import-refused, with problems, when nothing "
                 + "of the file could be loaded; 413 for a file over the limit. Nothing is in force until the draft is activated. The demo takes no file "
-                + $"(422 area.import-demo). A layer keeps at most {ImportAreaVersionHandler.MaxDrafts} drafts (422 area.version-too-many-drafts). Audited: a loaded file's name, size and SHA-256, and why one was refused; never what it holds.");
+                + $"(422 area.import-demo). A layer keeps at most {ImportAreaVersionHandler.MaxDrafts} drafts (422 area.version-too-many-drafts). Audited: a loaded file's name, size and SHA-256, and that one was refused, not why; never what it holds.");
 
         layers.MapGet("/{id:guid}/versions/{versionId:guid}/areas", (Guid id, Guid versionId, bool? geometry, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetAreasQuery(id, versionId, geometry ?? false), ct))
@@ -99,7 +99,8 @@ public static class AreaApiEndpoints
             .WithSummary("Put a draft in force from its date")
             .WithDescription(Changes + "Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, "
                 + "409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 "
-                + "area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft. Reports already written keep the areas they have. Audited.");
+                + "area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft, and 409 "
+                + "concurrency means that somebody else changed the layer or its versions at the same moment. Reports already written keep the areas they have. Audited.");
 
         layers.MapDelete("/{id:guid}/versions/{versionId:guid}", async (Guid id, Guid versionId, ISender sender, CancellationToken ct) =>
             {
@@ -109,7 +110,7 @@ public static class AreaApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithSummary("Delete a draft")
-            .WithDescription(Changes + "One put in force is never deleted (409 area.version-not-draft): load another and put that in force. Audited.");
+            .WithDescription(Changes + "One put in force is never deleted (409 area.version-not-draft, or 409 concurrency when that happened at the same moment): load another and put that in force. Audited.");
 
         return layers;
     }

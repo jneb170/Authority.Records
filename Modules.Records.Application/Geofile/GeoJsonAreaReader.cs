@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Unicode;
 using Modules.Records.Domain.Entities.Areas;
@@ -25,20 +26,23 @@ public static class GeoJsonAreaReader
     {
         ArgumentNullException.ThrowIfNull(names);
         using var json = Parse(content);
+        if (HasHalfACharacter(content.Span))
+            throw new AreaImportRefusedException("A text of the file holds half of an escaped character, which nothing can read. Export the layer from your GIS again.");
+        var budget = new AreaCheckBudget(cancellationToken);
         var root = json.RootElement;
         if (root.ValueKind != JsonValueKind.Object || Text(root, "type") != "FeatureCollection"
-            || !TryMember(root, "features", out var features) || features.ValueKind != JsonValueKind.Array)
+            || !root.TryGetProperty("features", out var features) || features.ValueKind != JsonValueKind.Array)
             throw new AreaImportRefusedException("The file is not a GeoJSON feature collection. Export the layer from your GIS as GeoJSON (RFC 7946).");
-        if (TryMember(root, "crs", out var crs) && crs.ValueKind != JsonValueKind.Null && !IsWgs84(crs))
+        if (root.TryGetProperty("crs", out var crs) && crs.ValueKind != JsonValueKind.Null && !IsWgs84(crs))
             throw new AreaImportRefusedException("The file says that its coordinates are not WGS 84. Export it again as WGS 84 (EPSG:4326), in degrees.");
         var count = features.GetArrayLength();
         if (count == 0)
             throw new AreaImportRefusedException("The file holds no feature.");
         if (count > AreaFileLimits.MaxAreas)
             throw new AreaImportRefusedException($"The file holds more than {AreaFileLimits.MaxAreas:N0} features, the most a version can. Merge the parts of each area into one feature, or simplify the layer.");
-        RequireProperty(features, names.Code, "code");
-        RequireProperty(features, names.Name, "name");
-        RequireProperty(features, names.ParentCode, "parent area's code");
+        RequireProperty(features, names.Code, "code", cancellationToken);
+        RequireProperty(features, names.Name, "name", cancellationToken);
+        RequireProperty(features, names.ParentCode, "parent area's code", cancellationToken);
 
         var vertices = 0;
         var read = new List<(int Number, AreaContent Area)>();
@@ -52,7 +56,7 @@ public static class GeoJsonAreaReader
             var code = Value(feature, names.Code);
             if (code is not null)
                 uses[code] = uses.GetValueOrDefault(code) + 1;
-            var (area, problem) = ReadFeature(feature, code, names, ref vertices, cancellationToken);
+            var (area, problem) = ReadFeature(feature, code, names, ref vertices, budget);
             if (area is null)
                 refused.Add(new(number, problem!));
             else
@@ -90,22 +94,56 @@ public static class GeoJsonAreaReader
         }
     }
 
+    /// <summary>
+    /// Whether a text or a name in the file, JSON already, holds one half of a character written in two ("\uD83D" alone). Reading such a one,
+    /// or looking up a name beside it, throws, and a file of millions of them would keep the server throwing.
+    /// </summary>
+    private static bool HasHalfACharacter(ReadOnlySpan<byte> json)
+    {
+        while (json.IndexOf((byte)'\\') is var at and >= 0)
+        {
+            json = json[(at + 1)..];
+            if (json[0] != 'u')
+            {
+                json = json[1..];
+                continue;
+            }
+            var unit = Unit(json);
+            json = json[5..];
+            if (!char.IsSurrogate(unit))
+                continue;
+            if (!char.IsHighSurrogate(unit) || !json.StartsWith("\\u"u8) || !char.IsLowSurrogate(Unit(json[1..])))
+                return true;
+            json = json[6..];
+        }
+        return false;
+
+        static char Unit(ReadOnlySpan<byte> escape) => (char)ushort.Parse(escape[1..5], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+    }
+
     private static bool IsWgs84(JsonElement crs) =>
-        crs.ValueKind == JsonValueKind.Object && TryMember(crs, "properties", out var properties) && properties.ValueKind == JsonValueKind.Object
+        crs.ValueKind == JsonValueKind.Object && crs.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object
         && Text(properties, "name") is { } name && Wgs84.Contains(name.Trim());
 
     /// <summary>A property nobody has is a mistyped name, which would otherwise refuse every feature or leave every name out unsaid.</summary>
-    private static void RequireProperty(JsonElement features, string? property, string what)
+    private static void RequireProperty(JsonElement features, string? property, string what, CancellationToken cancellationToken)
     {
-        if (property is not null && !features.EnumerateArray().Any(f => Property(f, property) is not null))
-            throw new AreaImportRefusedException($"No feature of the file has the property you named for the {what}. Look up its name in your GIS.");
+        if (property is null)
+            return;
+        foreach (var feature in features.EnumerateArray())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Property(feature, property) is not null)
+                return;
+        }
+        throw new AreaImportRefusedException($"No feature of the file has the property you named for the {what}. Look up its name in your GIS.");
     }
 
     private static (AreaContent? Area, string? Problem) ReadFeature(
-        JsonElement feature, string? code, AreaPropertyNames names, ref int vertices, CancellationToken cancellationToken)
+        JsonElement feature, string? code, AreaPropertyNames names, ref int vertices, AreaCheckBudget budget)
     {
         // The shape first, so that the points of a feature refused for its code count toward the most a file may hold.
-        var (shape, problem) = ReadShape(feature, ref vertices, cancellationToken);
+        var (shape, problem) = ReadShape(feature, ref vertices, budget);
         if (shape is null)
             return (null, problem);
         if (Area.CodeRefusal(code) is { } codeRefusal)
@@ -119,14 +157,14 @@ public static class GeoJsonAreaReader
         return (new(code!, name, parentCode, shape.ToGeoJson(), shape.Box), null);
     }
 
-    private static (AreaShape? Shape, string? Problem) ReadShape(JsonElement feature, ref int vertices, CancellationToken cancellationToken)
+    private static (AreaShape? Shape, string? Problem) ReadShape(JsonElement feature, ref int vertices, AreaCheckBudget budget)
     {
-        if (feature.ValueKind != JsonValueKind.Object || !TryMember(feature, "geometry", out var geometry) || geometry.ValueKind != JsonValueKind.Object)
+        if (feature.ValueKind != JsonValueKind.Object || !feature.TryGetProperty("geometry", out var geometry) || geometry.ValueKind != JsonValueKind.Object)
             return (null, "It has no shape.");
         var type = Text(geometry, "type");
         if (type is not ("Polygon" or "MultiPolygon"))
             return (null, "Its shape is not a polygon.");
-        if (!TryMember(geometry, "coordinates", out var coordinates) || coordinates.ValueKind != JsonValueKind.Array || coordinates.GetArrayLength() == 0)
+        if (!geometry.TryGetProperty("coordinates", out var coordinates) || coordinates.ValueKind != JsonValueKind.Array || coordinates.GetArrayLength() == 0)
             return (null, "Its shape has no coordinates.");
 
         var polygons = new List<AreaPolygon>();
@@ -147,10 +185,10 @@ public static class GeoJsonAreaReader
             if (problem is null)
                 polygons.Add(new(rings));
         }
-        if (problem is null && polygons.SelectMany(p => p.Rings).Any(r => AreaGeometry.CrossesItself(r, cancellationToken)))
-            problem = "A line of its shape crosses itself, runs back over itself, or is too tangled to check. Repair the shape in your GIS.";
+        if (problem is null && polygons.SelectMany(p => p.Rings).Any(r => AreaGeometry.CrossesItself(r, budget)))
+            problem = "A line of its shape crosses itself or runs back over itself. Repair the shape in your GIS.";
         // Two parts written as one polygon: the second would be a hole in nothing, and the area would lack that part unsaid.
-        if (problem is null && polygons.Any(p => p.Rings.Skip(1).Any(hole => AreaGeometry.LiesOutside(hole, p.Rings[0], cancellationToken))))
+        if (problem is null && polygons.Any(p => p.Rings.Skip(1).Any(hole => AreaGeometry.LiesOutside(hole, p.Rings[0], budget))))
             problem = "It has a hole that lies outside it. Parts of one area that lie apart are written as a MultiPolygon: repair the shape in your GIS.";
         return problem is null ? (new AreaShape(polygons), null) : (null, problem);
     }
@@ -195,9 +233,9 @@ public static class GeoJsonAreaReader
             return null;
         var text = value.ValueKind switch
         {
-            JsonValueKind.String => Unescaped(value.GetString),
+            JsonValueKind.String => value.GetString(),
             JsonValueKind.Number => value.TryGetDecimal(out var number) && number == decimal.Truncate(number)
-                ? decimal.Truncate(number).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                ? decimal.Truncate(number).ToString(CultureInfo.InvariantCulture)
                 : value.GetRawText(),
             _ => null,
         };
@@ -206,50 +244,16 @@ public static class GeoJsonAreaReader
 
     private static JsonElement? Property(JsonElement feature, string property)
     {
-        if (feature.ValueKind != JsonValueKind.Object || !TryMember(feature, "properties", out var properties) || properties.ValueKind != JsonValueKind.Object)
+        if (feature.ValueKind != JsonValueKind.Object || !feature.TryGetProperty("properties", out var properties) || properties.ValueKind != JsonValueKind.Object)
             return null;
-        if (TryMember(properties, property, out var exact))
+        if (properties.TryGetProperty(property, out var exact))
             return exact;
         foreach (var one in properties.EnumerateObject())
-            if (string.Equals(Unescaped(() => one.Name), property, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(one.Name, property, StringComparison.OrdinalIgnoreCase))
                 return one.Value;
         return null;
     }
 
-    /// <summary>
-    /// A member of an object by its name. Looking one up refuses the whole object when another member's name holds half of an escaped
-    /// character, so such an object is gone through name by name, and that member is no one's.
-    /// </summary>
-    private static bool TryMember(JsonElement element, string name, out JsonElement value)
-    {
-        try
-        {
-            return element.TryGetProperty(name, out value);
-        }
-        catch (InvalidOperationException) when (element.ValueKind == JsonValueKind.Object)
-        {
-            value = default;
-            var found = false;
-            foreach (var one in element.EnumerateObject())
-                if (Unescaped(() => one.Name) == name)
-                    (value, found) = (one.Value, true);
-            return found;
-        }
-    }
-
-    /// <summary>A text of the file, or null for one that is no text: half of an escaped character, which reading it refuses.</summary>
-    private static string? Unescaped(Func<string?> read)
-    {
-        try
-        {
-            return read();
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
-    }
-
     private static string? Text(JsonElement element, string property) =>
-        TryMember(element, property, out var value) && value.ValueKind == JsonValueKind.String ? Unescaped(value.GetString) : null;
+        element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }
