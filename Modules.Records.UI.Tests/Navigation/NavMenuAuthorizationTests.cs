@@ -101,8 +101,8 @@ public sealed partial class NavMenuAuthorizationTests
 
             if (m.Groups["href"].Success)
                 result.Add((m.Groups["href"].Value, stack.Count > 0 ? stack.Peek() : null));
-            // A plain link to the React app counts when it is a removed page's screen; the footer's "/app/" is no page's.
-            if (m.Groups["app"].Success && RedirectTargets().ContainsKey(m.Groups["app"].Value))
+            // A plain link to the React app counts when it is a removed page's screen or one of Super's own; the footer's "/app/" is no page's.
+            if (m.Groups["app"].Success && (RedirectTargets().ContainsKey(m.Groups["app"].Value) || SupersScreens.Contains(m.Groups["app"].Value)))
                 result.Add((m.Groups["app"].Value, stack.Count > 0 ? stack.Peek() : null));
         }
 
@@ -170,9 +170,14 @@ public sealed partial class NavMenuAuthorizationTests
 
         foreach (var (target, roles) in RedirectTargets())
             map[target] = roles;
+        foreach (var screen in SupersScreens)
+            map[screen] = RolesFor(Permissions.SuperJurisdictions).ToArray();
 
         return map;
     }
+
+    /// <summary>The React screens that never were a classic page, for Super alone: the notice for every agency (roadmap 1.6) and former administrators (3.11 PR 13c).</summary>
+    private static readonly string[] SupersScreens = ["/app/installation-notice", "/app/former-administrators"];
 
     /// <summary>
     /// Each React screen a classic address redirects to without a choice, with the roles the address admits (the
@@ -199,6 +204,14 @@ public sealed partial class NavMenuAuthorizationTests
         Assert.Contains("/app/cases", hrefs);
         Assert.Contains("/app/locations", hrefs);
         Assert.DoesNotContain(hrefs, h => h.TrimStart('/') is "incidents" or "arrests" or "citations" or "cases" or "locations");
+    }
+
+    [Fact]
+    public void Supers_own_React_screens_are_offered_to_Super_alone()
+    {
+        var links = ParseNavLinks(File.ReadAllText(FindNavMenuPath()));
+        foreach (var screen in SupersScreens)
+            Assert.Equal([RoleNames.Super], Assert.Single(links, l => l.Href == screen).Roles!);
     }
 
     [Fact]

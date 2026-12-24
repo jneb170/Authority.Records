@@ -158,7 +158,8 @@ public static class UserApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete, unread and for good, the narrative templates somebody who has left kept for themselves")
             .WithDescription("Needs admin.users. 422 narrative-template.still-writes while the person still writes reports (as for the GET); 403 forbidden for a user whose roles "
-                + "grant more than you hold in their agencies, 403 DemoAccount for a demo account while the demo runs. Narratives already written from them are not changed. 404 as for GET.");
+                + "grant more than you hold in their agencies, 403 DemoAccount for a demo account while the demo runs; 409 concurrency when one changes at the same moment: then none "
+                + "is deleted. Narratives already written from them are not changed. 404 as for GET.");
 
         users.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
             {

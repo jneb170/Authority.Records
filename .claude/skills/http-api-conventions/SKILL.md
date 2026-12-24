@@ -40,6 +40,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - charges
 - agency settings (1.26) and the settings and user names the React screens read
 - the notice for every agency (1.6 PR 5: `/installation/maintenance-notice`, and Super's `/installation/maintenance-notice/setting`)
+- the narrative templates of jurisdiction administrators who have left (3.11 PR 13c: Super's `/installation/former-administrators/narrative-templates`, a list of counts, and a delete per person, 422 `narrative-template.still-writes`)
 - the region's settings (3.11 PR 5: `/region/settings`, `/region/settings/{key}` and its `/preview`) and its picklists (3.11 PR 12: `/region/picklists`, `/region/picklists/{type}` and its `/preview`; an agency's change to a list the region locked is a 422 `picklist.region-locked`); a jurisdiction admin only
 - the agency's modules
 - the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`; 1.3R PR 3a: custom and retired roles, `?includeRetired=`, `POST /roles`, `PUT /roles/{role}`, `/roles/{role}/retire` and `/reinstate`, `confirmRestrictedAccess` and the `confirmation-required`, `role-retired` and `role-in-use` codes; 3.11 PR 10: the order of the roles and the settings of a role, `/roles/settings`, `/roles/order`, `/roles/{role}/settings/{key}`)

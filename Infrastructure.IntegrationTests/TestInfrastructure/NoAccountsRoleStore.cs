@@ -15,6 +15,9 @@ public sealed class NoAccountsRoleStore : IUserRoleStore
     public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<UserRoleAccount>>([]);
 
+    public Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<AccountWithoutHomeAgency>>([]);
+
     public Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
         Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default) =>
         throw new InvalidOperationException("This harness has no accounts database to give roles in.");

@@ -88,7 +88,8 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 // its session is locked (GET /api/v1/auth/session answered here) and renders the lock screen as it would at the lock.
 // regionAdmin gives the page a region administrator's permission and answers the region's routes from region-settings.json,
 // region-picklists.json and region-narrative-templates.json (roadmap 3.11 PR 6): the demo has no such account. notices answers both maintenance notices, so both banners show, and
-// gives the page Super's permission to set the one for every agency (roadmap 1.6, D32). Record numbers are the fresh-database seed (see run-demo skill).
+// gives the page Super's permission to set the one for every agency (roadmap 1.6, D32); it answers the list of former administrators
+// too (roadmap 3.11 PR 13c). Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
@@ -241,6 +242,9 @@ const DEFAULT_PAGES = [
     // question before the notice is taken away.
     { route: '/app/installation-notice', notices: true, waitFor: 'button:has-text("Take the notice away")', as: 'installation notice' },
     { route: '/app/installation-notice', notices: true, clicks: ['button:has-text("Take the notice away")'], waitFor: '[role="alertdialog"]', as: 'take the notice away question' },
+    // Who was a jurisdiction administrator and left narrative templates (roadmap 3.11 PR 13c), and the question before a delete.
+    { route: '/app/former-administrators', notices: true, waitFor: 'button:has-text("Delete")', as: 'former administrators' },
+    { route: '/app/former-administrators', notices: true, clicks: ['button:has-text("Delete")'], waitFor: '[role="alertdialog"]', as: 'delete templates question' },
     // The region's settings (roadmap 3.11 PR 6): the list, the form, and the review that names the agencies.
     { route: '/app/region/settings', regionAdmin: true, waitFor: 'h3:has-text("Idle lock")' },
     { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Change"):has-text("Idle lock")'], waitFor: '[role="dialog"]', as: 'region setting dialog' },
@@ -573,8 +577,10 @@ async function stopActingAsRegionAdmin(page) {
 }
 
 // Both maintenance notices, for `notices` entries, answered here so that no other page of the crawl shows them, and the
-// permission Super sets the installation's with, which no account the crawl signs in with holds. Nothing is saved.
-const NOTICE_ROUTES = ['**/api/v1/auth/me', '**/api/v1/agency/maintenance-notice', '**/api/v1/installation/maintenance-notice', '**/api/v1/installation/maintenance-notice/setting'];
+// permission Super sets the installation's with, which no account the crawl signs in with holds; with it, the former
+// administrators who left templates. Nothing is saved.
+const NOTICE_ROUTES = ['**/api/v1/auth/me', '**/api/v1/agency/maintenance-notice', '**/api/v1/installation/maintenance-notice', '**/api/v1/installation/maintenance-notice/setting',
+  '**/api/v1/installation/former-administrators/narrative-templates'];
 async function showNotices(page) {
   const agency = { message: 'Our report room is closed for painting on Friday.', atUtc: '2099-01-09T15:00:00Z' };
   const installation = { message: 'A new version is installed tonight. Save your work before then: pages reload and typing is lost.', atUtc: '2099-01-10T04:00:00Z' };
@@ -587,6 +593,9 @@ async function showNotices(page) {
   await page.route(NOTICE_ROUTES[2], (route) => route.fulfill({ json: installation }));
   await page.route(NOTICE_ROUTES[3], (route) => route.fulfill({
     json: { ...installation, setAtUtc: '2026-12-22T15:30:00Z', setBy: 'Sam Super', version: '00000000-0000-0000-0000-000000000001' },
+  }));
+  await page.route(NOTICE_ROUTES[4], (route) => route.fulfill({
+    json: [{ userId: '00000000-0000-0000-0000-000000000002', name: 'Lee Marsh', email: 'lee.marsh@region.example', jurisdiction: 'Travis County', count: 3 }],
   }));
 }
 async function stopShowingNotices(page) {
