@@ -177,7 +177,9 @@ public sealed class CopiedAddressWordsTests
             Assert.Equal("AtTimeOfName.PrimaryAddress.Address",
                 Assert.Single(Assert.Throws<ValidationException>(() => Kept(stored, Sent(sent, Home))).Errors).PropertyName);
         // With no street in it, by its other words, however common they are.
-        Assert.Throws<ValidationException>(() => Kept(Copy("Quellinger's trailer, Plano", Home), Sent("Trailer, Plano", Home)));
+        // With no code of its own: the audit log lists an arrest's refused save to those who may not know that a name is hidden in it.
+        Assert.Null(Assert.Single(Assert.Throws<ValidationException>(
+            () => Kept(Copy("Quellinger's trailer, Plano", Home), Sent("Trailer, Plano", Home))).Errors).ErrorCode);
     }
 
     [Fact]
