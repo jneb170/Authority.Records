@@ -44,6 +44,7 @@ import {
   saveFamilyViolence,
   saysMore,
   sectionLabels,
+  stillOnReport,
   toRequest,
   typedFrom,
   victimKey,
@@ -361,7 +362,8 @@ function SectionForm({
   // newest read's, so that a person added to the report while the form is open is offered.
   const [begun, setBegun] = useState(newest);
   const base: FamilyViolence = { ...begun, people: newest.people };
-  const [typed, setTyped] = useState<TypedSection>(() => typedFrom(newest));
+  const [entered, setTyped] = useState<TypedSection>(() => typedFrom(newest));
+  const typed = stillOnReport(base, entered);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [other, setOther] = useState<string[]>([]);
   const [failed, setFailed] = useState(0);
@@ -382,7 +384,11 @@ function SectionForm({
   useEffect(() => {
     tellDraft.current = onDraft;
   });
-  useEffect(() => tellDraft.current(changed), [changed]);
+  useEffect(() => {
+    tellDraft.current(changed);
+    // The form can go with the whole section (the report deleted elsewhere): what it held on the screen goes too.
+    return () => tellDraft.current(false);
+  }, [changed]);
   // The button that opened the form is gone: its first question takes the focus.
   useEffect(() => {
     document.getElementById(fieldId(formId, 'answer'))?.focus();

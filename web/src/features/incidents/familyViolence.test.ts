@@ -7,6 +7,7 @@ import {
   pointState,
   refusedFields,
   saysMore,
+  stillOnReport,
   toRequest,
   typedFrom,
   victimKey,
@@ -126,6 +127,14 @@ describe('who is listed', () => {
     expect(typed.listed).toEqual([harlow, child, witness]);
     expect(toRequest(record, typed).victims?.[0]).toMatchObject({ breathingImpeded: true, injury: 'Visible' });
   });
+});
+
+it('leaves out a victim taken off the report while the form is open, and takes that for no input', () => {
+  const read = answeredSection();
+  const now = { ...read, people: read.people.filter((p) => p.involvementId !== harlow) };
+  expect(stillOnReport(now, typedFrom(read)).listed).toEqual([child]);
+  expect(toRequest(now, typedFrom(read)).victims?.map((v) => v.involvementId)).toEqual([child]);
+  expect(saysMore(now, typedFrom(read))).toBe(false);
 });
 
 describe('what is said before anything is sent', () => {

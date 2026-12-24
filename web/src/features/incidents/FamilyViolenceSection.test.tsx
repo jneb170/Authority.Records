@@ -293,6 +293,15 @@ describe('a save that is refused, or an edit that ends', () => {
     );
   });
 
+  it('stops holding the report when the section leaves the screen with input in it', async () => {
+    const { unmount } = mount();
+    await open();
+    await pick(theAnswer, 'Yes, this is family violence');
+    expect(onDraft).toHaveBeenLastCalledWith(true);
+    unmount();
+    expect(onDraft).toHaveBeenLastCalledWith(false);
+  });
+
   it('shows a foster home time the way it was recorded', async () => {
     stored = answeredSection({ fosterHomeReportedAt: at('2026-11-01T01:30:00', '2026-11-01T07:30:00', 'CST') });
     mount({ editing: false });

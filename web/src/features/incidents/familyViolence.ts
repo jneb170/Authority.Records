@@ -228,9 +228,15 @@ export function noTakesAway(typed: TypedSection): boolean {
   );
 }
 
+/** Without the people taken off the report since the form was opened: nothing on the screen could unlist one. */
+export const stillOnReport = (record: FamilyViolence, typed: TypedSection): TypedSection => ({
+  ...typed,
+  listed: typed.listed.filter((id) => record.people.some((p) => p.involvementId === id)),
+});
+
 /** The victims a save sends: under a "no", those whose notice is answered. */
-const sentVictims = (typed: TypedSection) =>
-  typed.answer === 'No' ? typed.listed.filter((id) => victimOf(typed, id).notice) : typed.listed;
+const sentVictims = (record: FamilyViolence, typed: TypedSection) =>
+  stillOnReport(record, typed).listed.filter((id) => typed.answer !== 'No' || victimOf(typed, id).notice);
 
 export function toRequest(record: FamilyViolence, typed: TypedSection): SaveFamilyViolence {
   const zone = record.timeZoneId;
@@ -258,7 +264,7 @@ export function toRequest(record: FamilyViolence, typed: TypedSection): SaveFami
       record.militaryNoticeAt,
       concerns && typed.suspectMilitary === 'yes',
     ),
-    victims: sentVictims(typed).map((id) => {
+    victims: sentVictims(record, typed).map((id) => {
       const v = victimOf(typed, id);
       const stored = record.victims.find((r) => r.involvementId === id);
       return {
