@@ -500,6 +500,49 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
             .CountAsync(a => a.JurisdictionId == region && a.AgencyId == null && a.EventType == "RegionSettingChanged");
     }
 
+    /// <summary>
+    /// A database from when the demo was Riverbend: the places still at their old points move to downtown Plano, with the point as numbers
+    /// (roadmap 1.12), whether theirs was read into numbers before or is still text. What the seed says nothing of stays, and a location
+    /// that is anywhere else is left alone.
+    /// </summary>
+    [Fact]
+    public async Task A_place_still_at_its_old_point_moves_to_its_current_one_and_keeps_what_the_seed_does_not_say()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var before = await Places(db);
+        var (asText, asNumbers) = (before["Harrington Library"], before["Public Storage"]);
+
+        await db.Locations.IgnoreQueryFilters().Where(l => l.Id == asText.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(l => l.StreetAddress, "Riverbend").SetProperty(l => l.City, "Riverbend")
+            .SetProperty(l => l.County, "Hays").SetProperty(l => l.PlaceDescription, "Behind the water tower")
+            .SetProperty(l => l.Coordinates, "30.0651,-97.9377").SetProperty(l => l.CoordinateSource, (string?)null)
+            .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
+        await db.Locations.IgnoreQueryFilters().Where(l => l.Id == asNumbers.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(l => l.City, "Riverbend")
+            .SetProperty(l => l.Coordinates, "30.0782,-97.9611").SetProperty(l => l.CoordinateSource, CoordinateSources.Legacy)
+            .SetProperty(l => l.Latitude, 30.0782).SetProperty(l => l.Longitude, -97.9611));
+
+        await DemoSeeder.SeedAsync(_host.Services, scope.ServiceProvider.GetRequiredService<ILogger<DemoDatasetSeedTests>>());
+
+        using var after = _host.Services.CreateScope();
+        var now = await Places(after.ServiceProvider.GetRequiredService<AppDbContext>());
+        foreach (var was in new[] { asText, asNumbers })
+        {
+            var moved = now.Values.Single(l => l.Id == was.Id);
+            Assert.Equal((was.StreetAddress, was.City, was.Coordinates), (moved.StreetAddress, moved.City, moved.Coordinates));
+            Assert.Equal((was.Latitude, was.Longitude, CoordinateSources.Geocoder), (moved.Latitude, moved.Longitude, moved.CoordinateSource));
+            Assert.Null(moved.LockedByUserId);
+        }
+        Assert.Equal(("Hays", "Behind the water tower"), (now["Harrington Library"].County, now["Harrington Library"].PlaceDescription));
+        Assert.Equal(before["Walgreens"].ContentVersion, now["Walgreens"].ContentVersion);
+
+        static async Task<Dictionary<string, Location>> Places(AppDbContext context) =>
+            await context.Locations.IgnoreQueryFilters().AsNoTracking()
+                .Where(l => l.CommonPlaceName == "Harrington Library" || l.CommonPlaceName == "Public Storage" || l.CommonPlaceName == "Walgreens")
+                .ToDictionaryAsync(l => l.CommonPlaceName!);
+    }
+
     /// <summary>The real host with the demo seeder on, capturing warnings.</summary>
     public class SeededHost : ApiTestHost
     {

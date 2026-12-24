@@ -631,10 +631,14 @@ internal static partial class DemoDataset
                     StreetNumber: p.Number,
                     PreDirectionId: Lookup(directions, p.PreDirection),
                     StreetTypeId: Lookup(streetTypes, p.StreetType),
+                    // It said what the number it was saved with is.
+                    UnitType: p.Apt == now.AptSuite ? now.UnitType : null,
                     AptSuite: p.Apt,
+                    County: now.County,
                     StateId: now.StateId,
                     CountryId: now.CountryId,
                     Zip: Zip,
+                    PlaceDescription: now.PlaceDescription,
                     // What the seed says nothing of stays as it is, its other names included.
                     PlaceNames: [.. new[] { p.PlaceName }.OfType<string>(), .. now.AllPlaceNames.Where(n => n != now.CommonPlaceName && n != p.PlaceName)],
                     PremiseTypeCode: now.PremiseTypeCode,
@@ -646,6 +650,11 @@ internal static partial class DemoDataset
                     Longitude: p.Lng,
                     CoordinateSource: CoordinateSources.Geocoder));
                 moved++;
+            }
+            catch (Exception ex)
+            {
+                // A field the agency has since required, for one: the others are still moved.
+                logger.LogWarning(ex, "Demo dataset: could not move location {RecordNumber} to its current coordinates.", l.RecordNumber);
             }
             finally
             {

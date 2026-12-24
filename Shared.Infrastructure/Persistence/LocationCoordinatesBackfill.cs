@@ -35,7 +35,7 @@ public static class LocationCoordinatesBackfill
 {
     public const int DefaultBatchSize = 500;
 
-    /// <summary>The most record numbers one log line and one audit row name; the counts are of all.</summary>
+    /// <summary>The most record numbers the log line names; its count, as the audit row's, is of all.</summary>
     public const int MaxNamed = 20;
 
     /// <summary>Runs the backfill in its own scope. Never throws, including when it is cancelled.</summary>
