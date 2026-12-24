@@ -22,6 +22,11 @@ namespace Modules.Records.Application.Evidence.Dispositions;
 /// <remarks>
 /// <b>What is out of sight</b> is an item, whom a return goes back to, or that an order of the register is its basis. None is told apart from
 /// the others: as few people as possible should learn that such an order exists.
+/// <para>
+/// <b>An item from a report sealed to the caller</b> (roadmap 1.20; the owner's ruling of 23 December 2026) is on it for nobody but a custodian
+/// of records, its case officer included. The property room is told of one still on a request that it reads for another item, by its tag alone
+/// (<see cref="TagOnly"/>), so that it knows what the request waits for. A request of such items alone is no request to it.
+/// </para>
 /// </remarks>
 internal sealed class EvidenceDispositionAccess
 {
@@ -42,6 +47,18 @@ internal sealed class EvidenceDispositionAccess
     /// <summary>The items still on it whose case officer the caller is, by id, whether or not they see them otherwise.</summary>
     public required IReadOnlyDictionary<Guid, EvidenceItem> OwnCases { get; init; }
 
+    /// <summary>
+    /// The items still on it that the caller is told of by their tag alone (<see cref="EvidenceItemRules.TagOnly"/>), by id: to show no more of.
+    /// None once another item of a request that gives its items to somebody went to them: that item's chain says who, and so whom these go to.
+    /// </summary>
+    public required IReadOnlyDictionary<Guid, EvidenceItem> TagOnly { get; init; }
+
+    /// <summary>
+    /// The items on it, ended ones too, from a report whose seal is closed to the caller, whether or not they are told of them. One reason is
+    /// typed for all the items, and all go back to one person: none of it is told where one of them is such.
+    /// </summary>
+    public required IReadOnlySet<Guid> Sealed { get; init; }
+
     /// <summary>The items still on it whose destruction is recorded and waits for its witness, whether or not the caller sees them.</summary>
     public required IReadOnlySet<Guid> AwaitingWitness { get; init; }
 
@@ -50,12 +67,12 @@ internal sealed class EvidenceDispositionAccess
 
     /// <summary>
     /// It goes back, or did in an earlier version of its terms, to someone the caller may not see in the name index, or a victim the screens show
-    /// them by a pseudonym. What was typed on it is then withheld from them.
+    /// them by a pseudonym; or an item on it is <see cref="Sealed"/>. What was typed on it is then withheld from them.
     /// </summary>
-    public required bool RecipientUnseen { get; init; }
+    public required bool WordsUnseen { get; init; }
 
     /// <summary>An item still on it, its recipient or its basis is out of the caller's sight.</summary>
-    public bool PartUnseen => OrderUnseen || RecipientUnseen || ItemUnseen;
+    public bool PartUnseen => OrderUnseen || WordsUnseen || ItemUnseen;
 
     private bool ItemUnseen => Request.OpenItemIds.Any(id => !Seen.ContainsKey(id));
 
@@ -63,7 +80,7 @@ internal sealed class EvidenceDispositionAccess
     /// What a reader is told of <see cref="PartUnseen"/>. Someone who sees every item of the agency can tell what else it must be, so an order
     /// out of sight is said only to whom it stops: those who could otherwise change the request or decide it.
     /// </summary>
-    public bool TellsPartUnseen(bool couldAct) => ItemUnseen || ((OrderUnseen || RecipientUnseen) && couldAct);
+    public bool TellsPartUnseen(bool couldAct) => ItemUnseen || ((OrderUnseen || WordsUnseen) && couldAct);
 
     /// <summary>An approval, or a change of what is asked for, is made by someone who sees all of the request (D24).</summary>
     public void RequireSeesAll()
@@ -88,6 +105,18 @@ internal sealed class EvidenceDispositionAccess
     }
 
     /// <summary>
+    /// The whole request is not cancelled by someone to whom an item still on it is <see cref="Sealed"/>: it would end what was asked for that
+    /// one, which waits for a custodian of records. An item they see can be taken off it, and asked for again.
+    /// </summary>
+    public void RequireNoneSealed()
+    {
+        if (Request.OpenItemIds.Any(Sealed.Contains))
+            throw TagOnly.Count > 0
+                ? new DomainException(EvidenceItemRules.LegalHoldCode, "An item on this request is under a legal hold, so a custodian of records cancels it. Take the other items off it instead.")
+                : new DomainException(UnseenCode, UnseenMessage);
+    }
+
+    /// <summary>
     /// The terms as a reader is shown them, and what a read judges its items by: so nothing it says tells of an order they may not know of. To
     /// them, the order's hold blocks.
     /// </summary>
@@ -108,17 +137,24 @@ internal sealed class EvidenceDispositionAccess
         var seen = await EvidenceItemRules.Visible(db, agencyId).Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id, cancellationToken);
         var openIds = request.OpenItemIds;
         var open = await db.EvidenceItems.Where(i => i.AgencyId == agencyId && openIds.Contains(i.Id)).ToListAsync(cancellationToken);
-        var officers = await EvidenceCaseOfficers.ForReportsAsync(db, open.Select(i => (i.OwnerType, i.OwnerId)), cancellationToken);
-        var own = open.Where(i => officers[i.OwnerId].Contains(userId)).ToDictionary(i => i.Id);
+        var sealedToThem = await EvidenceItemRules.SealedToCaller(db, agencyId).Where(i => ids.Contains(i.Id)).Select(i => i.Id).ToHashSetAsync(cancellationToken);
+        var tellsWhom = request.Outcomes.Count > 0 && request.Kind is not (EvidenceDispositionKind.Destroy or EvidenceDispositionKind.ConvertToAgencyUse
+            or EvidenceDispositionKind.WriteOff or EvidenceDispositionKind.Retain);
+        var tagOnly = await EvidenceItemRules.TagOnlyAmongAsync(db, agencyId, tellsWhom ? [] : openIds, cancellationToken);
+        // Nobody's part in a sealed report opens it (3.3, D18), nor its evidence.
+        var mayBeOwn = open.Where(i => !sealedToThem.Contains(i.Id)).ToList();
+        var officers = await EvidenceCaseOfficers.ForReportsAsync(db, mayBeOwn.Select(i => (i.OwnerType, i.OwnerId)), cancellationToken);
+        var own = mayBeOwn.Where(i => officers[i.OwnerId].Contains(userId)).ToDictionary(i => i.Id);
         return seen.Count == 0 && own.Count == 0
             ? null
             : new EvidenceDispositionAccess
             {
-                Request = request, Seen = seen, OwnCases = own,
+                Request = request, Seen = seen, OwnCases = own, Sealed = sealedToThem,
+                TagOnly = open.Where(i => tagOnly.Contains(i.Id)).ToDictionary(i => i.Id),
                 AwaitingWitness = open.Where(i => i.AwaitsDestructionWitness).Select(i => i.Id).ToHashSet(),
                 OrderUnseen = request.Terms.CourtOrderId is not null && !db.Access.CanReadCourtOrders,
-                RecipientUnseen = request.RecipientNameId is not null
-                    && (await EvidenceRecipients.RequestsWithUnseenAsync(db, user, request.JurisdictionId, [request.Id], cancellationToken)).Count > 0,
+                WordsUnseen = sealedToThem.Count > 0 || (request.RecipientNameId is not null
+                    && (await EvidenceRecipients.RequestsWithUnseenAsync(db, user, request.JurisdictionId, [request.Id], cancellationToken)).Count > 0),
             };
     }
 
@@ -141,7 +177,7 @@ internal sealed class EvidenceDispositionAccess
 
     /// <summary>
     /// The items a request names, on this request and seen by the caller, or a refusal of each that is not, in the words of an item that does
-    /// not exist (D24).
+    /// not exist (D24), or, of one they are told of by its tag alone, as under a legal hold.
     /// </summary>
     public List<EvidenceItem> Named(IReadOnlyCollection<Guid> itemIds, List<EvidenceBatchRefusal> refusals)
     {
@@ -151,6 +187,8 @@ internal sealed class EvidenceDispositionAccess
         {
             if (open.Contains(id) && (Seen.GetValueOrDefault(id) ?? OwnCases.GetValueOrDefault(id)) is { } item)
                 items.Add(item);
+            else if (TagOnly.TryGetValue(id, out var held))
+                refusals.Add(EvidenceItemRules.OnLegalHold(held));
             else
                 refusals.Add(new EvidenceBatchRefusal(id.ToString(), EvidenceItemRules.NotFoundCode, EvidenceItemRules.NotFoundMessage));
         }

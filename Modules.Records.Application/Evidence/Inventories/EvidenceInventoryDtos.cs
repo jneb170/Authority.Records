@@ -51,17 +51,22 @@ public sealed record EvidenceInventoryTotalsDto(
 /// The item a line's tag is on, to a reader who may see that item: where the system had it when the line was recorded, and where it
 /// is now, so a discrepancy already resolved by a custody act shows as such.
 /// </summary>
+/// <param name="TagOnly">
+/// Under a legal hold, and told by its tag and where it is kept now alone, as <see cref="Items.EvidenceItemDto.TagOnly"/>: everything else is
+/// null or false, where the system had it among it, which is a part of its chain.
+/// </param>
 /// <param name="DisposedKindNow">
 /// The kind of the custody event that ended its custody; of an item still in storage, of the destruction that waits for its witness.
 /// </param>
 /// <param name="IsReportedMissingNow">A report that it is missing waits for a second person: its status and location are still those before it.</param>
 public sealed record EvidenceInventoryItemDto(
     Guid Id,
-    string CategoryCode,
-    EvidenceStatus StatusThen,
+    bool TagOnly,
+    string? CategoryCode,
+    EvidenceStatus? StatusThen,
     Guid? LocationIdThen,
     string? LocationPathThen,
-    EvidenceStatus StatusNow,
+    EvidenceStatus? StatusNow,
     Guid? LocationIdNow,
     string? LocationPathNow,
     string? DisposedKindNow,

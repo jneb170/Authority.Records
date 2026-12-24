@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -72,7 +73,8 @@ public sealed record ReleaseDerivedHoldCommand(
 
 /// <summary>
 /// The holds over one item (roadmap 1.11, D11), placed and derived, each told as the reader may know it (D24,
-/// <see cref="EvidenceHoldViews"/>); null when the caller may not see the item.
+/// <see cref="EvidenceHoldViews"/>); null when the caller may not see the item. Of one they are told of by its tag alone, one legal hold and
+/// nothing else, whatever holds it (roadmap 1.20).
 /// </summary>
 /// <param name="IncludeLifted">The placed holds since lifted too, for a holder of <c>evidence.hold</c>.</param>
 [RequiresPermission(Permissions.EvidenceRead)]
@@ -271,7 +273,8 @@ internal static class EvidenceHoldAccess
 
 /// <summary>
 /// What a reader is told of a hold (roadmap 1.11, D24). Everyone who sees the item learns that it is held and why, by the reason's
-/// name alone. A report the reader may not see, or that holds the item only through one they may not see, is "a related report". An
+/// name alone. A report the reader may not see, or that holds the item only through one they may not see, is "a related report"; where a
+/// court sealed one of the two, it is told as a legal hold instead, which is what the item's own report would be (roadmap 1.20). An
 /// order of the register is "legal hold" to anyone without <c>court-order.read</c>, told exactly as a placed one is to a reader who may
 /// not place holds: with no report, no date and no name. The court, the number, the words typed and who placed it are for a holder of
 /// <c>evidence.hold</c> who may see the report it is on: a note can name an internal investigation, and the officer it is about can
@@ -283,7 +286,7 @@ internal static class EvidenceHoldAccess
 /// a legal hold without any tells them an order may be behind it. Accepted (the builder's decision, 22 December 2026): they must be
 /// able to tell a hold they can lift from one they cannot.
 /// </remarks>
-internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrders, IReadOnlySet<Guid> visibleReports)
+internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrders, IReadOnlySet<Guid> visibleReports, IReadOnlySet<Guid> sealedReports)
 {
     /// <param name="item">The item whose holds they are; null for a report's own.</param>
     public static async Task<EvidenceHoldViews> ForAsync(IApplicationDbContext db, ICurrentUserContext currentUser,
@@ -295,7 +298,11 @@ internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrde
         // of as one out of the reader's sight is.
         if (item is not null)
             visible.ExceptWith(await ScreenPseudonyms.ReportsTellingOfVehicleAsync(db, currentUser, item, reports, cancellationToken));
-        return new(currentUser.HasPermission(Permissions.EvidenceHold), db.Access.CanReadCourtOrders, visible);
+        var unseen = reports.Select(r => r.Item2).Where(id => !visible.Contains(id)).Distinct().ToList();
+        var sealedToThem = unseen.Count == 0 || !db.Access.SealedRecordsHidden || db.Access.SeesEverySeal
+            ? []
+            : await db.Access.RestrictedRecords!.SealsClosedTo(db.Access).Where(id => unseen.Contains(id)).ToHashSetAsync(cancellationToken);
+        return new(currentUser.HasPermission(Permissions.EvidenceHold), db.Access.CanReadCourtOrders, visible, sealedToThem);
     }
 
     /// <summary>
@@ -330,6 +337,8 @@ internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrde
         // Told alike, whichever it is: a legal hold the reader may not have the particulars of, and an order they may not know of.
         if (reason == EvidenceHoldReason.LegalHold && (fromRegister || !seesParticulars || unseen))
             return Bare(reason);
+        if (unseen && fact.ListedOn.Select(r => r.OwnerId).Append(fact.SourceId!.Value).Any(sealedReports.Contains))
+            return Bare(EvidenceHoldReason.LegalHold);
 
         var dto = Bare(reason) with
         {
@@ -464,10 +473,13 @@ public sealed class GetEvidenceHoldsHandler(
 {
     public async Task<EvidenceItemHoldsDto?> Handle(GetEvidenceHoldsQuery request, CancellationToken cancellationToken)
     {
-        var item = await EvidenceItemRules.Visible(db, tenant.GetAgencyId()).AsNoTracking()
+        var agencyId = tenant.GetAgencyId();
+        var item = await EvidenceItemRules.VisibleOrTagOnly(db, agencyId).AsNoTracking()
             .FirstOrDefaultAsync(i => i.Id == request.ItemId, cancellationToken);
         if (item is null)
             return null;
+        if ((await EvidenceItemRules.TagOnlyAmongAsync(db, agencyId, [item.Id], cancellationToken)).Count > 0)
+            return new EvidenceItemHoldsDto(item.Id, item.TagNumber, [EvidenceHoldViews.Bare(EvidenceHoldReason.LegalHold)]);
 
         var facts = item.Status == EvidenceStatus.Disposed
             ? []

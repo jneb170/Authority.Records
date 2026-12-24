@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { vehicleWithheldHint } from '../../components/PseudonymNote';
-import { anEvent, anItem, aRequestRow, locations, people, settings } from './testEvidence';
+import { anEvent, anItem, aRequestRow, aTagOnlyItem, locations, people, settings } from './testEvidence';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -661,6 +661,7 @@ describe('EvidenceScreen', () => {
       dispositionRequestId: 'd1',
       destructionMethodCode: 'Incineration',
       attestations: ['NoObjectionReceived'],
+      wordsWithheld: true,
     });
     const returned = anEvent({
       id: 'ev-4',
@@ -680,7 +681,67 @@ describe('EvidenceScreen', () => {
     expect(screen.getByText(/Confirm it only if you saw it destroyed/)).toBeInTheDocument();
     expect(await screen.findByText('How: Incineration')).toBeInTheDocument();
     expect(screen.getByText(/^Confirmed: No written objection/)).toBeInTheDocument();
+    // The destruction's own line: the return below says what is withheld of it in its own words.
+    expect(screen.getAllByText('What was written about it is withheld.')).toHaveLength(1);
     expect(screen.getByText(/someone you may not see in the name index/)).toHaveTextContent('Who took it is withheld.');
     expect(screen.getByText('Identification shown: driver license')).toBeInTheDocument();
+  });
+});
+
+describe('EvidenceScreen, for an item told by its tag alone', () => {
+  beforeEach(() => {
+    session.permissions = [
+      'evidence.read',
+      'evidence.intake',
+      'evidence.custody',
+      'evidence.hold',
+      'evidence.approve-disposition',
+      'picklist.read',
+      'records.print',
+    ];
+    answers.set('GET /api/v1/evidence/{id}', aTagOnlyItem());
+  });
+
+  it('shows its tag, its shelf and that it is under a legal hold, and asks for nothing else of it', async () => {
+    const { container } = show();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Tag E26-00077' })).toBeInTheDocument();
+    expect(screen.getByText('Legal hold')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Where it is' })).toHaveTextContent(
+      'Main property room / General shelving',
+    );
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Where it is',
+      'Record an act',
+      'Print',
+    ]);
+    // Neither its chain, its holds nor its disposals: the server would refuse the first, and the page has no place for the rest.
+    expect(new Set(sent.map((s) => s.path))).toEqual(new Set(['/api/v1/evidence/{id}', '/api/v1/evidence-locations']));
+    expect(screen.queryByRole('button', { name: /chain of custody/ })).not.toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('moves it as of now, without asking when', async () => {
+    const u = userEvent.setup();
+    answers.set('POST /api/v1/evidence/custody-events', {
+      items: [
+        { itemId: item.id, tagNumber: 'E26-00077', eventId: 'ev-9', kind: 'Moved', sequence: null, version: null },
+      ],
+    });
+    show();
+    await screen.findByRole('heading', { level: 1, name: 'Tag E26-00077' });
+    expect(screen.queryByText('When it happened')).not.toBeInTheDocument();
+    await choose(u, /Storage location/, 'Main property room (MAIN)');
+    await u.click(screen.getByRole('button', { name: 'Move' }));
+    expect(await screen.findByText(/^Tag E26-00077 moved/)).toBeInTheDocument();
+    const act = sent.find((s) => s.path === '/api/v1/evidence/custody-events');
+    expect(act?.init.body).toMatchObject({ kind: 'Moved', itemIds: [aTagOnlyItem().id], occurredAt: null });
+  });
+
+  it('offers to check it in while it is on no shelf, and says no more of where it is', async () => {
+    answers.set('GET /api/v1/evidence/{id}', aTagOnlyItem({ locationId: null, locationPath: null }));
+    show();
+    expect(await screen.findByText('Not on a shelf')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Check in' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument();
   });
 });

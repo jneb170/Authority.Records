@@ -26,13 +26,18 @@ internal sealed record EvidenceChainCount(
 /// <summary>Everything a chain of custody prints, already cut to what the printing person may see.</summary>
 /// <param name="OtherTags">The other times the same property was taken in that the printing person may see, the first tag first.</param>
 /// <param name="Reports">How the reports they may see are named, by id: the item's own, and those that hold it.</param>
+/// <param name="SealedRequests">The requests of its disposals that have or had an item from a report sealed to them: what was typed there may be about that one.</param>
 /// <param name="WithholdsVehicle">The description was copied from a vehicle record, whose identifiers they may not see.</param>
 /// <param name="WithholdsVictimVehicle">The item is a vehicle that leads back to a victim with a pseudonym, whose numbers no paper gives.</param>
 internal sealed record EvidenceChainContent(
     EvidenceItem Item, IReadOnlyList<EvidenceCustodyEvent> Chain, EvidenceChainFindings Check, EvidenceChainRelease? Release, bool ToJuvenile,
     IReadOnlyList<EvidenceDispositionDto> Requests, IReadOnlyList<EvidenceHoldDto> Holds, IReadOnlyList<EvidenceChainCount> Counts,
-    IReadOnlyDictionary<Guid, string> Reports, IReadOnlyList<EvidenceChainOtherTag> OtherTags, bool WithholdsVehicle,
-    bool WithholdsVictimVehicle);
+    IReadOnlyDictionary<Guid, string> Reports, IReadOnlyList<EvidenceChainOtherTag> OtherTags, IReadOnlySet<Guid> SealedRequests,
+    bool WithholdsVehicle, bool WithholdsVictimVehicle)
+{
+    /// <summary>Whether what was typed of an entry may be about an item from a report sealed to the printing person.</summary>
+    public bool WithholdsWords(EvidenceCustodyEvent e) => e.DispositionRequestId is { } request && SealedRequests.Contains(request);
+}
 
 /// <summary>Another time the same property was taken into evidence: its chain of custody is a paper of its own.</summary>
 internal sealed record EvidenceChainOtherTag(Guid ItemId, string TagNumber, bool InCustody);
@@ -339,7 +344,7 @@ internal sealed class EvidenceChainDocument(
         if (e.DueOn is { } due)
             yield return $"Due back: {Day(due)}";
         if (e.ExternalReference is { } reference)
-            yield return $"Reference: {Line(reference)}";
+            yield return $"Reference: {(content.WithholdsWords(e) ? NotShown : Line(reference))}";
         if (e.SealIntact is { } intact)
             yield return intact ? "Seal intact" : "SEAL NOT INTACT";
         if (e.NewPackage is { } package && (e.OldPackage is null || e.OldPackage != package))
@@ -350,7 +355,7 @@ internal sealed class EvidenceChainDocument(
             yield return $"Witness: {EvidencePrintRules.Person(witness)}, {(ConfirmedBy(e) is { } confirmed ? $"confirmed by entry {Number(confirmed.Sequence)}" : "NOT CONFIRMED by them in any entry below")}";
         if (e.DispositionRequestId is { } request)
             yield return content.Requests.FirstOrDefault(r => r.Id == request) is { } known ? $"On disposition request {Number(known.RecordNumber)}" : "On a disposition request";
-        foreach (var line in Ended(e, content.Release, content.ToJuvenile))
+        foreach (var line in Ended(e, content.Release, content.ToJuvenile, content.WithholdsWords(e)))
             yield return line;
     }
 

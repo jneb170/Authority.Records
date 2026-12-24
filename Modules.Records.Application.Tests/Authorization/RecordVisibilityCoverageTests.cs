@@ -141,8 +141,9 @@ public sealed class RecordVisibilityCoverageTests
         // The audit viewer resolves a record number to its rows' ids and names deleted incidents and field contacts; audit readers see that an
         // access row exists, whatever the record (D17), and its links to records go through WhereRestrictionsAllow. It also
         // reads a filing's incident to decide whether to withhold the row's text (PR 4c), never to show it, and a case task's
-        // or activity's case, whose assigned unit may let the reader see the row (owner, 6 December 2026), never to show it.
-        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 12,
+        // or activity's case, whose assigned unit may let the reader see the row (owner, 6 December 2026), never to show it. And
+        // the report an item of evidence was taken in from, to withhold the rows about evidence of a sealed one (roadmap 1.20).
+        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 13,
         // Links read only after AgencyRecordAccess.CanAccessOwnerAsync found the incident visible; the linked arrests or
         // citations are then read through WhereVisibleTo.
         ["Arrests/Queries/GetArrestsByIncident/GetArrestsByIncidentHandler.cs"] = 1,
@@ -194,6 +195,10 @@ public sealed class RecordVisibilityCoverageTests
         // item's Add; a tag naming one item for ever (D3); D26's report guard; whether a location holds an item (D10).
         ["Evidence/Items/EvidenceIntakeRequests.cs"] = 3,
         ["Evidence/Items/EvidenceTagNumbers.cs"] = 1,
+        // The items of a sealed report, by rules of their own beside WhereVisibleTo (roadmap 1.20): WhereTagOnlyTo and
+        // WhereVisibleOrTagOnlyTo, for who may be told the tag, the shelf and "legal hold" (whoever reads one answers with no more), and
+        // WhereReportSealedTo, which only says that an item is one. Two statements each: with no agency there is none.
+        ["Evidence/Items/EvidenceItemRules.cs"] = 6,
         ["Evidence/Items/EvidenceReportGuard.cs"] = 1,
         ["Evidence/Locations/EvidenceLocationRequests.cs"] = 1,
         // A count of a storage location (1.11 PR 6, D19) compares every item the system places there, whoever may see it: one left

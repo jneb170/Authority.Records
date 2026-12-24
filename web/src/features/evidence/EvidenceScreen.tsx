@@ -4,7 +4,8 @@
 // in their own session (D5, D7). A custodian corrects an event where it stands in the chain (D6) and asks for a
 // reclassification, which someone else answers (D2). What holds the item and how long it is kept (HoldsPanel), and the requests to
 // dispose of it, are cards of their own. Printed from the browser, the page prints only a pointer (PrintPointer): prints of evidence
-// are their own logged outputs. A tag's address (/evidence/by-tag/X) opens the item with that tag.
+// are their own logged outputs. A tag's address (/evidence/by-tag/X) opens the item with that tag. An item the user is told of by its tag
+// alone has a page of its own (LegalHoldItem).
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -46,9 +47,17 @@ import { itemDispositionsQuery } from './dispositionApi';
 import { DispositionDetails } from './DispositionDetails';
 import { DispositionStatusBadge } from './DispositionsScreen';
 import { ItemHolds } from './HoldsPanel';
+import { LegalHoldItem } from './LegalHoldItem';
 import { asFieldErrors, placeServerErrors, type Errors } from './formErrors';
 import { itemOffers } from './itemActs';
-import { classLabel, dispositionKindLabels, kindLabels, reasonLabels, seizureBasisLabels } from './labels';
+import {
+  classLabel,
+  dispositionKindLabels,
+  kindLabels,
+  reasonLabels,
+  seizureBasisLabels,
+  type CustodyReason,
+} from './labels';
 import { AnswerReclassification, ReclassifyForm } from './Reclassification';
 import styles from './evidence.module.css';
 
@@ -57,9 +66,14 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function EvidenceScreen({ id }: { id: string }) {
   const valid = uuid.test(id);
   const item = useQuery({ ...evidenceQuery(id), enabled: valid, refetchOnWindowFocus: true });
-  const chain = useQuery({ ...chainQuery(id), enabled: valid && item.data !== undefined });
+  const chain = useQuery({ ...chainQuery(id), enabled: valid && item.data?.tagOnly === false });
   const { data: settings, error: settingsError } = useAgencySettings();
-  if (item.data && settings) return <EvidenceItemView item={item.data} chain={chain} settings={settings} />;
+  if (item.data && settings)
+    return item.data.tagOnly ? (
+      <LegalHoldItem item={item.data} settings={settings} />
+    ) : (
+      <EvidenceItemView item={item.data} chain={chain} settings={settings} />
+    );
   if (!valid || isProblem(item.error, ProblemCodes.notFound)) return <EvidenceNotFound />;
   if (item.error) return <ProblemMessage error={item.error} action="Could not load the item" />;
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
@@ -603,12 +617,13 @@ function ChainEvent({
       {e.newValues && <ValuesLine after={e.newValues} before={e.oldValues} packaging={labels.packaging} />}
       {e.newClassification && (
         <p>
-          Class: {labels.category(e.newClassification.categoryCode)}, {reasonLabels[e.newClassification.custodyReason]}
+          Class: {labels.category(e.newClassification.categoryCode)},{' '}
+          {reasonLabels[e.newClassification.custodyReason as CustodyReason]}
           {e.oldClassification && (
             <span className={styles.muted}>
               {' '}
               (was {labels.category(e.oldClassification.categoryCode)},{' '}
-              {reasonLabels[e.oldClassification.custodyReason]})
+              {reasonLabels[e.oldClassification.custodyReason as CustodyReason]})
             </span>
           )}
         </p>

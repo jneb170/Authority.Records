@@ -26,6 +26,7 @@ import {
   maxCarriedOut,
   recipientQuery,
   removeFromDisposition,
+  seenItems,
   signOffDisposition,
   termsChangedCode,
   type Disposition,
@@ -769,7 +770,7 @@ function ChangeStep({ request, settings, title, onDone, onCancel }: StepProps) {
   const [tags, setTags] = useState<string[]>([]);
   useReportUnsaved(values.changed || tags.length > 0);
   // Items are added only while nobody has signed off or decided anything on it, ever.
-  const mayAdd = request.items.every((i) => i.signOffs.length === 0 && i.decisions.length === 0);
+  const mayAdd = seenItems(request).every((i) => i.signOffs.length === 0 && i.decisions.length === 0);
   const id = (name: string) => fieldId(formId, name);
   const submit = async () => {
     const fields = fieldsShown(request.kind, values, settings, user);
