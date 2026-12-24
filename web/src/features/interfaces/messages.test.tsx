@@ -401,7 +401,7 @@ it('says of a custody status that it was read, and never whether an arrest took 
   const custody = { messageTypeKey: 'custody-status', messageType: 'Custody status', heldCause: null, reason: null };
   items = [item({ ...custody, outcome: 'Stored' })];
   opened = message(
-    { tries: [{ ...message().tries[0]!, result: 'Stored', mappingVersion: null }] },
+    { tries: message().tries.map((t) => ({ ...t, result: 'Stored' as const, mappingVersion: null })) },
     { ...custody, outcome: 'Stored' },
   );
   const { unmount } = monitor({ view: 'Done' });
