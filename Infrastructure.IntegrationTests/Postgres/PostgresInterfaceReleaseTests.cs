@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Persistence;
@@ -72,5 +73,35 @@ public sealed class PostgresInterfaceReleaseTests : InterfaceReleaseHarness
         var lines = (await Send(new GetInterfaceLedgerPageQuery())).Items;
         Assert.Equal(3, lines.Count);
         Assert.Equal([InterfaceWithheldReason.SealedByOrder], Assert.Single(lines, l => l.RecordNotShown).Reasons.Select(r => r.Reason));
+    }
+
+    /// <summary>Roadmap 1G.0 PR 16: the lines of two stores in one query, ordered, narrowed by day and outcome and paged together; and the monitor's read.</summary>
+    [PostgresFact]
+    public async Task The_monthly_reports_to_the_state_stand_among_the_lines_on_postgres()
+    {
+        var connection = await ConnectionAsync(InterfaceConnectionStatus.Live, connectorKey: JailKey);
+        var arrest = await ArrestAsync("AR-26-0210");
+        var today = DateOnly.FromDateTime(Now);
+        var closed = await StateReportAsync(1, s =>
+        {
+            s.RecordSent(today, today, null, UserA, Now);
+            s.RecordOutcome(s.Items.Single(i => !i.Held).Id, NibrsSubmissionOutcome.Accepted, null, Now);
+        }, month: 10);
+        Time.Advance(TimeSpan.FromMinutes(1));
+        await SentAsync(connection, arrest);
+        Time.Advance(TimeSpan.FromMinutes(1));
+        var takenOut = await StateReportAsync(2, s => s.RecordFileDownloaded(Now));
+        ActWith(new HashSet<string>(Permissions.Agency));
+
+        var all = await Send(new GetInterfaceLedgerPageQuery(From: today, To: today));
+        Assert.Equal([takenOut, arrest, closed], all.Items.Select(i => i.RecordId ?? i.Id));
+        Assert.Equal([DateTimeKind.Utc], all.Items.Select(i => i.AtUtc.Kind).Distinct());
+        Assert.Equal([closed], (await Send(new GetInterfaceLedgerPageQuery(PageNumber: 3, PageSize: 1))).Items.Select(i => i.Id));
+        Assert.Equal([arrest, closed], (await Send(new GetInterfaceLedgerPageQuery(Outcome: InterfaceLedgerOutcome.Sent))).Items.Select(i => i.RecordId ?? i.Id));
+        Assert.Equal([takenOut], (await Send(new GetInterfaceLedgerPageQuery(Outcome: InterfaceLedgerOutcome.NotConfirmed, Source: InterfaceLedgerSource.StateReports)))
+            .Items.Select(i => i.Id));
+        Assert.Equal(0, (await Send(new GetInterfaceLedgerPageQuery(From: today.AddDays(1)))).TotalCount);
+        var monitor = await Send(new GetStateReportsQuery());
+        Assert.Equal((takenOut, StateReportStep.NotRecorded, closed), (Assert.Single(monitor.Unfinished).Id, monitor.Unfinished[0].Step, monitor.LastSent!.Id));
     }
 }

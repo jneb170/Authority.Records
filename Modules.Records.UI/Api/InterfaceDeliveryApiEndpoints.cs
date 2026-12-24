@@ -25,6 +25,14 @@ public static class InterfaceDeliveryApiEndpoints
                 + "sendAgainRefusal says why nothing can be sent again on a connection now, and is null when it can. allHeldUpSinceUtc says since when nothing is sent to any system, "
                 + "because the check of the records after a restore has not ended well; null when it does not hold sending up.");
 
+        interfaces.MapGet("/state-reports", (ISender sender, CancellationToken ct) => sender.Send(new GetStateReportsQuery(), ct))
+            .Produces<StateReportsDto>()
+            .WithSummary("How the monthly reports to the state stand")
+            .WithDescription("Needs interface.read. The agency's NIBRS submissions, which a person sends and no connection does, read from their own store and naming no record. unfinished: "
+                + $"those being prepared, that could not be, that wait to be sent, and that the state has not answered all of, the newest first, at most {GetStateReportsHandler.MostListed} "
+                + "(moreUnfinished counts the rest). lastSent: the last one recorded as sent. pastDueMonths: the months (YYYY-MM) whose due day has passed with none recorded as sent. "
+                + "reports and problem are null unless the caller holds nibrs.report, who may open the submissions themselves at /nibrs/submissions.");
+
         connections.MapGet("/{id:guid}/deliveries/records", (
                 Guid id, InterfaceDeliveryView? view, InterfaceFailureCause? cause, string? reasonKey, int? page, int? pageSize, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetInterfaceDeliveryRecordsPageQuery(id, view ?? InterfaceDeliveryView.Failed, cause, reasonKey, page ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct))
@@ -82,6 +90,9 @@ public static class InterfaceDeliveryApiEndpoints
         // Sent against due (PR 15b).
         options.Converters.Add(new JsonStringEnumConverter<InterfaceSentDifference>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceSendStanding>());
+        // The monthly reports to the state (PR 16).
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceLedgerSource>());
+        options.Converters.Add(new JsonStringEnumConverter<StateReportStep>());
     }
 
     /// <summary>The body of <c>POST /interfaces/connections/{id}/send-again/record</c>.</summary>

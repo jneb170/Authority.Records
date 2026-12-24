@@ -12,9 +12,12 @@ using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
+using Modules.Records.Domain.Factories;
 using Shared.Infrastructure.Interfaces.Connectors;
 
 namespace Infrastructure.IntegrationTests.Interfaces;
@@ -209,6 +212,42 @@ public abstract class InterfaceReleaseHarness : InterfaceMessageHarness
         await db.SaveChangesAsync();
         return entry;
     }
+
+    /// <summary>
+    /// A monthly report to the state (roadmap 1.15) of the agency acted in, with its file made now unless <paramref name="made"/> says not: it asks the state to delete one report and
+    /// holds one that was kept out of the file. <paramref name="then"/> is what became of it.
+    /// </summary>
+    protected async Task<Guid> StateReportAsync(int sequence, Action<NibrsSubmission>? then = null, int month = 11, bool made = true)
+    {
+        var (_, agency, _) = Acting;
+        var report = new NibrsSubmissionFactory().Prepare(JurisdictionId, agency, 2026, month, sequence, NibrsSubmissionFormat.TexasDpsFlatFile,
+            "TX0000000", reportsCargoTheft: true, zeroReportRequested: false, DateOnly.FromDateTime(Now), UserA);
+        NibrsSubmissionStoredFile? file = null;
+        if (made)
+        {
+            report.AddItem(new NibrsSubmissionEntry
+            {
+                Action = NibrsSubmissionAction.Delete, SourceKind = NibrsReportSourceKind.Incident, SourceId = Guid.NewGuid(), SourceRecordNumber = 7,
+                DeleteKeys = new NibrsReportKeys("TX0000000", DeletedReport, new DateOnly(2026, 10, 2)), DeleteLine = 1,
+            });
+            report.AddItem(new NibrsSubmissionEntry
+            {
+                Action = NibrsSubmissionAction.Report, SourceKind = NibrsReportSourceKind.Incident, SourceId = Guid.NewGuid(), SourceRecordNumber = 100,
+                HoldReasons = ["The NIBRS check finds errors in this report."], HeldRules = ["101"],
+            });
+            file = report.MarkPrepared(new NibrsSubmissionFileContent($"TX0000000-2026{month:00}-{sequence}.txt", "D\r\n"u8.ToArray(), 1), Now);
+        }
+        then?.Invoke(report);
+        await using var db = CreateDb();
+        db.NibrsSubmissions.Add(report);
+        if (file is not null)
+            db.NibrsSubmissionFiles.Add(file);
+        await db.SaveChangesAsync();
+        return report.Id;
+    }
+
+    /// <summary>The number of the report that <see cref="StateReportAsync"/> asks the state to delete.</summary>
+    protected const string DeletedReport = "26-000417";
 
     /// <summary>A connector that only declares what it is.</summary>
     private sealed record Declares(InterfaceConnectorDescriptor Descriptor) : IInterfaceConnector;

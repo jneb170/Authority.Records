@@ -23673,10 +23673,16 @@
           },
           "connectionId": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "connectionName": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "contentKeptUntilUtc": {
             "format": "date-time",
@@ -23752,6 +23758,16 @@
           },
           "sentBefore": {
             "type": "boolean"
+          },
+          "stateReport": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceLedgerStateReportDto"
+              }
+            ]
           }
         },
         "required": [
@@ -23821,6 +23837,47 @@
           "pageSize",
           "courtOrdersLeftOut",
           "tellsOfCourtOrders"
+        ],
+        "type": "object"
+      },
+      "InterfaceLedgerSource": {
+        "enum": [
+          "Connections",
+          "StateReports",
+          null
+        ]
+      },
+      "InterfaceLedgerStateReportDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reports": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StateReportCountsDto"
+              }
+            ]
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "standing": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sentOn",
+          "standing",
+          "reports"
         ],
         "type": "object"
       },
@@ -38378,6 +38435,16 @@
               "boolean"
             ]
           },
+          "source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceLedgerSource"
+              }
+            ]
+          },
           "to": {
             "format": "date",
             "type": [
@@ -50344,6 +50411,148 @@
           "prosecutorOfficeId",
           "custodyStatus",
           "charges"
+        ],
+        "type": "object"
+      },
+      "StateReportCountsDto": {
+        "properties": {
+          "changed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "deleted": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "held": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "isZeroReport": {
+            "type": "boolean"
+          },
+          "new": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "noAnswer": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rejected": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "changed",
+          "deleted",
+          "held",
+          "noAnswer",
+          "rejected",
+          "isZeroReport"
+        ],
+        "type": "object"
+      },
+      "StateReportStandingDto": {
+        "properties": {
+          "fileTakenUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reports": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StateReportCountsDto"
+              }
+            ]
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "step": {
+            "$ref": "#/components/schemas/StateReportStep"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "step",
+          "sentOn",
+          "fileTakenUtc",
+          "problem",
+          "reports"
+        ],
+        "type": "object"
+      },
+      "StateReportStep": {
+        "enum": [
+          "Preparing",
+          "NotPrepared",
+          "ToSend",
+          "NotRecorded",
+          "AwaitingState",
+          "Answered"
+        ]
+      },
+      "StateReportsDto": {
+        "properties": {
+          "lastSent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StateReportStandingDto"
+              }
+            ]
+          },
+          "moreUnfinished": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pastDueMonths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unfinished": {
+            "items": {
+              "$ref": "#/components/schemas/StateReportStandingDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "unfinished",
+          "moreUnfinished",
+          "lastSent",
+          "pastDueMonths"
         ],
         "type": "object"
       },
@@ -77454,7 +77663,7 @@
     },
     "/api/v1/interfaces/ledger": {
       "get": {
-        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed; recordVoided that it was voided and has no page. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register: for them a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back. tellsOfCourtOrders says that the caller reads the register, so a line can give a court order as its reason: both can be true, for who reads the register and carries no order out.",
+        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why; and one per monthly report to the state (a NIBRS submission), which names no record. Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed; recordVoided that it was voided and has no page. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register: for them a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back. tellsOfCourtOrders says that the caller reads the register, so a line can give a court order as its reason: both can be true, for who reads the register and carries no order out. source=Connections or StateReports keeps the lines of one store. A line of a monthly report to the state has stateReport, and neither connectionId nor a record: its id is the submission's, atUtc is when it was recorded as sent (or its file taken out, while nobody has recorded that), and from and to find it by the day it was sent on. outcome is NotConfirmed until the state answers anything of it, then Sent, or Refused once it is withdrawn. stateReport.reports, how many reports it holds, is null unless the caller holds nibrs.report.",
         "parameters": [
           {
             "in": "query",
@@ -77515,6 +77724,13 @@
             "name": "sentBefore",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "$ref": "#/components/schemas/InterfaceLedgerSource"
             }
           }
         ],
@@ -77894,6 +78110,27 @@
           }
         },
         "summary": "Process one held or failed message again",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/state-reports": {
+      "get": {
+        "description": "Needs interface.read. The agency's NIBRS submissions, which a person sends and no connection does, read from their own store and naming no record. unfinished: those being prepared, that could not be, that wait to be sent, and that the state has not answered all of, the newest first, at most 5 (moreUnfinished counts the rest). lastSent: the last one recorded as sent. pastDueMonths: the months (YYYY-MM) whose due day has passed with none recorded as sent. reports and problem are null unless the caller holds nibrs.report, who may open the submissions themselves at /nibrs/submissions.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateReportsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "How the monthly reports to the state stand",
         "tags": [
           "Interfaces"
         ]

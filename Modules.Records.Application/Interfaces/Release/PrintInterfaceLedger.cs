@@ -34,7 +34,8 @@ public sealed record PrintInterfaceLedgerCommand(
     DateOnly? From = null,
     DateOnly? To = null,
     bool SentBefore = false,
-    string? Recipient = null) : IRequest<RecordReport>, IInterfaceLedgerFilter, IAuditSubjectSource
+    string? Recipient = null,
+    InterfaceLedgerSource? Source = null) : IRequest<RecordReport>, IInterfaceLedgerFilter, IAuditSubjectSource
 {
     /// <summary>The request names no record; the row names those the paper does (<see cref="RecordReport.AlsoNames"/>).</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [];
@@ -71,11 +72,11 @@ public sealed class PrintInterfaceLedgerHandler(
         var (exportRows, _) = await PrintSettings.ExportSettingsAsync(db, agencyId, cancellationToken);
         var most = Math.Min(MaxLines, exportRows);
 
-        var rows = await InterfaceLedgerReading.Asked(db, agencyId, settings, request).Take(most + 1).ToListAsync(cancellationToken);
-        if (rows.Count > most)
+        var keys = await InterfaceLedgerReading.Asked(db, agencyId, settings, request).Take(most + 1).ToListAsync(cancellationToken);
+        if (keys.Count > most)
             throw new DomainException(TooManyCode,
                 $"There are more than {most.ToString("N0", CultureInfo.InvariantCulture)} lines, the most one paper holds. Choose fewer days or one connection, and print again.");
-        var lines = await InterfaceLedgerReading.LinesAsync(db, currentUser, agencyId, settings, rows, cancellationToken);
+        var lines = await InterfaceLedgerReading.LinesAsync(db, currentUser, agencyId, settings, keys, cancellationToken);
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
@@ -138,7 +139,12 @@ internal sealed class InterfaceLedgerDocument(
             new ReportFields(
             [
                 new("Days", Days()),
-                new("Connection", connectionName ?? "All"),
+                new("Connection", connectionName ?? (asked.Source switch
+                {
+                    InterfaceLedgerSource.StateReports => StateReportReading.SentByHand,
+                    InterfaceLedgerSource.Connections => "All, without the monthly reports to the state",
+                    _ => "All",
+                })),
                 new("What became of it", asked.Outcome is { } outcome ? InterfaceKindLabels.Of(outcome) : "All"),
                 new("Why it was held back", asked.Reason is { } reason ? InterfaceKindLabels.Of(reason) : "All"),
                 new("Only held back after something was sent", asked.SentBefore ? "Yes" : "No"),
@@ -146,6 +152,13 @@ internal sealed class InterfaceLedgerDocument(
             ]),
             new ReportNote("Sent: the other system said that it has it. Not confirmed: it was handed over, and the other system may have it. Refused: the other system did not take it. "
                 + "Held back: it was not sent."),
+            .. lines.Any(l => l.StateReport is not null)
+                ? new ReportBlock[]
+                {
+                    new ReportNote("A monthly report to the state is sent by a person and not by a connection: its line says what was recorded of it. How many reports each one "
+                        + "holds, and which, is on its own page and not on this paper."),
+                }
+                : [],
             .. tellsOfOrders ? new ReportBlock[] { new ReportNote(TellsOfOrders) } : [],
         ]),
         new("lines", "What was sent and what was held back, the latest first",
@@ -177,14 +190,18 @@ internal sealed class InterfaceLedgerDocument(
     private static string Day(DateOnly day) => ReportPrinter.Date(day.ToDateTime(TimeOnly.MinValue));
 
     private static string To(InterfaceLedgerEntryDto line) =>
-        $"{line.Party} ({line.DestinationKindLabel}{(line.PartyOri is { } ori ? $", {ori}" : "")}), through {line.ConnectionName}";
+        line.StateReport is not null ? line.Party
+        : $"{line.Party} ({line.DestinationKindLabel}{(line.PartyOri is { } ori ? $", {ori}" : "")}), through {line.ConnectionName}";
 
     private static string Record(InterfaceLedgerEntryDto line) =>
-        line.RecordNumber is { } number ? $"{line.RecordType} {number}{(line.RecordVoided ? " (voided)" : "")}"
+        line.StateReport is { } report ? report.Name
+        : line.RecordNumber is { } number ? $"{line.RecordType} {number}{(line.RecordVoided ? " (voided)" : "")}"
         : line.Reasons.Any(r => r.Reason == InterfaceWithheldReason.SealedByOrder) ? "A sealed record" : $"{line.RecordType}, not shown to the printing person";
 
     private string Why(InterfaceLedgerEntryDto line)
     {
+        if (line.StateReport is { } report)
+            return report.SentOn is { } on ? $"{report.Standing}. Sent on {Day(on)}, as recorded" : report.Standing;
         List<string> said = [.. line.Reasons.Select(r => r.Label), .. line.Changes];
         if (line.Fields.Count > 0)
             said.Add($"Fields {_carried.IndexOf(Carried(line)) + 1}");

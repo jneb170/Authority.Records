@@ -1,6 +1,6 @@
 // What was sent (roadmap 1G.0 PR 14, D33): every record that left the agency through the interface engine and every one that was
 // held back, in one table in order of time, so that a gap is never silent: a record held back keeps its place, hatched, with the reason. For holders of
-// interface.audit, who may print it too. Codes, days, the page and the open line are in the URL, never a record's number. Whoever may
+// interface.audit, who may print it too. The monthly reports to the state stand among them (PR 16), and alone when they are chosen. Codes, days, the page and the open line are in the URL, never a record's number. Whoever may
 // not know of court orders is told each time, whether or not there are any, that lines about them are left out.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -19,6 +19,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
+import { formatDate } from '../admin/dates';
 import { connectionsQuery } from './api';
 import { DayField } from './DayField';
 import {
@@ -40,6 +41,8 @@ import shared from './interfaces.module.css';
 import styles from './messages.module.css';
 
 const pageSize = 50;
+/** Among the connections to choose from: what a person sends to the state, by none of them. */
+const stateReportsChoice = 'state-reports';
 /** The longest "copy for" the output log keeps (RecordOutputs.RecipientMaxLength). */
 const recipientMaxLength = 120;
 
@@ -52,13 +55,16 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
   const [printing, setPrinting] = useState(false);
   const listSection = useRef<HTMLElement>(null);
 
+  // What only a record can be asked for is not asked of the reports to the state, whatever the address says.
+  const onlyStateReports = search.source === 'StateReports';
   const choices: LedgerChoices = {
-    connection: search.connection,
-    outcome: search.outcome,
-    reason: search.reason,
+    source: search.source,
+    connection: onlyStateReports ? undefined : search.connection,
+    outcome: onlyStateReports && search.outcome === 'Withheld' ? undefined : search.outcome,
+    reason: onlyStateReports ? undefined : search.reason,
     from: search.from,
     to: search.to,
-    sentBefore: search.before === true,
+    sentBefore: !onlyStateReports && search.before === true,
   };
   const daysAreWrong = search.from !== undefined && search.to !== undefined && search.to < search.from;
   const [page, size] = [search.page ?? 1, search.size ?? pageSize];
@@ -74,10 +80,11 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
     void navigate({ search: (prev: LedgerSearch) => ({ ...prev, ...change }), resetScroll: false });
   const choose = (change: Partial<LedgerSearch>) => go({ ...change, page: undefined, item: undefined });
   const isNarrowed =
-    [search.connection, search.outcome, search.reason, search.from, search.to].some((c) => c !== undefined) ||
-    choices.sentBefore;
+    [choices.source, choices.connection, choices.outcome, choices.reason, choices.from, choices.to].some(
+      (c) => c !== undefined,
+    ) || choices.sentBefore;
 
-  const chosen = connections.data?.find((c) => c.id === search.connection);
+  const chosen = connections.data?.find((c) => c.id === choices.connection);
   // Only a line of the page on show opens: the server has no read of one line alone.
   const open = search.item === undefined ? undefined : list.data?.items.find((l) => l.id === search.item);
 
@@ -136,7 +143,7 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
       <PageHeader
         eyebrow="Interfaces"
         title="What was sent"
-        meta="Every record that went to another system, and every one that was held back, with the reason"
+        meta="Every record that went to another system, every one that was held back, with the reason, and the monthly reports to the state"
         actions={
           <Button onPress={() => setPrinting(true)} isDisabled={daysAreWrong}>
             <Printer aria-hidden="true" />
@@ -147,32 +154,48 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
       {settingsError && <ProblemMessage error={settingsError} action="Could not load your agency's settings" />}
       {connections.error && <ProblemMessage error={connections.error} action="Could not load the connections" />}
       <div className={styles.filters}>
-        {mayRead && (
-          <SelectField
-            label="Connection"
-            options={[
-              { id: '', label: 'All' },
-              ...(connections.data ?? []).map((c) => ({
-                id: c.id,
-                label: c.status === 'Retired' ? `${c.name} (retired)` : c.name,
-              })),
-            ]}
-            selectedKey={search.connection ?? ''}
-            onSelectionChange={(id) => choose({ connection: id || undefined })}
-          />
-        )}
+        <SelectField
+          label="Connection"
+          options={[
+            { id: '', label: 'All' },
+            { id: stateReportsChoice, label: 'Monthly reports to the state' },
+            ...(connections.data ?? []).map((c) => ({
+              id: c.id,
+              label: c.status === 'Retired' ? `${c.name} (retired)` : c.name,
+            })),
+          ]}
+          selectedKey={onlyStateReports ? stateReportsChoice : (search.connection ?? '')}
+          onSelectionChange={(id) =>
+            choose(
+              id === stateReportsChoice
+                ? {
+                    source: 'StateReports',
+                    connection: undefined,
+                    reason: undefined,
+                    before: undefined,
+                    outcome: search.outcome === 'Withheld' ? undefined : search.outcome,
+                  }
+                : { source: undefined, connection: id || undefined },
+            )
+          }
+        />
         <SelectField
           label="What became of it"
-          options={[{ id: '', label: 'All' }, ...optionsOf(outcomeLabels)]}
-          selectedKey={search.outcome ?? ''}
+          options={[
+            { id: '', label: 'All' },
+            ...optionsOf(outcomeLabels).filter((o) => !onlyStateReports || o.id !== 'Withheld'),
+          ]}
+          selectedKey={choices.outcome ?? ''}
           onSelectionChange={(id) => choose({ outcome: (id || undefined) as LedgerOutcome | undefined })}
         />
-        <SelectField
-          label="Why it was held back"
-          options={[{ id: '', label: 'All' }, ...optionsOf(reasonLabels)]}
-          selectedKey={search.reason ?? ''}
-          onSelectionChange={(id) => choose({ reason: (id || undefined) as WithheldReason | undefined })}
-        />
+        {!onlyStateReports && (
+          <SelectField
+            label="Why it was held back"
+            options={[{ id: '', label: 'All' }, ...optionsOf(reasonLabels)]}
+            selectedKey={search.reason ?? ''}
+            onSelectionChange={(id) => choose({ reason: (id || undefined) as WithheldReason | undefined })}
+          />
+        )}
         <DayField label="From" day={search.from} onDay={(from) => choose({ from })} />
         <DayField
           label="To"
@@ -182,12 +205,14 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
         />
       </div>
       <div className={styles.filterLine}>
-        <CheckboxField
-          label="Only held back after something was sent"
-          description="The other system still has it: somebody may have to tell them."
-          isSelected={choices.sentBefore}
-          onChange={(only) => choose({ before: only || undefined })}
-        />
+        {!onlyStateReports && (
+          <CheckboxField
+            label="Only held back after something was sent"
+            description="The other system still has it: somebody may have to tell them."
+            isSelected={choices.sentBefore}
+            onChange={(only) => choose({ before: only || undefined })}
+          />
+        )}
         {isNarrowed && (
           <Button
             variant="quiet"
@@ -203,7 +228,7 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
       </div>
 
       <section ref={listSection} tabIndex={-1} aria-label="What was sent and held back" className={styles.listSection}>
-        {list.data?.courtOrdersLeftOut && (
+        {list.data?.courtOrdersLeftOut && !onlyStateReports && (
           <p className={styles.note}>
             Lines about court orders are left out here, whether or not there are any: only who carries orders out and
             reads the register of them is shown every line. So a record that is not listed may still have been sent or
@@ -241,7 +266,11 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
                   onPageChange={(next) => go({ page: next, item: undefined })}
                   onPageSizeChange={(next) => choose({ size: next })}
                 />
-                <p className={styles.note}>A hatched line was held back: it was not sent.</p>
+                <p className={styles.note}>
+                  {onlyStateReports
+                    ? 'A person sends these to the state and records it here. The days are those they were sent on.'
+                    : 'A hatched line was held back: it was not sent.'}
+                </p>
               </>
             )}
           </>
@@ -279,6 +308,10 @@ const optionsOf = (labels: Record<string, string>) => Object.entries(labels).map
 
 /** Why a record was held back, or how much of it left: "14 fields. A child's part of the record was left out". */
 function whyOrWhat(l: LedgerLine): string {
+  if (l.stateReport)
+    return l.stateReport.sentOn
+      ? `Sent on ${formatDate(l.stateReport.sentOn)}. ${l.stateReport.standing}`
+      : l.stateReport.standing;
   const said = [...l.reasons.map((r) => r.label), ...l.changes];
   if (l.fields.length > 0) said.unshift(`${count(l.fields.length)} ${l.fields.length === 1 ? 'field' : 'fields'}`);
   if (l.sentBefore) said.push('Something about it was sent there before');
