@@ -249,7 +249,9 @@ public sealed class SendInterfaceFailuresAgainHandler(
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var (connection, _) = await InterfaceSendAgain.SendingAsync(
             db, registry, protector, host.CurrentValue, agencyId, request.ConnectionId, clock.GetUtcNow().UtcDateTime, cancellationToken);
-        var failed = db.InterfaceSendStates.AsNoTracking().Failed().Where(s => s.ConnectionId == connection.Id && s.AgencyId == agencyId && s.LastCause == request.Cause);
+        // Those the monitor counts for this reader: no sealed record they may not know of, which would be held back again anyway.
+        var failed = db.InterfaceSendStates.AsNoTracking().Failed().Where(s => s.ConnectionId == connection.Id && s.AgencyId == agencyId && s.LastCause == request.Cause)
+            .WithoutSealed(db.RestrictedRecords.SealsClosedTo(db.Access));
         var reason = (await failed.Where(s => s.LastReason != null).Select(s => s.LastReason!).Distinct().ToListAsync(cancellationToken))
             .FirstOrDefault(r => InterfaceMessageReading.ReasonKeyOf(r) == request.ReasonKey);
         // None left of it: somebody else had them sent, or they changed.

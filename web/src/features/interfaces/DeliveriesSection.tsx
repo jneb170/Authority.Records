@@ -1,10 +1,11 @@
 // What the monitor says of sending (roadmap 1G.0 PR 12b): one card per connection that sends records by a rule, with its other
 // system's trouble, what waits and what failed by cause, and "send again" for a cause. It never says which records they are, and
-// tells a reader who may not know of court orders that it does not tell them everything.
+// tells a reader who may not know of court orders that it does not tell them everything. Who carries them out and reads the register
+// gets the way to the records themselves and "send a period again" (PR 14).
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { AlertTriangle, CheckCircle2, Clock, RotateCcw } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CheckCircle2, Clock, RotateCcw } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { focusAfterDialog } from '../../components/focusAfterDialog';
@@ -23,7 +24,9 @@ import {
   type FailureOf,
   type SendFailure,
 } from './deliveries';
+import { periodSentAgain } from './ledger';
 import { count } from './messages';
+import { PeriodAgainDialog } from './PeriodAgainDialog';
 import { ReadProblem } from './ReadProblem';
 import styles from './messages.module.css';
 
@@ -39,6 +42,7 @@ export function DeliveriesSection({
   const queryClient = useQueryClient();
   const deliveries = useQuery(deliveriesQuery(connection));
   const [asking, setAsking] = useState<FailureOf>();
+  const [period, setPeriod] = useState<Delivery>();
   const [sending, setSending] = useState<SendFailure>();
   const [ended, setEnded] = useState<{ title: string; text?: string } | { error: unknown }>();
   const outcome = useRef<HTMLDivElement>(null);
@@ -87,6 +91,18 @@ export function DeliveriesSection({
           </StatusMessage>
         )}
       </div>
+      {deliveries.data?.allHeldUpSinceUtc && shown.length > 0 && (
+        <StatusMessage
+          kind="warning"
+          title={`Nothing is sent to any system now, since ${when(deliveries.data.allHeldUpSinceUtc)}`}
+        >
+          <p>
+            Each time the server starts, it checks whether a restored backup brought back records that were removed.
+            That check has not ended well yet. What is due waits and goes by itself once it has. If this lasts more than
+            a few minutes, tell your administrator or whoever runs the server: they can see what it found.
+          </p>
+        </StatusMessage>
+      )}
       {deliveries.data?.courtOrdersLeftOut && shown.length > 0 && (
         <p className={styles.note}>
           Records under a court order are not all told of here, whether or not there are any: only who carries orders
@@ -100,11 +116,25 @@ export function DeliveriesSection({
             delivery={d}
             when={when}
             mayReplay={mayReplay}
+            mayListRecords={deliveries.data?.mayListRecords === true}
             sending={sending}
+            onPeriod={() => setPeriod(d)}
             onAsk={(failure) => setAsking({ connectionId: d.connectionId, connectionName: d.connectionName, failure })}
           />
         ))}
       </ul>
+      {period && (
+        <PeriodAgainDialog
+          delivery={period}
+          onCancel={() => setPeriod(undefined)}
+          onSent={(records) => {
+            setPeriod(undefined);
+            setEnded(periodSentAgain(records));
+            void deliveriesChanged(queryClient);
+            focusAfterDialog(() => outcome.current);
+          }}
+        />
+      )}
       <ConfirmDialog
         isOpen={asking !== undefined}
         title={asking ? `Send ${recordCount(Math.min(asking.failure.records, mostAtOnce))} again?` : ''}
@@ -139,13 +169,18 @@ function DeliveryCard({
   delivery: d,
   when,
   mayReplay,
+  mayListRecords,
   sending,
+  onPeriod,
   onAsk,
 }: {
   delivery: Delivery;
   when: (utc: string) => string;
   mayReplay: boolean;
+  /** They may be told which records wait and failed, and may send named ones again. */
+  mayListRecords: boolean;
   sending: SendFailure | undefined;
+  onPeriod: () => void;
   onAsk: (failure: SendFailure) => void;
 }) {
   const isBad = needsAttention(d);
@@ -174,6 +209,19 @@ function DeliveryCard({
         {waiting > 0 && (
           <p>
             {recordCount(waiting)} {waiting === 1 ? 'waits' : 'wait'} to be sent.
+            {mayListRecords && (
+              <>
+                {' '}
+                <Link
+                  to="/admin/interfaces/connections/$connectionId/records"
+                  params={{ connectionId: d.connectionId }}
+                  search={{ view: 'Waiting' }}
+                  aria-label={`Which records wait for ${d.connectionName}`}
+                >
+                  Which records
+                </Link>
+              </>
+            )}
           </p>
         )}
         {d.late > 0 && (
@@ -191,7 +239,9 @@ function DeliveryCard({
             goesByItself={d.sendAgainRefusal === null}
             isSending={sending === f}
             isBusy={sending !== undefined}
+            connectionId={d.connectionId}
             connectionName={d.connectionName}
+            mayListRecords={mayListRecords}
             onAsk={() => onAsk(f)}
           />
         ))}
@@ -203,6 +253,14 @@ function DeliveryCard({
         <p className={styles.note}>
           {d.lastSentUtc ? `The last record arrived ${when(d.lastSentUtc)}.` : 'No record has arrived yet.'}
         </p>
+        {mayListRecords && mayReplay && d.sendAgainRefusal === null && (
+          <div className={styles.actions}>
+            <Button aria-label={`Send a period again to ${d.connectionName}`} onPress={onPeriod}>
+              <CalendarDays aria-hidden="true" />
+              Send a period again
+            </Button>
+          </div>
+        )}
       </div>
     </li>
   );
@@ -215,7 +273,9 @@ function Failure({
   goesByItself,
   isSending,
   isBusy,
+  connectionId,
   connectionName,
+  mayListRecords,
   onAsk,
 }: {
   failure: SendFailure;
@@ -225,7 +285,9 @@ function Failure({
   goesByItself: boolean;
   isSending: boolean;
   isBusy: boolean;
+  connectionId: string;
   connectionName: string;
+  mayListRecords: boolean;
   onAsk: () => void;
 }) {
   return (
@@ -240,6 +302,19 @@ function Failure({
         {f.records === 1 ? `Failed ${when(f.lastUtc)}` : `The first ${when(f.firstUtc)}, the last ${when(f.lastUtc)}`}.
         {goesByItself && ' One that changes is sent again by itself.'}
       </p>
+      {mayListRecords && (
+        <p>
+          <Link
+            to="/admin/interfaces/connections/$connectionId/records"
+            params={{ connectionId }}
+            search={{ cause: f.cause && f.cause !== 'None' ? f.cause : undefined, reason: f.reasonKey ?? undefined }}
+            className="standaloneLink"
+            aria-label={`Which records could not be sent to ${connectionName}: ${f.reason ?? f.label}`}
+          >
+            Which records
+          </Link>
+        </p>
+      )}
       {sendable && (
         <div className={styles.actions}>
           <Button

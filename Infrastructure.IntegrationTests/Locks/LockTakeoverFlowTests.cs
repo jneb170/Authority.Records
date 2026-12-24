@@ -266,6 +266,44 @@ public sealed class LockTakeoverFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task A_role_the_agency_made_takes_over_where_the_setting_names_it_until_it_is_retired()
+    {
+        // Roadmap 1.3R, R16: named by the agency's name for it, stored and checked by its key. Nobody can be given such a role
+        // before PR 5b, so the account here is told it holds one.
+        const string key = "custom-abcdef123456";
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.AgencyRoles.Add(AgencyRole.CreateCustom(_jurisdictionId, _agencyId, key, "Night sergeant", null, RoleNames.Supervisor,
+                [Permissions.RecordsRead, Permissions.RecordsWrite], null));
+            await db.SaveChangesAsync();
+            scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(_agencyId);
+        }
+        As(Guid.NewGuid(), RoleNames.Admin);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, "Night sergeant"));
+        var incidentId = await SeedIncidentAsync();
+        AsOfficer();
+        await Send(new AcquireIncidentLockCommand(incidentId));
+
+        AsSupervisor();
+        Assert.False(await Send(new CanTakeOverLocksQuery()));
+        As(_supervisor, RoleNames.Officer, key);
+        Assert.True(await Send(new CanTakeOverLocksQuery()));
+        await Send(new TakeOverIncidentLockCommand(incidentId, Reason));
+        await AssertReadModelHolder(incidentId, _supervisor);
+
+        // Retiring is refused while the setting names the role; retired some other way, it confers nothing (R5).
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.AgencyRoles.SingleAsync(r => r.RoleName == key)).Retire(new DateTime(2026, 12, 10, 15, 0, 0, DateTimeKind.Utc));
+            await db.SaveChangesAsync();
+            scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(_agencyId);
+        }
+        Assert.False(await Send(new CanTakeOverLocksQuery()));
+    }
+
+    [Fact]
     public async Task SettingNone_TurnsTakeoverOffForEveryone()
     {
         await SetConfigAsync(ConfigurationKeys.LockTakeoverRoles, "None");

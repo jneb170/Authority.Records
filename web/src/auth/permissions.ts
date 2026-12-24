@@ -100,6 +100,8 @@ export const Permissions = {
   interfaceKeys: 'interface.keys',
   interfaceReplay: 'interface.replay',
   interfaceContent: 'interface.content',
+  // See and print what was sent to other systems and what was held back (PR 14).
+  interfaceAudit: 'interface.audit',
   // Work the queue of what other systems suggest, and import a day's file; see dispatch's calls; see a call's caller and
   // remarks (PR 8).
   interfaceReview: 'interface.review',

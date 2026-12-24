@@ -1,5 +1,6 @@
 // What the message monitor's list, causes and open message show the same way: what became of a message as a shape and a
 // word, and the way to the page where a cause is put right.
+import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { AlertTriangle, CheckCircle2, CircleSlash, Clock, OctagonX } from 'lucide-react';
 import { Permissions } from '../../auth/permissions';
@@ -66,5 +67,21 @@ export function FixLink({
     >
       {canChange ? 'Match' : 'See the'} {page}
     </Link>
+  );
+}
+
+/** What is known of an open message or ledger line, by name; what is empty is left out. */
+export function Facts({ facts }: { facts: [label: string, value: ReactNode][] }) {
+  return (
+    <dl className={styles.facts}>
+      {facts
+        .filter(([, value]) => value !== null && value !== undefined && value !== '')
+        .map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+    </dl>
   );
 }

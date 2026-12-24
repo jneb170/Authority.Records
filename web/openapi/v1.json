@@ -16196,6 +16196,24 @@
       },
       "ExportedRole": {
         "properties": {
+          "basedOn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "permissions": {
             "items": {
               "type": "string"
@@ -16203,6 +16221,12 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "retired": {
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "role": {
@@ -19412,7 +19436,19 @@
       },
       "ImportRow": {
         "properties": {
+          "currentNames": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "currentValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incomingNames": {
             "type": [
               "null",
               "string"
@@ -22188,6 +22224,13 @@
       },
       "InterfaceDeliveriesDto": {
         "properties": {
+          "allHeldUpSinceUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "connections": {
             "items": {
               "$ref": "#/components/schemas/InterfaceDeliveryDto"
@@ -22204,7 +22247,8 @@
         "required": [
           "connections",
           "courtOrdersLeftOut",
-          "mayListRecords"
+          "mayListRecords",
+          "allHeldUpSinceUtc"
         ],
         "type": "object"
       },
@@ -22293,6 +22337,12 @@
               }
             ]
           },
+          "causeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "messageType": {
             "type": "string"
           },
@@ -22319,6 +22369,9 @@
           "recordType": {
             "type": "string"
           },
+          "recordVoided": {
+            "type": "boolean"
+          },
           "sentUtc": {
             "format": "date-time",
             "type": [
@@ -22339,10 +22392,12 @@
           "recordType",
           "recordId",
           "recordNumber",
+          "recordVoided",
           "messageType",
           "sinceUtc",
           "tries",
           "cause",
+          "causeLabel",
           "reason",
           "nextTryUtc",
           "sentUtc"
@@ -22719,6 +22774,9 @@
           "recordType": {
             "type": "string"
           },
+          "recordVoided": {
+            "type": "boolean"
+          },
           "releaseTable": {
             "type": [
               "null",
@@ -22744,6 +22802,7 @@
           "recordId",
           "recordNumber",
           "recordNotShown",
+          "recordVoided",
           "reasons",
           "changes",
           "fields",
@@ -22780,6 +22839,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "tellsOfCourtOrders": {
+            "type": "boolean"
+          },
           "totalCount": {
             "format": "int32",
             "type": "integer"
@@ -22790,7 +22852,8 @@
           "totalCount",
           "pageNumber",
           "pageSize",
-          "courtOrdersLeftOut"
+          "courtOrdersLeftOut",
+          "tellsOfCourtOrders"
         ],
         "type": "object"
       },
@@ -36729,6 +36792,73 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "PrintLedgerRequest": {
+        "properties": {
+          "connectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "from": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceLedgerOutcome"
+              }
+            ]
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceWithheldReason"
+              }
+            ]
+          },
+          "recipient": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentBefore": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "to": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "connectionId",
+          "outcome",
+          "reason",
+          "from",
+          "to",
+          "sentBefore",
+          "recipient"
+        ],
         "type": "object"
       },
       "PrintReportRequest": {
@@ -63660,7 +63790,7 @@
     },
     "/api/v1/configuration/export": {
       "get": {
-        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the roles the agency changed from their defaults. sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
+        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the default roles the agency changed and every role it made for itself (name, description, basedOn, and retired where it is). sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
         "responses": {
           "200": {
             "content": {
@@ -63712,7 +63842,7 @@
     },
     "/api/v1/configuration/import/preview": {
       "post": {
-        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock is placed, lifted or removed, and when the role order loses roles the file's agency made for itself. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
+        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a default role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock is placed, lifted or removed, and when a setting that names roles loses some the file's agency made for itself. A role the file's agency made for itself is this agency's own role of the same name, or a new one (Add); one of this agency's own that the file leaves out has no row, and none is ever retired, reinstated or deleted. Settings of the file that name such a role name this agency's, and currentNames and incomingNames give those settings' roles by name. A reason also says what restricted access a role or the organization scope would open: importing the preview confirms it. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -63858,7 +63988,7 @@
         ]
       },
       "put": {
-        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is; for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. The change is audited with the old and new value. Taking OrganizationScope back to AgencyWide while a role holds restricted access, or a module limited to units, at unit or division scope is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
+        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is; for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. A setting that names roles (LockTakeoverRoles, PublicOutputPreparerRoles) takes any active role of the agency, by key or by its name, and stores the key. The change is audited with the old and new value. Taking OrganizationScope back to AgencyWide while a role holds restricted access, or a module limited to units, at unit or division scope is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -74826,7 +74956,7 @@
     },
     "/api/v1/interfaces/deliveries": {
       "get": {
-        "description": "Needs interface.read. Every connection that sends records by a rule, a retired one never: problem while its other system is not answering or refuses us (its records wait, and one goes out at nextTryUtc), for the agency's days in the alert after the last try, how many records wait, how many are late though nothing holds them up, and how many could not be sent, by cause. Counts only. waiting, and a problem's failuresInRow and nextTryUtc, are null when the caller is not told: courtOrdersLeftOut says that they do not both carry court orders out and read the register, and that the monitor does not tell them everything of records that an order may hold. mayListRecords says whether they may ask for the records themselves, and with interface.replay send a record or a period again. sendAgainRefusal says why nothing can be sent again on a connection now, and is null when it can.",
+        "description": "Needs interface.read. Every connection that sends records by a rule, a retired one never: problem while its other system is not answering or refuses us (its records wait, and one goes out at nextTryUtc), for the agency's days in the alert after the last try, how many records wait, how many are late though nothing holds them up, and how many could not be sent, by cause. Counts only. waiting, and a problem's failuresInRow and nextTryUtc, are null when the caller is not told: courtOrdersLeftOut says that they do not both carry court orders out and read the register, and that the monitor does not tell them everything of records that an order may hold. mayListRecords says whether they may ask for the records themselves, and with interface.replay send a record or a period again. sendAgainRefusal says why nothing can be sent again on a connection now, and is null when it can. allHeldUpSinceUtc says since when nothing is sent to any system, because the check of the records after a restore has not ended well; null when it does not hold sending up.",
         "parameters": [
           {
             "in": "query",
@@ -74881,7 +75011,7 @@
     },
     "/api/v1/interfaces/ledger": {
       "get": {
-        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register: for them a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back.",
+        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed; recordVoided that it was voided and has no page. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register: for them a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back. tellsOfCourtOrders says that the caller reads the register, so a line can give a court order as its reason: both can be true, for who reads the register and carries no order out.",
         "parameters": [
           {
             "in": "query",
@@ -74968,6 +75098,53 @@
           }
         },
         "summary": "What was sent to other systems and what was held back, newest first",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/ledger/print": {
+      "post": {
+        "description": "Needs interface.audit. Every line of GET /interfaces/ledger for the same choices, as the caller is shown them, with the names of the fields that left and never what they said. recipient (up to 120 characters) is who the copy is for: printed and logged. The output log says that it was printed, not how many lines or which were asked for. 422 interface.ledger.too-many above 2000 lines, or the agency's ExportMaxRows if that is fewer.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintLedgerRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "Print what was sent to other systems and what was held back",
         "tags": [
           "Interfaces"
         ]

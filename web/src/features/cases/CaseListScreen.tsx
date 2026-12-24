@@ -623,7 +623,7 @@ function Caseload() {
           rows={data ?? []}
           rowKey={(r) => r.investigatorUserId}
           isLoading={!data}
-          empty="Nobody in this agency can hold cases yet. Give users the Investigator, Officer or Supervisor role."
+          empty="Nobody in this agency can hold cases yet. Give users a role that can work cases."
         />
       )}
     </section>

@@ -139,7 +139,7 @@ public sealed record InterfaceMessageDto(
 /// <param name="SendProblem">Why its records wait to be sent: the other system is not answering, or refuses us (PR 12b, D27). Null when they do not.</param>
 /// <param name="NotSent">Records that could not be sent and wait for a person.</param>
 /// <param name="SendLate">Records that should have been sent and were not, though the other system answers and the connection lacks nothing: the engine's worker is behind or stopped.</param>
-/// <param name="SendNeeds">What the connection lacks to send at all (PR 13), in plain words that finish "Nothing can be sent now:"; empty when nothing. Whether or not anything waits.</param>
+/// <param name="SendNeeds">What the connection lacks to send at all (PR 13), or what holds all sending up (the check after a restore, PR 14), in plain words that finish "Nothing can be sent now:"; empty when nothing. Whether or not anything waits.</param>
 public sealed record InterfaceProblemDto(
     Guid ConnectionId, string ConnectionName, int Held, int Failed, int NotProcessed, DateTime SinceUtc, DateTime LatestUtc,
     InterfaceFailureCause? SendProblem, int NotSent, int SendLate, IReadOnlyList<string> SendNeeds);
@@ -498,7 +498,8 @@ public sealed class GetInterfaceAlertHandler(
             })
             .ToDictionaryAsync(g => g.ConnectionId, cancellationToken);
         var stopped = await InterfaceSendReading.StoppedAsync(db, registry, protector, host.CurrentValue, agency.State, agencyId, live, now, cancellationToken);
-        var sending = await InterfaceSendReading.ProblemsAsync(db, deliveryWatch, agencyId, stopped, by, recent, cancellationToken);
+        var sending = await InterfaceSendReading.ProblemsAsync(
+            db, deliveryWatch, agencyId, InterfaceSendReading.WithTheRestoreHold(stopped, live, deliveryWatch, by), by, recent, cancellationToken);
 
         return new InterfaceAlertDto(live
             .Select(c => (Connection: c, Ended: ended.GetValueOrDefault(c.Id), Late: late.GetValueOrDefault(c.Id), Sending: sending.GetValueOrDefault(c.Id)))

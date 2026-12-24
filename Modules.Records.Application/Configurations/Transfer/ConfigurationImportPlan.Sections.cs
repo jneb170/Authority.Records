@@ -3,8 +3,23 @@ using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Transfer;
 
-/// <summary>A role the import gives exactly <see cref="Permissions"/> (its defaults, for a reset).</summary>
-internal sealed record RoleChange(string Role, IReadOnlySet<string> Permissions);
+/// <summary>A role the import gives exactly <see cref="Permissions"/> (its defaults, for a reset), each grant as stored.</summary>
+/// <param name="Role">The role's key: for a role the import makes, the key it gives it.</param>
+/// <param name="Name">What the agency calls the role, or will.</param>
+/// <param name="Before">What the role holds now; nothing for one the import makes.</param>
+/// <param name="New">What else a role the import makes is made with (roadmap 1.3R, R17); null for a role the agency has.</param>
+internal sealed record RoleChange(string Role, string Name, IReadOnlySet<string> Before, IReadOnlySet<string> Permissions, NewRole? New = null)
+{
+    /// <summary>The grants after the import, each permission with its scope.</summary>
+    public IReadOnlyDictionary<string, PermissionScope> Grants { get; } = PermissionScopes.Read(Permissions);
+
+    /// <summary>The grants the change gives (<see cref="Roles.RoleGrants.Widened"/>).</summary>
+    public IReadOnlyList<KeyValuePair<string, PermissionScope>> Widened { get; } =
+        Roles.RoleGrants.Widened(PermissionScopes.Read(Before), PermissionScopes.Read(Permissions));
+}
+
+/// <summary>A role of the file's agency's own that this agency does not have, as the import makes it.</summary>
+internal sealed record NewRole(string? Description, string? BasedOn);
 
 /// <summary>A picklist item the import adds, changes or switches off.</summary>
 internal sealed record PicklistChange(ImportRowKind Kind, string Type, string Value, string Label, int SortOrder, bool IsActive);
@@ -13,8 +28,10 @@ internal sealed record PicklistChange(ImportRowKind Kind, string Type, string Va
 internal sealed record PicklistRequiredChange(string Type, bool IsRequired);
 
 /// <summary>What an import would do: the rows the preview shows and the changes the import applies, from one comparison.</summary>
+/// <param name="RolesAfter">The agency's roles as the import leaves them, which what it opens is judged by (roadmap 1.3R, R10).</param>
 internal sealed record ConfigurationPlan(
     ConfigurationImportPreview Preview,
+    IAgencyRolePermissions RolesAfter,
     IReadOnlyList<RoleChange> Roles,
     IReadOnlyList<PicklistChange> Picklists,
     IReadOnlyList<PicklistRequiredChange> PicklistRequired);
@@ -22,133 +39,248 @@ internal sealed record ConfigurationPlan(
 internal static partial class ConfigurationImportPlan
 {
     /// <summary>
-    /// The roles in the file, under the rules of the Roles page and one more: an import never grants a permission the
-    /// importer does not hold, so a file cannot hand out powers its importer lacks (spec, "Escalation guard"). A role the
-    /// agency changed that the file leaves out goes back to its defaults, under the same guard.
+    /// The roles in the file, under the rules of the Roles page: an import never grants a permission the
+    /// importer does not hold, so a file cannot hand out powers its importer lacks (spec, "Escalation guard"). A default role the
+    /// agency changed that the file leaves out goes back to its defaults, under the same guard. A role the file's agency made for
+    /// itself is one of this agency's with the same name, or is made here; one of this agency's own the file leaves out is left as it
+    /// is, and none is ever retired, reinstated or deleted (roadmap 1.3R, R17).
     /// </summary>
+    /// <param name="planned">Filled with each role the import changes or makes, by key.</param>
+    /// <param name="keys">The file's own roles' keys, each with the key the role has in this agency: the roles the import makes are added.</param>
     private static IEnumerable<ImportRow> PlanRoles(
-        IReadOnlyList<ExportedRole> roles, ConfigurationTarget target, ICurrentUserContext? currentUser,
-        Dictionary<string, IReadOnlySet<string>> planned)
+        IReadOnlyList<ExportedRole> roles, ConfigurationTarget target, Guid agencyId, ICurrentUserContext? currentUser,
+        Dictionary<string, RoleChange> planned, Dictionary<string, string> keys)
     {
         var rows = new List<ImportRow>();
         var named = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var role in roles)
         {
-            var name = RoleNames.Agency.FirstOrDefault(r => string.Equals(r, role.Role.Trim(), StringComparison.OrdinalIgnoreCase));
-            ImportRow Row(ImportRowKind kind, string? incoming, string? reason = null, string? current = null) =>
-                new(ConfigurationSections.Roles, name ?? role.Role, name ?? role.Role, kind, current, incoming, reason);
-
-            if (name is null)
+            var fileKey = role.Role.Trim();
+            if (Roles.AgencyRoleNames.IsCustomKey(fileKey))
             {
-                rows.Add(Row(ImportRowKind.Refused, null, string.Equals(role.Role.Trim(), RoleNames.Super, StringComparison.OrdinalIgnoreCase)
-                    ? "The Super role is the same in every agency and is not configured." : $"{role.Role} is not a role."));
-                continue;
-            }
-            named.Add(name);
-
-            // A retired role is left as it is (roadmap 1.3R, R5): it grants nothing and keeps its grants until reinstated, which
-            // is held to D37 and R10 for whoever holds it then.
-            if (target.Retired.Contains(name))
-            {
-                rows.Add(Row(ImportRowKind.Skipped, null, RetiredRoleKept));
+                rows.Add(PlanCustomRole(fileKey, role, target, agencyId, currentUser, planned, keys));
                 continue;
             }
 
-            // Each entry is a grant: a permission alone (agency scope), or permission@scope (roadmap 1.3, PR 5, D24). A permission
-            // retired since the file was written (Permissions.Retired) is left out, as nobody holds it, so an older file still imports.
-            var entries = (role.Permissions ?? []).Select(p => p.Trim())
-                .Where(p => !Permissions.Retired.Contains(PermissionScopes.PermissionOf(p)))
-                .ToList();
-            var unknown = entries.Where(p => !Permissions.Agency.Contains(PermissionScopes.PermissionOf(p))).Order(StringComparer.Ordinal).ToList();
-            if (unknown.Count > 0)
+            var key = RoleNames.Agency.FirstOrDefault(r => string.Equals(r, fileKey, StringComparison.OrdinalIgnoreCase));
+            if (key is null)
             {
-                rows.Add(Row(ImportRowKind.Refused, null, $"{string.Join(", ", unknown)} {(unknown.Count == 1 ? "is not a permission" : "are not permissions")} of an agency role."));
+                rows.Add(new(ConfigurationSections.Roles, role.Role, role.Role, ImportRowKind.Refused, null, null,
+                    string.Equals(fileKey, RoleNames.Super, StringComparison.OrdinalIgnoreCase)
+                        ? "The Super role is the same in every agency and is not configured." : $"{role.Role} is not a role."));
                 continue;
             }
-            var badScope = entries
-                .Select(p => PermissionScopes.TryReadGrant(p, out var permission, out var scope)
-                    ? PermissionScopes.Refusal(permission, scope)
-                    : $"\"{p}\" names no scope: use own, assigned, unit, division or agency.")
-                .OfType<string>()
-                .FirstOrDefault();
-            var twice = entries.GroupBy(PermissionScopes.PermissionOf, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
-            if (badScope is not null || twice is not null)
-            {
-                rows.Add(Row(ImportRowKind.Refused, null, badScope ?? $"{twice!.Key} is granted twice: a role holds a permission at one scope."));
-                continue;
-            }
-            var chosen = Roles.RoleGrants.Stored(PermissionScopes.Read(entries));
-            var locked = RolePermissions.LockedFor(name).Where(p => !chosen.Contains(p)).Order(StringComparer.Ordinal).ToList();
-            if (locked.Count > 0)
-            {
-                rows.Add(Row(ImportRowKind.Refused, null,
-                    $"The {name} role always keeps {string.Join(", ", locked)}, {RolePermissions.WhyLocked(name)}."));
-                continue;
-            }
-            // One that another role alone can hold (3.3 D18), as the Roles page refuses it.
-            if (RolePermissions.CannotHold(name, chosen.Select(PermissionScopes.PermissionOf)) is { } heldByAnother)
-            {
-                rows.Add(Row(ImportRowKind.Refused, null, heldByAnother));
-                continue;
-            }
-            // A permission only with what it requires (roadmap 1.3, D34), as the Roles page saves a role.
-            if (PermissionCatalog.MissingRequirements(chosen.Select(PermissionScopes.PermissionOf)) is { } lacks)
-            {
-                rows.Add(Row(ImportRowKind.Refused, null, lacks));
-                continue;
-            }
-            rows.Add(PlanRole(name, chosen, target, currentUser, planned, Row));
+            named.Add(key);
+            rows.Add(PlanDefaultRole(key, role, target, currentUser, planned));
         }
 
         // Changed in the agency, left out of the file: back to the defaults.
-        foreach (var name in target.CustomizedRoles.Keys.Where(r => !named.Contains(r)).Order(StringComparer.Ordinal))
+        foreach (var key in target.CustomizedRoles.Keys.Where(r => !named.Contains(r)).Order(StringComparer.Ordinal))
         {
             ImportRow Row(ImportRowKind kind, string? incoming, string? reason = null, string? current = null) =>
-                new(ConfigurationSections.Roles, name, name, kind == ImportRowKind.Change ? ImportRowKind.ResetToDefault : kind, current, incoming, reason);
-            if (target.Retired.Contains(name))
-            {
-                rows.Add(Row(ImportRowKind.Skipped, null, RetiredRoleKept));
-                continue;
-            }
+                new(ConfigurationSections.Roles, key, target.NameOf(key), kind == ImportRowKind.Change ? ImportRowKind.ResetToDefault : kind, current, incoming, reason);
             // The default grants as stored, scopes included (1.3 PR 6 narrows some).
-            rows.Add(PlanRole(name, Roles.RoleGrants.StoredDefaults(name), target, currentUser, planned, Row));
+            rows.Add(target.Retired.Contains(key)
+                ? Row(ImportRowKind.Skipped, null, RetiredRoleKept)
+                : PlanRole(key, Roles.RoleGrants.StoredDefaults(key), target, currentUser, planned, Row));
         }
         return rows;
+    }
+
+    /// <summary>One of the code's roles in the file: its permissions are the agency's from then on, its name and description stay the agency's.</summary>
+    private static ImportRow PlanDefaultRole(
+        string key, ExportedRole role, ConfigurationTarget target, ICurrentUserContext? currentUser, Dictionary<string, RoleChange> planned)
+    {
+        var name = target.NameOf(key);
+        ImportRow Row(ImportRowKind kind, string? incoming, string? reason = null, string? current = null) =>
+            new(ConfigurationSections.Roles, key, name, kind, current, incoming, reason);
+
+        // A retired role is left as it is (roadmap 1.3R, R5): it grants nothing and keeps its grants until reinstated, which
+        // is held to D37 and R10 for whoever holds it then.
+        if (target.Retired.Contains(key))
+            return Row(ImportRowKind.Skipped, null, RetiredRoleKept);
+        if (GrantsRefusal(key, name, role, out var chosen) is { } refusal)
+            return Row(ImportRowKind.Refused, null, refusal);
+        var row = PlanRole(key, chosen, target, currentUser, planned, Row);
+        return row.Kind == ImportRowKind.Refused ? row : Noted(row,
+            // Only what could be a role's name is repeated: text the file made up never reads as this application's own words.
+            role.Name?.Trim() is { Length: > 0 } called && called != name
+                ? Roles.AgencyRoleNames.NameRefusal(called, key, []) is null
+                    ? $"The file's agency calls it \"{called}\"; your agency's name for it stays."
+                    : "The file gives it a name no role can have, which is not used; your agency's name for it stays." : null,
+            role.Retired == true ? "It is retired in the file's agency; an import never retires a role, so yours stays in use." : null);
+    }
+
+    /// <summary>
+    /// A role the file's agency made for itself (roadmap 1.3R, R17): this agency's own role of the same name, case ignored, or a new
+    /// one. Whatever it is given is a grant, held to what any role's change is.
+    /// </summary>
+    private static ImportRow PlanCustomRole(
+        string fileKey, ExportedRole role, ConfigurationTarget target, Guid agencyId, ICurrentUserContext? currentUser,
+        Dictionary<string, RoleChange> planned, Dictionary<string, string> keys)
+    {
+        var called = role.Name?.Trim() ?? "";
+        var own = target.CustomRoleCalled(called);
+        var name = own?.DisplayName ?? called;
+        var key = own?.RoleName ?? (called.Length == 0 ? fileKey
+            : Roles.AgencyRoleNames.NewCustomKeyFor(agencyId, called, k => target.HasUsedKey(k) || planned.ContainsKey(k)));
+        // A role that is not here and won't be made reads by the file's key: the one it would have had is no role's.
+        ImportRow Row(ImportRowKind kind, string? incoming, string? reason = null, string? current = null) =>
+            new(ConfigurationSections.Roles, own is null && kind != ImportRowKind.Add ? fileKey : key, name.Length == 0 ? fileKey : name, kind,
+                current ?? (own is null ? NoSuchRole : OwnPermissions), incoming, reason);
+
+        if (called.Length == 0)
+            return Row(ImportRowKind.Refused, null, "The file doesn't name this role. A role an agency made for itself is brought over by its name.");
+        // Never retired nor reinstated by a file (R17), whichever side retired it.
+        if (own?.IsRetired == true)
+            return Row(ImportRowKind.Skipped, null, RetiredRoleKept);
+        if (own is not null && role.Retired == true)
+            return Row(ImportRowKind.Skipped, null, "Retired in the file's agency. An import never retires a role, so yours is left as it is.");
+        // Not made here, so its name is held to nothing of this agency's; one that no role could have is not repeated.
+        if (role.Retired == true)
+            return Row(ImportRowKind.Skipped, null, "Retired in the file's agency, so it is not made here.")
+                with { Title = Roles.AgencyRoleNames.NameRefusal(called, key: null, []) is null ? called : fileKey };
+        if (own is null && Roles.AgencyRoleNames.NameRefusal(called, key: null, target.RoleRows) is { } nameRefusal)
+            return Row(ImportRowKind.Refused, null, nameRefusal);
+        if (GrantsRefusal(key, name, role, out var chosen) is { } refusal)
+            return Row(ImportRowKind.Refused, null, refusal);
+        if (own is not null)
+        {
+            var changed = PlanRole(key, chosen, target, currentUser, planned, Row);
+            return changed.Kind == ImportRowKind.Refused ? changed : Noted(changed,
+                role.Description?.Trim() is { Length: > 0 } text && text != own.Description
+                    ? "The file describes it differently; your agency's description stays." : null);
+        }
+
+        if (Roles.AgencyRoleNames.DescriptionRefusal(role.Description) is { } descriptionRefusal)
+            return Row(ImportRowKind.Refused, null, descriptionRefusal);
+        var basedOn = role.BasedOn?.Trim() is { Length: > 0 } source ? source : null;
+        if (basedOn is not null && !Roles.AgencyRoleNames.IsDefaultKey(basedOn))
+            return Row(ImportRowKind.Refused, null, $"It says it is based on {basedOn}, which is not one of the code's roles.");
+        if (target.CustomRoles.Count + planned.Values.Count(c => c.New is not null) >= Roles.AgencyRoleNames.MaxCustomRoles)
+            return Row(ImportRowKind.Refused, null, Roles.AgencyRoleNames.NoMoreRoles);
+
+        var granted = chosen.Order(StringComparer.Ordinal).ToList();
+        var holds = granted.Count == 0 ? "no permissions" : Describe(granted, []);
+        if (NotTheImportersToGive(new Dictionary<string, PermissionScope>(StringComparer.Ordinal), PermissionScopes.Read(chosen), currentUser) is { } notHeld)
+            return Row(ImportRowKind.Refused, holds, notHeld);
+        planned[key] = new RoleChange(key, name, new HashSet<string>(StringComparer.Ordinal), chosen, new NewRole(role.Description, basedOn));
+        keys[fileKey] = key;
+        // What it is based on decides what a reset gives it and which later defaults it is offered (R8), so the importer is told.
+        return Noted(Row(ImportRowKind.Add, holds, "A new role of your agency. Nobody holds it until somebody is given it."),
+            basedOn is null ? null : $"It is based on {target.NameOf(basedOn)}: a reset gives it what that role holds by default, and what a later version adds to that default is offered to it.",
+            role.Description?.Trim() is { Length: > 0 } described ? $"Its description: \"{described}\"" : null);
+    }
+
+    // Of its own: a default role may be called it, which a row that refuses the name says.
+    private const string NoSuchRole = "Your agency has made no role of this name";
+
+    private const string OwnPermissions = "The agency's own permissions";
+
+    /// <summary>
+    /// The file's own roles' keys, each with the key of this agency's own role of the same name (roadmap 1.3R, R17): what a setting of
+    /// the file that names roles means here. A role this agency does not have is left out.
+    /// </summary>
+    private static Dictionary<string, string> KeysHere(IReadOnlyList<ExportedRole>? roles, ConfigurationTarget target) =>
+        (roles ?? [])
+            .Select(r => (FileKey: r.Role.Trim(), Own: target.CustomRoleCalled(r.Name)))
+            .Where(r => Roles.AgencyRoleNames.IsCustomKey(r.FileKey) && r.Own is not null)
+            .ToDictionary(r => r.FileKey, r => r.Own!.RoleName, StringComparer.Ordinal);
+
+    /// <summary>What the file's agency calls each of its own roles, by the file's key, as the name reads among others; none that no role could have.</summary>
+    private static Dictionary<string, string> NamesInFile(IReadOnlyList<ExportedRole>? roles) =>
+        (roles ?? [])
+            .Where(r => Roles.AgencyRoleNames.IsCustomKey(r.Role.Trim()) && Roles.AgencyRoleNames.NameRefusal(r.Name, key: null, []) is null)
+            .ToDictionary(r => r.Role.Trim(), r => Roles.NamedRoles.InAList(r.Name!.Trim()), StringComparer.Ordinal);
+
+    /// <summary>
+    /// Why a role cannot hold what the file gives it, whoever imports it, or null with <paramref name="chosen"/>, its grants as stored:
+    /// what the Roles page refuses for a role.
+    /// </summary>
+    private static string? GrantsRefusal(string key, string name, ExportedRole role, out IReadOnlySet<string> chosen)
+    {
+        chosen = new HashSet<string>(StringComparer.Ordinal);
+
+        // Each entry is a grant: a permission alone (agency scope), or permission@scope (roadmap 1.3, PR 5, D24). A permission
+        // retired since the file was written (Permissions.Retired) is left out, as nobody holds it, so an older file still imports.
+        var entries = (role.Permissions ?? []).Select(p => p.Trim())
+            .Where(p => !Permissions.Retired.Contains(PermissionScopes.PermissionOf(p)))
+            .ToList();
+        var unknown = entries.Where(p => !Permissions.Agency.Contains(PermissionScopes.PermissionOf(p))).Order(StringComparer.Ordinal).ToList();
+        if (unknown.Count > 0)
+            return $"{string.Join(", ", unknown)} {(unknown.Count == 1 ? "is not a permission" : "are not permissions")} of an agency role.";
+        var badScope = entries
+            .Select(p => PermissionScopes.TryReadGrant(p, out var permission, out var scope)
+                ? PermissionScopes.Refusal(permission, scope)
+                : $"\"{p}\" names no scope: use own, assigned, unit, division or agency.")
+            .OfType<string>()
+            .FirstOrDefault();
+        var twice = entries.GroupBy(PermissionScopes.PermissionOf, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
+        if (badScope is not null || twice is not null)
+            return badScope ?? $"{twice!.Key} is granted twice: a role holds a permission at one scope.";
+
+        var grants = Roles.RoleGrants.Stored(PermissionScopes.Read(entries));
+        var locked = RolePermissions.LockedFor(key).Where(p => !grants.Contains(p)).Order(StringComparer.Ordinal).ToList();
+        if (locked.Count > 0)
+            return $"The {name} role always keeps {string.Join(", ", locked)}, {RolePermissions.WhyLocked(key)}.";
+        // One that another role alone can hold (3.3 D18), as the Roles page refuses it.
+        if (RolePermissions.CannotHold(key, grants.Select(PermissionScopes.PermissionOf)) is { } heldByAnother)
+            return heldByAnother;
+        // A permission only with what it requires (roadmap 1.3, D34), as the Roles page saves a role.
+        if (PermissionCatalog.MissingRequirements(grants.Select(PermissionScopes.PermissionOf)) is { } lacks)
+            return lacks;
+        chosen = grants;
+        return null;
     }
 
     /// <summary>Why an import leaves a retired role as it is (roadmap 1.3R, R5).</summary>
     internal const string RetiredRoleKept =
         "Retired in this agency: it grants nothing and keeps its permissions until reinstated, so the import leaves it as it is.";
 
+    /// <summary>One role the agency has, given exactly <paramref name="chosen"/>.</summary>
     private static ImportRow PlanRole(
-        string name, IReadOnlySet<string> chosen, ConfigurationTarget target, ICurrentUserContext? currentUser,
-        Dictionary<string, IReadOnlySet<string>> planned, Func<ImportRowKind, string?, string?, string?, ImportRow> row)
+        string key, IReadOnlySet<string> chosen, ConfigurationTarget target, ICurrentUserContext? currentUser,
+        Dictionary<string, RoleChange> planned, Func<ImportRowKind, string?, string?, string?, ImportRow> row)
     {
-        var current = target.PermissionsOf(name);
-        var now = target.CustomizedRoles.ContainsKey(name) ? "The agency's own permissions" : "The default permissions";
+        var current = target.PermissionsOf(key);
+        var now = target.CustomizedRoles.ContainsKey(key) || !Roles.AgencyRoleNames.IsDefaultKey(key)
+            ? OwnPermissions : "The default permissions";
         var added = chosen.Except(current, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         var removed = current.Except(chosen, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         if (added.Count == 0 && removed.Count == 0)
             return row(ImportRowKind.Unchanged, null, null, now);
 
-        // Nobody grants what they do not hold, nor wider than they hold it (D37, PR 5); narrowing a scope gives nothing.
+        var change = Describe(added, removed);
+        if (NotTheImportersToGive(PermissionScopes.Read(current), PermissionScopes.Read(chosen), currentUser) is { } notHeld)
+            return row(ImportRowKind.Refused, change, notHeld, now);
+
+        planned[key] = new RoleChange(key, target.NameOf(key), current, chosen);
+        return row(ImportRowKind.Change, change, null, now);
+    }
+
+    /// <summary>
+    /// Why the importer cannot take a role from <paramref name="before"/> to <paramref name="after"/>, or null: nobody grants what they
+    /// do not hold, nor wider than they hold it (D37, PR 5); narrowing a scope gives nothing.
+    /// </summary>
+    private static string? NotTheImportersToGive(
+        IReadOnlyDictionary<string, PermissionScope> before, IReadOnlyDictionary<string, PermissionScope> after, ICurrentUserContext? currentUser)
+    {
         var heldByImporter = currentUser is null
             ? new Dictionary<string, PermissionScope>()
             : Permissions.Agency.Where(currentUser.HasPermission)
                 // A permission whose scope cannot be told (the roles changed between the two answers) grants only at own.
                 .ToDictionary(p => p, p => currentUser.ScopeOf(p) ?? PermissionScope.Own, StringComparer.Ordinal);
-        var notHeld = Roles.RoleGrants.NotHeldBy(
-            Roles.RoleGrants.Widened(PermissionScopes.Read(current), PermissionScopes.Read(chosen)), heldByImporter);
-        var change = Describe(added, removed);
-        if (notHeld.Count > 0)
-            return row(ImportRowKind.Refused, change,
-                $"It would grant {string.Join(", ", notHeld)}, which you do not hold yourself (or whose module is switched off in this agency). "
-                + "An import never hands out a permission its importer lacks.", now);
-
-        planned[name] = chosen;
-        return row(ImportRowKind.Change, change, null, now);
+        var notHeld = Roles.RoleGrants.NotHeldBy(Roles.RoleGrants.Widened(before, after), heldByImporter);
+        return notHeld.Count == 0
+            ? null
+            : $"It would grant {string.Join(", ", notHeld)}, which you do not hold yourself (or whose module is switched off in this agency). "
+              + "An import never hands out a permission its importer lacks.";
     }
+
+    /// <summary>The row with each of <paramref name="notes"/> that says something after its reason.</summary>
+    private static ImportRow Noted(ImportRow row, params string?[] notes) =>
+        string.Join(' ', notes.Prepend(row.Reason).Where(n => !string.IsNullOrEmpty(n))) is { Length: > 0 } reason ? row with { Reason = reason } : row;
 
     private static string Describe(IReadOnlyList<string> added, IReadOnlyList<string> removed) =>
         string.Join("; ", new[]
@@ -285,18 +417,32 @@ internal static partial class ConfigurationImportPlan
         return (items, required);
     }
 
-    /// <summary>The roles as they will be after the import, for the settings that depend on them.</summary>
-    private sealed class ProjectedRoles(IAgencyRolePermissions inner, IReadOnlyDictionary<string, IReadOnlySet<string>> planned) : IAgencyRolePermissions
+    /// <summary>
+    /// The agency's roles as they will be after the import, for the settings that depend on them and for what the import opens: a
+    /// changed role holds what the plan gives it, each permission at its scope, and a role the import makes is one of the agency's.
+    /// A retired role is never planned, so it grants nothing here either.
+    /// </summary>
+    private sealed class ProjectedRoles(IAgencyRolePermissions inner, IReadOnlyDictionary<string, RoleChange> planned) : IAgencyRolePermissions
     {
         public IReadOnlySet<string> For(Guid agencyId, string role) =>
-            planned.TryGetValue(role, out var permissions) ? permissions : inner.For(agencyId, role);
+            planned.TryGetValue(role, out var change) ? change.Grants.Keys.ToHashSet(StringComparer.Ordinal) : inner.For(agencyId, role);
 
-        // The agency's active roles (1.3R, R12): a retired role grants nothing, whatever the file plans for it.
-        public IReadOnlyList<string> ActiveRoles(Guid agencyId) => inner.ActiveRoles(agencyId);
+        public IReadOnlyDictionary<string, PermissionScope> GrantsFor(Guid agencyId, string role) =>
+            planned.TryGetValue(role, out var change) ? change.Grants : inner.GrantsFor(agencyId, role);
+
+        public IReadOnlyDictionary<string, PermissionScope> KeptGrantsFor(Guid agencyId, string role) =>
+            planned.TryGetValue(role, out var change) ? change.Grants : inner.KeptGrantsFor(agencyId, role);
+
+        // The agency's active roles (1.3R, R12), and those the import makes after them, as the newest of its own.
+        public IReadOnlyList<string> ActiveRoles(Guid agencyId) =>
+            [.. inner.ActiveRoles(agencyId), .. planned.Values.Where(c => c.New is not null).Select(c => c.Role)];
 
         public IReadOnlyCollection<string> RetiredRoles(Guid agencyId) => inner.RetiredRoles(agencyId);
 
-        public bool HasRole(Guid agencyId, string role) => inner.HasRole(agencyId, role);
+        public bool HasRole(Guid agencyId, string role) => planned.ContainsKey(role) || inner.HasRole(agencyId, role);
+
+        public string NameOf(Guid agencyId, string role) =>
+            planned.TryGetValue(role, out var change) ? change.Name : inner.NameOf(agencyId, role);
 
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) =>
             ActiveRoles(agencyId).Prepend(RoleNames.Super).Any(r => isInRole(r) && For(agencyId, r).Contains(permission));
