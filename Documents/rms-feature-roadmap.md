@@ -269,7 +269,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.8 | Photo lineup builder | 4 | M | 3 | Mugshots exist |
 | 4.9 | Public transparency portal and open data | 4 | M | 3 | Not built |
 | 4.10 | Explicit cross-agency sharing | 4 | L | 3 | Shared names and locations only |
-| 4.11 | Agency-defined custom fields | 4 | L | 4 | Specified for incidents (`Documents/specs/4.11-added-fields.md`, seven build PRs); PR 1, the page, is next, and PR 2 waits for 1.20 |
+| 4.11 | Agency-defined custom fields | 4 | L | 4 | Specified for incidents (`Documents/specs/4.11-added-fields.md`, seven build PRs). PR 1 built: the page where an administrator adds a field and previews it, on the demo only; no report shows one yet. PR 2, the answers, waits for 1.20 |
 | 4.12 | Gang intelligence under CCP ch. 67 and 28 CFR Part 23 | 4 | L | 2 | Not built; built only if an agency asks, with its own specification (owner, 7 December 2026) |
 | 5.1 | Recently viewed records | 5 | S | 2 | Not built (the dashboard's recent activity lists records changed, not viewed) |
 | 5.2 | Agency logo and header on prints | 5 | S | 2 | Built with 1.7: header text is an agency setting (`PrintHeaderText`), and the Agency Settings page uploads (PNG or JPEG) and removes the logo that prints on reports (#277) |

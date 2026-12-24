@@ -228,6 +228,11 @@ const DEFAULT_PAGES = [
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("Hide by role")'], waitFor: '[role="dialog"]', as: 'narrative template roles dialog' },
+    // Added fields (roadmap 4.11), as the demo admin (admin.config): the list, the add dialog and the seeded field's
+    // preview.
+    { route: '/app/admin/added-fields', admin: true },
+    { route: '/app/admin/added-fields', admin: true, clicks: ['button:has-text("Add a field")'], waitFor: '[role="dialog"]', as: 'added field dialog' },
+    { route: '/app/admin/added-fields', admin: true, clicks: ['ul[aria-label="Added fields"] button:has-text("Preview")'], waitFor: '[role="dialog"]', as: 'added field preview' },
     // The structure screens (1.3R PR 2a), as the demo admin (visitors are Supervisors, without admin.org): the units, a
     // unit's panel (the demo seeds the default investigative units), the move and new-unit dialogs, and the shifts.
     { route: '/app/admin/units', admin: true },

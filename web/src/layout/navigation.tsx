@@ -47,6 +47,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Tags,
+  TextCursorInput,
   Ticket,
   UserCog,
   UserX,
@@ -214,6 +215,15 @@ export const navigation: NavSection[] = [
         icon: icon(ListChecks),
         anyOf: [Permissions.adminPicklists],
         to: '/admin/picklists',
+      },
+      // A new module: a React screen only (roadmap 4.11). Offered on the demo alone until a public copy of a report can hold what an
+      // agency's own fields ask (its PR 5): the server refuses every other agency.
+      {
+        label: 'Added fields',
+        icon: icon(TextCursorInput),
+        anyOf: [Permissions.adminConfig],
+        to: '/admin/added-fields',
+        demoOnly: true,
       },
       // A new module: React screens only (roadmap 2.4). Managed with admin.picklists, as the agency's picklists are.
       {
