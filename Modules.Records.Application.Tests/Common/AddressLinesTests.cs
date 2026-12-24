@@ -163,6 +163,9 @@ public class AddressLinesTests
     [InlineData("901 Larkspur Ln, Land O' Lakes, FL", false)]
     [InlineData("901 Larkspur Ln, St. Paul, MN", false)]
     [InlineData("901 Larkspur Ln, Winston-Salem, NC", false)]
+    [InlineData("901 Larkspur Ln, S. Houston, TX", false)]
+    [InlineData("901 Larkspur Ln, N Richland Hills", false)]
+    [InlineData("901 Larkspur Ln, Cut and Shoot, TX 77303", false)]
     public void Anything_not_plainly_a_street_may_be_words_somebody_typed(string address, bool typed) =>
         Assert.Equal(typed, AddressLines.MayHoldTypedText(address));
 

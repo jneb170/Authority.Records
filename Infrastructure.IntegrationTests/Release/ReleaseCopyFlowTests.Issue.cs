@@ -97,6 +97,33 @@ public sealed partial class ReleaseCopyFlowTests
             IssueAsync(copyId))).Code);
     }
 
+    /// <summary>
+    /// Roadmap 1.12: an address the clerk had to read, because it has a word of a child's name in it, stands on the copy where every other
+    /// address does. Set apart from them, it would point at the word.
+    /// </summary>
+    [Fact]
+    public async Task An_address_with_a_word_of_a_protected_persons_name_is_printed_where_every_other_address_is()
+    {
+        var report = await ReportAsync(("Littlewren", "Austin", YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"),
+            ("Bystandersen", "Odd", Adult, "Witness"));
+        await using (var db = CreateDb())
+        {
+            foreach (var (person, address) in new[] { (1, "12 Littlewren Ln, Dallas, TX 75201"), (2, "14 Marigold Ct, c/o Austin Littlewren, Dallas, TX 75201") })
+                db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[person])).Snapshot!)
+                    .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = address;
+            await db.SaveChangesAsync();
+        }
+        var copyId = await CopyAsync(report);
+        await DecideAllAsync(copyId);
+        ActAs(UserB, AgencyA);
+        await IssueAsync(copyId);
+
+        // A field is a line of its label and its value; a text has its label on a line of its own.
+        var text = await IssuedTextAsync(copyId);
+        Assert.Contains("address and phone: 12 Littlewren Ln, Dallas, TX 75201", text);
+        Assert.Contains("address and phone: 14 Marigold Ct, c/o [Withheld: Gov't Code 552.101], Dallas, TX 75201", text);
+    }
+
     [Fact]
     public async Task A_copy_whose_record_changed_since_it_was_decided_is_not_issued()
     {

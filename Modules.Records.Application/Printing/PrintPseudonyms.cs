@@ -515,7 +515,7 @@ internal sealed class PrintPseudonyms
     }
 
     /// <summary>
-    /// The victim's full names, first name first and surname first ("Garcia, Maria", "Garcia Maria"), and each part of the name alone; a
+    /// The victim's full names, first name first and surname first ("Garcia, Maria"), and each part of the name alone; a
     /// part of two or more words ("Garcia Lopez", "Smithson-Jones") also each word of four letters or more that is not a
     /// particle or suffix (<see cref="NotNameWords"/>). A part or word someone else on the record carries
     /// (<paramref name="shared"/>) is a shared term (<see cref="ProtectedTerm.IsShared"/>): withheld, not the pseudonym,
@@ -524,8 +524,7 @@ internal sealed class PrintPseudonyms
     /// </summary>
     private static void AddName(List<ProtectedTerm> terms, string? last, string? first, string? middle, string replacement, IReadOnlySet<string> shared)
     {
-        string?[] reversed = [Reversed(last, first, middle), Reversed(last, first, null)];
-        foreach (var value in new[] { Full(first, middle, last), Full(first, null, last) }.Concat(reversed).Concat(reversed.Select(v => v?.Replace(",", string.Empty))))
+        foreach (var value in new[] { Full(first, middle, last), Full(first, null, last), Reversed(last, first, middle), Reversed(last, first, null) })
             if (!string.IsNullOrWhiteSpace(value))
                 terms.Add(new ProtectedTerm(value.Trim(), IsPhone: false, replacement, IsExact: true));
         foreach (var part in new[] { last, first, middle })
@@ -535,12 +534,15 @@ internal sealed class PrintPseudonyms
                 continue;
             var partShared = words.All(shared.Contains);
             terms.Add(new ProtectedTerm(part.Trim(), IsPhone: false, partShared ? null : replacement, IsExact: true, IsShared: partShared));
-            if (words.Count > 1)
-                foreach (var word in words.Where(w => w.Length >= 4 && !NotNameWords.Contains(w)))
-                    terms.Add(new ProtectedTerm(word, IsPhone: false, shared.Contains(word) ? null : replacement, IsExact: true,
-                        IsShared: shared.Contains(word)));
+            foreach (var word in WordsWithin(part))
+                terms.Add(new ProtectedTerm(word, IsPhone: false, shared.Contains(word) ? null : replacement, IsExact: true,
+                    IsShared: shared.Contains(word)));
         }
     }
+
+    /// <summary>The words of a compound name part that name the person by themselves ("GARCIA" and "LOPEZ" of "Garcia Lopez"); none of a part of one word.</summary>
+    internal static IEnumerable<string> WordsWithin(string? part) =>
+        Words(part).ToList() is { Count: > 1 } words ? words.Where(w => w.Length >= 4 && !NotNameWords.Contains(w)) : [];
 
     /// <summary>
     /// Words of a compound name part that are never a term alone, because they are also ordinary words or name to nobody in

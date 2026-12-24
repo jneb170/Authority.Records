@@ -135,8 +135,8 @@ export function SearchScreen({ params }: { params: SearchScreenParams }) {
       </p>
       {!hasTerm ? (
         <p className={styles.hint}>
-          Type a name (“Last, First” works, and a year of birth), a record, report, citation or field contact number,
-          a plate, VIN or serial, an address, or a date of birth, then press Search.
+          Type a name (“Last, First” works, and a year of birth), a record, report, citation or field contact number, a
+          plate, VIN or serial, an address, or a date of birth, then press Search.
         </p>
       ) : pending ? (
         <p className={styles.hint} aria-hidden="true">

@@ -72,7 +72,7 @@ internal static partial class AddressLines
         for (var i = 0; i < parts.Count; i++)
             if (i >= end || Unit().IsMatch(parts[i].Text) || GeoCoordinates.TryRead(parts[i].Text, out _, out _) || IsPlainlyStreet(parts[i].Text)
                 || (i > 0 && i == end - 1 && IsCityLike(parts[i].Text) && (end < parts.Count || EndsInZipCode(parts[i].Text)
-                    || parts.Take(i).All(p => Unit().IsMatch(p.Text) || IsPlainlyStreet(p.Text) || !(SaysHowItLies(p.Text) || NamesAnOwner(p.Text))))))
+                    || (!HasAnd(parts[i].Text) && parts.Take(i).All(p => Unit().IsMatch(p.Text) || IsPlainlyStreet(p.Text) || !(SaysHowItLies(p.Text) || NamesAnOwner(p.Text)))))))
                 plain.Add((parts[i].Start, parts[i].End));
         return plain;
     }
@@ -157,6 +157,9 @@ internal static partial class AddressLines
         return null;
     }
 
+    // "Cut and Shoot, TX" is a city; with no state behind it, "Rhea and Ada" are people.
+    private static bool HasAnd(string text) => WordsOf(text).Contains("and", StringComparer.OrdinalIgnoreCase);
+
     private static bool IsCityLike(string text)
     {
         var city = WithoutZipCodeAndCountry(text);
@@ -164,8 +167,9 @@ internal static partial class AddressLines
         if (city.StartsWith("The ", StringComparison.OrdinalIgnoreCase))
             city = city[4..];
         var words = WordsOf(city).ToList();
-        // "Rhea and Ada Littlewren" and "Rhea M. Littlewren" are no city; nor is "Littlewren shop", where "Cedar Park" and "College Station" are.
-        return CityText().IsMatch(city) && words.Count is > 0 and <= 4 && !words.Any(word => word.Length == 1 || word.Equals("and", StringComparison.OrdinalIgnoreCase))
+        // "Rhea M. Littlewren" is no city, where "S. Houston" is; nor is "Littlewren shop", where "Cedar Park" and "College Station" are.
+        return CityText().IsMatch(city) && words.Count is > 0 and <= 4
+            && !words.Where((word, i) => word.Length == 1 && (i > 0 || AddressWords.DirectionForms(word).Count == 0)).Any()
             && !Buildings.Contains(words[^1]) && !SaysHowItLies(city) && !NamesAnOwner(city);
     }
 

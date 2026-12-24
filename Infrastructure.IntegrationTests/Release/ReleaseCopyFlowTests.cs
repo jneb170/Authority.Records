@@ -859,18 +859,23 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     /// in it is text the clerk reads. A whole name is withheld wherever it is; a street and a city that together make one are not.
     /// </summary>
     [Theory]
-    [InlineData("4521 Larkspur Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
-    [InlineData("4521 Larkspur Littlewren Austin, Austin, TX 78701", "Littlewren Austin")]
-    [InlineData("Larkspur Ln and Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
-    [InlineData("901 Larkspur Ln and Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
-    [InlineData("4521 Larkspur (c/o Littlewren), Austin, TX 78701", "Littlewren")]
-    [InlineData("901 Larkspur Ln, Austin Littlewren", "Austin Littlewren")]
-    [InlineData("4521 Larkspur Austin E Littlewren, Dallas, TX 75201", null)]
-    [InlineData("4521 Austin, Littlewren, TX 78701", null)]
-    [InlineData("12 Littlewren Ln, Dallas, TX 75201", null)]
-    public async Task An_address_that_reads_as_a_street_is_text_when_it_has_a_protected_persons_name_in_it(string address, string? withheld)
+    [InlineData("Littlewren", "Austin", "4521 Larkspur Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
+    [InlineData("Littlewren", "Austin", "4521 Larkspur Littlewren Austin, Austin, TX 78701", "Littlewren Austin")]
+    [InlineData("Littlewren", "Austin", "Larkspur Ln and Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
+    [InlineData("Littlewren", "Austin", "901 Larkspur Ln and Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
+    [InlineData("Littlewren", "Austin", "4521 Larkspur (c/o Littlewren), Austin, TX 78701", "Littlewren")]
+    [InlineData("Littlewren", "Austin", "901 Larkspur Ln, Austin Littlewren", "Austin Littlewren")]
+    [InlineData("Littlewren", "Austin", "4521 Larkspur Austin. Littlewren, Dallas, TX 75201", "Austin. Littlewren")]
+    [InlineData("Littlewren", "Austin J.", "4521 Austin J Littlewren, Dallas, TX 75201", "Austin J Littlewren")]
+    [InlineData("Littlewren Jr.", "Austin", "4521 Austin Littlewren Jr, Dallas, TX 75201", "Austin Littlewren Jr")]
+    [InlineData("Littlewren", "Austin", "4521 Larkspur Austin E Littlewren, Dallas, TX 75201", null)]
+    [InlineData("Littlewren", "Austin", "4521 Austin, Littlewren, TX 78701", null)]
+    [InlineData("Littlewren", "Austin", "12 Littlewren Ln, Dallas, TX 75201", null)]
+    [InlineData("Littlewren", "Austin", "901 Larkspur Ln, S. Littlewren, TX 75201", null)]
+    [InlineData("Garcia Littlewren", "Austin", "4521 Larkspur Littlewren, Dallas, TX 75201", null)]
+    public async Task An_address_that_reads_as_a_street_is_text_when_it_has_a_protected_persons_name_in_it(string last, string first, string address, string? withheld)
     {
-        var report = await ReportAsync(("Littlewren", "Austin", YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));
+        var report = await ReportAsync((last, first, YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));
         await using (var db = CreateDb())
         {
             db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[1])).Snapshot!)
