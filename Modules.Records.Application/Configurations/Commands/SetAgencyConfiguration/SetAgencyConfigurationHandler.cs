@@ -21,16 +21,18 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
     private readonly IAgencyModules? _modules;
+    private readonly LastAdministratorRule? _administrators;
 
     public SetAgencyConfigurationHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
+        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null, LastAdministratorRule? administrators = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
         _currentUser = currentUser;
         _modules = modules;
+        _administrators = administrators;
     }
 
     public async Task<Guid> Handle(SetAgencyConfigurationCommand request, CancellationToken cancellationToken)
@@ -42,7 +44,7 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         // A jurisdiction administrator can work in no agency: there is then no agency to set a value for (roadmap 3.11, D15).
         if (agencyId == Guid.Empty)
             throw new InvalidOperationException("Select an active agency before changing its settings.");
-        using var serialized = await SerializeMoveAsync(definition, cancellationToken);
+        await using var serialized = await SerializeMoveAsync(definition, _administrators, agencyId, cancellationToken);
 
         var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
         // A role may be named by what the agency calls it (roadmap 1.3R, R16), which the validator can't read; it is stored by key.
@@ -237,11 +239,12 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
 
     /// <summary>
     /// Changes of a setting whose move from one value to another is checked (<see cref="SettingDefinition.AlsoNeedsToChange"/>, and
-    /// roadmap 1.3R's R10) run one at a time, under the gate the role saves, the module changes and the import take: otherwise a
+    /// roadmap 1.3R's R10) run one at a time, in the turn the role saves, the module changes and the import take: otherwise a
     /// value saved between the check and the store would be changed back with nothing asked. Null for any other setting.
     /// </summary>
-    internal static async Task<IDisposable?> SerializeMoveAsync(SettingDefinition definition, CancellationToken cancellationToken)
-        => definition.AlsoNeedsToChange is null ? null : await LastAdministratorRule.SerializeAsync(cancellationToken);
+    internal static async Task<IAsyncDisposable?> SerializeMoveAsync(
+        SettingDefinition definition, LastAdministratorRule? administrators, Guid agencyId, CancellationToken cancellationToken)
+        => definition.AlsoNeedsToChange is null || administrators is null ? null : await administrators.EnterAsync(agencyId, cancellationToken);
 
     /// <summary>
     /// What moving <paramref name="definition"/> from <paramref name="from"/> to <paramref name="to"/> opens that the request must

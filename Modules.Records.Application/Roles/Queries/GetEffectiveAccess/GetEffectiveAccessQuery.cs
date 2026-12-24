@@ -12,7 +12,8 @@ namespace Modules.Records.Application.Roles.Queries.GetEffectiveAccess;
 /// <summary>
 /// What one user of the agency the caller works in may do there today (roadmap 1.3, PR 7a; <c>GET /api/v1/users/{id}/access</c>),
 /// for the CJIS account review (AC-2, AC-6): every agency permission their roles hold in the agency, with its scope, the roles
-/// it comes from, its module, and whether it reaches them today, worked out by the checks every request makes; and the
+/// it comes from, its module, and whether it reaches them today, worked out by the checks every request makes; what a role assigned
+/// to them from a later day will give, dated (roadmap 1.3R PR 5b); and the
 /// jurisdiction-level powers their own roles give them. A user who is not one of the agency's users as
 /// <see cref="IUserDirectory"/> lists them, in the agency's jurisdiction (another agency's, another jurisdiction's member, a
 /// demo visitor account, or nobody) is "User not found." alike.
@@ -22,8 +23,9 @@ namespace Modules.Records.Application.Roles.Queries.GetEffectiveAccess;
 public sealed record GetEffectiveAccessQuery(Guid UserId) : IRequest<EffectiveAccessDto>;
 
 /// <summary>
-/// A user's access in the agency. <see cref="Roles"/> are their roles in <see cref="RoleNames.All"/> order (a role is global to
-/// the user; what it grants is the agency's). <see cref="Units"/> are their assignments today, which unit and division scope
+/// A user's access in the agency. <see cref="Roles"/> are the keys of the roles they hold there today, in
+/// <see cref="IAgencyRolePermissions.ActiveRoles"/> order; <see cref="HeldRoles"/> every way they hold one today or from a later day,
+/// with its days. <see cref="Units"/> are their assignments today, which unit and division scope
 /// and a module limited to units go by. <see cref="ScopesByUnit"/> is the agency's <c>OrganizationScope</c> (true at
 /// <c>Units</c>). <see cref="Permissions"/> are in catalogue order, each one their roles hold, whether it reaches them or not.
 /// <see cref="JurisdictionPowers"/> are the jurisdiction-level permissions their own roles and home agency give them (a
@@ -37,6 +39,7 @@ public sealed record EffectiveAccessDto(
     bool IsActive,
     bool HasHomeAgency,
     IReadOnlyList<string> Roles,
+    IReadOnlyList<HeldRoleDto> HeldRoles,
     IReadOnlyList<EffectiveUnitDto> Units,
     bool ScopesByUnit,
     IReadOnlyList<EffectivePermissionDto> Permissions,
@@ -52,7 +55,8 @@ public sealed record EffectiveUnitDto(Guid UnitId, string Name, bool IsPrimary, 
 /// applies (unit and division read as agency until the agency organises access by unit, D8), and <see cref="ThroughUnits"/>
 /// the listed units that cover them where its module, or a module that module needs, is limited to units (their unit, or one
 /// above it; empty when none is limited); when it does not, <see cref="NotInEffect"/> says why (<see cref="NotInEffectReasons"/>)
-/// and <see cref="Note"/> in words.
+/// and <see cref="Note"/> in words. <see cref="LaterRoles"/> are the roles assigned to them from a later day that hold it: a permission
+/// only these hold is not in effect (<c>not-started</c>), with no <see cref="FromRoles"/> and the widest of their scopes.
 /// </summary>
 public sealed record EffectivePermissionDto(
     string Permission,
@@ -62,6 +66,7 @@ public sealed record EffectivePermissionDto(
     string ModuleName,
     string Scope,
     IReadOnlyList<RoleSourceDto> FromRoles,
+    IReadOnlyList<RoleSourceDto> LaterRoles,
     bool InEffect,
     string? EffectiveScope,
     string? NotInEffect,
@@ -90,13 +95,12 @@ public sealed class GetEffectiveAccessHandler(
         var agencyId = tenant.GetAgencyId();
         // Looked up among the agency's users as the directory lists them, so this read reaches exactly the users the directory
         // and the holders show: not another agency's, nor a demo visitor's.
-        var user = (await AgencyUsers.ListAsync(users, tenant, cancellationToken)).FirstOrDefault(u => u.UserId == request.UserId)
-                   ?? throw new InvalidOperationException(UserAccountRefusals.NotFoundMessage);
+        var user = await AgencyUsers.FindAsync(users, tenant, request.UserId, cancellationToken);
 
         var userRoles = user.Roles.ToHashSet(StringComparer.Ordinal);
         var reading = new UserAccessReading(roles, modules, organization);
         var permissions = Permissions.Agency
-            .Select(p => reading.Read(agencyId, user.UserId, userRoles, p))
+            .Select(p => reading.Read(agencyId, user, p))
             .OfType<HeldPermission>()
             .Select(held =>
             {
@@ -111,6 +115,7 @@ public sealed class GetEffectiveAccessHandler(
                     module.Name,
                     PermissionScopes.NameOf(held.Scope),
                     held.FromRoles,
+                    held.LaterRoles,
                     held.InEffect,
                     held.EffectiveScope is { } effective ? PermissionScopes.NameOf(effective) : null,
                     held.NotInEffect,
@@ -146,6 +151,7 @@ public sealed class GetEffectiveAccessHandler(
             user.IsActive,
             user.HasHomeAgency,
             user.Roles,
+            UserAccessReading.RolesOf(roles, agencyId, user),
             units,
             reading.ScopesByUnit(agencyId),
             permissions,

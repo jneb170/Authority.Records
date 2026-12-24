@@ -268,7 +268,7 @@ function AssignmentHistory({
     setProblem(undefined);
     setNotice(undefined);
     try {
-      await cancelAssignment(a.id);
+      await cancelAssignment(a.id, a.version);
       await changed(`The assignment to ${a.unitName} from ${formatDate(a.startsOn)} is cancelled.`);
     } catch (e) {
       setProblem({ error: e, action: `Could not cancel the assignment to ${a.unitName}` });
@@ -373,7 +373,8 @@ function AssignmentHistory({
       )}
       {pending?.kind === 'end' && (
         <EndDialog
-          assignment={pending.assignment}
+          // As read last: after a refusal because somebody else changed it, the dialog shows it as it is now and sends that version.
+          assignment={assignments.data?.find((a) => a.id === pending.assignment.id) ?? pending.assignment}
           today={today}
           onCancel={() => setPending(undefined)}
           onRefused={() => void refresh()}
@@ -603,7 +604,7 @@ function EndDialog({
     try {
       // A later last day gives the days between, as a new assignment would (R10).
       const saved = await confirmed.run((confirmRestrictedAccess) =>
-        endAssignment(assignment.id, { ...toEndAssignment(values), confirmRestrictedAccess }),
+        endAssignment(assignment.id, { ...toEndAssignment(values, assignment), confirmRestrictedAccess }),
       );
       if (saved === notConfirmed) return;
       await onSaved(`The assignment to ${assignment.unitName} ends on ${formatDate(values.endsOn)}, its last day.`);

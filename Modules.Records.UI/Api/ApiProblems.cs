@@ -543,10 +543,11 @@ public static class ApiProblems
         UnclassifiedRestrictionException unclassified => Problem(StatusCodes.Status422UnprocessableEntity, unclassified.Code, "Refused",
             unclassified.Message),
 
-        // A role taken away, an account deactivated or deleted, that would leave an agency with no administrator (1.3 PR 7b):
+        // A change that would leave an agency with no administrator on a day, today or later (1.3 PR 7b, 1.3R's R14), and the first such day:
         // a valid change the agency's state refuses, as a save based on an old version is.
         LastAdministratorRefusedException last => Problem(StatusCodes.Status409Conflict, LastAdministratorRefusedException.Code,
-            "Last administrator", last.Message),
+            "Last administrator", last.Message,
+            new Dictionary<string, object?> { ["date"] = last.Date }),
 
         // Roles as data (roadmap 1.3R): restricted access widened without the request's confirmation, named so a screen asks
         // for it (R10); a change to a retired role (R5); and retiring a role in use (R5).

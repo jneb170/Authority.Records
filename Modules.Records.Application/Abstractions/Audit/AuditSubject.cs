@@ -29,6 +29,12 @@ public static class AuditSubjects
     public const string User = "User";
     public const string Role = "Role";
 
+    /// <summary>
+    /// A role assigned to somebody for dates (roadmap 1.3R PR 5b), by its id: what a request on the assignment alone is about, which is
+    /// all that the row of a refused one can say. What changed is in the account's own rows.
+    /// </summary>
+    public const string RoleAssignment = "RoleAssignment";
+
     /// <summary>An item in the property index (roadmap 1.10).</summary>
     public const string PropertyItem = "PropertyItem";
 
@@ -159,7 +165,7 @@ public static class AuditSubjects
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
+        Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role, RoleAssignment,
         CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant, FieldContact,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
         NibrsSubmission, EvidenceItem, EvidenceLocation, EvidenceInventory, DigitalEvidenceReference, EvidenceHold, EvidenceDisposition, PicklistItem, NameNickname, Attachment,

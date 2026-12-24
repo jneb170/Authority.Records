@@ -419,51 +419,6 @@ public sealed class RoleAssignmentApiTests(ApiTestHost host) : IClassFixture<Api
     }
 
     [Fact]
-    public async Task An_administrator_by_dates_never_stands_in_for_the_agencys_last_standing_one()
-    {
-        // The interim rule of 9 December, until PR 5b-2 brings the dates into the last-administrator rule.
-        var agency = await AgencyAsync("Last Assignment Police");
-        var home = await AgencyAsync("Last Home Police");
-        var today = await host.AgencyTodayAsync(agency);
-        var lastAccount = await host.CreateUserAsync(RoleNames.Admin, agency);
-        using var last = await host.SignedInAsync(lastAccount);
-        var datedAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
-        var given = await GivenAsync(last, datedAccount, Give(RoleNames.Admin, today, today.AddDays(60), confirm: true));
-        using var dated = await host.SignedInAsync(datedAccount);
-
-        // The last standing one can't be made anything else, deactivated or deleted, though somebody else is an administrator today.
-        foreach (var response in new[]
-                 {
-                     await dated.PutAsync($"/api/v1/users/{lastAccount.UserId}/roles", new { roles = new[] { RoleNames.Officer } }),
-                     await dated.PutAsync($"/api/v1/users/{lastAccount.UserId}", new
-                     {
-                         firstName = "Saved", lastName = "Tester", email = lastAccount.Email, isActive = false, primaryAgencyId = agency,
-                         roles = new[] { RoleNames.Admin }, agencyIds = Array.Empty<Guid>(),
-                     }),
-                     await dated.DeleteAsync($"/api/v1/users/{lastAccount.UserId}"),
-                 })
-            Assert.Equal(LastAdministratorRefusedException.Code, await RefusedAsync(response, HttpStatusCode.Conflict));
-
-        // Nor taken out of the agency by somebody who manages both it and their next home.
-        await host.AddMembershipAsync(datedAccount.UserId, home);
-        await host.AddMembershipAsync(lastAccount.UserId, home);
-        using var homeAdmin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, home));
-        await GivenAsync(homeAdmin, datedAccount, Give(RoleNames.Admin, await host.AgencyTodayAsync(home), confirm: true));
-        using var datedInBoth = await host.SignedInAsync(datedAccount);
-        datedInBoth.StateAgency(agency);
-        Assert.Equal(LastAdministratorRefusedException.Code, await RefusedAsync(await datedInBoth.PutAsync($"/api/v1/users/{lastAccount.UserId}", new
-        {
-            firstName = "Saved", lastName = "Tester", email = lastAccount.Email, isActive = true, primaryAgencyId = home,
-            roles = new[] { RoleNames.Admin }, agencyIds = Array.Empty<Guid>(),
-        }), HttpStatusCode.Conflict));
-
-        // And one by dates can always be taken back at once, which leaves the standing one.
-        last.StateAgency(agency);
-        Assert.Equal(HttpStatusCode.OK, (await last.PostAsync($"/api/v1/role-assignments/{given.Id}/revoke", Version(given.Version))).StatusCode);
-        Assert.Equal([RoleNames.Admin], RolesOf(agency, lastAccount));
-    }
-
-    [Fact]
     public async Task A_roles_holders_are_listed_by_how_they_hold_it_on_today_or_a_later_day()
     {
         var agency = await AgencyAsync("Holders Assignment Police");

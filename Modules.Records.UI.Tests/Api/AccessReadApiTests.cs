@@ -288,6 +288,49 @@ public sealed class AccessReadApiTests(ApiTestHost host) : IClassFixture<ApiTest
     }
 
     [Fact]
+    public async Task A_role_held_for_dates_is_read_with_its_days_and_one_to_come_gives_nothing_before_them()
+    {
+        // Roadmap 1.3R PR 5b over the reads of 1.3 PR 7a: a clerk until next week, and a supervisor from the week after.
+        var (agency, _, client) = await NewAgencyAsync();
+        var today = await host.AgencyTodayAsync(agency);
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        await GiveAsync(RoleNames.Records, today, today.AddDays(6));
+        await GiveAsync(RoleNames.Supervisor, today.AddDays(14), null);
+        (string?, string?, string?)[] held =
+            [(RoleNames.Officer, null, null), (RoleNames.Records, Date(today), Date(today.AddDays(6))), (RoleNames.Supervisor, Date(today.AddDays(14)), null)];
+
+        var row = ByUser(Items(await ApiRecords.JsonAsync(await client.GetAsync("/api/v1/users/directory?pageSize=200"))), officer.UserId);
+        Assert.Equal([RoleNames.Officer, RoleNames.Records], Strings(row.GetProperty("roles")).Order());
+        Assert.Equal(held, Days(row.GetProperty("heldRoles")).Order());
+
+        var access = await ApiRecords.JsonAsync(await client.GetAsync($"/api/v1/users/{officer.UserId}/access"));
+        Assert.Equal([RoleNames.Officer, RoleNames.Records], Strings(access.GetProperty("roles")).Order());
+        Assert.Equal(held, Days(access.GetProperty("heldRoles")).Order());
+        // The clerk's until its last day; the supervisor's too from the day it starts.
+        var pseudonym = ByPermission(access, Permissions.RecordsPseudonym);
+        Assert.True(pseudonym.GetProperty("inEffect").GetBoolean());
+        Assert.Equal([held[1]], Days(pseudonym.GetProperty("fromRoles")));
+        Assert.Equal([held[2]], Days(pseudonym.GetProperty("laterRoles")));
+        // The supervisor's alone: listed, and not in effect until then, as the check answers.
+        var approve = ByPermission(access, Permissions.IncidentApprove);
+        Assert.Equal((false, "not-started"), (approve.GetProperty("inEffect").GetBoolean(), approve.GetProperty("notInEffect").GetString()));
+        Assert.Contains(Date(today.AddDays(14)), approve.GetProperty("note").GetString());
+        Assert.Empty(Days(approve.GetProperty("fromRoles")));
+        Assert.Equal([held[2]], Days(approve.GetProperty("laterRoles")));
+
+        var holders = (await ApiRecords.JsonAsync(await client.GetAsync($"/api/v1/permissions/{Permissions.IncidentApprove}/holders?pageSize=200"))).GetProperty("users");
+        var holder = ByUser(Items(holders), officer.UserId);
+        Assert.Equal((false, "not-started"), (holder.GetProperty("inEffect").GetBoolean(), holder.GetProperty("notInEffect").GetString()));
+        Assert.Equal([held[2]], Days(holder.GetProperty("laterRoles")));
+
+        async Task GiveAsync(string role, DateOnly from, DateOnly? to) => await ApiRecords.JsonAsync(await client.PostAsync(
+            $"/api/v1/personnel/{officer.UserId}/roles", new { role, startsOn = from, endsOn = to, confirmRestrictedAccess = true }), HttpStatusCode.Created);
+
+        static List<(string?, string?, string?)> Days(JsonElement roles) =>
+            [.. roles.EnumerateArray().Select(r => (r.GetProperty("role").GetString(), r.GetProperty("startsOn").GetString(), r.GetProperty("endsOn").GetString()))];
+    }
+
+    [Fact]
     public async Task A_unit_limit_on_a_module_the_permissions_module_needs_keeps_it_from_a_user_outside_the_unit()
     {
         // Cases needs Incidents: limiting Incidents to a unit limits every Cases permission to it, as the check does.
