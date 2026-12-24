@@ -295,6 +295,20 @@ public sealed class TypedTextAuditTests
     }
 
     [Fact]
+    public void A_long_confirmation_is_shortened_by_whole_permissions_and_an_assignments_sentence_for_it()
+    {
+        // Roadmap 1.3R PR 4a: a unit several modules are limited to can open more permissions than the message holds.
+        var many = Enumerable.Range(0, 60).Select(i => $"permission.number{i:D2}").ToArray();
+
+        var message = Message(new PersonnelAssignmentChangedDomainEvent(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Assigned", new string('x', 600), many));
+
+        Assert.True(message.Length <= 512);
+        Assert.Contains("xxx (confirmed as restricted access or limited to units: permission.number00, permission.number01, ", message);
+        Assert.Matches(@"permission\.number\d\d and \d\d more\)\.$", message);
+    }
+
+    [Fact]
     public void A_role_changes_confirmation_is_named_ahead_of_a_list_too_long_for_the_message()
     {
         // Roadmap 1.3R, R10: the row names what was confirmed, however many permissions the change lists.
