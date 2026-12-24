@@ -192,7 +192,8 @@ internal static class ReleaseWholeNames
         while (Has(at) && (IsOfWord(At(at)) || At(at) is '\'' or '-'))
             at += step;
         var word = (step > 0 ? text[end..at] : text[at..end]).Trim('\'', '-');
-        if (Has(at) && (char.IsDigit(At(at)) || (word.Length == 1 && At(at) == '/')))
+        // A figure typed onto a whole word is no label: "Lopez2", "12/01/26Luis".
+        if (word.Length == 1 && Has(at) && (char.IsDigit(At(at)) || At(at) == '/'))
             return null;
         return word.Length == 0 ? null : (word, at, hasStop || (step > 0 && Has(at) && At(at) == '.'));
     }

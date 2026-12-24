@@ -282,6 +282,12 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("4111\u20131111\u20131111\u20131111")]
     [InlineData("4111 \u2013 1111 \u2013 1111 \u2013 1111")]
     [InlineData("4111 - 1111 - 1111 - 1111")]
+    [InlineData("4111 1111 1111 \u2013 1111")]
+    [InlineData("4111-1111-1111 - 1111")]
+    [InlineData("4111 - 1111 1111 1111")]
+    [InlineData("41111111 \u2013 11111111")]
+    [InlineData("411111111111 \u2013 1111")]
+    [InlineData("2223 0000 4841 \u2013 0010")]
     [InlineData("4111\u20141111\u20141111\u20141111")]
     [InlineData("4111\u20111111\u20111111\u20111111")]
     [InlineData("4111\u22121111\u22121111\u22121111")]
@@ -293,10 +299,10 @@ public sealed class ReleaseSpanFinderTests
         Assert.Equal("Card [Withheld: Gov't Code 552.136] was used.", Redact($"Card {written} was used."));
     }
 
-    /// <summary>A case number, a dash with spaces and a time are no card, though the digits pass the check a card's do.</summary>
+    /// <summary>A case number, a dash with spaces and a time are no card, though the digits pass the check a card's do: no card begins with a year or a zero.</summary>
     [Theory]
     [InlineData("Case 2026-00001234 \u2013 2230 hrs.")]
-    [InlineData("Case 411111111111 \u2013 1111 hrs.")]
+    [InlineData("Case 2026-0000001238 \u2013 2230 hrs.")]
     public void A_number_and_a_time_with_a_spaced_dash_between_are_no_card(string text) => Assert.Equal(text, Redact(text));
 
     /// <summary>
@@ -388,6 +394,8 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Luis aka John Garcia ran.")]
     [InlineData("Garcia-Lopez John Garcia ran.")]
     [InlineData("John Garcia Lopez ran.")]
+    [InlineData("John Garcia Lopez2 ran.")]
+    [InlineData("12/01/26Luis John Garcia ran.")]
     [InlineData("John Garcia Lopez's car.")]
     [InlineData("John Garcia de Lopez ran.")]
     [InlineData("John Garcia Perez Lopez ran.")]

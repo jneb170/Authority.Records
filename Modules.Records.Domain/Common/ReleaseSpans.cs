@@ -647,13 +647,13 @@ public static class ReleaseSpanFinder
         var digits = positions.Select(i => text[i] - '0').ToArray();
         bool CanStart(int d) => d == 0 || positions[d] - positions[d - 1] > 1;
         bool CanEnd(int d) => d == digits.Length - 1 || positions[d + 1] - positions[d] > 1;
-        // A dash with a space on each side joins the groups of a card only where it stands between all of them, three or more: "2026-00001234 \u2013 2230"
-        // is a case number and a time.
-        var (gaps, wideGaps) = (new int[digits.Length], new int[digits.Length]);
+        // "2026-00001234 \u2013 2230" is a case number and a time: with a spaced dash in it, a number that begins with a year or a zero, as no card does, is
+        // none. Any other can be a card, wherever the dash stands ("4111 1111 1111 \u2013 1111").
+        var spacedDashes = new int[digits.Length];
         for (var d = 1; d < digits.Length; d++)
-            (gaps[d], wideGaps[d]) = (gaps[d - 1] + (CanStart(d) ? 1 : 0), wideGaps[d - 1] + (positions[d] - positions[d - 1] > 3 ? 1 : 0));
-        bool IsJoinedAsOne(int from, int to) =>
-            wideGaps[to] - wideGaps[from] is var wide && (wide == 0 || (wide >= 2 && wide == gaps[to] - gaps[from]));
+            spacedDashes[d] = spacedDashes[d - 1] + (positions[d] - positions[d - 1] > 3 ? 1 : 0);
+        bool IsNumberAndTime(int from, int to) =>
+            spacedDashes[to] > spacedDashes[from] && (digits[from] == 0 || (digits[from] == 2 && digits[from + 1] == 0));
 
         for (var first = 0; first < digits.Length; first++)
         {
@@ -662,7 +662,7 @@ public static class ReleaseSpanFinder
             for (var count = Math.Min(19, digits.Length - first); count >= 13; count--)
             {
                 var last = first + count - 1;
-                if (!CanEnd(last) || !IsJoinedAsOne(first, last) || !PassesLuhn(digits.AsSpan(first, count)))
+                if (!CanEnd(last) || IsNumberAndTime(first, last) || !PassesLuhn(digits.AsSpan(first, count)))
                     continue;
                 yield return (run.Index + positions[first], positions[last] - positions[first] + 1);
                 break;
