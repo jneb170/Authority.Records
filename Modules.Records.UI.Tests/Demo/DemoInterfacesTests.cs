@@ -212,6 +212,7 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
         var held = await SupervisorPermissionsAsync(agencyId);
         Assert.Contains(Permissions.InterfaceRead, held);
         Assert.Contains(Permissions.InterfaceReview, held);
+        Assert.Contains(Permissions.InterfaceAudit, held);
         Assert.DoesNotContain(Permissions.InterfaceReplay, held);
         Assert.DoesNotContain(Permissions.InterfaceContent, held);
         Assert.DoesNotContain(Permissions.InterfaceConfigure, held);
@@ -281,7 +282,7 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
             await db.InterfaceConnections.IgnoreQueryFilters().Where(c => c.AgencyId == agencyId).ExecuteDeleteAsync();
             await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = ON");
             var without = string.Join(AgencyRole.Separator, (await SupervisorPermissionsAsync(agencyId))
-                .Where(p => p != Permissions.InterfaceRead && p != Permissions.InterfaceReview).Order(StringComparer.Ordinal));
+                .Where(p => p != Permissions.InterfaceRead && p != Permissions.InterfaceReview && p != Permissions.InterfaceAudit).Order(StringComparer.Ordinal));
             return await db.AgencyRoles.IgnoreQueryFilters().Where(r => r.AgencyId == agencyId && r.RoleName == RoleNames.Supervisor)
                 .ExecuteUpdateAsync(u => u.SetProperty(r => r.Permissions, without));
         });

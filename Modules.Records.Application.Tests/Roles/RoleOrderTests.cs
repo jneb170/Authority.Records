@@ -61,8 +61,8 @@ public sealed class RoleOrderTests
 
         Assert.Null(Setting.Validate($"{Reserve},Admin", context));
         Assert.Contains($"{Cadet} is not a role of this agency", Setting.Validate($"{Reserve},{Cadet}", context)!, StringComparison.Ordinal);
-        Assert.Equal($"Officer,{Reserve}", RoleOrder.KnownHere($"{Cadet},Officer,{Reserve}", roles, context.AgencyId));
-        Assert.Null(RoleOrder.KnownHere(Cadet, roles, context.AgencyId));
+        Assert.Equal($"Officer,{Reserve}", Setting.PartUsableHere($"{Cadet},Officer,{Reserve}", context));
+        Assert.Null(Setting.PartUsableHere(Cadet, context));
     }
 
     private sealed class Roles(string custom) : IAgencyRolePermissions

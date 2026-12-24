@@ -16,7 +16,7 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// map key (a secret of the jurisdiction's) or keys that are not settings; nor the settings that identify the agency
 /// (<see cref="SettingDefinition.IdentifiesAgency"/>: its ORI, its report heading). With <see cref="Permissions.AdminPicklists"/>
 /// it holds every picklist the agency has, official code tables marked as such; with <see cref="Permissions.AdminRoles"/>,
-/// the roles the agency changed from their defaults. A section the caller may not change is left out.
+/// the default roles the agency changed and the roles it made for itself. A section the caller may not change is left out.
 /// </summary>
 /// <remarks>
 /// A stored value the rules now refuse (shown as Refused on the settings page) is left out, so the file holds only
@@ -106,8 +106,11 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
         if (May(ConfigurationSections.Roles))
         {
             sections.Add(ConfigurationSections.Roles);
-            roles = configuration.CustomizedRoles.OrderBy(r => r.Key, StringComparer.Ordinal)
-                .Select(r => new ExportedRole(r.Key, r.Value.Order(StringComparer.Ordinal).ToList()))
+            // Each default role the agency changed, with what it calls it, and every role it made for itself (roadmap 1.3R, R17). A
+            // default role it only renamed is left out: listed, its permissions would no longer follow the default where imported.
+            roles = configuration.CustomizedRoles.Keys.Order(StringComparer.Ordinal)
+                .Concat(configuration.CustomRoles.Select(r => r.RoleName))
+                .Select(key => Exported(key, configuration))
                 .ToList();
         }
 
@@ -140,6 +143,13 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
                && definition.Validate(raised, context) is null
             ? raised
             : null;
+    }
+
+    private static ExportedRole Exported(string key, ConfigurationTarget configuration)
+    {
+        var row = configuration.RoleRows.FirstOrDefault(r => r.RoleName == key);
+        return new ExportedRole(key, configuration.PermissionsOf(key).Order(StringComparer.Ordinal).ToList(),
+            row?.DisplayName, row?.Description, row?.BasedOn, row?.IsRetired == true ? true : null);
     }
 
     private bool May(string section) =>

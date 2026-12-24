@@ -146,6 +146,16 @@ public static class InterfaceKindLabels
         _ => "Held back",
     };
 
+    /// <summary>What became of a record that a rule was for, as the ledger's page and its print say it.</summary>
+    public static string Of(InterfaceLedgerOutcome outcome) => outcome switch
+    {
+        InterfaceLedgerOutcome.Sent => "Sent",
+        InterfaceLedgerOutcome.Withheld => "Held back",
+        InterfaceLedgerOutcome.NotConfirmed => "Not confirmed",
+        InterfaceLedgerOutcome.Refused => "Refused",
+        _ => outcome.ToString(),
+    };
+
     /// <summary>What was changed in a message before it left, by the release table's row.</summary>
     public static string Of(InterfaceReleaseSubject change) => change switch
     {
