@@ -43,6 +43,23 @@
   font-weight: 600;
 }
 
+/* Forced colours drop the row's background and paint every transparent border, so the row in focus gets an outline and
+   only the section in view keeps its bar. */
+@media (forced-colors: active) {
+  .item {
+    border-left-color: Canvas;
+  }
+
+  .item[aria-current] {
+    border-left-color: CanvasText;
+  }
+
+  .item[data-focused] {
+    outline: var(--focus-ring-width) solid Highlight;
+    outline-offset: calc(-1 * var(--focus-ring-width));
+  }
+}
+
 /* On a phone the button shares the bar's row with the lock's: its icon over its word. */
 @media (max-width: 40rem) {
   .button {

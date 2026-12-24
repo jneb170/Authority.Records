@@ -4,7 +4,7 @@
 // in for, so the test is about the wiring in IncidentScreen alone.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { sectionsOnScreen } from '../../layout/screenSections';
@@ -177,6 +177,16 @@ describe('the report’s Sections menu (roadmap 1.23 D18)', () => {
     ]);
     for (const { id } of sections) expect(document.getElementById(id)).toHaveAttribute('tabindex', '-1');
     expect(screen.getByRole('button', { name: 'Sections' })).toBeVisible();
+  });
+
+  it('says how many fields of a section need fixing after a save is refused', async () => {
+    await mount('None');
+    const errors = () => sectionsOnScreen().flatMap((s) => (s.errors ? [[s.label, s.errors]] : []));
+    expect(errors()).toEqual([]);
+    fireEvent.change(screen.getByRole('textbox', { name: /CFS number/ }), { target: { value: '9'.repeat(31) } });
+    form().requestSubmit();
+    await waitFor(() => expect(errors()).toEqual([['Report numbers', 1]]));
+    expect(saveIncident).not.toHaveBeenCalled();
   });
 });
 
