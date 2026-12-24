@@ -71,6 +71,11 @@ public sealed partial class ReleaseCopyFlowTests
     [InlineData("Garcia, Maria", "Garcia, Chase", "He began to chase Garcia twice. Chase Garcia ran.", "He began to chase [?] twice. Chase Garcia ran.")]
     // Her first name is in somebody else's name on the next sentence.
     [InlineData("Garcia, Maria", "Reyes, Maria", "I met Garcia. Maria Reyes called.", "I met [A.B.] Maria Reyes called.")]
+    // A figure typed onto a name.
+    [InlineData("Garcia, Maria", "Reyes, John", "Garcia2 ran. 12/01/26Maria fell. Maria2 Garcia left.", "[A.B.]2 ran. 12/01/26[A.B.] fell. [A.B.] left.")]
+    [InlineData("Garcia, Maria", "Garcia, John", "John Garcia2 struck Maria2 Garcia. Ms. Garcia2 left. Maria2 John Garcia fell.",
+        "John Garcia2 struck [A.B.] Ms. [?]2 left. [A.B.]2 John [?] fell.")]
+    [InlineData("Garcia Lopez, Maria", "Garcia, John", "Maria2 Garcia ran from 2John Garcia.", "[A.B.] ran from 2John Garcia.")]
     public async Task Somebody_elses_whole_name_stays_on_a_copy_that_names_them(string victim, string other, string text, string printed)
     {
         static (string, string) Name(string name) => (name.Split(", ")[0], name.Split(", ")[1]);
@@ -397,9 +402,10 @@ public sealed partial class ReleaseCopyFlowTests
     [InlineData("Little", "[?] John [?] struck [A.B.] twice. John Garcia ran.")]
     [InlineData("struck", "Little John [?] [?] [A.B.] twice. John Garcia ran.")]
     [InlineData("twice", "Little John Garcia struck [A.B.] [?]. John Garcia ran.")]
-    public async Task A_name_the_preparer_withholds_a_part_of_does_not_stay(string marked, string printed)
+    [InlineData("Little", "[?]2 John [?] struck [A.B.] twice. John Garcia ran.", "Little2 John")]
+    public async Task A_name_the_preparer_withholds_a_part_of_does_not_stay(string marked, string printed, string written = "Little John")
     {
-        var report = await SharedAsync(("Garcia", "Maria"), ("Garcia", "John"), "Little John Garcia struck Maria Garcia twice. John Garcia ran.");
+        var report = await SharedAsync(("Garcia", "Maria"), ("Garcia", "John"), $"{written} Garcia struck Maria Garcia twice. John Garcia ran.");
         var copyId = await CopyAsync(report);
         var narrative = Assert.Single(Of(await WorkbenchAsync(copyId), "narrative."));
         var span = new ReleaseSpanInput(narrative.Value!.IndexOf(marked, StringComparison.Ordinal), marked.Length, ReleaseReasons.Privacy);

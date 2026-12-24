@@ -86,6 +86,27 @@ public sealed class PseudonymTextTests
             $"John Q Smith struck [A.B.]. Ms. {PseudonymText.Withheld} called 911; SMITH, JOHN fled. [A.B.] was treated. [A.B.] left.", text);
     }
 
+    /// <summary>A figure typed onto a name hides neither the victim's nor the other person's.</summary>
+    [Theory]
+    [InlineData("Mary2 ran.", "[A.B.]2 ran.")]
+    [InlineData("12/01/26Mary Smith2 ran.", "12/01/26[A.B.]2 ran.")]
+    [InlineData("Mary2 Smith ran; Smith2, 2Mary fell.", "[A.B.] ran; [A.B.] fell.")]
+    [InlineData("John Smith2 struck Smith2.", "John Smith2 struck [Withheld]2.")]
+    [InlineData("12/01/26John Smith ran.", "12/01/26John Smith ran.")]
+    [InlineData("Marys2 ran.", "Marys2 ran.")]
+    public void A_figure_typed_onto_a_name_is_no_part_of_it(string text, string printed)
+    {
+        var terms = new ProtectedTerm[]
+        {
+            new("Mary Smith", IsPhone: false, "A.B.", IsExact: true),
+            new("Smith, Mary", IsPhone: false, "A.B.", IsExact: true),
+            new("Mary", IsPhone: false, "A.B.", IsExact: true),
+            new("Smith", IsPhone: false, null, IsExact: true, IsShared: true),
+        };
+
+        Assert.Equal(printed, PseudonymText.Substitute(text, terms, ["John Smith"]));
+    }
+
     [Fact]
     public void A_shared_word_with_no_kept_names_is_withheld_everywhere_and_never_given_the_pseudonym()
     {
@@ -127,6 +148,23 @@ public sealed class PseudonymTextTests
 
         Assert.Equal($"Between {PseudonymText.Withheld}-6/2/1980.", PseudonymText.Substitute("Between 6/1/1980-6/2/1980.", terms));
         Assert.Equal($"DOB {PseudonymText.Withheld}T00:00:00.", PseudonymText.Substitute("DOB 1980-06-01T00:00:00.", terms));
+    }
+
+    /// <summary>With a name or a label typed onto it.</summary>
+    [Theory]
+    [InlineData("06/01/1980Mary", "[Withheld]Mary")]
+    [InlineData("6-1-80Mary", "[Withheld]Mary")]
+    [InlineData("1980-06-01Mary", "[Withheld]Mary")]
+    [InlineData("June 1, 1980Mary", "[Withheld]Mary")]
+    [InlineData("01JUN1980Mary", "[Withheld]Mary")]
+    [InlineData("DOB06/01/1980", "DOB[Withheld]")]
+    [InlineData("DOB1June1980", "DOB[Withheld]")]
+    [InlineData("DOB106/01/1980", "DOB106/01/1980")]
+    public void A_date_of_birth_with_letters_typed_onto_it_is_withheld(string text, string printed)
+    {
+        var terms = new[] { new ProtectedTerm("1980-06-01", IsPhone: false, null, IsDate: true) };
+
+        Assert.Equal(printed, PseudonymText.Substitute(text, terms));
     }
 
     [Theory]

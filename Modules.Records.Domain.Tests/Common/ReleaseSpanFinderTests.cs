@@ -23,6 +23,60 @@ public sealed class ReleaseSpanFinderTests
         Assert.Contains("[Withheld: Gov't Code 552.101]", redacted);
     }
 
+    /// <summary>A figure typed onto a name, before or behind it, is no part of it.</summary>
+    [Theory]
+    [InlineData("Garcia2 ran.", "[A.B.]2 ran.")]
+    [InlineData("GARCIA2 RAN.", "[A.B.]2 RAN.")]
+    [InlineData("12/01/26Luis ran.", "12/01/26[A.B.] ran.")]
+    [InlineData("At 0200luis ran.", "At 0200[A.B.] ran.")]
+    [InlineData("Luis Garcia2's car.", "[A.B.]2's car.")]
+    [InlineData("Luis2 Garcia ran.", "[A.B.] ran.")]
+    [InlineData("Luis 2Garcia ran.", "[A.B.] ran.")]
+    [InlineData("Luis2Garcia ran.", "[A.B.]2[A.B.] ran.")]
+    [InlineData("1Garcia2 ran.", "1[A.B.]2 ran.")]
+    [InlineData("Garcia\u00B2 ran.", "[A.B.]\u00B2 ran.")]
+    [InlineData("Ng2 and 26Ng ran.", "[A.B.]2 and 26[A.B.] ran.")]
+    [InlineData("Garcias2 and 2Garcias ran.", "Garcias2 and 2Garcias ran.")]
+    public void A_name_with_a_figure_typed_onto_it_is_found(string text, string printed) =>
+        Assert.Equal(printed, Redact(text, [new("Garcia", false, "A.B."), new("Luis", false, "A.B."), new("Luis Garcia", false, "A.B."), new("Ng", false, "A.B.")]));
+
+    /// <summary>
+    /// What is written with a figure and only reads like a name: the month of a date, and what a figure counts. A pseudonym there would also say what
+    /// the name is ("12[A.B.]2026").
+    /// </summary>
+    [Theory]
+    [InlineData("May", "On 12MAY2026, 5May26, 12MAY and May2026 it was quiet.", 0)]
+    [InlineData("June", "On 01June2026 it was quiet.", 0)]
+    [InlineData("May", "12/01/26May ran.", 1)]
+    [InlineData("May", "At 0200May ran.", 1)]
+    [InlineData("May", "May2 ran.", 1)]
+    [InlineData("Min", "For 15min or 15MIN it was quiet.", 0)]
+    [InlineData("Min", "12/01/26Min ran.", 1)]
+    [InlineData("Min", "Min2 ran.", 1)]
+    [InlineData("Wheeler", "An 18wheeler passed.", 0)]
+    [InlineData("Wheeler", "Wheeler2 ran, then 2Wheeler.", 2)]
+    [InlineData("St-Pierre", "On the 1st and the 21ST it was quiet.", 0)]
+    [InlineData("St-Pierre", "St-Pierre2 ran.", 1)]
+    public void A_date_or_a_measure_is_no_name_with_a_figure_typed_onto_it(string name, string text, int found) =>
+        Assert.Equal(found, ReleaseSpanFinder.Find(text, Texas, [new(name, false, null)], []).Count);
+
+    /// <summary>A line that itself begins or ends with a figure has no other beside it.</summary>
+    [Theory]
+    [InlineData("FM 544", "On FM 5441.", false)]
+    [InlineData("FM 544", "On FM 544A.", false)]
+    [InlineData("FM 544", "On FM 544.", true)]
+    [InlineData("4418 Larkspur Ln", "At 14418 Larkspur Ln.", false)]
+    public void A_figure_at_the_end_of_a_line_is_part_of_it(string line, string text, bool isFound) =>
+        Assert.Equal(isFound, ReleaseSpanFinder.Find(text, Texas, [new(line, false, null)], []).Count > 0);
+
+    [Fact]
+    public void A_date_of_birth_that_a_name_was_typed_onto_goes_with_it()
+    {
+        ProtectedTerm[] terms = [new("Luis", false, "A.B."), new("1980-06-01", false, null, IsDate: true)];
+
+        Assert.Equal("[Withheld: Gov't Code 552.101] ran.", Redact("06/01/1980Luis ran.", terms));
+    }
+
     [Fact]
     public void A_pseudonym_victims_name_is_replaced_by_the_pseudonym()
     {
@@ -368,6 +422,14 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Big-John Garcia left.", "", "Garcia", "")]
     [InlineData("John Garcia-Lopez left.", "", "Garcia", "")]
     [InlineData("Johnny Garcia left.", "", "Garcia", "")]
+    // A figure typed onto a name.
+    [InlineData("John Garcia2 struck Maria2 Garcia.", "Garcia", "", "Maria2 Garcia.")]
+    [InlineData("12/01/26John Garcia ran.", "Garcia", "", "")]
+    [InlineData("John2 Garcia ran. Garcia2 fell.", "", "Garcia|Garcia", "")]
+    [InlineData("John Garcia2, Maria's husband, ran.", "Garcia", "", "Maria")]
+    [InlineData("Garcia. 2John Garcia ran.", "Garcia", "Garcia.", "")]
+    [InlineData("Suspect1 John Garcia ran.", "Garcia", "", "")]
+    [InlineData("John Garcia 35yo ran.", "Garcia", "", "")]
     public void A_name_that_somebody_else_has_too_is_theirs_only_in_their_whole_name(string text, string inOthers, string shared, string theirs)
     {
         var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["John Garcia", "John E Garcia"], IsMarias).Settled();
@@ -405,6 +467,16 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("John Garcia Lopez ran.")]
     [InlineData("John Garcia Lopez2 ran.")]
     [InlineData("12/01/26Luis John Garcia ran.")]
+    [InlineData("Luis2 John Garcia ran.")]
+    [InlineData("LUIS2 JOHN GARCIA RAN.")]
+    [InlineData("Luis2 Pablo John Garcia ran.")]
+    [InlineData("Luis2-John Garcia ran.")]
+    [InlineData("Luis 2John Garcia ran.")]
+    [InlineData("John Garcia 2Lopez ran.")]
+    [InlineData("John Garcia2 Lopez ran.")]
+    [InlineData("John Garcia2Lopez ran.")]
+    [InlineData("John Garcia2, also known as Luis, ran.")]
+    [InlineData("Luis (2John Garcia2) ran.")]
     [InlineData("John Garcia Lopez's car.")]
     [InlineData("John Garcia de Lopez ran.")]
     [InlineData("John Garcia Perez Lopez ran.")]
@@ -492,6 +564,9 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("I met John Garcia. Maria Reyes called.", "Garcia|Garcia|Maria|Maria", "", "")]
     [InlineData("I met John Garcia. Maria called.", "Garcia|Garcia", "", "Maria")]
     [InlineData("I met Garcia. Maria Reyes called.", "Maria|Maria", "Garcia", "")]
+    [InlineData("I met John Garcia2. Maria called.", "Garcia|Garcia", "", "Maria")]
+    [InlineData("I met John Garcia2, Maria called.", "Garcia|Garcia", "", "Maria")]
+    [InlineData("I met Garcia, 2Maria Reyes called.", "Maria|Maria", "Garcia", "")]
     public void A_find_that_is_partly_in_somebody_elses_name_is_cut(string text, string inOthers, string shared, string theirs)
     {
         var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["John Garcia", "Maria Reyes"], IsMarias).Settled();

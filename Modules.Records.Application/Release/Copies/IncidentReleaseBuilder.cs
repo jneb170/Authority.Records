@@ -93,10 +93,12 @@ public sealed record ReleaseElement(
             return this;
         bool IsWhole(ReleaseWholeName name)
         {
+            // "[Withheld]2 John Garcia": the figure was typed onto either.
+            static bool IsBetween(char c) => char.IsWhiteSpace(c) || char.IsNumber(c);
             var (start, end) = (name.Start, name.End);
-            while (start > 0 && char.IsWhiteSpace(text[start - 1]))
+            while (start > 0 && IsBetween(text[start - 1]))
                 start--;
-            while (end < text.Length && char.IsWhiteSpace(text[end]))
+            while (end < text.Length && IsBetween(text[end]))
                 end++;
             return !clerkSpans.Any(s => s.Start <= end && start <= s.Start + s.Length);
         }
