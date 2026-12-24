@@ -552,6 +552,26 @@ public sealed class ConfigurationImportPlanTests
     }
 
     [Fact]
+    public void Takeover_roles_the_agency_keeps_are_checked_too_when_none_of_the_files_is_a_role_here()
+    {
+        // The file's value names only a role this agency will not have, so the agency keeps its own, which names the Supervisor.
+        var document = WithSections(roles: [new ExportedRole("Supervisor", [.. Perms(RoleNames.Supervisor, "-records.write")])]) with
+        {
+            Sections = [ConfigurationSections.Settings, ConfigurationSections.Roles],
+            Settings = [new ExportedSetting(ConfigurationKeys.LockTakeoverRoles, FileKey)],
+        };
+        var target = Target(Stored((ConfigurationKeys.LockTakeoverRoles, "Supervisor,Admin")));
+        var row = Row(Plan(document, target), ConfigurationKeys.LockTakeoverRoles);
+        Assert.Equal((ImportRowKind.Refused, "Supervisor,Admin"), (row.Kind, row.IncomingValue));
+        Assert.Contains("Patrol supervisor cannot edit records", row.Reason);
+
+        // While the roles it names still edit records, the value of the file is only left aside.
+        var kept = Plan(document with { Roles = [] }, target);
+        Assert.True(kept.CanImport);
+        Assert.Equal(ImportRowKind.Skipped, Row(kept, ConfigurationKeys.LockTakeoverRoles).Kind);
+    }
+
+    [Fact]
     public void Takeover_roles_left_at_their_default_are_checked_too_when_the_settings_are_imported()
     {
         // The file names no takeover roles (so the default, Supervisor and Admin, applies) and takes records.write from the Supervisor.

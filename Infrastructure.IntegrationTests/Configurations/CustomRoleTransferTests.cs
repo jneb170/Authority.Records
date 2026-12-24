@@ -11,6 +11,7 @@ using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Roles;
 using Modules.Records.Application.Roles.Commands.AddPermissionConflict;
+using Modules.Records.Application.Roles.Commands.RetireAgencyRole;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -347,6 +348,79 @@ public sealed class CustomRoleTransferTests : IDisposable
     }
 
     [Fact]
+    public async Task A_setting_takes_each_role_by_the_name_the_agency_gives_it_a_default_role_included()
+    {
+        await StoreAsync(AgencyA, NightSergeant(AgencyA));
+        ActIn(AgencyA);
+        // As the settings screen labels them.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, "patrol supervisor; Night Sergeant"));
+        Assert.Equal($"Supervisor,{Sergeant}", await StoredAsync(AgencyA, ConfigurationKeys.LockTakeoverRoles));
+
+        // Renamed, it is known by the new name and no longer by the code's; its key always works.
+        var supervisor = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Supervisor);
+        supervisor.Rename("Shift sergeant", null);
+        await StoreAsync(AgencyA, supervisor);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, "Shift sergeant"));
+        Assert.Equal("Supervisor", await StoredAsync(AgencyA, ConfigurationKeys.LockTakeoverRoles));
+        var old = await Assert.ThrowsAsync<ValidationException>(() =>
+            Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, "Patrol supervisor")));
+        Assert.Contains("\"Patrol supervisor\" is not one of the agency's roles", old.Message);
+        // No agency calls a role by Super's name.
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, RoleNames.DisplayName(RoleNames.Super))));
+    }
+
+    [Fact]
+    public async Task Roles_given_by_name_are_measured_by_the_keys_that_are_stored()
+    {
+        // Ten names of 60 characters are over the column's 500; their keys are not.
+        var roles = Enumerable.Range(0, 30)
+            .Select(i => NightSergeant(AgencyA, $"custom-long{i:D8}", $"Sergeant {i:D2} ".PadRight(AgencyRole.DisplayNameMaxLength, 'x'))).ToArray();
+        await StoreAsync(AgencyA, roles);
+        ActIn(AgencyA);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, string.Join(",", roles.Take(10).Select(r => r.DisplayName))));
+        Assert.Equal(string.Join(",", roles.Take(10).Select(r => r.RoleName)), await StoredAsync(AgencyA, ConfigurationKeys.LockTakeoverRoles));
+
+        var tooMany = await Assert.ThrowsAsync<ValidationException>(() =>
+            Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, string.Join(",", roles.Select(r => r.DisplayName)))));
+        Assert.Contains("Name fewer roles", tooMany.Message);
+    }
+
+    [Fact]
+    public async Task A_role_of_the_agencys_own_that_a_setting_names_cannot_be_retired()
+    {
+        await StoreAsync(AgencyA, NightSergeant(AgencyA));
+        ActIn(AgencyA);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, $"Supervisor,{Sergeant}"));
+        var version = Assert.Single(await RolesOfAsync(AgencyA)).Version;
+
+        var named = await Assert.ThrowsAsync<RoleInUseException>(() => Send(new RetireAgencyRoleCommand(Sergeant, version)));
+        Assert.Equal([ConfigurationKeys.LockTakeoverRoles], named.Settings);
+
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, "Supervisor"));
+        await Send(new RetireAgencyRoleCommand(Sergeant, version));
+        Assert.True(Assert.Single(await RolesOfAsync(AgencyA)).IsRetired);
+    }
+
+    [Fact]
+    public async Task A_setting_of_the_file_that_names_a_role_this_agency_retired_is_refused_saying_so()
+    {
+        await StoreAsync(AgencyA, NightSergeant(AgencyA));
+        ActIn(AgencyA);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, $"Supervisor,{Sergeant}"));
+        var file = await Send(new ExportAgencyConfigurationQuery());
+
+        var retired = NightSergeant(AgencyB, Volunteer);
+        retired.Retire(new DateTime(2026, 12, 10, 15, 0, 0, DateTimeKind.Utc));
+        await StoreAsync(AgencyB, retired);
+        ActIn(AgencyB);
+        var preview = await Send(new PreviewAgencyConfigurationImportQuery(file));
+        var takeover = preview.Rows.Single(r => r.Key == ConfigurationKeys.LockTakeoverRoles);
+        Assert.False(preview.CanImport);
+        Assert.Equal(ImportRowKind.Refused, takeover.Kind);
+        Assert.Contains("Night sergeant is retired in this agency", takeover.Reason);
+    }
+
+    [Fact]
     public async Task A_name_that_could_pass_for_other_roles_reads_as_one_roles_name()
     {
         await StoreAsync(AgencyA, NightSergeant(AgencyA, name: "Supervisor, Admin"));
@@ -357,6 +431,12 @@ public sealed class CustomRoleTransferTests : IDisposable
         ActIn(AgencyB);
         var takeover = (await Send(new PreviewAgencyConfigurationImportQuery(file))).Rows.Single(r => r.Key == ConfigurationKeys.LockTakeoverRoles);
         Assert.Equal("the role \"Supervisor, Admin\"", takeover.IncomingNames);
+
+        // In a refusal too: the role that cannot take over is that one, not the two it could be read as.
+        await StoreAsync(AgencyA, NightSergeant(AgencyA, Volunteer, "Officer; Records", [Permissions.IncidentRead]));
+        ActIn(AgencyA);
+        var refused = await Assert.ThrowsAsync<ValidationException>(() => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, Volunteer)));
+        Assert.Contains("the role \"Officer; Records\" cannot edit records", refused.Message);
     }
 
     [Fact]

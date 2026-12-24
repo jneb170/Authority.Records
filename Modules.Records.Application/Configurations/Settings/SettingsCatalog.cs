@@ -573,7 +573,7 @@ public static class SettingsCatalog
                     return $"LockTakeoverRoles: {notNamed}";
                 var readOnly = LockTakeoverRoles.NotEditingRecords(roles, ctx.Roles, ctx.AgencyId);
                 return readOnly.Count == 0 ? null
-                    : $"LockTakeoverRoles: {string.Join(", ", readOnly.Select(r => ctx.Roles.NameOf(ctx.AgencyId, r)))} cannot edit records or see who holds a lock in this agency, so cannot take over a record. " +
+                    : $"LockTakeoverRoles: {string.Join(", ", readOnly.Select(r => NamedRoles.InAList(ctx.Roles.NameOf(ctx.AgencyId, r))))} cannot edit records or see who holds a lock in this agency, so cannot take over a record. " +
                       "Give the role records.write and records.read on the Roles page first, or leave it out.";
             },
             // What a takeover is checked against: any parsable list, the records.write rule not applied.
@@ -2457,7 +2457,7 @@ public static class SettingsCatalog
                     return $"PublicOutputPreparerRoles: {notNamed}";
                 var lacking = PublicOutputPreparerRoles.Lacking(roles, ctx.Roles, ctx.AgencyId);
                 return lacking.Count == 0 ? null
-                    : "PublicOutputPreparerRoles: " + string.Join("; ", lacking.Select(l => $"{ctx.Roles.NameOf(ctx.AgencyId, l.Role)} does not hold {string.Join(", ", l.Missing)}")) +
+                    : "PublicOutputPreparerRoles: " + string.Join("; ", lacking.Select(l => $"{NamedRoles.InAList(ctx.Roles.NameOf(ctx.AgencyId, l.Role))} does not hold {string.Join(", ", l.Missing)}")) +
                       " in this agency. Give the role those permissions on the Roles page first, or leave it out.";
             },
             // It hands out the preparing of what leaves the agency, which the administrator is kept out of (reports.public is

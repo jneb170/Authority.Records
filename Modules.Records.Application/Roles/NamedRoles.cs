@@ -35,12 +35,12 @@ public static class NamedRoles
 
     /// <summary>
     /// <paramref name="value"/> less what may be the name an agency gave a role, which only the agency's roles can tell; null when
-    /// nothing is left. A text that can name no role of any agency (<see cref="AgencyRoleNames.NameRefusal"/>) stays, to be refused.
+    /// nothing is left. A text that no agency calls any role by (<see cref="MayBeCalled"/>) stays, to be refused.
     /// </summary>
     internal static string? WithoutNames(string value)
     {
         var parts = Parts(value);
-        var kept = parts.Where(p => KeyOf(p) is not null || AgencyRoleNames.NameRefusal(p, key: null, []) is not null).ToList();
+        var kept = parts.Where(p => KeyOf(p) is not null || !MayBeCalled(p)).ToList();
         return kept.Count == parts.Count ? value : kept.Count == 0 ? null : string.Join(",", kept);
     }
 
@@ -92,6 +92,11 @@ public static class NamedRoles
             ? null
             : $"{string.Join(", ", retired)} {(retired.Count == 1 ? "is" : "are")} retired in this agency. Reinstate the role on the Roles page first, or leave it out.";
     }
+
+    // What some agency may call a role: a name R4 takes, or the code's name for a default role, which that role alone may have.
+    private static bool MayBeCalled(string name) =>
+        RoleNames.Agency.Any(r => string.Equals(RoleNames.DisplayName(r), name, StringComparison.OrdinalIgnoreCase))
+        || AgencyRoleNames.NameRefusal(name, key: null, []) is null;
 
     // A name belongs to one role of the agency, retired ones included, and to no default role's key but its own (R4).
     private static string? KeyCalled(string name, IAgencyRolePermissions roles, Guid agencyId) =>
