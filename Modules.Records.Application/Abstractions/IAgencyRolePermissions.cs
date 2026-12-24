@@ -28,6 +28,14 @@ public interface IAgencyRolePermissions
     IReadOnlyList<string> ActiveRoles(Guid agencyId) => RoleNames.Agency;
 
     /// <summary>
+    /// The agency's retired roles (roadmap 1.3R, R5), in no order: they grant nothing, and grant what they keep
+    /// (<see cref="KeptGrantsFor"/>) again when reinstated. No check of what somebody may do walks these; what a change to the
+    /// structure opens does (<c>StructureConfirmation</c>). This default implementation answers none;
+    /// <c>AgencyRolePermissions</c> reads the agency's.
+    /// </summary>
+    IReadOnlyCollection<string> RetiredRoles(Guid agencyId) => [];
+
+    /// <summary>
     /// Whether <paramref name="role"/> is one of the agency's roles, retired or not (roadmap 3.11, D21): a default role, or a
     /// custom one it made. It says nothing about what the role grants. This default implementation knows the default roles
     /// alone; <c>AgencyRolePermissions</c> reads the agency's.

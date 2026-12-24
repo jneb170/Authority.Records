@@ -730,10 +730,11 @@ public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
 /// <summary>
 /// The new value of the setting named in the route, and whether it is locked against the agency's roles and people (roadmap
 /// 3.11, D20), for a setting one of them may hold: a missing <c>locked</c> leaves the lock as it is.
+/// <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c> (roadmap 1.3R, R10); left out, it is false.
 /// </summary>
-public sealed record SetSettingRequest(string? Value, bool? Locked = null)
+public sealed record SetSettingRequest(string? Value, bool? Locked = null, bool ConfirmRestrictedAccess = false)
 {
-    public SetAgencyConfigurationCommand ToCommand(string key) => new(key, Value!, Locked);
+    public SetAgencyConfigurationCommand ToCommand(string key) => new(key, Value!, Locked, ConfirmRestrictedAccess);
 }
 
 /// <summary>
@@ -776,8 +777,11 @@ public sealed record PreviewRegionPicklistRequest(IReadOnlyList<RegionPicklistIt
     public PreviewRegionPicklistQuery ToQuery(string type) => new(type, PublishRegionPicklistRequest.Entries(Items), Locked);
 }
 
-/// <summary>Body of <c>PUT /api/v1/modules/{key}</c>. <paramref name="ExpectedVersion"/> is the version the list returned.</summary>
-public sealed record SetAgencyModuleRequest(bool Enabled, long ExpectedVersion);
+/// <summary>
+/// Body of <c>PUT /api/v1/modules/{key}</c>. <paramref name="ExpectedVersion"/> is the version the list returned;
+/// <paramref name="ConfirmRestrictedAccess"/> answers a 422 <c>confirmation-required</c> (roadmap 1.3R, R10).
+/// </summary>
+public sealed record SetAgencyModuleRequest(bool Enabled, long ExpectedVersion, bool ConfirmRestrictedAccess = false);
 
 /// <summary>The module's version after the change, for the next change.</summary>
 public sealed record SetAgencyModuleResponse(string Key, long Version);
@@ -1088,9 +1092,13 @@ public sealed record WithdrawDigitalEvidenceRequest(string? Reason);
 public sealed record CreateOrgUnitRequest(
     string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId);
 
-/// <summary>Body of <c>PUT /api/v1/units/{id}</c>: every field, and the version the list returned.</summary>
+/// <summary>
+/// Body of <c>PUT /api/v1/units/{id}</c>: every field, and the version the list returned. <c>confirmRestrictedAccess</c> answers
+/// a 422 <c>confirmation-required</c> to a move (roadmap 1.3R, R10).
+/// </summary>
 public sealed record UpdateOrgUnitRequest(
-    string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion);
+    string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion,
+    bool ConfirmRestrictedAccess = false);
 
 /// <summary>
 /// Body of <c>POST /api/v1/shifts</c>: agency-local times of day, <c>HH:mm</c> or <c>HH:mm:ss</c> (a time that is not one,
@@ -1104,20 +1112,31 @@ public sealed record UpdateShiftRequest(string? Name, string? StartsAt, string? 
 /// <summary>Body of <c>PUT /api/v1/personnel/{userId}/badge</c>: a user's badge or ID number in the agency; null or blank clears it.</summary>
 public sealed record SetBadgeNumberRequest(string? BadgeNumber);
 
-/// <summary>Body of <c>POST /api/v1/personnel/{userId}/assignments</c>: agency-local dates; <c>endsOn</c> is the last day.</summary>
+/// <summary>
+/// Body of <c>POST /api/v1/personnel/{userId}/assignments</c>: agency-local dates; <c>endsOn</c> is the last day.
+/// <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c> (roadmap 1.3R, R10).
+/// </summary>
 public sealed record AssignUserRequest(
     Guid UnitId,
     Modules.Records.Domain.Entities.Organization.AssignmentPosition? Position,
     Modules.Records.Domain.Entities.Organization.AssignmentKind? Kind,
     Guid? ShiftId,
     DateOnly? StartsOn,
-    DateOnly? EndsOn);
+    DateOnly? EndsOn,
+    bool ConfirmRestrictedAccess = false);
 
-/// <summary>Body of <c>POST /api/v1/assignments/{id}/end</c>.</summary>
-public sealed record EndAssignmentRequest(DateOnly? EndsOn);
+/// <summary>
+/// Body of <c>POST /api/v1/assignments/{id}/end</c>. <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c>, which
+/// only a later last day can meet (roadmap 1.3R, R10).
+/// </summary>
+public sealed record EndAssignmentRequest(DateOnly? EndsOn, bool ConfirmRestrictedAccess = false);
 
-/// <summary>Body of <c>PUT /api/v1/modules/{key}/units</c>.</summary>
-public sealed record SetModuleUnitsRequest(bool? Limited, IReadOnlyList<Guid>? UnitIds, long ExpectedVersion);
+/// <summary>
+/// Body of <c>PUT /api/v1/modules/{key}/units</c>. <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c> (roadmap
+/// 1.3R, R10).
+/// </summary>
+public sealed record SetModuleUnitsRequest(
+    bool? Limited, IReadOnlyList<Guid>? UnitIds, long ExpectedVersion, bool ConfirmRestrictedAccess = false);
 
 /// <summary>The unit to move a record to (roadmap 1.3).</summary>
 public sealed record SetOwningUnitRequest(Guid UnitId);

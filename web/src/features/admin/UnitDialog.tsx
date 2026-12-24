@@ -11,6 +11,7 @@ import { SelectField, TextField } from '../../components/fields';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { createUnit, updateUnit, type OrgUnit } from './api';
+import { notConfirmed, useConfirmedChange } from './ConfirmRestrictedAccessDialog';
 import {
   checkUnit,
   limits,
@@ -77,6 +78,7 @@ export function UnitDialog({
   const [errors, setErrors] = useState<FieldErrors<keyof UnitValues>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
+  const confirmed = useConfirmedChange();
   const formRef = useRef<HTMLFormElement>(null);
   const focusFirstInvalid = useFocusFirstInvalid(formRef);
   const set = (field: keyof UnitValues) => (value: string) => setValues((v) => ({ ...v, [field]: value }));
@@ -120,7 +122,11 @@ export function UnitDialog({
     onStarted?.();
     try {
       if (base) {
-        await updateUnit(base.id, toUpdateUnit(values, base));
+        // A move under a unit a module is limited to opens it to the unit's people (R10).
+        const saved = await confirmed.run((confirmRestrictedAccess) =>
+          updateUnit(base.id, { ...toUpdateUnit(values, base), confirmRestrictedAccess }),
+        );
+        if (saved === notConfirmed) return;
         await onSaved(base.id, values.name.trim());
       } else {
         const { id } = await createUnit(toCreateUnit(values));
@@ -235,6 +241,7 @@ export function UnitDialog({
           </Button>
         </div>
       </form>
+      {confirmed.dialog}
     </FormDialog>
   );
 }

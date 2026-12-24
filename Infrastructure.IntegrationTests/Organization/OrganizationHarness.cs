@@ -173,7 +173,8 @@ public abstract class OrganizationHarness : IDisposable
     /// <summary>Today in agency A's time zone, as the commands see it.</summary>
     protected DateOnly Today => Organization(o => o.TodayIn(AgencyA));
 
-    // ---- arrangement through the real commands, as agency A's administrator unless another actor is named ----
+    // ---- arrangement through the real commands, as agency A's administrator unless another actor is named; what the
+    // arrangement opens is confirmed (roadmap 1.3R, R10: StructureConfirmationTests test the question) ----
 
     protected async Task<Guid> CreateUnitAsync(string name, Guid? parentId = null, OrgUnitKind kind = OrgUnitKind.Unit, string? code = null,
         Guid? agencyId = null)
@@ -200,7 +201,7 @@ public abstract class OrganizationHarness : IDisposable
         AsAdminA();
         try
         {
-            return await Send(new AssignUserCommand(userId, unitId, position, kind, shiftId, startsOn, endsOn));
+            return await Send(new AssignUserCommand(userId, unitId, position, kind, shiftId, startsOn, endsOn, ConfirmRestrictedAccess: true));
         }
         finally
         {
@@ -249,6 +250,13 @@ public abstract class OrganizationHarness : IDisposable
         // The roles command drops the agency's cached roles; this arrangement goes around it, so it does the same.
         using var scope = _provider.CreateScope();
         scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
+    }
+
+    /// <summary>Drops the agency's cached modules, as the module commands do, after an arrangement that goes around them.</summary>
+    protected void ForgetModules(Guid agencyId)
+    {
+        using var scope = _provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IAgencyModules>().Invalidate(agencyId);
     }
 
     private (Guid, Guid, HashSet<string>) Snapshot() => (_actor.UserId, _actor.AgencyId, _actor.Roles);

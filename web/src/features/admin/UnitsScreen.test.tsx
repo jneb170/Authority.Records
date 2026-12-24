@@ -194,12 +194,42 @@ describe('the units screen', () => {
         typeLabel: null,
         parentId: 'inv',
         expectedVersion: 4,
+        confirmRestrictedAccess: false,
       }),
     );
     expect(await within(dialog).findByText('You do not have permission to do that')).toBeInTheDocument();
     expect(within(dialog).getByText(detail)).toBeInTheDocument();
     // The units are read again, so the next try starts from what the unit is now.
     await waitFor(() => expect(mock.units).toHaveBeenCalledTimes(2));
+  });
+
+  it('asks before a move that opens a limited module, and moves the unit once the access is given', async () => {
+    mock.update.mockRejectedValueOnce(
+      new ApiProblem(422, {
+        title: 'Confirm restricted access',
+        status: 422,
+        code: 'confirmation-required',
+        permissions: ['case.read'],
+        opens: [{ permission: 'case.read', area: 'Cases', description: 'See cases' }],
+      }),
+    );
+    const u = userEvent.setup();
+    show('north');
+    await u.click(await screen.findByRole('button', { name: 'Move' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Move "North"' });
+    await u.click(within(dialog).getByRole('button', { name: /Under/ }));
+    await u.click(await screen.findByRole('option', { name: 'Investigations' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Move' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Give this access?' });
+    expect(ask).toHaveTextContent('Cases: See cases');
+    await u.click(within(ask).getByRole('button', { name: 'Give the access' }));
+    await waitFor(() =>
+      expect(mock.update).toHaveBeenLastCalledWith(
+        'north',
+        expect.objectContaining({ parentId: 'inv', expectedVersion: 4, confirmRestrictedAccess: true }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('offers the newest version after a refusal for a unit changed meanwhile, and saves from it', async () => {
@@ -232,6 +262,7 @@ describe('the units screen', () => {
         typeLabel: null,
         parentId: 'patrol',
         expectedVersion: 6,
+        confirmRestrictedAccess: false,
       }),
     );
   });

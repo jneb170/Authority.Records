@@ -10,6 +10,7 @@ import type {
   OrgUnit,
   SetDefaultRestrictionRequest,
   Shift,
+  Unconfirmed,
   UpdateShiftRequest,
   UpdateUnitRequest,
 } from './api';
@@ -72,7 +73,7 @@ export function toCreateUnit(v: UnitValues): CreateUnitRequest {
 }
 
 /** Every field (a save replaces them all) and the version the edit began with (`expectedVersion`). */
-export function toUpdateUnit(v: UnitValues, unit: OrgUnit): UpdateUnitRequest {
+export function toUpdateUnit(v: UnitValues, unit: OrgUnit): Unconfirmed<UpdateUnitRequest> {
   return { ...toCreateUnit(v), expectedVersion: unit.version };
 }
 

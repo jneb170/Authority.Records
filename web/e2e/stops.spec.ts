@@ -200,5 +200,16 @@ test('the list keeps its filters in the address, and a contact opens by its numb
   await expect(page.getByRole('heading', { level: 1, name: `Field contact #${number}` })).toBeVisible();
   await expect(page).toHaveURL(/\/app\/field-contacts\/[0-9a-f-]{36}$/);
   await expect(page.getByRole('region', { name: 'People' }).getByRole('group')).toHaveCount(2);
+
+  // The search box finds it by its number (1.17 PR 9), and says of it neither the people nor the place.
+  await page.goto('/app/search');
+  const box = page.getByRole('searchbox', { name: 'Search for' });
+  await box.fill(number);
+  await box.press('Enter');
+  const found = page.getByRole('region', { name: 'Field contacts, 1', exact: true });
+  await expect(found.getByRole('listitem')).toContainText('Detention');
+  await expect(found.getByRole('listitem')).not.toContainText('Reyes');
+  await found.getByRole('link', { name: `#${number}` }).click();
+  await expect(page.getByRole('heading', { level: 1, name: `Field contact #${number}` })).toBeVisible();
   noErrors();
 });

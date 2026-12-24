@@ -69,7 +69,7 @@ Under `Modules.Records.Application/`:
 |---|---|---|---|
 | `Abstractions/Permissions.cs` | 15-414 | `AuditRead` (333), `AuditManage` (340), `All` (375), `Retired` (410) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
 | `Abstractions/PermissionScope.cs` | 13-231 | `AllowedFor` (158), `Grant` (186) | Scopes; stored as `permission@scope`. |
-| `Abstractions/RolePermissions.cs` | 14-433 | `RestrictedAccess` (317), `For` (361), `ScopeFor` (369), `LockedFor` (373) | Default role sets. |
+| `Abstractions/RolePermissions.cs` | 14-437 | `RestrictedAccess` (319), `For` (365), `ScopeFor` (373), `LockedFor` (377) | Default role sets. |
 | `Abstractions/RecordTargets.cs` | 19-153 | `ITargetsRecords` (19), `RecordTarget` (90), `CreatesRecordAttribute` (145), `ScopeCheckedInHandlerAttribute` (153) | How a command names its records. |
 | `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
 | `Common/Behaviors/AuthorizationBehavior.cs` | 17-74 | `Handle` (32) | Enforces `RequiresPermissionAttribute`, and a signed-in user on the two requests about a person's own settings: theme, density, shortcuts, starting screen and lists (`OwnAccountRequestAttribute`, roadmap 3.11). First of all, a call with an outside system's key sends only what is marked `InterfaceCallerRequestAttribute`, and nobody else sends that (1G.0 PR 3). |

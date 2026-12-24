@@ -105,6 +105,7 @@ public sealed class Personnel : AggregateRoot, IMultiTenant, IAgencyOwned
     /// Assigns the user to <paramref name="unit"/> from <paramref name="startsOn"/> to <paramref name="endsOn"/>
     /// (open-ended when null). The unit and the shift must be active and the agency's own.
     /// </summary>
+    /// <param name="confirmed">The access the request confirmed (roadmap 1.3R, R10), for the audit row; null or empty when none needed it.</param>
     public UnitAssignment Assign(
         OrgUnit unit,
         AssignmentPosition position,
@@ -114,7 +115,8 @@ public sealed class Personnel : AggregateRoot, IMultiTenant, IAgencyOwned
         DateOnly? endsOn,
         Guid byUserId,
         DateTime nowUtc,
-        string? personName = null)
+        string? personName = null,
+        IReadOnlyCollection<string>? confirmed = null)
     {
         ArgumentNullException.ThrowIfNull(unit);
         if (unit.AgencyId != AgencyId || unit.JurisdictionId != JurisdictionId)
@@ -134,7 +136,8 @@ public sealed class Personnel : AggregateRoot, IMultiTenant, IAgencyOwned
         var assignment = new UnitAssignment(Id, unit.Id, position, kind, shift?.Id, startsOn, endsOn, byUserId, nowUtc);
         _assignments.Add(assignment);
         Raise(assignment, PersonnelAssignmentChanges.Assigned, personName,
-            $"{(kind == AssignmentKind.Primary ? "Primary" : "Temporary")} {(position == AssignmentPosition.Supervisor ? "supervisor" : "member")} of {unit.Name} from {startsOn:yyyy-MM-dd}{(endsOn is { } e ? $" to {e:yyyy-MM-dd}" : "")}");
+            $"{(kind == AssignmentKind.Primary ? "Primary" : "Temporary")} {(position == AssignmentPosition.Supervisor ? "supervisor" : "member")} of {unit.Name} from {startsOn:yyyy-MM-dd}{(endsOn is { } e ? $" to {e:yyyy-MM-dd}" : "")}",
+            confirmed);
         return assignment;
     }
 
@@ -142,8 +145,9 @@ public sealed class Personnel : AggregateRoot, IMultiTenant, IAgencyOwned
     /// Ends an assignment on <paramref name="endsOn"/>, its last day. Refused before its start, for a cancelled one, and
     /// for one that already ended before <paramref name="today"/>, whose history stays as it is.
     /// </summary>
+    /// <param name="confirmed">The access a later end confirmed (roadmap 1.3R, R10), for the audit row; null or empty when none needed it.</param>
     public void End(Guid assignmentId, DateOnly endsOn, DateOnly today, Guid byUserId, DateTime nowUtc,
-        string? personName = null, string? unitName = null)
+        string? personName = null, string? unitName = null, IReadOnlyCollection<string>? confirmed = null)
     {
         var assignment = Find(assignmentId);
         if (assignment.IsCancelled)
@@ -160,7 +164,7 @@ public sealed class Personnel : AggregateRoot, IMultiTenant, IAgencyOwned
 
         assignment.SetEnd(endsOn, byUserId, nowUtc);
         Raise(assignment, PersonnelAssignmentChanges.Ended, personName,
-            $"Assignment{(unitName is null ? "" : $" to {unitName}")} ends {endsOn:yyyy-MM-dd}");
+            $"Assignment{(unitName is null ? "" : $" to {unitName}")} ends {endsOn:yyyy-MM-dd}", confirmed);
     }
 
     /// <summary>
@@ -196,10 +200,12 @@ public sealed class Personnel : AggregateRoot, IMultiTenant, IAgencyOwned
            ?? throw new DomainException("assignment.not-found", "Assignment not found.");
 
     // The audit message names the person when the caller knows their name (the domain holds only the user id).
-    private void Raise(UnitAssignment assignment, string change, string? personName, string description)
+    private void Raise(
+        UnitAssignment assignment, string change, string? personName, string description, IReadOnlyCollection<string>? confirmed = null)
         => AddDomainEvent(new PersonnelAssignmentChangedDomainEvent(
             Id, JurisdictionId, AgencyId, UserId, assignment.Id, assignment.UnitId, change,
-            string.IsNullOrWhiteSpace(personName) ? description : $"{personName}: {description}"));
+            string.IsNullOrWhiteSpace(personName) ? description : $"{personName}: {description}",
+            confirmed is { Count: > 0 } ? [.. confirmed] : null));
 }
 
 /// <summary>One dated assignment of a user to a unit. Ended or cancelled, never removed.</summary>
