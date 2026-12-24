@@ -11,7 +11,8 @@ namespace Modules.Records.Application.Locations.Queries.FindLocationMatches;
 /// <summary>
 /// "Search before create" for the location index (roadmap 1.12, D12): the locations of the jurisdiction that may be the one described, at
 /// most <see cref="LocationMatchFinder.MaxMatchesReturned"/>, the most likely first, each with what matched. The parts are those of a location,
-/// as far as they are typed. Writes nothing. <see cref="ToString"/> hides the address from logs.
+/// as far as they are typed. Writes nothing. Its audit row keeps the street as a create's does, only that one was given, and names the locations
+/// it found; <see cref="ToString"/> hides the address from logs.
 /// </summary>
 /// <param name="Kind">One of <see cref="LocationKinds"/>; left out, a street address.</param>
 /// <param name="PlaceNames">The names the place is known by. Only a named place is matched by one, and only where a search by that name finds it
@@ -21,13 +22,13 @@ namespace Modules.Records.Application.Locations.Queries.FindLocationMatches;
 [Audited(AuditKind.Search)]
 public sealed record FindLocationMatchesQuery(
     [property: AuditKeep] string? Kind = null,
-    [property: AuditRedact(AuditMask.FreeText)] string? StreetNumber = null,
+    [property: AuditRedact(AuditMask.Omit)] string? StreetNumber = null,
     Guid? PreDirectionId = null,
-    [property: AuditRedact(AuditMask.FreeText)] string? StreetAddress = null,
+    [property: AuditRedact(AuditMask.Omit)] string? StreetAddress = null,
     Guid? StreetTypeId = null,
     Guid? PostDirectionId = null,
     Guid? CrossPreDirectionId = null,
-    [property: AuditRedact(AuditMask.FreeText)] string? CrossStreetName = null,
+    [property: AuditRedact(AuditMask.Omit)] string? CrossStreetName = null,
     Guid? CrossStreetTypeId = null,
     Guid? CrossPostDirectionId = null,
     [property: AuditKeep] string? UnitType = null,

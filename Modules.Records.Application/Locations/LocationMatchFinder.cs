@@ -21,9 +21,11 @@ internal sealed record LocationMatch(Location Location, LocationMatchResult Resu
 /// and to nobody else. A place is matched by a name only where a search by that name would find it for the caller
 /// (<see cref="PlaceNameScreen"/>), so no match says who lives there.</para>
 /// </summary>
-internal sealed class LocationMatchFinder(IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId)
+/// <param name="maxCandidatesRead">The most rows each lookup reads for comparing.</param>
+internal sealed class LocationMatchFinder(
+    IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, int maxCandidatesRead = LocationMatchFinder.MaxCandidatesRead)
 {
-    /// <summary>The most rows each lookup reads for comparing.</summary>
+    /// <summary>The most rows a lookup reads, unless its caller says otherwise.</summary>
     internal const int MaxCandidatesRead = 500;
 
     /// <summary>The most matches returned, strong ones first.</summary>
@@ -58,7 +60,7 @@ internal sealed class LocationMatchFinder(IApplicationDbContext db, ICurrentUser
                          .Where(l => l.JurisdictionId == jurisdictionId && l.Id != excludeLocationId)
                          .Where(lookup)
                          .OrderBy(l => l.RecordNumber)
-                         .Take(MaxCandidatesRead)
+                         .Take(maxCandidatesRead)
                          .ToListAsync(cancellationToken))
                 found.TryAdd(row.Id, row);
         if (found.Count == 0)

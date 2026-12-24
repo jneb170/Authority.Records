@@ -89,6 +89,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         "GetNameProposedUpdatesQuery",    // updates proposed to the name record
         "FindNameMatchesQuery",           // matching against the index
         "FindPropertyMatchesQuery",       // matching against the property index
+        "FindLocationMatchesQuery",       // matching against the location index
         "GetPropertyItemByIdQuery",       // the property item itself
         "GetPropertyCrossReferencesQuery",// other index items that share an identifier
     };
@@ -164,6 +165,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
     {
         "FindNameMatchesQuery",     // search before create: its ExcludeNameId and LocationId are evidence, not a parent
         "FindPropertyMatchesQuery", // the same for property items (ExcludePropertyItemId)
+        "FindLocationMatchesQuery", // the same for locations (ExcludeLocationId)
     };
 
     /// <summary>Text every seeded record of agency A carries in the deleted-parent pass.</summary>

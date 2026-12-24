@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Commands;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
@@ -52,6 +53,15 @@ public sealed class LocationDuplicateFlowTests : MasterIndexHarness
     {
         await using var db = CreateDb();
         return await db.Locations.CountAsync();
+    }
+
+    private async Task<Guid> StateAsync(string code)
+    {
+        await using var db = CreateDb();
+        var item = new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.State, code, code, 1);
+        db.PicklistItems.Add(item);
+        await db.SaveChangesAsync();
+        return item.Id;
     }
 
     private async Task SetAsync(string key, string value)
@@ -120,7 +130,7 @@ public sealed class LocationDuplicateFlowTests : MasterIndexHarness
     {
         var park = await CreateAsync(Park with { Latitude = 33.0198, Longitude = -96.6989 });
         await CreateAsync(Park with { City = "Allen" });
-        var office = await CreateAsync(Main with { PlaceNames = ["The Old Green"], StateId = await RoleAsync(PicklistTypes.State, "TX") });
+        var office = await CreateAsync(Main with { PlaceNames = ["The Old Green"], StateId = await StateAsync("TX") });
 
         Assert.Equal([(park, "SAME_PLACE_NAME_AND_CITY"), (office, "SAME_PLACE_NAME")], (await Send(new FindLocationMatchesQuery(
             LocationKinds.NamedPlace, PlaceNames: ["Somewhere else", "the old green!"], City: "Plano"))).Select(m => (m.LocationId, Codes(m))));
@@ -132,26 +142,20 @@ public sealed class LocationDuplicateFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_building_with_hundreds_of_units_does_not_hide_the_match()
+    public async Task A_building_with_more_units_than_a_lookup_reads_does_not_hide_the_match()
     {
-        await using (var db = CreateDb())
-        {
-            // Written before the match, so the lookup that reads the building meets these first.
-            var factory = new Modules.Records.Domain.Factories.LocationFactory();
-            for (var unit = 1; unit <= Modules.Records.Application.Locations.LocationMatchFinder.MaxCandidatesRead; unit++)
-            {
-                var location = factory.Create(JurisdictionId, "N Main St", "Plano", "123", zip: "75074", aptSuite: $"{unit}");
-                await Modules.Records.Application.Locations.LocationMatchKeyBuilder.SetAsync(db, location, default);
-                db.Locations.Add(location);
-            }
-            await db.SaveChangesAsync();
-        }
+        // Written before the match, so the lookup that reads the building meets these first.
+        for (var unit = 1; unit <= 4; unit++)
+            await CreateAsync(Main with { AptSuite = $"{unit}" });
         var building = await CreateAsync(Main);
 
-        var found = await Send(new FindLocationMatchesQuery(StreetNumber: "123", StreetAddress: "N Main St", City: "Plano"));
-        Assert.Equal(20, found.Count);
-        Assert.Equal((building, MatchStrength.Strong), (found[0].LocationId, found[0].Strength));
-        Assert.All(found.Skip(1), m => Assert.Equal("SAME_BUILDING", Codes(m)));
+        await using var scope = Provider.CreateAsyncScope();
+        var finder = new LocationMatchFinder(
+            scope.ServiceProvider.GetRequiredService<IApplicationDbContext>(), scope.ServiceProvider.GetRequiredService<ICurrentUserContext>(), JurisdictionId, maxCandidatesRead: 3);
+        var found = await finder.FindAsync(new LocationContent { Kind = LocationKinds.Address, StreetNumber = "123", StreetAddress = "N Main St", City = "Plano" }, null, default);
+
+        Assert.Equal((building, true), (found[0].Location.Id, found[0].Result.IsStrong));
+        Assert.Equal(3, found.Skip(1).Count(m => !m.Result.IsStrong));
     }
 
     [Fact]
