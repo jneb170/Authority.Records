@@ -24,6 +24,8 @@ export type UpdateShiftRequest = components['schemas']['UpdateShiftRequest'];
 export type SetDefaultRestrictionRequest = components['schemas']['SetUnitDefaultRestrictionRequest'];
 export type AssignUserRequest = components['schemas']['AssignUserRequest'];
 export type EndAssignmentRequest = components['schemas']['EndAssignmentRequest'];
+/** What a form makes of a request: whether restricted access was confirmed is added as it is sent (`useConfirmedChange`). */
+export type Unconfirmed<T extends { confirmRestrictedAccess: boolean }> = Omit<T, 'confirmRestrictedAccess'>;
 export type AgencyModule = components['schemas']['AgencyModuleDto'];
 export type SetModuleRequest = components['schemas']['SetAgencyModuleRequest'];
 export type SetModuleUnitsRequest = components['schemas']['SetModuleUnitsRequest'];
@@ -171,7 +173,11 @@ export const roleSettingsQuery = queryOptions({
 export const setValueByRole = (role: string | null, key: string, value: string, locked: boolean): Promise<unknown> =>
   role === null
     ? unwrap(() =>
-        api.PUT('/api/v1/configuration/settings/{key}', { params: { path: { key } }, body: { value, locked } }),
+        api.PUT('/api/v1/configuration/settings/{key}', {
+          params: { path: { key } },
+          // Only where records reach by unit asks for it, and no role has a value for that.
+          body: { value, locked, confirmRestrictedAccess: false },
+        }),
       )
     : unwrap(() =>
         api.PUT('/api/v1/roles/{role}/settings/{key}', { params: { path: { role, key } }, body: { value, locked } }),

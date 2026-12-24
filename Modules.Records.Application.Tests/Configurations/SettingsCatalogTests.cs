@@ -1213,10 +1213,10 @@ public sealed class SettingsCatalogTests
 
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles())
             .Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.AuditPurgeSuspended, "false"), CancellationToken.None));
-        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => new ResetAgencySettingHandler(db, tenant)
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => new ResetAgencySettingHandler(db, tenant, new DefaultAgencyRoles())
             .Handle(new ResetAgencySettingCommand(ConfigurationKeys.AuditPurgeSuspended), CancellationToken.None));
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
-            new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationHandler(db, tenant)
+            new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles())
                 .Handle(new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationCommand(
                     ConfigurationKeys.AuditPurgeSuspended), CancellationToken.None));
 
@@ -1260,7 +1260,7 @@ public sealed class SettingsCatalogTests
         var set = new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles());
 
         await set.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.Manual), CancellationToken.None);
-        await new ResetAgencySettingHandler(db, tenant).Handle(new ResetAgencySettingCommand(ConfigurationKeys.CaseIntakeMode), CancellationToken.None);
+        await new ResetAgencySettingHandler(db, tenant, new DefaultAgencyRoles()).Handle(new ResetAgencySettingCommand(ConfigurationKeys.CaseIntakeMode), CancellationToken.None);
 
         var row = Assert.Single(db.AgencyConfigurations.Where(c => c.Key == ConfigurationKeys.CaseIntakeMode));
         Assert.True(row.IsDeleted);

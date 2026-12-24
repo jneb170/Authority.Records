@@ -3195,6 +3195,10 @@
       },
       "AssignUserRequest": {
         "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
           "endsOn": {
             "format": "date",
             "type": [
@@ -12446,6 +12450,10 @@
       },
       "EndAssignmentRequest": {
         "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
           "endsOn": {
             "format": "date",
             "type": [
@@ -46176,6 +46184,10 @@
       },
       "SetAgencyModuleRequest": {
         "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -46510,6 +46522,10 @@
       },
       "SetModuleUnitsRequest": {
         "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
           "expectedVersion": {
             "format": "int64",
             "type": "integer"
@@ -46735,6 +46751,10 @@
       },
       "SetSettingRequest": {
         "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
           "locked": {
             "type": [
               "null",
@@ -50256,6 +50276,10 @@
               "null",
               "string"
             ]
+          },
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
           },
           "expectedVersion": {
             "format": "int64",
@@ -57990,6 +58014,7 @@
     },
     "/api/v1/assignments/{id}/end": {
       "post": {
+        "description": "A later last day than it has now gives the days between. A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -62441,7 +62466,7 @@
     },
     "/api/v1/configuration/settings/{key}": {
       "delete": {
-        "description": "Removes the agency's value, so its region's applies from then on, or the recommended default where the region has none. A required setting (required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.",
+        "description": "Removes the agency's value, so its region's applies from then on, or the recommended default where the region has none. A required setting (required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited. Taking OrganizationScope back to AgencyWide while a role holds restricted access, or a module limited to units, at unit or division scope is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -62449,6 +62474,13 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirmRestrictedAccess",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -62463,7 +62495,7 @@
         ]
       },
       "put": {
-        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is; for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. The change is audited with the old and new value.",
+        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is; for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. The change is audited with the old and new value. Taking OrganizationScope back to AgencyWide while a role holds restricted access, or a module limited to units, at unit or division scope is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -75158,7 +75190,7 @@
     },
     "/api/v1/modules/{key}": {
       "put": {
-        "description": "Core modules (names, locations, records, reference data, administration, audit) cannot be switched off. Answers the module's new version. A change based on an old version is refused (422, refused): reload and try again.",
+        "description": "Core modules (names, locations, records, reference data, administration, audit) cannot be switched off. Answers the module's new version. A change based on an old version is refused (422, refused): reload and try again. A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -75199,7 +75231,7 @@
     },
     "/api/v1/modules/{key}/units": {
       "put": {
-        "description": "limited true with unitIds: only members of those units (and of units beneath them) hold the module's permissions; limited true with no units hides it from everyone; limited false lifts the limit. Core modules cannot be limited.",
+        "description": "limited true with unitIds: only members of those units (and of units beneath them) hold the module's permissions; limited true with no units hides it from everyone; limited false lifts the limit. Core modules cannot be limited. A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -79627,6 +79659,7 @@
         ]
       },
       "post": {
+        "description": "A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -84942,7 +84975,7 @@
     },
     "/api/v1/units/{id}": {
       "put": {
-        "description": "Replaces every field. A parentId of null moves the unit to the top. Send back the version the list returned.",
+        "description": "Replaces every field. A parentId of null moves the unit to the top. Send back the version the list returned. A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
