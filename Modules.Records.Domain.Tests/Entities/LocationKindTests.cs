@@ -62,6 +62,34 @@ public sealed class LocationKindTests
     }
 
     [Fact]
+    public void The_locations_it_was_said_to_differ_from_are_kept_with_the_create_or_the_save()
+    {
+        Guid[] others = [Guid.NewGuid(), Guid.NewGuid()];
+        var location = Create(Address);
+        location.ConfirmDifferentFrom([]);
+        var before = Assert.IsType<LocationCreatedDomainEvent>(Assert.Single(location.DomainEvents));
+        Assert.Null(before.ConfirmedDifferentFrom);
+
+        var version = location.Version;
+        location.ConfirmDifferentFrom(others);
+        // One change still: the same event, completed.
+        var created = Assert.IsType<LocationCreatedDomainEvent>(Assert.Single(location.DomainEvents));
+        Assert.Equal((before.EventId, version), (created.EventId, location.Version));
+        Assert.Equal(others, created.ConfirmedDifferentFrom);
+
+        location.ClearDomainEvents();
+        // Nothing is said of a location that nobody is saving.
+        Assert.Throws<InvalidOperationException>(() => location.ConfirmDifferentFrom(others));
+        location.Save(Address with { StreetNumber = "1522" }, Context);
+        location.ConfirmDifferentFrom(others);
+        Assert.Equal(others, Assert.IsType<LocationDetailsUpdatedDomainEvent>(location.DomainEvents.Last()).ConfirmedDifferentFrom);
+
+        location.ClearDomainEvents();
+        location.SoftDelete(Guid.NewGuid());
+        Assert.Throws<InvalidOperationException>(() => location.ConfirmDifferentFrom(others));
+    }
+
+    [Fact]
     public void A_location_is_made_by_the_factory_only() =>
         Assert.Empty(typeof(Location).GetConstructors(BindingFlags.Public | BindingFlags.Instance));
 
