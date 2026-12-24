@@ -8,6 +8,7 @@ using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
+using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdateReportPerson;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
