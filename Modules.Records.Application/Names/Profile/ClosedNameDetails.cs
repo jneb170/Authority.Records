@@ -20,18 +20,19 @@ internal static class ClosedNameDetails
     public static async Task<IReadOnlyList<Guid>> IdsAsync(
         IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, CancellationToken cancellationToken)
     {
-        return nameIds is { Count: 0 } || Rows(db, jurisdictionId, nameIds) is not { } rows
+        return nameIds is { Count: 0 } || Rows(db, jurisdictionId, nameIds, takenOffToo: false) is not { } rows
             ? []
             : await rows.Select(r => r.Id).ToListAsync(cancellationToken);
     }
 
     /// <summary>
     /// The names that have such a detail, of the jurisdiction or among <paramref name="nameIds"/>: what the duplicate queue, which is kept
-    /// for the whole jurisdiction and matched on every detail, says of one of them is worked out again for the reader.
+    /// for the whole jurisdiction and matched on every detail, says of one of them is worked out again for the reader. A detail since taken
+    /// off its name counts too: the queue keeps the pair it made, open until the next scan and closed after it, and a merge keeps its reason.
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> NamesAsync(
         IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, CancellationToken cancellationToken) =>
-        nameIds is { Count: 0 } || Rows(db, jurisdictionId, nameIds) is not { } rows
+        nameIds is { Count: 0 } || Rows(db, jurisdictionId, nameIds, takenOffToo: true) is not { } rows
             ? []
             : await rows.Select(r => r.NameId).Distinct().ToListAsync(cancellationToken);
 
@@ -39,7 +40,8 @@ internal static class ClosedNameDetails
     /// Null for a reader from whom nothing is closed, and in system mode, where nobody reads: the duplicate scan matches the whole index,
     /// and the queue it keeps is worked out again for each reviewer (<see cref="Duplicates.DuplicatePairsAsSeen"/>).
     /// </summary>
-    private static IQueryable<ClosedRow>? Rows(IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds)
+    private static IQueryable<ClosedRow>? Rows(
+        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, bool takenOffToo)
     {
         // Before the reader is asked for: a background service has none, and the host's user context throws there.
         if (SystemAccess.IsActive)
@@ -57,7 +59,7 @@ internal static class ClosedNameDetails
             .Concat(Closed(names.SelectMany(n => n.Addresses)));
 
         IQueryable<ClosedRow> Closed<T>(IQueryable<T> rows) where T : NameProfileItem =>
-            rows.Where(i => i.RemovedAtUtc == null).WhereSourceCloses(access, i => i.SourceOwnerId)
+            rows.Where(i => takenOffToo || i.RemovedAtUtc == null).WhereSourceCloses(access, i => i.SourceOwnerId)
                 .Select(i => new ClosedRow { Id = i.Id, NameId = i.NameId });
     }
 
