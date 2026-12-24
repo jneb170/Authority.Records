@@ -136,6 +136,15 @@ public sealed class CopiedAddressWordsTests
     [InlineData("14 N Bend Dr, Plano", "22 Bend Dr, Plano", true)]
     [InlineData("14 N Loop, Plano", "22 N Cove, Plano", false)]
     [InlineData("14 North St, Plano", "22 N Street, Plano", true)]
+    // With no house number, and its type or the space before its direction written in one of the two alone.
+    [InlineData("N Loop, Plano", "N Loop Rd, Plano", true)]
+    [InlineData("N Bend Dr, Plano", "N Bend, Plano", true)]
+    [InlineData("N Loop, Plano", "S Loop Rd, Plano", false)]
+    [InlineData("North St, Plano", "South St, Plano", false)]
+    [InlineData("IH35E, Dallas", "IH 35 E, Dallas", true)]
+    [InlineData("I-35 East, Dallas", "IH35E, Dallas", true)]
+    [InlineData("IH35E, Dallas", "IH 35 W, Fort Worth", false)]
+    [InlineData("IH 35, Dallas", "IH 35 E, Dallas", true)]
     public void Another_street_is_told_by_its_number_and_name(string shown, string sent, bool isCorrection) =>
         Assert.Equal(isCorrection ? $"Quellinger residence, {sent}" : sent,
             Kept(Copy($"Quellinger residence, {shown}", Home), Sent(sent, Home)).PrimaryAddress!.Address);

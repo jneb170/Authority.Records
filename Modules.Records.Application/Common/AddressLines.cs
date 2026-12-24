@@ -124,7 +124,8 @@ internal static partial class AddressLines
 
     /// <summary>
     /// The numbers and names of the address's streets, which tell one street from another: without the units, the directions, the street types and the words for a class of
-    /// road ("FM", "County Road"), which many share. A street that is called by such a word keeps it ("12 Bend Dr", "12 North St").
+    /// road ("FM", "County Road"), which many share. A street that is called by such a word keeps it ("12 Bend Dr", "12 North St"), and is told with its
+    /// direction as well, since it can be written without its type ("N Loop" and "N Loop Rd", "IH35E" and "IH 35 E").
     /// </summary>
     public static IEnumerable<string> StreetNames(string? address) => Parts(address).Where(p => p.IsStreet)
         .Select(p => address![p.Start..p.End]).Select(street => StreetBeforeUnit(street) ?? street)
@@ -133,17 +134,30 @@ internal static partial class AddressLines
     private static IEnumerable<string> NamesOf(string street)
     {
         var words = LocationMatchKeyBuilder.Words(street);
-        if (NumberedRoad().IsMatch(street))
-            // Its number, also of "FM1460", or its letter ("Avenue K"), which stands behind the type.
-            return words.Where((word, i) => word.Any(char.IsAsciiDigit) || (word.Length == 1 && i > 0 && words[i - 1] is "AVE" or "AV" or "AVENUE"))
-                .Select(word => word[Math.Max(0, word.AsSpan().IndexOfAnyInRange('0', '9'))..]);
         var number = HouseNumber().IsMatch(street) ? 1 : 0;
-        var undirected = words.Skip(number).Where(word => AddressWords.DirectionForms(word).Count == 0).ToList();
+        if (NumberedRoad().IsMatch(street))
+        {
+            // Its number, also of "FM1460", or its letter ("Avenue K"), which stands behind the type.
+            var road = words.Where((word, i) => word.Any(char.IsAsciiDigit) || (word.Length == 1 && i > 0 && words[i - 1] is "AVE" or "AV" or "AVENUE"))
+                .Select(word => word[Math.Max(0, word.AsSpan().IndexOfAnyInRange('0', '9'))..]).ToList();
+            // And "35E" of "IH 35 E", as "IH35E" has it.
+            return words is [.., var numbered, var last] && numbered.Any(char.IsAsciiDigit) && AddressWords.DirectionForms(last) is [var direction, ..]
+                ? road.Append(road[^1] + direction) : road;
+        }
+        var all = words.Skip(number).ToList();
+        var undirected = all.Where(word => AddressWords.DirectionForms(word).Count == 0).ToList();
         var name = undirected.Where(word => !IsStreetType(word)).ToList();
-        if (name.Count == 0 && words.Count > number)
-            // "N Bend Dr" is Bend; "North St" and "N Loop" have a direction for a name, which says nothing without the type.
-            name = undirected.Count > 1 ? undirected[..^1]
-                : [string.Join(' ', words.Skip(number).Select(word => AddressWords.DirectionForms(word).Concat(AddressWords.StreetTypeForms(word)).FirstOrDefault(word)))];
+        if (name.Count == 0 && all.Count > 0)
+        {
+            // "N Bend Dr" is Bend, and N Bend; "North St" and "N Loop" have a direction for a name, which says nothing without the type.
+            if (undirected.Count > 1)
+            {
+                name = undirected[..^1];
+                all.RemoveAt(all.LastIndexOf(undirected[^1]));
+            }
+            if (all.Count > name.Count)
+                name.Add(string.Join(' ', all.Select(word => AddressWords.DirectionForms(word).Concat(AddressWords.StreetTypeForms(word)).FirstOrDefault(word))));
+        }
         return words.Take(number).Concat(name);
     }
 
