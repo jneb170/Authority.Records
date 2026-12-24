@@ -10,13 +10,14 @@ namespace Modules.Records.UI.Demo;
 /// </summary>
 internal static partial class DemoDataset
 {
-    private const string CountyJail = "CollinCounty";
+    internal const string CountyJail = "CollinCounty";
+    private const string CityJail = "PlanoCity";
     private const string Hospital = "Medical City Plano";
     private const string DemoMagistrate = "Hon. Linda Marsh";
 
     /// <summary>The jails the demo agency books people into: the list has no defaults, since each agency names its own.</summary>
-    private static readonly (string Value, string Label, int SortOrder)[] Jails =
-        [(CountyJail, "Collin County Jail", 1), ("PlanoCity", "Plano City Jail", 2)];
+    internal static readonly (string Value, string Label, int SortOrder)[] Jails =
+        [(CountyJail, "Collin County Jail", 1), (CityJail, "Plano City Jail", 2)];
 
     /// <param name="Jail">A <see cref="Jails"/> value.</param>
     /// <param name="Booked">Hours after the arrest, as every time here; a warrant's finding of probable cause came before it.</param>
@@ -36,7 +37,9 @@ internal static partial class DemoDataset
 
     /// <summary>
     /// A history arrest's: a person summoned was cited and let go; of the others most went to jail and bonded out in time, and some to
-    /// the hospital or another agency. From the record number, since the history is seeded apart from the weeks.
+    /// the hospital or another agency. From the record number, since the history is seeded apart from the weeks. Every jail is the
+    /// city's: the simulated jail is the county's (<see cref="DemoCountyJail"/>), and a year of people long since out must not be
+    /// sent to it when the history is written while its rule is already live.
     /// </summary>
     private static CustodySeed HistoryCustody(string arrestType, long recordNumber)
     {
@@ -49,7 +52,7 @@ internal static partial class DemoDataset
             0 => new(ArrestCustodyAnswers.Hospital, Place: Hospital, MedicalRelease: 20, Magistrate: 9, ProbableCause: found ?? 9, Released: 20,
                 ReleaseMethod: "PersonalBond"),
             1 => new(ArrestCustodyAnswers.OtherAgency, Place: "Allen Police Department", Released: 2),
-            var n => new(ArrestCustodyAnswers.Jail, n == 2 ? Jails[1].Value : CountyJail, Booked: 1.3, Magistrate: 12, ProbableCause: found ?? 12, Released: 17,
+            var n => new(ArrestCustodyAnswers.Jail, CityJail, Booked: 1.3, Magistrate: 12, ProbableCause: found ?? 12, Released: 17,
                 ReleaseMethod: n == 3 ? "CashBond" : "SuretyBond"),
         };
     }

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Sending;
@@ -88,6 +89,24 @@ public abstract class JailContractTests : InterfaceConnectorContract
         Assert.NotNull(given.BookingNumber);
         Assert.NotEqual(given.OtherSystemReference, given.BookingNumber);
         Assert.Equal((given.BookingNumber, given.BookingNumber), (again.BookingNumber, corrected.BookingNumber));
+    }
+
+    /// <summary>What the demo's jail that calls back asks (PR 15): each arrest until its person is booked, since it first came, and none that was cancelled.</summary>
+    [Fact]
+    public async Task The_jail_has_an_arrest_to_book_from_when_it_first_came_until_it_is_booked_or_cancelled()
+    {
+        var connection = Guid.NewGuid();
+        var (first, other) = (Delivery(sequence: 1), Delivery(sequence: 1) with { RecordKey = "Arrest:another", MessageId = Guid.NewGuid() });
+        await Sender.SendAsync(first, Context(connection), CancellationToken.None);
+        await Sender.SendAsync(other, Context(connection), CancellationToken.None);
+
+        Assert.Equal([(first.RecordKey, Now), (other.RecordKey, Now)], Jail.ToBook(connection).Select(a => (a.Record, a.TakenAt)));
+        Assert.Empty(Jail.ToBook(Guid.NewGuid()));
+
+        await Sender.SendAsync(Cancels(other, 2), Context(connection), CancellationToken.None);
+        Assert.Equal([first.RecordKey], Jail.ToBook(connection).Select(a => a.Record));
+        Jail.Book(connection, first.RecordKey);
+        Assert.Empty(Jail.ToBook(connection));
     }
 
     [Fact]
@@ -185,6 +204,40 @@ public sealed class CountyJailConnectorContractTests : JailContractTests
         var again = await Sender.SendAsync(Delivery(), Context(connection), CancellationToken.None);
 
         Assert.Equal((InterfaceFailureCause.NoAnswer, InterfaceOutcomeKind.Delivered, InterfaceOutcomeKind.Delivered), (silent.Cause, elsewhere.Kind, again.Kind));
+    }
+
+    /// <summary>It remembers nothing over a restart, so a number must come from the arrest: counted, another person would get one that was given already.</summary>
+    [Fact]
+    public async Task An_arrest_has_the_same_booking_number_at_a_jail_that_started_again_and_no_other_arrest_has_it()
+    {
+        var connection = Guid.NewGuid();
+        var arrest = Delivery(sequence: 1);
+        var given = (await Sender.SendAsync(arrest, Context(connection), CancellationToken.None)).BookingNumber;
+        var elsewhere = (await Sender.SendAsync(arrest, Context(Guid.NewGuid()), CancellationToken.None)).BookingNumber;
+
+        var restarted = new CountyJailConnector(new InterfaceFileReader(), new StoppedClock(Now), NullLogger<CountyJailConnector>.Instance);
+        await restarted.SendAsync(arrest with { RecordKey = "Arrest:another", MessageId = Guid.NewGuid() }, Context(connection), CancellationToken.None);
+        await restarted.SendAsync(arrest, Context(connection), CancellationToken.None);
+
+        var held = restarted.Jail.Arrests(connection);
+        Assert.Equal(given, held[1].BookingNumber);
+        Assert.Equal(3, new[] { given, elsewhere, held[0].BookingNumber }.Distinct().Count());
+    }
+
+    /// <summary>How an administrator sees a jail that is down, from the screens (PR 15): by the secret alone, and by no other.</summary>
+    [Fact]
+    public async Task The_jail_answers_nothing_while_the_secret_asks_it_not_to()
+    {
+        var connection = Guid.NewGuid();
+        var silent = Context(connection) with { Secret = new InterfaceSecretText(Encoding.ASCII.GetBytes(CountyJail.SilentSecret + "2mZ9xR4vB6nL8pJ3hF5dS1gY0cA")) };
+        var arrest = Delivery(sequence: 1);
+
+        var sent = await Sender.SendAsync(arrest, silent, CancellationToken.None);
+        var asked = await ((IInterfaceChecker)Sender).CheckAsync(silent, CancellationToken.None);
+        Assert.Equal((InterfaceFailureCause.NoAnswer, InterfaceFailureCause.NoAnswer), (sent.Cause, asked.Cause));
+        Assert.Empty(Jail.Arrests(connection));
+
+        Assert.Equal(InterfaceOutcomeKind.Delivered, (await Sender.SendAsync(arrest, Context(connection), CancellationToken.None)).Kind);
     }
 
     /// <summary>The jail checks the signature by the contract's words, not with the code that made it: each part of the message that is changed on the way is noticed.</summary>

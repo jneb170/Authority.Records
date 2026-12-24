@@ -176,6 +176,32 @@ async function checkVisitorFlow() {
       await settleReact(t.page);
     });
 
+    // The jail interface (roadmap 1G.0 PR 15): what was sent opens for a visitor. A line there means the seeded rule, the
+    // delivery worker and the simulated jail all work, but none is no reason to roll a deploy back: an administrator may
+    // have paused the connection, and a database kept over a deploy sends its first arrest half a minute after the start.
+    await step('what was sent to other systems', async () => {
+      const res = await t.page.request.get(`${BASE}/api/v1/auth/me`);
+      if (!res.ok()) throw new Error(`the visitor's session answered HTTP ${res.status()}`);
+      const me = await res.json();
+      if ((me.switchedOffModules || []).some((m) => m.key === 'interfaces') || !(me.permissions || []).includes('interface.audit')) {
+        console.log('note: the interfaces module is off or the visitor may not see what was sent, so it is not checked');
+        return;
+      }
+      await t.page.goto(`${BASE}/app/admin/interfaces/ledger`, { waitUntil: 'load' });
+      await t.page.getByRole('heading', { level: 1, name: 'What was sent' }).waitFor({ timeout: 20000 }).catch(async () => {
+        throw new Error(`the list of what was sent did not open${await reactProblem(t.page)}`);
+      });
+      await settleReact(t.page);
+      const line = t.page.locator('[role="rowheader"] a').first();
+      let shown = await line.waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+      for (let i = 0; i < 8 && !shown; i++) {
+        await t.page.reload({ waitUntil: 'load' });
+        await settleReact(t.page);
+        shown = await line.waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+      }
+      if (!shown) console.log('note: nothing was sent to the simulated jail yet');
+    });
+
     await step('Blazor hub', async () => {
       // No classic page is open to a visitor since the arrest page, the last classic record page, went (classic
       // retirement B11b): the administration pages are the last, this check signs in no administrator, and the

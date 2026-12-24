@@ -214,7 +214,7 @@ Its first NIBRS month stays the seeded weeks', so no month of it is owed to the 
 
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
-arrests `10000-10003` and the juvenile's, `10004` (Tyler Whitlock, at the processing office; the newest person too, `10014`), citations `10000-10005`, names `10000-10013`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
+arrests `10000-10003`, the juvenile's, `10004` (Tyler Whitlock, at the processing office, person `10014`), and the simulated jail's two, `10005` and `10006`, citations `10000-10005`, names `10000-10013`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
 Routes: `/arrests/{n}` (and `/incidents/{i}/arrests/{n}`) redirect to the React arrest (`/app/arrests/by-number/{n}`, B11; `?autoModify=true` opens it in Modify); `/arrests/{n}/relationships`, `/names/{n}/relationships` and
 `/citations/{n}/relationships` redirect to the React screen `/app/{area}/by-number/{n}/relationships` (classic retirement B3); `/locations/{n}` redirects
 to the React location (`/app/locations/by-number/{n}`, A4), `/incidents/{n}` to the React incident
@@ -246,6 +246,12 @@ waiting in `/app/incoming`, topped up to five within about 20 seconds once fewer
 An administrator makes, replaces and revokes keys on a connection's `/keys` page; a Northline one is handed to the simulator by itself, and a revoked one leaves it
 silent until another is made. To play an outside system yourself, set up a **Loopback (test bench)** connection, start testing, make a test key and
 `curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/api/v1/systems/ping` (its key, and plain http, work from this machine alone).
+
+**Jail** (`Demo/DemoCountyJail.cs`, roadmap 1G.0 PR 15a): one live connection, "County Jail", to a simulated jail inside the server, with a rule that sends each arrest whose
+person is taken to the Collin County Jail, half a minute after its last change. Two arrests are seeded for it, after the juvenile's: Tobias Crane (`10005`), sent, then booked ("In custody" and a
+`BK-` number under "From other systems" within a minute of the start), and Roland Teague (`10006`), held back for want of a date of birth. The lines are in `/app/admin/interfaces/ledger`, which a visitor may open
+(`interface.audit`). **An arrest you make for that jail is sent too, and adds a line.** For a jail that does not answer, set up a **County Jail (simulated)** connection of your own and store a signing secret that starts
+with `no-answer-`; retire it afterwards.
 
 **Public outputs (1.21):** the demo's Supervisor role holds `reports.public` and the restricted permissions agency-wide,
 and the agency names Supervisor beside Command as a preparer (`Demo/DemoPublicOutputs.cs`), so a visitor prepares a media

@@ -258,6 +258,15 @@ Q&A cheat sheet (six likely questions):
    **Test with the sample** → **Put version 1 live** → **Start testing** → **Manage its keys** → **Make a test key** (the simulated system is handed it; a real one's people would be given it). Two of its four test calls are held for `DRONE CMPL`: match it, **Save answers**, then **Turn on**, and make its live key.
    Retire it afterwards. Visitors cannot do this: it takes the administrator's permissions.
 
+### 16. An arrest sent to the jail (2 min; from the first deploy or reset after 1G.0 PR 15a)
+1. **Interfaces** → **What was sent**: one line **Sent** and one **Held back**, to the County Jail, an invented jail that runs inside the demo. Open
+   the one that was sent: which fields left, never what they said. *Why:* the agency can say what it sent to whom, and what it held back.
+2. **Arrests** → **Crane, Tobias**: **Sent to other systems** says that it goes to the County Jail, and under the numbers **From other systems**
+   has the jail's booking number and "In custody". *Why:* the officer types the arrest once, and the jail's own number comes back by itself.
+3. Open the line that was held back: no date of birth, so nobody can say that the person is an adult. On **Teague, Roland** add a date of birth to the
+   name, then on the arrest **Modify** → **Copy from the name record** → **Save**. Within a minute the list has a new line, **Sent**. *Why:* the rule is the law's and the
+   software keeps it; nobody has to remember it. Do it once: it stays so until the reset.
+
 ### Quick tips (30 seconds)
 - **Ctrl+K** (Cmd+K on a Mac) opens the command palette ("Go to"), from any screen. Type part of a screen name
   ("warr" offers **Warrants**) or a record number ("10000" offers an incident, arrest, citation, protection order
@@ -309,6 +318,7 @@ Q&A cheat sheet (six likely questions):
   have access". **Interfaces** is there, to read only (step 15).
 - **Dispatch** (step 15): the calls and what waits are shared data, so another visitor may answer the one you have open; you are told, and
   the next one is there. **Import a file** says visitors cannot. Do not say it is connected to a real dispatch system: it is simulated, and the catalog says so.
+- **The jail** (step 16): the same holds. If another visitor already put Teague right, show the two lines instead.
 - **Shared data on the live site.** Every visitor sees the same seeded reports. Steps 2.3 and 2.4 change `10007`
   and `10013` until the next reset, so do them only after the morning's reset. If they are already submitted or
   approved, use `10012` (26-004590, waiting for review) for the approve step and skip the submit.
