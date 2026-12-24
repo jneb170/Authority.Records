@@ -36,6 +36,27 @@ public sealed class PlacesNamedForTests
         Assert.False(ScreenPseudonyms.IsNamedFor(place, Person, isAddress: false), place);
     }
 
+    /// <summary>Each word of a compound name names her, a short one too; a particle, a suffix and what stands in the place of a name do not.</summary>
+    [Theory]
+    [InlineData("Kim-Nguyen", "Mary Ann", "Kim residence", true)]
+    [InlineData("Kim-Nguyen", "Mary Ann", "The Kims", true)]
+    [InlineData("Kim-Nguyen", "Mary Ann", "Ann's house", true)]
+    [InlineData("Kim-Nguyen", "Mary Ann", "Kimono House", false)]
+    [InlineData("De La Cruz Jr", "Ana", "Plaza De La Raza", false)]
+    [InlineData("De La Cruz Jr", "Ana", "Jr's Diner", false)]
+    [InlineData("Van Der Berg", "Ana", "Van Lot", false)]
+    [InlineData("Lee", "Baby Girl", "Baby World", false)]
+    // A name of one character, and one in a script that does not part its words; and a name past where a key is cut.
+    [InlineData("\u738b", "Ana", "\u738b residence", true)]
+    [InlineData("\u738b", "Ana", "\u738b\u5bb6", true)]
+    [InlineData("Quellinger", "Ana", "LONG Quellinger", true)]
+    public void Each_word_of_a_compound_name_and_the_whole_of_any_name_counts(string last, string first, string place, bool expected)
+    {
+        var filler = string.Join(' ', Enumerable.Repeat("house", 60));
+        var person = Person with { LastOrBusinessName = last, FirstName = first, MiddleName = null, Aliases = [] };
+        Assert.Equal(expected, ScreenPseudonyms.IsNamedFor(place.Replace("LONG ", filler + " ", StringComparison.Ordinal), person, isAddress: true));
+    }
+
     [Theory]
     [InlineData("Fleet St Diner")]
     [InlineData("Foxglove Inn")]

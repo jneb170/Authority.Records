@@ -154,7 +154,7 @@ internal sealed class LocationSearchSource : ISearchSource
             // Hills", "St Paul" and "Highway 75" are found by the words they hold, whatever ids the location has.
             var wholeWord = directions.Count > 0 || streetTypes.Count > 0;
             branches.AddRange(wholeWord ? WholeWordBranches(word) : TextBranches(word));
-            branches.Add(placeNames.ByName(wholeWord ? WholeWordOfPlaceName(word) : TextOfPlaceName(word)));
+            branches.Add(placeNames.ByName(InFirstPlaceName(word, wholeWord)));
             branches.AddRange(CrossStreetBranches(word, wholeWord));
             if (await NamedByKeyAsync(db, jurisdictionId, word, wholeWord, cancellationToken) is { Count: > 0 } known)
                 branches.Add(placeNames.ByName(l => known.Contains(l.Id)));
@@ -187,20 +187,20 @@ internal sealed class LocationSearchSource : ISearchSource
                               || EF.Functions.Like(l.City.ToLower(), afterSpace, SearchText.Escape);
     }
 
-    /// <summary>The word in the place's first name, as <see cref="TextBranches"/> looks for it.</summary>
-    private static Expression<Func<LocationReadModel, bool>> TextOfPlaceName(string word)
-    {
-        if (IsContained(word))
-        {
-            var contains = SearchText.ContainsLowered(word);
-            return l => l.CommonPlaceName != null && EF.Functions.Like(l.CommonPlaceName.ToLower(), contains, SearchText.Escape);
-        }
+    /// <summary>The word in the text of the place's first name.</summary>
+    private static Expression<Func<LocationReadModel, bool>> InFirstPlaceName(string word, bool wholeWord) =>
+        SearchPredicates.Any(PlaceNamePatterns(word, wholeWord)
+            .Select(pattern => (Expression<Func<LocationReadModel, bool>>)(l =>
+                l.CommonPlaceName != null && EF.Functions.Like(l.CommonPlaceName.ToLower(), pattern, SearchText.Escape)))
+            .ToList());
 
-        var start = SearchText.StartsWithLowered(word);
-        var afterSpace = SearchPredicates.AfterSpaceLowered(word);
-        return l => l.CommonPlaceName != null
-                    && (EF.Functions.Like(l.CommonPlaceName.ToLower(), start, SearchText.Escape)
-                        || EF.Functions.Like(l.CommonPlaceName.ToLower(), afterSpace, SearchText.Escape));
+    /// <summary>The LIKE patterns of a word in a place name as typed, lower-cased: where <see cref="WholeWordBranches"/> or <see cref="TextBranches"/> looks for it.</summary>
+    private static IReadOnlyList<string> PlaceNamePatterns(string word, bool wholeWord)
+    {
+        var escaped = SearchText.EscapeLike(SearchText.Lower(word));
+        return wholeWord ? [escaped, $"{escaped} %", $"{escaped}.%", $"% {escaped}", $"% {escaped} %", $"% {escaped}.%"]
+            : IsContained(word) ? [SearchText.ContainsLowered(word)]
+            : [SearchText.StartsWithLowered(word), SearchPredicates.AfterSpaceLowered(word)];
     }
 
     /// <summary>Whether a word is looked for anywhere in the text (A5), or else only as the start of a word.</summary>
@@ -218,9 +218,10 @@ internal sealed class LocationSearchSource : ISearchSource
     }
 
     /// <summary>
-    /// The locations one of whose names has the word by its key and not by the first name's text, which is a test of its own: the names
-    /// after the first, and a first one with a mark in the word ("Wendy's" by "wendys"). Read first, as ids, so that this stays a branch
-    /// the read model's own index serves; few places have such a name.
+    /// The locations one of whose names has the word by its key and not by the first name's text, which is a test of its own
+    /// (<see cref="InFirstPlaceName"/>): the names after the first, and a first one with a mark in the word or before it ("Wendy's" by
+    /// "wendys", "Food-Court" by "court"). Read first, as ids, so that this stays a branch the read model's own index serves; few places
+    /// have such a name.
     /// </summary>
     private static async Task<IReadOnlyCollection<Guid>> NamedByKeyAsync(
         IApplicationDbContext db, Guid jurisdictionId, string word, bool wholeWord, CancellationToken cancellationToken)
@@ -228,10 +229,12 @@ internal sealed class LocationSearchSource : ISearchSource
         var tests = KeyPatterns(word, wholeWord)
             .Select(pattern => (Expression<Func<LocationPlaceName, bool>>)(n => n.NameKey != null && EF.Functions.Like(n.NameKey, pattern, SearchText.Escape)))
             .ToList();
-        var asTyped = SearchText.ContainsLowered(word);
-        return tests.Count == 0 ? [] : await db.LocationPlaceNames.AsNoTracking()
-            .Where(n => n.JurisdictionId == jurisdictionId && (n.SortOrder > 0 || !EF.Functions.Like(n.Name.ToLower(), asTyped, SearchText.Escape)))
-            .Where(SearchPredicates.Any(tests))
+        if (tests.Count == 0)
+            return [];
+        var named = db.LocationPlaceNames.AsNoTracking().Where(n => n.JurisdictionId == jurisdictionId).Where(SearchPredicates.Any(tests));
+        foreach (var asTyped in PlaceNamePatterns(word, wholeWord))
+            named = named.Where(n => n.SortOrder > 0 || !EF.Functions.Like(n.Name.ToLower(), asTyped, SearchText.Escape));
+        return await named
             .Select(n => n.LocationId).Distinct()
             .ToListAsync(cancellationToken);
     }
@@ -269,22 +272,6 @@ internal sealed class LocationSearchSource : ISearchSource
                           || EF.Functions.Like(l.City.ToLower(), last, SearchText.Escape)
                           || EF.Functions.Like(l.City.ToLower(), middle, SearchText.Escape)
                           || EF.Functions.Like(l.City.ToLower(), middleDot, SearchText.Escape);
-    }
-
-    /// <summary>The word as a whole word of the place's first name, as <see cref="WholeWordBranches"/> looks for it.</summary>
-    private static Expression<Func<LocationReadModel, bool>> WholeWordOfPlaceName(string word)
-    {
-        var exact = SearchText.Lower(word);
-        var escaped = SearchText.EscapeLike(exact);
-        string first = escaped + " %", firstDot = escaped + ".%", last = "% " + escaped, middle = "% " + escaped + " %",
-            middleDot = "% " + escaped + ".%";
-        return l => l.CommonPlaceName != null
-                    && (l.CommonPlaceName.ToLower() == exact
-                        || EF.Functions.Like(l.CommonPlaceName.ToLower(), first, SearchText.Escape)
-                        || EF.Functions.Like(l.CommonPlaceName.ToLower(), firstDot, SearchText.Escape)
-                        || EF.Functions.Like(l.CommonPlaceName.ToLower(), last, SearchText.Escape)
-                        || EF.Functions.Like(l.CommonPlaceName.ToLower(), middle, SearchText.Escape)
-                        || EF.Functions.Like(l.CommonPlaceName.ToLower(), middleDot, SearchText.Escape));
     }
 
     /// <summary>

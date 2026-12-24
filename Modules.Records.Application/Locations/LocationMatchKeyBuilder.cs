@@ -87,10 +87,16 @@ public static class LocationMatchKeyBuilder
         // Last, and only while a name is left: "North St" is the street named North.
         if (words.Count > 1 && IsDirection(words[0]))
             Take(0, Direction, ref pre);
-        // "Highway 75", "Avenue K": a road known by its number or letter has its type before it.
+        // "Highway 75", "Avenue K": a road known by its number or letter has its type before it, and its part does not say it again.
         for (var i = 0; i < words.Count - 1; i++)
             if (char.IsAsciiDigit(words[i + 1][0]) || words[i + 1].Length == 1)
+            {
                 words[i] = Type(words[i])!;
+                type = type == words[i] ? null : type;
+            }
+        // So has a highway whose name is its number alone; "15 St" stays as it is said.
+        if (type == "HWY" && words.Count == 1 && words[0].All(char.IsAsciiDigit))
+            (words[0], type) = ($"{type} {words[0]}", null);
         return Joined([pre, .. words, type, post]);
 
         // The word is the street's part, unless the part says something else ("N" and "East Ridge").
@@ -155,11 +161,12 @@ public static class LocationMatchKeyBuilder
     }
 
     /// <summary>
-    /// The text's words: letters and digits in capitals, without accents. A full stop or an apostrophe joins what it stands between
-    /// ("O'Brien" is OBRIEN, "N.W." is NW), "&amp;" is the word AND, and any other mark parts two words. So does a code unit that is no
-    /// character (half of a surrogate pair, U+FFFE), which old or imported text can hold and <c>Normalize</c> throws on.
+    /// The text's words, however long they are together: letters and digits in capitals, in their plain form (<see cref="PlainLetters"/>). A full
+    /// stop or an apostrophe joins what it stands between ("O'Brien" is OBRIEN, "N.W." is NW), "&amp;" is the word AND, and any other mark
+    /// parts two words. So does a code unit that is no character (half of a surrogate pair, U+FFFE), which old or imported text can hold and
+    /// <c>Normalize</c> throws on.
     /// </summary>
-    private static List<string> Words(string? text)
+    internal static List<string> Words(string? text)
     {
         var words = new List<string>();
         if (string.IsNullOrWhiteSpace(text))
@@ -176,14 +183,17 @@ public static class LocationMatchKeyBuilder
         var readable = string.Concat(text.EnumerateRunes().Select(r => r.Value == 0xFFFE ? " " : r.ToString()));
         foreach (var c in readable.Normalize(NormalizationForm.FormD))
         {
+            // Some of these Unicode calls letters, so they are looked for first.
+            if (c is '.' or '\'' or '`' or '\u00b4' or '\u2018' or '\u2019' or '\u02bb' or '\u02bc')
+                continue;
             if (char.IsLetterOrDigit(c))
-                word.Append(char.ToUpperInvariant(c));
+                word.Append(PlainLetters.Of(c).ToUpperInvariant());
             else if (c == '&')
             {
                 End();
                 words.Add("AND");
             }
-            else if (c is not ('.' or '\'' or '\u2019' or '`') && CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+            else if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
                 End();
         }
         End();

@@ -340,6 +340,10 @@ public sealed class SearchAllTests : MasterIndexHarness
         var diner = await CreateAsync(new("Preston Rd", "Plano", "6003", Kind: LocationKinds.Address, PlaceNames: ["Wendy\u2019s"]));
         foreach (var term in new[] { "wendys", "Wendy\u2019s", "wendy" })
             Assert.Equal([diner], IdsOf(await SearchAsync(term), SearchKinds.Location));
+        // Nor one before a word that is looked for only at its start, or whole.
+        var mall = await CreateAsync(new("Preston Rd", "Plano", "6005", Kind: LocationKinds.Address, PlaceNames: ["Val/Bo's Food-Court"]));
+        foreach (var term in new[] { "bo food", "food court", "food ct" })
+            Assert.Equal(term == "food ct" ? [] : [mall], IdsOf(await SearchAsync(term), SearchKinds.Location));
         // The first name is on every row, and another only where it says why the row is there.
         Assert.Equal(["Walmart Neighborhood Market", "Plano"], Assert.Single(GroupOf(await SearchAsync("walmart"), SearchKinds.Location)!.Items).Details);
     }

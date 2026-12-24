@@ -172,17 +172,18 @@ internal sealed partial class ScreenPseudonyms
             .Select(x => (x.LocationId!.Value, x.NameId, x.IsAddress)).ToList();
     }
 
+    /// <summary>The first of the East Asian scripts (Unicode's CJK radicals), whose names stand in a text without spaces.</summary>
+    private const char FirstUnspaced = '\u2e80';
+
     /// <summary>
-    /// Whether the place's name holds one of the person's names, or a word that names them by itself: as a word of its own, its plural or
+    /// Whether the place's name holds one of the person's names, or a word of one ("Kim" of "Kim-Nguyen"): as a word of its own, its plural or
     /// possessive, however it is spaced ("The Joneses", "VanDyke's" for Van Dyke). In the name of an address of theirs, one of four letters or
-    /// more also counts inside a longer word ("The Quellingerhaus"), as the search would find it there. Where only a record of theirs is, it
-    /// does not: a shop named Goodwill is no place of Will's because he once reported a theft there.
+    /// more, or one in a script that does not part its words, also counts inside a longer word ("The Quellingerhaus"), as the search would find
+    /// it there. Where only a record of theirs is, it does not: a shop named Goodwill is no place of Will's because he once reported a theft there.
     /// </summary>
     internal static bool IsNamedFor(string placeName, ReleaseDecideReads.NameFacts person, bool isAddress)
     {
-        if (LocationMatchKeyBuilder.Text(placeName) is not { } place)
-            return false;
-        var words = place.Split(' ');
+        var words = LocationMatchKeyBuilder.Words(placeName);
         var run = string.Concat(words);
         var (starts, ends) = (new HashSet<int>(), new HashSet<int>());
         var at = 0;
@@ -194,12 +195,12 @@ internal sealed partial class ScreenPseudonyms
 
         return person.Aliases.Append((Last: person.LastOrBusinessName, First: person.FirstName, Middle: person.MiddleName))
             .SelectMany(n => new[] { n.Last, n.First, n.Middle })
-            .SelectMany(part => PrintPseudonyms.WordsWithin(part).Prepend(part))
-            .Select(LocationMatchKeyBuilder.Text).OfType<string>()
-            .Select(name => name.Replace(" ", "", StringComparison.Ordinal))
-            // An initial names nobody.
-            .Any(name => name.Length > 1
-                && (new[] { name, name + "S", name + "ES" }.Any(IsWhole) || (isAddress && name.Length >= 4 && run.Contains(name, StringComparison.Ordinal))));
+            .SelectMany(part => PrintPseudonyms.AllWordsWithin(part).Prepend(part))
+            .Select(name => string.Concat(LocationMatchKeyBuilder.Words(name)))
+            // An initial names nobody; a surname of one character does.
+            .Any(name => name.Length > 0 && !(name.Length == 1 && char.IsAsciiLetterOrDigit(name[0]))
+                && (new[] { name, name + "S", name + "ES" }.Any(IsWhole)
+                    || (isAddress && (name.Length >= 4 || name[0] >= FirstUnspaced) && run.Contains(name, StringComparison.Ordinal))));
 
         bool IsWhole(string name)
         {

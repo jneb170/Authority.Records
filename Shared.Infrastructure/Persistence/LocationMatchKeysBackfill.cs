@@ -25,7 +25,8 @@ namespace Shared.Infrastructure.Persistence;
 /// <para>
 /// Each write re-checks that the location is at the version it was read at, so what a user saves meanwhile stands. The location gets
 /// a new row version, which makes a save already on its way meet the conflict, and keeps its content version, because nothing a form
-/// shows has changed. Its row in the read model is written in the same transaction. As the other fills, it runs in batches, never
+/// shows has changed. Its row in the read model is written in the same transaction, with the keys of what that row says: one from
+/// before row versions, or left behind the record, is found by what it shows. As the other fills, it runs in batches, never
 /// throws, raises no domain events, writes no change rows and leaves <c>ModifiedAt</c> alone; a run that changed anything writes one
 /// <c>MaintenanceUpdate</c> Integrity row with its counts. Until it has run, a location without keys is found by its text.
 /// </para>
@@ -136,7 +137,15 @@ public static class LocationMatchKeysBackfill
             .ToLookup(n => n.LocationId, n => n.Name);
         var copies = await db.LocationReadModels.IgnoreQueryFilters().AsNoTracking()
             .Where(r => ids.Contains(r.Id))
-            .Select(r => new { r.Id, Copy = new CopyRow(r.ContentVersion, r.StreetNumberValue, r.StreetKey, r.CrossStreetKey) })
+            .Select(r => new
+            {
+                r.Id,
+                Copy = new CopyRow(
+                    r.ContentVersion,
+                    new LocationKeyParts(r.StreetNumber, r.PreDirectionId, r.StreetAddress, r.StreetTypeId, r.PostDirectionId,
+                        r.CrossPreDirectionId, r.CrossStreetName, r.CrossStreetTypeId, r.CrossPostDirectionId, null, null, Array.Empty<string>()),
+                    r.StreetNumberValue, r.StreetKey, r.CrossStreetKey),
+            })
             .ToDictionaryAsync(r => r.Id, r => r.Copy, ct);
         foreach (var location in locations)
         {
@@ -178,13 +187,14 @@ public static class LocationMatchKeysBackfill
             await db.SaveChangesAsync(ct);
         }
 
-        // Its row, where that is the copy of what was just read. One left behind is written whole by the location's next event.
-        await db.LocationReadModels.IgnoreQueryFilters()
-            .Where(r => r.Id == row.Id && r.ContentVersion == row.ContentVersion)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.StreetNumberValue, keys.StreetNumberValue)
-                .SetProperty(r => r.StreetKey, keys.StreetKey)
-                .SetProperty(r => r.CrossStreetKey, keys.CrossStreetKey), ct);
+        // Its row, unless an event has written it since. It keeps its version, which says whether it is behind the record.
+        if (row.Copy is { } copy && work.CopyKeys is { } shown)
+            await db.LocationReadModels.IgnoreQueryFilters()
+                .Where(r => r.Id == row.Id && r.ContentVersion == copy.ContentVersion)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.StreetNumberValue, shown.StreetNumberValue)
+                    .SetProperty(r => r.StreetKey, shown.StreetKey)
+                    .SetProperty(r => r.CrossStreetKey, shown.CrossStreetKey), ct);
         return true;
     }
 
@@ -254,12 +264,13 @@ public static class LocationMatchKeysBackfill
 
     private sealed record NameRow(Guid Id, int SortOrder, string Name, string? Key);
 
-    private sealed record CopyRow(Guid ContentVersion, int? StreetNumberValue, string? StreetKey, string? CrossStreetKey);
+    private sealed record CopyRow(Guid ContentVersion, LocationKeyParts Parts, int? StreetNumberValue, string? StreetKey, string? CrossStreetKey);
 
     /// <summary>What a location's keys are to be, and which of its rows are not so yet.</summary>
+    /// <param name="CopyKeys">Those of what its read-model row says; null without one.</param>
     /// <param name="Names">The names whose row is missing or differs.</param>
     /// <param name="RemovesFirst">Its first name was cleared by a version that knows only the column.</param>
-    private sealed record Work(Row Row, LocationMatchKeys Keys, IReadOnlyList<NameRow> Names, bool RemovesFirst, bool IsNeeded)
+    private sealed record Work(Row Row, LocationMatchKeys Keys, LocationMatchKeys? CopyKeys, IReadOnlyList<NameRow> Names, bool RemovesFirst, bool IsNeeded)
     {
         /// <summary>Whether the first name's row is made or put right, beyond its key.</summary>
         public bool WritesFirst => Names.Any(n => n.SortOrder == 0 && Row.Names.FirstOrDefault(r => r.SortOrder == 0)?.Name != n.Name);
@@ -275,12 +286,13 @@ public static class LocationMatchKeysBackfill
             var removesFirst = first is null && stored.ContainsKey(0);
 
             var keys = LocationMatchKeyBuilder.Of(row.Parts, values);
+            var copyKeys = row.Copy is { } shown ? LocationMatchKeyBuilder.Of(shown.Parts, values) : null;
             var needed = differing.Count > 0 || removesFirst
                 || (row.StreetNumberValue, row.StreetKey, row.CrossStreetKey, row.CityKey, row.UnitKey)
                     != (keys.StreetNumberValue, keys.StreetKey, keys.CrossStreetKey, keys.CityKey, keys.UnitKey)
-                || (row.Copy is { } copy && copy.ContentVersion == row.ContentVersion
-                    && (copy.StreetNumberValue, copy.StreetKey, copy.CrossStreetKey) != (keys.StreetNumberValue, keys.StreetKey, keys.CrossStreetKey));
-            return new Work(row, keys, differing, removesFirst, needed);
+                || (row.Copy is { } copy && copyKeys is not null
+                    && (copy.StreetNumberValue, copy.StreetKey, copy.CrossStreetKey) != (copyKeys.StreetNumberValue, copyKeys.StreetKey, copyKeys.CrossStreetKey));
+            return new Work(row, keys, copyKeys, differing, removesFirst, needed);
         }
     }
 }

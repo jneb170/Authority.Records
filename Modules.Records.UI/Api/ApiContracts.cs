@@ -496,6 +496,9 @@ public sealed record LocationSearchRequest(
 
         static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
     }
+
+    /// <summary>Never prints what was typed or the point, so the request is safe in a log or exception message.</summary>
+    public override string ToString() => nameof(LocationSearchRequest);
 }
 
 /// <summary>

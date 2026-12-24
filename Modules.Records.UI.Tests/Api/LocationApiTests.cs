@@ -245,6 +245,9 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         async Task<List<Guid>> FoundAsync(object body) =>
             (await JsonAsync(await client.PostAsync("/api/v1/locations/search", body))).GetProperty("items").EnumerateArray().Select(l => l.GetProperty("id").GetGuid()).ToList();
 
+        // Nor in a log or an exception message.
+        Assert.Equal("LocationSearchRequest", new Modules.Records.UI.Api.LocationSearchRequest(PlaceName: "The Mill", NearLatitude: 35.12).ToString());
+
         var low = await CreateAsync(new { kind = "Address", streetNumber = "1210", streetAddress = "Quorndon Street", city = "Plano", latitude = 35.12, longitude = -101.45, placeNames = new[] { "The Mill", "Quill Works" } });
         var high = await CreateAsync(new { kind = "Address", streetNumber = "1290", streetAddress = "Quorndon St", city = "Plano", latitude = 35.121, longitude = -101.45 });
         var corner = await CreateAsync(new { kind = "Intersection", streetAddress = "Quorndon St", crossStreetName = "Vexley Avenue", city = "Plano" });
