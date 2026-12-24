@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
+using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
@@ -73,6 +74,7 @@ public sealed partial class IncidentReviewFlowTests
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SaveIncidentOffenseCommand(incidentId, null, "290",
                 new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13" }))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasFamilyViolenceCommand(incidentId, true))));
+            Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SaveFamilyViolenceCommand(incidentId, null, new("Yes", Victims: [])))));
             Refused(await Assert.ThrowsAsync<DomainException>(() =>
                 Send(new SetTexasDrugSeizureCommand(incidentId, new TexasDrugSeizure { MethamphetamineLabs = 1 }))));
             Refused(await Assert.ThrowsAsync<DomainException>(() =>
@@ -86,6 +88,7 @@ public sealed partial class IncidentReviewFlowTests
         var unchanged = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
         Assert.Equal(ReviewStatuses.Approved, unchanged.ReviewStatus);
         Assert.Null(unchanged.TexasFamilyViolenceOverride);
+        Assert.Null(unchanged.FamilyViolenceAnswer);
         Assert.Null(unchanged.Offenses.Single().PropertyLoss);
         Assert.Null(unchanged.NibrsDrugPriority);
         Assert.Null(unchanged.TexasMethamphetamineLabs);
@@ -113,6 +116,7 @@ public sealed partial class IncidentReviewFlowTests
 
         await Send(new SetIncidentCargoTheftCommand(incidentId, true));
         await Send(new SetTexasFamilyViolenceCommand(incidentId, true));
+        await Send(new SaveFamilyViolenceCommand(incidentId, null, new("Yes", ChildrenPresent: true, Victims: [])));
         // Roadmap 1.10N, D16: no exemption for the property answer or the Texas drug seizure, which are what the report says.
         await Send(new SetOffensePropertyLossCommand(incidentId, await RobberyOffenseIdAsync(incidentId), "1", null));
         await Send(new SetTexasDrugSeizureCommand(incidentId, new TexasDrugSeizure { Precursors = [new TexasPrecursorChemical(3, "GL")] }));
@@ -120,6 +124,7 @@ public sealed partial class IncidentReviewFlowTests
         await using var db = CreateDb();
         var stored = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
         Assert.True(stored.TexasFamilyViolenceOverride);
+        Assert.Equal("Yes", stored.FamilyViolenceAnswer);
         Assert.Equal(new TexasPrecursorChemical(3, "GL"), Assert.Single(stored.TexasPrecursors).Chemical);
         Assert.Equal("1", stored.Offenses.Single().PropertyLoss);
         Assert.Equal("E,A", stored.NibrsDrugPriority);
@@ -132,6 +137,29 @@ public sealed partial class IncidentReviewFlowTests
         // Another user's write is not covered by the officer's amendment.
         ActAsSergeant();
         Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentCargoTheftCommand(incidentId, false))));
+    }
+
+    /// <summary>Post-MVP item 7: the section's rows are not the incident's own, and an amendment that changes nothing else is still noted as changed.</summary>
+    [Fact]
+    public async Task In_an_amendment_a_change_of_the_family_violence_section_alone_is_noted_on_it()
+    {
+        var (incidentId, _) = await ApprovedRobberyWithArrestAsync();
+        ActAsOfficer();
+        await Send(new StartIncidentAmendmentCommand(incidentId, "The victim says he choked her."));
+        await Send(new SaveFamilyViolenceCommand(incidentId, null, new("Yes", Victims: [])));
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+            db.Entry(Assert.Single(incident.Amendments)).Property(nameof(IncidentAmendment.FirstChangedAtUtc)).CurrentValue = null;
+            await db.SaveChangesAsync();
+        }
+
+        // The answer stands, so no column of the incident's changes: only the section's row does.
+        var version = (await Send(new GetFamilyViolenceQuery(incidentId)))!.Version;
+        await Send(new SaveFamilyViolenceCommand(incidentId, version, new("Yes", ChildrenPresent: true, Victims: [])));
+
+        await using var after = CreateDb();
+        Assert.NotNull(Assert.Single((await after.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId)).Amendments).FirstChangedAtUtc);
     }
 
     [Fact]
@@ -149,6 +177,7 @@ public sealed partial class IncidentReviewFlowTests
         ActAsOfficer();
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentCargoTheftCommand(incidentId, true))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasFamilyViolenceCommand(incidentId, true))));
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SaveFamilyViolenceCommand(incidentId, null, new("Yes", Victims: [])))));
         var offenseId = await RobberyOffenseIdAsync(incidentId);
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1", null))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentDrugPriorityCommand(incidentId, ["E"]))));

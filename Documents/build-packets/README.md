@@ -123,7 +123,7 @@ No unbuilt dependency at `b3c335b`:
   (4a) and PR 7a, 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 3 (PR 2 is built), 1.13 PR 2,
-  1.14 PR 2. 1.17's stop data slice and PR 4c are built (PRs 2, 3, 4a, 4b, 4c, 5 and 8a); its next are PRs 6 and 9. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
+  1.14 PR 2. 1.17's stop data slice and PR 4c are built (PRs 2, 3, 4a, 4b, 4c, 5 and 8a), and so is PR 9; its next is PR 6. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
 - **1.6I** (built last all the same, see "Order between items"): PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
@@ -137,7 +137,7 @@ No unbuilt dependency at `b3c335b`:
 
 - **1.3 PR 7 before most of 1.3R** (built: #704 to #708). 1.3R PR 4 (its preview half) and 5a needed its separation
   catalogue and `SetUserRolesCommand`; 5b, 5c, 6, 7 and 8a follow from those two.
-- **1.13 PR 3b before 1.14 PR 6** (3b is built, #796); **1.14 PR 3a before 1.17 PR 9** (3a is on `master`).
+- **1.13 PR 3b before 1.14 PR 6** (3b is built, #796); **1.14 PR 3a before 1.17 PR 9** (both are built).
 - **1.17 PR 6 after 1.20 PR 9** (built): 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
   December), and wires the call.
 - **1.12 and 1.13** both change `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location
@@ -363,12 +363,12 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 
 ### 1.3R Role editor and unit setup
 
-Spec `Documents/specs/1.3R-role-editor-and-units.md`. PR 2 is built (2a #642, 2b #709) and PR 3a is built (3a-1 #710, 3a-2 #714), which deleted their packets; 10 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
+Spec `Documents/specs/1.3R-role-editor-and-units.md`. PR 2 is built (2a #642, 2b #709) and PR 3a is built (3a-1 #710, 3a-2 #714), which deleted their packets; PR 4a is built and its packet keeps 4b; 10 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.3R-pr3b](1.3R-pr3b.md) | custom roles wherever a role is named | M | Opus `xhigh` |  | 1.3R PR 3a |
-| [1.3R-pr4](1.3R-pr4.md) | preview, comparison, pending defaults, and confirmation on the structure | L | Opus `xhigh` | proposed | 1.3R PR 2 and 3a; 1.3 PR 7 (4a needs only 2 and 3a) |
+| [1.3R-pr4](1.3R-pr4.md) | 4b: preview, comparison, pending defaults (4a, confirmation on the structure, is built) | M | Opus `xhigh` | 4a built | 1.3R PR 3a; 1.3 PR 7 |
 | [1.3R-pr5a](1.3R-pr5a.md) | one answer to "which roles here today" | L | Opus `xhigh` |  | 1.3R PR 3a (best after 3b); 1.3 PR 7 |
 | [1.3R-pr5b](1.3R-pr5b.md) | role assignments with dates | L | Opus `xhigh` | proposed | 1.3R PR 5a; 1.3 PR 7 |
 | [1.3R-pr5c](1.3R-pr5c.md) | the agency or non-agency marker | S | Opus `xhigh` |  | 1.3R PR 5a (in practice after 5b) |
@@ -479,7 +479,7 @@ Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability
 
 Spec `Documents/specs/1.17-field-interviews.md`, with its amendments of 20 December 2026 (the attack on the stop data
 part, [1.17-attack-notes](1.17-attack-notes.md)). The **stop slice** is built first: the citation PR (built: #817), PRs 2, 3,
-4a, 4b, 5 and 8a (all built). The rest is 4c (built), 6, 8b and 9. Each server PR ships its own routes,
+4a, 4b, 5 and 8a (all built). The rest is 4c and 9 (built), 6 and 8b. Each server PR ships its own routes,
 so PR 7 is no longer a PR. Ten build PRs: the 8 packet is 8b's.
 
 | Packet | PR | Size | Model, effort | Split | After |
@@ -487,7 +487,6 @@ so PR 7 is no longer a PR. Ten build PRs: the 8 packet is 8b's.
 | [1.17-pr6](1.17-pr6.md) | retention, holds and disposal, with their routes | L | Opus `xhigh` |  | nothing unmerged (1.17 PR 4c and 1.20 PR 9, whose tombstones it calls, are on `master`) |
 | [1.17-pr7](1.17-pr7.md) | no longer a PR: the list of routes each server PR ships; deleted by PR 6 |  |  |  |  |
 | [1.17-pr8](1.17-pr8.md) | 8b (later): the search form, the index sections, the queues (8a, the stop screens, is built) | M | Opus `high` |  | 1.17 PR 6 (4c is built) |
-| [1.17-pr9](1.17-pr9.md) | contacts in the search box | S | Opus `xhigh` |  | nothing unmerged (1.17 PR 3 and 1.14 PR 3a are on `master`) |
 
 ### Arrest to court (post-MVP item 5)
 

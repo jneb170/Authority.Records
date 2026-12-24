@@ -27,7 +27,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOutputHelper output)
 {
     private static readonly string[] SearchedTables =
-        ["IncidentReadModels", "ArrestReadModels", "CitationReadModels", "CaseReadModels", "LocationReadModels",
+        ["IncidentReadModels", "ArrestReadModels", "CitationReadModels", "FieldContactReadModels", "CaseReadModels", "LocationReadModels",
             "VehicleReadModels", "VehiclePlates", "PropertyItemReadModels", "NameReadModels", "NameMatchKeyReadModels"];
 
     /// <summary>The reads of a records clerk, agency-wide, who qualifies for no restriction.</summary>
@@ -35,6 +35,7 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
     {
         Permissions.RecordsRead, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead,
         Permissions.CaseRead, Permissions.LocationRead, Permissions.VehicleRead, Permissions.PropertyRead, Permissions.NameRead,
+        Permissions.FieldContactRead,
     };
 
     private string Value(string sql) => fixture.Database.Query(sql).Single()!;
@@ -62,6 +63,7 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
             (Of("CaseReadModels", "IncidentNum", "case", g), SearchKinds.Case, SearchVolumeFixture.IdOf("case", g)),
             (Of("IncidentReadModels", "RecordNumber", "incident", g), SearchKinds.Incident, SearchVolumeFixture.IdOf("incident", g)),
             (Of("LocationReadModels", "RecordNumber", "location", g), SearchKinds.Location, SearchVolumeFixture.IdOf("location", g)),
+            (Of("FieldContactReadModels", "RecordNumber", "contact", g), SearchKinds.FieldContact, SearchVolumeFixture.IdOf("contact", g)),
             (street, SearchKinds.Location, SearchVolumeFixture.IdOf("location", g)),
             (Of("LocationReadModels", "CommonPlaceName", "location", 4587), SearchKinds.Location, SearchVolumeFixture.IdOf("location", 4587)),
             (Of("LocationReadModels", "Zip", "location", g) + " " + Of("LocationReadModels", "StreetAddress", "location", g),

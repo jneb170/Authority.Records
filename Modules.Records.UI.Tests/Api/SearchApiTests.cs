@@ -121,6 +121,40 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Contains(SearchKinds.Person, byOutsider.GetProperty("searchedKinds").EnumerateArray().Select(k => k.GetString()));
     }
 
+    /// <summary>
+    /// Roadmap 1.17, D22: a field contact is found by its record number, with nobody on it in the answer, and by its own agency alone.
+    /// </summary>
+    [Fact]
+    public async Task A_field_contact_is_found_by_its_number_and_names_nobody()
+    {
+        using var officer = await host.SignedInAsync(await UserAsync(RoleNames.Officer));
+        using var neighbour = await host.SignedInAsync(await UserAsync(RoleNames.Officer));
+        var surname = UniqueWord();
+        var reason = (await JsonAsync(await officer.GetAsync("/api/v1/field-contacts/options"))).GetProperty("reasons")[0];
+        var contact = await JsonAsync(await officer.PostAsync("/api/v1/field-contacts", new
+        {
+            details = new
+            {
+                kind = "Consensual", reasonId = reason.GetProperty("id").GetGuid(), contactedAt = "2026-07-14T22:30:00-05:00",
+                locationId = await CreateLocationAsync(officer), persons = new[] { new { role = "Contacted", nameId = await CreatePersonAsync(officer, surname) } },
+            },
+        }), HttpStatusCode.Created);
+        var (id, number) = (contact.GetProperty("id").GetGuid(), contact.GetProperty("recordNumber").GetInt64());
+        var term = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        var found = await SearchAsync(officer, new { term });
+        var row = Assert.Single(Items(found, SearchKinds.FieldContact));
+        Assert.Equal((id, $"#{term}", "2026-07-14", "Draft"), (row.GetProperty("recordId").GetGuid(), row.GetProperty("title").GetString(),
+            row.GetProperty("date").GetString(), row.GetProperty("status").GetString()));
+        Assert.Equal(["Consensual encounter", reason.GetProperty("label").GetString()], row.GetProperty("details").EnumerateArray().Select(d => d.GetString()));
+        Assert.DoesNotContain(surname, found.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(Ids(await SearchAsync(officer, new { term = surname }), SearchKinds.FieldContact));
+
+        var byNeighbour = await SearchAsync(neighbour, new { term });
+        Assert.DoesNotContain(id.ToString(), byNeighbour.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(SearchKinds.FieldContact, byNeighbour.GetProperty("searchedKinds").EnumerateArray().Select(k => k.GetString()));
+    }
+
     [Fact]
     public async Task A_role_without_records_read_is_refused()
     {

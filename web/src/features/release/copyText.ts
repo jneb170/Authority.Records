@@ -171,6 +171,12 @@ export interface Preview {
 export const isDecided = (e: ReleaseCopyElement) => e.decision !== null && !e.changedSinceDecided;
 
 /**
+ * Printed among the section's fields, not as a text below them (ReleaseElement.IsField): a value, and any address, so that where
+ * an address stands never says that it has a word of a protected person's name in it.
+ */
+const isField = (e: ReleaseCopyElement) => !e.isFreeText || e.key.endsWith('.contact');
+
+/**
  * The copy as its decisions would print it (ReleaseCopyReport.Compose). An undecided element is shown as such, where the
  * issue would refuse; everything else is what the issue draws from the same read, the record unchanged.
  */
@@ -197,8 +203,8 @@ export function composePreview(copy: ReleaseCopy): Preview {
       if (!isDecided(element)) {
         undecided++;
         const block = { label: element.label, undecided: true, placeholder: true };
-        if (element.isFreeText) texts.push({ kind: 'text', text: '[Not decided yet]', ...block });
-        else blocks.push({ kind: 'field', value: '[Not decided yet]', ...block });
+        if (isField(element)) blocks.push({ kind: 'field', value: '[Not decided yet]', ...block });
+        else texts.push({ kind: 'text', text: '[Not decided yet]', ...block });
         continue;
       }
       if (element.decision !== 'Included') {
@@ -210,9 +216,9 @@ export function composePreview(copy: ReleaseCopy): Preview {
         }
         const citation = element.printedCitation ?? citationFor(copy.reasons, element.reasonCode ?? '');
         withheld.push({ label: element.label, citation });
-        if (element.isFreeText)
-          texts.push({ kind: 'text', label: element.label, text: `[Withheld: ${citation}]`, placeholder: true });
-        else blocks.push({ kind: 'field', label: element.label, value: `[Withheld: ${citation}]`, placeholder: true });
+        if (isField(element))
+          blocks.push({ kind: 'field', label: element.label, value: `[Withheld: ${citation}]`, placeholder: true });
+        else texts.push({ kind: 'text', label: element.label, text: `[Withheld: ${citation}]`, placeholder: true });
         continue;
       }
 
@@ -230,7 +236,9 @@ export function composePreview(copy: ReleaseCopy): Preview {
         withheld.push({ label: `${element.label}, part`, citation: span.citation });
       }
       const parts = applySpanParts(element.value ?? '', mergeSpans(spans));
-      texts.push({ kind: 'text', label: element.label, text: parts.map((p) => p.text).join(''), parts });
+      const text = parts.map((p) => p.text).join('');
+      if (isField(element)) blocks.push({ kind: 'field', label: element.label, value: text });
+      else texts.push({ kind: 'text', label: element.label, text, parts });
     }
     // A section with nothing included is not printed (never "none", D17); its withheld items are on the list.
     if (anyIncluded || [...blocks, ...texts].some((b) => b.undecided))

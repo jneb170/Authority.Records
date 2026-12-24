@@ -15,6 +15,7 @@ using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Prints;
+using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
@@ -276,6 +277,15 @@ internal sealed class IncidentReportBuilder(
             built.Add(new ReportSection(PrintSections.Offenses, "Offenses and charges", blocks));
             // Logged as it was printed: without charges it held the NIBRS offenses only.
             printed.Add(p.Can(Permissions.ChargeRead) ? PrintSections.Offenses : PrintSections.Offenses + ":nibrs");
+        }
+
+        // Post-MVP item 7: on a report nobody has answered for, only where it shows signs of family violence, so other reports stay as they were.
+        if (sections.Contains(PrintSections.FamilyViolence)
+            && await sender.Send(new GetFamilyViolenceQuery(incident.Id), cancellationToken) is { } familyViolence
+            && FamilyViolenceLines.Of(familyViolence, (at, zone) => p.WallClock(at, zone)) is { Count: > 0 } familyViolenceBlocks)
+        {
+            built.Add(new ReportSection(PrintSections.FamilyViolence, PrintSections.Label(PrintSections.FamilyViolence), familyViolenceBlocks));
+            printed.Add(PrintSections.FamilyViolence);
         }
 
         if (sections.Contains(PrintSections.Property))

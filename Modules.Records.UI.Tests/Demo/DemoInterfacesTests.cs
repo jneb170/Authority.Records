@@ -307,7 +307,7 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
         var module = (await host.SendAsAsync(admin, new Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules.GetAgencyModulesQuery()))
             .Single(m => m.Key == ModuleCatalog.Interfaces);
         await host.SendAsAsync(admin,
-            new Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule.SetAgencyModuleCommand(ModuleCatalog.Interfaces, on, module.Version));
+            new Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule.SetAgencyModuleCommand(ModuleCatalog.Interfaces, on, module.Version, ConfirmRestrictedAccess: on));
     }
 
     private async Task StartWithModuleOffAsync()

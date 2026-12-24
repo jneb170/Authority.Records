@@ -20,6 +20,7 @@ using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Application.Incidents.Queries.GetIncidentActions;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
@@ -105,6 +106,21 @@ public static class IncidentApiEndpoints
                 + "who may not see deleted incidents (incident.delete), as the incident is. Read it with the incident and after each change.");
         incidents.MapGet("/{id:guid}/readiness", GetReadinessAsync)
             .WithSummary("What the incident still needs before it can be opened or closed, under the agency's required-fields setting");
+        incidents.MapGet("/{id:guid}/family-violence", GetFamilyViolenceAsync).Produces<FamilyViolenceDto>()
+            .WithSummary("The incident's family violence section: the notice to each victim, their injuries, the emergency order, and what is still owed")
+            .WithDescription("It names nobody: a victim is the involvementId that GET /incidents/{id}/persons gives, with the name for whoever may see it. "
+                + "signaled says that the report shows signs of family violence, so the section is put to the officer; it can be answered "
+                + "without one. choices holds the answers each question takes. asksByStateLaw says whether the foster home and the military are "
+                + "asked, asksLethality whether the agency records lethality assessments. points are what is still owed (missing, due, past) and what "
+                + "follows from what is recorded (note): nothing is refused for one. law cites the agency's own state's law, and only where it is "
+                + "on file. Times are the clock in the incident's own zone (timeZoneId) with its instant.");
+        incidents.MapPut("/{id:guid}/family-violence", SaveFamilyViolenceAsync).Produces<FamilyViolenceDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Save the incident's family violence section (requires the lock)")
+            .WithDescription("Part of what the report says, so it takes the lock, and an approved report an amendment, as the NIBRS section does. Every field is "
+                + "sent, and one left out is cleared; no answer clears the section. The answer is what Texas's family violence indicator is derived "
+                + "from. A victim is the entry of a person on the incident, in any role but Suspect or Arrestee; another is a 400 on victims[0].involvementId. "
+                + "A field that is refused is a 400 on that field, a victim's as victims[0].noticeGivenAt. A time that happens twice or never "
+                + "when the clocks change is a 400 on its field, answered with its choice. Another save in between is a 409. Needs incident.write.");
         incidents.MapPost("/{id:guid}/open", OpenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Open a draft incident");
         incidents.MapPost("/{id:guid}/close", CloseAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
@@ -455,6 +471,16 @@ public static class IncidentApiEndpoints
             ? TypedResults.Ok(review)
             : TypedResults.NoContent();
     }
+
+    private static async Task<IResult> GetFamilyViolenceAsync(Guid id, ISender sender, CancellationToken ct) =>
+        // The incident first, as for its readiness.
+        await sender.Send(new GetIncidentByIdQuery(id), ct) is null || await sender.Send(new GetFamilyViolenceQuery(id), ct) is not { } section
+            ? ApiProblems.NotFound("incident")
+            : TypedResults.Ok(section);
+
+    private static Task<IResult> SaveFamilyViolenceAsync(
+        Guid id, FamilyViolenceRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.ChangeAsync(request.ToCommand(id), Locked(id, sender), c => sender.Send(new GetFamilyViolenceQuery(id), c), sender, users, user, ct);
 
     /// <summary>The incident's lock as its read reports it, for a lock refusal (also the NIBRS segments', <c>NibrsApiEndpoints</c>).</summary>
     internal static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Incident, id, async ct =>

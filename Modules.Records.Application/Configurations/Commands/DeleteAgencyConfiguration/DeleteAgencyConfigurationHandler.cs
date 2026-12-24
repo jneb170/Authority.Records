@@ -11,24 +11,34 @@ public sealed class DeleteAgencyConfigurationHandler : IRequestHandler<DeleteAge
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
+    private readonly IAgencyModules? _modules;
 
-    public DeleteAgencyConfigurationHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext? currentUser = null)
+    public DeleteAgencyConfigurationHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
+        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _agencyRoles = agencyRoles;
         _currentUser = currentUser;
+        _modules = modules;
     }
 
     public async Task Handle(DeleteAgencyConfigurationCommand request, CancellationToken cancellationToken)
     {
         // A delete resets a declared setting to its default, so it needs the setting's own permission, as the reset does.
-        if (SettingsCatalog.Find(request.Key) is { } definition)
+        var definition = SettingsCatalog.Find(request.Key);
+        if (definition is not null)
             SetAgencyConfigurationHandler.EnsureMayChange(definition, _currentUser);
 
         var agencyId = _tenantProvider.GetAgencyId();
-        if (SettingsCatalog.Find(request.Key) is { } declared)
-            await SetAgencyConfigurationHandler.EnsureMayResetAsync(_dbContext, declared, _currentUser, agencyId, cancellationToken);
+        using var serialized = definition is null ? null : await SetAgencyConfigurationHandler.SerializeMoveAsync(definition, cancellationToken);
+        // This request carries no confirmation (roadmap 1.3R, R10), so a delete that needs one is refused: the reset asks it.
+        if (definition is not null)
+            await SetAgencyConfigurationHandler.EnsureMayResetAsync(
+                _dbContext, definition, _currentUser, _agencyRoles, _modules, agencyId, confirmRestrictedAccess: false, cancellationToken);
         var userId = _tenantProvider.GetUserId();
         // Roadmap 1.11, D27: a delete is a reset, and going back to a looser default waits like any other loosening.
         if (SettingsCatalog.Find(request.Key) is { Loosening: not null } delayed)

@@ -536,7 +536,7 @@ public sealed class EvidenceDispositionApiTests(ApiTestHost host) : IClassFixtur
             foreach (var response in await EveryRouteAsync(client, id, agency.Item))
                 Assert.Contains(await CodeAsync(response, HttpStatusCode.Forbidden), new[] { "module-switched-off", "forbidden" });
         Assert.Equal("module-switched-off", await CodeAsync(await agency.Tech.GetAsync(Dispositions), HttpStatusCode.Forbidden));
-        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version, confirmRestrictedAccess = true })).StatusCode);
         Assert.Equal([id], await ListAsync(agency.Tech));
     }
 

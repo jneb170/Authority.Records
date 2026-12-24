@@ -69,6 +69,12 @@ public sealed record ReleaseElement(
     /// </summary>
     internal IReadOnlyList<(int Start, int End)> PlainStretches { get; init; } = [];
 
+    /// <summary>
+    /// The copy prints the element among its section's fields, not as a text below them: a value, and any address, so that where an address
+    /// stands never says that it has a word of a protected person's name in it.
+    /// </summary>
+    public bool IsField => !IsFreeText || Key.EndsWith(".contact", StringComparison.Ordinal);
+
     public ReleaseElementFacts Facts => new(Key, Protection, IsFreeText, Value?.Length ?? 0, Fingerprint, ConfirmationKey, WithheldUnder);
 }
 
@@ -282,15 +288,25 @@ public sealed class IncidentReleaseBuilder(
             confirmations, protections.HasDeceased, protections.NamesOrders, withholdsUnseen);
     }
 
-    /// <summary>What the system withholds of a text; in its <paramref name="plain"/> stretches, no word that is only part of a name.</summary>
+    /// <summary>
+    /// What the system withholds of a text. In its <paramref name="plain"/> stretches no word that is only part of a name; and where a text has
+    /// any, whole names are looked for between its commas, since "205 S Carroll, Denton, TX" does not name Carroll Denton.
+    /// </summary>
     private static IReadOnlyList<ReleaseSpan> SpansOf(string text, IReadOnlyList<(int Start, int End)> plain, StateProfile state, ReleaseProtections protections)
     {
-        var spans = ReleaseSpanFinder.Find(text, state, protections.Terms, protections.Identifiers);
-        bool IsInPlain(ReleaseSpan span) => plain.Any(p => p.Start <= span.Start && span.End <= p.End);
-        return spans.Any(IsInPlain)
-            ? ReleaseSpanFinder.Merge(spans.Where(s => !IsInPlain(s))
-                .Concat(ReleaseSpanFinder.Find(text, state, protections.TermsButNameWords, protections.Identifiers)))
-            : spans;
+        if (plain.Count == 0)
+            return ReleaseSpanFinder.Find(text, state, protections.Terms, protections.Identifiers);
+        var spans = ReleaseSpanFinder.Find(text, state, protections.NameWords, [])
+            .Where(span => !plain.Any(p => p.Start <= span.Start && span.End <= p.End))
+            .Concat(ReleaseSpanFinder.Find(text, state, protections.TermsButNames, protections.Identifiers))
+            .ToList();
+        var at = 0;
+        foreach (var part in text.Split(','))
+        {
+            spans.AddRange(ReleaseSpanFinder.Find(part, state, protections.WholeNames, []).Select(span => span with { Start = at + span.Start }));
+            at += part.Length + 1;
+        }
+        return ReleaseSpanFinder.Merge(spans);
     }
 
     private static ReleaseElement Plain(string key, string section, string label, string? value, bool basic,
@@ -410,12 +426,14 @@ public sealed class IncidentReleaseBuilder(
             elements.Add(Plain($"{key}.dob", Persons, $"{label}, date of birth", ReportPrinter.Date(s?.DateOfBirth) is { Length: > 0 } dob ? dob : "Not recorded",
                 basic: false, identifying.Item1, identifying.Item2, identifying.Item3));
             // An address can lead with words somebody typed about the place (roadmap 1.12: "Trailer behind Rhea's shop"), which can name
-            // anyone on the report: that is text, whose names the copy withholds and the rest of which the clerk reads.
+            // anyone on the report: that is text, whose names the copy withholds and the rest of which the clerk reads. So is one that reads
+            // as a street and a city and has a word of a protected person's name: no rule tells for certain whose the word is.
             elements.Add(Plain($"{key}.contact", Persons, $"{label}, address and phone",
                 Join("; ", s?.Address, s?.Phone is null ? null : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)) is { Length: > 0 } contact ? contact : "Not recorded",
                 basic: false, identifying.Item1, identifying.Item2, identifying.Item3) with
                 {
-                    IsFreeText = identifying.Item1 != ReleaseProtection.Withheld && AddressLines.MayHoldTypedText(s?.Address),
+                    IsFreeText = identifying.Item1 != ReleaseProtection.Withheld
+                        && (AddressLines.MayHoldTypedText(s?.Address) || protections.HoldsAName(s?.Address)),
                     // The address is trimmed and comes first in the value, so its stretches stand where they do in it.
                     PlainStretches = AddressLines.PlainStretches(s?.Address?.Trim()),
                 });
@@ -569,16 +587,29 @@ internal sealed class ReleaseProtections
     public List<Guid> ArrestsOnReport { get; } = [];
     public List<ProtectedTerm> Terms { get; } = [];
 
+    /// <summary><see cref="Terms"/> without the names: addresses, telephone numbers and dates of birth.</summary>
+    public List<ProtectedTerm> TermsButNames { get; } = [];
+
     /// <summary>
-    /// <see cref="Terms"/> without the words that are only part of a name (a surname or a first name alone): what still finds a person
-    /// in a street or a city, where such a word is the street's or the city's.
+    /// The protected persons' whole names, in either order: what still names somebody in a street or a city, where a word that is only part
+    /// of a name (<see cref="NameWords"/>) is the street's or the city's.
     /// </summary>
-    public List<ProtectedTerm> TermsButNameWords { get; } = [];
+    public List<ProtectedTerm> WholeNames { get; } = [];
+
+    /// <summary>Each protected person's surname, first name and middle name.</summary>
+    public List<ProtectedTerm> NameWords { get; } = [];
+
+    // The words of those that are compound ("Garcia" of "Garcia Lopez").
+    private readonly List<ProtectedTerm> _wordsWithinNames = [];
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];
     public string? Refusal { get; private set; }
     public bool HasDeceased { get; private set; }
     public bool HasProtectedPerson => _protectedPeople.Count > 0;
+
+    /// <summary>The text has a protected person's surname, first name or middle name in it, or a word of one that is compound.</summary>
+    public bool HoldsAName(string? text) => text is { Length: > 0 } && ReleaseSpanFinder.FoldApostrophes(text) is var folded
+        && NameWords.Concat(_wordsWithinNames).Distinct().SelectMany(ReleaseSpanFinder.TermPatterns).Any(pattern => pattern.IsMatch(folded));
 
     /// <summary>
     /// Whether the caller may be told that an order of nondisclosure withholds something (3.3 D25): they can open every record under one
@@ -1307,8 +1338,13 @@ internal sealed class ReleaseProtections
 
     private void AddPersonTerms(string? last, string? first, string? middle, string? pseudonym, string? under = null)
     {
-        Terms.AddRange(TermsOf([last, first, middle], pseudonym, under));
-        AddTerms([Full(first, middle, last), Full(first, null, last)], pseudonym, under);
+        var words = TermsOf([last, first, middle], pseudonym, under).ToList();
+        var whole = TermsOf([Full(first, middle, last), Full(first, null, last)], pseudonym, under).ToList();
+        Terms.AddRange(words.Concat(whole));
+        NameWords.AddRange(words);
+        _wordsWithinNames.AddRange(TermsOf(new[] { last, first, middle }.SelectMany(Printing.PrintPseudonyms.WordsWithin), pseudonym, under));
+        // Surname first too ("Ventana Marisol"): in any other text its two words are found by themselves.
+        WholeNames.AddRange(whole.Concat(TermsOf([Full(last, first, middle), Full(last, null, first)], pseudonym, under)));
     }
 
     private void AddTerms(IEnumerable<string?> values, string? pseudonym, string? under = null)
@@ -1323,7 +1359,7 @@ internal sealed class ReleaseProtections
     private void Add(ProtectedTerm term)
     {
         Terms.Add(term);
-        TermsButNameWords.Add(term);
+        TermsButNames.Add(term);
     }
 
     /// <summary>A date of birth, found whole in its numeric and written forms (<see cref="ProtectedTerm.IsDate"/>).</summary>

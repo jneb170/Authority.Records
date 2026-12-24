@@ -62,6 +62,7 @@ internal static class SearchSources
         new IncidentSearchSource(),
         new ArrestSearchSource(),
         new CitationSearchSource(),
+        new FieldContactSearchSource(),
         new CaseSearchSource(),
     ];
 

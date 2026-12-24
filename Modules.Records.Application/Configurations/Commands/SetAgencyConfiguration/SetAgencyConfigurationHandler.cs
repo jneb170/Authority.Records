@@ -10,6 +10,7 @@ using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Validators;
 using Modules.Records.Application.Evidence;
 using Modules.Records.Application.Hotkeys;
+using Modules.Records.Application.Roles;
 
 namespace Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 
@@ -19,15 +20,17 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     private readonly ITenantProvider _tenantProvider;
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
+    private readonly IAgencyModules? _modules;
 
     public SetAgencyConfigurationHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        ICurrentUserContext? currentUser = null)
+        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
         _currentUser = currentUser;
+        _modules = modules;
     }
 
     public async Task<Guid> Handle(SetAgencyConfigurationCommand request, CancellationToken cancellationToken)
@@ -39,13 +42,17 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         // A jurisdiction administrator can work in no agency: there is then no agency to set a value for (roadmap 3.11, D15).
         if (agencyId == Guid.Empty)
             throw new InvalidOperationException("Select an active agency before changing its settings.");
+        using var serialized = await SerializeMoveAsync(definition, cancellationToken);
 
         var value = definition.Canonical(request.Value);
         var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
+        IReadOnlyList<string> opened = [];
         if (definition.AlsoNeedsToChange is not null)
         {
             var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
-            EnsureMayMove(definition, _currentUser, settings.Effective(request.Key), definition.Resolve(value, settings.State));
+            var (from, to) = (settings.Effective(request.Key), definition.Resolve(value, settings.State));
+            EnsureMayMove(definition, _currentUser, from, to);
+            opened = Opened(_agencyRoles, _modules, agencyId, definition, from, to);
         }
         // Roadmap 1.15, D8: asked only when it decides, so no other setting reads the submissions.
         var sentCargoTheft = request.Key == ConfigurationKeys.NibrsReportsCargoTheft && value == NibrsSettings.No
@@ -66,7 +73,10 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
             return await SettingWaits.SaveAsync(
                 _dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), definition, value, cancellationToken);
 
-        return await StoreAsync(_dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), request.Key, value, cancellationToken, request.Locked);
+        // Asked last, once nothing else refuses the value (roadmap 1.3R, R10).
+        var confirmed = RestrictedAccessConfirmation.Require(opened, request.ConfirmRestrictedAccess);
+        return await StoreAsync(
+            _dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), request.Key, value, cancellationToken, request.Locked, confirmed);
     }
 
     /// <summary>
@@ -91,9 +101,10 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     /// role order (roadmap 3.11, D21).
     /// </summary>
     /// <param name="locked">Whether the value is locked against the agency's roles and people (roadmap 3.11, D20); null leaves the lock as it is.</param>
+    /// <param name="confirmed">The access the request confirmed (roadmap 1.3R, R10), for the audit row; null or empty when none needed it.</param>
     internal static async Task<Guid> StoreAsync(
         IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid userId, string key, string value, CancellationToken cancellationToken,
-        bool? locked = null)
+        bool? locked = null, IReadOnlyCollection<string>? confirmed = null)
     {
         EnsureHeldByAgency(SettingsCatalog.Get(key));
         EnsureMayLock(SettingsCatalog.Get(key), locked);
@@ -113,7 +124,7 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
             if (existing.IsDeleted)
                 existing.RestoreWith(value, userId, locked);
             else
-                existing.Update(value, locked);
+                existing.Update(value, locked, confirmed);
             await db.SaveChangesAsync(cancellationToken);
             return existing.Id;
         }
@@ -215,23 +226,43 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     }
 
     /// <summary>
-    /// Refuses a reset (removing the stored value) that needs a permission besides the setting's own, and one that would give
-    /// a shortcut the keys another of the agency's shortcuts has.
+    /// Changes of a setting whose move from one value to another is checked (<see cref="SettingDefinition.AlsoNeedsToChange"/>, and
+    /// roadmap 1.3R's R10) run one at a time, under the gate the role saves, the module changes and the import take: otherwise a
+    /// value saved between the check and the store would be changed back with nothing asked. Null for any other setting.
     /// </summary>
-    internal static async Task EnsureMayResetAsync(
-        IApplicationDbContext db, SettingDefinition definition, ICurrentUserContext? currentUser, Guid agencyId, CancellationToken cancellationToken)
+    internal static async Task<IDisposable?> SerializeMoveAsync(SettingDefinition definition, CancellationToken cancellationToken)
+        => definition.AlsoNeedsToChange is null ? null : await LastAdministratorRule.SerializeAsync(cancellationToken);
+
+    /// <summary>
+    /// What moving <paramref name="definition"/> from <paramref name="from"/> to <paramref name="to"/> opens that the request must
+    /// confirm (roadmap 1.3R, R10): <c>OrganizationScope</c> back to the whole agency, and no other setting.
+    /// </summary>
+    internal static IReadOnlyList<string> Opened(
+        IAgencyRolePermissions roles, IAgencyModules? modules, Guid agencyId, SettingDefinition definition, string? from, string? to)
+        => definition.Key == ConfigurationKeys.OrganizationScope ? StructureConfirmation.ForScopeMove(roles, modules, agencyId, from, to) : [];
+
+    /// <summary>
+    /// Refuses a reset (removing the stored value) that needs a permission besides the setting's own, one that would give
+    /// a shortcut the keys another of the agency's shortcuts has, and one that gives restricted access without
+    /// <paramref name="confirmRestrictedAccess"/> (roadmap 1.3R, R10). Returns what was confirmed, for the audit row.
+    /// </summary>
+    internal static async Task<IReadOnlyList<string>> EnsureMayResetAsync(
+        IApplicationDbContext db, SettingDefinition definition, ICurrentUserContext? currentUser, IAgencyRolePermissions roles,
+        IAgencyModules? modules, Guid agencyId, bool confirmRestrictedAccess, CancellationToken cancellationToken)
     {
         var shortcut = definition.Kind == SettingKind.KeyCombination;
         if (definition.AlsoNeedsToChange is null && !shortcut)
-            return;
+            return [];
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         if (shortcut)
         {
             if (AgencyShortcuts.ResetRefusal(settings, definition) is { } refusal)
                 throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Key), refusal)]);
-            return;
+            return [];
         }
-        EnsureMayMove(definition, currentUser, settings.Effective(definition.Key), definition.Resolve(null, settings.State));
+        var (from, to) = (settings.Effective(definition.Key), definition.Resolve(null, settings.State));
+        EnsureMayMove(definition, currentUser, from, to);
+        return RestrictedAccessConfirmation.Require(Opened(roles, modules, agencyId, definition, from, to), confirmRestrictedAccess);
     }
 
     /// <summary>

@@ -32,13 +32,14 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAu
     }
 
     /// <summary>Changes the value and, where <paramref name="locked"/> says so, the lock; null leaves the lock as it is.</summary>
-    public void Update(string newValue, bool? locked = null)
+    /// <param name="confirmed">The access the request confirmed (roadmap 1.3R, R10), for the audit row; null or empty when none needed it.</param>
+    public void Update(string newValue, bool? locked = null, IReadOnlyCollection<string>? confirmed = null)
     {
         var (previous, wasLocked) = (Value, Locked);
         Value = newValue;
         Locked = locked ?? Locked;
         AddDomainEvent(new AgencyConfigurationSetDomainEvent(
-            Id, JurisdictionId, AgencyId, Key, Value, previous, LockChangedTo: LockChange(wasLocked)));
+            Id, JurisdictionId, AgencyId, Key, Value, previous, LockChangedTo: LockChange(wasLocked), Confirmed: Named(confirmed)));
     }
 
     /// <summary>The lock as it is now where a change moved it, for the change's audit row; null where it did not.</summary>
@@ -66,6 +67,11 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAu
 
     public override void SoftDelete(Guid userId) => Reset(userId, imported: false);
 
+    /// <summary>Resets the setting to its default, as <see cref="SoftDelete"/> does, naming the access the request confirmed (roadmap 1.3R, R10).</summary>
+    public void Reset(Guid userId, IReadOnlyCollection<string>? confirmed) => Reset(userId, imported: false, confirmed);
+
+    private static string[]? Named(IReadOnlyCollection<string>? confirmed) => confirmed is { Count: > 0 } ? [.. confirmed] : null;
+
     /// <summary>
     /// Records on this setting, the agency's state, that setup applied the agency's defaults (roadmap 1.26):
     /// <see cref="AgencySetUpDomainEvent"/>, listing what was written.
@@ -81,11 +87,11 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAu
     /// default when <paramref name="value"/> is null. <paramref name="locked"/> null leaves the lock as it is: a file made
     /// before settings had one says nothing of it. Audited as an import.
     /// </summary>
-    public void ApplyImported(string? value, Guid userId, bool? locked = null)
+    public void ApplyImported(string? value, Guid userId, bool? locked = null, IReadOnlyCollection<string>? confirmed = null)
     {
         if (value is null)
         {
-            Reset(userId, imported: true);
+            Reset(userId, imported: true, confirmed);
             return;
         }
 
@@ -96,7 +102,7 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAu
         Value = value;
         Locked = locked ?? wasLocked;
         AddDomainEvent(new AgencyConfigurationSetDomainEvent(
-            Id, JurisdictionId, AgencyId, Key, Value, restored ? null : previous, Restored: restored, Imported: true, LockChange(wasLocked)));
+            Id, JurisdictionId, AgencyId, Key, Value, restored ? null : previous, Restored: restored, Imported: true, LockChange(wasLocked), Named(confirmed)));
     }
 
     /// <summary>A new setting from an imported configuration file (roadmap 1.26). Audited as an import.</summary>
@@ -116,7 +122,7 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAu
         return config;
     }
 
-    private void Reset(Guid userId, bool imported)
+    private void Reset(Guid userId, bool imported, IReadOnlyCollection<string>? confirmed = null)
     {
         if (IsDeleted)
             return;
@@ -124,6 +130,6 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAu
         var wasLocked = Locked;
         base.SoftDelete(userId);
         Locked = false;
-        AddDomainEvent(new AgencyConfigurationDeletedDomainEvent(Id, JurisdictionId, AgencyId, Key, Value, userId, imported, wasLocked));
+        AddDomainEvent(new AgencyConfigurationDeletedDomainEvent(Id, JurisdictionId, AgencyId, Key, Value, userId, imported, wasLocked, Named(confirmed)));
     }
 }
