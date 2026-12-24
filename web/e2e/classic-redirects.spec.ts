@@ -151,11 +151,17 @@ test('at phone width the menu of a page the host serves is a drawer, closed by E
   }).toPass({ timeout: 20000 });
   // The page behind is out of reach until it is closed.
   await expect(page.locator('.content-shell')).toHaveAttribute('inert', '');
+  await expect(page.locator('.skip-link')).toHaveAttribute('inert', '');
+  // A tap on a heading keeps the focus inside, so Escape still closes it.
+  await drawer.getByRole('heading', { name: 'Operations' }).click();
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await expect(open).toBeFocused();
 
+  // The header keeps the agency's name readable: the user's own password and second factor are in the drawer.
+  await expect(page.getByRole('link', { name: 'Two-step sign-in' })).toBeHidden();
   await open.click();
+  await expect(drawer.getByRole('link', { name: 'Two-step sign-in' })).toBeVisible();
   await close.click();
   await expect(open).toBeFocused();
 

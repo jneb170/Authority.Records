@@ -59,7 +59,11 @@ SMOKE_SKIP_RE = re.compile(
     r"^(web/|\.claude/|\.agents/|\.github/copilot-instructions\.md$|"
     r"Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$"
 )
-FRONT_END_RE = re.compile(r"^(web/|Dockerfile$|\.github/workflows/deploy\.yml$)")
+# With the two files of the host that web/src/layout/hostFrame.test.tsx holds to their source.
+FRONT_END_RE = re.compile(
+    r"^(web/|Dockerfile$|\.github/workflows/deploy\.yml$"
+    r"|Modules\.Records\.UI/(Shared/menu\.json|wwwroot/css/tokens\.css)$)"
+)
 GATED = ("Build & Test", "Front end", "Accessibility crawl", "PostgreSQL smoke")
 MAX_WALK = 30
 

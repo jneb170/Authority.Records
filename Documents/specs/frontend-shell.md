@@ -71,7 +71,7 @@ change later; none is a domain rule.
 | Demo visitor sign-in | The shell's "Explore the live demo" posts the existing Razor Pages demo handler (`/Account/Login?handler=Demo&returnUrl=/app/`) with the antiforgery token | Reuses the reviewed per-visitor account flow; no new authentication endpoint |
 | Second-factor enrolment | Stays on the Razor page `/account/mfa`; the shell links there on `mfa-required` | Enrolment is a security flow with QR codes and recovery codes; it moves later, not in the shell |
 | Reference screens | The incident list and the incident editor (fields, location, occurred-on, lock) in React at `/app/incidents` | They exercise every shared component; the Blazor incident pages stay the primary ones until incidents move (sprint rule: changes to existing pages stay in Blazor) |
-| How Blazor users reach `/app` | One "New interface (preview)" link in the Blazor navigation; new-module links point into `/app/...` as those screens land | The only Blazor change the shell makes |
+| How Blazor users reach `/app` | At first one "New interface (preview)" link in the Blazor navigation; since December 2026 the pages the host still serves draw the app's own menu and header ([Layout and navigation](#layout-and-navigation)) | So opening one does not look like leaving the app |
 | Theme direction | Three prototypes; the shell continues with the recommended one; the owner may switch at a checkpoint, which is a token-file change | See [Theme prototypes](#theme-prototypes) |
 
 ## Layout of `web/`

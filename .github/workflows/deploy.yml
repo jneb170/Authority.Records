@@ -222,10 +222,10 @@ jobs:
             echo "dotnet=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if grep -qE '^(web/|Dockerfile$|\.github/workflows/deploy\.yml$)' "$non_docs_file"; then
+          if grep -qE '^(web/|Dockerfile$|\.github/workflows/deploy\.yml$|Modules\.Records\.UI/(Shared/menu\.json|wwwroot/css/tokens\.css)$)' "$non_docs_file"; then
             echo "web=true" >> "$GITHUB_OUTPUT"
           else
-            echo "No web/, Dockerfile or deploy.yml changes: skipping Front end."
+            echo "No web/, Dockerfile or deploy.yml changes, nor the host's copies of the menu and tokens: skipping Front end."
             echo "web=false" >> "$GITHUB_OUTPUT"
           fi
 

@@ -106,6 +106,16 @@ public sealed class NavMenuTests : IDisposable
         Assert.Contains("Incoming review", Labels(menu));
     }
 
+    [Fact]
+    public void The_users_own_password_and_second_factor_are_offered_to_those_who_have_them()
+    {
+        Assert.Empty(Render().FindAll(".menu-account"));
+
+        var links = _context.Render<NavMenu>(p => p.Add(m => m.HasOwnAccount, true)).FindAll(".menu-account a");
+
+        Assert.Equal(["/account/change-password", "/account/mfa"], links.Select(a => a.GetAttribute("href")));
+    }
+
     private sealed class Counts : ISender
     {
         public bool Fails { get; set; }

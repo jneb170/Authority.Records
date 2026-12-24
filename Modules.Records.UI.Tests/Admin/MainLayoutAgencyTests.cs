@@ -334,11 +334,11 @@ public sealed class MainLayoutAgencyTests : IDisposable
 
         // Nobody's role, when none is held here.
         _user.Roles = [];
-        Assert.Empty(RenderLayout().FindAll(".top-header-role-pill"));
+        Assert.Empty(RenderLayout().FindAll(".top-header-user-role"));
 
         static List<string> RoleTexts(IRenderedComponent<MainLayout> layout)
         {
-            var texts = layout.FindAll(".top-header-user-role, .top-header-role-pill").Select(e => e.TextContent).ToList();
+            var texts = layout.FindAll(".top-header-user-role").Select(e => e.TextContent).ToList();
             Assert.NotEmpty(texts);
             return texts;
         }

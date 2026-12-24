@@ -173,6 +173,11 @@
     height: 1.125rem;
 }
 
+.menu-link .bi {
+    width: 1.125rem;
+    font-size: 1.125rem;
+}
+
 .menu-link:hover,
 .menu-link.active {
     background: var(--color-nav-active-bg);
@@ -451,8 +456,9 @@
         padding: 0;
     }
 
+    /* In the drawer instead (.menu-account), so the agency keeps its room. */
     .top-header-icon {
-        margin-left: 0;
+        display: none;
     }
 
     /* Their words stay for a screen reader. */
@@ -474,7 +480,7 @@
     }
 }
 
-/* A phone: the five header controls keep their size, and the avatar gives the agency its room. */
+/* A phone: the header's controls keep their size, and the avatar gives the agency its room. */
 @media (max-width: 30rem) {
     .top-header-user {
         display: none;
@@ -482,7 +488,8 @@
 }
 
 @media (min-width: 52.01rem) {
-    .sidebar-backdrop {
+    .sidebar-backdrop,
+    .menu-account {
         display: none;
     }
 }

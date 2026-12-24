@@ -15,16 +15,17 @@
 
 @* Skip link (WCAG 2.4.1): the first focusable element on every page. js/skipLink.js moves focus
    to <main>; the href keeps the current page so Blazor's router doesn't navigate away. *@
-<a class="skip-link" href="@SkipLinkHref">Skip to main content</a>
+<a class="skip-link" href="@SkipLinkHref" inert="@_sidebarOpen">Skip to main content</a>
 @* The frame of the React app (web/src/layout/AppFrame.tsx), in css/frame.css: its menu, its header, its colours and type. *@
 <div class="app-shell">
     @if (_sidebarOpen)
     {
         <div class="sidebar-backdrop" @onclick="DismissSidebar"></div>
     }
-    <div id="app-sidebar" class="sidebar @(_sidebarOpen ? "sidebar-open" : "")" @onkeydown="OnSidebarKeyDown"
+    @* Focusable while it is a dialog, so a tap on its background keeps the focus, and with it Escape, inside. *@
+    <div id="app-sidebar" tabindex="@(_sidebarOpen ? "-1" : null)" class="sidebar @(_sidebarOpen ? "sidebar-open" : "")" @onkeydown="OnSidebarKeyDown"
          role="@(_sidebarOpen ? "dialog" : null)" aria-modal="@(_sidebarOpen ? "true" : null)" aria-label="@(_sidebarOpen ? "Menu" : null)">
-        <NavMenu IsOpen="_sidebarOpen" OnClose="DismissSidebar" />
+        <NavMenu IsOpen="_sidebarOpen" OnClose="DismissSidebar" HasOwnAccount="!CurrentUser.IsDemoUser" />
     </div>
     <div class="content-shell" inert="@_sidebarOpen">
         <AuthorizeView>
@@ -84,6 +85,7 @@
                         </div>
                         @if (!CurrentUser.IsDemoUser)
                         {
+                            @* In the drawer at its width (NavMenu): there the agency needs the room. *@
                             <a href="/account/change-password" title="Change password" aria-label="Change password" class="top-header-action top-header-icon">
                                 <i class="bi bi-key" aria-hidden="true"></i>
                             </a>
