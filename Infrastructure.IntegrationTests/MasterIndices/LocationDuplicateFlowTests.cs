@@ -12,11 +12,13 @@ using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
 using Modules.Records.Application.Locations.Queries.FindLocationMatches;
+using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.DriversLicenseScan;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Matching;
@@ -320,6 +322,51 @@ public sealed class LocationDuplicateFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_save_asks_the_same_of_a_right_and_a_wrong_guess_at_a_hidden_name()
+    {
+        var home = await HomeAsync();
+        ActWith(NonHolder);
+        // Another place with the name that is shown, so a save whose names change is asked about.
+        var other = await CreateAsync(Park with { PlaceNames = ["The blue house"] });
+        var shown = (await Send(new GetLocationByIdQuery(home)))!;
+        Assert.Equal(["The blue house"], shown.PlaceNames);
+        SaveLocationCommand Save(params string[] names) => new(home, LocationKinds.NamedPlace, "Harborview Ln", "Plano", "4512",
+            PlaceNames: names, CheckMatches: true, ExpectedVersion: shown.Version);
+
+        foreach (var guess in new[] { "Quellinger residence", "Bystanderson residence" })
+        {
+            var refused = await Assert.ThrowsAsync<PossibleDuplicateLocationException>(() => Send(Save(guess, "The blue house")));
+            Assert.Equal([other], refused.Matches.Select(m => m.LocationId));
+        }
+        // Nor does a full list of names say which of the two it had room for: she has one that is hidden.
+        var fillers = Enumerable.Range(1, LocationPlaceName.MaxPerLocation - 2).Select(i => $"Unit {i} of the row").Prepend("The blue house").ToList();
+        foreach (var guess in new[] { "Quellinger residence", "Bystanderson residence" })
+        {
+            var full = await Assert.ThrowsAsync<DomainException>(() => Send(Save([.. fillers, guess]) with { CheckMatches = false }));
+            Assert.Equal(("location.place-name", LocationRules.TooManyNames), (full.Code, full.Message));
+        }
+        // The names as they were shown are no change.
+        await Send(Save("The blue house"));
+        await using var db = CreateDb();
+        Assert.Equal(["The blue house", "Quellinger residence"], await db.LocationPlaceNames.Where(n => n.LocationId == home).OrderBy(n => n.SortOrder).Select(n => n.Name).ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_deleted_home_is_offered_without_her_name_too()
+    {
+        // It has no row in the read model, by which the lists know a place's first name.
+        var home = await HomeAsync();
+        await Send(new SoftDeleteLocationCommand(home));
+        Assert.Equal([home], (await Send(ByName("Quellinger residence"))).Select(m => m.LocationId));
+
+        ActWith(NonHolder);
+        Assert.Empty(await Send(ByName("Quellinger residence")));
+        var match = Assert.Single(await Send(new FindLocationMatchesQuery(StreetNumber: "4512", StreetAddress: "Harborview Ln", City: "Plano")));
+        Assert.Equal((home, true), (match.LocationId, match.IsDeleted));
+        Assert.Equal(["The blue house"], match.PlaceNames);
+    }
+
+    [Fact]
     public async Task What_a_holder_typed_is_kept_only_as_its_token_where_it_showed_such_a_place()
     {
         await HomeAsync();
@@ -331,6 +378,9 @@ public sealed class LocationDuplicateFlowTests : MasterIndexHarness
             "", "Plano", Kind: LocationKinds.NamedPlace, PlaceNames: ["Quellinger residence"], CheckMatches: true)));
         Assert.Equal(2, _audit.Entries.Count);
         Assert.All(_audit.Entries, e => Assert.DoesNotContain("Quellinger", e.Payload + e.Message, StringComparison.OrdinalIgnoreCase));
+        // Both showed her name, so both rows name her pseudonym, and the sentence a reader of the log sees does not.
+        Assert.All(_audit.Entries, e => Assert.Single(e.Subjects, s => s.RecordType == AuditSubjects.VictimPseudonym));
+        Assert.All(_audit.Entries, e => Assert.DoesNotContain("pseudonym", e.Message, StringComparison.OrdinalIgnoreCase));
 
         _audit.Clear();
         Assert.Single(await Send(ByName("Haggard Park")));
