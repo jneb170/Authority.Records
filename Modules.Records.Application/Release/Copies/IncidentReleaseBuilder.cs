@@ -197,7 +197,11 @@ public sealed class IncidentReleaseBuilder(
 
         var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
-        var protections = await ReleaseProtections.LoadAsync(db, incident.Id, p, withVehicleNumbers: true, cancellationToken);
+        var narratives = p.Can(Permissions.RecordsRead)
+            ? await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken)
+            : [];
+        var writers = await StaffNamesAsync(narratives.Select(n => n.CreatedBy).Append(incident.CreatedBy), cancellationToken);
+        var protections = await ReleaseProtections.LoadAsync(db, incident.Id, p, writers.Values.ToList(), cancellationToken);
         var elements = new List<ReleaseElement>();
         var number = string.IsNullOrWhiteSpace(incident.Details.IncidentNum) ? $"#{incident.RecordNumber}" : incident.Details.IncidentNum;
 
@@ -213,11 +217,10 @@ public sealed class IncidentReleaseBuilder(
         elements.Add(Plain("incident.reported-on", OffenseReport, "Reported on", p.ReportedOn(incident), basic: true));
         elements.Add(await LocationAsync(incident, protections, p, cancellationToken));
         elements.Add(await OffensesAsync(incident.Id, p, cancellationToken));
-        var authors = await StaffNamesAsync([incident.CreatedBy], cancellationToken);
         // A draft the interface engine started (roadmap 1G.0, D17) was created by nobody: the officer who answers for it wrote it.
         elements.Add(Plain("incident.officer", OffenseReport, "Reporting officer",
             incident.CreatedBy == Guid.Empty && incident.Officers.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting) is { } reporting
-                ? reporting.Name : authors.GetValueOrDefault(incident.CreatedBy, "Unknown"),
+                ? reporting.Name : writers.GetValueOrDefault(incident.CreatedBy, "Unknown"),
             basic: true));
         elements.Add(new ReleaseElement("incident.description", OffenseReport, "Description",
             string.IsNullOrWhiteSpace(incident.Details.Description) ? "None entered." : incident.Details.Description,
@@ -251,8 +254,6 @@ public sealed class IncidentReleaseBuilder(
         // ---- Narratives ----
         if (p.Can(Permissions.RecordsRead))
         {
-            var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken);
-            var names = await StaffNamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
             var (narrative, supplement) = (0, 0);
             foreach (var n in narratives)
             {
@@ -263,7 +264,7 @@ public sealed class IncidentReleaseBuilder(
                 var label = n.IsSupplement ? $"Supplement {++supplement}" : $"Narrative {++narrative}";
                 var standing = n.IsSupplement && ReviewStatuses.AwaitsApproval(n.SupplementReviewStatus ?? "") ? " (not approved)" : "";
                 elements.Add(new ReleaseElement($"narrative.{n.Id}", Narratives, label + standing,
-                    $"{n.Title}\n{names.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}\n\n{n.Content}",
+                    $"{n.Title}\n{writers.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}\n\n{n.Content}",
                     IsFreeText: true, IsBasic: false, StartsUndecidedInBasic: false, ReleaseProtection.None, null, null, [])
                 { WithheldLabel = label });
             }
@@ -605,11 +606,25 @@ internal sealed class ReleaseProtections
     /// </summary>
     public List<ProtectedTerm> WholeNames { get; } = [];
 
-    /// <summary>Each protected person's surname, first name and middle name.</summary>
+    /// <summary>Each protected person's surname, first name and middle name, and the words of a compound one that say who they are by themselves.</summary>
     public List<ProtectedTerm> NameWords { get; } = [];
 
-    // The words of those that are compound ("Garcia" of "Garcia Lopez").
+    // Every word of a compound name ("Garcia" of "Garcia Lopez"), one that a copy leaves too.
     private readonly List<ProtectedTerm> _wordsWithinNames = [];
+
+    /// <summary>
+    /// The words of the names of everybody on the report whom nothing protects, and of its officers and writers, whom the copy names. One that
+    /// is also a word of a protected person's compound name is left to the clerk: "John [A.B.]" for John Garcia would tell the requester that
+    /// A.B. is a Garcia.
+    /// </summary>
+    private readonly HashSet<string> _wordsOfOthers = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The same of the people and officers of a record that the report still leads to but has no part for: one that was deleted or is held for a
+    /// court order, and an arrest made on the report and taken off since. The text can still name them, so the word is withheld without the
+    /// pseudonym (<see cref="ProtectedTerm.IsShared"/>).
+    /// </summary>
+    private readonly HashSet<string> _wordsOfFormer = new(StringComparer.Ordinal);
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];
     public string? Refusal { get; private set; }
@@ -708,9 +723,12 @@ internal sealed class ReleaseProtections
     private static void Protect<TKey>(Dictionary<TKey, string?> addresses, TKey address, string? under) where TKey : notnull =>
         addresses[address] = addresses.TryGetValue(address, out var before) && before != under ? null : under;
 
-    /// <param name="withVehicleNumbers">False only for output with no text that somebody typed, where a plate or VIN could be.</param>
+    /// <param name="writers">
+    /// The names of the staff who wrote the report and its narratives. Null only for output with no text that somebody typed, where a plate, a
+    /// VIN or a word of a name could be.
+    /// </param>
     public static async Task<ReleaseProtections> LoadAsync(
-        IApplicationDbContext db, Guid incidentId, ReportPrinter p, bool withVehicleNumbers, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid incidentId, ReportPrinter p, IReadOnlyCollection<string>? writers, CancellationToken cancellationToken)
     {
         var access = db.Access;
         var result = new ReleaseProtections();
@@ -759,7 +777,7 @@ internal sealed class ReleaseProtections
             .Select(c => new { c.Id, c.DefendantNameId, c.IssueDate, c.IsDeleted })
             .ToListAsync(cancellationToken);
         var citationSnapshots = await ReleaseDecideReads.CitationSnapshotsAsync(db, access, citations.Select(c => c.Id).ToList(), cancellationToken);
-        var vehicleNumbers = !withVehicleNumbers ? new HashSet<string>() : await ReleaseDecideReads.VehicleNumbersAsync(
+        var vehicleNumbers = writers is null ? new HashSet<string>() : await ReleaseDecideReads.VehicleNumbersAsync(
             db, access, incidentId, arrests.Select(a => a.Id).ToList(), citations.Select(c => c.Id).ToList(), cancellationToken);
 
         // The people listed on the linked arrests and citations themselves (D12 covers everyone on the incident and on
@@ -849,17 +867,18 @@ internal sealed class ReleaseProtections
             Births(copied, NameOf(nameId)).Concat(nameId is { } id ? copiedBirths.GetValueOrDefault(Person(id)) ?? [] : []).ToList();
 
         // Everybody by the names the report and its records have for them, and their name records.
-        var onTheReport = involvements.Select(x => (NameId: (Guid?)x.NameId, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName))
-            .Concat(onRecords.Select(x => (NameId: (Guid?)x.NameId, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName)))
+        var onTheReport = involvements.Select(x => (NameId: (Guid?)x.NameId, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName))
+            .Concat(onRecords.Select(x => (NameId: (Guid?)x.NameId, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName)))
             .Concat(arrests.Select(a => (a.NameId, Snapshot: arrestSnapshots.GetValueOrDefault(a.Id)))
                 .Concat(citations.Select(c => (NameId: c.DefendantNameId, Snapshot: citationSnapshots.GetValueOrDefault(c.Id))))
-                .Select(r => (r.NameId, r.Snapshot?.LastOrBusinessName, r.Snapshot?.FirstName)))
+                .Select(r => (r.NameId, r.Snapshot?.LastOrBusinessName, r.Snapshot?.FirstName, r.Snapshot?.MiddleName)))
             .Where(x => x.NameId is not null)
-            .ToLookup(x => Person(x.NameId!.Value), x => (Last: x.LastOrBusinessName, First: x.FirstName));
+            .ToLookup(x => Person(x.NameId!.Value), x => (Last: x.LastOrBusinessName, First: x.FirstName, Middle: x.MiddleName));
         NamedPerson Named(Guid person) => new(
-            [.. onTheReport[person], .. names.GetValueOrDefault(person) is { } n ? n.Aliases.Select(a => ((string?)a.Last, a.First)).Prepend((n.LastOrBusinessName, n.FirstName)) : []],
+            [.. onTheReport[person], .. names.GetValueOrDefault(person) is { } n
+                ? n.Aliases.Select(a => ((string?)a.Last, a.First, a.Middle)).Prepend((n.LastOrBusinessName, n.FirstName, n.MiddleName)) : []],
             BirthsOf(person, null));
-        static NamedPerson Copy(ReleaseDecideReads.SnapshotFacts s) => new([(s.LastOrBusinessName, s.FirstName)], [s.DateOfBirth]);
+        static NamedPerson Copy(ReleaseDecideReads.SnapshotFacts s) => new([(s.LastOrBusinessName, s.FirstName, s.MiddleName)], [s.DateOfBirth]);
 
         // An arrest or a citation of the person another report's order names is under that order on every report it is on: that report's
         // own copy withholds it, and to print it here would tell what the order keeps from the public. One of somebody else is not.
@@ -1023,6 +1042,36 @@ internal sealed class ReleaseProtections
             ? (null, nondisclosure)
             : (pseudonymOf.GetValueOrDefault(person), null);
 
+        // Everybody else whose name is on the copy or can be in its text: by the entries that stand, and apart from them by the other records
+        // read above. Not one who can be a protected person under another name record, nor the person of a record that is held, whose own names
+        // are withheld below.
+        var standing = arrests.Where(a => !a.IsDeleted && arrestIds.Contains(a.Id)).Select(a => a.Id)
+            .Concat(citations.Where(c => !c.IsDeleted).Select(c => c.Id)).Except(held).ToHashSet();
+        var ofRecords = arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, NameId: c.DefendantNameId))).ToList();
+        var ofHeld = ofRecords.Where(r => held.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>().Select(Person).ToHashSet();
+        var guarded = guardOf.Where(g => g.Value != Guard.None).Select(g => Named(g.Key)).ToList();
+        IEnumerable<string> WordsOfOthers(IEnumerable<Guid> entries, Func<Guid, bool> counts) =>
+            entries.Concat(onRecords.Where(x => counts(x.OwnerId)).Select(x => x.NameId))
+                .Concat(ofRecords.Where(r => counts(r.Id)).Select(r => r.NameId).OfType<Guid>())
+                .Select(Person).Distinct()
+                .Where(person => guardOf.GetValueOrDefault(person) == Guard.None && !ofHeld.Contains(person)).Select(Named)
+                .Concat(unnamed.Where(a => counts(a.Id) && !unnamedNondisclosed.Contains(a.Id)).Select(a => a.Person))
+                .Concat(citations.Where(c => c.DefendantNameId is null && counts(c.Id) && !nondisclosedRecords.Contains(c.Id))
+                    .Select(c => citationSnapshots.GetValueOrDefault(c.Id)).OfType<ReleaseDecideReads.SnapshotFacts>().Select(Copy))
+                .Where(other => !guarded.Any(other.CanBe)).SelectMany(other => other.Names)
+                .SelectMany(n => new[] { n.Last, n.First, n.Middle }).SelectMany(Printing.PrintPseudonyms.Words);
+        result._wordsOfOthers.UnionWith(WordsOfOthers(involvements.Select(x => x.NameId), standing.Contains));
+        result._wordsOfFormer.UnionWith(WordsOfOthers([], id => !standing.Contains(id)));
+        if (writers is not null)
+        {
+            var officers = await db.OfficersOfRecord.AsNoTracking().Where(o => o.OwnerId == incidentId || recordIds.Contains(o.OwnerId))
+                .Select(o => new { o.OwnerId, o.Name }).ToListAsync(cancellationToken);
+            foreach (var officer in officers)
+                (officer.OwnerId == incidentId || standing.Contains(officer.OwnerId) ? result._wordsOfOthers : result._wordsOfFormer)
+                    .UnionWith(Printing.PrintPseudonyms.Words(officer.Name));
+            result._wordsOfOthers.UnionWith(writers.SelectMany(Printing.PrintPseudonyms.Words));
+        }
+
         // ---- The protection applied to every involvement of a protected person, whatever its role ----
         var addresses = new Dictionary<Guid, string?>();
         void ProtectAddress(string address, string? under)
@@ -1059,7 +1108,7 @@ internal sealed class ReleaseProtections
                 _ => new((ReleaseProtection.NeedsAgeConfirmation, key + ".child",
                     "This person's age at the time is unknown: confirm they were not a child."), null),
             };
-            result.AddPersonTerms(x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym, under);
+            result.AddPersonTerms(x.Snapshot?.NameType, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym, under);
             result.AddPhone(x.Snapshot?.Phone, under);
             if (x.Snapshot?.Address is { Length: > 0 } address)
                 ProtectAddress(address, under);
@@ -1067,7 +1116,7 @@ internal sealed class ReleaseProtections
         foreach (var x in onRecords.Where(x => guardOf.GetValueOrDefault(Person(x.NameId)) != Guard.None))
         {
             var (pseudonym, under) = Terms(Person(x.NameId));
-            result.AddPersonTerms(x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym, under);
+            result.AddPersonTerms(x.Snapshot?.NameType, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym, under);
             result.AddPhone(x.Snapshot?.Phone, under);
             if (x.Snapshot?.Address is { Length: > 0 } address)
                 ProtectAddress(address, under);
@@ -1075,9 +1124,9 @@ internal sealed class ReleaseProtections
         foreach (var (recordId, nameId) in arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, c.DefendantNameId))).Where(r => held.Contains(r.Id)))
         {
             if ((arrestSnapshots.GetValueOrDefault(recordId) ?? citationSnapshots.GetValueOrDefault(recordId)) is { } snapshot)
-                result.AddPersonTerms(snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, null);
+                result.AddPersonTerms(snapshot.NameType, snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, null);
             if (NameOf(nameId) is { } name)
-                result.AddPersonTerms(name.LastOrBusinessName, name.FirstName, name.MiddleName, null);
+                result.AddPersonTerms(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName, null);
         }
         foreach (var (nameId, snapshot) in arrests.Where(a => a.NameId is not null).Select(a => (a.NameId!.Value, arrestSnapshots.GetValueOrDefault(a.Id)))
                      .Concat(citations.Where(c => c.DefendantNameId is not null).Select(c => (c.DefendantNameId!.Value, citationSnapshots.GetValueOrDefault(c.Id)))))
@@ -1085,7 +1134,7 @@ internal sealed class ReleaseProtections
             if (snapshot is null || guardOf.GetValueOrDefault(Person(nameId)) == Guard.None)
                 continue;
             var (pseudonym, under) = Terms(Person(nameId));
-            result.AddPersonTerms(snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, pseudonym, under);
+            result.AddPersonTerms(snapshot.NameType, snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, pseudonym, under);
             foreach (var phone in snapshot.Phones)
                 result.AddPhone(phone, under);
             ProtectAddresses(snapshot, under);
@@ -1095,7 +1144,7 @@ internal sealed class ReleaseProtections
                      .Concat(citations.Where(c => c.DefendantNameId is null && nondisclosedRecords.Contains(c.Id)).Select(c => citationSnapshots.GetValueOrDefault(c.Id)))
                      .OfType<ReleaseDecideReads.SnapshotFacts>())
         {
-            result.AddPersonTerms(snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, null, nondisclosure);
+            result.AddPersonTerms(snapshot.NameType, snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, null, nondisclosure);
             result.AddBirth(snapshot.DateOfBirth, nondisclosure);
             foreach (var phone in snapshot.Phones)
                 result.AddPhone(phone, nondisclosure);
@@ -1111,9 +1160,9 @@ internal sealed class ReleaseProtections
                 result.AddBirth(birth, under);
             if (names.GetValueOrDefault(person) is not { } name)
                 continue;
-            result.AddPersonTerms(name.LastOrBusinessName, name.FirstName, name.MiddleName, pseudonym, under);
+            result.AddPersonTerms(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName, pseudonym, under);
             foreach (var alias in name.Aliases)
-                result.AddPersonTerms(alias.Last, alias.First, alias.Middle, pseudonym, under);
+                result.AddPersonTerms(name.NameType, alias.Last, alias.First, alias.Middle, pseudonym, under);
             foreach (var phone in name.Phones)
                 result.AddPhone(phone, under);
             foreach (var location in name.AddressLocationIds)
@@ -1351,15 +1400,51 @@ internal sealed class ReleaseProtections
         return Age.Unknown;
     }
 
-    private void AddPersonTerms(string? last, string? first, string? middle, string? pseudonym, string? under = null)
+    /// <summary>
+    /// The name whole, each part of it, and the words of a compound part (<see cref="Printing.PrintPseudonyms.WordsWithin"/>, which the internal
+    /// prints replace), in any case though one can be an ordinary word ("White"), as a name of one word is. Not a word that somebody else on
+    /// the report has too (<see cref="_wordsOfOthers"/>), but for a name of one word with a hyphen, each part of which the finder looks for; it is
+    /// found all the same beside the rest of the name (<see cref="ShortForms"/>).
+    /// </summary>
+    /// <param name="nameType">A business is only its whole name: "house" does not say that it is Harbor House.</param>
+    private void AddPersonTerms(string? nameType, string? last, string? first, string? middle, string? pseudonym, string? under = null)
     {
-        var words = TermsOf([last, first, middle], pseudonym, under).ToList();
-        var whole = TermsOf([Full(first, middle, last), Full(first, null, last)], pseudonym, under).ToList();
+        string?[] parts = [last, first, middle];
+        var within = TermsOf(parts.SelectMany(Printing.PrintPseudonyms.WordsWithin), pseudonym, under).ToList();
+        _wordsWithinNames.AddRange(within);
+        var isPerson = nameType != NameTypes.Business;
+        var words = TermsOf(parts, pseudonym, under).Concat(within.Where(word => isPerson && !_wordsOfOthers.Contains(word.Text))
+            .Select(word => _wordsOfFormer.Contains(word.Text) ? word with { Replacement = null, IsShared = true } : word)).ToList();
+        var whole = TermsOf([Full(first, middle, last), Full(first, null, last)], pseudonym, under)
+            .Concat(isPerson ? ShortForms(last, first, middle).Select(form => new ProtectedTerm(form.Text, IsPhone: false, pseudonym, form.IsExact, WithheldUnder: under)) : [])
+            .ToList();
         Terms.AddRange(words.Concat(whole));
         NameWords.AddRange(words);
-        _wordsWithinNames.AddRange(TermsOf(new[] { last, first, middle }.SelectMany(Printing.PrintPseudonyms.WordsWithin), pseudonym, under));
         // Surname first too ("Ventana Marisol"): in any other text its two words are found by themselves.
         WholeNames.AddRange(whole.Concat(TermsOf([Full(last, first, middle), Full(last, null, first)], pseudonym, under)));
+    }
+
+    /// <summary>
+    /// What a compound name is shortened to that still says whose it is, whoever else has one of its words: "Maria Garcia", "Maria E. Garcia",
+    /// "Elena Garcia" and "Garcia, Maria" of Maria Elena Garcia Lopez, and "Garcia-Lopez" (exact: its parts are not looked for by themselves).
+    /// Not an initial and a word ("M. Garcia"), which is as likely somebody else's.
+    /// </summary>
+    private static IEnumerable<(string Text, bool IsExact)> ShortForms(string? last, string? first, string? middle)
+    {
+        List<string?> lasts = [last, .. Printing.PrintPseudonyms.WordsWithin(last)];
+        List<string?> firsts = [first, .. Printing.PrintPseudonyms.WordsWithin(first)];
+        List<string?> seconds = middle?.Trim(' ', '.').Length > 1 ? [middle, .. Printing.PrintPseudonyms.WordsWithin(middle)] : [];
+        if (lasts.Count > 1)
+            yield return (string.Join('-', Printing.PrintPseudonyms.Words(last)), true);
+        if (lasts.Count < 2 && firsts.Count < 2 && seconds.Count < 2)
+            yield break;
+        string?[] between = string.IsNullOrWhiteSpace(middle) ? [null] : [null, middle, middle.Trim()[..1]];
+        foreach (var surname in lasts)
+        {
+            foreach (var name in firsts.SelectMany(given => between.Select(m => Full(given, m, surname))).Concat(seconds.Select(given => Full(given, null, surname)))
+                         .Concat(firsts.Concat(seconds).Select(given => Full(surname, null, given))).OfType<string>())
+                yield return (name, false);
+        }
     }
 
     private void AddTerms(IEnumerable<string?> values, string? pseudonym, string? under = null)
@@ -1403,7 +1488,7 @@ internal sealed class ReleaseProtections
             : string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
 
     /// <summary>Somebody by every name and date of birth the records give them.</summary>
-    private sealed record NamedPerson(IReadOnlyList<(string? Last, string? First)> Names, IReadOnlyList<DateTime?> Births)
+    private sealed record NamedPerson(IReadOnlyList<(string? Last, string? First, string? Middle)> Names, IReadOnlyList<DateTime?> Births)
     {
         /// <summary>
         /// True when the two share a name and no date of birth tells them apart. A first name or a date of birth that one of them
@@ -1682,7 +1767,7 @@ internal static class ReleaseDecideReads
 
     /// <summary>
     /// How each location is written, for finding it in text and comparing it with another: its street line, or an intersection's
-    /// streets, and the names, description or coordinates of a place that is known by those (roadmap 1.12). A location can have
+    /// streets, its coordinates, and the names or description of a place that is known by those (roadmap 1.12). A location can have
     /// several.
     /// </summary>
     public static async Task<IReadOnlyList<(Guid Id, string StreetLine)>> StreetLinesAsync(
@@ -1715,9 +1800,9 @@ internal static class ReleaseDecideReads
                 string?[] point = [l.Coordinates, l is { Latitude: { } latitude, Longitude: { } longitude } ? GeoCoordinates.Text(latitude, longitude) : null];
                 IEnumerable<string?> lines = l.Kind switch
                 {
-                    LocationKinds.Address => [street, written],
+                    LocationKinds.Address => [street, written, .. point.Where(IsPoint)],
                     // Its one-line address, which the server writes, has the street types that the names alone lack.
-                    LocationKinds.Intersection => [street, l.Address?.Split(',')[0]],
+                    LocationKinds.Intersection => [street, l.Address?.Split(',')[0], .. point.Where(IsPoint)],
                     LocationKinds.NamedPlace => [street, written, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City), .. point.Where(IsPoint)],
                     LocationKinds.DescribedPlace =>
                         [street, written, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City), .. point.Where(IsPoint)],
