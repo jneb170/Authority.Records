@@ -761,7 +761,7 @@ internal sealed class EvidenceDestructionConfirmation
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, [item], cancellationToken);
         return new EvidenceDestructionConfirmation(request, checks.VerdictAtConfirmation(item.Id, request.Kind, request.Terms), checks.People[item.Id],
             EvidenceItemRules.AgencyDate(timeZones, agencyId, destruction.OccurredAtUtc),
-            orderUnseen: request.Terms.CourtOrderId is not null && !db.Access.CanReadCourtOrders,
+            orderUnseen: request.Terms.CourtOrderId is { } order && (await EvidenceDispositionAccess.OrdersUnseenAsync(db, [request], cancellationToken)).Contains(order),
             groundUnseen: settings.EvidenceDispositionLaws.Count > 0);
     }
 

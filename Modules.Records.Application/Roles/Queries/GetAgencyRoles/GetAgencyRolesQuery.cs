@@ -27,7 +27,9 @@ public sealed record GetAgencyRolesQuery(bool IncludeRetired = false) : IRequest
 /// changed. A retired role (<see cref="IsRetired"/>, R5) keeps its grants and grants none of them.
 /// <see cref="DefaultGrants"/> is <see cref="DefaultPermissions"/> with the scope of each (1.3R, R8): what the role is compared
 /// with and a reset gives it. <see cref="Pending"/> is what that default gained since the role was last saved (R9), and what
-/// the caller may do with each; empty for a role that follows its default, was made empty or is retired.
+/// the caller may do with each; empty for a role that follows its default, was made empty or is retired. <see cref="Notice"/> is
+/// what an administrator should know about who holds the role: on the custodian of records, what stops while nobody does and the
+/// agency holds a sealed record, or that an order one person prepared waits while only that person does (3.3, B1 and B2); null otherwise.
 /// </summary>
 public sealed record AgencyRoleDto(
     string Name,
@@ -44,7 +46,8 @@ public sealed record AgencyRoleDto(
     string? BasedOn,
     bool IsRetired,
     IReadOnlyList<RoleGrantDto> DefaultGrants,
-    IReadOnlyList<PendingDefaultDto> Pending);
+    IReadOnlyList<PendingDefaultDto> Pending,
+    string? Notice);
 
 /// <summary>
 /// A permission a role's default gained since the role was last saved (roadmap 1.3R, R9), which

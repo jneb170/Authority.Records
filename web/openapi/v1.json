@@ -944,6 +944,12 @@
           "name": {
             "type": "string"
           },
+          "notice": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "pending": {
             "items": {
               "$ref": "#/components/schemas/PendingDefaultDto"
@@ -976,7 +982,8 @@
           "basedOn",
           "isRetired",
           "defaultGrants",
-          "pending"
+          "pending",
+          "notice"
         ],
         "type": "object"
       },
@@ -9429,6 +9436,12 @@
             },
             "type": "array"
           },
+          "carriesOthersMatter": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "concernsOthers": {
             "type": [
               "null",
@@ -9443,6 +9456,9 @@
               "null",
               "string"
             ]
+          },
+          "isSealed": {
+            "type": "boolean"
           },
           "juvenile": {
             "type": "boolean"
@@ -9484,6 +9500,12 @@
           "recordType": {
             "type": "string"
           },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "scopeLineId": {
             "format": "uuid",
             "type": [
@@ -9515,6 +9537,12 @@
               "null",
               "string"
             ]
+          },
+          "suggestionNote": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -9523,11 +9551,15 @@
           "recordNumber",
           "on",
           "reasons",
+          "roles",
           "personNameIds",
           "suggestedDisposition",
+          "suggestionNote",
           "allowedDispositions",
           "juvenile",
           "concernsOthers",
+          "carriesOthersMatter",
+          "isSealed",
           "decision",
           "scopeLineId",
           "disposition",
@@ -9618,6 +9650,12 @@
             },
             "type": "array"
           },
+          "othersMatterNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "persons": {
             "items": {
               "$ref": "#/components/schemas/CourtOrderCandidatePersonDto"
@@ -9658,12 +9696,285 @@
           "juvenileNote",
           "sharedReportNote",
           "otherPersonsRecordNote",
+          "othersMatterNote",
           "persons",
           "candidates",
           "otherRecords",
           "undecidedCount",
           "hiddenCount",
           "hiddenUndecidedCount"
+        ],
+        "type": "object"
+      },
+      "CourtOrderClosesWithDto": {
+        "properties": {
+          "filingsThatStay": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderClosingFilingDto"
+            },
+            "type": "array"
+          },
+          "filingsThatStayNotShown": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "orderId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderClosingReportDto"
+            },
+            "type": "array"
+          },
+          "reportsNotShown": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "orderId",
+          "reports",
+          "reportsNotShown",
+          "filingsThatStay",
+          "filingsThatStayNotShown"
+        ],
+        "type": "object"
+      },
+      "CourtOrderClosingCaseDto": {
+        "properties": {
+          "assignedToName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assignedToUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assignedUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "caseId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "filings": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderClosingFilingDto"
+            },
+            "type": "array"
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "caseId",
+          "status",
+          "isOpen",
+          "assignedToUserId",
+          "assignedToName",
+          "assignedUnit",
+          "filings"
+        ],
+        "type": "object"
+      },
+      "CourtOrderClosingEvidenceDto": {
+        "properties": {
+          "evidenceItemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isInCustody": {
+            "type": "boolean"
+          },
+          "tagNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidenceItemId",
+          "tagNumber",
+          "isInCustody"
+        ],
+        "type": "object"
+      },
+      "CourtOrderClosingFilingDto": {
+        "properties": {
+          "caseId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "disclosures": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "filedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filingId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isSubjects": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "caseId",
+          "filingId",
+          "number",
+          "status",
+          "filedAtUtc",
+          "isSubjects",
+          "disclosures"
+        ],
+        "type": "object"
+      },
+      "CourtOrderClosingRecordDto": {
+        "properties": {
+          "isSubjects": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "isSubjects"
+        ],
+        "type": "object"
+      },
+      "CourtOrderClosingReportDto": {
+        "properties": {
+          "case": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderClosingCaseDto"
+              }
+            ]
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderClosingEvidenceDto"
+            },
+            "type": "array"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "loseTheirReport": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderClosingRecordDto"
+            },
+            "type": "array"
+          },
+          "notShown": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "otherPeople": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderCandidatePersonDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "otherPeopleNotShown": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "warrants": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderClosingWarrantDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "otherPeople",
+          "otherPeopleNotShown",
+          "loseTheirReport",
+          "case",
+          "evidence",
+          "warrants",
+          "notShown"
+        ],
+        "type": "object"
+      },
+      "CourtOrderClosingWarrantDto": {
+        "properties": {
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "warrantId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "warrantId",
+          "recordNumber",
+          "status"
         ],
         "type": "object"
       },
@@ -9713,6 +10024,9 @@
               }
             ]
           },
+          "confirmedByCustodian": {
+            "type": "boolean"
+          },
           "county": {
             "type": [
               "null",
@@ -9756,6 +10070,12 @@
           },
           "effect": {
             "type": "string"
+          },
+          "exemptHelp": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "finalOn": {
             "format": "date",
@@ -9811,6 +10131,9 @@
               "$ref": "#/components/schemas/CourtOrderMatterDto"
             },
             "type": "array"
+          },
+          "needsCustodian": {
+            "type": "boolean"
           },
           "noticeDueOn": {
             "format": "date",
@@ -9985,6 +10308,9 @@
           "scopeVersion",
           "canBeConfirmedByCaller",
           "lift",
+          "exemptHelp",
+          "confirmedByCustodian",
+          "needsCustodian",
           "version"
         ],
         "type": "object"
@@ -10009,6 +10335,12 @@
           "effect": {
             "type": "string"
           },
+          "exemptHelp": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "label": {
             "type": "string"
           },
@@ -10030,7 +10362,8 @@
           "needsAuthority",
           "dateRule",
           "dateIsStatutory",
-          "returnOnlyHelp"
+          "returnOnlyHelp",
+          "exemptHelp"
         ],
         "type": "object"
       },
@@ -10260,6 +10593,9 @@
           "kindLabel": {
             "type": "string"
           },
+          "needsCustodian": {
+            "type": "boolean"
+          },
           "noticeDueOn": {
             "format": "date",
             "type": [
@@ -10310,6 +10646,7 @@
           "noticeDueOn",
           "onHold",
           "scopeLineCount",
+          "needsCustodian",
           "version"
         ],
         "type": "object"
@@ -10418,6 +10755,9 @@
           "decision": {
             "type": "string"
           },
+          "isSealed": {
+            "type": "boolean"
+          },
           "on": {
             "format": "date",
             "type": [
@@ -10482,7 +10822,8 @@
           "decision",
           "setAsideId",
           "setAsideReason",
-          "setAsideNote"
+          "setAsideNote",
+          "isSealed"
         ],
         "type": "object"
       },
@@ -53025,6 +53366,12 @@
             },
             "type": "array"
           },
+          "custodianNotice": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "roles": {
             "items": {
               "$ref": "#/components/schemas/UserRoleOptionDto"
@@ -53034,7 +53381,8 @@
         },
         "required": [
           "roles",
-          "agencies"
+          "agencies",
+          "custodianNotice"
         ],
         "type": "object"
       },
@@ -65444,7 +65792,7 @@
     },
     "/api/v1/court-orders": {
       "get": {
-        "description": "Needs court-order.read. status may be given more than once (Noticed, Received, Scoped, Confirmed, CarriedOut, Verified, NoRecords, CannotIdentify, Withdrawn); left out, every order with work still to do (Noticed, Received, Scoped, Confirmed, CarriedOut). There is no kind filter: the trail names every order a page listed, so a filtered page would tell it which orders share a kind (each item carries its kindCode). Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the agency's target); a petition notice has none yet and follows, oldest first. The subject is not in the list. pageSize defaults to 50; over 200 is a 400. Audited as a List naming the orders.",
+        "description": "Needs court-order.read. status may be given more than once (Noticed, Received, Scoped, Confirmed, CarriedOut, Verified, NoRecords, CannotIdentify, Withdrawn); left out, every order with work still to do (Noticed, Received, Scoped, Confirmed, CarriedOut). There is no kind filter: the trail names every order a page listed, so a filtered page would tell it which orders share a kind (each item carries its kindCode). Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the agency's target); a petition notice has none yet and follows, oldest first. The subject is not in the list. needsCustodian marks an order that cannot go on until the agency has a custodian of records: it seals records, or the agency holds a sealed one, so that nobody can confirm its scope. pageSize defaults to 50; over 200 is a 400. Audited as a List naming the orders.",
         "parameters": [
           {
             "in": "query",
@@ -65522,7 +65870,7 @@
     },
     "/api/v1/court-orders/kinds": {
       "get": {
-        "description": "Needs court-order.read. A Texas agency is offered the Texas statutes' kinds and the generic ones; any other agency only the generic ones, which cite no statute (the clerk types the authority the order cites: needsAuthority).",
+        "description": "Needs court-order.read. A Texas agency is offered the Texas statutes' kinds and the generic ones; any other agency only the generic ones, which cite no statute (the clerk types the authority the order cites: needsAuthority). exemptHelp says what that law lets the agency leave out of the order, where it names any.",
         "responses": {
           "200": {
             "content": {
@@ -65546,7 +65894,7 @@
     },
     "/api/v1/court-orders/{id}": {
       "get": {
-        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person), or that is on an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, or that puts somebody in a wrongly named person's place whose name record is closed to you, or a set-aside of a field contact that keeps something from you, or, unless you may see every victim's name in the agency, a carried-out line that removed an incident or a case or took a person out of one (then a line or a set-aside on that incident's case too, and for mistaken identity on an arrest on it), has readable false and nothing of it but its id (of a line, when and by whom it was added too). canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. Audited as a view of the order.",
+        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person), or that is on an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, or that puts somebody in a wrongly named person's place whose name record is closed to you, or that is on a field contact that keeps something from you, or, unless you may see every victim's name in the agency, a carried-out line that removed an incident or a case or took a person out of one (then a line or a set-aside on that incident's case too, and for mistaken identity on an arrest on it), has readable false and nothing of it but its id (of a line, when and by whom it was added too). canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. confirmedByCustodian says that the scope, and a close as no records or cannot identify, is a custodian of records' to confirm: the agency has one, or holds a sealed record, which nobody else's search shows. needsCustodian says that it has none and the order waits for one. An order to seal that was carried out is a 404 for anyone but a custodian. Audited as a view of the order.",
         "operationId": "api.v1.court-orders.get",
         "parameters": [
           {
@@ -65622,7 +65970,7 @@
     },
     "/api/v1/court-orders/{id}/candidates": {
       "get": {
-        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role. Deleted records are proposed too. Beside them, otherRecords lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, or by the name recorded on the contact), which no scope line can carry: each is shown to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order reaches it and the agency deals with it outside the register). Each candidate has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, and a field contact that keeps something from you (someone on it, their vehicle, or their details in a text or on somebody else's copy), whatever was decided on them, and so, unless you may see every victim's name in the agency, is an incident that a carried-out line took a person out of, with its case (for mistaken identity its arrests too); a sealed record is neither shown nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote. Audited as a view of the order; the records are not named in the trail.",
+        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role. Deleted records are proposed too. Beside them, otherRecords lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, or by the name recorded on the contact), which no scope line can carry (under an order to seal a field contact is among the candidates instead, since a line can seal it): each is shown to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order reaches it and the agency deals with it outside the register). Each candidate has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it; null under an order to seal with suggestionNote saying why), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, and a field contact that keeps something from you (someone on it, their vehicle, or their details in a text or on somebody else's copy), whatever was decided on them, and so, unless you may see every victim's name in the agency, is an incident that a carried-out line took a person out of, with its case (for mistaken identity its arrests too); a sealed record is shown to a custodian of records, with isSealed, and neither shown to anyone else nor counted, unless a custodian decided on it on this order: it is then counted as any other you cannot open. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote; carriesOthersMatter an incident or case whose sealing needs it under othersMatterNote. Audited as a view of the order; the records are not named in the trail.",
         "parameters": [
           {
             "in": "path",
@@ -65749,7 +66097,7 @@
     },
     "/api/v1/court-orders/{id}/close/confirm": {
       "post": {
-        "description": "Needs court-order.confirm and court-order.read. outcome is the proposed outcome as you read it and version the order's version (both required): a proposal made again since is refused. Refused for the proposer unless the agency allows it, when the order holds a record that is not shown to you, and while a candidate entered since the proposal is undecided.",
+        "description": "Needs court-order.confirm and court-order.read. outcome is the proposed outcome as you read it and version the order's version (both required): a proposal made again since is refused. Refused for the proposer unless the agency allows it, when the order holds a record that is not shown to you, and while a candidate entered since the proposal is undecided. NoRecords and CannotIdentify are confirmed by a custodian of records where the order's confirmedByCustodian is true, as a scope is.",
         "parameters": [
           {
             "in": "path",
@@ -65792,9 +66140,41 @@
         ]
       }
     },
+    "/api/v1/court-orders/{id}/closes-with": {
+      "get": {
+        "description": "Needs restricted.sealed, which only the Custodian of records role holds (403 for anyone else), and court-order.read (otherwise a 404). For each incident with a Seal line: the other people on it, the arrests and citations on it that the order does not seal and that lose their report, its case with who works it and its filings to the prosecutor, the items of evidence taken in from it and the warrants entered from it. What you cannot open is counted in notShown; otherPeople is null, and counted in otherPeopleNotShown, without name.read or where a victim on the report has a pseudonym you may not see behind. filingsThatStay are the filings against the order's subject that name no arrest, on a case the order leaves open. An order that seals nothing has nothing in it. Audited as a view of the order, which names no record; each report shown that is restricted, and each victim shown by a name that a pseudonym keeps from others, is audited as when the report is opened.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderClosesWithDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "For a custodian of records: what closes with each report an order to seal closes",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
     "/api/v1/court-orders/{id}/confirm": {
       "post": {
-        "description": "Needs court-order.confirm and court-order.read. scopeVersion (required) is the order's scopeVersion as you read it; a scope changed since is a 422 court-order.scope.stale. Refused while the order is on hold, for the person who declared it complete unless the agency allows the same user to confirm (court-order.second-person), when the scope holds a record that is not shown to you, in it or set aside, or decides a detail you cannot read (court-order.scope.unreadable), and while a candidate or a detail entered since is undecided.",
+        "description": "Needs court-order.confirm and court-order.read. scopeVersion (required) is the order's scopeVersion as you read it; a scope changed since is a 422 court-order.scope.stale. Refused while the order is on hold, for the person who declared it complete unless the agency allows the same user to confirm (court-order.second-person), for anyone but a custodian of records where the order's confirmedByCustodian is true (court-order.custodian, or court-order.no-custodian while the agency has none), when the scope holds a record that is not shown to you, in it or set aside, or decides a detail you cannot read (court-order.scope.unreadable), and while a candidate or a detail entered since is undecided.",
         "parameters": [
           {
             "in": "path",
@@ -66118,7 +66498,7 @@
     },
     "/api/v1/court-orders/{id}/scope": {
       "post": {
-        "description": "Needs court-order.write. recordType is one of Arrest, Citation, Incident, Case, Name; the record must be one you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's effect allows on the record (Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt; the candidates list each record's). personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable): 422 court-order.note. instruction, the adviser's instruction, is required on any line that needs it whatever its disposition, and a note does not stand for it (a known juvenile's record under a Texas expunction; removing whole a report that concerns someone else; removing an arrest, a citation or a name record that is not the person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line lacks one it needs. For Obliterate on an incident involvementIds says which of the person's entries on the report are taken off it: left out, those in an offender's role; given, it holds every one of those and only the person's own (422 court-order.involvement). An empty list says that none of their entries goes: an arrest, a citation or the crime data alone makes them an offender there. On a case the person has to be on it or on its report. An incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you is not yours to decide on, whatever the disposition: 422 court-order.pseudonym. Taking out someone the name index does not match to the order's subject needs the instruction too. retainClosed says whether a retained record is closed. ReIdentify (a mistaken identity: the record stays and the person is taken off it) needs identityBasis, one of GivenFalsely, ClericalError (422 court-order.identity), and on an arrest or a citation a person who is on it (422 court-order.person); an instruction for someone the index does not match to the subject, and involvementIds on an incident, as for Obliterate. substituteNameId is who takes the person's place, left out when nobody knows: a standing name record of another person that this order does not remove (422 court-order.substitute; a name record added to the order later holds the scope instead). protectionOrderNamedWrongPerson, on an arrest, says that a protection order that arose from it named the wrong person too. Then decide the details learned from the record (GET /court-orders/{id}/scope/{lineId}/rows). A record set aside before is taken out of the set-asides. Read the order for its new version.",
+        "description": "Needs court-order.write. recordType is one of Arrest, Citation, Incident, Case, Name, FieldContact; the record must be one you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's effect allows on the record (Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt; the candidates list each record's). personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable): 422 court-order.note. instruction, the adviser's instruction, is required on any line that needs it whatever its disposition, and a note does not stand for it (a known juvenile's record under a Texas expunction; removing whole a report that concerns someone else; sealing one that carries somebody else's criminal matter; removing an arrest, a citation or a name record that is not the person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line lacks one it needs. A FieldContact is put on an order to seal alone, and a Case under Restrict, Seal or Exempt only while its incident is on the order with the same disposition (422 court-order.case-alone). For Obliterate on an incident involvementIds says which of the person's entries on the report are taken off it: left out, those in an offender's role; given, it holds every one of those and only the person's own (422 court-order.involvement). An empty list says that none of their entries goes: an arrest, a citation or the crime data alone makes them an offender there. On a case the person has to be on it or on its report. An incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you is not yours to decide on, whatever the disposition: 422 court-order.pseudonym. Taking out someone the name index does not match to the order's subject needs the instruction too. retainClosed says whether a retained record is closed. ReIdentify (a mistaken identity: the record stays and the person is taken off it) needs identityBasis, one of GivenFalsely, ClericalError (422 court-order.identity), and on an arrest or a citation a person who is on it (422 court-order.person); an instruction for someone the index does not match to the subject, and involvementIds on an incident, as for Obliterate. substituteNameId is who takes the person's place, left out when nobody knows: a standing name record of another person that this order does not remove (422 court-order.substitute; a name record added to the order later holds the scope instead). protectionOrderNamedWrongPerson, on an arrest, says that a protection order that arose from it named the wrong person too. Then decide the details learned from the record (GET /court-orders/{id}/scope/{lineId}/rows). A record set aside before is taken out of the set-asides. Read the order for its new version.",
         "parameters": [
           {
             "in": "path",
@@ -66458,7 +66838,7 @@
     },
     "/api/v1/court-orders/{id}/set-aside": {
       "post": {
-        "description": "Needs court-order.write. records are up to 500 candidates or other records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a warrant, a protection order or a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by whom it is dealt with outside the register. An incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, or a field contact that keeps something from you, is not yours to decide on: 422 court-order.pseudonym, whether or not the search proposes it. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
+        "description": "Needs court-order.write. records are up to 500 candidates or other records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a warrant, a protection order or, unless the order seals, a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by whom it is dealt with outside the register. An incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, or a field contact that keeps something from you, is not yours to decide on: 422 court-order.pseudonym, whether or not the search proposes it. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
         "parameters": [
           {
             "in": "path",
@@ -87170,7 +87550,7 @@
     },
     "/api/v1/roles": {
       "get": {
-        "description": "grants is each permission the role holds with its scope (own, assigned, unit, division or agency); defaultPermissions are the default role's, some at a narrower scope (the default role set, roadmap 1.3 PR 6); displayName is what people read for the role, and basis is Legacy for a role an agency with data before the default role set keeps on what it held then together with its default (shown as changed until reset). name is the role's key, which never changes: a default role's code name, or custom- and twelve letters and digits for a role the agency made (kind Custom, with the default it is basedOn, whose grants are its defaultPermissions; it never follows them). displayName and description are the agency's where it gave them. The default roles come first, then the custom roles by name; a retired role (isRetired: it grants nothing) only with includeRetired=true. scopes lists, for every permission, the scopes a role may hold it at now: agency alone for most. Unit and division reach agency-wide until the agency sets OrganizationScope to Units. Send version back as expectedVersion when you change a role. defaultGrants is what a reset would give the role, with scopes, to compare it with. pending is what that default gained since the role was last saved: each with the scope it comes at, what it needs that the role does not hold, whether you may accept it (canAccept, and refusal in words when not) and whether that is without holding it yourself (withoutHolding). POST /roles/{role}/accept-defaults accepts them; a save that changes the role's grants, or a reset, leaves nothing pending.",
+        "description": "grants is each permission the role holds with its scope (own, assigned, unit, division or agency); defaultPermissions are the default role's, some at a narrower scope (the default role set, roadmap 1.3 PR 6); displayName is what people read for the role, and basis is Legacy for a role an agency with data before the default role set keeps on what it held then together with its default (shown as changed until reset). name is the role's key, which never changes: a default role's code name, or custom- and twelve letters and digits for a role the agency made (kind Custom, with the default it is basedOn, whose grants are its defaultPermissions; it never follows them). displayName and description are the agency's where it gave them. The default roles come first, then the custom roles by name; a retired role (isRetired: it grants nothing) only with includeRetired=true. scopes lists, for every permission, the scopes a role may hold it at now: agency alone for most. Unit and division reach agency-wide until the agency sets OrganizationScope to Units. Send version back as expectedVersion when you change a role. defaultGrants is what a reset would give the role, with scopes, to compare it with. pending is what that default gained since the role was last saved: each with the scope it comes at, what it needs that the role does not hold, whether you may accept it (canAccept, and refusal in words when not) and whether that is without holding it yourself (withoutHolding). POST /roles/{role}/accept-defaults accepts them; a save that changes the role's grants, or a reset, leaves nothing pending. notice, on the custodian of records, says what stops while nobody holds the role, or that an order one person prepared waits while only that person does; null otherwise.",
         "parameters": [
           {
             "in": "query",
@@ -88625,7 +89005,7 @@
     },
     "/api/v1/users/options": {
       "get": {
-        "description": "roles is every role a user can be given (all but Super); giving one whose permissions you do not hold in each of the user's agencies is refused at save (403). agencies is every agency of your jurisdiction, canGrant on those you belong to and hold admin.users in: only they can be given or taken away.",
+        "description": "roles is every role a user can be given (all but Super); giving one whose permissions you do not hold in each of the user's agencies is refused at save (403). agencies is every agency of your jurisdiction, canGrant on those you belong to and hold admin.users in: only they can be given or taken away. custodianNotice says what stops while nobody in your agency holds the Custodian of records role and it holds a record a court sealed; null otherwise.",
         "responses": {
           "200": {
             "content": {
