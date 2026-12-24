@@ -1,7 +1,9 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -16,6 +18,7 @@ namespace Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 public sealed class GetLockTakeoverNoticeHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
+    ICurrentUserContext currentUser,
     IUserLookupService users)
     : IRequestHandler<GetLockTakeoverNoticeQuery, LockTakeoverNoticeDto?>
 {
@@ -53,7 +56,7 @@ public sealed class GetLockTakeoverNoticeHandler(
             // Nor one outside the user's read scope for its type (roadmap 1.3, PR 5); other lockable records pass.
             .WhereInReadScope(access, a => a.RecordType, a => a.AggregateId)
             .OrderByDescending(a => a.OccurredOnUtc)
-            .Select(a => new { a.UserId, a.UserDisplayName, a.OccurredOnUtc, a.Payload })
+            .Select(a => new { a.UserId, a.UserDisplayName, a.OccurredOnUtc, a.Payload, a.RecordType })
             .ToListAsync(cancellationToken);
 
         foreach (var takeover in takeovers)
@@ -85,9 +88,23 @@ public sealed class GetLockTakeoverNoticeHandler(
                     a.ActionType.StartsWith("Lock") &&
                     a.OccurredOnUtc > takeover.OccurredOnUtc,
                     cancellationToken);
-            return new LockTakeoverNoticeDto(takenBy, name, takeover.OccurredOnUtc, reason) { LockUnchangedSince = !lockMovedSince };
+            var shown = await ReasonShownAsync(takeover.RecordType, request.RecordId, reason, cancellationToken);
+            return new LockTakeoverNoticeDto(takenBy, name, takeover.OccurredOnUtc, shown) { LockUnchangedSince = !lockMovedSince };
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Victim pseudonyms (roadmap 1.27; the owner's ruling of 24 December 2026 for an arrest's): the reason as the user is shown what else is
+    /// typed on the record, under the incidents its own screens go by. On an approved report it is an amendment's reason, which the review shows
+    /// so. A record whose screens keep the true name (a citation, a name) goes by none, and gives it as typed.
+    /// </summary>
+    private async Task<string> ReasonShownAsync(string recordType, Guid recordId, string reason, CancellationToken cancellationToken)
+    {
+        var incidents = recordType == AuditSubjects.Narrative
+            ? await ScreenPseudonyms.IncidentsOfNarrativeAsync(db, recordId, cancellationToken)
+            : await ScreenPseudonyms.IncidentsOfAsync(db, recordType, recordId, cancellationToken);
+        return (await ScreenPseudonyms.LoadAsync(db, currentUser, incidents, cancellationToken)).For(incidents).Text(reason) ?? reason;
     }
 }
