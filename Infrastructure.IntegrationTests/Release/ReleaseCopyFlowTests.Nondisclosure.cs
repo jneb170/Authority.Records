@@ -264,6 +264,29 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.Equal(["Ray Citedson"], narrative.MandatorySpans.Select(s => narrative.Value!.Substring(s.Start, s.Length)));
     }
 
+    /// <summary>A business is withheld by its whole name: "house" and "harbor" say nothing of Harbor House, and the clerk could not leave them in.</summary>
+    [Fact]
+    public async Task The_words_of_a_businesss_name_stay_in_the_text()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Original",
+            "Harbor House was cited. A man ran from the house to the harbor."));
+        var cited = await CreateNameAsync("Harbor House", null, nameType: NameTypes.Business);
+        Guid citationId;
+        await using (var db = CreateDb())
+        {
+            var citation = new Citation(JurisdictionId, AgencyA, "Open late", DateTime.UtcNow.Date.AddDays(-3), "CT-26-ND2");
+            citation.UpdateDetails("Open late", DateTime.UtcNow.Date.AddDays(-3), null, "CT-26-ND2", cited, new UserModificationContext(UserA));
+            db.Citations.Add(citation);
+            db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, report.IncidentId, citation.Id, UserA));
+            await db.SaveChangesAsync();
+            citationId = citation.Id;
+        }
+        await RestrictFromPublicAsync(CourtOrders.CitationRecord, citationId);
+
+        Assert.Equal(["Harbor House"], WithheldIn(Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."))));
+    }
+
     /// <summary>Their pseudonym would say that the person withheld is the victim of another entry, so the copy gives neither.</summary>
     [Fact]
     public async Task An_order_is_stronger_than_a_pseudonym()
