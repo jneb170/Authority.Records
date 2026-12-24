@@ -848,22 +848,27 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
             return element.MandatorySpans.Select(s => element.Value!.Substring(s.Start, s.Length)).ToArray();
         }
         Assert.StartsWith("Austin", Assert.Single(WithheldIn($"person.{report.People[1]}.contact")));
-        Assert.False(Element(copy, $"person.{report.People[2]}.contact").IsFreeText);
+        // Text only because its city is a word of the name: the clerk reads it, and nothing in it is withheld.
+        Assert.Empty(WithheldIn($"person.{report.People[2]}.contact"));
         Assert.Equal(["901 Larkspur Ln", "Austin Littlewren"], WithheldIn($"person.{report.People[3]}.contact"));
         Assert.Equal(["Littlewren"], WithheldIn("incident.location"));
     }
 
     /// <summary>
-    /// Roadmap 1.12: words that read as a street can be a protected person's whole name all the same. The address is then text, and the
-    /// name is withheld, in either order; the street and the city around it stay, though they share a word with the name.
+    /// Roadmap 1.12: words that read as a street or a city can name a protected person all the same, so any address with a word of the name
+    /// in it is text the clerk reads. A whole name is withheld wherever it is; a street and a city that together make one are not.
     /// </summary>
     [Theory]
     [InlineData("4521 Larkspur Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
     [InlineData("4521 Larkspur Littlewren Austin, Austin, TX 78701", "Littlewren Austin")]
     [InlineData("Larkspur Ln and Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
     [InlineData("901 Larkspur Ln and Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
-    [InlineData("4521 Larkspur c/o Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
-    public async Task A_protected_persons_whole_name_in_words_that_read_as_a_street_is_withheld(string address, string withheld)
+    [InlineData("4521 Larkspur (c/o Littlewren), Austin, TX 78701", "Littlewren")]
+    [InlineData("901 Larkspur Ln, Austin Littlewren", "Austin Littlewren")]
+    [InlineData("4521 Larkspur Austin E Littlewren, Dallas, TX 75201", null)]
+    [InlineData("4521 Austin, Littlewren, TX 78701", null)]
+    [InlineData("12 Littlewren Ln, Dallas, TX 75201", null)]
+    public async Task An_address_that_reads_as_a_street_is_text_when_it_has_a_protected_persons_name_in_it(string address, string? withheld)
     {
         var report = await ReportAsync(("Littlewren", "Austin", YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));
         await using (var db = CreateDb())
@@ -876,8 +881,8 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         var element = Element(await WorkbenchAsync(await CopyAsync(report)), $"person.{report.People[1]}.contact");
 
         Assert.True(element.IsFreeText);
-        var span = Assert.Single(element.MandatorySpans);
-        Assert.Equal((withheld, address.IndexOf(withheld, StringComparison.Ordinal)), (element.Value!.Substring(span.Start, span.Length), span.Start));
+        Assert.Equal(withheld is null ? [] : [(withheld, address.IndexOf(withheld, StringComparison.Ordinal))],
+            element.MandatorySpans.Select(s => (element.Value!.Substring(s.Start, s.Length), s.Start)));
     }
 
     /// <summary>

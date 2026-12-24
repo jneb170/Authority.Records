@@ -515,7 +515,7 @@ internal sealed class PrintPseudonyms
     }
 
     /// <summary>
-    /// The victim's full names, first name first and surname first ("Garcia, Maria"), and each part of the name alone; a
+    /// The victim's full names, first name first and surname first ("Garcia, Maria", "Garcia Maria"), and each part of the name alone; a
     /// part of two or more words ("Garcia Lopez", "Smithson-Jones") also each word of four letters or more that is not a
     /// particle or suffix (<see cref="NotNameWords"/>). A part or word someone else on the record carries
     /// (<paramref name="shared"/>) is a shared term (<see cref="ProtectedTerm.IsShared"/>): withheld, not the pseudonym,
@@ -524,7 +524,8 @@ internal sealed class PrintPseudonyms
     /// </summary>
     private static void AddName(List<ProtectedTerm> terms, string? last, string? first, string? middle, string replacement, IReadOnlySet<string> shared)
     {
-        foreach (var value in new[] { Full(first, middle, last), Full(first, null, last), Reversed(last, first, middle), Reversed(last, first, null) })
+        string?[] reversed = [Reversed(last, first, middle), Reversed(last, first, null)];
+        foreach (var value in new[] { Full(first, middle, last), Full(first, null, last) }.Concat(reversed).Concat(reversed.Select(v => v?.Replace(",", string.Empty))))
             if (!string.IsNullOrWhiteSpace(value))
                 terms.Add(new ProtectedTerm(value.Trim(), IsPhone: false, replacement, IsExact: true));
         foreach (var part in new[] { last, first, middle })

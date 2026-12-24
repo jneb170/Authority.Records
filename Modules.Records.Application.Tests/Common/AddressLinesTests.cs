@@ -147,6 +147,22 @@ public class AddressLinesTests
     [InlineData("4521 Old Larkspur Rhea Littlewren, Plano", true)]
     [InlineData("901 Larkspur Dr Rhea, Plano", true)]
     [InlineData("901 Larkspur St Rhea, Plano", true)]
+    [InlineData("4521 Larkspur (c/o Rhea), Plano, TX 75074", true)]
+    [InlineData("4521 Larkspur (Rhea), Plano, TX 75074", true)]
+    [InlineData("4521 Larkspur % Rhea, Plano, TX 75074", true)]
+    [InlineData("4521 Larkspur, C/O: Rhea", true)]
+    [InlineData("901 Larkspur Ln, attn: Rhea", true)]
+    [InlineData("901 Larkspur Ln, lives w/ Rhea", true)]
+    [InlineData("901 Larkspur Ln, Rhea M. Littlewren", true)]
+    [InlineData("901 Larkspur Ln, Rhea M Littlewren, TX 75074", true)]
+    [InlineData("901 Larkspur Ln, Rhea and Ada Littlewren", true)]
+    [InlineData("901 Larkspur Ln, Mr & Mrs Littlewren", true)]
+    [InlineData("901 Larkspur Ln, Littlewren/Rhea", true)]
+    [InlineData("901 Larkspur Ln, Rhea \"Bo\" Littlewren", true)]
+    [InlineData("901 1/2 Larkspur, Plano", false)]
+    [InlineData("901 Larkspur Ln, Land O' Lakes, FL", false)]
+    [InlineData("901 Larkspur Ln, St. Paul, MN", false)]
+    [InlineData("901 Larkspur Ln, Winston-Salem, NC", false)]
     public void Anything_not_plainly_a_street_may_be_words_somebody_typed(string address, bool typed) =>
         Assert.Equal(typed, AddressLines.MayHoldTypedText(address));
 
@@ -185,6 +201,8 @@ public class AddressLinesTests
     [InlineData("Shady Pines, 12 Oak Point, TX", "Shady Pines, 12 Oak Point", "TX")]
     [InlineData("Shady Pines, FM 1460, TX", "Shady Pines, FM 1460", "TX")]
     [InlineData("Shady Pines, Larkspur Ln", "Shady Pines, Larkspur Ln", "")]
+    [InlineData("Shady Pines, Larkspur Ln, TX 78701", "Shady Pines, Larkspur Ln", "TX 78701")]
+    [InlineData("12 Oak St, Elm St", "12 Oak St, Elm St", "")]
     [InlineData(null, "", "")]
     public void A_form_gets_everything_before_the_city_on_one_line_and_the_city_on_the_next(string? address, string street, string city) =>
         Assert.Equal((street, city), AddressLines.StreetAndCity(address));
