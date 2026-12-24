@@ -22,7 +22,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     IsFirst = table.Column<bool>(type: "boolean", nullable: false),
                     FromDate = table.Column<DateOnly>(type: "date", nullable: true),
                     ToDate = table.Column<DateOnly>(type: "date", nullable: true),
-                    Reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
                     RequestedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
                     RequestedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     CompletedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),

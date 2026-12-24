@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261224212952_ReportAreaStamps")]
+    [Migration("20261224222251_ReportAreaStamps")]
     partial class ReportAreaStamps
     {
         /// <inheritdoc />
@@ -3998,10 +3998,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uuid");
-
-                    b.Property<string>("Reason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
 
                     b.Property<int?>("Reports")
                         .HasColumnType("integer");
