@@ -48,6 +48,14 @@ public sealed class StateReportRowTests
     }
 
     [Fact]
+    public void Every_list_of_reports_is_left_out()
+    {
+        var lists = Requests().Where(r => r.Kind is AuditKind.List or AuditKind.Search).Select(r => r.Type.Name).Except(CountsNoReport);
+
+        Assert.Equal(lists.Order(StringComparer.Ordinal), AuditLogStateReports.ListsOfReports.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void Every_command_that_has_a_row_for_the_report_it_showed_is_left_out()
     {
         var showing = Requests()

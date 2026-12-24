@@ -11,6 +11,7 @@ using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities;
@@ -109,7 +110,7 @@ public sealed class StateReportAuditLogTests : NibrsSubmissionHarness
 
     /// <summary>All that a row says but whose it is, when it was written and which submission or request it is about.</summary>
     private static List<string> Read(IEnumerable<AuditLogEntryDto> rows, string submission) => rows
-        .Select(x => string.Join(" | ", x.Category, x.RecordType, x.ActionType, x.EventType, x.Outcome, x.Severity, x.AggregateVersion, x.AccessOutcome,
+        .Select(x => string.Join(" | ", x.Category, x.RecordType, x.RecordNumber, x.ActionType, x.EventType, x.Outcome, x.Severity, x.AggregateVersion, x.AccessOutcome,
             x.Payload, x.Message.Replace(submission, "the submission", StringComparison.Ordinal)))
         .Order(StringComparer.Ordinal)
         .ToList();
@@ -135,11 +136,9 @@ public sealed class StateReportAuditLogTests : NibrsSubmissionHarness
             Assert.Equal((whole.OccurredOnUtc, whole.UserId, whole.ActorDisplayName, whole.CorrelationId), (x.OccurredOnUtc, x.UserId, x.ActorDisplayName, x.CorrelationId));
         });
         Assert.All(changes.Where(x => x.ActionType is "Sent" or "ResponseLoaded" or "Closed"), x => Assert.Equal(Clerk, x.UserId));
-        // So is who looked at its reports and who took its file out, without how many there were.
-        foreach (var request in new[]
-        {
-            nameof(GetNibrsSubmissionItemsQuery), nameof(GetNibrsSubmissionFileQuery), nameof(GetNibrsSubmittedQueueQuery), nameof(GetNibrsSubmissionResponseQuery),
-        })
+        // So is who took its file and the state's answer out, without how many reports there were. A list of them has a row for each page.
+        Assert.DoesNotContain(four.Shown, x => AuditLogStateReports.ListsOfReports.Contains(x.EventType));
+        foreach (var request in new[] { nameof(GetNibrsSubmissionFileQuery), nameof(GetNibrsSubmissionResponseQuery) })
         {
             var looked = Assert.Single(four.Shown, x => x.EventType == request);
             Assert.Equal((AuditLogStateReports.WithheldMessage, string.Empty, (Guid?)Clerk), (looked.Message, looked.Payload, looked.UserId));
@@ -158,6 +157,7 @@ public sealed class StateReportAuditLogTests : NibrsSubmissionHarness
             Assert.Contains($"({reports} reports", Assert.Single(rows, x => x.ActionType == "Sent").Message, StringComparison.Ordinal);
             Assert.Contains($"closed: {reports} accepted", Assert.Single(rows, x => x.ActionType == "Closed").Message, StringComparison.Ordinal);
             Assert.Contains($": {reports} results", Assert.Single(rows, x => x.EventType == nameof(GetNibrsSubmissionItemsQuery)).Message, StringComparison.Ordinal);
+            Assert.Single(rows, x => x.EventType == nameof(GetNibrsSubmittedQueueQuery));
             Assert.Equal(reports, rows.Count(x => x.ActionType == "OutcomeAccepted"));
             Assert.Equal(reports, rows.Count(x => x.EventType == "NibrsReportAccepted"));
             Assert.Equal(reports / 2, rows.Count(x => x.EventType == nameof(RecordNibrsSubmissionOutcomeCommand)));
@@ -204,6 +204,58 @@ public sealed class StateReportAuditLogTests : NibrsSubmissionHarness
         var platform = (await Send(new GetSuperAuditLogsQuery(Asked()))).Items;
         Assert.DoesNotContain(platform, x => x.RecordType == "NibrsReport" || ofEach.Contains(x.ActionType));
         Assert.Equal($"{Name(Month, 1)}. {AuditLogStateReports.WithheldMessage}", Assert.Single(platform, x => x.ActionType == "Prepared").Message);
+    }
+
+    /// <summary>
+    /// The number filter finds the rows that list a record. An auditor may open no report, and could still try every number and count those that find the file.
+    /// </summary>
+    [Fact]
+    public async Task No_reports_number_finds_the_file_it_was_in()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        await WorkedAsync(Month, 2);
+        List<long> numbers;
+        await using (var db = CreateDb())
+            numbers = await db.Incidents.Select(i => i.RecordNumber).ToListAsync();
+        Assert.Equal(2, numbers.Count);
+        string[] outOfTheAgency = [nameof(GetNibrsSubmissionFileQuery)];
+
+        foreach (var number in numbers)
+        {
+            foreach (var type in new[] { AuditSubjects.Incident, null })
+            {
+                var asked = new AuditLogSearchRequest(RecordNumber: number, SubjectRecordType: type);
+                foreach (var role in new[] { RoleNames.Auditor, RoleNames.Command })
+                {
+                    AsReader(role);
+                    var found = await ReadAsync(asked);
+                    Assert.NotEmpty(found.Items); // its own rows
+                    Assert.DoesNotContain(found.Items, x => x.RecordType == AuditSubjects.NibrsSubmission || AuditLogStateReports.OfManyReports.Contains(x.EventType));
+                }
+                AsReaderWhoWorksOnThem();
+                Assert.Subset((await ReadAsync(asked)).Items.Select(x => x.EventType).ToHashSet(), outOfTheAgency.ToHashSet());
+            }
+        }
+    }
+
+    /// <summary>That something was refused, to whom and when, is told; its code can say that every report is held, or one for a court order.</summary>
+    [Fact]
+    public async Task Why_something_was_refused_to_a_submission_is_withheld_and_that_it_was_is_not()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        await RobberyAsync(At(Day(3)), "26-0001");
+        var submission = await PrepareAsync();
+        AsClerk();
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new RecordNibrsSubmissionSentCommand(submission.Id, Month.AddYears(-1))));
+
+        async Task<AuditLogEntryDto> RowAsync() =>
+            Assert.Single((await ReadAsync(new(RecordType: AuditSubjects.NibrsSubmission))).Items, x => x.EventType == nameof(RecordNibrsSubmissionSentCommand));
+        AsReaderWhoWorksOnThem();
+        var whole = await RowAsync();
+        Assert.Contains(refused.Code, whole.Payload, StringComparison.Ordinal);
+        AsReader();
+        Assert.Equal(whole with { Payload = string.Empty }, await RowAsync());
+        Assert.Equal((AuditOutcomes.Rejected, (Guid?)Clerk), (whole.Outcome, whole.UserId));
     }
 
     [Fact]
