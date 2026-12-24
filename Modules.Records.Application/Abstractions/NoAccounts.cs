@@ -4,7 +4,7 @@ namespace Modules.Records.Application.Abstractions;
 /// The accounts of a host that has none, as most of the tests' (<see cref="NoUserAgencyRoles"/> is who holds a role there): nobody to find,
 /// no agency listed, and nothing to write to. <c>Shared.Infrastructure</c> replaces it with the accounts database's.
 /// </summary>
-internal sealed class NoAccounts : IUserRoleStore, IAgencyDirectory
+internal sealed class NoAccounts : IUserRoleStore, IAgencyDirectory, IUserAffiliations
 {
     public Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<UserRoleAccount?>(null);
 
@@ -28,6 +28,11 @@ internal sealed class NoAccounts : IUserRoleStore, IAgencyDirectory
 
     public Task CreateAsync(
         Guid agencyId, Guid jurisdictionId, string name, string code, string? memberUserId, CancellationToken cancellationToken = default) => throw None();
+
+    public Task<UserAffiliation?> GetAsync(Guid agencyId, Guid userId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<UserAffiliation?>(null);
+
+    public Task SetAsync(Guid agencyId, Guid userId, UserAffiliation? affiliation, CancellationToken cancellationToken = default) => throw None();
 
     private static InvalidOperationException None() => new("This host has no accounts database.");
 }

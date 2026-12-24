@@ -19,7 +19,7 @@ namespace Modules.Records.Application.Users;
 /// <item><c>RoleNotHeld</c>, <c>OwnRoles</c>, <c>AccountTakeover</c>, <c>HoldsMore</c>, and <c>OutsideAgency</c> about the
 /// agencies a body names: <see cref="UnauthorizedAccessException"/> with the Users page's text (403 <c>forbidden</c>; the code
 /// is the same for each, the message says which), as are an administrator's deactivation and deletion of their own account
-/// (<see cref="OwnDeactivation"/>, <see cref="OwnDeletion"/>);</item>
+/// (<see cref="OwnDeactivation"/>, <see cref="OwnDeletion"/>) and mark of themselves (<see cref="OwnAffiliation"/>);</item>
 /// <item>a change that would leave an agency with no administrator: <see cref="LastAdministratorRefusedException"/> (409
 /// <c>last-administrator</c>), thrown by the requests themselves;</item>
 /// <item><c>OwnPassword</c>: <see cref="OwnPasswordResetRefusedException"/> (403 <c>own-password-reset</c>);</item>
@@ -74,6 +74,14 @@ public static class UserAccountRefusals
     /// 16:09, Q4): by the update request and by the user service for a Super user. Its agencies are where its visitors work.
     /// </summary>
     public const string DemoAccountAgenciesNotChanged = "A demo account's agencies can't be changed while the demo is on.";
+
+    /// <summary>A demo account is not marked agency or non-agency personnel while the demo runs (roadmap 1.3R PR 5c), as its roles are not changed.</summary>
+    public const string DemoAccountAffiliationNotChanged =
+        "A demo account can't be marked as agency or non-agency personnel while the demo is on.";
+
+    /// <summary>An administrator's mark of themselves as agency or non-agency personnel (roadmap 1.3R PR 5c): 403.</summary>
+    public const string OwnAffiliation =
+        "You can't mark yourself as agency or non-agency personnel. Ask another administrator to do it.";
 
     /// <summary>An administrator's deactivation of their own account (the owner's ruling of 13 December, Q6, #702): 403.</summary>
     public const string OwnDeactivation =

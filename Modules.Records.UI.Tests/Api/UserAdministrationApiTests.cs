@@ -901,12 +901,18 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
             Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountNotDeleted),
                 (Problem.Code(delete), delete.GetProperty("detail").GetString()));
 
+            // Nor marked agency or non-agency personnel (1.3R PR 5c): the accounts outlast the demo's reset.
+            var marked = await Problem.ReadAsync(await admin.PutAsync($"/api/v1/personnel/{id}/affiliation", new { affiliation = "Agency" }),
+                HttpStatusCode.Forbidden);
+            Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountAffiliationNotChanged),
+                (Problem.Code(marked), marked.GetProperty("detail").GetString()));
+
             // Each refusal is recorded as one, naming the account, and changed nothing.
             var refusals = (await host.AuditRowsOfAsync(administrator.UserId))
                 .Where(r => r.AggregateId == id && r.RequestName is "ResetUserPasswordCommand" or "ResetUserAuthenticatorCommand"
-                    or "UpdateUserAccountCommand" or "DeleteUserAccountCommand")
+                    or "UpdateUserAccountCommand" or "DeleteUserAccountCommand" or "SetUserAffiliationCommand")
                 .ToList();
-            Assert.Equal(5, refusals.Count);
+            Assert.Equal(6, refusals.Count);
             Assert.All(refusals, r => Assert.Equal(AuditOutcomes.Denied, r.Outcome));
             using var scope = host.Services.CreateScope();
             var user = await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(id.ToString());

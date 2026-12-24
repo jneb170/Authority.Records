@@ -31,7 +31,8 @@ public sealed record GetEffectiveAccessQuery(Guid UserId) : IRequest<EffectiveAc
 /// <see cref="JurisdictionPowers"/> are the jurisdiction-level permissions their own roles and home agency give them (a
 /// jurisdiction admin's agency set-up, the Super role's powers), which no agency's role edit changes. <see cref="DisplayName"/>
 /// is "User without a name" for a user with no name set when the caller does not hold <c>admin.users</c>, which alone shows
-/// emails.
+/// emails. <see cref="Affiliation"/> says whether they are agency personnel (CJIS IA-4(4), roadmap 1.3R PR 5c), null while nobody has:
+/// it identifies them, and nothing else here follows from it.
 /// </summary>
 public sealed record EffectiveAccessDto(
     Guid UserId,
@@ -43,7 +44,8 @@ public sealed record EffectiveAccessDto(
     IReadOnlyList<EffectiveUnitDto> Units,
     bool ScopesByUnit,
     IReadOnlyList<EffectivePermissionDto> Permissions,
-    IReadOnlyList<string> JurisdictionPowers);
+    IReadOnlyList<string> JurisdictionPowers,
+    UserAffiliation? Affiliation);
 
 /// <summary>A unit the user is assigned to today, as primary or temporary, member or supervisor.</summary>
 public sealed record EffectiveUnitDto(Guid UnitId, string Name, bool IsPrimary, bool Supervises);
@@ -85,6 +87,7 @@ public sealed class GetEffectiveAccessHandler(
     IAgencyRolePermissions roles,
     IAgencyModules modules,
     IUserOrganization organization,
+    IUserAffiliations affiliations,
     ICurrentUserContext currentUser)
     : IRequestHandler<GetEffectiveAccessQuery, EffectiveAccessDto>
 {
@@ -155,6 +158,7 @@ public sealed class GetEffectiveAccessHandler(
             units,
             reading.ScopesByUnit(agencyId),
             permissions,
-            powers);
+            powers,
+            await affiliations.GetAsync(agencyId, user.UserId, cancellationToken));
     }
 }
