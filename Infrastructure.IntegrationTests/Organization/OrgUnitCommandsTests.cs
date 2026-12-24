@@ -295,10 +295,10 @@ public sealed class OrgUnitCommandsTests : OrganizationHarness
         Assert.Equal("unit.active-children", (await Assert.ThrowsAsync<DomainException>(() => Send(new DeactivateOrgUnitCommand(patrol)))).Code);
         Assert.Equal("unit.assigned", (await Assert.ThrowsAsync<DomainException>(() => Send(new DeactivateOrgUnitCommand(squad)))).Code);
 
-        await Send(new EndAssignmentCommand(assignment, Today.AddDays(-1)));
+        await EndAssignmentAsync(assignment, Today.AddDays(-1));
         Assert.Equal("unit.assigned", (await Assert.ThrowsAsync<DomainException>(() => Send(new DeactivateOrgUnitCommand(squad)))).Code);
 
-        await Send(new CancelAssignmentCommand(future));
+        await CancelAssignmentAsync(future);
         await Send(new DeactivateOrgUnitCommand(squad));
         await Send(new DeactivateOrgUnitCommand(patrol));
 
@@ -311,7 +311,7 @@ public sealed class OrgUnitCommandsTests : OrganizationHarness
     {
         var squad = await CreateUnitAsync("Squad A");
         var assignment = await AssignAsync(OfficerA, squad, Today.AddDays(-30));
-        await Send(new EndAssignmentCommand(assignment, Today));
+        await EndAssignmentAsync(assignment, Today);
 
         Assert.Equal("unit.assigned", (await Assert.ThrowsAsync<DomainException>(() => Send(new DeactivateOrgUnitCommand(squad)))).Code);
     }

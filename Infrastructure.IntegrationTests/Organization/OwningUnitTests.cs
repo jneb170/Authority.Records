@@ -120,7 +120,7 @@ public sealed class OwningUnitTests : OrganizationHarness
         // The author moves to Traffic from today, then edits the report.
         var assignment = Assert.Single(await AdminQueryAssignmentsAsync(OfficerA));
         AsAdminA();
-        await Send(new EndAssignmentCommand(assignment, Today.AddDays(-1)));
+        await EndAssignmentAsync(assignment, Today.AddDays(-1));
         await AssignAsync(OfficerA, traffic, Today);
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
         await Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details with { Description = "Burglary, updated" })));
