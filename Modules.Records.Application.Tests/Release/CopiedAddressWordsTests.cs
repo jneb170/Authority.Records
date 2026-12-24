@@ -125,6 +125,7 @@ public sealed class CopiedAddressWordsTests
     [InlineData("Harborview Ln & Oak St, Plano", "Elm St & Mill Rd, Plano", false)]
     [InlineData("Harborview Ln & Oak St, Plano", "Harborview Ln and Elm St, Plano", true)]
     [InlineData("4521 N Avenue K, Plano", "77 Avenue N, Plano", false)]
+    [InlineData("12 Bend Dr, Plano", "14 Bend Dr, Plano", true)]
     public void Another_street_is_told_by_its_number_and_name(string shown, string sent, bool isCorrection) =>
         Assert.Equal(isCorrection ? $"Quellinger residence, {sent}" : sent,
             Kept(Copy($"Quellinger residence, {shown}", Home), Sent(sent, Home)).PrimaryAddress!.Address);

@@ -74,6 +74,7 @@ public sealed class PostgresPlaceWordsTests : IDisposable
                 // Written as on an envelope, or with no comma between the name and the number.
                 ("Quellinger residence\n4512 Harborview Ln\nPlano, TX 75074", "4512 Harborview Ln\nPlano, TX 75074"),
                 ("c/o Quellinger, 4512 Harborview Ln\r\nPlano, TX 75074", "c/o [Withheld], 4512 Harborview Ln\r\nPlano, TX 75074"),
+                ("Quellinger 4512 Harborview Ln, Plano", "[Withheld] 4512 Harborview Ln, Plano"),
                 ("Quellinger residence 4512 Harborview Lane, Plano", "[Withheld] residence 4512 Harborview Lane, Plano"),
                 ("Apt 2 at Quellinger's - 4512 Harborview Ln behind the barn, Plano", "Apt 2 at [Withheld] - 4512 Harborview Ln behind the barn, Plano"),
             })

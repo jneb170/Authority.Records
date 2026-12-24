@@ -88,9 +88,10 @@ internal static partial class AddressLines
             // "TX 78701" is no Texas highway behind a city.
             var isStreet = i < end && IsPlainlyStreet(part.Text);
             var isPlain = isStreet || i >= end || Unit().IsMatch(part.Text) || GeoCoordinates.TryRead(part.Text, out _, out _);
+            // On a line of its own, with neither state nor ZIP code, it can as well be whose home it is.
             var isCity = !isPlain && i > 0 && i == end - 1 && IsCityLike(part.Text)
                 && (end < parts.Count || EndsInZipCode(part.Text)
-                    || (!HasAnd(part.Text) && parts.Take(i).All(p => Unit().IsMatch(p.Text) || IsPlainlyStreet(p.Text) || !(SaysHowItLies(p.Text) || NamesAnOwner(p.Text)))));
+                    || (!HasAnd(part.Text) && address!.AsSpan(parts[i - 1].End, part.Start - parts[i - 1].End).Contains(',') && parts.Take(i).All(p => Unit().IsMatch(p.Text) || IsPlainlyStreet(p.Text) || !(SaysHowItLies(p.Text) || NamesAnOwner(p.Text)))));
             return new Part(part.Start, part.End, IsTyped: !isPlain && !isCity, isStreet, HouseNumber().IsMatch(part.Text), isCity);
         }).ToList();
     }
@@ -101,7 +102,7 @@ internal static partial class AddressLines
 
     /// <summary>
     /// What can be a street with its house number in an address: each part that is plainly one, and in a part that says more, each number with the words behind it, a
-    /// word longer each time ("4512 Harborview", "4512 Harborview Ln" of "c/o Rhea 4512 Harborview Ln").
+    /// word longer each time ("4512 Harborview", "4512 Harborview Ln" of "c/o Rhea 4512 Harborview Ln"). "Rhea 4512 Harborview Ln" reads as a street of that name.
     /// </summary>
     public static IEnumerable<string> StreetsWithNumber(string address)
     {
@@ -110,7 +111,7 @@ internal static partial class AddressLines
             var text = address[part.Start..part.End];
             if (part is { IsStreet: true, HasHouseNumber: true })
                 yield return text;
-            else if (part.IsTyped)
+            else if (part.IsTyped || part.IsStreet)
                 foreach (Match number in NumberBeforeWords().Matches(text))
                 {
                     var words = text[number.Index..].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -123,12 +124,24 @@ internal static partial class AddressLines
 
     /// <summary>
     /// The numbers and names of the address's streets, which tell one street from another: without the units, the directions, the street types and the words for a class of
-    /// road ("FM", "County Road"), which many share.
+    /// road ("FM", "County Road"), which many share. A street that is called by such a word keeps it ("12 Bend Dr").
     /// </summary>
     public static IEnumerable<string> StreetNames(string? address) => Parts(address).Where(p => p.IsStreet)
         .Select(p => address![p.Start..p.End]).Select(street => StreetBeforeUnit(street) ?? street)
-        .SelectMany(street => LocationMatchKeyBuilder.Words(street).Where(word => word != "AND"
-            && AddressWords.DirectionForms(word).Count == 0 && !IsStreetType(word) && !(NumberedRoad().IsMatch(street) && RoadClasses.Contains(word))));
+        .SelectMany(street => Crossing().Split(street)).SelectMany(NamesOf);
+
+    private static IEnumerable<string> NamesOf(string street)
+    {
+        var words = LocationMatchKeyBuilder.Words(street);
+        if (NumberedRoad().IsMatch(street))
+            // Its number, or its letter ("Avenue K"), which stands behind the type.
+            return words.Where((word, i) => char.IsAsciiDigit(word[0]) || (word.Length == 1 && i > 0 && words[i - 1] is "AVE" or "AV" or "AVENUE"));
+        var number = HouseNumber().IsMatch(street) ? 1 : 0;
+        var name = words.Skip(number).Where(word => AddressWords.DirectionForms(word).Count == 0 && !IsStreetType(word)).ToList();
+        if (name.Count == 0)
+            name = words.Skip(number).Take(Math.Max(1, words.Count - number - 1)).ToList();
+        return words.Take(number).Concat(name);
+    }
 
     /// <summary>The words of a text that can tell one place from another; all of them where none can ("Trailer").</summary>
     public static IReadOnlyList<string> TellingWords(string text)
@@ -351,13 +364,6 @@ internal static partial class AddressLines
     private static readonly HashSet<string> CityEndings = new(StringComparer.OrdinalIgnoreCase)
     {
         "cove", "point", "bend", "place", "crossing", "square", "terrace", "way",
-    };
-
-    /// <summary>What a road known by its number is called beside it (<see cref="NumberedRoad"/>).</summary>
-    private static readonly HashSet<string> RoadClasses = new(StringComparer.Ordinal)
-    {
-        "OLD", "US", "TX", "STATE", "COUNTY", "PRIVATE", "PARK", "FARM", "RANCH", "TO", "MARKET", "BUSINESS", "BUS", "INTERSTATE", "ROUTE", "RTE", "RR", "RURAL", "HC", "STAR",
-        "SPUR", "FM", "RM", "CR", "PR", "SH", "IH", "I", "P", "O", "PO", "BOX", "BYPASS", "FRONTAGE", "SERVICE", "ACCESS",
     };
 
     /// <summary>What no city is called at its end, though somebody's place is.</summary>
