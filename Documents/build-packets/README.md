@@ -223,11 +223,10 @@ The Nightly run is off, so each of these waits for a deploy the owner asks for:
 - **1.8 PR 5** (uploads reachable on the public demo) after 8a's `deploy.sh` change (#750) is on the host: met by
   the deploy that carries PR 5, since each deploy copies `deploy.sh` to the host before it runs (`deploy.yml`) and
   #750 merged first.
-- **1.20 PR 7b** only after PR 7a has been deployed: the image before it opens what the new flag closes. PR 6a and 6b (both built) can go
-  out in one deploy, since nothing puts their mark on a record before PR 11: **PR 11** only after both, PR 7a, the PRs built before 7b,
-  PR 7b-1 to 7b-3 and PR 7c have been deployed. The attack of 24 December proposes that PR 7b wait for no deploy, since nothing seals a
-  record before PR 11 either (the specification's B13); that is the owner's to decide, and until then 7b-1 is built and reviewed but not
-  merged before that deploy.
+- **1.20 PR 11** only after PR 6a, PR 6b, PR 7a, the PRs built before 7b, PR 7b-1 to 7b-3 and PR 7c have been deployed (they can go out
+  in one deploy): nothing puts a nondisclosure mark or a seal on a record before PR 11 gives carrying out a route, and the image a failed
+  deploy rolls back to must close what they close. PR 7b itself waits for no deploy: the owner moved the gate from PR 7b to PR 11 on
+  24 December 2026 (`Documents/rulings/1.20.md`; the specification's B13).
 
 ### Shared files: what cannot run blind in parallel
 
