@@ -26,7 +26,8 @@ public sealed record InterfaceMessageTypeDto(string Key, int Version, InterfaceD
 /// A connector the agency may set up (D1, D6), as the catalog shows it. <paramref name="CanGoLive"/> is false for a
 /// connector that reaches a real system while this server allows no real traffic (D5): such a connection stays in test.
 /// <paramref name="Mapped"/> is true when its messages go through a mapping the agency makes, which set-up then includes.
-/// <paramref name="TakesKeys"/> is true when the other system calls in with a key the agency gives it (D25).
+/// <paramref name="TakesKeys"/> is true when the other system calls in with a key the agency gives it (D25), and <paramref name="NeedsKey"/> when the
+/// connection is for nothing until it does: one that sends as well works without.
 /// <paramref name="SignsRequests"/> is true when what it sends is signed with a secret the other party gives the agency (D30).
 /// </summary>
 public sealed record InterfaceConnectorDto(
@@ -46,6 +47,7 @@ public sealed record InterfaceConnectorDto(
     string Carries,
     bool Mapped,
     bool TakesKeys,
+    bool NeedsKey,
     bool SignsRequests);
 
 /// <summary>One of the agency's connections, as the list shows it.</summary>
@@ -310,7 +312,7 @@ internal static class InterfaceConnectionRules
         return new InterfaceConnectorDto(d.Key, d.Name, d.Description, d.SystemKind, d.Direction,
             d.MessageTypes.Select(t => new InterfaceMessageTypeDto(t.Key, t.Version, t.Direction, t.Name, t.Description)).ToList(),
             d.Transport, d.DestinationKind, InterfaceKindLabels.Of(d.DestinationKind), d.State, d.ReachesRealSystem, d.NeedsAgreement,
-            CanGoLive: !d.ReachesRealSystem || liveTraffic, d.Maximum.Description, d.Mapped, d.TakesKeys, d.SignsRequests);
+            CanGoLive: !d.ReachesRealSystem || liveTraffic, d.Maximum.Description, d.Mapped, d.TakesKeys, d.NeedsKey, d.SignsRequests);
     }
 
     /// <summary>

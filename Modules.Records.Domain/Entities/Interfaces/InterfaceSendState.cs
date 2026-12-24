@@ -110,6 +110,18 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
 
     public string? PendingDigest { get; private set; }
 
+    /// <summary>
+    /// The last message that was handed over, was never answered and gave its place to a later one: the other system may have it, also where it refuses the later one.
+    /// Null once it took one since.
+    /// </summary>
+    public Guid? UnansweredMessageId { get; private set; }
+
+    /// <summary>
+    /// What the other system says of the record is not heard until it takes a message of it: it may have another person under it still, who is off the record since. Set where that person is
+    /// taken off (3.3), whatever is handed over after it and not answered; a message that only cancels the record names nobody and ends nothing of it.
+    /// </summary>
+    public bool UnheardUntilDelivered { get; private set; }
+
     public Guid? SentMessageId { get; private set; }
 
     /// <summary>The record's version the last message that arrived was built from.</summary>
@@ -214,12 +226,13 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
 
     /// <summary>
     /// The try ends, true, when the other system has just this already, or refused just this: there is nothing to send. Never while a message
-    /// is unanswered, since the other system may have that one instead.
+    /// is unanswered, since the other system may have that one instead; and one that gave its place to a message they refused may be what they have still, so then
+    /// what they took before it goes again too.
     /// </summary>
     public bool EndIfNothingNew(string digest, DateTime nowUtc)
     {
         EnsureTrying();
-        if (PendingMessageId is not null || (digest != SentDigest && digest != RefusedDigest))
+        if (PendingMessageId is not null || (digest != RefusedDigest && (digest != SentDigest || UnansweredMessageId is not null)))
             return false;
         // What it refused, it still refuses: the state goes on saying so, in the other system's words unless a look or a try since then put others there.
         if (digest == RefusedDigest)
@@ -244,13 +257,15 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
         EnsureTrying();
         if (PendingMessageId is { } pending && PendingDigest == digest)
             return new InterfaceHandOver(pending, Messages, IsNew: false);
+        UnansweredMessageId = PendingMessageId ?? UnansweredMessageId;
         PendingMessageId = Guid.NewGuid();
         PendingDigest = digest;
         return new InterfaceHandOver(PendingMessageId.Value, ++Messages, IsNew: true);
     }
 
     /// <summary>The try ends with the message in the other system.</summary>
-    public void Delivered(long recordVersion, string? reference, DateTime nowUtc)
+    /// <param name="cancels">It only says that the record is off (<see cref="UnheardUntilDelivered"/>).</param>
+    public void Delivered(long recordVersion, string? reference, DateTime nowUtc, bool cancels = false)
     {
         EnsureTrying();
         SentMessageId = PendingMessageId ?? throw new InvalidOperationException("Nothing was handed over.");
@@ -258,6 +273,8 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
         SentVersion = recordVersion;
         SentUtc = nowUtc;
         SentReference = Cut(reference, ReferenceMaxLength);
+        UnansweredMessageId = null;
+        UnheardUntilDelivered &= cancels;
         PendingMessageId = null;
         PendingDigest = null;
         RefusedDigest = null;

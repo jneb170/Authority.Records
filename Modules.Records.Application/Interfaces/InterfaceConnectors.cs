@@ -105,12 +105,19 @@ public sealed record InterfaceConnectorDescriptor
 
     /// <summary>
     /// True when the other side hands its messages in by calling our systems routes with a key (PR 3, D28): one whose transport is
-    /// <see cref="InterfaceTransport.HttpsIn"/>, and a receiving one that runs inside this server, whose simulator can call in
-    /// as a real system would. A connection to any other has no use for a key and is given none.
+    /// <see cref="InterfaceTransport.HttpsIn"/>, a receiving one that runs inside this server, whose simulator can call in
+    /// as a real system would, and one that we call and that calls us back (PR 13b: a jail with a custody status). A connection to any other has no use for a key and is given none.
     /// </summary>
     public bool TakesKeys =>
         Direction is InterfaceDirection.Inbound or InterfaceDirection.Both
-        && Transport is InterfaceTransport.HttpsIn or InterfaceTransport.InProcess;
+        && (Transport is InterfaceTransport.HttpsIn or InterfaceTransport.InProcess
+            || (Transport == InterfaceTransport.HttpsOut && Direction == InterfaceDirection.Both));
+
+    /// <summary>
+    /// True when the connection is for nothing until the other side calls in. One whose system we call, signed, works without a key: the other side asks for one
+    /// when it has something to say (PR 13b).
+    /// </summary>
+    public bool NeedsKey => TakesKeys && !SignsRequests;
 
     /// <summary>
     /// It signs what it sends with the secret its connection holds (PR 13, D30): every connector that calls out over HTTPS, and a simulator that
@@ -303,6 +310,13 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
     /// </summary>
     public bool ContentMayTellOfAChild { get; init; }
 
+    /// <summary>
+    /// For a type we receive: what a message of it carries is deleted as soon as it has an outcome, whatever that is, and is never shown to anyone (PR 13b). For one that says
+    /// something of a record of ours by its own contract: what it said is on the record then, and an order that removes the record could not find it here. One that is held or failed
+    /// is not processed again: the other system sends it again.
+    /// </summary>
+    public bool ContentGoesWithOutcome { get; init; }
+
     /// <summary>The field with <paramref name="key"/>, or null.</summary>
     public InterfaceMessageField? Field(string? key) => Fields.FirstOrDefault(f => f.Key == key);
 
@@ -438,7 +452,8 @@ public sealed record InterfaceMessageField(
 
 /// <summary>
 /// The message types the product has (D1). PR 1 has the loopback's test message out, PR 2 its test message in, PR 4 the
-/// mapping test bench's test item, PR 5a <c>call-for-service</c> and PR 12a <c>arrest-for-booking</c>.
+/// mapping test bench's test item, PR 5a <c>call-for-service</c>, PR 12a <c>arrest-for-booking</c>, and PR 13b what follows it: <c>arrest-cancelled</c>
+/// and <c>custody-status</c>.
 /// </summary>
 public static class InterfaceMessageTypes
 {
@@ -489,7 +504,14 @@ public static class InterfaceMessageTypes
     /// <summary>One arrest, for the jail the person is taken to (PR 12a, D19, D26): <see cref="Release.ArrestForBookingMessage"/> has its fields.</summary>
     public static readonly InterfaceMessageType ArrestForBooking = Release.ArrestForBookingMessage.Type;
 
-    public static readonly IReadOnlyList<InterfaceMessageType> All = [LoopbackTest, LoopbackTestIn, TestItemIn, CallForService, ArrestForBooking];
+    /// <summary>That an arrest the jail was sent is void (PR 13b, D23, D26): <see cref="Release.ArrestCancelledMessage"/> has its fields.</summary>
+    public static readonly InterfaceMessageType ArrestCancelled = Release.ArrestCancelledMessage.Type;
+
+    /// <summary>What a jail says of an arrest it was sent (PR 13b, D24): <see cref="References.CustodyStatusMessage"/> has its fields.</summary>
+    public static readonly InterfaceMessageType CustodyStatus = References.CustodyStatusMessage.Type;
+
+    public static readonly IReadOnlyList<InterfaceMessageType> All =
+        [LoopbackTest, LoopbackTestIn, TestItemIn, CallForService, ArrestForBooking, ArrestCancelled, CustodyStatus];
 
     /// <summary>The message type with <paramref name="key"/> and <paramref name="version"/>, or null.</summary>
     public static InterfaceMessageType? Find(string? key, int version) =>
@@ -540,6 +562,9 @@ public enum InterfaceOutcomeKind
 public sealed record InterfaceDeliveryOutcome(
     InterfaceOutcomeKind Kind, InterfaceFailureCause Cause, string? Reason, string? OtherSystemReference, bool AlreadyHad)
 {
+    /// <summary>The number the other system has the person of the record under (PR 13b, D24), when its answer gives one: not what it calls the message.</summary>
+    public string? BookingNumber { get; init; }
+
     /// <summary>How long the other system asked us to wait (its <c>Retry-After</c>; PR 13), when it said. The engine waits at least that, up to an hour.</summary>
     public TimeSpan? RetryAfter { get; init; }
 

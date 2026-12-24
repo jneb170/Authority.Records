@@ -150,6 +150,7 @@ public static class InterfaceApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<InterfaceKeyState>());
         // What an outside system reads of its own message (PR 11).
         options.Converters.Add(new JsonStringEnumConverter<InterfaceReceivedMessageStatus>());
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceReferenceKind>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceReceivedMessageProblem>());
         // What may leave, and the ledger (PR 12a).
         options.Converters.Add(new JsonStringEnumConverter<ArrestForBookingTrigger>());

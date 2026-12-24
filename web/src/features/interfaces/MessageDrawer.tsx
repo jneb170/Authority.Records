@@ -18,7 +18,7 @@ import {
   messageQuery,
   messagesChanged,
   nextStep,
-  tryLabels,
+  tryLabel,
   whatHappened,
   type Message,
   type MessageContent,
@@ -106,7 +106,8 @@ function Body({
   const [problem, setProblem] = useState<unknown>();
   const needsPerson = item.outcome === 'Held' || item.outcome === 'Failed';
   const mayReplay = hasPermission(user, Permissions.interfaceReplay);
-  const step = nextStep(item.outcome, item.heldCause, true);
+  const isKept = m.contentKeptUntilUtc !== null;
+  const step = nextStep(item.outcome, item.heldCause, { isOne: true, isKept });
 
   const again = async () => {
     setSending(true);
@@ -129,7 +130,7 @@ function Body({
       <section ref={happened} tabIndex={-1} aria-labelledby="message-outcome" className={styles.part}>
         <h3 id="message-outcome">What happened</h3>
         <p className={styles.outcomeLine}>
-          <OutcomeMark outcome={item.outcome} />
+          <OutcomeMark outcome={item.outcome} messageTypeKey={item.messageTypeKey} />
           {item.testMode && <span className={styles.testMark}>Test</span>}
         </p>
         {/* Announced when it changes under the reader: the message was processed again. */}
@@ -140,7 +141,7 @@ function Body({
         {problem !== undefined && <ProblemMessage error={problem} action="Could not process it again" />}
         {needsPerson && (
           <div className={styles.actions}>
-            <FixLink connectionId={item.connectionId} outcome={item.outcome} cause={item.heldCause} />
+            {isKept && <FixLink connectionId={item.connectionId} outcome={item.outcome} cause={item.heldCause} />}
             {mayReplay && !m.processAgainRefusal && (
               <Button isPending={sending} onPress={() => void again()}>
                 <RotateCcw aria-hidden="true" />
@@ -149,7 +150,11 @@ function Body({
             )}
           </div>
         )}
-        {needsPerson && mayReplay && m.processAgainRefusal && <p className={styles.note}>{m.processAgainRefusal}</p>}
+        {needsPerson && mayReplay && m.processAgainRefusal && (
+          <p className={styles.note}>
+            {isKept ? m.processAgainRefusal : 'It cannot be processed again. What it carried is no longer kept.'}
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="message-came" className={styles.part}>
@@ -198,7 +203,7 @@ function Body({
           <ol className={styles.tries}>
             {m.tries.map((t) => (
               <li key={t.number} value={t.number}>
-                <strong>{tryLabels[t.result]}</strong>, {when(t.startedUtc)}
+                <strong>{tryLabel(t.result, item.messageTypeKey)}</strong>, {when(t.startedUtc)}
                 {t.mappingVersion !== null && `, with version ${t.mappingVersion} of the field matching`}
                 {t.reason && <span className={styles.tryReason}>{t.reason}</span>}
               </li>
