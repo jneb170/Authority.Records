@@ -399,6 +399,10 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         Assert.Contains(Permissions.RestrictedSealed, custodians);
         var rest = custodians.Except([Permissions.RestrictedSealed]).ToArray();
         await AdminAlsoHoldsAsync(rest);
+        // Copied as it is, it is refused with why, and not made with less than was asked for.
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new CreateAgencyRoleCommand("Court clerk", null, RoleNames.CustodianOfRecords, null, true)));
+        Assert.Contains($"Only the Custodian of records role can hold {Permissions.RestrictedSealed}", refused.Message);
         var made = await Send(new CreateAgencyRoleCommand("Court clerk", null, RoleNames.CustodianOfRecords,
             [new RoleGrantInput(Permissions.IncidentRead, "agency")], true));
 

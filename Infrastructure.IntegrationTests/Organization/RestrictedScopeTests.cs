@@ -39,9 +39,11 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
+using Modules.Records.Application.Names.Queries.GetNameProfile;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Organization.Commands;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
@@ -270,6 +272,45 @@ public sealed class RestrictedScopeTests : OrganizationHarness
 
         await OfficerHoldsAsync(Permissions.RestrictedJuvenile, PermissionScope.Division);
         Assert.Equal((true, true, true, true), await SeenAsync());
+    }
+
+    /// <summary>
+    /// 3.3 D18: a detail in the shared index learned from another agency's restricted report, which no unit owns there. A unit or a division
+    /// is of the reader's own agency, so only an agency-wide grant opens it.
+    /// </summary>
+    [Fact]
+    public async Task A_detail_learned_from_another_agencys_restricted_report_needs_the_grant_agency_wide()
+    {
+        var layout = await LayoutAsync();
+        await UnitsOnAsync();
+        AsAdminA();
+        var made = await Send(new CreateNameCommand("Person", "Marlow", "Dexter", null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, false, null));
+        var nameId = (await Send(new GetNameByRecordNumberQuery(made.RecordNumber)))!.Id;
+        async Task LearnedFromAsync(Guid author, Guid agencyId, string role, string alias, Guid? report = null)
+        {
+            ActAs(author, agencyId, role);
+            var source = report ?? (await CreateIncidentAsync()).Id;
+            await Send(new SaveNameAliasCommand(nameId, null, null, alias, null, null, InvolvementOwnerTypes.Incident, source));
+            await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, source, RestrictionCategories.Sensitive, "Officer-involved shooting."));
+        }
+        await LearnedFromAsync(OfficerB, AgencyB, RoleNames.Supervisor, "QUILLFEATHER");
+        await LearnedFromAsync(SupervisorA, AgencyA, RoleNames.Supervisor, "MARLOWE", layout.Unowned);
+
+        async Task<IEnumerable<string>> AliasesAsync()
+        {
+            ActAs(OfficerA, AgencyA, RoleNames.Officer);
+            return (await Send(new GetNameProfileQuery(nameId)))!.Aliases.Select(a => a.LastOrBusinessName).Order();
+        }
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, null);
+        Assert.Empty(await AliasesAsync());
+        foreach (var scope in new[] { PermissionScope.Unit, PermissionScope.Division })
+        {
+            await OfficerHoldsAsync(Permissions.RestrictedSensitive, scope);
+            Assert.Equal(["MARLOWE"], await AliasesAsync());
+        }
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Agency);
+        Assert.Equal(["MARLOWE", "QUILLFEATHER"], await AliasesAsync());
     }
 
     [Fact]

@@ -695,19 +695,22 @@ internal static class AgencyScopeExtensions
                 Expression<Func<Guid?, bool>> within = u => u == null || ids.Contains(u.Value);
                 return new ReplaceParameter(within.Parameters[0], unit).Visit(within.Body);
             }
-            // Looked up in the record type's read model; a record with no row there is within nothing (fails closed).
+            // Looked up in the record type's read model; a record with no row there is within nothing (fails closed), nor is another
+            // agency's, with a unit or without: a unit or division grant reaches the reader's own agency (a detail in the shared index
+            // can come from any).
             Expression lookedUpBody = Expression.Constant(false);
             if (access.RecordUnits is { } sources)
             {
-                Expression<Func<RestrictedRecord, bool>> lookedUp = r =>
-                    (r.RecordType == RestrictableRecordTypes.Incident
-                     && sources.Incidents.Any(i => i.Id == r.RecordId && (i.OwningUnitId == null || ids.Contains(i.OwningUnitId.Value))))
-                    || (r.RecordType == RestrictableRecordTypes.Arrest
-                        && sources.Arrests.Any(a => a.Id == r.RecordId && (a.OwningUnitId == null || ids.Contains(a.OwningUnitId.Value))))
-                    || (r.RecordType == RestrictableRecordTypes.Citation
-                        && sources.Citations.Any(c => c.Id == r.RecordId && (c.OwningUnitId == null || ids.Contains(c.OwningUnitId.Value))))
-                    || (r.RecordType == RestrictableRecordTypes.FieldContact
-                        && sources.FieldContacts.Any(f => f.Id == r.RecordId && (f.OwningUnitId == null || ids.Contains(f.OwningUnitId.Value))));
+                var agencyId = access.AgencyId;
+                Expression<Func<RestrictedRecord, bool>> lookedUp = r => r.AgencyId == agencyId
+                    && ((r.RecordType == RestrictableRecordTypes.Incident
+                         && sources.Incidents.Any(i => i.Id == r.RecordId && (i.OwningUnitId == null || ids.Contains(i.OwningUnitId.Value))))
+                        || (r.RecordType == RestrictableRecordTypes.Arrest
+                            && sources.Arrests.Any(a => a.Id == r.RecordId && (a.OwningUnitId == null || ids.Contains(a.OwningUnitId.Value))))
+                        || (r.RecordType == RestrictableRecordTypes.Citation
+                            && sources.Citations.Any(c => c.Id == r.RecordId && (c.OwningUnitId == null || ids.Contains(c.OwningUnitId.Value))))
+                        || (r.RecordType == RestrictableRecordTypes.FieldContact
+                            && sources.FieldContacts.Any(f => f.Id == r.RecordId && (f.OwningUnitId == null || ids.Contains(f.OwningUnitId.Value)))));
                 lookedUpBody = new ReplaceParameter(lookedUp.Parameters[0], record).Visit(lookedUp.Body);
             }
             if (unitOf == UnitOf.LookedUp)
