@@ -14,6 +14,7 @@ import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { Network } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { restrictionKeys } from '../../api/restrictions';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -33,6 +34,7 @@ import { PrintReportButton } from '../../components/DownloadButtons';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { RestrictionsPanel } from '../../components/RestrictionsPanel';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
@@ -557,6 +559,8 @@ function ArrestEditor({
         officers: stagedOfficers ? toOfficersRequest(stagedOfficers) : null,
       });
       if (updated) queryClient.setQueryData(arrestKeys.detail(arrest.id), updated);
+      // Another arrestee may be a juvenile, which marks the arrest (Juvenile): the line at its top says so.
+      void queryClient.invalidateQueries({ queryKey: restrictionKeys.marks('arrests', arrest.id) });
       await queryClient.invalidateQueries({ queryKey: arrestKeys.all });
       // The version this save made, for the next save under the same lock: from the answer, or a 204's read after it.
       // Unknown (the read failed), the next save sends none, rather than a version this user's own save has already
@@ -881,6 +885,7 @@ function ArrestEditor({
             <StatusBadge status={arrest.status} />
             {arrest.isFinalized && <span className={styles.final}>Final</span>}
             {arrest.isLocked && <LockBadge isYou={arrest.lockedByUserId === user.userId} holder={holderName} />}
+            <RestrictionsPanel type="arrests" id={arrest.id} noun="arrest" recordKey={arrestKeys.detail(arrest.id)} />
           </>
         }
         actions={

@@ -18,6 +18,7 @@ import { AlertTriangle, Pencil, Plus, Trash2, XCircle } from 'lucide-react';
 import type { AgencySettings } from '../../../api/agency';
 import { unlessDeleted } from '../../../api/deletedRecords';
 import { ApiProblem } from '../../../api/problems';
+import { restrictionKeys } from '../../../api/restrictions';
 import { Permissions } from '../../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../../auth/session';
 import { Button } from '../../../components/Button';
@@ -239,6 +240,8 @@ export function NibrsSection({
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: nibrsKey(id) }),
+      // An offender's age marks the report (Juvenile), which the line at its top says.
+      queryClient.invalidateQueries({ queryKey: restrictionKeys.marks('incidents', id) }),
       queryClient.invalidateQueries({ queryKey: incidentKeys.readiness(id) }),
       queryClient.invalidateQueries({ queryKey: incidentKeys.review(id) }),
       // An amendment's first change (the segments are under the review freeze) moves the report itself: its review

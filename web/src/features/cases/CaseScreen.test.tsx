@@ -41,6 +41,10 @@ vi.mock('../../components/AttachmentsSection', () => ({
     </p>
   ),
 }));
+// The restrictions line is the shared panel's, tested on its own (components/RestrictionsPanel.test.tsx).
+vi.mock('../../components/RestrictionsPanel', () => ({
+  RestrictionsPanel: (props: object) => <span data-testid="restrictions">{JSON.stringify(props)}</span>,
+}));
 vi.mock('../../layout/NotFoundScreen', () => ({ NotFoundScreen: () => <h1>Page not found</h1> }));
 
 let detail: CaseDetail | Error = caseDetail();
@@ -105,6 +109,23 @@ beforeEach(() => {
 });
 
 describe('the case page', () => {
+  it('shows its incident’s restrictions, never to a reader the incident is hidden from', async () => {
+    const shown = mount();
+    expect(JSON.parse((await screen.findByTestId('restrictions')).textContent)).toEqual({
+      type: 'incidents',
+      id: caseDetail().summary.incidentId,
+      noun: 'incident',
+      recordKey: ['cases', 'detail', caseDetail().summary.id],
+      onAnotherPage: true,
+    });
+    shown.unmount();
+
+    detail = { ...caseDetail(), incidentHidden: true };
+    mount();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Case 26-004101' })).toBeInTheDocument();
+    expect(screen.queryByTestId('restrictions')).toBeNull();
+  });
+
   it('shows the case in the classic order, with its solvability factors by label', async () => {
     detail = caseDetail(
       {

@@ -5,6 +5,7 @@ import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/reac
 import type { LockRoutes } from '../../locks/useRecordLock';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
+import { restrictionKeys } from '../../api/restrictions';
 import { arrestKeys } from '../arrests/api';
 import { citationKeys } from '../citations/api';
 
@@ -57,12 +58,12 @@ export const fieldContactKeys = {
 };
 
 /**
- * Reads again what a change to a contact can change: the contacts, and the citations and arrests, whose own reads and
- * lists say whether their stop's data is missing. Only what is on screen is read now; the rest when it is next shown.
+ * Reads again what a change to a contact can change: the contacts, their marks (a juvenile on one marks it Juvenile), and the
+ * citations and arrests, whose own reads and lists say whether their stop's data is missing. Only what is on screen is read now; the rest when it is next shown.
  */
 export const contactsChanged = (queryClient: QueryClient) =>
   Promise.all(
-    [fieldContactKeys.all, citationKeys.all, arrestKeys.all].map((queryKey) =>
+    [fieldContactKeys.all, restrictionKeys.type('field-contacts'), citationKeys.all, arrestKeys.all].map((queryKey) =>
       queryClient.invalidateQueries({ queryKey }),
     ),
   );
