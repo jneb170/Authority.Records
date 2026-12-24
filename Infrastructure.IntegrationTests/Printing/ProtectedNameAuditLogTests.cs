@@ -70,7 +70,7 @@ namespace Infrastructure.IntegrationTests.Printing;
 /// <c>records.pseudonym</c> agency-wide sees who did what to which record and not what the row says, for every name alike, so
 /// neither the rows nor what a filter finds says which name is protected. The rows themselves are stored as they were.
 /// </summary>
-public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifetime
+public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifetime
 {
     private static readonly DateTime Adult = new(1980, 6, 1);
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -249,6 +249,14 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         return [nameId, merged, similar, own, file, photo, pair, merge.MergeId];
     }
 
+    /// <summary>All a reader has of each row but whose it is, when, and its own ids.</summary>
+    private static List<string> Shapes(IEnumerable<AuditLogEntryDto> rows) => [.. rows.Select(r => JsonSerializer.Serialize(new
+    {
+        r.RecordType, r.ActionType, r.EventType, r.Message, r.Payload, r.Outcome, r.AccessOutcome, r.CorrelationId, r.Severity,
+        Numbered = r.RecordNumber is not null, Linked = r.NavigationUrl is not null, HasId = r.AggregateId != Guid.Empty,
+        r.RecordDeleted, r.RecordRestricted, r.VictimPseudonymWithheld, r.NameDetailsWithheld,
+    })).Order()];
+
     // ---- The rule ----
 
     [Fact]
@@ -332,14 +340,6 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
 
         AsCommand();
         var shown = await RowsAsync();
-        // All a reader has of a row but whose it is, when, and its own ids.
-        static object Shape(AuditLogEntryDto r) => new
-        {
-            r.RecordType, r.ActionType, r.EventType, r.Message, r.Payload, r.Outcome, r.AccessOutcome, r.CorrelationId, r.Severity,
-            Numbered = r.RecordNumber is not null, Linked = r.NavigationUrl is not null, HasId = r.AggregateId != Guid.Empty,
-            r.RecordDeleted, r.RecordRestricted, r.VictimPseudonymWithheld, r.NameDetailsWithheld,
-        };
-        static List<string> Shapes(IEnumerable<AuditLogEntryDto> rows) => [.. rows.Select(r => JsonSerializer.Serialize(Shape(r))).Order()];
         async Task<List<string>> AboutAsync(Guid[] ids)
         {
             var found = new List<AuditLogEntryDto>(shown.Values.Where(r => ids.Contains(r.AggregateId)));
@@ -491,7 +491,7 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
     [Fact]
     public async Task The_view_of_a_place_reads_the_same_whether_or_not_it_named_a_protected_person()
     {
-        // A place's row is withheld from nobody, so it may not say that the place holds a name its reader may not know.
+        // The view of a place is withheld from nobody, so it may not say that the place holds a name its reader may not know.
         await HomeOfAsync((await VictimAsync()).NameId, Surname, "Harborview Ln");
         await HomeOfAsync(await CreateNameAsync("Bystanderson", "Lee", Adult), "Bystanderson", "Lakeside Dr");
         ActAs(UserA, AgencyA);
@@ -686,14 +686,15 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
     [Fact]
     public async Task A_search_of_the_text_finds_what_it_may_past_any_number_of_newer_rows_about_names()
     {
-        // The newest 500 that match are checked: names' rows, which it may not find, must not use up their places.
+        // The newest 500 that match are checked: the rows of names and of locations' changes, which it may not find, must not use up their places.
         await VictimAsync();
         AuditLogReadModel Row(string type, int minutesAgo) => AuditLogReadModel.Create(Guid.NewGuid(), Guid.NewGuid(), "Probe", "Information",
             DateTime.UtcNow.AddMinutes(-minutesAgo), JurisdictionId, Guid.NewGuid(), 1, type, "Probe", UserA, "Quarterly probe.", "{}", agencyId: AgencyA);
-        var older = Row(AuditSubjects.Location, minutesAgo: 60);
+        var older = Row(AuditSubjects.Vehicle, minutesAgo: 60);
         await using (var db = CreateDb())
         {
-            db.AuditLogReadModels.AddRange(Enumerable.Range(0, AuditLogQueryExecutor.SearchCheckLimit).Select(_ => Row(AuditSubjects.Name, minutesAgo: 1)).Append(older));
+            db.AuditLogReadModels.AddRange(Enumerable.Range(0, AuditLogQueryExecutor.SearchCheckLimit)
+                .Select(i => Row(i % 2 == 0 ? AuditSubjects.Name : AuditSubjects.Location, minutesAgo: 1)).Append(older));
             await db.SaveChangesAsync();
         }
 

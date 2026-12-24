@@ -2,6 +2,8 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Names.Organizations.People;
@@ -75,6 +77,37 @@ public sealed class NameRowTests
             "AttachmentMovedDomainEvent.PreviousOwnerId", "NameMergedDomainEvent.RetiredNameId", "MugshotUnlinkedFromOwnerDomainEvent.OwnerId",
             "RecordOutputRecordedDomainEvent.SubjectId", "NameDuplicateDismissedDomainEvent.SecondNameId",
         }, carrying.ToHashSet());
+    }
+
+    /// <summary>The events that carry a location's id and stay readable: a report says where by the id alone, and a property room's shelf is no place of the index.</summary>
+    private static readonly string[] SayNothingOfALocation =
+    [
+        "ArrestDetailsUpdatedDomainEvent.LocationId", "CitationDetailsUpdatedDomainEvent.LocationId",
+        "IncidentCreatedDomainEvent.LocationId", "IncidentDetailsUpdatedDomainEvent.LocationId",
+        "EvidenceCustodyEventRecordedDomainEvent.FromLocationId", "EvidenceCustodyEventRecordedDomainEvent.ToLocationId",
+        "EvidenceInventoryChangedDomainEvent.LocationId", "EvidenceLocationChangedDomainEvent.LocationId",
+    ];
+
+    [Fact]
+    public void Every_change_to_a_location_is_a_row_about_one()
+    {
+        // A location's names and texts can say who lives there (the owner's ruling of 24 December 2026). An event of the index that is typed as
+        // something else (a merge of two locations, say) fails here until the rule covers it.
+        var isAbout = AuditLogNameRows.AboutAName(Array.Empty<Guid>().AsQueryable()).Compile();
+        var readable = new List<string>();
+        foreach (var eventType in typeof(DomainEvent).Assembly.GetTypes()
+            .Where(t => typeof(IDomainEvent).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false, IsGenericTypeDefinition: false }))
+            foreach (var property in eventType.GetProperties().Where(p => p.Name.EndsWith("LocationId", StringComparison.Ordinal)))
+                if (!isAbout(AuditLogEntryFactory.CreateFromDomainEvent(With(eventType, property), Guid.NewGuid(), Guid.NewGuid())))
+                    readable.Add($"{eventType.Name}.{property.Name}");
+        Assert.Equal(SayNothingOfALocation.Order(), readable.Order());
+
+        // A refused one is typed by its request: a save by the location it names, a creation by the first it was refused for.
+        var untyped = typeof(SaveLocationCommand).Assembly.GetTypes()
+            .Where(t => t.Namespace?.StartsWith("Modules.Records.Application.Locations", StringComparison.Ordinal) == true
+                && t.GetCustomAttribute<AuditedAttribute>() is { Kind: AuditKind.Change, Subject: not AuditSubjects.Location })
+            .Select(t => t.Name);
+        Assert.Equal([nameof(CreateLocationCommand)], untyped);
     }
 
     [Fact]

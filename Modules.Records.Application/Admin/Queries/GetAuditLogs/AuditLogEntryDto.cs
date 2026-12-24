@@ -12,10 +12,10 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// <param name="VictimPseudonymWithheld">True when the row is tied to an incident with a victim pseudonym in force whose
 /// victim's name the reader may not see (roadmap 1.27 PR 3): its message and payload are withheld; its number and link stay.</param>
 /// <param name="NameDetailsWithheld">True when the row is about a name record, a file, photo, merge, possible duplicate or
-/// proposed update of one, or a search of the name index, and the reader may not see every protected victim's true name (the
-/// owner's ruling of 22 December 2026): its message, payload and <paramref name="CorrelationId"/> are withheld; the number and
+/// proposed update of one, a search of the name or the location index, or a change to a location, and the reader may not see every
+/// protected victim's true name (the owner's rulings of 22 and 24 December 2026): its message, payload and <paramref name="CorrelationId"/> are withheld; the number and
 /// link of a row that has one stay, but on a search, which would show the first name it found. A merge's, a possible
-/// duplicate's, a photo's or a file's has none: only its text said which name. The same for every name, so it does not say that
+/// duplicate's, a photo's or a file's has none: only its text said which name. The same for every name and every location, so it does not say that
 /// this one is protected; a row that only a protected name gets is not listed to such a reader at all.</param>
 /// <param name="Category">What kind of row it is: <c>Change</c> for a change to a record, an access kind (<c>View</c>,
 /// <c>Search</c>, <c>Print</c>, ...), <c>Command</c> for a refused or failed change, or <c>Authentication</c>, <c>Account</c>,
