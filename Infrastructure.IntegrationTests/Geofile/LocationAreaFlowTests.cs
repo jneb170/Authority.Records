@@ -61,10 +61,10 @@ public sealed class LocationAreaFlowTests : MasterIndexHarness
         return (await Send(new ActivateAreaVersionCommand(layerId, draft.Version.Id))).Id;
     }
 
-    private async Task<Guid> PlaceAsync(string number, double? longitude, string? zip = "75074")
+    private async Task<Guid> PlaceAsync(string number, double? longitude, string? zip = "75074", Guid? stateId = null)
     {
         var recordNumber = await Send(new CreateLocationCommand(
-            "Main St", "Plano", number, Zip: zip, Kind: LocationKinds.Address,
+            "Main St", "Plano", number, StateId: stateId, Zip: zip, Kind: LocationKinds.Address,
             Latitude: longitude is null ? null : 33.05, Longitude: longitude, CoordinateSource: longitude is null ? null : "Gps"));
         await using var db = CreateDb();
         return await db.Locations.Where(l => l.RecordNumber == recordNumber).Select(l => l.Id).SingleAsync();
@@ -133,6 +133,33 @@ public sealed class LocationAreaFlowTests : MasterIndexHarness
         Assert.Equal((AreaAssignmentMethods.AddressRange, "102"), await AreaAsync(other));
         Assert.Equal((AreaAssignmentMethods.NoCoordinates, null), await AreaAsync(even));
         Assert.True(Assert.Single((await Send(new GetLocationAreasQuery(odd)))!).AddressMatched);
+    }
+
+    /// <summary>There is a Plano in Illinois too, and a table of streets has no column for the state.</summary>
+    [Fact]
+    public async Task A_place_in_another_state_is_in_no_address_range()
+    {
+        // The other agency's item for the state says the same as this one's.
+        Guid texas = await StateAsync(AgencyB, "TX"), illinois = await StateAsync(AgencyB, "IL");
+        Guid here = await PlaceAsync("101", null, stateId: texas), there = await PlaceAsync("103", null, zip: null, stateId: illinois),
+            unsaid = await PlaceAsync("105", null), farAway = await PlaceAsync("107", -88.5, zip: null, stateId: illinois);
+        await InForceAsync(await LayerAsync(), Past, "Main,St,1,199,Both,Plano,,101\n");
+
+        await RunWorkerAsync();
+
+        Assert.Equal((AreaAssignmentMethods.AddressRange, "101"), await AreaAsync(here));
+        Assert.Equal((AreaAssignmentMethods.AddressRange, "101"), await AreaAsync(unsaid));
+        Assert.Equal((AreaAssignmentMethods.NoCoordinates, null), await AreaAsync(there));
+        Assert.Equal((AreaAssignmentMethods.OutsideAreas, null), await AreaAsync(farAway));
+
+        async Task<Guid> StateAsync(Guid agencyId, string code)
+        {
+            var item = new PicklistItem(JurisdictionId, agencyId, PicklistTypes.State, code, code, 1);
+            await using var db = CreateDb();
+            db.PicklistItems.Add(item);
+            await db.SaveChangesAsync();
+            return item.Id;
+        }
     }
 
     /// <summary>D18: a location is the jurisdiction's, so an agency's beats are never written on it.</summary>

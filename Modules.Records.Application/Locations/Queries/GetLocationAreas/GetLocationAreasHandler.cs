@@ -32,7 +32,7 @@ public sealed class GetLocationAreasHandler(IApplicationDbContext db, ITenantPro
         {
             if (AreaLayerVersion.InForceOn(versions[layer.Id], today) is not { } version)
                 continue;
-            var placement = (await new AreaPlacer(db, version.Id).PlaceAsync([place], cancellationToken))[0];
+            var placement = (await new AreaPlacer(db, version).PlaceAsync([place], cancellationToken))[0];
             var area = placement.AreaCode is { } code
                 ? await db.Areas.AsNoTracking().Where(a => a.VersionId == version.Id && a.Code == code)
                     .Select(a => new { a.Name, a.ParentCode }).FirstOrDefaultAsync(cancellationToken)

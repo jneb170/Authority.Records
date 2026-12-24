@@ -68,15 +68,18 @@ public static class AreaWork
         using var system = SystemAccess.Begin();
         var (layersPlaced, queued, written) = (0, 0, 0);
         var failures = new List<AreaWorkFailure>();
-        var inForce = (await InForceAsync(db, jurisdictionId, nowUtc, cancellationToken)).Select(v => (Version: v, Placer: new AreaPlacer(db, v.Id))).ToList();
+        var inForce = await InForceAsync(db, jurisdictionId, nowUtc, cancellationToken);
 
-        foreach (var layer in inForce.Where(l => memory.IsDue(l.Version, nowUtc)))
-            await TryAsync(layer.Version, async () =>
+        // Each with a placer of its own, let go after it: a placer keeps the shapes it has read, and a layer's may be megabytes.
+        foreach (var version in inForce.Where(v => memory.IsDue(v, nowUtc)))
+            await TryAsync(version, async () =>
             {
-                await PlaceAllAsync(layer.Version, layer.Placer);
-                memory.Placed(layer.Version);
+                await PlaceAllAsync(version, new AreaPlacer(db, version));
+                memory.Placed(version);
                 layersPlaced++;
             });
+
+        var placers = inForce.ToDictionary(v => v.Id, v => new AreaPlacer(db, v));
 
         while (true)
         {
@@ -91,8 +94,8 @@ public static class AreaWork
             var ids = rows.Select(r => r.LocationId).Distinct().ToList();
             var places = await Locations(db, jurisdictionId).Where(l => ids.Contains(l.Id)).Select(AreaPlace.OfLocation).ToListAsync(cancellationToken);
             // A layer not placed yet, or that fails here, is placed whole when it is tried again, so its rows need not wait for it.
-            foreach (var layer in inForce.Where(l => memory.HasPlaced(l.Version)))
-                await TryAsync(layer.Version, () => PlaceAsync(layer.Version, layer.Placer, places));
+            foreach (var version in inForce.Where(memory.HasPlaced))
+                await TryAsync(version, () => PlaceAsync(version, placers[version.Id], places));
 
             var done = rows.Select(r => r.Id).ToList();
             queued += await db.AreaWorkQueue.Where(q => done.Contains(q.Id)).ExecuteDeleteAsync(cancellationToken);

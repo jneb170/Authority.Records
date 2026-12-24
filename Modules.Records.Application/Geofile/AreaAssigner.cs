@@ -7,16 +7,17 @@ using Modules.Records.Domain.Entities.Areas;
 namespace Modules.Records.Application.Geofile;
 
 /// <summary>
-/// What of a location says which area it is in: its recorded street, number, city, ZIP code and point, which every reader of the location
-/// is shown. Never a name of the place, its description or a comment, which can hold a protected person's name.
+/// What of a location says which area it is in: its recorded street, number, city, ZIP code, state and point, which every reader of the
+/// location is shown. Never a name of the place, its description or a comment, which can hold a protected person's name.
 /// </summary>
 /// <param name="StreetKey">The street's match key, as an address range has it; so is <paramref name="CityKey"/>.</param>
+/// <param name="StateId">The state's picklist item, of whichever agency recorded it (<see cref="AreaPlacer"/> reads its code).</param>
 public sealed record AreaPlace(
-    Guid LocationId, string? StreetKey, int? StreetNumber, string? CityKey, string? Zip, double? Latitude, double? Longitude)
+    Guid LocationId, string? StreetKey, int? StreetNumber, string? CityKey, string? Zip, double? Latitude, double? Longitude, Guid? StateId = null)
 {
     /// <summary>Read from the location's row.</summary>
     public static readonly Expression<Func<Location, AreaPlace>> OfLocation = l =>
-        new AreaPlace(l.Id, l.StreetKey, l.StreetNumberValue, l.CityKey, l.Zip, l.Latitude, l.Longitude);
+        new AreaPlace(l.Id, l.StreetKey, l.StreetNumberValue, l.CityKey, l.Zip, l.Latitude, l.Longitude, l.StateId);
 }
 
 /// <summary>The numbers of a street that are in an area, as <see cref="AreaAddressRange"/> holds them.</summary>
