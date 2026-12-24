@@ -174,7 +174,7 @@ it('offers each person what they may do, and no secret where the server allows n
 
 describe('the set-up step', () => {
   const stepOf = (connection: Connection, held: Sending | undefined) =>
-    setUpSteps(connection, undefined, traffic(), undefined, held, dateOf).find((s) => s.key === 'sending');
+    setUpSteps(connection, undefined, traffic(), undefined, held, undefined, dateOf).find((s) => s.key === 'sending');
 
   it('is only a connection’s that signs, unknown until it is read, and done once nothing is needed', () => {
     expect(stepOf(aConnection(), undefined)).toBeUndefined();

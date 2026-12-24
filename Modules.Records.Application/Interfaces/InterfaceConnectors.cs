@@ -298,6 +298,9 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
     /// </summary>
     public IReadOnlyList<InterfaceTrigger> Triggers { get; init; } = [];
 
+    /// <summary>A rule of the agency's says whether and when it is sent (<see cref="Triggers"/>).</summary>
+    public bool SentByRule => Direction == InterfaceDirection.Outbound && RecordKind is not null && Triggers.Count > 0;
+
     /// <summary>
     /// The permission that opens what a message of this type carries, besides <c>interface.content</c> (D32: an inbound call's
     /// content takes <c>call.remarks</c>, PR 5a); null for a type that carries nobody's particulars.

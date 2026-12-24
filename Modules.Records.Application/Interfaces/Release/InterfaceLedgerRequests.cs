@@ -188,7 +188,7 @@ internal static class InterfaceLedgerReading
     /// held for an order now is for who may open such a record, and any line about one that is marked as under nondisclosure is for who may see such
     /// a record. One about an order of nondisclosure is a reader's of the register, and one held back
     /// for an order a custodian's who reads it: the line does not say whether the arrest carried the order's mark or only the register
-    /// named it (<see cref="InterfaceReleaseReading.LeavesOutCourtOrders"/>). The dry run, which knows, tells of the mark. Nor is a line shown
+    /// named it (<see cref="InterfaceReleaseReading.LeavesOutCourtOrders"/>). Nor is a line shown
     /// that would repeat the last one such a reader was shown, which would tell of the one between. A sealed record's line that says something
     /// left before is the custodian's alone (D23).
     /// </summary>

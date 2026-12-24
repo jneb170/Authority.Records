@@ -273,9 +273,9 @@ export const navigation: NavSection[] = [
         to: '/region/narrative-templates',
       },
       { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], to: '/admin/users' },
-      { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], href: '/admin/roles' },
-      // What the agency gives the people of each role, and the roles' order (roadmap 3.11 PR 11): React only. It becomes a
-      // part of the Roles screens when they come here (1.3R PR 6).
+      { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], to: '/admin/roles' },
+      // What the agency gives the people of each role, and the roles' order (roadmap 3.11 PR 11): React only, beside the Roles
+      // screens (1.3R PR 6), whose list links to it.
       {
         label: 'Settings by role',
         icon: icon(ListOrdered),

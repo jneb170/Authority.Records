@@ -1,4 +1,6 @@
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Roles;
 
@@ -24,19 +26,19 @@ public static class RestrictedAccessConfirmation
             .ToList();
 
     /// <summary>
-    /// Refuses <paramref name="widened"/> when any of it needs the confirmation and <paramref name="confirmed"/> is false;
-    /// otherwise returns what was confirmed (empty when nothing needed it), which the change's audit row names.
+    /// Refuses a change of <paramref name="agencyId"/> that opens <paramref name="needed"/> when there is any and
+    /// <paramref name="confirmed"/> is false, saying why each restricted permission is kept apart; otherwise returns it (empty
+    /// when nothing needed the confirmation), for the change's audit row.
     /// </summary>
     /// <exception cref="ConfirmationRequiredException">Something needs the confirmation, and the request did not carry it.</exception>
-    public static IReadOnlyList<string> Require(
-        IAgencyModules modules, Guid agencyId, IEnumerable<KeyValuePair<string, PermissionScope>> widened, bool confirmed)
-        => Require(Needed(modules, agencyId, widened), confirmed);
+    public static async Task<IReadOnlyList<string>> RequireAsync(
+        IApplicationDbContext db, Guid agencyId, IReadOnlyList<string> needed, bool confirmed, CancellationToken cancellationToken)
+        => needed.Count > 0 && !confirmed
+            ? throw Refusal(needed, (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).State)
+            : needed;
 
-    /// <summary>
-    /// Refuses a change that opens <paramref name="needed"/> when there is any and <paramref name="confirmed"/> is false;
-    /// otherwise returns it, for the change's audit row.
-    /// </summary>
-    /// <exception cref="ConfirmationRequiredException">Something needs the confirmation, and the request did not carry it.</exception>
-    public static IReadOnlyList<string> Require(IReadOnlyList<string> needed, bool confirmed)
-        => needed.Count > 0 && !confirmed ? throw new ConfirmationRequiredException(needed) : needed;
+    /// <summary>The refusal of a change that opens <paramref name="needed"/>, worded for an agency in <paramref name="state"/>.</summary>
+    internal static ConfirmationRequiredException Refusal(IReadOnlyList<string> needed, StateProfile state)
+        => new(needed, needed.Where(RolePermissions.RestrictedAccess.Contains)
+            .ToDictionary(p => p, p => RestrictedAccessTexts.Of(p, state).Text, StringComparer.Ordinal));
 }

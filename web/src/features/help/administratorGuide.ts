@@ -1,5 +1,5 @@
 // The administrator guide (see guides.ts). Plain words, by task, in the order a new administrator meets them.
-// Labels of the classic pages (Roles, Agency Settings, Logs) are in “quotes”, not bold: the label test reads web/src only,
+// Labels of the classic pages (Agency Settings, Logs) are in “quotes”, not bold: the label test reads web/src only,
 // so check those by hand when such a page changes.
 import type { Guide } from './guides';
 
@@ -52,12 +52,13 @@ export const administratorGuide: Guide = {
       title: 'Set what a role can do',
       steps: [
         'Choose **Roles**, then the role.',
-        'Tick or clear the permissions. Each line says what it allows.',
-        'Choose “Save Changes”. It applies at once to everyone in the role.',
-        'To go back, choose “Use the Default”, then “Save Changes”.',
+        'Under **Permissions**, open a part of the system, or choose **Open all**. Tick or clear the permissions. Each line says what it allows, and some let you choose whose records it reaches.',
+        'Read **What this role lets somebody do**. It follows what you tick.',
+        'Choose **Save**. It applies at once to everyone in the role.',
+        'To go back, choose **Reset to the default**, then **Reset**.',
       ],
       notes: [
-        'A permission marked “Always kept” cannot be removed, so someone can always manage users and roles.',
+        'A permission marked **Always kept** cannot be removed, so someone can always manage users and roles.',
         'You can give a role only permissions you hold yourself.',
         'Some permissions open restricted records. Read each one before you tick it, and give it only to people whose work needs it.',
       ],

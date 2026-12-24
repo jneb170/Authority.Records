@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import {
   attachDiagnostics,
+  createArrest,
   createIncident,
   fillDateTime,
   focusInView,
@@ -9,29 +10,6 @@ import {
   waitUntilSearchable,
   watchForErrors,
 } from './helpers';
-
-/**
- * A draft arrest of this visitor's own, made through the API (the demo seeds only a few arrests, and tests that lock
- * them would meet each other and the axe crawl). The visitor's create quota allows it.
- */
-async function createArrest(page: Page, also: object = {}): Promise<{ id: string; recordNumber: number }> {
-  const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
-    headerName: string;
-    requestToken: string;
-  };
-  const names = (await (await page.request.get('/api/v1/names?NameType=Person&PageSize=50')).json()) as {
-    items: { id: string; dateOfBirth: string | null }[];
-  };
-  // An adult: the newest person may be a juvenile (the demo seeds one), whose arrest asks other custody questions.
-  const adult = names.items.find((n) => n.dateOfBirth && n.dateOfBirth < '2000');
-  expect(adult, 'an adult in the name index').toBeDefined();
-  const response = await page.request.post('/api/v1/arrests', {
-    headers: { [anti.headerName]: anti.requestToken },
-    data: { nameId: adult?.id, arrestedAt: '2026-11-20T14:30:00', ...also },
-  });
-  expect(response.status(), await response.text()).toBe(201);
-  return (await response.json()) as { id: string; recordNumber: number };
-}
 
 async function openArrests(page: Page) {
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Arrests' }).click();

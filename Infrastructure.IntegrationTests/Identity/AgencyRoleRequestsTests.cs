@@ -184,7 +184,11 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CreateAgencyRoleCommand("deputy", null, null, null, false)));
         var stale = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdateAgencyRoleCommand(RoleNames.Officer, "Patrol deputy", null, 0)));
         Assert.Equal(Modules.Records.Application.Roles.Commands.AgencyRoleWriter.ChangedMeanwhile, stale.Message);
-        await Send(new UpdateAgencyRoleCommand(RoleNames.Officer, null, null, version));
+        // Sent back as the code names and describes it, as a form shows it, it keeps nothing of its own either.
+        await Send(new UpdateAgencyRoleCommand(RoleNames.Officer, RoleNames.DisplayName(RoleNames.Officer), PermissionCatalog.DescribeRole(RoleNames.Officer), version));
+        row = await RowAsync(RoleNames.Officer);
+        Assert.Null(row.DisplayName);
+        Assert.Null(row.Description);
         Assert.Equal(RoleNames.DisplayName(RoleNames.Officer), Roles().NameOf(AgencyA, RoleNames.Officer));
 
         var messages = await RoleMessagesAsync("Renamed");
@@ -568,17 +572,5 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         Assert.Contains("the Night sergeant role can't hold", refused.Message);
         Assert.DoesNotContain(AgencyRoleNames.CustomPrefix, refused.Message);
         Assert.Empty(await RoleMessagesAsync("Created"));
-    }
-
-    [Fact]
-    public async Task The_classic_roles_pages_save_takes_a_custom_role_through_the_same_writer()
-    {
-        var made = await Send(new CreateAgencyRoleCommand("Reserve officer", null, null, [new(Permissions.IncidentRead, "agency")], false));
-
-        var version = await Send(new Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand(
-            made.Role, [Permissions.IncidentRead, Permissions.NameRead], made.Version));
-
-        Assert.True(version > made.Version);
-        Assert.Contains(Permissions.NameRead, Roles().For(AgencyA, made.Role));
     }
 }

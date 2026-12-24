@@ -344,6 +344,29 @@ export async function createUserOnUsersScreen(page: Page, user: NewUser): Promis
 }
 
 /**
+ * A draft arrest of the test's own, made through the API (the demo seeds only a few arrests, and tests that lock
+ * them would meet each other and the axe crawl). A visitor's create quota allows it.
+ */
+export async function createArrest(page: Page, also: object = {}): Promise<{ id: string; recordNumber: number }> {
+  const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  const names = (await (await page.request.get('/api/v1/names?NameType=Person&PageSize=50')).json()) as {
+    items: { id: string; dateOfBirth: string | null }[];
+  };
+  // An adult: the newest person may be a juvenile (the demo seeds one), whose arrest asks other custody questions.
+  const adult = names.items.find((n) => n.dateOfBirth && n.dateOfBirth < '2000');
+  expect(adult, 'an adult in the name index').toBeDefined();
+  const response = await page.request.post('/api/v1/arrests', {
+    headers: { [anti.headerName]: anti.requestToken },
+    data: { nameId: adult?.id, arrestedAt: '2026-11-20T14:30:00', ...also },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return (await response.json()) as { id: string; recordNumber: number };
+}
+
+/**
  * A Draft incident of the test's own, so the link does not depend on the seeded reports or their review status. Its
  * description carries a word no other incident has (`token`), so a search finds it and only it, however many incidents
  * exist and however the search orders or caps its results. Letters only: a long run of digits is held back by the
