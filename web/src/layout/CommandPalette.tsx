@@ -1,7 +1,8 @@
 // The command palette (roadmap 2.5): Ctrl+K, or Cmd+K on a Mac, opens a modal with a combobox. Type to filter the screens
 // the navigation offers, or type a record number to open a record of a type with a by-number route (`byNumberTypes`)
 // (the by-number routes; no endpoint of its own), or search all records for what is typed (roadmap 1.14: the search
-// screen, with the term in the history entry's state and its request to run). Arrow keys move through the list, Enter
+// screen, with the term in the history entry's state and its request to run), or go to a section of the record that is
+// open, under "On this screen" (roadmap 1.23 D18). Arrow keys move through the list, Enter
 // opens, Escape closes.
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
@@ -11,7 +12,8 @@ import { ModalOverlay } from './actionSlot';
 import { useAgencySettings } from '../api/agency';
 import { Button } from '../components/Button';
 import { typedSearchState } from '../components/typedSearch';
-import { isMac, isPaletteKey, paletteHint, paletteItems, searchAll } from './paletteItems';
+import { isMac, isPaletteKey, paletteHint, paletteItems, searchAll, type PaletteItem } from './paletteItems';
+import { goToSection, sectionsOnScreen } from './screenSections';
 import { leftToControl, matchesBinding } from './shortcuts';
 import type { NavSection } from './navigation';
 import styles from './CommandPalette.module.css';
@@ -69,20 +71,25 @@ function PaletteBody({
   const [active, setActive] = useState(0);
   const navigate = useNavigate();
   const listId = useId();
-  const items = paletteItems(sections, text);
+  // The open screen's sections as they are now: the palette covers it, so they stay.
+  const [onThisScreen] = useState(sectionsOnScreen);
+  const items = paletteItems(sections, text, onThisScreen);
+  const firstSection = items.findIndex((i) => i.kind === 'section');
+  const afterSections = items.findLastIndex((i) => i.kind === 'section') + 1;
   const current = Math.min(active, items.length - 1);
   const optionId = (i: number) => `${listId}-${i}`;
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    listRef.current?.children[current]?.scrollIntoView?.({ block: 'nearest' });
+    listRef.current?.querySelectorAll('[role="option"]')[current]?.scrollIntoView?.({ block: 'nearest' });
   }, [current]);
 
   const go = (i: number) => {
     const item = items[i];
     if (!item) return;
     onClose();
-    if (item.term !== undefined)
+    if (item.kind === 'section') goToSection(item.sectionId);
+    else if (item.term !== undefined)
       // The term in the entry's state, never the URL (#342); `run` asks the search screen to send it (A7).
       void navigate({
         to: item.to,
@@ -101,6 +108,24 @@ function PaletteBody({
     else return;
     event.preventDefault();
   };
+
+  const option = (item: PaletteItem, i: number) => (
+    // The input keeps focus (aria-activedescendant), as the combobox pattern has it; Enter opens.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
+    <div
+      key={item.key}
+      id={optionId(i)}
+      role="option"
+      aria-selected={i === current}
+      data-active={i === current || undefined}
+      className={styles.option}
+      onClick={() => go(i)}
+      onMouseMove={() => setActive(i)}
+    >
+      {item.label}
+      {item.kind === 'record' && <span className={styles.note}>by number</span>}
+    </div>
+  );
 
   return (
     <>
@@ -132,23 +157,20 @@ function PaletteBody({
         />
       </TextField>
       <div id={listId} ref={listRef} role="listbox" aria-label="Choices" className={styles.list}>
-        {items.map((item, i) => (
-          // The input keeps focus (aria-activedescendant), as the combobox pattern has it; Enter opens.
-          // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
-          <div
-            key={item.key}
-            id={optionId(i)}
-            role="option"
-            aria-selected={i === current}
-            data-active={i === current || undefined}
-            className={styles.option}
-            onClick={() => go(i)}
-            onMouseMove={() => setActive(i)}
-          >
-            {item.label}
-            {item.kind === 'record' && <span className={styles.note}>by number</span>}
-          </div>
-        ))}
+        {firstSection < 0 ? (
+          items.map(option)
+        ) : (
+          <>
+            {items.slice(0, firstSection).map(option)}
+            <div role="group" aria-labelledby={`${listId}-sections`}>
+              <div id={`${listId}-sections`} role="presentation" className={styles.groupTitle}>
+                On this screen
+              </div>
+              {items.slice(firstSection, afterSections).map((item, i) => option(item, firstSection + i))}
+            </div>
+            {items.slice(afterSections).map((item, i) => option(item, afterSections + i))}
+          </>
+        )}
       </div>
       {/* Always mounted, so a screen reader announces the text when it appears. */}
       <p role="status" className={items.length === 0 ? styles.empty : 'sr-only'}>

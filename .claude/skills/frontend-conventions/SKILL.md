@@ -306,7 +306,8 @@ skips `[data-info-tip]`.
   at a profile the run checked; the list may only shrink, so a new screen passes the rules or names, in a new entry,
   the 1.23 PR that clears it. `node --test scripts/demo-browser/*.test.js` tests the rules. Static rules (the three
   breakpoints, no `order` or reversed flex, browser storage, the viewport meta) are `web/src/theme/layoutRules.test.ts`.
-  Playwright's `tablet` and `laptop` projects (touch) run `layout.spec.ts`; a test that depends on the drawer keys on
+  Playwright's touch projects: `phone`, `tablet` and `laptop` run `layout.spec.ts`, `phone` and `tablet` the field
+  tests (`field-*.spec.ts`), `laptop` the keyboard paths; a test that depends on the drawer keys on
   the viewport's width (52 rem and below), not on `isMobile`.
 - CI: the `Front end` job (`.github/workflows/deploy.yml`) lints, typechecks, tests, audits and builds; the
   `Accessibility` workflow (`.github/workflows/a11y.yml`) runs the crawl (desktop and phone: axe and layout; `Layout`:

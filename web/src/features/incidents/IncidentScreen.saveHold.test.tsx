@@ -4,9 +4,10 @@
 // in for, so the test is about the wiring in IncidentScreen alone.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { sectionsOnScreen } from '../../layout/screenSections';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -157,6 +158,37 @@ async function mount(status: string) {
 
 const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
 const form = () => screen.getByRole<HTMLFormElement>('form', { name: 'Incident details' });
+
+describe('the report’s Sections menu (roadmap 1.23 D18)', () => {
+  it('offers the sections on the page in its order, each with a heading that takes the focus', async () => {
+    await mount('None');
+    const sections = sectionsOnScreen();
+    expect(sections.map((s) => s.label)).toEqual([
+      'Report numbers',
+      'When and where',
+      'Officers',
+      'Offenses',
+      'Description',
+      'Narratives',
+      'Attachments',
+      'People',
+      'NIBRS',
+      'Record',
+    ]);
+    for (const { id } of sections) expect(document.getElementById(id)).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('button', { name: 'Sections' })).toBeVisible();
+  });
+
+  it('says how many fields of a section need fixing after a save is refused', async () => {
+    await mount('None');
+    const errors = () => sectionsOnScreen().flatMap((s) => (s.errors ? [[s.label, s.errors]] : []));
+    expect(errors()).toEqual([]);
+    fireEvent.change(screen.getByRole('textbox', { name: /CFS number/ }), { target: { value: '9'.repeat(31) } });
+    form().requestSubmit();
+    await waitFor(() => expect(errors()).toEqual([['Report numbers', 1]]));
+    expect(saveIncident).not.toHaveBeenCalled();
+  });
+});
 
 describe('the report’s Save while a subform holds input', () => {
   it('keeps the incident number read only while the rest of the report is being edited', async () => {
