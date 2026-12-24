@@ -481,7 +481,7 @@ public sealed class RoleAssignmentApiTests(ApiTestHost host) : IClassFixture<Api
 
         // Only what the marker can be, and nothing left out: an empty body would have taken it away.
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync(url, Mark("NonAgency"))).StatusCode);
-        foreach (var body in new object[] { Mark("Sworn"), new { affiliation = 7 }, new { } })
+        foreach (var body in new object[] { Mark("Sworn"), Mark("Agency, NonAgency"), Mark("1"), new { affiliation = 1 }, new { affiliation = 7 }, new { } })
             Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsync(url, body)).StatusCode);
         Assert.Equal("NonAgency", await AffiliationAsync(admin, RolesUrl(target)));
         Assert.Null(await AffiliationAsync(admin, RolesUrl(adminAccount)));
