@@ -65047,7 +65047,7 @@
     },
     "/api/v1/field-contacts": {
       "get": {
-        "description": "Needs fieldcontact.read. person is the first person on the contact and says nothing of others; its name is null for someone not identified, and a pseudonym (nameWithheld) for a victim on a linked incident, or on one a linked arrest is on, whose name you may not see. awaitingReview takes the contacts waiting for a reviewer, deleted the deleted ones for those who may see them. A stop with stop data is shown with the reason for the stop, whose code is stopReason; hasStopData=false takes the stops that hold none.",
+        "description": "Needs fieldcontact.read. person is the first person on the contact and says nothing of others; its name is null for someone not identified, and a pseudonym (nameWithheld) for a victim on a linked incident, or on one a linked arrest or citation is on, whose name you may not see. awaitingReview takes the contacts waiting for a reviewer, deleted the deleted ones for those who may see them. A stop with stop data is shown with the reason for the stop, whose code is stopReason; hasStopData=false takes the stops that hold none.",
         "parameters": [
           {
             "in": "query",
@@ -65224,7 +65224,7 @@
     },
     "/api/v1/field-contacts/export": {
       "post": {
-        "description": "Optional body: the filters of GET /field-contacts; pageNumber and pageSize are ignored, since every matching contact you may see is exported, in the list's columns and with one person on each row. A victim with a pseudonym on a linked incident, or on one a linked arrest is on, is written by it, and their address withheld, whoever exports. The row of a contact restricted as a juvenile's, or whose person was under the agency's adult criminal age then, is withheld and counted in a note. A filter matching more contacts than the agency's ExportMaxRows is a 422 refused, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
+        "description": "Optional body: the filters of GET /field-contacts; pageNumber and pageSize are ignored, since every matching contact you may see is exported, in the list's columns and with one person on each row. A victim with a pseudonym on a linked incident, or on one a linked arrest or citation is on, is written by it, and their address withheld, whoever exports. The row of a contact restricted as a juvenile's, or whose person was under the agency's adult criminal age then, is withheld and counted in a note. A filter matching more contacts than the agency's ExportMaxRows is a 422 refused, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -65524,7 +65524,7 @@
     },
     "/api/v1/field-contacts/{id}/links/{recordType}/{recordId}": {
       "delete": {
-        "description": "recordType is Incident, Arrest or Citation. By whoever may make the tie, with a reason where making it takes one. Refused where a submitted stop has the citation for its legal basis, and from an incident where a victim has a pseudonym and you may not see the name, or from an arrest on one that is why something on the contact is withheld from you (field-contact.pseudonym). A tie to a record you cannot read is a 404, as none is.",
+        "description": "recordType is Incident, Arrest or Citation. By whoever may make the tie, with a reason where making it takes one. Refused where a submitted stop has the citation for its legal basis, and from an incident where a victim has a pseudonym and you may not see the name, or from an arrest or a citation on one that is why something on the contact is withheld from you (field-contact.pseudonym). A tie to a record you cannot read is a 404, as none is.",
         "parameters": [
           {
             "in": "path",

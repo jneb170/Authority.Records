@@ -77,9 +77,10 @@ internal static class ArrestPseudonyms
             if (custodyNames is not null)
                 await JuvenileCustody.LeaveAsync(db, hiding, arrestId, custodyNames, cancellationToken);
             await LeaveNarrativesAsync(db, hiding, left, screens.For(before), narrativeIds, cancellationToken);
-            if (hasContacts && await FieldContactPseudonyms.LeaveIncidentsAsync(db, screens, arrestId, incidentIds, cancellationToken) is { Count: > 0 } holding)
-                throw new DomainException(HeldCode, await db.FieldContacts.AsNoTracking().WhereVisibleTo(db.Access)
-                    .AnyAsync(c => holding.Contains(c.Id) && !c.IsDeleted, cancellationToken) ? ContactHeldMessage : UnseenHeldMessage);
+            if (hasContacts && await FieldContactPseudonyms.LeaveIncidentsAsync(
+                    db, screens, InvolvementOwnerTypes.Arrest, arrestId, incidentIds, cancellationToken) is { Count: > 0 } holding)
+                throw new DomainException(HeldCode,
+                    await FieldContactPseudonyms.ShowsAnyAsync(db, holding, cancellationToken) ? ContactHeldMessage : UnseenHeldMessage);
         }
 
         // No code reads a name in a file, so each is withheld while an incident has a pseudonym: what would withhold one added to the

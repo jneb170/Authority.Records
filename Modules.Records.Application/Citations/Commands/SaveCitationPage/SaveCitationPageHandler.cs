@@ -26,6 +26,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
     private readonly EvidenceLinkHolds? _linkHolds;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
+    private readonly ICurrentUserContext? _currentUser;
 
     public SaveCitationPageHandler(
         IApplicationDbContext dbContext,
@@ -33,12 +34,14 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         IModificationContext modificationContext,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
         ILocalTimeEntryPolicyProvider? entryPolicies = null,
-        EvidenceLinkHolds? linkHolds = null)
+        EvidenceLinkHolds? linkHolds = null,
+        ICurrentUserContext? currentUser = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
         _linkHolds = linkHolds;
+        _currentUser = currentUser;
         // #134: the agency zone, read on every save (no cache), for the UTC and zone columns.
         _agencyTimeZones = agencyTimeZones;
         _entryPolicies = entryPolicies;
@@ -238,8 +241,10 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
 
             // A link to a voided or archived incident stays (the conductor's ruling, IncidentLinkRules); only the links
             // this save removes are asked about.
-            await IncidentLinkRules.EndLinksAsync(_dbContext, _linkHolds, InvolvementOwnerTypes.Citation, citation.Id,
-                linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
+            var incidentsLeft = linksToRemove.Select(l => l.IncidentId).ToList();
+            await IncidentLinkRules.EndLinksAsync(
+                _dbContext, _linkHolds, InvolvementOwnerTypes.Citation, citation.Id, incidentsLeft, cancellationToken);
+            await CitationPseudonyms.LeaveIncidentsAsync(_dbContext, _currentUser, citation.Id, incidentsLeft, cancellationToken);
 
             foreach (var link in linksToRemove)
             {

@@ -229,8 +229,8 @@ public sealed record FieldContactDto
     public string? Narrative { get; init; }
 
     /// <summary>
-    /// The place's detail, the legal basis or the narrative names a victim with a pseudonym on a linked incident, or on a linked arrest's, and is shown with
-    /// their details replaced (roadmap 1.27). Sent back as shown it is kept as recorded; a change of it is refused.
+    /// The place's detail, the legal basis or the narrative names a victim with a pseudonym on a linked incident, or on a linked arrest's or
+    /// citation's, and is shown with their details replaced (roadmap 1.27). Sent back as shown it is kept as recorded; a change of it is refused.
     /// </summary>
     public bool TextWithheld { get; init; }
 
@@ -310,7 +310,7 @@ public sealed record FieldContactPersonDto
     public int? VehicleNumber { get; init; }
 
     /// <summary>
-    /// The person is a victim with a pseudonym in force on an incident the contact, or an arrest it is linked to, is on (roadmap 1.27): the pseudonym,
+    /// The person is a victim with a pseudonym in force on an incident the contact, or an arrest or a citation it is linked to, is on (roadmap 1.27): the pseudonym,
     /// beside the true name for a reader who may see it, or in its place (<see cref="NameWithheld"/>).
     /// </summary>
     public string? Pseudonym { get; init; }
@@ -367,7 +367,7 @@ public sealed record FieldContactActionDto(Guid ActionId, string Value, string L
 /// <param name="RecordType"><c>Incident</c>, <c>Arrest</c> or <c>Citation</c>.</param>
 /// <param name="RecordNumber">Null for a deleted record the reader may not see, whose tie is there only to be taken away.</param>
 /// <param name="Number">The record's own number, as printed on it.</param>
-/// <param name="HeldByPseudonym">A victim on the incident has a pseudonym and the reader may not see the true name, or the link to the arrest is why something on the contact is withheld from them, so it is not theirs to take away.</param>
+/// <param name="HeldByPseudonym">A victim on the incident has a pseudonym and the reader may not see the true name, or the link to the arrest or citation is why something on the contact is withheld from them, so it is not theirs to take away.</param>
 public sealed record FieldContactLinkDto(
     string RecordType, Guid RecordId, long? RecordNumber, string? Number, bool IsDeleted, DateTime LinkedAtUtc, bool HeldByPseudonym);
 

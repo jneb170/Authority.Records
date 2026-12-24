@@ -43,8 +43,8 @@ internal sealed record AuditRowRecords(
 /// A row is tied to an incident when it names it (as its subject, stamped on it, or by id in its payload), is about a part of
 /// it (a case, a filing, a narrative, a person on it, a photo, a release copy of it, a victim's pseudonym on it), is about
 /// a part of an arrest linked to it (a person, a narrative or a vehicle on the arrest), which the screens show under the
-/// arrest's incidents, or names a field contact linked to it or to such an arrest (roadmap 1.17), whose own screen shows its texts and
-/// the reasons typed on it under the incident's pseudonyms. An arrest's and a citation's own rows keep their text unless they name the
+/// arrest's incidents, or names a field contact linked to it, to such an arrest or to a citation on it (roadmap 1.17), whose own screen
+/// shows its texts and the reasons typed on it under the incident's pseudonyms. An arrest's and a citation's own rows keep their text unless they name the
 /// incident (an arrest created for it, a link to it), as their own screens keep the true name (the owner's rulings of
 /// 7 December 2026). The rows about name records are withheld together, whichever name they are about
 /// (<see cref="WithholdsNameRows"/>, <see cref="AuditLogNameRows"/>).
@@ -235,7 +235,7 @@ internal sealed class AuditLogPseudonyms
 
     /// <summary>
     /// As <see cref="IncidentsOfArrestsAsync"/>, for the incidents each id is shown under as a field contact: those it is linked to, and
-    /// those of the arrests it is linked to (<see cref="PrintPseudonyms.IncidentsOfContactsAsync"/>).
+    /// those of the arrests and citations it is linked to (<see cref="PrintPseudonyms.IncidentsOfLinksAsync"/>).
     /// </summary>
     private static async Task<ILookup<Guid, Guid>> IncidentsOfFieldContactsAsync(
         IApplicationDbContext db, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
@@ -244,11 +244,23 @@ internal sealed class AuditLogPseudonyms
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
             .Where(c => ids.Contains(c.Id))
             .SelectMany(c => c.Links, (c, l) => new { c.Id, l.RecordType, l.RecordId })
-            .Where(l => l.RecordType == InvolvementOwnerTypes.Incident || l.RecordType == InvolvementOwnerTypes.Arrest)
             .ToListAsync(cancellationToken);
-        var arrests = await IncidentsOfArrestsAsync(
-            db, links.Where(l => l.RecordType == InvolvementOwnerTypes.Arrest).Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
-        return links.SelectMany(l => l.RecordType == InvolvementOwnerTypes.Arrest ? arrests[l.RecordId] : [l.RecordId], (l, incident) => (l.Id, incident))
+        List<Guid> To(string recordType) => links.Where(l => l.RecordType == recordType).Select(l => l.RecordId).Distinct().ToList();
+        var arrests = await IncidentsOfArrestsAsync(db, To(InvolvementOwnerTypes.Arrest), cancellationToken);
+        var cited = To(InvolvementOwnerTypes.Citation);
+        var citations = (await db.IncidentCitationLinks.AsNoTracking()
+                .IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                .Where(l => cited.Contains(l.CitationId))
+                .Select(l => new { l.CitationId, l.IncidentId })
+                .ToListAsync(cancellationToken))
+            .ToLookup(l => l.CitationId, l => l.IncidentId);
+        return links.SelectMany(l => l.RecordType switch
+            {
+                InvolvementOwnerTypes.Incident => [l.RecordId],
+                InvolvementOwnerTypes.Arrest => arrests[l.RecordId],
+                InvolvementOwnerTypes.Citation => citations[l.RecordId],
+                _ => (IEnumerable<Guid>)[],
+            }, (l, incident) => (l.Id, incident))
             .ToLookup(l => l.Id, l => l.incident);
     }
 }

@@ -22,8 +22,8 @@ namespace Modules.Records.Application.FieldContacts;
 /// by page, so the file holds the contacts the caller sees on the page and no other, one person on each row and nothing of
 /// anyone else. A search is not exported: only the list.
 /// <para>
-/// As in every file that leaves (1.19, D26), a victim with a pseudonym in force on a linked incident, or on a linked arrest's, is written by it, and
-/// their address withheld, whoever exports; and a juvenile's row is withheld and counted.
+/// As in every file that leaves (1.19, D26), a victim with a pseudonym in force on a linked incident, or on a linked arrest's or citation's,
+/// is written by it, and their address withheld, whoever exports; and a juvenile's row is withheld and counted.
 /// </para>
 /// </summary>
 /// <param name="Query">The list's filters; its page number and size are ignored.</param>
