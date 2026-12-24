@@ -116,8 +116,9 @@ public static class OutputApiEndpoints
             .WithSummary("Export the names list, as filtered and sorted, to CSV")
             .WithDescription("The names list's filters; like the list endpoint, no licence-number filter. No SSN or licence number is exported. " +
                 ExportNotes + " `page` and `pageSize` are ignored.");
-        Export(api.MapPost("/locations/export", (LocationListParameters? body, ISender sender, CancellationToken ct) =>
-                CsvAsync(sender, new ExportLocationListCommand(ToQuery(body ?? new LocationListParameters())), ct)), tag)
+        Export(api.MapPost("/locations/export", (LocationSearchRequest? body, ISender sender, CancellationToken ct) =>
+                // The page is ignored: an export reads every page.
+                CsvAsync(sender, new ExportLocationListCommand((body ?? new()).ToQuery() with { PageNumber = 1, PageSize = ListPaging.DefaultPageSize }), ct)), tag)
             .WithSummary("Export the locations list, as filtered and sorted, to CSV")
             .WithDescription(ExportNotes + " `page` and `pageSize` are ignored.");
         Export(api.MapPost("/cases/export", (CaseExportRequest? body, ISender sender, CancellationToken ct) =>
@@ -205,10 +206,6 @@ public static class OutputApiEndpoints
 
     private static GetNamesPageQuery ToQuery(NameListParameters p) => new(
         p.ToCriteria(), p.Sort ?? NameListSortFields.RecordNumber, p.Descending ?? true);
-
-    private static GetLocationsPageQuery ToQuery(LocationListParameters p) => new(
-        Blank(p.AddressContains), Blank(p.City), p.StateId, Blank(p.Zip), Blank(p.CommonPlaceName),
-        p.Sort ?? LocationListSortFields.RecordNumber, p.Descending ?? true);
 
     internal static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

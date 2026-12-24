@@ -4,7 +4,9 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Search.Sources;
 
@@ -16,7 +18,9 @@ namespace Modules.Records.Application.Search.Sources;
 /// jurisdiction's items first and matches the location's id columns or, as a whole word, the street name, city or place
 /// name as typed ("East" does not find a street name stored as "E 14th St" without the ids). Any other word matches the street name, city or place name,
 /// lower-cased: contained, or for one or two characters the start of a word (A5). A term of digits alone is also the
-/// record number. Through the read model's <c>WhereVisibleTo</c> and the jurisdiction. Ranked: the record number, the
+/// record number. A word is looked for in an intersection's second street and in the place's other names too, by their match
+/// keys (roadmap 1.12 PR 4); a protected person's own place is not found by a name of theirs (<see cref="PlaceNameScreen"/>).
+/// Through the read model's <c>WhereVisibleTo</c> and the jurisdiction. Ranked: the record number, the
 /// street name typed, a street name beginning with it, then by street.
 /// </summary>
 internal sealed class LocationSearchSource : ISearchSource
@@ -36,7 +40,7 @@ internal sealed class LocationSearchSource : ISearchSource
             query = query.Where(l => l.JurisdictionId == jurisdictionId && l.RecordNumber == number);
         else
         {
-            var tests = await WordTestsAsync(context.Db, jurisdictionId, term.Words, cancellationToken);
+            var tests = await WordTestsAsync(context.Db, jurisdictionId, term.Words, context.PlaceNames, cancellationToken);
             if (term.RecordNumber is not null)
             {
                 // Digits alone are one word: the record number, or that word as a street number or ZIP code.
@@ -80,7 +84,9 @@ internal sealed class LocationSearchSource : ISearchSource
             .ToListAsync(cancellationToken);
         var dtos = (await LocationAddressFormatter.ToDtosAsync(context.Db, context.JurisdictionId, rows, cancellationToken))
             .ToDictionary(l => l.Id);
-        var textWords = context.Term.Words.Where(w => !w.All(char.IsAsciiDigit)).Select(SearchText.Lower).ToList();
+        context.PlaceNames.Shown(dtos.Keys);
+        var textWords = context.Term.Words.Where(w => !w.All(char.IsAsciiDigit)).Select(LocationMatchKeyBuilder.Text).OfType<string>().ToList();
+        static bool Holds(string? text, string word) => LocationMatchKeyBuilder.Text(text)?.Contains(word, StringComparison.Ordinal) == true;
 
         return ids.Where(dtos.ContainsKey).Select(id => dtos[id]).Select(l =>
         {
@@ -90,9 +96,11 @@ internal sealed class LocationSearchSource : ISearchSource
             var cityZip = string.Join(' ', new[] { l.City, l.Zip }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()));
             // A named place's title already begins with its name (roadmap 1.12).
             var said = place == title || l.Kind == LocationKinds.NamedPlace;
-            var details = new[] { said ? null : place, cityZip }.Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d!).ToList();
+            // Another of its names, where only that says why it was found.
+            var other = l.PlaceNames.Skip(1).FirstOrDefault(n => textWords.Any(w => Holds(n, w) && !Holds($"{title} {place} {cityZip}", w)));
+            var details = new[] { said ? null : place, other, cityZip }.Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d!).ToList();
             var matchedOn = l.RecordNumber == context.Term.RecordNumber ? "Record number"
-                : place is not null && textWords.Count > 0 && textWords.All(w => SearchText.Lower(place).Contains(w, StringComparison.Ordinal))
+                : textWords.Count > 0 && l.PlaceNames.Any(n => textWords.All(w => Holds(n, w)))
                     ? "Place name"
                     : "Address";
             return new SearchResultItemDto(Kind, l.Id, l.RecordNumber, title, details, null, null, matchedOn);
@@ -104,7 +112,7 @@ internal sealed class LocationSearchSource : ISearchSource
     /// digit. The search of field contacts by an address (roadmap 1.17 PR 4c) reads its words by the same tests.
     /// </summary>
     internal static async Task<List<Expression<Func<LocationReadModel, bool>>>> WordTestsAsync(
-        IApplicationDbContext db, Guid jurisdictionId, IEnumerable<string> typed, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid jurisdictionId, IEnumerable<string> typed, PlaceNameScreen placeNames, CancellationToken cancellationToken)
     {
         var words = typed.Select(AddressWords.Clean).Where(w => w.Any(char.IsLetterOrDigit)).ToList();
         var items = await AddressItemsAsync(db, jurisdictionId, words, cancellationToken);
@@ -144,7 +152,12 @@ internal sealed class LocationSearchSource : ISearchSource
             // A4's "failing that, the text": a direction or street type is matched in the text as a whole word, so "S"
             // finds neither 100 N Main St by its city (San Antonio) nor by a street word (Sunset), while "North Richland
             // Hills", "St Paul" and "Highway 75" are found by the words they hold, whatever ids the location has.
-            branches.AddRange(directions.Count == 0 && streetTypes.Count == 0 ? TextBranches(word) : WholeWordBranches(word));
+            var wholeWord = directions.Count > 0 || streetTypes.Count > 0;
+            branches.AddRange(wholeWord ? WholeWordBranches(word) : TextBranches(word));
+            branches.Add(placeNames.ByName(InFirstPlaceName(word, wholeWord)));
+            branches.AddRange(CrossStreetBranches(word, wholeWord));
+            if (await NamedByKeyAsync(db, jurisdictionId, word, wholeWord, cancellationToken) is { Count: > 0 } known)
+                branches.Add(placeNames.ByName(l => known.Contains(l.Id)));
             tests.Add(SearchPredicates.Any(branches));
         }
 
@@ -152,17 +165,16 @@ internal sealed class LocationSearchSource : ISearchSource
     }
 
     /// <summary>
-    /// The word in the street name, city or place name, lower-cased: contained when it has three or more characters and
+    /// The word in the street name or city, lower-cased: contained when it has three or more characters and
     /// is not digits alone, else only as the start of a word (A5; digits alone as a numbered route's number).
     /// </summary>
     private static IEnumerable<Expression<Func<LocationReadModel, bool>>> TextBranches(string word)
     {
-        if (word.Length >= 3 && !word.All(char.IsAsciiDigit))
+        if (IsContained(word))
         {
             var contains = SearchText.ContainsLowered(word);
             yield return l => EF.Functions.Like(l.StreetAddress.ToLower(), contains, SearchText.Escape);
             yield return l => EF.Functions.Like(l.City.ToLower(), contains, SearchText.Escape);
-            yield return l => l.CommonPlaceName != null && EF.Functions.Like(l.CommonPlaceName.ToLower(), contains, SearchText.Escape);
             yield break;
         }
 
@@ -173,13 +185,73 @@ internal sealed class LocationSearchSource : ISearchSource
         if (!word.All(char.IsAsciiDigit))
             yield return l => EF.Functions.Like(l.City.ToLower(), start, SearchText.Escape)
                               || EF.Functions.Like(l.City.ToLower(), afterSpace, SearchText.Escape);
-        yield return l => l.CommonPlaceName != null
-                          && (EF.Functions.Like(l.CommonPlaceName.ToLower(), start, SearchText.Escape)
-                              || EF.Functions.Like(l.CommonPlaceName.ToLower(), afterSpace, SearchText.Escape));
+    }
+
+    /// <summary>The word in the text of the place's first name.</summary>
+    private static Expression<Func<LocationReadModel, bool>> InFirstPlaceName(string word, bool wholeWord) =>
+        SearchPredicates.Any(PlaceNamePatterns(word, wholeWord)
+            .Select(pattern => (Expression<Func<LocationReadModel, bool>>)(l =>
+                l.CommonPlaceName != null && EF.Functions.Like(l.CommonPlaceName.ToLower(), pattern, SearchText.Escape)))
+            .ToList());
+
+    /// <summary>The LIKE patterns of a word in a place name as typed, lower-cased: where <see cref="WholeWordBranches"/> or <see cref="TextBranches"/> looks for it.</summary>
+    private static IReadOnlyList<string> PlaceNamePatterns(string word, bool wholeWord)
+    {
+        var escaped = SearchText.EscapeLike(SearchText.Lower(word));
+        return wholeWord ? [escaped, $"{escaped} %", $"{escaped}.%", $"% {escaped}", $"% {escaped} %", $"% {escaped}.%"]
+            : IsContained(word) ? [SearchText.ContainsLowered(word)]
+            : [SearchText.StartsWithLowered(word), SearchPredicates.AfterSpaceLowered(word)];
+    }
+
+    /// <summary>Whether a word is looked for anywhere in the text (A5), or else only as the start of a word.</summary>
+    private static bool IsContained(string word) => word.Length >= 3 && !word.All(char.IsAsciiDigit);
+
+    /// <summary>
+    /// The word in an intersection's second street, by its match key: a direction or street type as a whole word, which the key holds
+    /// as its abbreviation where it is one, and any other as <see cref="TextBranches"/> looks for it.
+    /// </summary>
+    private static IEnumerable<Expression<Func<LocationReadModel, bool>>> CrossStreetBranches(string word, bool wholeWord)
+    {
+        var standard = AddressWords.DirectionForms(word).Concat(AddressWords.StreetTypeForms(word)).FirstOrDefault();
+        foreach (var pattern in KeyPatterns(word, wholeWord).Union(standard is null ? [] : KeyPatterns(standard, wholeWord: true)))
+            yield return l => l.CrossStreetKey != null && EF.Functions.Like(l.CrossStreetKey, pattern, SearchText.Escape);
     }
 
     /// <summary>
-    /// The word as a whole word of the street name, city or place name, lower-cased: the whole text, or a word of it
+    /// The locations one of whose names has the word by its key and not by the first name's text, which is a test of its own
+    /// (<see cref="InFirstPlaceName"/>): the names after the first, and a first one with a mark in the word or before it ("Wendy's" by
+    /// "wendys", "Food-Court" by "court"). Read first, as ids, so that this stays a branch the read model's own index serves; few places
+    /// have such a name.
+    /// </summary>
+    private static async Task<IReadOnlyCollection<Guid>> NamedByKeyAsync(
+        IApplicationDbContext db, Guid jurisdictionId, string word, bool wholeWord, CancellationToken cancellationToken)
+    {
+        var tests = KeyPatterns(word, wholeWord)
+            .Select(pattern => (Expression<Func<LocationPlaceName, bool>>)(n => n.NameKey != null && EF.Functions.Like(n.NameKey, pattern, SearchText.Escape)))
+            .ToList();
+        if (tests.Count == 0)
+            return [];
+        var named = db.LocationPlaceNames.AsNoTracking().Where(n => n.JurisdictionId == jurisdictionId).Where(SearchPredicates.Any(tests));
+        foreach (var asTyped in PlaceNamePatterns(word, wholeWord))
+            named = named.Where(n => n.SortOrder > 0 || !EF.Functions.Like(n.Name.ToLower(), asTyped, SearchText.Escape));
+        return await named
+            .Select(n => n.LocationId).Distinct()
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>The LIKE patterns of a word in a match key (<see cref="LocationMatchKeyBuilder.Text"/>), whose words single spaces part.</summary>
+    private static IReadOnlyList<string> KeyPatterns(string word, bool wholeWord)
+    {
+        if (LocationMatchKeyBuilder.Text(word) is not { } key)
+            return [];
+        var escaped = SearchText.EscapeLike(key);
+        return wholeWord ? [escaped, $"{escaped} %", $"% {escaped}", $"% {escaped} %"]
+            : IsContained(word) ? [$"%{escaped}%"]
+            : [$"{escaped}%", $"% {escaped}%"];
+    }
+
+    /// <summary>
+    /// The word as a whole word of the street name or city, lower-cased: the whole text, or a word of it
     /// between the text's ends, spaces and a period after it ("St. Paul").
     /// </summary>
     private static IEnumerable<Expression<Func<LocationReadModel, bool>>> WholeWordBranches(string word)
@@ -200,13 +272,6 @@ internal sealed class LocationSearchSource : ISearchSource
                           || EF.Functions.Like(l.City.ToLower(), last, SearchText.Escape)
                           || EF.Functions.Like(l.City.ToLower(), middle, SearchText.Escape)
                           || EF.Functions.Like(l.City.ToLower(), middleDot, SearchText.Escape);
-        yield return l => l.CommonPlaceName != null
-                          && (l.CommonPlaceName.ToLower() == exact
-                              || EF.Functions.Like(l.CommonPlaceName.ToLower(), first, SearchText.Escape)
-                              || EF.Functions.Like(l.CommonPlaceName.ToLower(), firstDot, SearchText.Escape)
-                              || EF.Functions.Like(l.CommonPlaceName.ToLower(), last, SearchText.Escape)
-                              || EF.Functions.Like(l.CommonPlaceName.ToLower(), middle, SearchText.Escape)
-                              || EF.Functions.Like(l.CommonPlaceName.ToLower(), middleDot, SearchText.Escape));
     }
 
     /// <summary>

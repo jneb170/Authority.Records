@@ -291,22 +291,26 @@ public static class ReleaseSpanFinder
     /// (about 11 m; a point recorded with fewer is found as it was recorded). Either number can come first, with zeros before it
     /// ("097.7431"), and the signs, a degree sign, a hemisphere, a label, a line end or a map link's "%2C" can stand between them
     /// ("Lat 30.2672\nLong -97.7431", "30.2672° N, 97.7431° W"): two such numbers are no coincidence. Where they are so round that they
-    /// could be ("30.5, -97"), only a pair that reads as a point is found: with its signs, or with both hemispheres ("30.5 N, 97 W").
+    /// could be ("30.5, -97"), only a pair that reads as a point is found: with its signs, or with both hemispheres, each after or before
+    /// its number ("30.5 N, 97 W", "N 30.5 / W 97").
     /// </summary>
     private static IEnumerable<Regex> PointPatterns(string term, double latitude, double longitude)
     {
         // A run of spaces counts as one, and nothing here can be read in two ways, so no text makes the search slow.
         const string Near = @"(?>\s+|%[0-9A-F]{2}|![34]d|[^\d\s]){1,60}?";
         const string Label = @"(?:(?:LAT(?:ITUDE)?|LON(?:GITUDE|G)?|LNG)(?>[\s.:=]+))?";
-        const string Beside = @"(?:(?>\s*)\u00b0)?(?:(?>\s*)(?:NORTH|SOUTH|EAST|WEST|[NSEW])(?!\p{L}))?\.?(?>[\s,]+)" + Label;
+        // A masculine ordinal is typed for a degree sign.
+        const string Degree = @"(?:(?>\s*)(?:[\u00b0\u00ba]|DEG(?:REES?)?\.?))?";
+        const string Beside = Degree + @"(?:(?>\s*)(?:NORTH|SOUTH|EAST|WEST|[NSEW])(?!\p{L}))?\.?(?>[\s,;/|]+)" + Label;
+        const string Between = @"(?>[\s,.;/|\u2013\u2014-]*)(?:AND(?>\s+))?" + Label;
 
         foreach (var asWritten in NamePatterns(term))
             yield return asWritten;
         var (lat, latDecimals) = DegreeForms(latitude);
         var (lng, lngDecimals) = DegreeForms(longitude);
         var isTelling = latDecimals + lngDecimals >= GeoCoordinates.Decimals;
-        var ofLatitude = Hemisphere(latitude < 0 ? "S(?:OUTH)?" : "N(?:ORTH)?");
-        var ofLongitude = Hemisphere(longitude < 0 ? "W(?:EST)?" : "E(?:AST)?");
+        var ofLatitude = latitude < 0 ? "S(?:OUTH)?" : "N(?:ORTH)?";
+        var ofLongitude = longitude < 0 ? "W(?:EST)?" : "E(?:AST)?";
         yield return Pair((latitude, lat, ofLatitude), (longitude, lng, ofLongitude));
         yield return Pair((longitude, lng, ofLongitude), (latitude, lat, ofLatitude));
 
@@ -315,11 +319,12 @@ public static class ReleaseSpanFinder
             @"(?:(?<!\d)|(?<=%[0-9A-F]{2}))"
             + (isTelling ? $"[-+]?0*{first.Forms}{Near}0*{second.Forms}"
                 : $"(?:{Sign(first.Degrees)}0*{first.Forms}{Beside}{Sign(second.Degrees)}0*{second.Forms}"
-                    + $@"|0*{first.Forms}{first.Hemisphere}(?>[\s,.]+){Label}0*{second.Forms}{second.Hemisphere})"),
+                    + $@"|{InHemisphere(first.Forms, first.Hemisphere)}{Between}{InHemisphere(second.Forms, second.Hemisphere)}(?!\p{{L}}))"),
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
 
         static string Sign(double degrees) => degrees < 0 ? @"[-\u2212\u2013]" : @"\+?";
-        static string Hemisphere(string word) => $@"(?>\s*)\u00b0?(?>\s*){word}(?!\p{{L}})";
+        static string InHemisphere(string forms, string hemisphere) =>
+            $@"(?:(?<!\p{{L}}){hemisphere}(?>[\s.:]*)0*{forms}{Degree}|0*{forms}{Degree}(?>\s*){hemisphere}(?!\p{{L}}))";
     }
 
     /// <summary>The ways one of a point's numbers is written, without its sign, and how many decimals it is recorded with.</summary>

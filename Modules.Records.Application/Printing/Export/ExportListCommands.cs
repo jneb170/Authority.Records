@@ -465,13 +465,25 @@ public sealed class ExportLocationListHandler(ISender sender, IApplicationDbCont
     public async Task<CsvExport> Handle(ExportLocationListCommand request, CancellationToken cancellationToken)
     {
         var q = request.Query;
-        var description = ExportShapes.Describe(
-            ("address contains", q.AddressContains), ("city", q.City), ("state", q.StateId), ("ZIP", q.Zip),
-            ("common place", q.CommonPlaceName)) + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
+        // Where the list showed a place named for a protected person (1.12 PR 4), what was typed can be that name: the log says that an
+        // address or a place's name was searched, never which. A point is where someone looked, not a value to keep: only its radius.
+        string Description(bool nameWithheld)
+        {
+            (string, object?) Typed(string label, string searched, string? text) =>
+                nameWithheld ? (searched, string.IsNullOrWhiteSpace(text) ? null : true) : (label, text);
+            return ExportShapes.Describe(
+                ("kind", q.Kind), Typed("address contains", "address search", q.AddressContains),
+                ("street number from", q.StreetNumberFrom), ("street number to", q.StreetNumberTo),
+                Typed("cross street", "cross street search", q.CrossStreetContains), Typed("city", "city search", q.City),
+                ("state", q.StateId), Typed("ZIP", "ZIP search", q.Zip), Typed("common place", "common place search", q.CommonPlaceName),
+                Typed("place name", "place name search", q.PlaceName),
+                ("near a point, within meters", q.NearLatitude is null ? null : q.RadiusMeters))
+                + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
+        }
 
         return await Exporter.ExportAsync(ExportShapes.Locations(),
             (s, page, ct) => s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize }, ct),
-            description, cancellationToken);
+            Description(nameWithheld: false), cancellationToken, withheldFilterDescription: Description(nameWithheld: true));
     }
 }
 

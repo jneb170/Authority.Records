@@ -6,6 +6,8 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtectedNames;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
+using Modules.Records.Application.Locations.Queries.SearchLocations;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
@@ -22,7 +24,7 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 
 /// <summary>
 /// The audit log's rows about a name record (a person, an organization): the name, a merge, a possible duplicate or a proposed
-/// update of it, a file or a photo on it; and every search of the name index, whatever it found. To a reader who may not see
+/// update of it, a file or a photo on it; and every search of the name index or the location index, whatever it found. To a reader who may not see
 /// every protected victim's true name (<see cref="AuditLogPseudonyms.WithholdsNameRows"/>), each keeps who did what and when,
 /// with its record's number where it has one, and its text is withheld (roadmap 1.27; the owner's ruling of 22 December 2026).
 /// </summary>
@@ -56,13 +58,16 @@ internal static class AuditLogNameRows
     /// The searches and lists of the name index (<c>NameRowTests</c> holds them to those there are). What was typed is a person's
     /// name, and one that leaves a protected victim out for its caller finds nothing, or a record of another type first, where it
     /// would have found any other name: so each is a row about names whatever it returned. The search of the field contacts is
-    /// one: it finds people as these do, and by a plate or a place it is a row like its others.
+    /// one: it finds people as these do, and by a plate or a place it is a row like its others. So is a search of the locations
+    /// (roadmap 1.12 PR 4): a place can be named for who lives there, and one named for a protected victim keeps what a holder typed as
+    /// its token alone and is left out for others, so what the row says of any other place would mark it.
     /// </summary>
     internal static readonly string[] NameLookups =
     [
         nameof(SearchAllQuery), nameof(GetNamesPageQuery), nameof(SearchNamesQuery), nameof(GetNamesByJurisdictionQuery),
         nameof(FindNameMatchesQuery), nameof(GetNameDuplicateCandidatesQuery), nameof(ExportNameListCommand),
         nameof(SearchFieldContactsQuery),
+        nameof(GetLocationsPageQuery), nameof(SearchLocationsQuery), nameof(ExportLocationListCommand),
     ];
 
     /// <summary>
@@ -112,7 +117,10 @@ internal static class AuditLogNameRows
     /// <summary>How a payload names a name as the owner of a file or photo, and as the subject of a print or download.</summary>
     private const string OwnedByAName = "\"OwnerType\":\"" + AuditSubjects.Name + "\"";
     private const string OutputOfAName = "\"SubjectRecordType\":\"" + AuditSubjects.Name + "\"";
+
+    /// <summary>The output of an exported list of names, or of locations: it says what was typed to filter the list.</summary>
     private const string OutputOfTheNameList = "\"OutputType\":\"" + RecordOutputs.NameList + "\"";
+    private const string OutputOfTheLocationList = "\"OutputType\":\"" + RecordOutputs.LocationList + "\"";
 
     /// <summary><paramref name="query"/> without the rows about a name: for a filter that would say what one holds.</summary>
     public static IQueryable<AuditLogReadModel> LeftOutOf(IApplicationDbContext db, IQueryable<AuditLogReadModel> query)
@@ -166,8 +174,8 @@ internal static class AuditLogNameRows
     public static Expression<Func<AuditLogReadModel, bool>> AboutAName(IApplicationDbContext db) => AboutAName(FilesOnNames(db));
 
     /// <summary>
-    /// A row about a name: typed as one or as a part of one, a photo of a person included; a lookup of the name index, or its
-    /// list exported; a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>); about a file on one; saying that a name owns or is the subject of what it is about; or, for a refused
+    /// A row about a name: typed as one or as a part of one, a photo of a person included; a lookup of the name or the location
+    /// index, or its list exported; a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>); about a file on one; saying that a name owns or is the subject of what it is about; or, for a refused
     /// change or a comparison, listing a name among its records. A list of other records is theirs, though it was asked for by
     /// a person's name.
     /// </summary>
@@ -185,6 +193,7 @@ internal static class AuditLogNameRows
                     || x.Payload.Contains(OwnedByAName)
                     || x.Payload.Contains(OutputOfAName)
                     || x.Payload.Contains(OutputOfTheNameList)
+                    || x.Payload.Contains(OutputOfTheLocationList)
                     || x.Subjects.Any(s => s.RecordType == AuditSubjects.Name && (s.RecordId == null || x.Category == AuditCategories.Command))));
     }
 }

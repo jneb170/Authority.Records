@@ -563,21 +563,39 @@ internal sealed class PrintPseudonyms
         }
     }
 
-    /// <summary>The words of a compound name part that name the person by themselves ("GARCIA" and "LOPEZ" of "Garcia Lopez"); none of a part of one word.</summary>
-    internal static IEnumerable<string> WordsWithin(string? part) =>
-        Words(part).ToList() is { Count: > 1 } words
-            ? words.Where(w => w.Length >= 4 && !NotNameWords.Contains(w) && !PlaceholderWords.Contains(w)
-                && !(DescribingWords.Contains(w) && words.Any(PlaceholderWords.Contains)))
-            : [];
+    /// <summary>
+    /// The words of a compound name part that name the person by themselves ("GARCIA" and "LOPEZ" of "Garcia Lopez"); none of a part of one word.
+    /// One of two or three letters is not among them, because in running text it is mostly an ordinary word: see <see cref="AllWordsWithin"/>.
+    /// </summary>
+    internal static IEnumerable<string> WordsWithin(string? part) => AllWordsWithin(part).Where(w => w.Length >= 4);
+
+    /// <summary>The same with the short ones ("KIM" of "Kim-Nguyen"), for a text as short as a place's name.</summary>
+    internal static IEnumerable<string> AllWordsWithin(string? part)
+    {
+        var words = Words(part).ToList();
+        if (words.Count < 2)
+            return [];
+        // Person is also a surname, which a hyphen joins to another ("Person-Williams"); "Unknown Person" and "Person-1" are nobody's.
+        var isSurname = words.Count(PlaceholderWords.Contains) == 1
+            && part!.Split([' ', '\t', ','], StringSplitOptions.RemoveEmptyEntries).Select(joined => Words(joined).ToList())
+                .Any(joined => joined.Contains("PERSON") && joined.Any(IsAnotherName));
+        return words.Where(w => w.Length > 1 && !NotNameWords.Contains(w) && (!PlaceholderWords.Contains(w) || (isSurname && w == "PERSON"))
+            && !(DescribingWords.Contains(w) && words.Any(PlaceholderWords.Contains)));
+
+        static bool IsAnotherName(string word) => word.Length > 1 && word.All(c => char.IsLetter(c) || c == '\'')
+            && !PlaceholderWords.Contains(word) && !DescribingWords.Contains(word) && !NotNameWords.Contains(word);
+    }
 
     /// <summary>
     /// Words of a compound name part that are never a term alone, because they are also ordinary words or name to nobody in
-    /// particular: particles ("Van Der", "Del", "De La", "Santa") and suffixes ("Jr", "III"). Only words of four letters or
-    /// more are looked at, so the shorter ones ("Rio", "Ann") are not terms either.
+    /// particular: particles ("Van Der", "Del", "De La", "Santa") and suffixes ("Jr", "III"). The short ones are here for a place's
+    /// name; in running text no word of fewer than four letters is a term, "Ann" and "Rio" neither.
     /// </summary>
     private static readonly IReadOnlySet<string> NotNameWords = new HashSet<string>(StringComparer.Ordinal)
     {
         "SANTA", "SANTO", "SAINT", "VANDER", "VANDE", "DELLA", "DELLE", "DELLO", "BINTI", "MAC", "JUNIOR", "SENIOR",
+        "DE", "DEL", "LA", "LAS", "LE", "LES", "LO", "LOS", "EL", "AL", "SAN", "SAO", "ST", "STE", "VAN", "VON", "DEN", "DER", "TEN", "TER", "TE",
+        "DA", "DAS", "DI", "DO", "DOS", "DU", "MC", "AP", "BIN", "IBN", "ABU", "OF", "THE", "AND", "JR", "SR", "II", "III", "IV",
     };
 
     /// <summary>Words that stand in the place of a name nobody knows yet ("Baby Girl", "Unknown Male").</summary>
@@ -587,10 +605,10 @@ internal sealed class PrintPseudonyms
         "UNKNOWN", "UNIDENTIFIED",
     };
 
-    /// <summary>Words that only describe somebody beside one of those ("White Female"); alone they can be a name ("White Eagle").</summary>
+    /// <summary>Words that only describe somebody beside one of those ("White Female", "Missing Person"); alone they can be a name ("White Eagle").</summary>
     private static readonly IReadOnlySet<string> DescribingWords = new HashSet<string>(StringComparer.Ordinal)
     {
-        "WHITE", "BLACK", "HISPANIC", "LATINO", "LATINA", "ASIAN",
+        "WHITE", "BLACK", "HISPANIC", "LATINO", "LATINA", "ASIAN", "MISSING", "WANTED", "DECEASED",
     };
 
     /// <summary>A name in one form for comparing a row's printed name: its words, upper case, single spaces.</summary>
