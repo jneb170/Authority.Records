@@ -690,7 +690,9 @@ internal static class PublicOutputRules
     /// <summary>
     /// The prepared blotters as the reader is shown them: a row whose record was sealed since, and is closed to them, is not on it nor in its
     /// numbers, nor is its number on an arrest's row. A row that asks for the age of somebody on such a record asks for nobody's: it is one
-    /// that could not be read, held until it is left out. Prepared again, the blotter reads so (D37), and as it was it is not issued.
+    /// that could not be read, held until it is left out. On a blotter that was issued the row went out, and stays as it did, less that question.
+    /// One that waits is not issued as it was: prepared again it has the same rows, but for that of an arrest made on a sealed report, which it
+    /// drops (D37).
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, ShownBlotter>> ShownAsync(
         IApplicationDbContext db, IReadOnlyCollection<PreparedPublicOutput> blotters, CancellationToken cancellationToken)
@@ -709,7 +711,10 @@ internal static class PublicOutputRules
             {
                 if (row.Printed.LinkedIncident is { } linked && numbers.Contains(linked))
                     row = row with { Printed = row.Printed with { LinkedIncident = null } };
-                return !row.HeldPeople.Any(person => IdsIn(person.Key).Any(closed.Contains)) ? row : row with
+                var told = row.HeldPeople.Where(person => !IdsIn(person.Key).Any(closed.Contains)).ToList();
+                if (told.Count == row.HeldPeople.Count)
+                    return row;
+                return p.IsIssued ? row with { HeldPeople = told } : row with
                 {
                     HeldPeople = [],
                     Unreadable = true,

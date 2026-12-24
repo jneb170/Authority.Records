@@ -32,6 +32,12 @@ public static class SealedBesideReports
         if (reports.Count == 0)
             return;
 
+        // Each row is written once before anything is counted, which holds it until this save ends. What another save links meanwhile is then either
+        // counted here or written by its own projection afterwards. In one order, so that two saves that seal beside the same reports wait for each other.
+        reports.Sort();
+        foreach (var report in reports)
+            await db.IncidentReadModels.Where(i => i.Id == report)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.ArrestCount, i => i.ArrestCount), cancellationToken);
         var arrests = await LiveIncidentLinks.CountByIncidentAsync(
             LiveIncidentLinks.CountedArrests(db).IgnoreQueryFilters(anyJurisdiction).Where(l => reports.Contains(l.IncidentId)).Select(l => l.IncidentId), cancellationToken);
         var citations = await LiveIncidentLinks.CountByIncidentAsync(
@@ -47,10 +53,14 @@ public static class SealedBesideReports
 
         var cases = await db.Cases.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.Jurisdiction]).AsNoTracking()
             .Where(c => reports.Contains(c.IncidentId))
+            .OrderBy(c => c.Id)
             .Select(c => new CaseFilingClock.CaseKey(c.Id, c.IncidentId, c.AgencyId))
             .ToListAsync(cancellationToken);
         if (cases.Count == 0)
             return;
+        foreach (var row in cases)
+            await db.CaseReadModels.Where(c => c.Id == row.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.UnfiledArrestAtUtc, c => c.UnfiledArrestAtUtc), cancellationToken);
         foreach (var (id, filing) in await CaseFilingClock.ReadAsync(db, cases, anyJurisdiction: true, cancellationToken))
         {
             await db.CaseReadModels.Where(c => c.Id == id)

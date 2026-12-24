@@ -277,9 +277,10 @@ internal static class CopyRules
 
     /// <summary>
     /// Of <paramref name="copies"/>, the issued ones that tell of a report or an arrest whose seal is closed to the caller (roadmap 1.20; 3.3
-    /// D25): the arrest was on the report when the copy left, printed or withheld from it, and was sealed since. To them such a copy is one that
-    /// does not exist; the custodian of records still has it. A draft is not among them: it shows the report as the caller sees it now, with no
-    /// word of a sealed arrest, and none can be issued of a report that has one (D26).
+    /// D25): whoever issued it decided on the arrest, printed or withheld, and it was sealed since. To them such a copy is one that does not
+    /// exist; the custodian of records still has it. An arrest that the issuer could not open left no decision and is not named on the copy, which
+    /// says only that something was withheld: such a copy stays. A draft is not among them either: it shows the report as the caller sees it now,
+    /// with no word of a sealed arrest, and none can be issued of a report that has one (D26).
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> ClosedBySealsAsync(
         IApplicationDbContext db, IQueryable<ReleaseCopy> copies, CancellationToken cancellationToken)

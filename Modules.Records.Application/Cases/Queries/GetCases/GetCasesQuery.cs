@@ -292,14 +292,14 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
         // As the queue does, less the cases that are in it only by an arrest the reader may not open.
         var filing      = CaseQueues.Filter(cases, CaseQueue.Filing, userId, clock, access.CanReadArrests);
         var arrestTimes = await CaseArrestTimes.AsSeenAsync(db, filing, cancellationToken);
-        var toFile      = await filing.CountAsync(cancellationToken) - arrestTimes.OnlyHiddenToFile;
+        var toFile      = Math.Max(0, await filing.CountAsync(cancellationToken) - arrestTimes.OnlyHiddenToFile);
         // Time in custody is measured from the arrest, so a reader who cannot read arrests is not given it: withheld
         // (null), not zero (the rule book, after #248).
         int? custodyOverdue = !access.CanReadArrests
             ? null
             : clock.InCustodyFilingCutoffUtc is { } custodyCutoff
-                ? await filing.CountAsync(c => c.FilingInCustodySinceUtc != null && c.FilingInCustodySinceUtc < custodyCutoff, cancellationToken)
-                  - arrestTimes.OnlyHiddenInCustodyBefore(custodyCutoff)
+                ? Math.Max(0, await filing.CountAsync(c => c.FilingInCustodySinceUtc != null && c.FilingInCustodySinceUtc < custodyCutoff, cancellationToken)
+                              - arrestTimes.OnlyHiddenInCustodyBefore(custodyCutoff))
                 : 0;
         var myReturned  = await cases
             .CountAsync(c => c.RequestReturnedAtUtc != null && c.PrimaryInvestigatorUserId == userId, cancellationToken);
