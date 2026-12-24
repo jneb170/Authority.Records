@@ -29,7 +29,8 @@ public sealed record ReleaseSpan(int Start, int Length, string ReasonCode, strin
 /// A word of the victim's name that someone else on the record also carries (a suspect who shares her surname). It is
 /// replaced by <see cref="PseudonymText.Withheld"/>, never the pseudonym, so the other person's acts are not put on the
 /// pseudonym, and it is kept where it is part of one of that person's full names (<see cref="PseudonymText.Substitute"/>'s
-/// kept phrases). Roadmap 1.27, the owner's ruling on #508.
+/// kept phrases). Roadmap 1.27, the owner's ruling on #508. A release copy withholds it without the pseudonym too, but for one inside a longer
+/// name of the victim's, and keeps nobody's full name.
 /// </param>
 /// <param name="WithheldUnder">
 /// The code of the reason a release copy withholds it under when that is not a protected person's (an order of nondisclosure,
@@ -56,7 +57,12 @@ public static class ReleaseSpanFinder
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
 
-    private static readonly Regex SocialSecurityPattern = new(@"(?<!\d)\d{3}[- .]{0,2}\d{2}[- .]{0,2}\d{4}(?!\d)", RegexOptions.CultureInvariant, Timeout);
+    // Run together or with up to two spaces, hyphens or dots; or with something in both places, up to three together: spaces, dashes or minuses of
+    // any kind, characters nobody sees and dots, since "123 - 45 - 6789" is written so and a word processor makes its hyphens dashes. In one
+    // place alone those would take a number and a time for one ("#10234 - 2230 hrs"): only its shape says what the number is.
+    private static readonly Regex SocialSecurityPattern = new(
+        @"(?<!\d)\d{3}(?:[- .]{0,2}\d{2}[- .]{0,2}|[\p{Zs}\p{Pd}\p{Cf}\u2212.]{1,3}\d{2}[\p{Zs}\p{Pd}\p{Cf}\u2212.]{1,3})\d{4}(?!\d)",
+        RegexOptions.CultureInvariant, Timeout);
     private static readonly Regex EmailPattern = new(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}", RegexOptions.CultureInvariant, Timeout);
     // 17 characters without I, O or Q, run together or with hyphens, also right behind "VIN"; some barcodes put an I before them.
     // NormalizeVin and the check digit decide.
@@ -81,10 +87,14 @@ public static class ReleaseSpanFinder
         // Curly and modifier apostrophes read as straight ones, character for character, so a span found in the folded
         // text has the same start and length in the text itself.
         var search = FoldApostrophes(text);
-        foreach (var term in protectedTerms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.Replacement, t.WithheldUnder)))
+        var shared = new List<ReleaseSpan>();
+        foreach (var term in protectedTerms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.Replacement, t.WithheldUnder, t.IsExact, t.IsShared)))
             foreach (var pattern in TermPatterns(term))
                 foreach (Match m in pattern.Matches(search))
-                    found.Add(new ReleaseSpan(m.Index, m.Length, ReleaseReasons.SystemFor(state, term.WithheldUnder).Code, term.Replacement, Mandatory: true));
+                    (term.IsShared ? shared : found).Add(
+                        new ReleaseSpan(m.Index, m.Length, ReleaseReasons.SystemFor(state, term.WithheldUnder).Code, term.Replacement, Mandatory: true));
+        // Merged with the longer name it is in, it would take the pseudonym off that.
+        found.AddRange(shared.Where(word => !found.Any(name => name.Start <= word.Start && word.End <= name.End)).ToList());
 
         foreach (var (identifier, kind) in identifiers.Where(i => !string.IsNullOrWhiteSpace(i.Value))
                      .DistinctBy(i => (i.Value.Trim().ToUpperInvariant(), i.Kind)))
