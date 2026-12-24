@@ -6,7 +6,7 @@ namespace Modules.Records.Application.Roles;
 /// The last-administrator rule (roadmap 1.3 PR 7b, with 1.3R's R14 definition, so that 1.3R PR 5b extends this file and does
 /// not write a second rule): an agency keeps at least one administrator. An administrator of an agency is an active member
 /// of it with a home agency (so not a jurisdiction admin, whom only Super manages, and who would otherwise let the agency
-/// lose all its own administrators) who holds both <c>admin.users</c> and <c>admin.roles</c> there by their roles, as
+/// lose all its own administrators) who holds both <c>admin.users</c> and <c>admin.roles</c> there by their standing roles, as
 /// stored and before module switches and unit limits (D37's "holds", <see cref="IAgencyRolePermissions.GrantedBy"/>).
 /// </summary>
 /// <remarks>
@@ -22,6 +22,12 @@ namespace Modules.Records.Application.Roles;
 /// Until then the checks and writes the rule covers run one at a time in this process (<see cref="SerializeAsync"/>), so two
 /// administrators cannot take each other's access away at once on the one instance the demo runs; 1.3R PR 5b's lock
 /// serialises them across instances.
+/// </para>
+/// <para>
+/// <b>Standing roles alone make an administrator here</b> until 1.3R PR 5b-2 brings the dates (the owner's ruling of 9 December):
+/// one who holds the roles by an assignment does not count. So the last standing administrator is never removed on the strength of
+/// somebody whose own access ends on a date, and any assignment can end, be revoked or be cancelled at once without a check here,
+/// since an agency that had an administrator still has a standing one.
 /// </para>
 /// </remarks>
 public static class LastAdministratorRule
@@ -39,7 +45,7 @@ public static class LastAdministratorRule
     {
         if (account is not { IsActive: true } || account.HomeAgencyId == Guid.Empty || !account.Agencies.Contains(agencyId))
             return false;
-        var held = roles.GrantedBy(agencyId, role => account.IsInRole(agencyId, role));
+        var held = roles.GrantedBy(agencyId, role => account.IsInStandingRole(agencyId, role));
         return held.Contains(Permissions.AdminUsers) && held.Contains(Permissions.AdminRoles);
     }
 

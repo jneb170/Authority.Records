@@ -44,7 +44,7 @@ public sealed class SeparationOfDutiesRequestTests
         new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
 
     private static UpdateUserAccountHandler Update(UserAdministrationFakes f) =>
-        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
+        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.Days, f.AgencyNames);
 
     private static UpdateUserAccountCommand Save(string[] roles, bool isActive = true, Guid? home = null, Guid[]? agencies = null) =>
         new(Target, "Tara", "Get", "target@agency.example", isActive, home ?? North, roles, agencies ?? []);

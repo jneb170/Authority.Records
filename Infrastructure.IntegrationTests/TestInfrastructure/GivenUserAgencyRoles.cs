@@ -33,6 +33,10 @@ public sealed class GivenUserAgencyRoles : IUserAgencyRoles
 
     public IReadOnlyList<string> RolesOf(Guid agencyId, Guid userId, DateOnly on) => RolesOf(agencyId, userId);
 
+    public IReadOnlyList<string> RolesForGood(Guid agencyId, Guid userId) => RolesOf(agencyId, userId);
+
+    public IReadOnlyList<string> RolesNowOrLater(Guid agencyId, Guid userId) => RolesOf(agencyId, userId);
+
     public IReadOnlyDictionary<Guid, IReadOnlyList<string>> RolesOf(Guid agencyId, IReadOnlyCollection<Guid> userIds)
         => userIds.Distinct().ToDictionary(id => id, id => RolesOf(agencyId, id));
 }

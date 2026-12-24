@@ -315,6 +315,7 @@ public static class RecordsApi
         api.MapUserApi();
         api.MapModuleApi();
         api.MapRoleApi();
+        api.MapRoleAssignmentApi();
         api.MapPermissionApi();
         api.MapSeparationApi();
         api.MapOrganizationApi();

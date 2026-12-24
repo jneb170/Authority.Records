@@ -21,7 +21,11 @@ namespace Modules.Records.Application.Roles;
 /// refused unless the caller could give them every role they hold (<see cref="RefusesAccountTakeover"/>); deactivating or
 /// deleting them is held to the same comparison (<see cref="HoldsMore"/>; the owner's ruling of 13 December, Q2), and so is
 /// reactivating them (<see cref="HoldsMoreReactivated"/>; the ruling of about 14:29);</item>
-/// <item>only the agency roles can be given, spelled exactly (<see cref="UnknownRoles"/>);</item>
+/// <item>only the default agency roles can be given as standing roles, spelled exactly (<see cref="UnknownRoles"/>);</item>
+/// <item>a role is given for days (<see cref="RoleDays"/>; roadmap 1.3R PR 5b, R13): a standing role for good, an assignment for its
+/// own. What the assigner holds is what they hold on every one of those days, so somebody who holds a role for two weeks gives it
+/// for no longer. What the user holds, where it is compared, is every role of theirs from today on, one that has yet to start
+/// too;</item>
 /// <item>a user with no home agency (a jurisdiction admin) is managed by Super users only (<see cref="ManagedBySuperOnly"/>):
 /// they belong to every agency they set up, so an agency's own administrator would otherwise share an agency with them.</item>
 /// </list>
@@ -92,6 +96,23 @@ public static class UserRoleAssignmentRule
         "This user's roles grant permissions you don't hold in their agencies, so you can't delete their narrative templates. "
         + "Ask an administrator who holds them.";
 
+    /// <summary>
+    /// Ending, revoking or cancelling a role assigned to a user whose roles in that agency grant more than the caller holds there
+    /// (the owner's ruling of 13 December, about 16:09, Q2, #706): <see cref="HoldsMoreCode"/>, the comparison of
+    /// <see cref="HoldsMore"/> in the assignment's agency alone.
+    /// </summary>
+    public const string HoldsMoreAssignmentEnded =
+        "This user's roles in this agency grant permissions you don't hold, so you can't end a role of theirs. "
+        + "Ask an administrator who holds them.";
+
+    /// <summary>
+    /// Taking an agency away from a user whose roles there grant more than the caller holds there (the same ruling, Q1): the role
+    /// would stop acting there, as one taken away does.
+    /// </summary>
+    public const string HoldsMoreAgencyTakenAway =
+        "This user's roles grant permissions you don't hold in an agency you are removing them from, so you can't remove them. "
+        + "Ask an administrator who holds them.";
+
     public const string AccountTakeoverCode = "AccountTakeover";
     public const string AccountTakeover =
         "This user's roles grant permissions you don't hold in their agencies, so you can't reset their password or "
@@ -102,17 +123,38 @@ public static class UserRoleAssignmentRule
     /// module switches and unit limits, as D37 reads "holds"): the agencies user administration reaches (the owner's ruling of
     /// 13 December, Q1, #702). None for a caller the store has no account for.
     /// </summary>
-    public static IReadOnlySet<Guid> Reach(IAgencyRolePermissions roles, UserRoleAccount? caller) =>
+    /// <param name="organization">Today in each agency.</param>
+    public static IReadOnlySet<Guid> Reach(IAgencyRolePermissions roles, IUserOrganization organization, UserRoleAccount? caller) =>
         (caller?.Agencies ?? [])
-            .Where(a => a != Guid.Empty && roles.GrantedBy(a, HeldIn(caller, a)).Contains(Permissions.AdminUsers))
+            .Where(a => a != Guid.Empty
+                && roles.GrantedBy(a, role => caller!.IsInRole(a, role, organization.TodayIn(a))).Contains(Permissions.AdminUsers))
             .ToHashSet();
 
-    // The roles somebody holds in one agency (UserRoleAccount.RolesIn), read from the store for the check (never from their
-    // sign-in); none for no account.
-    private static Func<string, bool> HeldIn(UserRoleAccount? account, Guid agencyId) =>
-        role => account?.IsInRole(agencyId, role) == true;
+    /// <summary>
+    /// What <paramref name="account"/>'s roles grant in <paramref name="agencyId"/> on every one of <paramref name="days"/>, each
+    /// permission at the narrowest scope of any day; nothing for no account. Read from the store for the check, never from a sign-in.
+    /// </summary>
+    public static IReadOnlyDictionary<string, PermissionScope> HeldThroughout(
+        IAgencyRolePermissions roles, UserRoleAccount? account, Guid agencyId, RoleDays days)
+    {
+        if (account is null)
+            return new Dictionary<string, PermissionScope>(StringComparer.Ordinal);
+        Dictionary<string, PermissionScope>? held = null;
+        foreach (var day in account.ChangesIn(agencyId, days.From, days.To))
+        {
+            var that = roles.ScopesGrantedBy(agencyId, role => account.IsInRole(agencyId, role, day));
+            held = held is null
+                ? new(that, StringComparer.Ordinal)
+                : held.Where(g => that.ContainsKey(g.Key))
+                    .ToDictionary(g => g.Key, g => that[g.Key] < g.Value ? that[g.Key] : g.Value, StringComparer.Ordinal);
+        }
+        return held!;
+    }
 
-    /// <summary>The roles in <paramref name="roles"/> that are not agency roles (<see cref="RoleNames.Agency"/>, exact).</summary>
+    /// <summary>
+    /// The roles in <paramref name="roles"/> that are not default agency roles (<see cref="RoleNames.Agency"/>, exact), so not
+    /// standing roles: a role of an agency's own is assigned there for dates, never held everywhere (1.3R, R2).
+    /// </summary>
     public static IReadOnlyList<string> UnknownRoles(IEnumerable<string> roles) =>
         roles.Where(r => !RoleNames.Agency.Contains(r, StringComparer.Ordinal)).Distinct(StringComparer.Ordinal).ToList();
 
@@ -124,19 +166,29 @@ public static class UserRoleAssignmentRule
     /// <param name="assigner">The assigner as stored; null, who holds nothing, when the store has no account for them.</param>
     /// <param name="assignerAgencies">The agencies the assigner reaches (<see cref="Reach"/>).</param>
     /// <param name="grants">Each role the user would newly hold in each agency.</param>
+    /// <param name="days">The days it is given for in each agency, on all of which the assigner must hold what it grants.</param>
+    /// <param name="inOneAgency">The role is assigned in one agency, so the refusal does not speak of the user's others.</param>
     public static string? Refusal(
         IAgencyRolePermissions roles,
         UserRoleAccount? assigner,
         IReadOnlySet<Guid> assignerAgencies,
-        IEnumerable<(string Role, Guid AgencyId)> grants)
+        IEnumerable<(string Role, Guid AgencyId)> grants,
+        Func<Guid, RoleDays> days,
+        bool inOneAgency = false)
     {
-        var (notIn, unheld) = Check(roles, assigner, assignerAgencies, grants);
+        var (notIn, unheld) = Check(roles, assigner, assignerAgencies, grants, days);
         if (notIn.Count > 0)
             return $"This user also belongs to an agency where you don't manage users, so you can't give them {Roles(notIn)} there. "
                    + "Ask an administrator who manages users in all of their agencies.";
         if (unheld.Count > 0)
-            return "You can only give a user a role whose permissions you hold yourself in each of their agencies. "
-                   + string.Join(" ", unheld.Select(r => $"The {r.Key} role grants permissions you don't hold: {string.Join(", ", r.Value)}."));
+        {
+            var refusal = $"You can only give a user a role whose permissions you hold yourself{(inOneAgency ? "" : " in each of their agencies")}. "
+                          + string.Join(" ", unheld.Select(r => $"The {r.Key} role grants permissions you don't hold: {string.Join(", ", r.Value)}."));
+            // Somebody who holds the role now may wonder why: their own ends first.
+            return assigner?.Assignments.Any(a => a.EndsOn is not null && assignerAgencies.Contains(a.AgencyId)) == true
+                ? refusal + " A role you hold until a date can't be given for longer than you hold it."
+                : refusal;
+        }
         return null;
     }
 
@@ -146,15 +198,17 @@ public static class UserRoleAssignmentRule
     /// it at unit)</c>, as <see cref="RoleGrants.NotHeldBy"/> names them): allowed under D27's default mode, Warn, and logged by
     /// the caller.
     /// </summary>
+    /// <param name="days">The days the access is given for in each agency: held only on some of them is not held.</param>
     public static IReadOnlyList<string> RestrictedAccessGiven(
         IAgencyRolePermissions roles,
         UserRoleAccount? assigner,
-        IEnumerable<(string Role, Guid AgencyId)> grants)
+        IEnumerable<(string Role, Guid AgencyId)> grants,
+        Func<Guid, RoleDays> days)
     {
         var given = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var (role, agencyId) in grants.Distinct())
         {
-            var assignerHolds = roles.ScopesGrantedBy(agencyId, HeldIn(assigner, agencyId));
+            var assignerHolds = HeldThroughout(roles, assigner, agencyId, days(agencyId));
             given.UnionWith(RoleGrants.NotHeldBy(
                 roles.KeptGrantsFor(agencyId, role).Where(g => RolePermissions.RestrictedAccess.Contains(g.Key)), assignerHolds));
         }
@@ -164,30 +218,35 @@ public static class UserRoleAssignmentRule
     /// <summary>
     /// Whether resetting the sign-in of <paramref name="target"/> (their password, their authenticator app, or the email a
     /// reset goes to) is refused: it would let the caller act as them, so it is a grant of everything the roles they hold in each
-    /// of their agencies grant there (D37), a retired role for what it keeps. Refused unless the caller reaches each of the
-    /// user's agencies and their roles grant there every permission the user's roles grant there.
+    /// of their agencies grant there (D37), a retired role for what it keeps, and one assigned from a later day for what it will
+    /// grant (roadmap 1.3R, R13). Refused unless the caller reaches each of the user's agencies and their roles grant there today
+    /// every permission the user's roles grant there.
     /// </summary>
+    /// <param name="organization">Today in each agency.</param>
     public static bool RefusesAccountTakeover(
         IAgencyRolePermissions roles,
+        IUserOrganization organization,
         UserRoleAccount? caller,
         IReadOnlySet<Guid> callerAgencies,
         UserRoleAccount target)
     {
-        var (notIn, unheld) = Check(roles, caller, callerAgencies, HeldBy(target));
+        var (notIn, unheld) = Check(roles, caller, callerAgencies, HeldBy(target, organization), RoleDays.Today(organization));
         return notIn.Count > 0 || unheld.Count > 0;
     }
 
-    /// <summary>Each role <paramref name="account"/> holds, in each agency it belongs to where it holds it.</summary>
-    public static IReadOnlyList<(string Role, Guid AgencyId)> HeldBy(UserRoleAccount account) =>
+    /// <summary>Each role <paramref name="account"/> holds today or later, in each agency it belongs to where it holds it.</summary>
+    /// <param name="organization">Today in each agency.</param>
+    public static IReadOnlyList<(string Role, Guid AgencyId)> HeldBy(UserRoleAccount account, IUserOrganization organization) =>
         account.Agencies.Where(a => a != Guid.Empty).Distinct()
-            .SelectMany(agency => account.RolesIn(agency).Select(role => (role, agency)))
+            .SelectMany(agency => account.RolesFrom(agency, organization.TodayIn(agency)).Select(role => (role, agency)))
             .ToList();
 
     private static (SortedSet<string> NotIn, SortedDictionary<string, SortedSet<string>> Unheld) Check(
         IAgencyRolePermissions roles,
         UserRoleAccount? assigner,
         IReadOnlySet<Guid> assignerAgencies,
-        IEnumerable<(string Role, Guid AgencyId)> grants)
+        IEnumerable<(string Role, Guid AgencyId)> grants,
+        Func<Guid, RoleDays> days)
     {
         var notIn = new SortedSet<string>(StringComparer.Ordinal);
         var unheld = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
@@ -201,10 +260,10 @@ public static class UserRoleAssignmentRule
                 continue;
             }
 
-            // What the assigner's roles grant there, each at the widest scope they hold it (roadmap 1.3, PR 5): a role that reaches
-            // further than the assigner, even only by scope, is a grant they cannot make (D37).
+            // What the assigner's roles grant there on all of the days, each at the widest scope they hold it (roadmap 1.3, PR 5): a
+            // role that reaches further than the assigner, even only by scope, is a grant they cannot make (D37).
             if (!held.TryGetValue(agencyId, out var assignerHolds))
-                held[agencyId] = assignerHolds = roles.ScopesGrantedBy(agencyId, HeldIn(assigner, agencyId));
+                held[agencyId] = assignerHolds = HeldThroughout(roles, assigner, agencyId, days(agencyId));
 
             // A restricted-access permission (D27) the assigner lacks does not stop the grant: user administration and
             // restricted access are separate duties, so the administrator who gives a records clerk their role need not

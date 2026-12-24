@@ -59,6 +59,7 @@ public sealed class CustomRoleTransferTests : IDisposable
         services.AddScoped<IAgencyNameLookup, NoAgencyNames>();
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddSingleton<IUserRoleStore, NoAccountsRoleStore>();
+        services.AddSingleton<IRoleAssignments, NoRoleAssignments>();
         services.AddApplication();
         _provider = services.BuildServiceProvider();
 
@@ -183,6 +184,47 @@ public sealed class CustomRoleTransferTests : IDisposable
         await Assert.ThrowsAsync<ValidationException>(() =>
             Send(new ImportAgencyConfigurationCommand(file, [ConfigurationSections.Roles], preview.BaseFingerprint)));
         Assert.Equal(RoleNames.Admin, Assert.Single(await RolesOfAsync(AgencyB)).RoleName);
+    }
+
+    [Fact]
+    public async Task An_importer_who_holds_their_role_until_a_date_makes_no_role_and_a_preview_from_before_is_stale()
+    {
+        // 1.3R PR 5b (R13): a role made by a file keeps what it holds, so nobody passes on for good what they hold for a while.
+        await StoreAsync(AgencyA, NightSergeant(AgencyA));
+        ActIn(AgencyA);
+        var file = await Send(new ExportAgencyConfigurationQuery()) with { Sections = [ConfigurationSections.Roles] };
+        ActIn(AgencyB);
+        var before = await Send(new PreviewAgencyConfigurationImportQuery(file));
+        Assert.True(before.CanImport);
+
+        _actor.UntilADate = true;
+        var stale = await Assert.ThrowsAsync<DomainException>(() => Send(new ImportAgencyConfigurationCommand(file, file.Sections, before.BaseFingerprint)));
+        Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
+        var row = Assert.Single((await Send(new PreviewAgencyConfigurationImportQuery(file))).Rows);
+        Assert.Equal(ImportRowKind.Refused, row.Kind);
+        Assert.Contains("which you do not hold yourself, or hold only until a date", row.Reason);
+        Assert.Empty(await RolesOfAsync(AgencyB));
+    }
+
+    [Fact]
+    public async Task A_role_made_by_a_file_never_takes_a_key_somebody_is_still_assigned()
+    {
+        // The demo's reset empties the roles and keeps the accounts (1.3R PR 5b): whoever had the old role would hold the new one at once.
+        await StoreAsync(AgencyA, NightSergeant(AgencyA));
+        ActIn(AgencyA);
+        var file = await Send(new ExportAgencyConfigurationQuery()) with { Sections = [ConfigurationSections.Roles] };
+        ActIn(AgencyB);
+        // The key a role of that name gets here, the same each time.
+        var key = Assert.Single((await Send(new PreviewAgencyConfigurationImportQuery(file))).Rows).Key;
+        ((NoRoleAssignments)_provider.GetRequiredService<IRoleAssignments>()).Named.Add(key);
+
+        var preview = await Send(new PreviewAgencyConfigurationImportQuery(file));
+        await Send(new ImportAgencyConfigurationCommand(file, file.Sections, preview.BaseFingerprint));
+
+        var made = Assert.Single(await RolesOfAsync(AgencyB));
+        Assert.Equal("Night sergeant", made.DisplayName);
+        Assert.NotEqual(key, made.RoleName);
+        Assert.Equal(Assert.Single(preview.Rows).Key, made.RoleName);
     }
 
     [Fact]
@@ -596,6 +638,9 @@ public sealed class CustomRoleTransferTests : IDisposable
     {
         public Guid AgencyId { get; set; } = AgencyA;
         public string Role { get; set; } = RoleNames.Admin;
+
+        /// <summary>Whether the role is held only until a date (roadmap 1.3R PR 5b).</summary>
+        public bool UntilADate { get; set; }
         public Guid UserId { get; } = Guid.NewGuid();
     }
 
@@ -613,6 +658,8 @@ public sealed class CustomRoleTransferTests : IDisposable
         public bool IsInRole(string roleName) => roleName == actor.Role;
         public bool HasPermission(string permission) => roles.IsGranted(actor.AgencyId, actor.UserId, permission, IsInRole);
         public PermissionScope? ScopeOf(string permission) => roles.ScopeOf(actor.AgencyId, actor.UserId, permission, IsInRole);
+        public bool HoldsRoleForGood(string roleName) => IsInRole(roleName) && !actor.UntilADate;
+        public PermissionScope? ScopeForGood(string permission) => roles.ScopeOf(actor.AgencyId, actor.UserId, permission, HoldsRoleForGood);
         public bool IsDemoUser => false;
     }
 
