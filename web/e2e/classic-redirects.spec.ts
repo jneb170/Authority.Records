@@ -112,6 +112,8 @@ test('an administration page the host serves shows the same menu, whose links op
   const entries = () => menu.getByRole('link').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
   await page.goto('/app/admin/roles');
   await expect(menu.getByRole('link', { name: 'Roles', exact: true })).toHaveAttribute('aria-current', 'page');
+  // The one entry that waits for an answer: whether this is a demo.
+  await expect(menu.getByRole('link', { name: 'Added fields', exact: true })).toBeVisible();
   const ofTheApp = await entries();
   const logs = menu.getByRole('link', { name: 'Logs', exact: true });
   await expect(logs).not.toBeInViewport();
@@ -119,7 +121,7 @@ test('an administration page the host serves shows the same menu, whose links op
   await logs.click();
   await expect(page.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
   await expect(logs).toHaveAttribute('aria-current', 'page');
-  // Asked again until it holds: the circuit draws the menu afresh once it starts, its entries when it knows what the user holds.
+  // Asked again until it holds: the circuit draws the menu afresh once it starts.
   await expect.poll(entries).toEqual(ofTheApp);
   await expect(logs).toBeInViewport({ ratio: 1 });
 

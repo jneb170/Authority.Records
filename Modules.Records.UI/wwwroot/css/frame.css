@@ -173,7 +173,7 @@
     height: 1.125rem;
 }
 
-.menu-link .bi {
+.menu-link > .bi {
     width: 1.125rem;
     font-size: 1.125rem;
 }
@@ -200,6 +200,10 @@
     font-family: var(--font-mono);
     font-size: var(--font-size-200);
     font-weight: 600;
+}
+
+.menu-count .bi {
+    font-size: 0.875rem;
 }
 
 .menu-count-overdue {
@@ -456,11 +460,6 @@
         padding: 0;
     }
 
-    /* In the drawer instead (.menu-account), so the agency keeps its room. */
-    .top-header-icon {
-        display: none;
-    }
-
     /* Their words stay for a screen reader. */
     .top-header-action-text {
         position: absolute;
@@ -488,7 +487,20 @@
 }
 
 @media (min-width: 52.01rem) {
-    .sidebar-backdrop,
+    .sidebar-backdrop {
+        display: none;
+    }
+}
+
+/* The user's own password and second factor are in the header where it is wide, and in the menu below that, so the agency
+   keeps its room. */
+@media (max-width: 64rem) {
+    .top-header-icon {
+        display: none;
+    }
+}
+
+@media (min-width: 64.01rem) {
     .menu-account {
         display: none;
     }

@@ -344,6 +344,19 @@ public sealed class MainLayoutAgencyTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Only_a_demo_visitor_is_not_offered_a_password_and_second_factor_of_their_own(bool demo)
+    {
+        _user.IsDemoUser = demo;
+
+        var layout = RenderLayout();
+
+        Assert.Equal(demo ? 0 : 2, layout.FindAll(".top-header-icon").Count);
+        Assert.Equal(!demo, layout.FindComponent<Stub<NavMenu>>().Instance.Parameters.Get(menu => menu.HasOwnAccount));
+    }
+
     /// <summary>The default roles, one of them renamed by the agency.</summary>
     private sealed class RenamedRecords : TestAuthorization.DefaultRolesOnly, IAgencyRolePermissions
     {
@@ -354,7 +367,7 @@ public sealed class MainLayoutAgencyTests : IDisposable
     {
         public IReadOnlyList<string> Roles { get; set; } = [];
         public bool IsInRole(string roleName) => Roles.Contains(roleName);
-        public bool IsDemoUser => false;
+        public bool IsDemoUser { get; set; }
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
