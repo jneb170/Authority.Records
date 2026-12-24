@@ -13,15 +13,17 @@ internal static class LockTakeoverRows
     public const string ActionType = "LockOverridden";
 
     /// <summary>
-    /// Why the lock of any of the records was ever taken over, as typed, whatever the caller may read of the log: only to decide, never to show.
+    /// Why the lock of each of the records was ever taken over, as typed, by the record's id, whatever the caller may read of the log: only to
+    /// decide, never to show.
     /// </summary>
-    public static async Task<IReadOnlyList<string>> ReasonsAsync(
+    public static async Task<ILookup<Guid, string>> ReasonsAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken)
     {
-        var payloads = await db.AuditLogReadModels.AsNoTracking()
+        var rows = await db.AuditLogReadModels.AsNoTracking()
             .Where(a => recordIds.Contains(a.AggregateId) && a.ActionType == ActionType)
-            .Select(a => a.Payload).ToListAsync(cancellationToken);
-        return payloads.Select(p => TryRead(p, out _, out var reason) ? reason : string.Empty).Where(r => r.Length > 0).ToList();
+            .Select(a => new { a.AggregateId, a.Payload }).ToListAsync(cancellationToken);
+        return rows.Select(r => (r.AggregateId, Reason: TryRead(r.Payload, out _, out var reason) ? reason : string.Empty))
+            .Where(r => r.Reason.Length > 0).ToLookup(r => r.AggregateId, r => r.Reason);
     }
 
     /// <summary>False for a row that says nothing of a takeover, as one emptied after a court order.</summary>

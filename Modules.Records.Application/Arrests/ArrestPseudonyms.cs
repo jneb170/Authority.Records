@@ -43,7 +43,7 @@ internal static class ArrestPseudonyms
         "A review comment, an amendment reason or the reason for a lock takeover on this arrest or a narrative of it holds the name or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     public const string ContactHeldMessage =
-        "A field contact linked to this arrest holds the name, the vehicle or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+        "A field contact linked to this arrest, or the reason for a lock takeover on it, holds the name, the vehicle or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     /// <summary>As <see cref="ContactHeldMessage"/>, for a contact the caller cannot see: that there is one is not theirs to learn.</summary>
     public const string UnseenHeldMessage =
@@ -75,7 +75,7 @@ internal static class ArrestPseudonyms
         // on the incident (AuditLogPseudonyms), as the notice to whoever lost the lock does (GetLockTakeoverNoticeHandler). No form sends any
         // of them back, so none is stale.
         var reviewTexts = arrest.Reviews.Select(r => r.Comments).Concat(arrest.Amendments.Select(a => a.Reason)).OfType<string>()
-            .Concat(await LockTakeoverRows.ReasonsAsync(db, [arrestId, .. narrativeIds], cancellationToken)).ToList();
+            .Concat((await LockTakeoverRows.ReasonsAsync(db, [arrestId, .. narrativeIds], cancellationToken)).SelectMany(r => r)).ToList();
         var hasContacts = await db.FieldContacts.AsNoTracking().ReadToDecide(db.Access)
             .AnyAsync(c => c.Links.Any(l => l.RecordType == InvolvementOwnerTypes.Arrest && l.RecordId == arrestId), cancellationToken);
         if (custodyNames is null && narrativeIds.Count == 0 && !hasFiles && reviewTexts.Count == 0 && !hasContacts)

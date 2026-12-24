@@ -19,6 +19,7 @@ using Modules.Records.Application.Citations.Commands.SoftDeleteCitation;
 using Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
@@ -524,6 +525,77 @@ public sealed class FieldContactLinkedRecordPseudonymTests : FieldContactHarness
         else
             await TakeOffAsync(type, record, held.Incident);
         Assert.Equal(what is not null, await IsOnAsync(record, held.Incident));
+    }
+
+    /// <summary>The officer's lock on the contact, taken over by the supervisor for <paramref name="reason"/> and released. The officer acts after.</summary>
+    private async Task TakenOverAsync(Guid contact, string reason)
+    {
+        AsHolder();
+        await Send(new AcquireFieldContactLockCommand(contact));
+        ActAs(Supervisor, AgencyA);
+        ActInRole(RoleNames.Supervisor, Everything);
+        await Send(new TakeOverFieldContactLockCommand(contact, reason));
+        await Send(new ReleaseFieldContactLockCommand(contact));
+        As(Officer);
+    }
+
+    /// <summary>
+    /// Why the contact's lock was taken over is told to whoever lost it, and kept in the audit log, under the incident's pseudonyms (roadmap
+    /// 1.27). With nothing else on the contact that names the victim, that alone keeps the contact on the record and the record on the
+    /// incident; a reason that names nobody, on another contact linked to the same record, keeps neither.
+    /// </summary>
+    [Theory]
+    [InlineData(Arrest)]
+    [InlineData(Citation)]
+    public async Task So_does_the_reason_the_contacts_lock_was_taken_over_for(string type)
+    {
+        var held = await CaseAsync(type);
+        var record = await RecordOnAsync(type, held.Incident, held.Other);
+        var (contact, another) = ((await CreateAsync(Named(held.Other))).Id, (await CreateAsync(Named(held.Other))).Id);
+        foreach (var id in new[] { contact, another })
+            await LinkAsync(id, type, record);
+        await TakenOverAsync(contact, "Alma Pseudovictim is waiting on it.");
+        await TakenOverAsync(another, "Finishing it before the shift ends.");
+        async Task<string> ToldAsync() => (await Send(new GetLockTakeoverNoticeQuery(contact)))!.Reason;
+
+        AsReader();
+        Assert.Equal("[A.B.] is waiting on it.", await ToldAsync());
+        Assert.Equal((true, false),
+            (Assert.Single((await ViewAsync(contact)).Links).HeldByPseudonym, Assert.Single((await ViewAsync(another)).Links).HeldByPseudonym));
+        await UnlinkAsync(another, type, record);
+        Assert.Equal(ContactHeldMessage(type), (await RefusedAsync(HeldCode(type), () => TakeOffAsync(type, record, held.Incident))).Message);
+        Assert.Equal(ContactHeldMessage(type), (await RefusedAsync(HeldCode(type), () => TakeOffByPageAsync(type, record, held.Incident))).Message);
+        Assert.True(await IsOnAsync(record, held.Incident));
+
+        // Off the incident, which one who may see the name decides, the officer is told all of it.
+        AsHolder();
+        await TakeOffAsync(type, record, held.Incident);
+        AsReader();
+        Assert.Equal("Alma Pseudovictim is waiting on it.", await ToldAsync());
+    }
+
+    /// <summary>
+    /// The contact's own link to the record is held by it as well, in words that tell one who cannot open the incident of no victim. A contact linked
+    /// to the incident as well goes on hiding it, so the link is free.
+    /// </summary>
+    [Theory]
+    [InlineData(Arrest)]
+    [InlineData(Citation)]
+    public async Task The_link_to_the_record_is_held_by_the_reason_of_a_lock_takeover_too(string type)
+    {
+        var held = await CaseAsync(type);
+        var contact = (await CreateAsync(Named(held.Other))).Id;
+        await LinkAsync(contact, type, held.Record);
+        await TakenOverAsync(contact, "Alma Pseudovictim is waiting on it.");
+
+        AsReader(Permissions.IncidentRead);
+        var refused = await RefusedAsync(FieldContactPseudonyms.HeldCode, () => UnlinkAsync(contact, type, held.Record));
+        Assert.Equal(FieldContactPseudonyms.RecordTieHeldMessage, refused.Message);
+
+        AsReader();
+        await LinkAsync(contact, InvolvementOwnerTypes.Incident, held.Incident);
+        await UnlinkAsync(contact, type, held.Record);
+        Assert.Equal(held.Incident, Assert.Single((await ViewAsync(contact)).Links).RecordId);
     }
 
     /// <summary>The record's page takes it off an incident too: by the link, and an arrest's by another primary incident in place of one with no link.</summary>

@@ -21,7 +21,7 @@ internal static class CitationPseudonyms
     public const string HeldCode = "citation.pseudonym";
 
     public const string ContactHeldMessage =
-        "A field contact linked to this citation holds the name, the vehicle or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the citation off it.";
+        "A field contact linked to this citation, or the reason for a lock takeover on it, holds the name, the vehicle or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the citation off it.";
 
     /// <summary>As <see cref="ContactHeldMessage"/>, for a contact the caller cannot see: that there is one is not theirs to learn.</summary>
     public const string UnseenHeldMessage =
