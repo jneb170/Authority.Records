@@ -943,6 +943,7 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     [InlineData("Littlewren", "Austin", "4521 Austin, Littlewren, TX 78701", null)]
     [InlineData("Littlewren", "Austin", "12 Littlewren Ln, Dallas, TX 75201", null)]
     [InlineData("Littlewren", "Austin", "901 Larkspur Ln, S. Littlewren, TX 75201", null)]
+    [InlineData("Littlewren", "Sam", "901 S Littlewren, Austin, TX 78701", null)]
     [InlineData("Garcia Littlewren", "Austin", "4521 Larkspur Littlewren, Dallas, TX 75201", null)]
     public async Task An_address_that_reads_as_a_street_is_text_when_it_has_a_protected_persons_name_in_it(string last, string first, string address, string? withheld)
     {
