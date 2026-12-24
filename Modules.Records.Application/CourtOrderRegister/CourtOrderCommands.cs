@@ -675,7 +675,7 @@ internal static class CourtOrderRules
     /// never of a victim or a pseudonym.
     /// </summary>
     private const string ContactWithheldMessage =
-        "Someone on this field contact is not shown to you. Only a user who may see their name can decide what an order does with it.";
+        "Someone on this field contact, or someone a vehicle on it leads back to, is not shown to you. Only a user who may see their name can decide what an order does with it.";
 
     /// <summary>
     /// Whether what <paramref name="order"/> does with an arrest tells who is on it: an order for mistaken identity takes a person off one, and any other takes the

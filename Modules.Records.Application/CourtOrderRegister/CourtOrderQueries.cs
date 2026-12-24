@@ -102,7 +102,7 @@ public sealed record CourtOrderScopeLineDto(
 
 /// <summary>A candidate set aside: the record is not covered by the order (D8).</summary>
 /// <param name="Readable">
-/// False when the caller cannot open the record, or it is a field contact with someone on it who is not shown to them: counted, and nothing of it shown but its id, not even when or by whom,
+/// False when the caller cannot open the record, or it is a field contact that hides someone, or their vehicle, from them: counted, and nothing of it shown but its id, not even when or by whom,
 /// since set-asides made together share both and would give its reason and note away. Listed after the readable ones.
 /// </param>
 /// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact.</param>

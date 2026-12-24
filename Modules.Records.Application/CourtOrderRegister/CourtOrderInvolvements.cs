@@ -93,9 +93,9 @@ public static class CourtOrderInvolvements
     }
 
     /// <summary>
-    /// Of the field contacts <paramref name="contactIds"/>, those that hide someone on them from the caller (the owner's ruling of 24 December
-    /// 2026). The search finds a contact by a person on it, so to say that it is about the order's subject would say whom the contact's own page
-    /// shows by a pseudonym. It is one whoever else the subject may be, or the answer would tell them apart. A contact that hides nobody is not one,
+    /// Of the field contacts <paramref name="contactIds"/>, those that hide someone on them, or a vehicle that leads back to them, from the caller (the
+    /// owner's ruling of 24 December 2026). The search finds a contact by a person on it, or by an arrest or a citation of theirs that the contact may be
+    /// linked to unseen, so to say that it is about the order's subject would say whom the contact's own page keeps back. It is one whoever else the subject may be, or the answer would tell them apart. A contact that hides nobody is not one,
     /// whatever report it is linked to: the caller may be unable to open that report, and would learn that it has a victim to protect.
     /// </summary>
     /// <param name="contactIds">Of those the caller cannot open none is returned: that is asked apart.</param>
@@ -104,8 +104,7 @@ public static class CourtOrderInvolvements
         contactIds.Count == 0
             ? new HashSet<Guid>()
             : (await FieldContactPseudonyms.HiddenLinesAsync(db, user,
-                db.FieldContacts.AsNoTracking().WhereReadableDeletedOrNot(access).Where(c => contactIds.Contains(c.Id)), cancellationToken))
-                .Where(c => c.Value.Persons.Count > 0).Select(c => c.Key).ToHashSet();
+                db.FieldContacts.AsNoTracking().WhereReadableDeletedOrNot(access).Where(c => contactIds.Contains(c.Id)), cancellationToken)).Keys.ToHashSet();
 
     /// <summary>
     /// A case lists nobody itself, so a line on one that names the wrong person would take nothing out of it and say so to nobody. The person has a

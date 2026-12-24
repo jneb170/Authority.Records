@@ -126,8 +126,8 @@ public static class CourtOrderApiEndpoints
                 + "(Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it "
                 + "(suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, "
                 + "Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim "
-                + "whose name a pseudonym keeps from you, unless the order shows you what was decided on it, and a field contact with someone on it "
-                + "who is not shown to you, whatever was decided on it; a sealed record is neither shown "
+                + "whose name a pseudonym keeps from you, unless the order shows you what was decided on it, and a field contact that hides someone on it, "
+                + "or a vehicle that leads back to them, from you, whatever was decided on it; a sealed record is neither shown "
                 + "nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be "
                 + "declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read "
                 + "every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record "
@@ -201,7 +201,7 @@ public static class CourtOrderApiEndpoints
                 + "reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a "
                 + "warrant, a protection order or a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by "
                 + "whom it is dealt with outside the register. An incident or a case (for mistaken identity an arrest too) with a victim whose name a "
-                + "pseudonym keeps from you, or a field contact with someone on it who is not shown to you, is not yours to decide on: 422 "
+                + "pseudonym keeps from you, or a field contact that hides someone, or their vehicle, from you, is not yours to decide on: 422 "
                 + "court-order.pseudonym, whether or not the search proposes it. A record in the scope is refused until it is taken out. It opens "
                 + "a declared or confirmed scope again, as a change to the scope does.");
 

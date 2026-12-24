@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
@@ -114,7 +115,7 @@ public sealed class CourtOrderHiddenContactTests : FieldContactHarness
         }
         // As the contact's own page says it: the reader may be unable to open the report that protects them.
         var message = Assert.Single(said.Distinct());
-        Assert.StartsWith("Someone on this field contact is not shown to you.", message, StringComparison.Ordinal);
+        Assert.StartsWith("Someone on this field contact, or someone a vehicle on it leads back to, is not shown to you.", message, StringComparison.Ordinal);
         Assert.DoesNotContain("victim", message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("pseudonym", message, StringComparison.OrdinalIgnoreCase);
 
@@ -198,6 +199,35 @@ public sealed class CourtOrderHiddenContactTests : FieldContactHarness
         // Whoever may not see deleted contacts is not even shown such a one by its number.
         ActWith(Clerk.Except([Permissions.RecordsPseudonym, Permissions.FieldContactDelete]).ToHashSet());
         TellsNothingOf(contacts[1], await CandidatesAsync(orderId));
+    }
+
+    /// <summary>
+    /// The search finds it by the victim's citation, and the contact's page does not name a linked record the reader cannot open: that it is on an order
+    /// about the victim would be the only place that says whose the vehicle is.
+    /// </summary>
+    [Fact]
+    public async Task A_contact_that_hides_the_victims_vehicle_alone_is_not_shown_by_the_citation_it_is_linked_to()
+    {
+        var (_, incident, victim, _) = await ContactAsync();
+        Guid vehicle;
+        await using (var db = CreateDb())
+            vehicle = (await db.Vehicles.SingleAsync()).Id;
+        await Send(new LinkVehiclePersonCommand(vehicle, victim, VehiclePersonRoles.RegisteredOwner, VehiclePersonBases.OwnerStatement));
+        var contact = (await CreateAsync(await EntryAsync() with { Vehicles = [new() { PlateNumber = "ABC1234", PlateStateCode = "TX" }] })).Id;
+        await LinkAsync(contact, InvolvementOwnerTypes.Incident, incident);
+        var citation = await CitationAsync();
+        await using (var db = CreateDb())
+            await db.Citations.Where(c => c.Id == citation).ExecuteUpdateAsync(c => c.SetProperty(x => x.DefendantNameId, victim));
+        await LinkAsync(contact, InvolvementOwnerTypes.Citation, citation);
+
+        AsHolder();
+        var orderId = await LogAsync(VictimName);
+        Assert.Empty(Row(await CandidatesAsync(orderId), contact)!.PersonNameIds);
+        AsReader();
+        var view = await ViewAsync(contact);
+        Assert.Equal((true, false), (view.Vehicles[0].VehicleWithheld, view.Persons[0].NameWithheld));
+        TellsNothingOf(contact, await CandidatesAsync(orderId));
+        await RefusedAsync(CourtOrders.PseudonymCode, () => SetAsideAsync(orderId, contact));
     }
 
     /// <summary>1.27, D26: whoever may read the contact may be unable to open the report, and is not to learn of the victim on it by what is kept from them here.</summary>
