@@ -179,9 +179,15 @@ public sealed record LiftRecordRestrictionCommand(string RecordType, Guid Record
 /// (<see cref="RecordAccessListEntry.LimitedTo"/>), stays so while it stays on the list; taken off and named again, it covers
 /// every category, as any this request lists.
 /// </summary>
+/// <param name="FromUserIds">
+/// The users on the list the change started from, with <paramref name="FromUnitIds"/> its units (roadmap 1.3R PR 10). When
+/// either is given and the list is no longer that one, nothing is saved (<see cref="RecordAccessListCodes.Changed"/>):
+/// the whole list is replaced, so somebody taken off meanwhile would be back on it without a word. Null asks for no such check.
+/// </param>
 [RequiresPermission(Permissions.RecordRestrict)]
 [Audited(AuditKind.Change)]
-public sealed record SetRecordAccessListCommand(string RecordType, Guid RecordId, IReadOnlyList<Guid> UserIds, IReadOnlyList<Guid> UnitIds)
+public sealed record SetRecordAccessListCommand(string RecordType, Guid RecordId, IReadOnlyList<Guid> UserIds, IReadOnlyList<Guid> UnitIds,
+    IReadOnlyList<Guid>? FromUserIds = null, IReadOnlyList<Guid>? FromUnitIds = null)
     : IRequest, IAuditSubjectSource, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
@@ -245,7 +251,15 @@ public sealed class SetRecordAccessListValidator : AbstractValidator<SetRecordAc
         RuleFor(c => c.UnitIds).Cascade(CascadeMode.Stop).NotNull().Must(ids => ids.Count <= MaxEntries).WithMessage($"Name at most {MaxEntries} units.");
         RuleForEach(c => c.UserIds).NotEmpty();
         RuleForEach(c => c.UnitIds).NotEmpty();
+        RuleFor(c => c.FromUserIds).Must(ids => ids is null || ids.Count <= MaxEntries).WithMessage($"Name at most {MaxEntries} users.");
+        RuleFor(c => c.FromUnitIds).Must(ids => ids is null || ids.Count <= MaxEntries).WithMessage($"Name at most {MaxEntries} units.");
     }
+}
+
+public static class RecordAccessListCodes
+{
+    /// <summary>The list is not the one its change started from (409): read it again.</summary>
+    public const string Changed = "record.access-list.changed";
 }
 
 /// <summary>The record a restriction request names, as its user can see it.</summary>
@@ -681,6 +695,10 @@ public sealed class SetRecordAccessListHandler(
         var current = await db.RecordAccessListEntries
             .Where(e => e.RecordId == record.Id && e.AgencyId == record.AgencyId)
             .ToListAsync(cancellationToken);
+        if ((request.FromUserIds is { } fromUsers && !fromUsers.ToHashSet().SetEquals(current.Where(e => e.UserId is not null).Select(e => e.UserId!.Value)))
+            || (request.FromUnitIds is { } fromUnits && !fromUnits.ToHashSet().SetEquals(current.Where(e => e.UnitId is not null).Select(e => e.UnitId!.Value))))
+            throw new DomainException(RecordAccessListCodes.Changed,
+                "Somebody else changed this list since you opened it. Nothing was saved.");
 
         // Only the agency's own users and active units: an access list never reaches outside the agency. A user who works here
         // without it being their home agency is one of them, as the person marking a record goes on its list whatever theirs is.

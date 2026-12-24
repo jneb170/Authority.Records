@@ -4,6 +4,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { components } from './schema.gen';
 import { api, unwrap } from './client';
+import { ProblemCodes } from './problems';
 
 export type RestrictableType = 'incidents' | 'arrests' | 'citations' | 'field-contacts';
 export type RecordRestrictions = components['schemas']['RecordRestrictionsDto'];
@@ -64,8 +65,32 @@ export const liftMark = (type: RestrictableType, id: string, category: string, r
     }),
   );
 
-/** Replaces the whole list: whoever is not named in it is taken off. */
-export const setAccessList = (type: RestrictableType, id: string, userIds: string[], unitIds: string[]) =>
+/**
+ * Replaces the whole list: whoever is not named in it is taken off. `from` is the list as it was read: the server refuses
+ * the change when somebody changed it since, or a person taken off meanwhile would be back on it.
+ */
+export const setAccessList = (
+  type: RestrictableType,
+  id: string,
+  userIds: string[],
+  unitIds: string[],
+  from: { users: string[]; units: string[] },
+) =>
   unwrap(() =>
-    api.PUT('/api/v1/records/{type}/{id}/access-list', { params: { path: { type, id } }, body: { userIds, unitIds } }),
+    api.PUT('/api/v1/records/{type}/{id}/access-list', {
+      params: { path: { type, id } },
+      body: { userIds, unitIds, fromUserIds: from.users, fromUnitIds: from.units },
+    }),
   );
+
+/**
+ * Refusals that say the record is no longer what the dialog shows: marked or lifted by somebody else, its list changed, or
+ * a mark put on it that this reader's role does not open.
+ */
+export const outdatedCodes: ReadonlySet<string | undefined> = new Set([
+  'record.restriction.applied',
+  'record.restriction.not-applied',
+  'record.access-list.not-restricted',
+  'record.access-list.changed',
+  ProblemCodes.forbidden,
+]);

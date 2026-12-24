@@ -48515,6 +48515,26 @@
       },
       "SetRecordAccessListRequest": {
         "properties": {
+          "fromUnitIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "fromUserIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "unitIds": {
             "items": {
               "format": "uuid",
@@ -84445,7 +84465,7 @@
     },
     "/api/v1/records/{type}/{id}/access-list": {
       "put": {
-        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look. An entry with limitedTo in the read lets its user or unit past those categories only: a unit's default restriction wrote it, or it came with a field contact from the record that was made from. It stays as it is while the user or unit stays on the list; to let them past everything the record carries, take them off in one request and name them again in another.",
+        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look. An entry with limitedTo in the read lets its user or unit past those categories only: a unit's default restriction wrote it, or it came with a field contact from the record that was made from. It stays as it is while the user or unit stays on the list; to let them past everything the record carries, take them off in one request and name them again in another. Send fromUserIds and fromUnitIds, the list as it was read: if somebody changed it since, nothing is saved (409, record.access-list.changed).",
         "parameters": [
           {
             "in": "path",

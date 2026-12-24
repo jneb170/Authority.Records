@@ -6,7 +6,10 @@ export const byHand = ['Sensitive', 'Internal'] as const;
 
 export const isByHand = (category: string) => (byHand as readonly string[]).includes(category);
 
-/** Whether the mark limits who at the agency opens the record: an order of nondisclosure is about giving it to the public. */
+/**
+ * Whether the mark always limits who at the agency opens the record. An order of nondisclosure is about giving it to the
+ * public; an agency may choose to limit its own people by it too (the setting NondisclosureAccess), which is said beside it.
+ */
 export const limitsReaders = (category: string) => category !== 'Nondisclosed';
 
 /** The marks that limit who opens a record by its reader's role: a court's order has rules of its own. */
@@ -45,7 +48,9 @@ export const markChoice = (categories: readonly string[]) =>
 /** Why a record carries a mark no person puts on it. */
 export function whyCarried(category: string): string | undefined {
   if (category === 'Juvenile') return 'Worked out from the people on the record. Nobody marks or lifts it.';
-  if (category === 'Sealed' || category === 'HeldForCourtOrder' || category === 'Nondisclosed')
+  if (category === 'Nondisclosed')
+    return 'By a court order, not from here. Your agency may also limit who opens such records.';
+  if (category === 'Sealed' || category === 'HeldForCourtOrder')
     return 'By a court order, not from here.';
   return undefined;
 }

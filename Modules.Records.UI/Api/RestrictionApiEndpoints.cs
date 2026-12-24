@@ -59,7 +59,8 @@ public static class RestrictionApiEndpoints
             {
                 // The whole list: a missing array is refused (400), never read as "nobody", which would empty that half.
                 await sender.Send(new SetRecordAccessListCommand(RecordType(type), id,
-                    body.UserIds ?? throw Missing("userIds"), body.UnitIds ?? throw Missing("unitIds")), ct);
+                    body.UserIds ?? throw Missing("userIds"), body.UnitIds ?? throw Missing("unitIds"),
+                    body.FromUserIds, body.FromUnitIds), ct);
                 return TypedResults.NoContent();
             })
             .Produces(StatusCodes.Status204NoContent)
@@ -68,7 +69,8 @@ public static class RestrictionApiEndpoints
                 + "assigned to it or to a unit beneath it, on the day they look. An entry with limitedTo in the read lets its user or "
                 + "unit past those categories only: a unit's default restriction wrote it, or it came with a field contact from the "
                 + "record that was made from. It stays as it is while the user or unit stays on the list; to let them past everything "
-                + "the record carries, take them off in one request and name them again in another.");
+                + "the record carries, take them off in one request and name them again in another. Send fromUserIds and fromUnitIds, the "
+                + "list as it was read: if somebody changed it since, nothing is saved (409, record.access-list.changed).");
 
         api.MapGet("/records/access-list-choices", (ISender sender, CancellationToken ct) => sender.Send(new GetAccessListChoicesQuery(), ct))
             .WithTags("Restrictions")

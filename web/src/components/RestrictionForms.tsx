@@ -4,11 +4,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
-import { ApiProblem, ProblemCodes } from '../api/problems';
+import { ApiProblem, ProblemCodes, isProblem } from '../api/problems';
 import {
   accessListChoicesQuery,
   liftMark,
   markRecord,
+  outdatedCodes,
   setAccessList,
   type AccessListChoices,
   type RecordRestrictions,
@@ -36,6 +37,11 @@ interface FormProps {
   onCancel: () => void;
   /** Once the change is saved, with what it did: reads the record's restrictions again and shows them. */
   onDone: (done: string) => Promise<void>;
+  /**
+   * The change was refused because the record is no longer what this dialog shows: reads it again and shows that, with the
+   * server's reason. Undefined where the record is gone, which the dialog says itself.
+   */
+  onOutdated: (why: string | undefined) => Promise<void>;
   /** While a change is on its way, and while something typed is not sent: the dialog does not close by itself then. */
   onBusy: (busy: boolean) => void;
   onTyping: (typing: boolean) => void;
@@ -53,7 +59,7 @@ function fieldErrors(error: unknown): Record<string, string[]> | undefined {
 const choiceId = 'restriction-category';
 
 /** Sends one change at a time, and tells the dialog while it is out and while something is typed. */
-function useSend({ onBusy, onTyping, onDone }: FormProps, typed: boolean) {
+function useSend({ onBusy, onTyping, onDone, onOutdated }: FormProps, typed: boolean) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>();
   useReportUnsaved(typed);
@@ -70,7 +76,9 @@ function useSend({ onBusy, onTyping, onDone }: FormProps, typed: boolean) {
       await change();
       await onDone(done);
     } catch (e) {
-      setFailure(e);
+      if (isProblem(e, ProblemCodes.notFound)) await onOutdated(undefined);
+      else if (e instanceof ApiProblem && outdatedCodes.has(e.code)) await onOutdated(e.message);
+      else setFailure(e);
     } finally {
       setBusy(false);
       onBusy(false);
@@ -208,8 +216,8 @@ export function MarkForm({
       before={
         <>
           <p>
-            Only people whose role opens marked records, whoever wrote or worked on it, and the people and units you
-            list next will be able to open it. Nobody else will find it.
+            Only people whose role opens marked records, whoever wrote or worked on it, and the people and units{' '}
+            {outOfReach ? 'on its list' : 'you list next'} will be able to open it. Nobody else will find it.
           </p>
           {only === undefined && (
             <ChoiceField
@@ -272,7 +280,9 @@ export function LiftForm({
       before={
         <p>
           {left.length === 0
-            ? `Everybody at your agency who can open ${record.noun}s will be able to open this one again.`
+            ? `Everybody at your agency who can open ${record.noun}s will be able to open this one again${
+                carried.includes('Nondisclosed') ? ', unless your agency limits who opens records under a court order' : ''
+              }.`
             : `It stays ${markNames(left)}, so who can open it is still limited.`}
           {!left.some(isByHand) && ' Its list of people and units ends.'}
         </p>
@@ -377,6 +387,7 @@ export function AccessListForm({ users, units, ...form }: FormProps & Pick<Recor
           record.id,
           listed.filter((l) => !l.isUnit).map((l) => l.id),
           listed.filter((l) => l.isUnit).map((l) => l.id),
+          { users: users.map((u) => u.userId), units: units.map((u) => u.unitId) },
         ),
       'The list is saved.',
     );

@@ -54,6 +54,14 @@ export function RestrictionsPanel({ onAnotherPage = false, ...record }: Restrict
   const allowed = hasPermission(user, Permissions.recordsRead);
   const marks = useQuery({ ...restrictionMarksQuery(record.type, record.id), enabled: allowed });
   const [open, setOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const close = () => {
+    setOpen(false);
+    // However it is closed: a change that cost this reader the record is the screen's to show from here.
+    const read = queryClient.getQueryState(restrictionKeys.details(record.type, record.id));
+    if (isProblem(read?.error, ProblemCodes.notFound))
+      void queryClient.invalidateQueries({ queryKey: record.recordKey });
+  };
 
   if (!allowed) return null;
   // A record that is gone, or one this user may not open, is the screen's to say. Any other failure is said here, a later
@@ -86,7 +94,7 @@ export function RestrictionsPanel({ onAnotherPage = false, ...record }: Restrict
       <AriaButton className={styles.open ?? ''} aria-haspopup="dialog" onPress={() => setOpen(true)}>
         {categories.length > 0 ? `Who can open ${whose}` : onAnotherPage ? `Restrict ${whose}` : 'Restrict'}
       </AriaButton>
-      <RestrictionsDialog isOpen={open} onClose={() => setOpen(false)} record={record} />
+      <RestrictionsDialog isOpen={open} onClose={close} record={record} />
     </span>
   );
 }
@@ -152,8 +160,8 @@ function Restrictions({
   const queryClient = useQueryClient();
   const details = useQuery(restrictionsQuery(record.type, record.id));
   const [view, setView] = useState<View>({ name: 'overview' });
-  // What the last change did, said once the overview is back.
-  const [notice, setNotice] = useState<string>();
+  // What the last change did, or why it was not made, said once the overview is back.
+  const [notice, setNotice] = useState<{ kind: 'success' | 'warning'; text: string }>();
   const heading = useRef<HTMLHeadingElement>(null);
 
   const backToOverview = () => {
@@ -163,16 +171,20 @@ function Restrictions({
   const show = (next: View) => {
     setNotice(undefined);
     setView(next);
+    // Marking and lifting start on their own field.
+    if (next.name === 'list') focusWhenPresent(() => heading.current);
+  };
+  const readAgain = async (said: typeof notice) => {
+    await queryClient.invalidateQueries({ queryKey: restrictionKeys.record(record.type, record.id) });
+    setNotice(said);
+    backToOverview();
   };
   const form = {
     record,
     onBusy,
     onTyping,
-    onDone: async (done: string) => {
-      await queryClient.invalidateQueries({ queryKey: restrictionKeys.record(record.type, record.id) });
-      setNotice(done);
-      backToOverview();
-    },
+    onDone: (done: string) => readAgain({ kind: 'success', text: done }),
+    onOutdated: (why: string | undefined) => readAgain(why ? { kind: 'warning', text: why } : undefined),
   };
   const title = (text: string) => (
     <Heading slot="title" ref={heading} tabIndex={-1} className={dialogStyles.title}>
@@ -185,12 +197,14 @@ function Restrictions({
     </div>
   );
 
+  const said = notice && <StatusMessage kind={notice.kind}>{notice.text}</StatusMessage>;
+
   if (details.error) {
     const lost = isProblem(details.error, ProblemCodes.notFound);
     return (
       <>
         {title(`Who can open this ${record.noun}`)}
-        {notice && <StatusMessage kind="success">{notice}</StatusMessage>}
+        {said}
         {lost ? (
           <StatusMessage kind="warning">You can no longer open this {record.noun}.</StatusMessage>
         ) : (
@@ -201,14 +215,7 @@ function Restrictions({
           />
         )}
         <div className={dialogStyles.actions}>
-          <Button
-            onPress={() => {
-              onClose();
-              if (lost) void queryClient.invalidateQueries({ queryKey: record.recordKey });
-            }}
-          >
-            Close
-          </Button>
+          <Button onPress={onClose}>Close</Button>
         </div>
       </>
     );
@@ -249,7 +256,6 @@ function Restrictions({
       </>
     );
 
-  const said = notice && <StatusMessage kind="success">{notice}</StatusMessage>;
   const carried = data.categories.length > 0 && (
     <ul className={styles.marks}>
       {data.categories.map((category) => (
@@ -361,11 +367,14 @@ function AccessList({ data, noun }: { data: RecordRestrictions; noun: string }) 
 
 function PastMarks({ entries }: { entries: RestrictionEntry[] }) {
   const user = useCurrentUser();
-  if (entries.length === 0) return null;
   // The server leaves out, without a word, a mark this reader's role does not open: so it is said to them always, whether
   // or not there is one.
   const opensAll =
     hasPermission(user, Permissions.restrictedSensitive) && hasPermission(user, Permissions.restrictedInternal);
+  const leftOut = !opensAll && (
+    <p className={styles.muted}>Earlier marks of a kind your role does not open are not listed.</p>
+  );
+  if (entries.length === 0) return leftOut || null;
   return (
     <details className={styles.section}>
       <summary>Earlier marks ({entries.length})</summary>
@@ -387,7 +396,7 @@ function PastMarks({ entries }: { entries: RestrictionEntry[] }) {
           </li>
         ))}
       </ul>
-      {!opensAll && <p className={styles.muted}>Marks of a kind your role does not open are not listed.</p>}
+      {leftOut}
     </details>
   );
 }

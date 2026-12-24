@@ -475,6 +475,43 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
         Assert.Equal([RestrictionCategories.Sensitive], other.CanLift);
         Assert.Empty(other.Users);
         Assert.True(other.DetailsWithheld);
+
+        // Whoever lifted a mark is still told of it once their role no longer opens its kind; the one on the list never was.
+        As(Affairs, RoleNames.InternalAffairs);
+        await Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Internal, "Not sustained."));
+        As(Affairs, RoleNames.Supervisor);
+        Assert.Equal([RestrictionCategories.Sensitive, RestrictionCategories.Internal],
+            (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, incidentId)))!.Ledger.Select(l => l.Category));
+        As(Listed, RoleNames.Supervisor);
+        var since = (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, incidentId)))!;
+        Assert.Equal(RestrictionCategories.Sensitive, Assert.Single(since.Ledger).Category);
+        Assert.False(since.DetailsWithheld);
+    }
+
+    [Fact]
+    public async Task A_list_changed_since_it_was_read_is_not_replaced_so_nobody_taken_off_comes_back()
+    {
+        var incidentId = await IncidentAsync();
+        UserAgencies[Listed] = UserAgencies[Member] = UserAgencies[Supervisor] = AgencyA;
+        await RestrictAsync(incidentId, RestrictionCategories.Sensitive);
+        Task SetAsync(Guid[] to, Guid[]? from, Guid[]? fromUnits = null) =>
+            AsSupervisorSend(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, to, [], from, fromUnits));
+        async Task<IEnumerable<Guid>> ListAsync()
+        {
+            As(Supervisor, RoleNames.Supervisor);
+            return (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, incidentId)))!.Users.Select(u => u.UserId).Order();
+        }
+
+        await SetAsync([Supervisor, Listed], [Supervisor], []);
+        await SetAsync([Supervisor], [Listed, Supervisor], []); // Listed is taken off, in one window
+
+        // Another window still holds the list with them on it.
+        foreach (var refused in new[] { () => SetAsync([Supervisor, Listed, Member], [Supervisor, Listed], []), () => SetAsync([Supervisor, Member], [Supervisor], [Guid.NewGuid()]) })
+            Assert.Equal(RecordAccessListCodes.Changed, (await Assert.ThrowsAsync<DomainException>(refused)).Code);
+        Assert.Equal([Supervisor], await ListAsync());
+
+        await SetAsync([Supervisor, Member], [Supervisor], []);
+        Assert.Equal(new[] { Supervisor, Member }.Order(), await ListAsync());
     }
 
     [Fact]

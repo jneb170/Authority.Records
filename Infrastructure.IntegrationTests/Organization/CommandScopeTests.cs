@@ -539,6 +539,32 @@ public sealed class CommandScopeTests : OrganizationHarness
     }
 
     [Fact]
+    public async Task Why_a_record_is_marked_is_told_where_the_permission_that_opens_the_mark_reaches_the_record()
+    {
+        var layout = await LayoutAsync();
+        await UnitsOnAsync();
+        await RoleHoldsAtAsync(RoleNames.Supervisor, PermissionScope.Unit, Permissions.RestrictedSensitive);
+        ActAs(AdminA, AgencyA, RoleNames.InternalAffairs);
+        foreach (var marked in new[] { layout.ByA, layout.ByA3 })
+            await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, marked, RestrictionCategories.Sensitive, "Names an informant."));
+        await GrantAsync(layout.ByA3, SupervisorA, RecordAccessReason.Contributor);
+
+        // North's supervisor opens North's marked records by their role, and Vice's only because they worked on it.
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        var reached = (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, layout.ByA)))!;
+        Assert.Equal("Names an informant.", Assert.Single(reached.Ledger).Reason);
+        Assert.Equal(AdminA, Assert.Single(reached.Users).UserId);
+        Assert.False(reached.DetailsWithheld);
+        var tookPart = (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, layout.ByA3)))!;
+        Assert.Equal([RestrictionCategories.Sensitive], tookPart.Categories);
+        Assert.Empty(tookPart.Ledger);
+        Assert.Empty(tookPart.Users);
+        Assert.True(tookPart.DetailsWithheld);
+        Assert.False(tookPart.CanRestrict);
+        Assert.False((await Send(new GetRecordRestrictionMarksQuery(RestrictableRecordTypes.Incident, layout.ByA3)))!.CanRestrict);
+    }
+
+    [Fact]
     public async Task An_arrests_photos_need_arrest_write_covering_the_arrest_as_well_as_records_write()
     {
         // records.write agency-wide and arrest.write at own scope: the photo commands' own permission passes the pipeline, and

@@ -71,6 +71,12 @@ public sealed class RecordRestrictionApiTests(ApiTestHost host) : IClassFixture<
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/records/incidents/{incidentId}/access-list",
             new { userIds = new[] { supervisorId, outsiderAccount.UserId }, unitIds = Array.Empty<Guid>() })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await outsider.GetAsync($"/api/v1/incidents/{incidentId}")).StatusCode);
+        // A change that started from the list as it was before that one is refused, and saves nothing.
+        var changed = await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/records/incidents/{incidentId}/access-list",
+            new { userIds = new[] { supervisorId }, unitIds = Array.Empty<Guid>(), fromUserIds = new[] { supervisorId }, fromUnitIds = Array.Empty<Guid>() }),
+            HttpStatusCode.Conflict);
+        Assert.Equal("record.access-list.changed", changed.GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await outsider.GetAsync($"/api/v1/incidents/{incidentId}")).StatusCode);
 
         Assert.Equal(HttpStatusCode.NoContent,
             (await supervisor.PostAsync($"{restrictions}/Sensitive/lift", new { reason = "No longer needed." })).StatusCode);

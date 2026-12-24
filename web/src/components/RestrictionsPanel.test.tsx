@@ -263,7 +263,20 @@ describe('what the dialog tells', () => {
     const dialog = await opened('Who can open this');
     await userEvent.click(await within(dialog).findByText('Earlier marks (1)'));
     expect(within(dialog).getByText('Lifted: Arrest made.')).toBeInTheDocument();
-    expect(within(dialog).getByText('Marks of a kind your role does not open are not listed.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Earlier marks of a kind your role does not open are not listed.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a role that opens both kinds', ['records.read', 'restricted.sensitive', 'restricted.internal'], false],
+    ['a role that does not', ['records.read', 'restricted.sensitive'], true],
+  ])('that a mark lifted before may be left out, with none to show, to %s only', async (_, held, said) => {
+    permissions = held;
+    sensitive();
+    mount();
+    const dialog = await opened('Who can open this');
+    expect(await within(dialog).findByText('Names an informant.')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Earlier marks of a kind your role/) !== null).toBe(said);
+    expect(within(dialog).queryByText(/^Earlier marks \(/)).toBeNull();
   });
 
   it('a read that failed, with a way to ask again', async () => {
@@ -316,6 +329,28 @@ describe('marking', () => {
     expect(within(dialog).queryByText(/^Your role does not open/)).toBeNull();
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Internal' }));
     expect(within(dialog).getByText(/^Your role does not open Internal records/)).toBeInTheDocument();
+    // They set no list then, so none is promised.
+    expect(within(dialog).getByText(/the people and units on its list will be able to open it/)).toBeInTheDocument();
+  });
+
+  it('shows the record as it is now when somebody else marked it first, and in the header too', async () => {
+    carries({ canRestrict: true });
+    mount();
+    const dialog = await opened('Restrict');
+    await userEvent.click(await within(dialog).findByRole('radio', { name: 'Sensitive' }));
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /^Why\?/ }), 'Mine.');
+    onChange = () => {
+      sensitive();
+      throw refused(422, 'record.restriction.applied', 'This record is already Sensitive.');
+    };
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark it Sensitive' }));
+    expect(await within(dialog).findByText('This record is already Sensitive.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Names an informant.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('heading', { name: 'Who can open this incident' })).toHaveFocus(),
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(await screen.findByRole('button', { name: 'Who can open this' })).toBeInTheDocument();
   });
 
   it('keeps what was typed when the server refuses, says why, and offers the one mark left on a marked record', async () => {
@@ -328,10 +363,10 @@ describe('marking', () => {
     expect(within(dialog).queryByRole('radio')).toBeNull();
     await userEvent.type(reason, 'A complaint.');
     onChange = () => {
-      throw refused(422, 'record.restriction.applied', 'This record is already Internal.');
+      throw refused(429, 'demo-limit', 'You have made as many changes as a visitor may.');
     };
     await userEvent.click(within(dialog).getByRole('button', { name: 'Mark it Internal' }));
-    expect(await within(dialog).findByText('This record is already Internal.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('You have made as many changes as a visitor may.')).toBeInTheDocument();
     expect(reason).toHaveValue('A complaint.');
 
     onChange = () => {
@@ -358,11 +393,13 @@ describe('lifting', () => {
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-    // An order of nondisclosure does not limit who opens it here.
+    // An order of nondisclosure limits who opens it only where the agency chose that.
     sensitive({ categories: ['Sensitive', 'Nondisclosed'] });
     dialog = await opened('Who can open this');
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Lift Sensitive' }));
-    expect(within(dialog).getByText(/^Everybody at your agency who can open incidents/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/^Everybody at your agency .* unless your agency limits who opens records under a court/),
+    ).toBeInTheDocument();
     await userEvent.type(within(dialog).getByRole('textbox', { name: /^Why is it lifted/ }), 'Arrest made.');
     onChange = () => carries({ canRestrict: true });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Lift Sensitive' }));
@@ -371,7 +408,10 @@ describe('lifting', () => {
     expect(sent).toContain(`POST incidents/${id}/restrictions/Sensitive/lift {"reason":"Arrest made."}`);
   });
 
-  it('says so when the change leaves this reader unable to open the record, and has the screen read it again', async () => {
+  it.each([
+    ['the button', () => userEvent.click(screen.getByRole('button', { name: 'Close' }))],
+    ['Escape', () => userEvent.keyboard('{Escape}')],
+  ])('says so when the change costs this reader the record, and the screen reads it again, closed by %s', async (_, close) => {
     sensitive({ categories: ['Sensitive', 'Juvenile'] });
     const { client } = mount();
     client.setQueryData(['incidents', 'detail', id], 'the record');
@@ -386,8 +426,8 @@ describe('lifting', () => {
     expect(await within(dialog).findByText('You can no longer open this incident.')).toBeInTheDocument();
     expect(within(dialog).getByText('Sensitive is lifted.')).toBeInTheDocument();
     expect(client.getQueryState(['incidents', 'detail', id])?.isInvalidated).toBe(false);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
-    expect(client.getQueryState(['incidents', 'detail', id])?.isInvalidated).toBe(true);
+    await close();
+    await waitFor(() => expect(client.getQueryState(['incidents', 'detail', id])?.isInvalidated).toBe(true));
   });
 });
 
@@ -424,7 +464,41 @@ describe('the list', () => {
     ).toEqual(['Olga Officer · badge A-1', 'Burglary · unit in Investigations']);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save the list' }));
     expect(await within(dialog).findByText('The list is saved.')).toBeInTheDocument();
-    expect(sent).toContain(`PUT incidents/${id}/access-list {"userIds":["olga"],"unitIds":["burglary"]}`);
+    expect(sent).toContain(
+      `PUT incidents/${id}/access-list {"userIds":["olga"],"unitIds":["burglary"],"fromUserIds":["sam"],"fromUnitIds":[]}`,
+    );
+  });
+
+  it('starts the focus on its title, and shows the list as it is now when somebody else changed it first', async () => {
+    sensitive();
+    mount();
+    const dialog = await openList();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('heading', { name: 'Who else can open this incident' })).toHaveFocus(),
+    );
+    await userEvent.type(within(dialog).getByRole('combobox'), 'olga');
+    await userEvent.click(await screen.findByRole('option', { name: /^Olga Officer/ }));
+    onChange = () => {
+      sensitive({ users: [{ userId: 'oscar', name: 'Oscar Officer', addedAtUtc: '2026-12-02T18:30:00Z', limitedTo: null }] });
+      throw refused(409, 'record.access-list.changed', 'Somebody else changed this list since you opened it.');
+    };
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save the list' }));
+    expect(await within(dialog).findByText('Somebody else changed this list since you opened it.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('list', { name: 'On the list' })).toHaveTextContent(/^Oscar Officer$/);
+  });
+
+  it('says that the reader can no longer open a record that is gone when it is saved', async () => {
+    sensitive();
+    mount();
+    const dialog = await openList();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Take Sam Sergeant off the list' }));
+    onChange = () => {
+      details = marks = refused(404, 'not-found', 'Record not found.');
+      throw details;
+    };
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save the list' }));
+    expect(await within(dialog).findByText('You can no longer open this incident.')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Record not found.')).toBeNull();
   });
 
   it('keeps the list when the server names somebody to take off', async () => {
