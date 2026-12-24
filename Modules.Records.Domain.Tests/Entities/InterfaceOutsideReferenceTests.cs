@@ -1,6 +1,5 @@
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
-using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Domain.Tests.Entities;
@@ -45,18 +44,16 @@ public class InterfaceOutsideReferenceTests
     public void The_newest_by_the_other_systems_own_time_holds_whichever_comes_last()
     {
         var status = InterfaceOutsideReference.Of(State(), InterfaceReferenceKind.CustodyStatus, JailCustodyStatuses.InCustody, Start, First, Start);
-        status.ClearDomainEvents();
 
         Assert.False(status.Say(JailCustodyStatuses.NotAccepted, Start.AddSeconds(-1), Second, Start.AddHours(1)));
         Assert.False(status.Say(JailCustodyStatuses.InCustody, Start, Second, Start.AddHours(1)));
         Assert.Equal((JailCustodyStatuses.InCustody, First), (status.Value, status.MessageId));
-        Assert.Empty(status.DomainEvents);
 
         Assert.True(status.Say(JailCustodyStatuses.Released, Start.AddHours(1), Second, Start.AddHours(2)));
         Assert.Equal((JailCustodyStatuses.Released, Second, Start.AddHours(2)), (status.Value, status.MessageId, status.ReceivedUtc));
-        Assert.Single(status.DomainEvents);
         // Of two with one time, the later one to come.
         Assert.True(status.Say(JailCustodyStatuses.Transferred, Start.AddHours(1), First, Start.AddHours(3)));
+        Assert.Empty(status.DomainEvents);
     }
 
     [Theory]

@@ -501,8 +501,8 @@ function WhereItCalls({ connection }: { connection: Connection }) {
       {types.some((t) => t.key === custodyStatus) && (
         <p className={styles.note}>
           Each message is about one arrest, by the name you sent it under (<code>Interface-Record</code>), and has an
-          identifier of its own (<code>Idempotency-Key</code>). What it says is shown on the arrest with whose word it is, and
-          nothing else of the message is kept.
+          identifier of its own (<code>Idempotency-Key</code>). What it says is shown on the arrest with whose word it
+          is, and nothing else of the message is kept.
         </p>
       )}
       {types.some((t) => t.key === callForService) && (

@@ -144,7 +144,9 @@ describe('the booking and tracking numbers', () => {
     expect(screen.getByText('Example County Jail: booking number').nextElementSibling).toHaveTextContent(
       /^26-008812, since .*23:40/,
     );
-    expect(screen.getByText('Example County Jail: custody status').nextElementSibling).toHaveTextContent(/^In custody, since/);
+    expect(screen.getByText('Example County Jail: custody status').nextElementSibling).toHaveTextContent(
+      /^In custody, since/,
+    );
     expect(screen.getByText('Booking number').nextElementSibling).toHaveTextContent('Not recorded');
     expect((await axe(container)).violations).toEqual([]);
     await edit();

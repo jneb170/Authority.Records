@@ -120,7 +120,10 @@ export function keyStep(
   if (connection.connector?.canGoLive === false)
     return { isDone: false, details: ['This server allows no real traffic with other systems, so none can be made'] };
   if (connection.connector?.needsKey === false && keys.keys.length === 0)
-    return { isDone: false, details: [`Only so that they can send back: ${sentBack(connection)}. Nothing you send waits for it.`] };
+    return {
+      isDone: false,
+      details: [`Only so that they can send back: ${sentBack(connection)}. Nothing you send waits for it.`],
+    };
   const line = (mode: KeyMode, none: string) => {
     const key = currentKey(keys, mode);
     if (key)
