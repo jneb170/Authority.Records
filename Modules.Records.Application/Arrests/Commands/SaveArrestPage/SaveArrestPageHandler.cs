@@ -1,6 +1,7 @@
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Names.Profile;
@@ -148,8 +149,14 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             entered,
             timeUnknown);
 
+        var snapshot = await _dbContext.ArrestNameSnapshots
+            .FirstOrDefaultAsync(s => s.ArrestId == arrest.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
+        // The page sends the arrestee's addresses back as it showed them, which can be without a protected person's name (roadmap 1.12).
+        var addresses = await CopiedAddressWords.SaveOfAsync(
+            _dbContext, _currentUser, snapshot is null ? null : ArrestNameSnapshotBuilder.ToDto(snapshot), cancellationToken);
+
         // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
-        arrest.EnsureVersion(request.ExpectedVersion, "arrest");
+        arrest.EnsureVersion(addresses.Version(arrest.ContentVersion, request.ExpectedVersion), "arrest");
 
         // What the page's pickers limit, checked once the lock is (a user who lost it is told that first). A value
         // left as it was is kept even if its choice has since been deactivated.
@@ -158,8 +165,6 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         if (request.LocationId is { } locationId && locationId != storedLocationId)
             await EnsureLocationAsync(locationId, null, jurisdictionId, "Linked location not found.", cancellationToken);
 
-        var snapshot = await _dbContext.ArrestNameSnapshots
-            .FirstOrDefaultAsync(s => s.ArrestId == arrest.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
         var birthBefore = snapshot?.DateOfBirth;
         ArrestNameSnapshot? createdSnapshot = null;
         var linksChanged = false;
@@ -167,11 +172,13 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         // What the save keeps beside the arrest, in other tables: a change to any of it is a change to the arrest.
         var besideChanged = false;
 
-        if (request.AtTimeOfName is not null)
+        if (request.AtTimeOfName is { } sent)
         {
+            var atTimeOfName = addresses.Kept(sent);
+            addresses.EnsureNoneRefused();
             // The linked name's own values are kept only for a user who could read them: otherwise sending one would
             // tell them what the name holds (found by the access review).
-            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, canReadNames ? name : null, jurisdictionId, cancellationToken);
+            await EnsureSnapshotChoicesAsync(atTimeOfName, snapshot, canReadNames ? name : null, jurisdictionId, cancellationToken);
 
             if (snapshot is null)
             {
@@ -180,14 +187,14 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                         arrest,
                         name.Id,
                         name.RecordNumber,
-                        request.AtTimeOfName,
+                        atTimeOfName,
                         userId));
                 besideChanged = true;
             }
             else
             {
                 var before = Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot));
-                ArrestNameSnapshotBuilder.UpdateFromInput(snapshot, name.Id, name.RecordNumber, request.AtTimeOfName, userId);
+                ArrestNameSnapshotBuilder.UpdateFromInput(snapshot, name.Id, name.RecordNumber, atTimeOfName, userId);
                 besideChanged |= Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot)) != before;
             }
         }

@@ -1,8 +1,12 @@
 using System.Globalization;
+using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Locations;
+using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Printing.Commands;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -56,6 +60,37 @@ internal sealed class ReportPrinter(
         var ids = incidentIds.ToList();
         return (await PrintPseudonyms.LoadAsync(db, ids, cancellationToken)).For(ids);
     }
+
+    /// <summary>
+    /// What was typed about a place is printed as recorded, whoever prints it: for a court order's return package, which gives the court the whole record. Any other
+    /// print gives a name there that its own report does not protect only to somebody whose screens show it (roadmap 1.12, 1.27).
+    /// </summary>
+    public bool PlacesAsRecorded { get; init; }
+
+    /// <summary>
+    /// The place a report names, as it prints it: the names its own incidents protect are replaced, and then the place is as the screens show it to whoever
+    /// prints (<see cref="PlaceWords"/>). Null when there is none, or none the printer may read.
+    /// </summary>
+    public async Task<string?> PlaceCellAsync(ISender sender, Guid? locationId, PseudonymSubstitution pseudonyms, CancellationToken cancellationToken)
+    {
+        if (locationId is not { } id || !Can(Permissions.LocationRead)
+            || await sender.Send(new GetLocationByIdQuery(id) { AsRecorded = true }, cancellationToken) is not { } place)
+            return null;
+        var recorded = PrintedPlace.Of(place);
+        var cell = pseudonyms.PlaceCell(id, recorded);
+        if (PlacesAsRecorded)
+            return cell;
+        var words = await ScreenPseudonyms.ForPlacesAsync(db, currentUser, [PlaceTyped.Of(place)], cancellationToken);
+        // The place's next name, given where the first is hidden from whoever prints, can be that of somebody the report protects.
+        return cell == recorded.Text ? pseudonyms.PlaceCell(id, PrintedPlace.Of(LocationAddressFormatter.Shown(place, words))) : words.Address(id, cell);
+    }
+
+    /// <summary>The addresses copied with a report's people, likewise: what is left of one after the names its own incidents protect are replaced.</summary>
+    /// <param name="copies">Each person and the address their copy holds.</param>
+    /// <returns>For a person and that address, what is printed of what is left of it.</returns>
+    public async Task<Func<Guid?, string?, string?, string?>> CopiedAddressesAsync(
+        IEnumerable<(Guid? NameId, string? Address)> copies, CancellationToken cancellationToken) =>
+        PlacesAsRecorded ? (_, _, left) => left : await ScreenPseudonyms.ForCopiedAddressesAsync(db, currentUser, copies, cancellationToken);
 
     /// <summary>
     /// The note a print carries when a victim's pseudonym replaced their name on it: the fixed line, then the agency's

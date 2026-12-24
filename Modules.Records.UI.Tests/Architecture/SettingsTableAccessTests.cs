@@ -197,6 +197,8 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Configurations/ByRole/RoleOrderCommands.cs"] = "Compares the agency's own order with the one to store.",
         ["Modules.Records.Application/Reports/Queries/GetAnalyticsHotSpotsQuery.cs"] =
             "Asks whether the agency set a map start at all: the default, the middle of the country, would size its squares wrongly.",
+        ["Modules.Records.Application/Geofile/AreaLayerRequests.cs"] =
+            "Asks the same: every boundary file would be far from the middle of the country.",
     };
 
     [Fact]

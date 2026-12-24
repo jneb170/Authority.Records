@@ -131,11 +131,12 @@ public static class AuditApiEndpoints
                 + "correlationId, and no recordType, actionType, recordNumber or correlationId finds it (one that names the record in its "
                 + "content alone is still found by the recordType and actionType it is filed under, and counts for the available* lists). Where a pseudonym is in force, a "
                 + "caller who may not see every victim's name gets every entry about a name record (the name, a file, photo, merge, "
-                + "possible duplicate or proposed update of it, protected or not) and every search or list of names with "
+                + "possible duplicate or proposed update of it, protected or not), every change to a location, its lock's and the refused "
+                + "ones filed under one included (a home can be named for who lives there), and every search or list of names or locations with "
                 + "nameDetailsWithheld true, its message, payload and correlationId withheld, and no searchText, correlationId or "
                 + "identifier finds one; a name's recordNumber finds the entries that have it and none that lists it, the "
                 + "entry of a merge, a possible duplicate, a photo or a file does not say which name it is on, and a search or list of "
-                + "names shows no record and is found by no recordNumber. Entries only a protected name gets are not listed to that "
+                + "names or locations shows no record and is found by no recordNumber. Entries only a protected name or its place gets are not listed to that "
                 + "caller. No caller but a custodian is given their own entry of having opened a record since sealed or sealed then. The available* lists name the severities, record types and actions the caller's rows hold, for a picker, but no type or "
                 + "action that only a sealed record's rows have.");
 
