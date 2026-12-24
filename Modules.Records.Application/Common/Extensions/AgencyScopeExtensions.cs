@@ -643,9 +643,13 @@ internal static class AgencyScopeExtensions
     /// custodian of records, those of the agency they are signed in to. For what is shared by the agencies of a jurisdiction (a detail in
     /// the index, a photograph, the audit log); an agency's own records are never another's to read.
     /// </summary>
-    internal static IQueryable<Guid> SealsClosedTo(this IQueryable<RestrictedRecord> restricted, RecordAccess access)
+    /// <param name="asCustodian">
+    /// As they are closed to a custodian of records of the reader's agency, whoever reads: for a question about a record that a custodian put on a court order,
+    /// answered without saying of which record it is.
+    /// </param>
+    internal static IQueryable<Guid> SealsClosedTo(this IQueryable<RestrictedRecord> restricted, RecordAccess access, bool asCustodian = false)
     {
-        var (all, agencyId) = (access.SealedRecordsHidden, access.AgencyId);
+        var (all, agencyId) = (access.SealedRecordsHidden && !asCustodian, access.AgencyId);
         return restricted.Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && (all || r.AgencyId != agencyId)).Select(r => r.RecordId);
     }
 

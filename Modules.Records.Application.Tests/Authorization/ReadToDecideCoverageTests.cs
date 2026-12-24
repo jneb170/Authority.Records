@@ -246,9 +246,10 @@ public sealed class ReadToDecideCoverageTests
             ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = (1, "Which named arrests exist but are hidden from the reader: their id and custody flag are blanked."),
 
             // Court orders (roadmap 1.20).
-            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = (34,
+            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = (36,
                 "Every record an order may reach, past the clerk's reach (D8): numbers and dates go out only for records the clerk "
-                + "may open, and only with name.read (CourtOrderQueries); the rest are counted."),
+                + "may open, and only with name.read (CourtOrderQueries); the rest are counted. Two say whether a warrant or a protection order names "
+                + "somebody whose other records are all sealed, who is then matched to the order's subject."),
             ["CourtOrderRegister/CourtOrderQueries.cs"] = (6, "Which shown candidates are deleted: their dates are withheld (D30)."),
             ["CourtOrderRegister/CourtOrderCommands.cs"] = (1,
                 "Whether a case on an order that restricts is of a report the order does not name: the order is refused, and nothing of either goes out."),

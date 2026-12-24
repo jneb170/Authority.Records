@@ -6,6 +6,8 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -19,8 +21,9 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// has nothing in it.
 /// </summary>
 /// <remarks>
-/// It shows what the caller could open anyway, record by record, and counts the rest. Audited as a view of the order, as its candidates are: the register's
-/// rows never name a record an order may reach (D21).
+/// It shows what the caller could open anyway, record by record, and counts the rest. Audited as a view of the order: the register's rows never name a record
+/// an order may reach (D21). That a restricted report was opened, and whose name behind a pseudonym was shown, is on rows of the report's own
+/// (<see cref="CourtOrderRecordTrail"/>).
 /// </remarks>
 [RequiresPermission(Permissions.RestrictedSealed)]
 [Audited(AuditKind.View, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
@@ -90,7 +93,7 @@ public sealed class GetCourtOrderClosesWithValidator : AbstractValidator<GetCour
 }
 
 public sealed class GetCourtOrderClosesWithHandler(
-    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IUserLookupService users)
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IUserLookupService users, CourtOrderRecordTrail trail)
     : IRequestHandler<GetCourtOrderClosesWithQuery, CourtOrderClosesWithDto?>
 {
     public async Task<CourtOrderClosesWithDto?> Handle(GetCourtOrderClosesWithQuery request, CancellationToken cancellationToken)
@@ -164,8 +167,27 @@ public sealed class GetCourtOrderClosesWithHandler(
         }).OrderBy(r => r.RecordNumber).ThenBy(r => r.IncidentId).ToList();
 
         var (staying, notShown) = await StayingAsync(filingRows, sealing, person, cancellationToken);
+        await RecordShownAsync(items, cancellationToken);
         return new CourtOrderClosesWithDto(order.Id, items, reports.Count - shown.Count,
             staying.OrderBy(f => f.CaseId).ThenBy(f => f.Number).Select(Filing).ToList(), notShown);
+    }
+
+    /// <summary>
+    /// Who is on each report was shown, and what was taken in from it: as when the report itself is opened, that a restricted one was, and each victim shown by
+    /// their true name, is in the trail on rows of the report's own.
+    /// </summary>
+    private async Task RecordShownAsync(IReadOnlyList<CourtOrderClosingReportDto> reports, CancellationToken cancellationToken)
+    {
+        var screens = await ScreenPseudonyms.LoadAsync(db, currentUser, reports.Select(r => (Guid?)r.IncidentId), cancellationToken);
+        foreach (var report in reports)
+        {
+            var scope = trail.OpenScope();
+            using (AuditScope.Enter(scope))
+                foreach (var shown in report.OtherPeople ?? [])
+                    screens.For(report.IncidentId).Person(shown.NameId);
+            await trail.RecordOpenAsync(
+                AuditSubject.ById(AuditSubjects.Incident, report.IncidentId), (nameof(GetIncidentByIdQuery), AuditKind.View), scope, cancellationToken);
+        }
     }
 
     /// <summary>The people on each report but the subject, each once, with the name record of those the caller may see.</summary>

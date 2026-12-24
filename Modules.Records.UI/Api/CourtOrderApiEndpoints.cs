@@ -97,7 +97,8 @@ public static class CourtOrderApiEndpoints
                 + "report, its case with who works it and its filings to the prosecutor, the items of evidence taken in from it and the warrants entered from it. "
                 + "What you cannot open is counted in notShown; otherPeople is null, and counted in otherPeopleNotShown, without name.read or where a victim on "
                 + "the report has a pseudonym you may not see behind. filingsThatStay are the filings against the order's subject that name no arrest, on a "
-                + "case the order leaves open. An order that seals nothing has nothing in it. Audited as a view of the order; the records are not named in the trail.");
+                + "case the order leaves open. An order that seals nothing has nothing in it. Audited as a view of the order, which names no record; "
+                + "each report shown that is restricted, and each victim shown by a name that a pseudonym keeps from others, is audited as when the report is opened.");
 
         orders.MapPut("/{id:guid}", UpdateAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Correct an order's details as received; 200 with the order")

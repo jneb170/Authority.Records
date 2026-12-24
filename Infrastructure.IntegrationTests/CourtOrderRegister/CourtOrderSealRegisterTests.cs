@@ -3,12 +3,17 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.ProtectionOrders.Commands;
+using Modules.Records.Application.ProtectionOrders.Queries;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Warrants.Commands;
 using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
@@ -18,6 +23,7 @@ using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
 using Modules.Records.Domain.FieldContacts;
+using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.Warrants;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
@@ -114,7 +120,9 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, await RoleAsync(PicklistTypes.NameInvolvementRole, role)));
 
     /// <summary>The mark alone, as a court order carried out before would have left it: carrying one out is a later slice.</summary>
-    private async Task SealAsync(string type, params Guid[] records)
+    private Task SealAsync(string type, params Guid[] records) => SealInAsync(AgencyA, type, records);
+
+    private async Task SealInAsync(Guid agency, string type, params Guid[] records)
     {
         await using var db = CreateDb();
         foreach (var record in records)
@@ -123,7 +131,7 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
             if (row is not null)
                 db.Remove(row);
             await db.SaveChangesAsync();
-            db.Set<RestrictedRecord>().Add(new RestrictedRecord(record, JurisdictionId, AgencyA, type, RecordRestrictions.Sealed, DateTime.UtcNow));
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(record, JurisdictionId, agency, type, RecordRestrictions.Sealed, DateTime.UtcNow));
         }
         await db.SaveChangesAsync();
     }
@@ -340,6 +348,72 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
         Assert.True((await CandidatesAsync(order)).Candidates.Single(c => c.RecordId == report).Juvenile);
         AsCustodian();
         Assert.False((await CandidatesAsync(order)).Candidates.Single(c => c.RecordId == report).Juvenile);
+    }
+
+    /// <summary>A warrant and a protection order show whom they name to their own readers. Left out of the search, they would tell that the person is on a sealed record.</summary>
+    [Fact]
+    public async Task A_paper_on_somebody_whose_only_other_record_is_sealed_is_found_as_it_was_before()
+    {
+        Custodians.Count = 1;
+        var wanted = await CreateNameAsync("Quillfeather", "Marlowe", JuvenileBirth);
+        var warrant = await WarrantAsync(wanted);
+        // Another name record of the same person: they are found by either.
+        var restrained = await CreateNameAsync("Quillfeather", "Marlowe", JuvenileBirth);
+        var restraining = await ProtectionOrderAsync(restrained, await CreateNameAsync("Abernathy", "Ottoline", new DateTime(1971, 1, 1)));
+        var arrests = new[] { await ArrestOfAsync(wanted, DaysAgo(30)), await ArrestOfAsync(restrained, DaysAgo(29)) };
+        var order = await LogAsync();
+        Assert.Equal(4, (await CandidatesAsync(order)).UndecidedCount);
+
+        await SealAsync(RestrictableRecordTypes.Arrest, arrests);
+        var clerks = await CandidatesAsync(order);
+        Assert.Empty(clerks.Candidates);
+        Assert.Equal(new[] { warrant, restraining }.Order(), clerks.OtherRecords.Select(o => o.RecordId).Order());
+        Assert.Equal((2, 0), (clerks.UndecidedCount, clerks.HiddenCount));
+        await RefusedAsync("court-order.candidates-undecided", () => Send(new ProposeCourtOrderCloseCommand(order, null, CourtOrders.NoRecords)));
+    }
+
+    /// <summary>The index is shared by the agencies of a jurisdiction; a custodian of records is one of their own agency's.</summary>
+    [Fact]
+    public async Task What_another_agencys_sealed_record_says_of_a_person_finds_them_for_no_custodian_here()
+    {
+        Custodians.Count = 1;
+        var person = await CreateNameAsync("Ottoline", "Brack");
+        var open = await ArrestOfAsync(person, DaysAgo(20));
+        ActAs(UserB, AgencyB);
+        var theirs = await ArrestOfAsync(person, DaysAgo(30));
+        await Send(new SaveNameAliasCommand(person, null, null, "Quillfeather", "Marlowe", null, InvolvementOwnerTypes.Arrest, theirs));
+        await Send(new SaveNameAdditionalDateOfBirthCommand(person, null, JuvenileBirth, InvolvementOwnerTypes.Arrest, theirs));
+        AsCustodian();
+        var order = await LogAsync();
+        var found = Assert.Single((await CandidatesAsync(order)).Candidates);
+        Assert.Equal((open, CourtOrders.Seal), (found.RecordId, found.SuggestedDisposition));
+
+        await SealInAsync(AgencyB, RestrictableRecordTypes.Arrest, theirs);
+        var custodians = await CandidatesAsync(order);
+        Assert.Empty(custodians.Candidates);
+        Assert.Empty(custodians.Persons!);
+        Assert.Equal((0, 0), (custodians.UndecidedCount, custodians.HiddenCount));
+    }
+
+    [Fact]
+    public async Task A_date_of_birth_that_a_sealed_record_gave_makes_a_juvenile_for_a_custodian_alone()
+    {
+        Custodians.Count = 1;
+        var person = await CreateNameAsync("Quillfeather", "Marlowe");
+        var open = await ArrestOfAsync(person, DaysAgo(20));
+        var arrest = await ArrestOfAsync(person, DaysAgo(30));
+        await Send(new SaveNameAdditionalDateOfBirthCommand(person, null, JuvenileBirth, InvolvementOwnerTypes.Arrest, arrest));
+        await SealAsync(RestrictableRecordTypes.Arrest, arrest);
+        var sealing = await LogAsync();
+        var expunction = await LogAsync(CourtOrderKinds.TexasExpunction);
+
+        async Task<CourtOrderCandidateDto> OpenOneAsync(Guid order) => (await CandidatesAsync(order)).Candidates.Single(c => c.RecordId == open);
+        Assert.Equal((null, CourtOrderSealing.NotJuvenileNote), ((await OpenOneAsync(sealing)).SuggestedDisposition, (await OpenOneAsync(sealing)).SuggestionNote));
+        Assert.False((await OpenOneAsync(expunction)).Juvenile);
+
+        AsCustodian();
+        Assert.Equal(CourtOrders.Seal, (await OpenOneAsync(sealing)).SuggestedDisposition);
+        Assert.True((await OpenOneAsync(expunction)).Juvenile);
     }
 
     [Fact]
@@ -605,6 +679,55 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
         Assert.Null(await Send(new GetCourtOrderClosesWithQuery(order)));
     }
 
+    /// <summary>1.3, D22 and 1.27: who is on a report is on what closes with it, so the trail says of the report what opening it says, and nothing of an order.</summary>
+    [Fact]
+    public async Task A_restricted_report_whose_people_were_shown_with_what_closes_is_in_the_trail_as_opened()
+    {
+        var subject = await CreateNameAsync("Quillfeather", "Marlowe", JuvenileBirth);
+        var victim = await CreateNameAsync("Ottoline", "Brack", new DateTime(1971, 1, 1));
+        var report = await CreateIncidentAsync();
+        await InvolveAsync(report, subject, "Suspect");
+        var entry = await Send(new LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, report, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        var pseudonym = await Send(new RecordVictimPseudonymCommand(entry, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await SealAsync(RestrictableRecordTypes.Incident, report);
+        var order = await LogAsync();
+        AsCustodian();
+        await AddAsync(order, CourtOrders.IncidentRecord, report);
+
+        List<Guid> before;
+        await using (var db = CreateDb())
+            before = await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => a.Id).ToListAsync();
+        var closes = (await Send(new GetCourtOrderClosesWithQuery(order)))!;
+        Assert.Equal(victim, Assert.Single(Assert.Single(closes.Reports).OtherPeople!).NameId);
+
+        await using var read = CreateDb();
+        var rows = await read.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Include(a => a.Subjects).Where(a => !before.Contains(a.Id)).ToListAsync();
+        IEnumerable<Guid?> NamedOn(string request) =>
+            Assert.Single(rows, r => r.EventType == request) is var row && row.Subjects.Count > 0 ? row.Subjects.Select(x => x.RecordId).Order() : [row.AggregateId];
+        Assert.Equal([order], NamedOn(nameof(GetCourtOrderClosesWithQuery)));
+        Assert.Equal([report], NamedOn("RestrictedRecordOpened"));
+        Assert.Equal(new Guid?[] { report, pseudonym }.Order(), NamedOn(nameof(GetIncidentByIdQuery)));
+        Assert.Equal(3, rows.Count);
+        var ofTheReport = rows.Where(r => r.EventType != nameof(GetCourtOrderClosesWithQuery)).ToList();
+        Assert.DoesNotContain(ofTheReport, r => (r.Message + r.Payload).Contains(order.ToString(), StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(rows.Single(r => r.EventType == nameof(GetCourtOrderClosesWithQuery)).CorrelationId, ofTheReport.Select(r => r.CorrelationId));
+    }
+
+    private async Task<Guid> ProtectionOrderAsync(Guid restrained, Guid protectedPerson)
+    {
+        var options = await Send(new GetProtectionOrderOptionsQuery());
+        var details = new ProtectionOrderDetails
+        {
+            TypeId = options.Types.Single(t => t.Value == TexasProtectionOrderTypes.EmergencyProtection).Id, IssuingCourtName = "Magistrate, Precinct 2",
+            CourtCaseNumber = "MAG-2026-0100", IssuedOn = Today.AddDays(-2), ReceivedOn = Today, ReceivedFrom = ProtectionOrderSource.Magistrate,
+            Parties = [new(null, ProtectionOrderPartyRole.Restrained, restrained), new(null, ProtectionOrderPartyRole.Protected, protectedPerson)],
+            Conditions = [new(options.Conditions.Single(c => c.Value == NcicProtectionOrderConditions.StayAway).Id, ConditionAppliesTo.RestrainedPerson, "500 feet")],
+            Places = [],
+        };
+        return (await Send(new CreateProtectionOrderCommand(details, new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))))).Id;
+    }
+
     private async Task<Guid> FilingAsync(Guid caseId, Guid defendant)
     {
         Guid office, charge;
@@ -626,7 +749,7 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
             caseId, defendant, null, office, CaseFilings.InCustody, [new(charge, 1)]));
     }
 
-    private async Task<Guid> WarrantAsync(Guid subject, Guid incidentId)
+    private async Task<Guid> WarrantAsync(Guid subject, Guid? incidentId = null)
     {
         var options = await Send(new GetWarrantOptionsQuery());
         var created = await Send(new CreateWarrantCommand(new WarrantDetails

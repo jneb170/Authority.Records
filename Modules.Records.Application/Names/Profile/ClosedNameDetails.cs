@@ -17,12 +17,14 @@ internal static class ClosedNameDetails
     /// The ids of the detail rows a match key is made from (aliases, dates of birth, identifiers, addresses) that are closed to
     /// the reader; <paramref name="nameIds"/> narrows them to those names. Empty for a reader from whom no record is closed.
     /// <paramref name="bySealAlone"/> leaves out only what a sealed record gave, for a search that counts every other record closed to the reader
-    /// (a court order's candidates).
+    /// (a court order's candidates), and <paramref name="asCustodian"/> of those only what is closed to a custodian of records of the reader's agency too:
+    /// what a record that another agency sealed gave.
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> IdsAsync(
-        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, CancellationToken cancellationToken, bool bySealAlone = false)
+        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, CancellationToken cancellationToken, bool bySealAlone = false,
+        bool asCustodian = false)
     {
-        return nameIds is { Count: 0 } || Rows(db, jurisdictionId, nameIds, takenOffToo: false, bySealAlone) is not { } rows
+        return nameIds is { Count: 0 } || Rows(db, jurisdictionId, nameIds, takenOffToo: false, bySealAlone, asCustodian) is not { } rows
             ? []
             : await rows.Select(r => r.Id).ToListAsync(cancellationToken);
     }
@@ -58,7 +60,8 @@ internal static class ClosedNameDetails
     /// and the queue it keeps is worked out again for each reviewer (<see cref="Duplicates.DuplicatePairsAsSeen"/>).
     /// </summary>
     private static IQueryable<ClosedRow>? Rows(
-        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, bool takenOffToo, bool bySealAlone = false)
+        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, bool takenOffToo, bool bySealAlone = false,
+        bool asCustodian = false)
     {
         // Before the reader is asked for: a background service has none, and the host's user context throws there.
         if (SystemAccess.IsActive)
@@ -78,7 +81,7 @@ internal static class ClosedNameDetails
         IQueryable<ClosedRow> Closed<T>(IQueryable<T> rows) where T : NameProfileItem
         {
             var kept = rows.Where(i => takenOffToo || i.RemovedAtUtc == null);
-            var seals = db.RestrictedRecords.SealsClosedTo(access);
+            var seals = db.RestrictedRecords.SealsClosedTo(access, asCustodian);
             return (bySealAlone ? kept.Where(i => i.SourceOwnerId != null && seals.Contains(i.SourceOwnerId.Value)) : kept.WhereSourceCloses(access, i => i.SourceOwnerId))
                 .Select(i => new ClosedRow { Id = i.Id, NameId = i.NameId });
         }
