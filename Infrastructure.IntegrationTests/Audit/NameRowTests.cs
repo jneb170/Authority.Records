@@ -2,6 +2,8 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
@@ -76,23 +78,26 @@ public sealed class NameRowTests
     }
 
     [Fact]
-    public void Every_search_and_list_of_the_name_index_is_a_row_about_names()
+    public void Every_search_and_list_of_the_name_or_location_index_is_a_row_about_names()
     {
-        // Those in the names' own folder and the search box's, and any other request that takes one of theirs or their criteria, or a
-        // name read as theirs is (NameSearchTerm), which says so by the token of the date of birth in it.
+        // Those in the names' own folder, the search box's and the locations' (a place can be named for who lives there), and any other
+        // request that takes one of theirs or their criteria, or a name read as theirs is (NameSearchTerm), which says so by the token of
+        // the date of birth in it.
         AuditKind[] lookups = [AuditKind.Search, AuditKind.List, AuditKind.Export];
         var requests = typeof(GetNamesPageQuery).Assembly.GetTypes()
             .Where(t => t.GetCustomAttribute<AuditedAttribute>() is { } audited && lookups.Contains(audited.Kind))
             .Where(t => t.Namespace!.StartsWith("Modules.Records.Application.Names", StringComparison.Ordinal)
                 || t.Namespace.StartsWith("Modules.Records.Application.Search", StringComparison.Ordinal)
+                || t.Namespace.StartsWith("Modules.Records.Application.Locations", StringComparison.Ordinal)
                 || t.GetProperties().Any(p => p.PropertyType == typeof(GetNamesPageQuery) || p.PropertyType == typeof(NameSearchCriteria)
+                    || p.PropertyType == typeof(GetLocationsPageQuery)
                     || p.Name.EndsWith("DateOfBirthToken", StringComparison.Ordinal)))
             .Select(t => t.Name);
 
-        // Asked for by a record's id, not by a typed name: the first names the organization, so it is typed as a name; the
-        // second is its location's.
-        string[] byId = [nameof(GetOrganizationPeopleQuery), nameof(GetLocationOrganizationsQuery)];
-        Assert.Equal(AuditLogNameRows.NameLookups.Concat(byId).Order(), requests.Order());
+        // Not by a typed name: the first is asked for by its organization's id, so it is typed as a name; the second by its location's;
+        // the third takes nothing and lists every location.
+        string[] nothingTyped = [nameof(GetOrganizationPeopleQuery), nameof(GetLocationOrganizationsQuery), nameof(GetLocationsByJurisdictionQuery)];
+        Assert.Equal(AuditLogNameRows.NameLookups.Concat(nothingTyped).Order(), requests.Order());
     }
 
     [Fact]

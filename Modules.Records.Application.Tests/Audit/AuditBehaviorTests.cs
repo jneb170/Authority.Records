@@ -161,6 +161,22 @@ public sealed class AuditBehaviorTests
         Assert.Equal("Garcia, Maria", JsonDocument.Parse(Assert.Single(_writer.Entries).Payload).RootElement.GetProperty("Term").GetString());
     }
 
+    /// <summary>Whoever reads the log may not know the name: the message is the one of any other record's view.</summary>
+    [Fact]
+    public async Task The_message_does_not_say_that_a_record_showed_a_protected_name()
+    {
+        var pseudonym = AuditSubject.ById(AuditSubjects.VictimPseudonym, Guid.NewGuid());
+        await Behavior<ViewThing, string?>().Handle(new ViewThing(10023), _ =>
+        {
+            AuditScope.Current!.RecordProtectedShown(pseudonym);
+            return Task.FromResult<string?>("the record");
+        }, default);
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Contains(pseudonym, entry.Subjects);
+        Assert.Equal("Viewed incident 10023 (ViewThing).", entry.Message);
+    }
+
     [Fact]
     public async Task A_names_list_that_showed_a_protected_true_name_keeps_its_typed_filter_only_as_its_token()
     {

@@ -25,6 +25,9 @@ public sealed class LocationPlaceName : Entity
     /// <summary>0 for the first name, which is the location's <see cref="Location.CommonPlaceName"/>.</summary>
     public int SortOrder { get; private set; }
 
+    /// <summary>The name's standardized form, which searching and matching compare (D31, <see cref="LocationMatchKeys"/>).</summary>
+    public string? NameKey { get; private set; }
+
     private LocationPlaceName() { } // EF Core materialization
 
     internal LocationPlaceName(Guid locationId, Guid jurisdictionId, string name, int sortOrder)
@@ -41,7 +44,10 @@ public sealed class LocationPlaceName : Entity
     {
         Name = name;
         SortOrder = sortOrder;
+        NameKey = null;
     }
+
+    internal void SetKey(string? key) => NameKey = key;
 
     /// <summary>
     /// A location's names in order: its common place name, then the rows after the first. The first row is never read here,

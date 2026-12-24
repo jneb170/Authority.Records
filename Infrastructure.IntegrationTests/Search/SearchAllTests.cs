@@ -11,6 +11,7 @@ using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -307,6 +308,44 @@ public sealed class SearchAllTests : MasterIndexHarness
         // Every word must match, each somewhere in the address (A4).
         Assert.Null(GroupOf(await SearchAsync("4512 Elm Allen"), SearchKinds.Location));
         Assert.Equal(2, GroupOf(await SearchAsync("4512"), SearchKinds.Location)!.Count);
+    }
+
+    /// <summary>Roadmap 1.12 PR 4: D7 left out an intersection's second street and a place's other names.</summary>
+    [Fact]
+    public async Task A_location_is_found_by_its_cross_street_and_by_any_of_its_names_which_the_row_then_shows()
+    {
+        async Task<Guid> CreateAsync(CreateLocationCommand command)
+        {
+            var number = await Send(command);
+            await using var db = CreateDb();
+            return await db.Locations.Where(l => l.RecordNumber == number).Select(l => l.Id).SingleAsync();
+        }
+        var (street, avenue) = (await RoleAsync(PicklistTypes.StreetType, "St"), await RoleAsync(PicklistTypes.StreetType, "Ave"));
+        var corner = await CreateAsync(new("15th", "Plano", StreetTypeId: street, Kind: LocationKinds.Intersection, CrossStreetName: "Jupiter", CrossStreetTypeId: avenue));
+        var market = await CreateAsync(new("Preston Rd", "Plano", "6001", Kind: LocationKinds.Address, PlaceNames: ["Walmart Neighborhood Market", "Sam\u2019s Caf\u00e9"]));
+        await CreateAsync(new("Jupiterian Way", "Allen", "5", Kind: LocationKinds.Address));
+
+        foreach (var term in new[] { "15th jupiter", "Jupiter Ave 15th St", "jupiter avenue plano" })
+            Assert.Equal([corner], IdsOf(await SearchAsync(term), SearchKinds.Location));
+        Assert.Null(GroupOf(await SearchAsync("jupiter street allen"), SearchKinds.Location));
+
+        foreach (var term in new[] { "sams cafe", "SAM\u2019S", "caf\u00e9 plano", "6001 cafe" })
+        {
+            var row = Assert.Single(GroupOf(await SearchAsync(term), SearchKinds.Location)!.Items);
+            Assert.Equal((market, "6001 Preston Rd"), (row.RecordId, row.Title));
+            Assert.Equal(["Walmart Neighborhood Market", "Sam\u2019s Caf\u00e9", "Plano"], row.Details);
+        }
+        Assert.Equal("Place name", Assert.Single(GroupOf(await SearchAsync("sams cafe"), SearchKinds.Location)!.Items).MatchedOn);
+        // A mark inside the first name's word is no matter either.
+        var diner = await CreateAsync(new("Preston Rd", "Plano", "6003", Kind: LocationKinds.Address, PlaceNames: ["Wendy\u2019s"]));
+        foreach (var term in new[] { "wendys", "Wendy\u2019s", "wendy" })
+            Assert.Equal([diner], IdsOf(await SearchAsync(term), SearchKinds.Location));
+        // Nor one before a word that is looked for only at its start, or whole.
+        var mall = await CreateAsync(new("Preston Rd", "Plano", "6005", Kind: LocationKinds.Address, PlaceNames: ["Val/Bo's Food-Court"]));
+        foreach (var term in new[] { "bo food", "food court", "food ct" })
+            Assert.Equal(term == "food ct" ? [] : [mall], IdsOf(await SearchAsync(term), SearchKinds.Location));
+        // The first name is on every row, and another only where it says why the row is there.
+        Assert.Equal(["Walmart Neighborhood Market", "Plano"], Assert.Single(GroupOf(await SearchAsync("walmart"), SearchKinds.Location)!.Items).Details);
     }
 
     [Fact]

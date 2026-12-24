@@ -423,14 +423,19 @@ internal sealed partial class ScreenPseudonyms
         }
         // From here the caller was shown a copy: only that copy, sent back, is accepted (it keeps the stored text).
         // Anything else is refused alike, the stored text included, so a guess at it is never confirmed.
-        // What the form sends back may differ from what it was shown by line endings or surrounding spaces only.
-        static string Plain(string? text) => (text ?? "").Replace("\r\n", "\n").Trim();
-        if (Plain(shown) == Plain(submitted))
+        if (IsSentBack(shown, submitted))
             return stored;
         throw Refused(refusal);
 
         static int WithheldIn(string? text) => (text ?? "").Split(PseudonymText.Withheld).Length - 1;
         FluentValidation.ValidationException Refused(string message) => new([new FluentValidation.Results.ValidationFailure(field, message)]);
+    }
+
+    /// <summary>Whether the text sent is the one shown, line endings and surrounding spaces aside, which a form can change.</summary>
+    internal static bool IsSentBack(string? shown, string? submitted)
+    {
+        static string Plain(string? text) => (text ?? "").Replace("\r\n", "\n").Trim();
+        return Plain(shown) == Plain(submitted);
     }
 
     /// <summary>

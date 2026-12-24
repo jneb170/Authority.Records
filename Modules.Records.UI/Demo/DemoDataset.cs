@@ -471,7 +471,7 @@ internal static partial class DemoDataset
 
     private sealed record PlaceSeed(
         string Key, string? Number, string Street, string? StreetType, string? PlaceName,
-        double Lat, double Lng, string? Apt = null, string? PreDirection = null);
+        double Lat, double Lng, string? Apt = null, string? PreDirection = null, string? OtherName = null);
 
     private sealed record PersonSeed(
         string Key, string Last, string First, string? Middle, string Sex, string Race, string Ethnicity,
@@ -511,13 +511,13 @@ internal static partial class DemoDataset
     [
         // Real places in and near downtown Plano. People live in real apartment buildings with made-up unit
         // numbers, so no actual house is tied to a seeded record.
-        new("pharmacy",  "2300", "Park",  "Blvd", "Walgreens",                      33.0242, -96.6990, PreDirection: "E"),
+        new("pharmacy",  "2300", "Park",  "Blvd", "Walgreens",                      33.0242, -96.6990, PreDirection: "E", OtherName: "Walgreens on Park"),
         new("5th-main",  null,   "15th St & K Ave", null, null,                      33.0200, -96.6990),
         new("library",   "1501", "18th",  "St",   "Harrington Library",             33.0215, -96.7008),
         new("oak22",     "1928", "K",     "Ave",  "Pioneer Place Senior Housing",   33.0228, -96.7040, Apt: "105"),
         new("quickstop", "3601", "14th",  "St",   "7-Eleven",                       33.0199, -96.7115, PreDirection: "E"),
         new("park",      "901",  "15th",  "St",   "Haggard Park",                   33.0203, -96.7020, PreDirection: "E"),
-        new("mall",      "3513", "Park",  "Blvd", "Walmart Neighborhood Market",    33.0315, -96.7010, PreDirection: "E"),
+        new("mall",      "3513", "Park",  "Blvd", "Walmart Neighborhood Market",    33.0315, -96.7010, PreDirection: "E", OtherName: "Walmart"),
         new("elm415",    "930",  "15th",  "St",   "Junction 15 Apartments",         33.0183, -96.7000, Apt: "312", PreDirection: "E"),
         new("taproom",   "1004", "15th",  "St",   "The Fillmore Pub",               33.0199, -96.7000, PreDirection: "E"),
         new("storage",   "2200", "K",     "Ave",  "Public Storage",                 33.0128, -96.6990),
@@ -1087,7 +1087,8 @@ internal static partial class DemoDataset
                 Address: FormatAddress(p),
                 Latitude: p.Lat,
                 Longitude: p.Lng,
-                CoordinateSource: CoordinateSources.Geocoder));
+                CoordinateSource: CoordinateSources.Geocoder,
+                PlaceNames: p.OtherName is null ? null : [p.PlaceName!, p.OtherName]));
 
             Locations[p.Key] = await db.Locations.AsNoTracking()
                 .Where(l => l.RecordNumber == recordNumber).Select(l => l.Id).SingleAsync();

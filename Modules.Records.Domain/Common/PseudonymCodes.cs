@@ -192,11 +192,7 @@ public static class PseudonymCodes
         {
             if (CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.Format)
                 continue;
-            builder.Append(c switch
-            {
-                'đ' => "d", 'Đ' => "D", 'ł' => "l", 'Ł' => "L", 'ø' => "o", 'Ø' => "O", 'ı' => "i",
-                'ß' => "ss", 'ẞ' => "SS", 'æ' => "ae", 'Æ' => "AE", 'œ' => "oe", 'Œ' => "OE", _ => c.ToString(),
-            });
+            builder.Append(PlainLetters.Of(c));
         }
         return builder.ToString();
     }

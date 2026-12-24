@@ -905,6 +905,9 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     [InlineData("White Eagle", "Juniper", "A white Ford left.", "white")]
     [InlineData("Littlewren", "Baby Girl", "The baby slept beside a girl of six. Baby Girl Littlewren was well.", "Baby Girl Littlewren")]
     [InlineData("Littlewren", "Unknown Black Woman", "A black truck passed a woman and a man unknown to her.", "")]
+    [InlineData("Person-Williams", "Juniper", "Ms. Person called from the Williams store.", "Person|Williams")]
+    [InlineData("Garcia Lopez", "Unknown Person", "A person nobody knew stood by.", "")]
+    [InlineData("Garcia - Missing Person", "Juniper", "Garcia is the missing person.", "Garcia")]
     [InlineData("Garcia Lopez", "Unknown White Female", "A white male told a female clerk about Garcia today. Nobody unknown to her came.", "Garcia")]
     public async Task A_word_of_a_protected_persons_compound_name_is_withheld_from_free_text(string last, string first, string text, string withheld)
     {

@@ -37,7 +37,7 @@ namespace Modules.Records.Application.FieldContacts.Queries;
 /// <param name="PlateStateCode">Narrows the plate; one recorded with its state unknown still fits.</param>
 /// <param name="VehicleId">A vehicle record. Needs <see cref="Permissions.VehicleRead"/>.</param>
 /// <param name="LocationId">A location record. Needs <see cref="Permissions.LocationRead"/>, as <paramref name="AddressContains"/> does.</param>
-/// <param name="AddressContains">Typed as in the search box: words of a street address, a city, a ZIP code or a place's common name.</param>
+/// <param name="AddressContains">Typed as in the search box: words of a street address or an intersection, a city, a ZIP code or any of a place's names.</param>
 /// <param name="From">Contacts on or after this day in the agency's time zone.</param>
 /// <param name="To">Contacts on or before this day.</param>
 /// <param name="Purpose">Why the search is made, kept readable with it in the audit log; the agency may require it (D21).</param>
@@ -309,9 +309,13 @@ public sealed class FieldContactSearchHandlers(
         if (request.LocationId is { } locationId)
             places = places.Where(l => l.Id == locationId);
         if (!string.IsNullOrWhiteSpace(request.AddressContains))
+        {
+            var placeNames = await ScreenPseudonyms.ForPlaceNameSearchAsync(db, currentUser, cancellationToken, settings);
             foreach (var word in await LocationSearchSource.WordTestsAsync(
-                         db, jurisdictionId, SearchFieldContactsQuery.AddressWordsOf(request.AddressContains), cancellationToken))
+                         db, jurisdictionId, SearchFieldContactsQuery.AddressWordsOf(request.AddressContains), placeNames, cancellationToken))
                 places = places.Where(word);
+            await placeNames.FoundAsync(places, cancellationToken);
+        }
         var placeIds = places.Select(l => l.Id);
         return rows.Where(c => c.LocationId != null && placeIds.Contains(c.LocationId.Value));
     }

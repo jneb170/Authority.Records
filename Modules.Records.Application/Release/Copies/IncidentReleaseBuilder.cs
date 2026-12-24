@@ -335,7 +335,7 @@ public sealed class IncidentReleaseBuilder(
         if (!p.Can(Permissions.LocationRead))
             return Unreadable("incident.location", OffenseReport, "Location", basic: true);
         // A location the incident names but the query does not return is unreadable to this caller, never "none".
-        if (await sender.Send(new GetLocationByIdQuery(locationId), cancellationToken) is not { } location)
+        if (await sender.Send(new GetLocationByIdQuery(locationId) { AsRecorded = true }, cancellationToken) is not { } location)
             return Unreadable("incident.location", OffenseReport, "Location", basic: true);
 
         // D14 and D22: while anyone on the report is protected, judging the location needs the people (their addresses,
