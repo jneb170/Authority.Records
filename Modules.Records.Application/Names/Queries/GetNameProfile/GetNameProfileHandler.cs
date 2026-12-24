@@ -18,7 +18,8 @@ namespace Modules.Records.Application.Names.Queries.GetNameProfile;
 /// Reads the detail rows through the name, which carries the jurisdiction and soft-delete
 /// filters, so a deleted name returns null. Removed rows are left out. The rows hold ids only; labels, addresses and
 /// report numbers are looked up here. Source reports are resolved through the reader's
-/// agency scope, so a report from another agency shows its type and no number.
+/// agency scope, so a report from another agency shows its type and no number, and a row whose report is closed to the
+/// reader by a mark (a sealed one above all) is left out whole.
 /// </summary>
 public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery, NameProfileDto?>
 {
@@ -46,14 +47,17 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
         if (!await nameQuery.AnyAsync(cancellationToken))
             return null;
 
+        // A row learned from a report closed to the reader (sealed, or marked otherwise) is not theirs to see, value or source (3.3 D18).
+        var access = _dbContext.Access;
+
         // One small query per kind, rather than one query joining eight collections.
-        var aliases = await nameQuery.SelectMany(n => n.Aliases).Where(i => i.RemovedAtUtc == null).ToListAsync(cancellationToken);
-        var datesOfBirth = await nameQuery.SelectMany(n => n.AdditionalDatesOfBirth).Where(i => i.RemovedAtUtc == null).ToListAsync(cancellationToken);
-        var identifiers = await nameQuery.SelectMany(n => n.Identifiers).Where(i => i.RemovedAtUtc == null).ToListAsync(cancellationToken);
-        var smts = await nameQuery.SelectMany(n => n.ScarsMarksTattoos).Where(i => i.RemovedAtUtc == null).ToListAsync(cancellationToken);
-        var addresses = await nameQuery.SelectMany(n => n.Addresses).Where(i => i.RemovedAtUtc == null).ToListAsync(cancellationToken);
-        var emails = await nameQuery.SelectMany(n => n.Emails).Where(i => i.RemovedAtUtc == null).ToListAsync(cancellationToken);
-        var employersList = await nameQuery.SelectMany(n => n.Employers).Where(i => i.RemovedAtUtc == null).ToListAsync(cancellationToken);
+        var aliases = await nameQuery.SelectMany(n => n.Aliases).Where(i => i.RemovedAtUtc == null).WhereSourceAllows(access, i => i.SourceOwnerId).ToListAsync(cancellationToken);
+        var datesOfBirth = await nameQuery.SelectMany(n => n.AdditionalDatesOfBirth).Where(i => i.RemovedAtUtc == null).WhereSourceAllows(access, i => i.SourceOwnerId).ToListAsync(cancellationToken);
+        var identifiers = await nameQuery.SelectMany(n => n.Identifiers).Where(i => i.RemovedAtUtc == null).WhereSourceAllows(access, i => i.SourceOwnerId).ToListAsync(cancellationToken);
+        var smts = await nameQuery.SelectMany(n => n.ScarsMarksTattoos).Where(i => i.RemovedAtUtc == null).WhereSourceAllows(access, i => i.SourceOwnerId).ToListAsync(cancellationToken);
+        var addresses = await nameQuery.SelectMany(n => n.Addresses).Where(i => i.RemovedAtUtc == null).WhereSourceAllows(access, i => i.SourceOwnerId).ToListAsync(cancellationToken);
+        var emails = await nameQuery.SelectMany(n => n.Emails).Where(i => i.RemovedAtUtc == null).WhereSourceAllows(access, i => i.SourceOwnerId).ToListAsync(cancellationToken);
+        var employersList = await nameQuery.SelectMany(n => n.Employers).Where(i => i.RemovedAtUtc == null).WhereSourceAllows(access, i => i.SourceOwnerId).ToListAsync(cancellationToken);
         // The parts this name plays for organizations (roadmap 1.13, D15): other organizations' contact rows naming it, or
         // a record merged into it (a row a merge left, D14), through the name aggregate (its filters apply to the organization
         // and to the merged records). Never this name's own contacts (A3).
@@ -75,6 +79,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
                 .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null && !namedIdList.Contains(n.Id))
                 .SelectMany(n => n.OrganizationContacts)
                 .Where(c => namedIdList.Contains(c.ContactNameId) && c.RemovedAtUtc == null)
+                .WhereSourceAllows(access, c => c.SourceOwnerId)
                 .ToListAsync(cancellationToken))
             // One part per organization and role, as the people view shows it: the row held today, else the one naming this
             // name directly, else the one that ended last.
@@ -96,7 +101,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
         contactRows = contactRows.Where(c => contactOrganizations.ContainsKey(c.NameId)).ToList();
         var timeline = new DatedHistory<NameDescriptorEntry>(
-            await nameQuery.SelectMany(n => n.DescriptorHistory).ToListAsync(cancellationToken));
+            await nameQuery.SelectMany(n => n.DescriptorHistory).WhereSourceAllows(access, e => e.SourceOwnerId).ToListAsync(cancellationToken));
 
         var items = new List<NameProfileItem>();
         items.AddRange(aliases);
@@ -129,7 +134,6 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
 
         // A source of a type the reader cannot read (roadmap 1.3) is not named at all: "from another agency's arrest"
         // would tell them the person has one, and would be wrong for their own agency's.
-        var access = _dbContext.Access;
         // Victim pseudonyms (roadmap 1.27): a detail that came from a report on which this person is a victim with one in
         // force does not name that report to a reader who may not see the true name, as an unreadable source is not named.
         var sourceOwners = items.Select(i => (i.SourceOwnerType, i.SourceOwnerId))

@@ -102,7 +102,7 @@ whatever agency they are working in (`RolePermissions.IsGrantedInJurisdiction`).
 (`Permissions.IsJurisdictionLevel`: `super.*` and `jurisdiction.*`) are in no module and no agency role.
 `RolePermissions` is the default role set: since 1.3 PR 6, thirteen agency roles (Admin, Command, Supervisor, Officer,
 Investigator, InvestigationsSupervisor, Dispatcher, Records, RecordsSupervisor, EvidenceTechnician, InternalAffairs,
-Analyst, Auditor), each with a display name (`RoleNames.DisplayName`) and some grants narrower than agency
+Analyst, Auditor) and, since 1.20 PR 7a, a fourteenth, CustodianOfRecords, each with a display name (`RoleNames.DisplayName`) and some grants narrower than agency
 (`RolePermissions.ScopeFor`: Officer writes `@own`, Investigator's incidents, arrests and citations `@assigned`, Supervisor's
 acts on records `@unit`, case work `@assigned`, the investigations supervisor's cases `@unit`). Cases are screened and supervised by the
 investigations supervisor, not the patrol supervisor; a dispatcher reads the indices but no report; internal affairs holds
@@ -111,7 +111,10 @@ Internal on a sensitive record (the owner's decision of 8 December 2026), while 
 nothing; the records supervisor decides a court order's sensitive and internal candidates (3.3 Q11); the auditor reads the
 audit log only, and evidence audits since 1.11; the evidence technician is the evidence custodian (1.11 PR 2: `evidence.read`,
 `intake`, `custody`, `manage`; see "Evidence custody" in `Documents/architecture/property-and-evidence.md` for every role's evidence grants, the three
-restricted-access ones and the officer's `evidence.read@own`). An agency that had data before PR 6 keeps each of
+restricted-access ones and the officer's `evidence.read@own`). The custodian of records (3.3 D18) holds
+`restricted.sealed` and the four `court-order.*` and reads no record type by itself, so it is given beside another role; it has
+no members by default, and no other role can hold `restricted.sealed` (`RolePermissions.HeldOnlyBy`: refused on every write of a
+role, dropped from a stored one). An agency that had data before PR 6 keeps each of
 its eight older roles it had not changed on the legacy basis (`AgencyRole.Basis` = `Legacy`, D26, set by the one-time
 start-up step `LegacyRoleBasis`): the role holds what it held by default then (`RolePermissions.Legacy`, frozen,
 agency-wide) together with its current default, and the Roles page shows it as changed until it is reset. A permission is
@@ -356,7 +359,10 @@ whatever decides without a record (`RecordAccess.Qualifies`: a report's juvenile
 output) still needs it agency-wide. `restricted.nondisclosure` (1.20 PR 6a; Records and Records supervisor by default,
 agency scope only) opens a record a court ordered restricted from the public, and only where the agency's
 `NondisclosureAccess` setting is `PermissionOnly`: then nobody's part in the record opens it, its writer's included. At the
-default, `AllReaders`, everybody qualifies for the mark (`IUserOrganization.NondisclosureByPermissionOnly`). Since its third part every other scopable permission but `records.read` and
+default, `AllReaders`, everybody qualifies for the mark (`IUserOrganization.NondisclosureByPermissionOnly`). `restricted.sealed` (1.20 PR 7a; the custodian of
+records alone, agency scope only) opens a record a court sealed; nobody's part in the record, no access list and no other
+permission does, and what was learned from such a record (a name's details, a vehicle's people, its photographs) is hidden with
+it. Since its third part every other scopable permission but `records.read` and
 `records.export` takes a scope too (`records.route` and `record.restrict` unit, division or agency only): a request on existing
 records implements `ITargetsRecords`, and `RecordScopeBehavior` refuses it unless the scope of its permission covers each
 record it names (a record the user cannot see is "not found" first), except the incident an arrest or citation is linked

@@ -36,7 +36,9 @@ public enum RestrictedAccessGrant
 /// grant is refused, as a read is when its row cannot be (roadmap 1.4, D9). One copy for every path that gives access: the
 /// role writes of <see cref="UserRoleAssignment"/>, a reactivation, and the user service's agency grants and sign-in resets.
 /// The agency's <see cref="SeparationRules.UserAdminRestricted"/> mode decides (roadmap 1.3 PR 7c): Enforce refuses the grant
-/// instead (403, <see cref="SeparationOfDutiesRefusedException"/>), before any row is written; Off writes no row.
+/// instead (403, <see cref="SeparationOfDutiesRefusedException"/>), before any row is written; Off writes no row. One role is
+/// apart (roadmap 1.20; 3.3 D18): an administrator can always give <see cref="RoleNames.CustodianOfRecords"/>, whatever the mode,
+/// because an agency without a custodian can carry out no sealing order, and the row is written in every mode.
 /// </summary>
 public static class RestrictedAccessGivenAudit
 {
@@ -54,7 +56,8 @@ public static class RestrictedAccessGivenAudit
 
     /// <summary>
     /// The refusal of <paramref name="grants"/> where an agency enforces <see cref="SeparationRules.UserAdminRestricted"/> and
-    /// they give a restricted-access permission the caller does not hold there (or holds narrower); null when there is none.
+    /// they give a restricted-access permission the caller does not hold there (or holds narrower); null when there is none. The
+    /// custodian of records given to a user is never refused (not a sign-in reset or a reactivation, which would hand over more).
     /// Writes nothing.
     /// </summary>
     public static async Task<SeparationOfDutiesRefusedException?> EnforcedRefusalAsync(
@@ -66,7 +69,8 @@ public static class RestrictedAccessGivenAudit
         CancellationToken cancellationToken)
     {
         var enforced = new List<(IReadOnlyList<string> Roles, IReadOnlyList<string> Permissions)>();
-        foreach (var given in ByAgency(roles, callerIsInRole, grants))
+        var refusable = grants.Where(g => !IsCustodianGiven(g.Role, kind)).ToList();
+        foreach (var given in ByAgency(roles, callerIsInRole, refusable))
         {
             if ((await separation.ReadAsync(given.AgencyId, cancellationToken)).UserAdminRestrictedMode == SeparationModes.Enforce)
                 enforced.Add((given.Roles, given.Permissions));
@@ -94,7 +98,7 @@ public static class RestrictedAccessGivenAudit
     /// <summary>
     /// Writes an access-audit row (category <c>Account</c>, action <c>RestrictedAccessGiven</c>, a warning) for each agency
     /// where <paramref name="grants"/> give the user a restricted-access permission the caller does not hold, and the agency's
-    /// <see cref="SeparationRules.UserAdminRestricted"/> mode is Warn. Null when there was none to write or every row was
+    /// <see cref="SeparationRules.UserAdminRestricted"/> mode is Warn, or the role given is the custodian of records'. Null when there was none to write or every row was
     /// written; otherwise the refusal (nothing may be saved): <see cref="SeparationOfDutiesRefusedException"/> where an agency
     /// enforces the rule (checked before any row is written), or <see cref="AuditUnavailableException"/> when a row could not
     /// be written. The rows are written one agency at a time, so a failure part-way leaves the rows already written: a
@@ -124,18 +128,19 @@ public static class RestrictedAccessGivenAudit
         if (await EnforcedRefusalAsync(roles, separation, callerIsInRole, grants, kind, cancellationToken) is { } enforced)
             return enforced;
 
-        var byAgency = new List<(Guid AgencyId, IReadOnlyList<string> Roles, IReadOnlyList<string> Permissions)>();
+        var byAgency = new List<(Guid AgencyId, IReadOnlyList<string> Roles, IReadOnlyList<string> Permissions, string Mode)>();
         foreach (var given in ByAgency(roles, callerIsInRole, grants))
         {
-            if ((await separation.ReadAsync(given.AgencyId, cancellationToken)).UserAdminRestrictedMode == SeparationModes.Warn)
-                byAgency.Add(given);
+            var mode = (await separation.ReadAsync(given.AgencyId, cancellationToken)).UserAdminRestrictedMode;
+            if (mode == SeparationModes.Warn || given.Roles.Any(r => IsCustodianGiven(r, kind)))
+                byAgency.Add((given.AgencyId, given.Roles, given.Permissions, mode));
         }
         if (byAgency.Count == 0)
             return null;
 
         try
         {
-            foreach (var (agencyId, given, permissions) in byAgency)
+            foreach (var (agencyId, given, permissions, mode) in byAgency)
             {
                 await writer.WriteAsync(new AuditAccessEntry
                 {
@@ -174,7 +179,7 @@ public static class RestrictedAccessGivenAudit
                             + $"administrator does not hold ({string.Join(", ", permissions)}), under D27's Warn mode.",
                         _ =>
                             $"Role {string.Join(", ", given)} given with restricted access the administrator does not hold "
-                            + $"({string.Join(", ", permissions)}), under D27's Warn mode.",
+                            + $"({string.Join(", ", permissions)}), under D27's {mode} mode.",
                     },
                     Payload = JsonSerializer.Serialize(new { targetUserId, roles = given, permissions }),
                 }, CancellationToken.None);
@@ -192,6 +197,10 @@ public static class RestrictedAccessGivenAudit
         }
         return null;
     }
+
+    /// <summary>True for the custodian of records given to a user (3.3 D18): never refused, and always recorded.</summary>
+    private static bool IsCustodianGiven(string role, RestrictedAccessGrant kind)
+        => kind == RestrictedAccessGrant.RoleGiven && role == RoleNames.CustodianOfRecords;
 
     /// <summary>For each agency of <paramref name="grants"/>, the roles given there and the restricted access they give that the caller lacks.</summary>
     private static IEnumerable<(Guid AgencyId, IReadOnlyList<string> Roles, IReadOnlyList<string> Permissions)> ByAgency(

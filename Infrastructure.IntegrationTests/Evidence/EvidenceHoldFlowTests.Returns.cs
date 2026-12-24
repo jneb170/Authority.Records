@@ -8,6 +8,7 @@ using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
+using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -188,6 +189,56 @@ public sealed partial class EvidenceHoldFlowTests
         // Who knows whom it belongs to says so.
         var asked = await AskAsync(Return, GiveBack with { RecipientNameId = owner }, coat.Item);
         Assert.Equal(owner, (await ReadAsync(asked.Id)).Terms.RecipientNameId);
+    }
+
+    /// <summary>
+    /// The owner's ruling of 22 December 2026: evidence staff see whom an item of a report they cannot open went back to, though the name index does not
+    /// show them somebody who is on closed reports alone (3.3, D18). His ruling of 23 December takes a sealed report out of it.
+    /// </summary>
+    [Fact]
+    public async Task Evidence_staff_see_whom_an_item_of_an_internal_report_went_back_to_and_not_of_a_sealed_one()
+    {
+        var drop = await RoomAsync();
+        var coat = await ShelvedItemAsync(drop);
+        AsCommander();
+        var owner = await CreateNameAsync("Brooks", "Hannah");
+        await OwnedByAsync(coat, owner);
+        await GiveBackAsync(await ApprovedAsync(Return, GiveBack with { RecipientNameId = owner }, coat), StolenCheck, new EvidencePartyReceipt("Theo Brooks"), items: [coat]);
+        await RestrictAsync(coat.Incident);
+
+        async Task<(string?, string?, bool)> WentToAsync()
+        {
+            var release = Assert.Single((await Send(new GetEvidenceChainQuery(coat.Item)))!.Events, e => e.Kind == EvidenceCustodyKind.ReleasedToOwner);
+            return (release.RecipientName, release.ReceivedByName, release.RecipientNotShown);
+        }
+        async Task<bool> IndexedAsync() => (await Send(new SearchNamesQuery(NameContains: "Brooks"))).Any(n => n.Id == owner);
+
+        AsCustodian();
+        Assert.False(await IndexedAsync());
+        Assert.Equal(("Brooks, Hannah", "Theo Brooks", false), await WentToAsync());
+
+        foreach (var mark in new[] { RecordRestrictions.Sealed, RecordRestrictions.Internal | RecordRestrictions.Sealed })
+        {
+            await using (var db = CreateDb())
+            {
+                (await db.Set<RestrictedRecord>().SingleAsync(r => r.RecordId == coat.Incident)).Set(mark, Now);
+                await db.SaveChangesAsync();
+            }
+            AsCustodian();
+            Assert.False(await IndexedAsync());
+            Assert.Equal((null, null, true), await WentToAsync());
+        }
+    }
+
+    /// <summary>Leaves somebody only a juvenile on another agency's report, whom the name index hides.</summary>
+    private async Task OnlyAJuvenileElsewhereAsync(Guid nameId)
+    {
+        var report = Guid.NewGuid();
+        await SaveAsync(db => db.Set<RestrictedRecord>().Add(
+            new RestrictedRecord(report, JurisdictionId, AgencyB, RestrictableRecordTypes.Incident, RecordRestrictions.Juvenile, Now)));
+        // In a save of its own: the one that marks a record works its names out, and this report is not there to read them from.
+        await SaveAsync(db => db.Set<JuvenileOnlyNameRecord>().Add(
+            new JuvenileOnlyNameRecord(nameId, report, RestrictableRecordTypes.Incident, JurisdictionId, AgencyB, recordDeleted: false, Now)));
     }
 
     [Fact]
@@ -501,8 +552,7 @@ public sealed partial class EvidenceHoldFlowTests
         AsCommander();
         await Send(new MergeNamesCommand(survivor, earlier, [], SamePerson));
         if (!byPseudonym)
-            await SaveAsync(db => db.Set<JuvenileOnlyNameRecord>().Add(
-                new JuvenileOnlyNameRecord(survivor, Guid.NewGuid(), RestrictableRecordTypes.Incident, JurisdictionId, AgencyB, recordDeleted: false, Now)));
+            await OnlyAJuvenileElsewhereAsync(survivor);
 
         AsCustodian(Custodian2);
         var read = await ReadAsync(asked);
@@ -554,8 +604,7 @@ public sealed partial class EvidenceHoldFlowTests
         await GiveBackAsync(closed, StolenCheck, new EvidencePartyReceipt("Theo Brooks"), items: [coat]);
         AsCommander();
         await Send(new MergeNamesCommand(survivor, retired, [], SamePerson));
-        await SaveAsync(db => db.Set<JuvenileOnlyNameRecord>().Add(
-            new JuvenileOnlyNameRecord(survivor, Guid.NewGuid(), RestrictableRecordTypes.Incident, JurisdictionId, AgencyB, recordDeleted: false, Now)));
+        await OnlyAJuvenileElsewhereAsync(survivor);
         await using (var db = CreateDb())
             Assert.Equal(1, await db.EvidenceDispositionRequests.Where(r => r.Id == closed).ExecuteUpdateAsync(s => s.SetProperty(r => r.RecipientNameId, retired)));
 
