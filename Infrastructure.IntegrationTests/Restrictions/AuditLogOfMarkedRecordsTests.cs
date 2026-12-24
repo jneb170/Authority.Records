@@ -9,6 +9,7 @@ using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -260,6 +261,33 @@ public sealed class AuditLogOfMarkedRecordsTests : AuditLogOfRecordsHarness
         Assert.Contains(rows, r => r.AggregateId == incidentId);
         Assert.DoesNotContain(rows, r => AboutAccess.Contains(r.EventType) && !IsOfAPart(r));
         Assert.DoesNotContain(rows, r => r.UserId == Commander && r.AggregateId == incidentId);
+    }
+
+    /// <summary>
+    /// What somebody opened or was refused can name the record after another, as an export's row does, or be of a part of it, stamped with the
+    /// record: neither is told to who took part in it.
+    /// </summary>
+    [Fact]
+    public async Task Another_opening_that_names_the_record_second_or_by_a_part_is_not_told_to_who_took_part()
+    {
+        var incidentId = await ReportAsync();
+        await MarkAsync(incidentId, RestrictionCategories.Internal, Commander);
+        var other = await CreateIncidentAsync();
+        AuditLogReadModel Opened(params AuditSubject[] of) =>
+            Logged(AuditKind.Export, IRestrictedRecordAccessLog.Opened, IRestrictedRecordAccessLog.Opened, of);
+        var second = Opened(AuditSubject.ById(AuditSubjects.Incident, other), AuditSubject.ById(AuditSubjects.Incident, incidentId));
+        var byAPart = Opened(AuditSubject.ById(AuditSubjects.Case, Guid.NewGuid()));
+        var another = Opened(AuditSubject.ById(AuditSubjects.Incident, other));
+        await using (var db = CreateDb())
+        {
+            db.AuditLogReadModels.AddRange(second, byAPart, another);
+            await db.SaveChangesAsync();
+            await db.AuditLogReadModels.Where(r => r.Id == byAPart.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.RestrictedRecordId, incidentId));
+        }
+
+        var written = new[] { second.Id, byAPart.Id, another.Id };
+        Assert.Equal([another.Id], (await ReadAsync(UserA, RoleNames.Admin)).Select(r => r.Id).Intersect(written));
+        Assert.Equal(written.ToHashSet(), (await ReadAsync(Reader, RoleNames.Admin)).Select(r => r.Id).Intersect(written).ToHashSet());
     }
 
     private async Task GiveAsync(Guid incidentId, RecordAccessReason reason)

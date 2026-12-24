@@ -138,9 +138,9 @@ public static class AuditApiEndpoints
                 + "entry of a merge, a possible duplicate, a photo or a file does not say which name it is on, and a search or list of "
                 + "names or locations shows no record and is found by no recordNumber. Entries only a protected name or its place gets are not listed to that "
                 + "caller. Who marked a record Sensitive or Internal, when, and who is on its access list are not listed to a caller who took part in "
-                + "the record and whose role does not open such records, and what those entries say is withheld from one who opens it only by its access list, its case or a task on the case "
+                + "the record and whose role does not open such records, but for a mark they applied or lifted themselves, and what those entries say is withheld from one who opens it only by its access list, its case or a task on the case "
                 + "(recordRestricted). What an outside system says of the agency's own records (a jail, of an arrest) is not "
-                + "listed to a caller who is not told of court orders, unless it waits for a person. No caller but a custodian is given their own entry of having opened a record since sealed or sealed then. The available* lists name the severities, record types and actions the caller's rows hold, for a picker, but no type or "
+                + "listed to a caller who is not told of court orders, unless it waits for a person, is a test, or was refused as of a type the connection does not take. No caller but a custodian is given their own entry of having opened a record since sealed or sealed then. The available* lists name the severities, record types and actions the caller's rows hold, for a picker, but no type or "
                 + "action that only a sealed record's rows have.");
 
         audit.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetAuditSettingsQuery(), ct))
