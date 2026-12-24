@@ -1,0 +1,266 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+
+namespace Infrastructure.IntegrationTests.CourtOrderRegister;
+
+/// <summary>
+/// A report with a victim shown by a pseudonym, and its case, once somebody else decided what an order does with it (1.27): whoever may not see the name is told
+/// neither by the candidates nor by the order's page that the report is on an order about its subject, since the report's own page would then say by elimination
+/// whom the pseudonym stands for. Naming a person on such a report is in <see cref="CourtOrderObliterateTests"/>.
+/// </summary>
+public sealed class CourtOrderHiddenReportTests : CourtOrderSharedReportHarness
+{
+    private const string VictimName = "Odalys Harbinger";
+    private const string Note = "The adviser spoke with the victim.";
+
+    /// <summary>Works on orders and reads reports, and may not see the names behind pseudonyms.</summary>
+    private void AsReader(params string[] alsoWithout) => ActWith(Clerk.Except([Permissions.RecordsPseudonym, .. alsoWithout]).ToHashSet());
+
+    private void AsHolder() => ActWith(Clerk);
+
+    private async Task<Guid> AboutAsync(string subject, string kind = CourtOrderKinds.TexasExpunction) =>
+        (await Send(new LogCourtOrderCommand(
+            kind, Court, CauseNumber, "Example", Today.AddDays(-40), Today.AddDays(-5), subject, null,
+            ReceivedOn: Today.AddDays(-3), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail,
+            Matters: [new CourtOrderMatterInput("Theft of property", new DateOnly(2025, 3, 9), null, null, null, null)]))).Id;
+
+    private async Task<CourtOrderCandidatesDto> CandidatesAsync(Guid orderId) => (await Send(new GetCourtOrderCandidatesQuery(orderId)))!;
+
+    private Task SetAsideAsync(Guid orderId, params (string Type, Guid Id)[] records) => Send(new SetAsideCourtOrderCandidatesCommand(
+        orderId, null, [.. records.Select(r => new CourtOrderCandidateRef(r.Type, r.Id))], CourtOrders.NotCoveredByOrder, Note));
+
+    /// <summary>Puts the record on the order with nobody named.</summary>
+    private Task<Guid> PutOnAsync(Guid orderId, string type, Guid record, string disposition) => Send(new AddCourtOrderScopeLineCommand(
+        orderId, null, type, record, disposition, Note: Note, RetainClosed: disposition == CourtOrders.Retain ? false : null, Instruction: "Adviser: do."));
+
+    private static void TellsNothingOf(Guid record, object answer)
+    {
+        var json = JsonSerializer.Serialize(answer);
+        Assert.DoesNotContain(record.ToString(), json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Note, json, StringComparison.Ordinal);
+    }
+
+    private static async Task RefusedAsync(string code, Func<Task> send) => Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(send)).Code);
+
+    private static async Task NotFoundAsync(Func<Task> send) =>
+        Assert.Equal("Record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(send)).Message);
+
+    /// <summary>The victim's report, or its case, as the order's candidates show it to a holder of the names.</summary>
+    private async Task<(SharedReport Report, Guid Record)> ReportAsync(string type)
+    {
+        var r = await SharedReportAsync();
+        return (r, type == CourtOrders.CaseRecord ? await OpenCaseAsync(r.IncidentId) : r.IncidentId);
+    }
+
+    [Theory]
+    [InlineData(CourtOrders.IncidentRecord, VictimName)]
+    [InlineData(CourtOrders.CaseRecord, VictimName)]
+    // Whom the report shows by name: an answer that told them apart from the victim would confirm a guess.
+    [InlineData(CourtOrders.IncidentRecord, SubjectName)]
+    public async Task A_report_somebody_set_aside_is_counted_and_not_shown_to_whoever_may_not_know_its_victim(string type, string subject)
+    {
+        var (r, record) = await ReportAsync(type);
+        var orderId = await AboutAsync(subject);
+        var before = await CandidatesAsync(orderId);
+        await SetAsideAsync(orderId, (type, record));
+        var shown = Assert.Single((await CandidatesAsync(orderId)).Candidates, c => c.RecordId == record);
+        Assert.Equal((GetCourtOrderCandidatesHandler.SetAside, Note), (shown.Decision, shown.SetAsideNote));
+        Assert.Equal([subject == VictimName ? r.VictimId : r.PersonId], shown.PersonNameIds!);
+        var aside = Assert.Single((await GetAsync(orderId)).SetAsides);
+        Assert.Equal((true, record), (aside.Readable, aside.RecordId));
+
+        AsReader();
+        var found = await CandidatesAsync(orderId);
+        TellsNothingOf(record, found);
+        Assert.Equal(before.UndecidedCount - 1, found.UndecidedCount);
+        Assert.Equal(found.HiddenCount - 1, found.HiddenUndecidedCount);
+        var page = await GetAsync(orderId);
+        TellsNothingOf(record, page);
+        Assert.Equal(new CourtOrderSetAsideDto(aside.Id, false, null, null, null, null, null, null, null), Assert.Single(page.SetAsides));
+        await NotFoundAsync(() => Send(new RemoveCourtOrderSetAsideCommand(orderId, null, aside.Id)));
+
+        AsHolder();
+        await Send(new RemoveCourtOrderSetAsideCommand(orderId, null, aside.Id));
+    }
+
+    [Theory]
+    [InlineData(CourtOrders.IncidentRecord, CourtOrderKinds.TexasExpunction, CourtOrders.Retain)]
+    [InlineData(CourtOrders.IncidentRecord, CourtOrderKinds.TexasExpunction, CourtOrders.Remove)]
+    [InlineData(CourtOrders.CaseRecord, CourtOrderKinds.TexasExpunction, CourtOrders.Retain)]
+    [InlineData(CourtOrders.IncidentRecord, CourtOrderKinds.TexasJuvenileSealing, CourtOrders.Exempt)]
+    public async Task A_report_put_on_the_order_with_nobody_named_is_counted_and_not_shown_to_whoever_may_not_know_its_victim(
+        string type, string kind, string disposition)
+    {
+        var (r, record) = await ReportAsync(type);
+        var orderId = await AboutAsync(VictimName, kind);
+        var lineId = await PutOnAsync(orderId, type, record, disposition);
+        var shown = Assert.Single((await CandidatesAsync(orderId)).Candidates, c => c.RecordId == record);
+        Assert.Equal((GetCourtOrderCandidatesHandler.InScope, (Guid?)lineId), (shown.Decision, shown.ScopeLineId));
+        Assert.Equal([r.VictimId], shown.PersonNameIds!);
+        var line = Assert.Single((await GetAsync(orderId)).ScopeLines);
+        Assert.Equal((true, (Guid?)record, disposition, (Guid?)null), (line.Readable, line.RecordId, line.Disposition, line.PersonNameId));
+
+        AsReader();
+        var found = await CandidatesAsync(orderId);
+        TellsNothingOf(record, found);
+        Assert.Equal(found.HiddenCount - 1, found.HiddenUndecidedCount);
+        var page = await GetAsync(orderId);
+        TellsNothingOf(record, page);
+        var hidden = Assert.Single(page.ScopeLines);
+        Assert.Equal((lineId, false, null, null, null, 0), (hidden.Id, hidden.Readable, hidden.RecordType, hidden.RecordNumber, hidden.Disposition, hidden.AllowedDispositions.Count));
+        await NotFoundAsync(() => Send(new ChangeCourtOrderScopeLineCommand(orderId, null, lineId, disposition, Note: "Mine.", RetainClosed: false, Instruction: "Mine.")));
+        await NotFoundAsync(() => Send(new RemoveCourtOrderScopeLineCommand(orderId, null, lineId)));
+        // To put it on again says what it says of a report the order has no line on.
+        await RefusedAsync(CourtOrders.PseudonymCode, () => PutOnAsync(orderId, type, record, disposition));
+
+        AsHolder();
+        await Send(new RemoveCourtOrderScopeLineCommand(orderId, null, lineId));
+    }
+
+    [Fact]
+    public async Task A_scope_with_such_a_report_is_confirmed_only_by_who_may_know_its_victim()
+    {
+        var (r, _) = await ReportAsync(CourtOrders.IncidentRecord);
+        // One order has the report set aside and an arrest on it, the other the report itself.
+        var (set, put) = (await AboutAsync(VictimName), await AboutAsync(VictimName));
+        await SetAsideAsync(set, (CourtOrders.IncidentRecord, r.IncidentId));
+        await PutOnAsync(set, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Retain);
+        await PutOnAsync(put, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.Retain);
+
+        // To declare it tells the caller nothing of what is hidden.
+        AsReader();
+        foreach (var orderId in new[] { set, put })
+            await Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null));
+        ActAs(Supervisor, AgencyA);
+        foreach (var orderId in new[] { set, put })
+        {
+            AsReader();
+            var page = await GetAsync(orderId);
+            Assert.False(page.CanBeConfirmedByCaller);
+            await RefusedAsync("court-order.scope.unreadable", () => Send(new ConfirmCourtOrderScopeCommand(orderId, Guid.Parse(page.ScopeVersion))));
+            AsHolder();
+            Assert.True((await GetAsync(orderId)).CanBeConfirmedByCaller);
+            await Send(new ConfirmCourtOrderScopeCommand(orderId, Guid.Parse(page.ScopeVersion)));
+        }
+    }
+
+    [Fact]
+    public async Task An_order_whose_only_record_is_such_a_report_set_aside_is_closed_only_by_who_may_know_its_victim()
+    {
+        var (r, _) = await ReportAsync(CourtOrders.IncidentRecord);
+        var orderId = await AboutAsync(VictimName);
+        await SetAsideAsync(orderId, (CourtOrders.IncidentRecord, r.IncidentId));
+        var close = new ProposeCourtOrderCloseCommand(orderId, null, CourtOrders.NoRecords, "Somebody else.");
+        AsReader();
+        await RefusedAsync("court-order.scope.unreadable", () => Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null)));
+        await RefusedAsync("court-order.scope.unreadable", () => Send(close));
+        AsHolder();
+        await Send(close);
+
+        ActAs(Supervisor, AgencyA);
+        AsReader();
+        var page = await GetAsync(orderId);
+        Assert.False(page.CloseCanBeConfirmedByCaller);
+        var confirm = new ConfirmCourtOrderCloseCommand(orderId, CourtOrders.NoRecords, Guid.Parse(page.Version));
+        await RefusedAsync("court-order.scope.unreadable", () => Send(confirm));
+        AsHolder();
+        await Send(confirm);
+    }
+
+    /// <summary>The report is gone, so whether it kept a name from the caller can't be asked any more.</summary>
+    [Fact]
+    public async Task What_was_done_with_a_report_is_still_kept_from_them_once_the_report_is_removed()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var victim = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        await Send(new RecordVictimPseudonymCommand(await PutOnReportAsync(r.IncidentId, victim, "Victim"), "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
+        async Task<List<(string?, bool)>> LinesAsync() =>
+            [.. (await GetAsync(orderId)).ScopeLines.Where(l => l.Readable).Select(l => (l.RecordType, l.Readable)).Order()];
+        AsReader();
+        Assert.Equal([(CourtOrders.ArrestRecord, true)], await LinesAsync());
+
+        AsHolder();
+        await CarryOutAsync(orderId);
+        Assert.Equal([(CourtOrders.ArrestRecord, true), (CourtOrders.IncidentRecord, true)], await LinesAsync());
+        AsReader();
+        Assert.Equal([(CourtOrders.ArrestRecord, true)], await LinesAsync());
+        TellsNothingOf(r.IncidentId, await GetAsync(orderId));
+        // A right to the names on some reports can't be asked of one that is gone either.
+        ActWith(Clerk, new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own });
+        Assert.Equal([(CourtOrders.ArrestRecord, true)], await LinesAsync());
+    }
+
+    [Fact]
+    public async Task A_report_whose_victims_name_the_reader_sees_is_shown_with_what_was_decided()
+    {
+        var (r, _) = await ReportAsync(CourtOrders.IncidentRecord);
+        var orderId = await AboutAsync(VictimName);
+        await SetAsideAsync(orderId, (CourtOrders.IncidentRecord, r.IncidentId));
+        async Task ShownAsync()
+        {
+            Assert.Equal([r.VictimId], Assert.Single((await CandidatesAsync(orderId)).Candidates, c => c.RecordId == r.IncidentId).PersonNameIds!);
+            Assert.True(Assert.Single((await GetAsync(orderId)).SetAsides).Readable);
+        }
+
+        // Whoever wrote the report, with the right to the names on their own.
+        ActWith(Clerk, new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own });
+        await ShownAsync();
+        ActAs(Supervisor, AgencyA);
+        TellsNothingOf(r.IncidentId, await CandidatesAsync(orderId));
+
+        AsHolder();
+        Guid pseudonym;
+        await using (var db = CreateDb())
+            pseudonym = await db.VictimPseudonyms.Where(p => p.InvolvementId == r.VictimEntry).Select(p => p.Id).SingleAsync();
+        await Send(new WithdrawVictimPseudonymCommand(pseudonym, null, "Entered by mistake"));
+        AsReader();
+        await ShownAsync();
+    }
+
+    /// <summary>D17: only an order for mistaken identity says who is on an arrest, so only there is what was decided on one kept back, and nothing says why.</summary>
+    [Fact]
+    public async Task An_arrest_set_aside_under_mistaken_identity_is_hidden_and_its_refusal_says_nothing_of_a_victim()
+    {
+        var r = await SharedReportAsync();
+        var mistaken = await AboutAsync(SubjectName, CourtOrderKinds.TexasExpunctionIdentity);
+        var removes = await AboutAsync(SubjectName);
+        foreach (var orderId in new[] { mistaken, removes })
+            await SetAsideAsync(orderId, (CourtOrders.ArrestRecord, r.ArrestId));
+        var aside = Assert.Single((await GetAsync(mistaken)).SetAsides);
+        Assert.True(aside.Readable);
+
+        AsReader();
+        Assert.Single((await CandidatesAsync(removes)).Candidates, c => c.RecordId == r.ArrestId);
+        Assert.True(Assert.Single((await GetAsync(removes)).SetAsides).Readable);
+        TellsNothingOf(r.ArrestId, await CandidatesAsync(mistaken));
+        TellsNothingOf(r.ArrestId, await GetAsync(mistaken));
+        await NotFoundAsync(() => Send(new RemoveCourtOrderSetAsideCommand(mistaken, null, aside.Id)));
+
+        // Somebody who reads arrests, and not the report that protects the victim.
+        AsReader(Permissions.IncidentRead);
+        var another = await AboutAsync(SubjectName, CourtOrderKinds.TexasExpunctionIdentity);
+        foreach (var decide in new Func<Task>[]
+                 {
+                     () => SetAsideAsync(another, (CourtOrders.ArrestRecord, r.ArrestId)),
+                     () => LineAsync(another, r.ArrestId, r.PersonId),
+                 })
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(decide);
+            Assert.Equal(CourtOrders.PseudonymCode, refused.Code);
+            Assert.StartsWith("Something about this arrest is kept from you.", refused.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("victim", refused.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("pseudonym", refused.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        // Of the report itself the refusal speaks as it did, also with the arrest beside it: whoever is told can open it.
+        AsReader();
+        Assert.StartsWith("A victim on this record's report", (await Assert.ThrowsAsync<DomainException>(() => SetAsideAsync(
+            another, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId)))).Message, StringComparison.Ordinal);
+    }
+}
