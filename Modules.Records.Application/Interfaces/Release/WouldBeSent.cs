@@ -168,9 +168,10 @@ internal static class InterfaceReleaseReading
 
     /// <summary>
     /// Whether the person may be told, by a count, a number or a line, what the decision makes of the record. One that carries a court's mark is left out for
-    /// whoever does not read the register, though they may open the record and see the mark on it (3.3, D15): no screen tells them that a named record was held
-    /// back for an order (the owner's ruling of 23 December 2026). That it is left out says no more than the mark does. The ledger keeps to the same
-    /// (<see cref="InterfaceLedgerReading.ShownTo"/>).
+    /// whoever does not read the register, though they may open the record and find the mark on its print and among its restrictions (3.3, D15): no screen tells
+    /// them that a named record was held back for an order (the owner's ruling of 23 December 2026). It is left out whatever the decision is, so one that goes
+    /// all the same, to a system of the agency's own, is too. That it is left out says no more than the mark does. The ledger tells of some such lines
+    /// (<see cref="InterfaceLedgerReading.ShownTo"/>); this is the stricter of the two.
     /// </summary>
     public static bool MayBeToldOf(RecordAccess access, InterfaceReleaseFacts facts) =>
         (!facts.HeldForCourtOrder || !LeavesOutCourtOrders(access))

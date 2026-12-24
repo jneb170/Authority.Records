@@ -56,7 +56,7 @@ public enum ArrestSendingNeed
 /// <param name="Jail">The jail the rule is for, by the agency's list; null for any.</param>
 /// <param name="Needs">What it lacks, when it <see cref="ArrestSendingAnswer.Waits"/>.</param>
 /// <param name="Reasons">Why it is <see cref="ArrestSendingAnswer.HeldBack"/>, as far as the reader may be told.</param>
-/// <param name="Stopped">Nothing goes to that system now, this arrest or any other: the connection is paused or lacks something, or the system does not answer.</param>
+/// <param name="Stopped">Nothing goes to that system now, this arrest or any other: the connection is paused or lacks something, the system does not answer, or everything waits for the check after a restore.</param>
 public sealed record ArrestDestinationDto(
     Guid ConnectionId, string Party, string? Jail, ArrestSendingAnswer Answer, IReadOnlyList<ArrestSendingNeed> Needs, IReadOnlyList<InterfaceReasonDto> Reasons, bool Stopped);
 
@@ -83,7 +83,7 @@ public sealed record GetArrestSendingQuery(Guid ArrestId) : IRequest<ArrestSendi
 
 public sealed class GetArrestSendingHandler(
     IApplicationDbContext db, IInterfaceConnectorRegistry registry, IAgencyModules modules, IAgencyDirectory agencies, IFieldProtector protector,
-    IOptionsMonitor<InterfaceHostOptions> host, TimeProvider clock)
+    IOptionsMonitor<InterfaceHostOptions> host, InterfaceDeliveryWatch watch, TimeProvider clock)
     : IRequestHandler<GetArrestSendingQuery, ArrestSendingDto?>
 {
     public async Task<ArrestSendingDto?> Handle(GetArrestSendingQuery request, CancellationToken cancellationToken)
@@ -191,14 +191,16 @@ public sealed class GetArrestSendingHandler(
     };
 
     /// <summary>
-    /// The connections nothing goes on now, whatever waits: paused, without something it takes to send, or not answered by its other system. Nothing of it
-    /// depends on the arrest, so it says nothing of it.
+    /// The connections nothing goes on now, whatever waits: paused, without something it takes to send, or not answered by its other system; and all of them
+    /// while the check after a restore has not ended well. Nothing of it depends on the arrest, so it says nothing of it.
     /// </summary>
     private async Task<IReadOnlySet<Guid>> StoppedAsync(
         Guid agencyId, AgencySettings settings, IReadOnlyList<InterfaceConnection> connections, CancellationToken cancellationToken)
     {
-        var now = clock.GetUtcNow().UtcDateTime;
         var ids = connections.Select(c => c.Id).ToList();
+        if (watch.IsAllHeldUp)
+            return ids.ToHashSet();
+        var now = clock.GetUtcNow().UtcDateTime;
         var lacking = await InterfaceSendReading.StoppedAsync(db, registry, protector, host.CurrentValue, settings.State, agencyId,
             connections.Select(c => new InterfaceMessageReading.Connection(c.Id, c.Name, c.Status, c.ConnectorKey)), now, cancellationToken);
         var silent = await db.InterfaceConnectionHealth.AsNoTracking().Where(h => h.AgencyId == agencyId && ids.Contains(h.ConnectionId))

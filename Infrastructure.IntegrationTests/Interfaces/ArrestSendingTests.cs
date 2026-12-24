@@ -272,6 +272,53 @@ public sealed class ArrestSendingTests : InterfaceDeliveryHarness
         Assert.Equal((ArrestSendingAnswer.Goes, false), said[working.Id]);
     }
 
+    /// <summary>The worker sends nothing to anybody until the check after a restore ended well, whatever a connection's own state is.</summary>
+    [Fact]
+    public async Task While_the_check_after_a_restore_holds_everything_up_each_connection_is_said_to_be_stopped()
+    {
+        await SendingAsync();
+        await SendingAsync(Told);
+        var arrestId = await ArrestAsync("AR-26-0718");
+        async Task<IEnumerable<(ArrestSendingAnswer, bool)>> AllAsync() => (await AskAsync(arrestId)).Destinations.Select(d => (d.Answer, d.Stopped));
+
+        Restored.SetFailed();
+        Assert.Equal(0, await DeliverAsync());
+        Assert.Equal([(ArrestSendingAnswer.Goes, true), (ArrestSendingAnswer.Goes, true)], await AllAsync());
+
+        Restored.Set(NothingCameBack);
+        Assert.Equal(2, await DeliverAsync());
+        Assert.Equal([(ArrestSendingAnswer.Goes, false), (ArrestSendingAnswer.Goes, false)], await AllAsync());
+    }
+
+    /// <summary>
+    /// A system of the agency's own is sent an arrest under nondisclosure all the same. Who may not read the register is told nothing of it, neither on its page
+    /// nor in a count of the dry run, and what is sent does not change with who asks.
+    /// </summary>
+    [Fact]
+    public async Task A_marked_arrest_that_goes_all_the_same_is_told_of_only_to_who_reads_the_register()
+    {
+        var own = await SendingAsync(SendingApart);
+        var arrestId = await ArrestAsync("AR-26-0719");
+        await SetMarksAsync(arrestId, RecordRestrictions.Nondisclosed);
+        async Task<(int, int, int, int, bool)> TryAsync()
+        {
+            await using var db = CreateDb();
+            var on = DateOnly.FromDateTime((await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrestId)).ArrestedAt);
+            var tried = await Send(new GetWouldBeSentQuery(own.Id, ArrestForBookingMessage.Key, on.AddDays(-1), on.AddDays(1)));
+            return (tried.Sent, tried.Withheld, tried.NotMatched, tried.NotListed, tried.CourtOrdersLeftOut);
+        }
+
+        ActWith(Permissions.Agency.Except([Permissions.CourtOrderRead]).ToHashSet());
+        ActAs(UserB, AgencyA);
+        Assert.Empty((await AskAsync(arrestId)).Destinations);
+        Assert.Equal((0, 0, 0, 0, true), await TryAsync());
+
+        AsCustodian();
+        Assert.Equal((ArrestSendingAnswer.Goes, ""), Said(await OnlyAsync(arrestId)));
+        Assert.Equal((1, 0, 0, 0, false), await TryAsync());
+        Assert.Equal(1, await DeliverAsync());
+    }
+
     private static (ArrestSendingAnswer Answer, string Needs) Said(ArrestDestinationDto destination) => (destination.Answer, string.Join(",", destination.Needs));
 
     private async Task SetAsync(Guid arrestId, RecordStatus status, string reviewStatus)

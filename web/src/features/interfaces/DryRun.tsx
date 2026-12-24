@@ -116,7 +116,7 @@ function Answer({ connection, run, attempt }: { connection: Connection; run: Run
         <p className={shared.note}>
           Some or all court orders are left out of this answer, whether or not there are any: only who carries orders
           out and reads their register is told of every one. An order can hold back an arrest that is counted here as
-          sent.
+          sent, and an arrest that a court has marked is not counted at all.
         </p>
       )}
       {data.records.length > 0 && (
