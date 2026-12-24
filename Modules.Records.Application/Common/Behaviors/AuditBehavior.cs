@@ -400,7 +400,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         }
 
         // Each pseudonym whose victim's true name the request showed (roadmap 1.27), whatever else the row names: a cap
-        // never hides one.
+        // never hides one. The message leaves them out: "Viewed location 10023 and 1 more" would tell a reader of the log who may
+        // not know the name that the location holds a protected one.
+        var told = subjects.ToList();
         if (exception is null)
             Name(scope.ProtectedShown, int.MaxValue);
 
@@ -462,9 +464,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             Subjects = subjects,
             ResultCount = resultCount,
             // Records the refusal showed are not what the request was about: "Rejected: change (CreateName). Showed …".
-            Message = (shown > 0 && AuditMessages.Shown(rule.RequestName, subjects[^shown..]) is { Length: > 0 } sentence
-                    ? AuditMessages.For(rule.Kind, rule.RequestName, subjects[..^shown], resultCount, outcome, exception) + " " + sentence
-                    : AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome, exception))
+            Message = (shown > 0 && AuditMessages.Shown(rule.RequestName, told[^shown..]) is { Length: > 0 } sentence
+                    ? AuditMessages.For(rule.Kind, rule.RequestName, told[..^shown], resultCount, outcome, exception) + " " + sentence
+                    : AuditMessages.For(rule.Kind, rule.RequestName, told, resultCount, outcome, exception))
                 + (changesCommitted ? " " + AuditMessages.ChangesCommitted : ""),
             Payload = payload,
             // Only a request that succeeded handed its outputs over; any other row leaves them Prepared.

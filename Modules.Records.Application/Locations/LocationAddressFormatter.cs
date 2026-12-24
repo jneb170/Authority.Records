@@ -3,6 +3,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -62,8 +64,12 @@ public static class LocationAddressFormatter
     public static string? PlaceText(LocationDto location) =>
         PlaceText(location.Kind, location.CommonPlaceName, location.PlaceDescription, location.Coordinates);
 
-    private static string? PlaceText(LocationReadModel location) =>
-        PlaceText(location.Kind, location.CommonPlaceName, location.PlaceDescription, location.Coordinates);
+    /// <summary>
+    /// The same for a screen. A named place always has a name, so one that comes without is one whose names this reader is not shown
+    /// (<see cref="PlaceWords"/>): it says "Named place", and is never a blank line.
+    /// </summary>
+    internal static string? PlaceTextShown(string kind, string? placeName, string? description, string? coordinates) =>
+        PlaceText(kind, placeName, description, coordinates) ?? (kind == LocationKinds.NamedPlace ? LocationKinds.Label(kind) : null);
 
     /// <summary>The streets of a location of any kind, each part labelled by <paramref name="labelOf"/>: the street line, and an intersection's cross street.</summary>
     public static string Streets(LocationReadModel location, Func<Guid?, string?> labelOf) => Intersection(
@@ -102,12 +108,32 @@ public static class LocationAddressFormatter
 
     /// <summary>
     /// Read models to DTOs with <see cref="LocationDto.StreetLine"/> and <see cref="LocationDto.PlaceNames"/> filled in, resolving
-    /// the direction and street type picklist ids of all of them in one query and their names in another.
+    /// the direction and street type picklist ids of all of them in one query and their names in another, as the screens show them to
+    /// <paramref name="user"/>: without what names a protected person they may not know (<see cref="PlaceWords"/>).
     /// </summary>
-    public static async Task<List<LocationDto>> ToDtosAsync(
+    /// <param name="names">What a name search shows the user, when it has been read already.</param>
+    internal static Task<List<LocationDto>> ToDtosAsync(
+        IApplicationDbContext dbContext,
+        ICurrentUserContext user,
+        Guid jurisdictionId,
+        IReadOnlyCollection<LocationReadModel> locations,
+        CancellationToken cancellationToken,
+        NameSearchScreen? names = null) =>
+        ToDtosAsync(dbContext, jurisdictionId, locations, typed => ScreenPseudonyms.ForPlacesAsync(dbContext, user, typed, cancellationToken, names), cancellationToken);
+
+    /// <summary>
+    /// The same with everything as recorded, whoever asks: for an output that has its own rule for a protected person's name (a print, a
+    /// release copy). Never for a screen.
+    /// </summary>
+    internal static Task<List<LocationDto>> AsRecordedAsync(
+        IApplicationDbContext dbContext, Guid jurisdictionId, IReadOnlyCollection<LocationReadModel> locations, CancellationToken cancellationToken) =>
+        ToDtosAsync(dbContext, jurisdictionId, locations, _ => Task.FromResult(PlaceWords.AsRecorded), cancellationToken);
+
+    private static async Task<List<LocationDto>> ToDtosAsync(
         IApplicationDbContext dbContext,
         Guid jurisdictionId,
         IReadOnlyCollection<LocationReadModel> locations,
+        Func<IEnumerable<PlaceTyped>, Task<PlaceWords>> wordsOf,
         CancellationToken cancellationToken)
     {
         if (locations.Count == 0)
@@ -125,15 +151,18 @@ public static class LocationAddressFormatter
                 .ToListAsync(cancellationToken))
             .ToLookup(n => n.LocationId, n => (n.SortOrder, n.Name));
 
+        var words = await wordsOf(locations.Select(l => PlaceTyped.Of(l) with { HasOtherNames = names[l.Id].Any() }));
+
         return locations
             .Select(l =>
             {
                 var streets = Streets(l, labelOf);
-                return l.ToDto() with
+                var shown = words.Shown(l.ToDto() with { PlaceNames = LocationPlaceName.List(l.CommonPlaceName, names[l.Id]) });
+                return shown with
                 {
-                    StreetLine = JoinComma(PlaceText(l) ?? string.Empty, streets),
+                    StreetLine = JoinComma(
+                        PlaceTextShown(shown.Kind, shown.CommonPlaceName, shown.PlaceDescription, shown.Coordinates) ?? string.Empty, streets),
                     Streets = streets,
-                    PlaceNames = LocationPlaceName.List(l.CommonPlaceName, names[l.Id]),
                 };
             })
             .ToList();

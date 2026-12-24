@@ -16,6 +16,6 @@ public sealed class UpdateLocationDetailsCommandValidator : AbstractValidator<Up
         RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
         RuleFor(x => x.StreetAddress).NotEmpty().WithMessage("Street address is required.");
         RuleFor(x => x.City).NotEmpty().WithMessage("City is required.");
-        LocationFieldRules.AddLengths(this);
+        LocationFieldRules.AddLengths(this, isSave: true);
     }
 }

@@ -13,11 +13,13 @@ public sealed class FindPossibleDuplicateIncidentsHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public FindPossibleDuplicateIncidentsHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public FindPossibleDuplicateIncidentsHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser    = currentUser;
     }
 
     public async Task<IReadOnlyList<PossibleDuplicateIncidentDto>> Handle(
@@ -69,7 +71,7 @@ public sealed class FindPossibleDuplicateIncidentsHandler
                 .AsNoTracking()
                 .Where(l => locationIds.Contains(l.Id))
                 .ToListAsync(cancellationToken);
-            foreach (var dto in await LocationAddressFormatter.ToDtosAsync(_dbContext, jurisdictionId, readModels, cancellationToken))
+            foreach (var dto in await LocationAddressFormatter.ToDtosAsync(_dbContext, _currentUser, jurisdictionId, readModels, cancellationToken))
                 addresses[dto.Id] = LocationAddressFormatter.ShortAddress(dto);
         }
 

@@ -18,6 +18,8 @@ public static class LocationRules
     public const int PlaceDescriptionMaxLength = 500;
     public const int MaxFloors = 200;
 
+    internal static readonly string TooManyNames = $"A location has at most {LocationPlaceName.MaxPerLocation} names.";
+
     /// <summary>A position known no better than this is no position: it says which county, not which place.</summary>
     public const int MaxCoordinateAccuracyMeters = 100_000;
 
@@ -91,7 +93,7 @@ public static class LocationRules
         if (c.PlaceDescription?.Length > PlaceDescriptionMaxLength)
             Refuse(nameof(c.PlaceDescription), "location.description", $"The description must not exceed {PlaceDescriptionMaxLength} characters.");
         if (c.PlaceNames.Count > LocationPlaceName.MaxPerLocation)
-            Refuse(nameof(c.PlaceNames), "location.place-name", $"A location has at most {LocationPlaceName.MaxPerLocation} names.");
+            Refuse(nameof(c.PlaceNames), "location.place-name", TooManyNames);
         if (c.PlaceNames.Any(n => n.Length > LocationPlaceName.NameMaxLength))
             Refuse(nameof(c.PlaceNames), "location.place-name", $"A place name must not exceed {LocationPlaceName.NameMaxLength} characters.");
         if (c.PremiseTypeCode is not null && !NibrsCodes.LocationType.Contains(c.PremiseTypeCode))

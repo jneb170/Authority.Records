@@ -136,7 +136,7 @@ internal sealed class IncidentReportBuilder(
         // Front page
         PrintedPlace? location = null;
         if (incident.LocationId is { } locationId && p.Can(Permissions.LocationRead)
-            && await sender.Send(new GetLocationByIdQuery(locationId), cancellationToken) is { } loc)
+            && await sender.Send(new GetLocationByIdQuery(locationId) { AsRecorded = true }, cancellationToken) is { } loc)
             location = PrintedPlace.Of(loc);
         // Post-MVP item 1 (the Records Administrator review's L2): who answers for the report, who approved it, and whether it
         // is cleared. Read past the printer's own reach only for what the report itself says.

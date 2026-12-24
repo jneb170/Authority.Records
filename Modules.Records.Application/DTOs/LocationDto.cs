@@ -41,6 +41,12 @@ public sealed record LocationDto(
     public Guid Version { get; init; }
 
     /// <summary>
+    /// A name of the place, or words in its texts, were left out of this copy because they name a protected person (roadmap 1.12, 1.27), so
+    /// <see cref="Version"/> is <c>PlaceWords.VersionShown</c>'s. Never part of an answer.
+    /// </summary>
+    internal bool HidesWords { get; init; }
+
+    /// <summary>
     /// "4521 N Maple Ave": number, directions, street name and street type, with the picklist ids resolved
     /// (issue #135). For a location that is not a street address, what says where it is instead: "15th St &amp; K Ave", the
     /// place's name or description, or its coordinates (roadmap 1.12). Filled in by the location queries; format with
