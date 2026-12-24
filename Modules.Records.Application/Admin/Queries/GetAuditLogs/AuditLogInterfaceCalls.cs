@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -15,15 +16,12 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// </summary>
 internal static class AuditLogInterfaceCalls
 {
-    /// <summary>The types whose messages say something of a record of ours, as the other system's own calls about it (a custody status).</summary>
-    private static readonly IReadOnlyList<string> AboutOurRecords =
-        InterfaceMessageTypes.All.Where(t => t is { Direction: InterfaceDirection.Inbound, ContentGoesWithOutcome: true }).Select(t => t.Key).Distinct().ToList();
-
     /// <summary>
-    /// <paramref name="query"/> without the rows about such a message, the call that handed it in, what somebody did with it since and each list
-    /// that showed it, which says how many it showed, and without the calls refused to the key of a connection that takes such messages, which have no message to go by. A message that is held or failed waits for
-    /// a person, and is told to all; so is a test one, which is about no record. That a key was let in, once an hour, and that one was refused at
-    /// the door stay: they count no call, and whoever looks after the keys goes by them.
+    /// <paramref name="query"/> without the rows about a message that the interface's own pages keep from the reader
+    /// (<see cref="InterfaceMessageReading.ToldTo"/>): the call that handed it in, what somebody did with it since, and each list that showed it
+    /// and said how many it showed. And without the calls refused to the key of a connection that takes such messages, which have no message to
+    /// go by. A message that is held or failed waits for a person, and is told to all; so is a test one, which is about no record. That a key
+    /// was let in, once an hour, and that one was refused at the door stay: they count no call, and whoever looks after the keys goes by them.
     /// </summary>
     /// <param name="registry">What each connection's connector takes; without it no call is refused to such a connection as far as can be told.</param>
     public static async Task<IQueryable<AuditLogReadModel>> WithoutThoseAboutOurRecordsAsync(
@@ -32,10 +30,11 @@ internal static class AuditLogInterfaceCalls
         if (!InterfaceReleaseReading.LeavesOutCourtOrders(reader))
             return query;
 
+        var aboutOurRecords = InterfaceMessageReading.AboutOurRecords;
         // Every agency's: the platform's reader is of none. They decide, and are never shown.
         var messages = db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
             .Where(m => !m.TestMode && m.Outcome != InterfaceMessageOutcome.Held && m.Outcome != InterfaceMessageOutcome.Failed
-                        && AboutOurRecords.Contains(m.MessageTypeKey));
+                        && aboutOurRecords.Contains(m.MessageTypeKey));
         // Each row's own messages are looked up by their id, so that the table, which holds every agency's, is never read whole.
         query = query.Where(x => x.RecordType != AuditSubjects.InterfaceMessage
             || !(messages.Any(m => m.Id == x.AggregateId)
@@ -44,7 +43,7 @@ internal static class AuditLogInterfaceCalls
         if (registry is null)
             return query;
         // One this release no longer has may have taken them.
-        var others = registry.All.Where(c => !c.Descriptor.MessageTypes.Any(t => AboutOurRecords.Contains(t.Key))).Select(c => c.Descriptor.Key).ToList();
+        var others = registry.All.Where(c => !c.Descriptor.MessageTypes.Any(t => aboutOurRecords.Contains(t.Key))).Select(c => c.Descriptor.Key).ToList();
         var keys = await db.InterfaceKeys.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency]).AsNoTracking()
             .Where(k => k.Mode == InterfaceKeyMode.Live
                         && db.InterfaceConnections.Any(c => c.Id == k.ConnectionId && !others.Contains(c.ConnectorKey)))
