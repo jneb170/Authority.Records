@@ -222,7 +222,7 @@ describe('answering the section', () => {
     await pick(theAnswer, 'It may be family violence');
     expect(screen.queryByRole('radiogroup', { name: /foster home/i })).not.toBeInTheDocument();
     expect(screen.getAllByText('Lethality assessment').length).toBeGreaterThan(0);
-    expect(container.textContent).not.toMatch(/CCP|PC 22/);
+    expect(container.textContent).not.toMatch(/CCP|PC 22|whether or not anyone is arrested/);
   });
 
   it('takes the whole section off the report, once asked', async () => {
@@ -297,6 +297,24 @@ describe('a save that is refused, or an edit that ends', () => {
     await save();
     expect(await screen.findByRole('link', { name: /The notice cannot be in the future/ })).toBeInTheDocument();
     expect(onDraft).not.toHaveBeenLastCalledWith(true);
+  });
+
+  it('takes an error away with its field, when the answer that asked for it changes', async () => {
+    mount();
+    await open();
+    await pick(theAnswer, 'Yes, this is family violence');
+    await pick(/^Written notice given/, 'Yes', victim('Victim 2'));
+    await pick(/^Written notice given/, 'No', victim('Victim 1: Harlow, Dana'));
+    await save();
+    const summary = async (text: RegExp) => screen.findAllByRole('link', { name: text });
+    expect(await summary(/Victim 2, Written notice given: Enter when the notice was given/)).toHaveLength(1);
+    expect(await summary(/Choose why the notice was not given/)).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Victim 2' }));
+    expect(screen.queryByRole('link', { name: /Enter when the notice was given/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Choose why the notice was not given/ })).toBeInTheDocument();
+    await pick(/^Written notice given/, 'Yes', victim('Victim 1: Harlow, Dana'));
+    expect(screen.queryByRole('link', { name: /Choose why/ })).not.toBeInTheDocument();
   });
 
   it('keeps the input when the lock is lost, saves nothing, and goes with the edit when nothing was typed', async () => {

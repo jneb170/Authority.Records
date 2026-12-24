@@ -332,6 +332,35 @@ export function askedTimes(record: FamilyViolence, typed: TypedSection): TimeEnt
   ];
 }
 
+/** The fields that come and go with other answers, by their keys, for those on screen now. An error about one goes with it. */
+export function shownFields(typed: TypedSection): ReadonlySet<string> {
+  const concerns = isConcern(typed.answer);
+  const shown = new Set<string>();
+  const add = (key: string, when: boolean) => {
+    if (when) shown.add(key).add(whichKey(key));
+  };
+  for (const id of typed.answer ? typed.listed : []) {
+    const v = victimOf(typed, id);
+    add(victimKey(id, 'involvementId'), true);
+    add(victimKey(id, 'noticeGivenAt'), v.notice === 'yes');
+    add(victimKey(id, 'noticeNotGiven'), v.notice === 'no');
+    for (const field of ['breathingImpeded', 'injury', 'lethality'] as const) add(victimKey(id, field), concerns);
+    add(victimKey(id, 'injuriesPhotographed'), concerns && isInjury(v.injury));
+  }
+  for (const field of [
+    'childrenPresent',
+    'deadlyWeapon',
+    'earlierViolence',
+    'orderRequestedBy',
+    'fosterHome',
+    'suspectMilitary',
+  ] as const)
+    add(field, concerns);
+  add('fosterHomeReportedAt', concerns && typed.fosterHome === 'yes');
+  add('militaryNoticeAt', concerns && typed.suspectMilitary === 'yes');
+  return shown;
+}
+
 /** What can be said before anything is sent, by the field's key. */
 export function checkSection(
   record: FamilyViolence,

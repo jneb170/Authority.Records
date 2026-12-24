@@ -19,8 +19,8 @@ public sealed record GetFamilyViolenceQuery(Guid IncidentId) : IRequest<FamilyVi
 /// <summary>The section. It names nobody: a victim is the report's entry for the person, whose name the report's people give to whoever may see it.</summary>
 /// <param name="Answer">Whether this is family violence, a code of <c>choices.answers</c>; null while nobody has said.</param>
 /// <param name="Signaled">The report shows signs of family violence, so the section is put to the officer: a victim's relationship to an
-/// offender, a charge that is family violence by its own statute, a charge marked as family violence on an arrest the reader may see, or the
-/// state's indicator answered yes. It can be answered without one.</param>
+/// offender, a charge that is family violence by its own statute, on the incident or on an arrest the reader may see, a charge marked as family
+/// violence on such an arrest, or the state's indicator answered yes. It can be answered without one.</param>
 /// <param name="EarlierViolence">Whether there was family violence between them before, as told or found; not a conviction.</param>
 /// <param name="OrderRequestedBy">Who asked the magistrate for an emergency protective order.</param>
 /// <param name="OrderMandatory">The section holds a fact that makes the order mandatory by the state's law: a deadly weapon, or serious

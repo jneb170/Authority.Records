@@ -818,7 +818,7 @@ public static class ConfigurationKeys
     /// <summary>
     /// What an incident report must contain before it can be opened (leave Draft) and again before
     /// it can be closed: a comma-separated list of <see cref="IncidentReportRequirements"/> codes
-    /// (OccurredOn, Location, Description, Narrative, Charge), or "None". Defaults to
+    /// (OccurredOn, Location, Description, Narrative, Charge, FamilyViolence), or "None". Defaults to
     /// <see cref="IncidentReportRequirements.DefaultFor"/> (occurred time, location and a narrative, and in Texas the family violence section)
     /// when unset or invalid.
     /// </summary>

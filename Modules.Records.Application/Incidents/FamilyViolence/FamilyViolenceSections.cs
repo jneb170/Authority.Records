@@ -57,22 +57,32 @@ internal static class FamilyViolenceSections
             .ToListAsync(cancellationToken)).Select(c => new StatuteSection(c.State, c.StatuteCode, c.StatuteCitation))];
 
     /// <summary>
-    /// Whether an arrest on the incident has a charge that an officer marked as family violence. Asked only of arrests the reader may see,
-    /// so that being asked the section never tells them of one they may not. A voided arrest says nothing.
+    /// Whether an arrest on the incident has a charge that is family violence: an officer marked it so, or, where nobody has said, its own
+    /// statute does, as on the incident's own charges. A charge marked as not family violence is none. Asked only of arrests the reader may
+    /// see, so that being asked the section never tells them of one they may not. A voided arrest says nothing.
     /// </summary>
-    public static Task<bool> ArrestMarkedAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken) => (
-            from link in db.IncidentArrestLinks.AsNoTracking()
-            where link.IncidentId == incidentId
-            join arrest in db.Arrests.AsNoTracking().WhereVisibleTo(db.Access) on link.ArrestId equals arrest.Id
-            where arrest.Status != RecordStatus.Voided
-            join line in db.ArrestChargeLinks.AsNoTracking() on arrest.Id equals line.ArrestId
-            where line.FamilyViolence == true
-            select line.Id)
-        .AnyAsync(cancellationToken);
+    public static async Task<bool> ArrestShowsAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken) =>
+        (await (
+                from link in db.IncidentArrestLinks.AsNoTracking()
+                where link.IncidentId == incidentId
+                join arrest in db.Arrests.AsNoTracking().WhereVisibleTo(db.Access) on link.ArrestId equals arrest.Id
+                where arrest.Status != RecordStatus.Voided
+                join line in db.ArrestChargeLinks.AsNoTracking() on arrest.Id equals line.ArrestId
+                where line.FamilyViolence != false
+                from charge in db.Charges.AsNoTracking().Where(c => c.Id == line.ChargeId).DefaultIfEmpty()
+                select new
+                {
+                    line.FamilyViolence,
+                    State = charge == null ? null : charge.State,
+                    Code = charge == null ? null : charge.StatuteCode,
+                    Citation = charge == null ? null : charge.StatuteCitation,
+                })
+            .ToListAsync(cancellationToken))
+        .Any(l => l.FamilyViolence == true || FamilyViolenceCall.IsFamilyViolence(new StatuteSection(l.State, l.Code, l.Citation)));
 
     private static async Task<bool> IsSignaledAsync(IApplicationDbContext db, Incident incident, StateProfile state, CancellationToken cancellationToken) =>
         FamilyViolenceCall.IsSignaled(
-            incident, await ChargesAsync(db, incident.Id, cancellationToken), await ArrestMarkedAsync(db, incident.Id, cancellationToken), state);
+            incident, await ChargesAsync(db, incident.Id, cancellationToken), await ArrestShowsAsync(db, incident.Id, cancellationToken), state);
 
     /// <summary>The state's law as numbered on the day of the report.</summary>
     public static FamilyViolenceLaw? LawOf(Incident incident, AgencySettings settings) => settings.State.FamilyViolenceLawOn(

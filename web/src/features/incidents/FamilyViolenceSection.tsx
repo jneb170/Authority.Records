@@ -46,6 +46,7 @@ import {
   saveFamilyViolence,
   saysMore,
   sectionLabels,
+  shownFields,
   stillOnReport,
   toRequest,
   typedFrom,
@@ -403,7 +404,11 @@ function SectionForm({
   const change = (next: (t: TypedSection) => TypedSection, ...keys: string[]) => {
     onActivity();
     setTyped(next);
-    setErrors((e) => Object.fromEntries(Object.entries(e).filter(([key]) => !keys.includes(key))));
+    // An error goes when its field is answered anew, or leaves the screen with the answer that asked for it.
+    const before = shownFields(typed);
+    const after = shownFields(next(typed));
+    const gone = (key: string) => keys.includes(key) || (before.has(key) && !after.has(key));
+    setErrors((e) => Object.fromEntries(Object.entries(e).filter(([key]) => !gone(key))));
   };
   const set = <K extends SectionField & keyof TypedSection>(field: K, value: TypedSection[K]) =>
     change((t) => ({ ...t, [field]: value }), field, whichKey(field));
@@ -536,10 +541,7 @@ function SectionForm({
             }
             options={yesNo}
             value={v.notice}
-            onChange={(value) => {
-              setVictim(id, 'notice', value);
-              change((t) => t, key('noticeGivenAt'), whichKey(key('noticeGivenAt')), key('noticeNotGiven'));
-            }}
+            onChange={(value) => setVictim(id, 'notice', value)}
             isReadOnly={conflict}
           />
           {v.notice === 'yes' &&
@@ -652,10 +654,14 @@ function SectionForm({
           id={fieldId(formId, 'answer')}
           label={sectionLabels.answer}
           isRequired
-          help={cited(
-            'Family, household and dating violence all count. The report is written whether or not anyone is arrested.',
-            law?.report,
-          )}
+          help={
+            law
+              ? cited(
+                  'Family, household and dating violence all count. The report is written whether or not anyone is arrested.',
+                  law.report,
+                )
+              : 'Family, household and dating violence all count.'
+          }
           options={optionsOf(base.choices.answers)}
           value={typed.answer}
           onChange={(answer) => change((t) => withAnswer(base, t, answer), 'answer')}

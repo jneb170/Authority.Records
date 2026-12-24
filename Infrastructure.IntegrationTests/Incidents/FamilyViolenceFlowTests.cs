@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Custody;
@@ -378,6 +379,13 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
         Assert.Empty(read.Points);
         Assert.DoesNotContain(IncidentReportRequirements.FamilyViolence, (await Send(new GetIncidentReadinessQuery(incidentId))).Missing);
 
+        // Nor of an arrest kept from the reader by a court order.
+        ActWith(null);
+        await HoldForCourtOrderAsync(AuditSubjects.Arrest, arrestId);
+        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
+        Assert.False((await ReadAsync(incidentId)).Signaled);
+        Assert.DoesNotContain(IncidentReportRequirements.FamilyViolence, (await Send(new GetIncidentReadinessQuery(incidentId))).Missing);
+
         // Voided, or off the report, it says nothing of it.
         ActWith(null);
         await SetStatusAsync(RecordStatus.Voided);
@@ -392,6 +400,19 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
             await using var db = CreateDb();
             await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, status));
         }
+    }
+
+    /// <summary>The same charge on the incident is a sign by itself, so on its arrest it is one until an officer says that it was not family violence.</summary>
+    [Fact]
+    public async Task An_arrest_for_an_offense_that_is_family_violence_by_its_statute_is_a_sign_unless_marked_otherwise()
+    {
+        var incidentId = await ReportAsync();
+        var arrestId = await ArrestAsync(incidentId, familyViolence: null, citation: "25.07(a)(1)");
+        Assert.True((await ReadAsync(incidentId)).Signaled);
+        Assert.Contains(IncidentReportRequirements.FamilyViolence, (await Send(new GetIncidentReadinessQuery(incidentId))).Missing);
+
+        await MarkAsync(arrestId, false);
+        Assert.False((await ReadAsync(incidentId)).Signaled);
     }
 
     [Fact]
@@ -418,12 +439,12 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
         Assert.Equal([new(victim, "Victim", 1, true)], (await ReadAsync(incidentId)).People);
     }
 
-    private async Task<Guid> ArrestAsync(Guid incidentId, bool? familyViolence)
+    private async Task<Guid> ArrestAsync(Guid incidentId, bool? familyViolence, string citation = "22.01(a)(1)")
     {
         var nameId = await CreateNameAsync("Harlow", "Reed", new DateTime(1983, 9, 1));
         await using var db = CreateDb();
         var arrest = new Arrest(JurisdictionId, AgencyA, nameId, Occurred, "A26-FV01", null);
-        var charge = Charge.FromDpsList(JurisdictionId, AgencyA, "99989001", "ASSAULT CAUSES BODILY INJURY", "PC", "22.01(a)(1)",
+        var charge = Charge.FromDpsList(JurisdictionId, AgencyA, "99989001", "ASSAULT CAUSES BODILY INJURY", "PC", citation,
             OffenseLevel.ClassAMisdemeanor, 1, new DateOnly(2020, 1, 1));
         db.AddRange(arrest, charge, new ArrestChargeLink(JurisdictionId, arrest.Id, charge.Id, UserA, 1, familyViolence: familyViolence));
         await db.SaveChangesAsync();

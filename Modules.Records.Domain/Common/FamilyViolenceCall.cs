@@ -5,8 +5,8 @@ namespace Modules.Records.Domain.Common;
 
 /// <summary>
 /// Whether a report shows signs of family violence, so that its section is put to the officer and a finished report needs it (post-MVP
-/// item 7, D9): a victim's relationship to an offender, a charge that is family violence by its own statute, an arrest on it whose charge
-/// an officer marked as family violence, or the officer's own answer in the NIBRS section. A report without any of them can have the
+/// item 7, D9): a victim's relationship to an offender, a charge that is family violence by its own statute, on the report or on an arrest
+/// linked to it, a charge of such an arrest that an officer marked as family violence, or the officer's own answer in the NIBRS section. A report without any of them can have the
 /// section answered all the same.
 /// </summary>
 public static class FamilyViolenceCall
@@ -36,11 +36,12 @@ public static class FamilyViolenceCall
     public static bool IsSuspectRole(string? role) => role is not null && SuspectRoles.Contains(role);
 
     /// <param name="charges">The incident's own charges.</param>
-    /// <param name="arrestMarked">An arrest on the incident, one the reader may see, has a charge marked as family violence
-    /// (<see cref="ArrestChargeLink.FamilyViolence"/>): a plain assault's statute does not say so.</param>
-    public static bool IsSignaled(Incident incident, IEnumerable<StatuteSection> charges, bool arrestMarked, StateProfile state) =>
+    /// <param name="arrestShows">An arrest on the incident, one the reader may see, has a charge marked as family violence
+    /// (<see cref="ArrestChargeLink.FamilyViolence"/>), as a plain assault's statute does not say so, or one that nobody has answered for and that is
+    /// family violence by its own statute.</param>
+    public static bool IsSignaled(Incident incident, IEnumerable<StatuteSection> charges, bool arrestShows, StateProfile state) =>
         incident.TexasFamilyViolenceOverride == true
-        || arrestMarked
+        || arrestShows
         || incident.Victims.SelectMany(v => v.RelationshipList).Any(r => IsFamilyOrHousehold(r.Code, state))
         || charges.Any(IsFamilyViolence);
 

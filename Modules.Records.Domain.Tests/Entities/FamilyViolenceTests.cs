@@ -285,7 +285,7 @@ public sealed class FamilyViolenceTests
         var incident = Assault("AQ");
         Assert.True(FamilyViolenceCall.IsSignaled(incident, [new("TX", "PC", "31.03"), new("TX", "PC", "25.07")], false, Texas));
         Assert.False(FamilyViolenceCall.IsSignaled(incident, [new("TX", "PC", "31.03")], false, Texas));
-        Assert.True(FamilyViolenceCall.IsSignaled(incident, [], arrestMarked: true, Texas));
+        Assert.True(FamilyViolenceCall.IsSignaled(incident, [], arrestShows: true, Texas));
         incident.SetTexasFamilyViolence(true, Context);
         Assert.True(FamilyViolenceCall.IsSignaled(incident, [], false, Texas));
     }
