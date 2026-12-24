@@ -9,6 +9,9 @@ namespace Modules.Records.Application.Configurations.Commands.SetAgencyConfigura
 /// Whether the value stops the agency's roles and people from having their own (roadmap 3.11, D20), for a setting one of them may
 /// hold; null leaves the lock as it is.
 /// </param>
+/// <param name="ConfirmRestrictedAccess">Confirms the restricted access that taking <c>OrganizationScope</c> back to the whole agency
+/// gives (roadmap 1.3R, R10); without it such a change is refused (<see cref="Roles.ConfirmationRequiredException"/>). No other setting asks.</param>
 [RequiresPermission(Permissions.AdminConfig)]
 [Audited(AuditKind.Admin)]
-public sealed record SetAgencyConfigurationCommand(string Key, string Value, bool? Locked = null) : IRequest<Guid>;
+public sealed record SetAgencyConfigurationCommand(
+    string Key, string Value, bool? Locked = null, bool ConfirmRestrictedAccess = false) : IRequest<Guid>;

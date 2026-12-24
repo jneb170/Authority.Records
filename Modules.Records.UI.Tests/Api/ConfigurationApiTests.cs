@@ -120,6 +120,26 @@ public sealed class ConfigurationApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
+    public async Task UnitScopeBackToTheWholeAgency_Is422_UntilConfirmed_WhetherSetOrReset()
+    {
+        // Roadmap 1.3R, R10 (PR 4a): by default a supervisor holds juvenile records for their division only.
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: ApiTestHost.AgencyB);
+        using var client = await host.SignedInAsync(admin);
+        const string route = $"/api/v1/configuration/settings/{ConfigurationKeys.OrganizationScope}";
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync(route, new { value = "Units" })).StatusCode);
+        var asked = await Problem.ReadAsync(await client.PutAsync(route, new { value = "AgencyWide" }), (HttpStatusCode)422);
+        Assert.Equal("confirmation-required", Problem.Code(asked));
+        Assert.NotEmpty(asked.GetProperty("opens").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync(route, new { value = "AgencyWide", confirmRestrictedAccess = true })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync(route, new { value = "Units" })).StatusCode);
+        Assert.Equal("confirmation-required", Problem.Code(await Problem.ReadAsync(await client.DeleteAsync(route), (HttpStatusCode)422)));
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{route}?confirmRestrictedAccess=true")).StatusCode);
+        Assert.Equal("AgencyWide", Setting(await ReadSettingsAsync(client), ConfigurationKeys.OrganizationScope).GetProperty("effectiveValue").GetString());
+    }
+
+    [Fact]
     public async Task Refusals_Are400s_WithTheValidatorsFields()
     {
         var admin = await host.CreateUserAsync(RoleNames.Admin);

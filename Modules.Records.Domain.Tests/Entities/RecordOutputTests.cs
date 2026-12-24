@@ -329,7 +329,7 @@ public sealed class PrintSectionsTests
     {
         Assert.Equal([PrintSections.Screening, PrintSections.Activities, PrintSections.Filings, PrintSections.Attachments],
             PrintSections.PrintedByDefault("tasks", PrintSections.CaseReport));
-        Assert.Equal([PrintSections.Persons, PrintSections.Offenses, PrintSections.Property, PrintSections.Attachments, PrintSections.Links],
+        Assert.Equal([PrintSections.Persons, PrintSections.Offenses, PrintSections.FamilyViolence, PrintSections.Property, PrintSections.Attachments, PrintSections.Links],
             PrintSections.PrintedByDefault(" Case, NARRATIVES ", PrintSections.Incident));
         Assert.Empty(PrintSections.PrintedByDefault(string.Join(",", PrintSections.Arrest), PrintSections.Arrest));
     }

@@ -108,6 +108,21 @@ public sealed class SignedHttpsClientTests
         Assert.Equal((InterfaceOutcomeKind.Delivered, kept), (outcome.Kind, outcome.OtherSystemReference));
     }
 
+    /// <summary>The number the jail has the person under is kept beside what it calls the message, and only where it is a number (PR 13b).</summary>
+    [Theory]
+    [InlineData("""{"reference":"CJ-1","booking-number":"26-008812"}""", "CJ-1", "26-008812")]
+    [InlineData("""{"booking-number":"26-008812"}""", null, "26-008812")]
+    [InlineData("""{"reference":"CJ-1","booking-number":"Garcia, Maria"}""", "CJ-1", null)]
+    [InlineData("""{"reference":"CJ-1","booking-number":26008812}""", "CJ-1", null)]
+    [InlineData("""{"reference":"CJ-1","booking-number":null}""", "CJ-1", null)]
+    [InlineData("""{"reference":"CJ-1"}""", "CJ-1", null)]
+    public async Task A_booking_number_in_the_answer_is_kept_where_it_is_a_number(string body, string? reference, string? number)
+    {
+        var outcome = await SendAsync(Answers(HttpStatusCode.OK, body));
+
+        Assert.Equal((InterfaceOutcomeKind.Delivered, reference, number), (outcome.Kind, outcome.OtherSystemReference, outcome.BookingNumber));
+    }
+
     [Fact]
     public async Task A_message_it_already_had_is_told_by_208()
     {
@@ -119,6 +134,7 @@ public sealed class SignedHttpsClientTests
     [Theory]
     [InlineData("""{"code":"charge-not-known"}""", "The other system does not know one of the charges.")]
     [InlineData("""{"code":"person-incomplete","message":"Garcia, Maria has no address"}""", "The other system needs more about the person than the record has.")]
+    [InlineData("""{"code":"already-booked"}""", "The jail has booked the person already, so it did not cancel the arrest. Tell the jail yourself.")]
     [InlineData("""{"code":"Garcia, Maria"}""", "The other system refused the record (it answered 422).")]
     [InlineData("Garcia, Maria has no address", "The other system refused the record (it answered 422).")]
     public async Task A_refusals_reason_is_one_of_the_contracts_and_never_the_other_sides_words(string body, string reason) =>

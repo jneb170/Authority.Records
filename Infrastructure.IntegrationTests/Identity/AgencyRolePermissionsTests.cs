@@ -74,7 +74,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         Assert.DoesNotContain(roles, r => r.IsCustomized);
         foreach (var role in roles)
             Assert.Equal(RolePermissions.For(role.Name).Order(StringComparer.Ordinal), role.Permissions.Order(StringComparer.Ordinal));
-        Assert.Equal([Permissions.AdminUsers, Permissions.AdminRoles], roles.Single(r => r.Name == RoleNames.Admin).LockedPermissions);
+        Assert.Equal([Permissions.ConfigRead, Permissions.AdminUsers, Permissions.AdminRoles], roles.Single(r => r.Name == RoleNames.Admin).LockedPermissions);
     }
 
     [Fact]
@@ -360,7 +360,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         await using (var db = CreateDb())
         {
             var editor = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.CustodianOfRecords);
-            editor.SetPermissions([.. RolePermissions.For(RoleNames.CustodianOfRecords), Permissions.AdminRoles], RolePermissions.For(RoleNames.CustodianOfRecords).ToArray());
+            editor.SetPermissions([.. RolePermissions.For(RoleNames.CustodianOfRecords), Permissions.AdminRoles, Permissions.ConfigRead], RolePermissions.For(RoleNames.CustodianOfRecords).ToArray());
             var dispatcher = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Dispatcher);
             dispatcher.SetPermissions([Permissions.IncidentRead, Permissions.RestrictedSealed], RolePermissions.For(RoleNames.Dispatcher).ToArray());
             db.AgencyRoles.AddRange(editor, dispatcher);
@@ -463,7 +463,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
 
         Assert.Equal(
-            [Permissions.AdminRoles, Permissions.AdminUsers, Permissions.IncidentRead],
+            [Permissions.AdminRoles, Permissions.AdminUsers, Permissions.ConfigRead, Permissions.IncidentRead],
             roles.For(AgencyA, RoleNames.Admin).Order(StringComparer.Ordinal));
         Assert.Equal([Permissions.AuditRead], roles.For(AgencyA, RoleNames.Dispatcher));
         Assert.True(roles.For(AgencyA, RoleNames.Officer).SetEquals(RolePermissions.For(RoleNames.Officer)));   // deleted row ignored

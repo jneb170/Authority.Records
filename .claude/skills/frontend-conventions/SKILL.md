@@ -250,8 +250,8 @@ skips `[data-info-tip]`.
   scrolls sideways and is never put in a scroll region; only a two-dimensional report table scrolls, in a
   `ScrollRegion` (D17). The pager is a labelled `nav` with a
   polite range (`Pager.tsx`).
-- Dialogs are modal, labelled by their heading, trap focus and put focus on the safe choice (`ConfirmDialog.tsx`). A
-  new modal imports `ModalOverlay` from `layout/actionSlot.tsx` and takes its overlay, box and button row from
+- Dialogs are modal, labelled by their heading, trap focus and put focus on the safe choice (`ConfirmDialog.tsx`; its
+  `announceBody` also reads out a body that is what the person agrees to). A new modal imports `ModalOverlay` from `layout/actionSlot.tsx` and takes its overlay, box and button row from
   `components/dialog.module.css` (or is a `FormDialog`): the box fits the viewport and scrolls, the button row (`.actions`,
   or a form's last child holding buttons) stays in view, and at 40 rem and below it is a sheet (roadmap 1.23 D13, R4).
 - Colour is never the only signal: statuses and locks carry text (`StatusBadge.tsx`, `LockBadge.tsx`).

@@ -199,6 +199,16 @@ test.describe('on a touch screen', () => {
     await answer(page, 'Turn on', `Turn on ${name}?`);
     await expect(page.getByText(`${name} is on.`)).toBeVisible();
     await expect(sending).not.toContainText('Nothing can be sent now');
+
+    // It has no key and lacks nothing: one is only for what the jail sends back.
+    const steps = page.getByRole('region', { name: 'Set-up' });
+    await expect(steps.getByRole('listitem').filter({ hasText: 'Optional' })).toContainText(
+      'Only so that they can send back: booking number and custody status.',
+    );
+    await steps.getByRole('link', { name: 'Manage its keys' }).click();
+    await expect(page.getByText('It has no live key, and works without one')).toBeVisible();
+    await keepsLayoutRules(page, 'keys, of a jail that needs none');
+    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name }).click();
     await retire(page, name);
     noErrors();
   });

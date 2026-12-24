@@ -16,15 +16,22 @@ public static class IncidentReportRequirements
     public const string Narrative   = "Narrative";
     public const string Charge      = "Charge";
 
+    /// <summary>
+    /// The family violence section (post-MVP item 7), on a report that shows signs of family violence or says it is: whether it is, who
+    /// the victims are, and that each was given the written notice or why not.
+    /// </summary>
+    public const string FamilyViolence = "FamilyViolence";
+
     /// <summary>Setting value that requires nothing.</summary>
     public const string None = "None";
 
-    public static readonly IReadOnlyList<string> All = [OccurredOn, Location, Description, Narrative, Charge];
+    public static readonly IReadOnlyList<string> All = [OccurredOn, Location, Description, Narrative, Charge, FamilyViolence];
 
     /// <summary>
     /// Occurred time, location and a narrative. A charge is not required by default because
     /// agencies take reports with no offense (collisions, welfare checks, found property);
-    /// an agency that wants one switches it on.
+    /// an agency that wants one switches it on. The family violence section is not required by default until
+    /// there is a screen to fill it in on (post-MVP item 7, its second PR).
     /// </summary>
     public static readonly IReadOnlyList<string> Default = [OccurredOn, Location, Narrative];
 
@@ -37,6 +44,7 @@ public static class IncidentReportRequirements
         Description => "a description",
         Narrative   => "a narrative",
         Charge      => "a charge",
+        FamilyViolence => "the family violence section, with the notice to each victim",
         _           => code,
     };
 
@@ -113,6 +121,7 @@ public static class IncidentReportRequirements
         Description => facts.HasDescription,
         Narrative   => facts.WrittenNarrativeCount > 0,
         Charge      => facts.ChargeCount > 0,
+        FamilyViolence => !facts.FamilyViolenceIncomplete,
         _           => true,
     };
 }
@@ -120,10 +129,12 @@ public static class IncidentReportRequirements
 /// <summary>
 /// What an incident report contains, for <see cref="IncidentReportRequirements"/>.
 /// <paramref name="WrittenNarrativeCount"/> counts narratives with text, not empty ones.
+/// <paramref name="FamilyViolenceIncomplete"/> is true where the report's family violence section is owed and not filled in.
 /// </summary>
 public sealed record IncidentReportFacts(
     bool HasOccurredOn,
     bool HasLocation,
     bool HasDescription,
     int WrittenNarrativeCount,
-    int ChargeCount);
+    int ChargeCount,
+    bool FamilyViolenceIncomplete = false);

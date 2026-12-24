@@ -158,12 +158,18 @@ amount, conditions, who set it and when. It does not decide eligibility.
 |---|---|---|
 | A person arrested or held without a warrant in the prevention of family violence is held for four hours after bond is posted when there is probable cause to believe the violence will continue. A magistrate may extend this in writing by up to 48 hours; beyond 24 hours requires probable cause for the offense and a history of listed prior arrests in the preceding 10 years | CCP art. 17.291(b) | V |
 | A magistrate may issue an order for emergency protection at magistration for family violence and for listed trafficking, sexual assault and stalking offenses, and must issue one when a family violence arrest also involves serious bodily injury or a deadly weapon used or shown during an assault. The order lasts 61 to 91 days, or 91 to 121 days in the deadly weapon case. It can prohibit possessing a firearm and going near listed places | CCP art. 17.292 | V |
-| An officer who investigates a family violence incident or a disturbance call that may involve it makes a written report including: names of suspect and complainant; date, time and location; visible or reported injuries; a description of the incident and its disposition; and whether the suspect is a member of the military. A foster home address match adds a report to DFPS within 24 hours | CCP art. 5.05(a), (a-1) | V. Chapter 5 was still the current location on 2026-11-22; the move to Chapter 5A is SC. The written notice to the victim (art. 5.04) is R |
+| An officer who investigates a family violence incident or a disturbance call that may involve it makes a written report including: names of suspect and complainant; date, time and location; visible or reported injuries; a description of the incident and its disposition; and whether the suspect is a member of the military. A foster home address match adds a report to DFPS within 24 hours | CCP art. 5.05(a), (a-1); from 2027-04-01 art. 5A.009(a), (c) | V, the move too (read 2026-12-23: H.B. 1610, 89th Leg., ch. 202) |
+| The officer advises any possible adult victim, and gives them the written notice that the Health and Human Services Commission adopts under Human Resources Code 51A.003. It is owed on any call that may involve family violence | CCP art. 5.04(b); from 2027-04-01 art. 5A.006(a) | V (read 2026-12-23). The notice's own text was not read |
+| A suspect identified as military adds a written notice to the staff judge advocate at Joint Force Headquarters or the provost marshal of the installation | CCP art. 5.05(a-2); from 2027-04-01 art. 5A.009(b) | V (read 2026-12-23) |
+| Each agency sets a departmental code to find family violence reports by, and gives the victim, free, the basic facts of the report on request | CCP art. 5.05(b), (f); from 2027-04-01 art. 5A.010 | V (read 2026-12-23) |
+| A lethality assessment is agency practice: no statute that asks for one was found in CCP 5, 5A, 14, 17 and 58, Penal Code 22 and 25 or Family Code 71 | Read 2026-12-23 | V for those chapters only |
 | A citation for a Class C misdemeanor carries a statutory admonishment about federal firearm consequences of a family violence conviction | CCP art. 14.06(b)(5) | V; wording in `citations-and-juveniles.md` |
 | A fine-only misdemeanor involving family violence is reportable to the state criminal history file even though other fine-only offenses are not. A court can order fingerprints taken when there was no custodial arrest | CCP art. 66.252(b)(3), (b-1) | V |
 
 The family violence flag is therefore needed on the charge instance, not only on the
-incident: it changes holds, orders, printed text and state reporting.
+incident: it changes holds, orders, printed text and state reporting. The incident's own
+section (the notice, injuries, breathing, the emergency order) is built on the server
+since 2026-12-23: `Documents/specs/family-violence.md`.
 
 ## Protective orders
 

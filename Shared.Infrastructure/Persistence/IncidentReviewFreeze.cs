@@ -51,6 +51,7 @@ internal static class IncidentReviewFreeze
         typeof(InvolvementLink), typeof(NarrativeLink), typeof(Narrative),
         typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber), typeof(ReportVehicleNumber), typeof(IncidentTexasSexOffense),
         typeof(IncidentTexasPrecursor), typeof(Attachment), typeof(OfficerOfRecord),
+        typeof(IncidentFamilyViolence),
     ];
 
     private static readonly HashSet<Type> ReviewTransitionEvents =
@@ -188,6 +189,13 @@ internal static class IncidentReviewFreeze
                 case IncidentTexasPrecursor texasPrecursor:
                     content.Add(texasPrecursor.IncidentId);
                     amended.Add(texasPrecursor.IncidentId);
+                    break;
+
+                // Its family violence section (post-MVP item 7), whose victims' rows change only with it. The save raises an event that moves
+                // the incident's version as well, as a precursor's does.
+                case IncidentFamilyViolence familyViolence:
+                    content.Add(familyViolence.IncidentId);
+                    amended.Add(familyViolence.IncidentId);
                     break;
 
                 case IncidentArrestLink arrestLink:

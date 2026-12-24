@@ -37,7 +37,8 @@ public sealed class PermissionCatalogTests
         foreach (var role in RoleNames.Agency)
             Assert.Subset(new HashSet<string>(RolePermissions.For(role)), new HashSet<string>(RolePermissions.LockedFor(role)));
         Assert.Equal(
-            [Permissions.AdminRoles, Permissions.AdminUsers],
+            // config.read with them: admin.roles needs it, so taking it would take the Roles page away (1.3R).
+            [Permissions.AdminRoles, Permissions.AdminUsers, Permissions.ConfigRead],
             RolePermissions.LockedFor(RoleNames.Admin).Order(StringComparer.Ordinal));
     }
 

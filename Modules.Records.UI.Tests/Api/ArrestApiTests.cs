@@ -800,6 +800,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var empty = await JsonAsync(await supervisor.GetAsync($"{path}/tracking"));
         Assert.Equal(JsonValueKind.Null, empty.GetProperty("version").ValueKind);
         Assert.Equal("TRN", empty.GetProperty("labels").GetProperty("shortStateTrackingNumber").GetString());
+        Assert.Equal(0, empty.GetProperty("saidByOthers").GetArrayLength());
 
         var numbers = new
         {

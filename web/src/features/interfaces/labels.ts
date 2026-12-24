@@ -152,3 +152,6 @@ export function reviewIsComing(agreement: Agreement, today: string): boolean {
 
 /** The message type whose code answers say who sees a record it brought (CallForServiceMessage.Key), also after retiring. */
 export const callForService = 'call-for-service';
+
+/** What a jail says of an arrest it was sent (PR 13b). */
+export const custodyStatus = 'custody-status';

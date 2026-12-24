@@ -14,6 +14,7 @@ using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
@@ -175,6 +176,19 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
             Assert.False(fact.AllOffensesUnfounded);
             Assert.True(fact.FamilyViolence);
             Assert.True((await db.OffenseFacts.SingleAsync(f => f.IncidentId == plain && f.OffenseCode == "23H")).Unfounded);
+        }
+
+        // The family violence section's answer (post-MVP item 7), once the officer's own is taken back.
+        foreach (var (answer, expected) in new[] { ("Yes", true), ("Possible", false), ("No", false) })
+        {
+            await Send(new AcquireIncidentLockCommand(plain));
+            await Send(new SetTexasFamilyViolenceCommand(plain, null));
+            var version = (await Send(new GetFamilyViolenceQuery(plain)))!.Version;
+            await Send(new SaveFamilyViolenceCommand(plain, version, new(answer, Victims: [])));
+            await Send(new ReleaseIncidentLockCommand(plain));
+            await AssertRowsAreTheRebuildsAsync($"the family violence section answered {answer}");
+            await using var db = CreateDb();
+            Assert.Equal(expected, (await db.IncidentFacts.SingleAsync(f => f.IncidentId == plain)).FamilyViolence);
         }
 
         // Closed, then reopened while approval is required: counted, and waiting for review again (D2).

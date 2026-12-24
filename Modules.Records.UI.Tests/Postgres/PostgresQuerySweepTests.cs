@@ -917,7 +917,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     {
         var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Evidence);
         if (!module.IsSwitchedOn)
-            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, true, module.Version));
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, true, module.Version, ConfirmRestrictedAccess: true));
         try
         {
             await SendAsync(AdminEmail, new Modules.Records.Application.Evidence.Locations.SeedEvidenceDefaultsCommand());
@@ -1022,7 +1022,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         {
             var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Evidence);
             if (now.IsSwitchedOn != module.IsSwitchedOn)
-                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, module.IsSwitchedOn, now.Version));
+                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, module.IsSwitchedOn, now.Version, ConfirmRestrictedAccess: true));
         }
     }
 
@@ -1166,7 +1166,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     {
         var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Warrants);
         if (!module.IsSwitchedOn)
-            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, true, module.Version));
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, true, module.Version, ConfirmRestrictedAccess: true));
         try
         {
             using var client = await SignedInAsync(DemoEmail);
@@ -1273,7 +1273,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         {
             var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Warrants);
             if (now.IsSwitchedOn != module.IsSwitchedOn)
-                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, module.IsSwitchedOn, now.Version));
+                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, module.IsSwitchedOn, now.Version, ConfirmRestrictedAccess: true));
         }
     }
 
@@ -1287,7 +1287,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     {
         var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.FieldContacts);
         if (!module.IsSwitchedOn)
-            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, true, module.Version));
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, true, module.Version, ConfirmRestrictedAccess: true));
         try
         {
             using var client = await SignedInAsync(DemoEmail);
@@ -1373,7 +1373,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         {
             var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.FieldContacts);
             if (now.IsSwitchedOn != module.IsSwitchedOn)
-                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, module.IsSwitchedOn, now.Version));
+                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, module.IsSwitchedOn, now.Version, ConfirmRestrictedAccess: true));
         }
     }
 
@@ -1485,6 +1485,37 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.Single((await GetOkAsync(client, $"/api/v1/arrests/{arrest}/attachments")).GetProperty("items").EnumerateArray());
         var caseId = (await SendAsync(DemoEmail, new GetCasesQuery(CaseQueue.All))).First().Id;
         Assert.Equal(JsonValueKind.Array, (await GetOkAsync(client, $"/api/v1/cases/{caseId}/attachments")).GetProperty("items").ValueKind);
+    }
+
+    /// <summary>
+    /// Post-MVP item 7: the family violence section saved and read, the check before the report is submitted, and the report's print, through
+    /// the API on PostgreSQL.
+    /// </summary>
+    [PostgresFact]
+    public async Task AFamilyViolenceSection_IsSavedReadAndPrinted_ThroughTheApi()
+    {
+        using var client = await SignedInAsync(OfficerEmail);
+        var incident = (await ReadOkAsync(await client.PostAsync("/api/v1/incidents", new { description = "Family violence sweep" }),
+            "incident", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var role = (await SendAsync(OfficerEmail, new GetPicklistItemsQuery(PicklistTypes.NameInvolvementRole))).Single(r => r.Value == "Victim").Id;
+        var victim = (await ReadOkAsync(await client.PostAsync($"/api/v1/incidents/{incident}/persons", new
+        {
+            nameId = await CreateNameAsync(client, "Familysweep"),
+            roleId = role,
+        }), "person", HttpStatusCode.Created)).GetProperty("involvementId").GetGuid();
+
+        var path = $"/api/v1/incidents/{incident}/family-violence";
+        await GetOkAsync(client, path);
+        await ReadOkAsync(await client.PutAsync(path, new
+        {
+            answer = "Yes", deadlyWeapon = true, militaryNoticeAt = (object?)null,
+            victims = new[] { new { involvementId = victim, noticeNotGiven = "Refused", breathingImpeded = true, injury = "Serious" } },
+        }), "section");
+        var read = await GetOkAsync(client, path);
+        Assert.Equal((true, "Serious"), (read.GetProperty("orderMandatory").GetBoolean(), read.GetProperty("victims")[0].GetProperty("injury").GetString()));
+        await GetOkAsync(client, $"/api/v1/incidents/{incident}/readiness");
+        var print = await client.PostAsync($"/api/v1/incidents/{incident}/report", new { });
+        Assert.True(print.IsSuccessStatusCode, await print.Content.ReadAsStringAsync());
     }
 
     /// <summary>

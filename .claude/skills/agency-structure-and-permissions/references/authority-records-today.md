@@ -163,8 +163,9 @@ it) and reinstates it (a grant to whoever holds it), all through `AgencyRoleWrit
 `BlazorCurrentUserContext`, `HttpCurrentUserContext` and the page policies'
 `PermissionAuthorizationHandler` all ask it (`IsGrantedToUser`, which settles a jurisdiction-level permission
 from the user's home agency instead), so the screens and the server agree. Safeguards: `super.*` and
-`jurisdiction.*` cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users` and
-`admin.roles` (`RolePermissions.LockedFor`). Each change is audited with what was added and removed.
+`jurisdiction.*` cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users`,
+`admin.roles` and the `config.read` the last needs (`RolePermissions.LockedFor`); `admin.org` and `admin.roles` require
+`config.read` (1.3R PR 4a). Each change is audited with what was added and removed.
 Since 1.3 PR 5 a stored grant may carry a scope (`permission@scope`); the Roles page keeps each scope when it saves and
 shows it beside the permission, and `/api/v1/roles` sets them. Not yet: creating, renaming or retiring roles, per-agency or
 dated role assignments (a user's roles are still Identity roles, the same in every agency they belong to).
@@ -236,7 +237,10 @@ units: the `InvestigativeUnit` picklist is retired, its items became top-level u
 `/app/admin/units` (the tree, a unit's panel, its default restriction for `record.restrict` holders, members on a date,
 the unit-scope readiness panel), `/app/admin/shifts`, `/app/admin/personnel` and a person's unit assignments
 (`/app/admin/personnel/{userId}`: add, end, cancel; read-only on one's own), on `admin.org`, and `/app/admin/modules`
-(switch, limit to units) on `admin.roles` (1.3R PR 2, `web/src/features/admin/`). Shared master-index records (names,
+(switch, limit to units) on `admin.roles` (1.3R PR 2, `web/src/features/admin/`). What the structure opens is confirmed as a
+role edit is (R10, 1.3R PR 4a, `StructureConfirmation`): a module switched on, its limit widened or lifted, a unit moved or
+a person assigned under a unit it is limited to, a later last day, and `OrganizationScope` back to `AgencyWide` are refused
+without `confirmRestrictedAccess` when they give restricted access or a limited module to somebody. Shared master-index records (names,
 locations, property) stay jurisdiction-wide; only their links to agency records are filtered (spec D29).
 
 **Restricted-access permissions (1.3, D27, D37).** A permission that opens records or details the rest of the agency

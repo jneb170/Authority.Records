@@ -18,6 +18,7 @@ export const loopback: Connector = {
   canGoLive: true,
   mapped: false,
   takesKeys: true,
+  needsKey: true,
   signsRequests: false,
   state: null,
   messageTypes: [{ key: 'loopback-note', version: 1, name: 'Practice note', description: 'A note', direction: 'Both' }],
@@ -36,6 +37,7 @@ export const cadFile: Connector = {
   reachesRealSystem: true,
   mapped: true,
   takesKeys: false,
+  needsKey: false,
   messageTypes: [
     { key: 'call-for-service', version: 1, name: 'Call for service', description: 'A call', direction: 'Inbound' },
   ],
@@ -48,20 +50,22 @@ export const cadHttps: Connector = {
   name: 'Dispatch system that calls in',
   transport: 'HttpsIn',
   takesKeys: true,
+  needsKey: true,
 };
 
-/** The simulated jail: we call it, signed, inside this server. */
+/** The simulated jail: we call it, signed, inside this server, and it may call back with a key. */
 export const countyJail: Connector = {
   ...loopback,
   key: 'county-jail',
   name: 'County Jail (simulated)',
   description: 'An invented jail that runs inside this server.',
-  direction: 'Outbound',
+  direction: 'Both',
   systemKind: 'Jail',
   carries: 'An arrest for booking',
   destinationKind: 'Jail',
   destinationKindLabel: 'Jail',
-  takesKeys: false,
+  takesKeys: true,
+  needsKey: false,
   signsRequests: true,
   messageTypes: [
     {
@@ -70,6 +74,20 @@ export const countyJail: Connector = {
       name: 'Arrest for booking',
       description: 'An arrest',
       direction: 'Outbound',
+    },
+    {
+      key: 'arrest-cancelled',
+      version: 1,
+      name: 'Arrest cancelled',
+      description: 'A voided arrest',
+      direction: 'Outbound',
+    },
+    {
+      key: 'custody-status',
+      version: 1,
+      name: 'Booking number and custody status',
+      description: 'What the jail says',
+      direction: 'Inbound',
     },
   ],
 };

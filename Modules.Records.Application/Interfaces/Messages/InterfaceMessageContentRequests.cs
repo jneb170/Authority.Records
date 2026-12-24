@@ -61,6 +61,9 @@ internal static class InterfaceMessageContents
             return "Opening what a message carried takes the permission interface.content.";
         if (InterfaceMessageTypes.Find(message.MessageTypeKey, message.MessageTypeVersion) is not { } type)
             return "This release does not know the message's type, so it cannot say who may open it.";
+        // Not while it waits either: it can be of a record its reader may not see, or that a court closed, and nothing has asked yet.
+        if (type.ContentGoesWithOutcome)
+            return $"What {type.Name} messages carry is shown to nobody, and deleted once they are read. What one said is on the record it is about.";
         if (type.ContentPermission is { } permission && !currentUser.HasPermission(permission))
             return $"{type.Name} messages also take the permission {permission} to open.";
         // Asked whatever the call's type is today: an earlier message of it can carry another one.
