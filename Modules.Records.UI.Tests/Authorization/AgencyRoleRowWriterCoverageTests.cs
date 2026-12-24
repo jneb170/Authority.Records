@@ -5,7 +5,7 @@ namespace Modules.Records.UI.Tests.Authorization;
 
 /// <summary>
 /// Agency role rows (<c>AgencyRole</c>: a role's stored permissions or legacy basis, one row per changed role) are written
-/// by <c>AgencyRoleWriter</c> (the three role commands: version check, D37, save, cache dropped) and by a few other places
+/// by <c>AgencyRoleWriter</c> (the role commands: version check, D37, save, cache dropped) and by a few other places
 /// that cannot go through it: the configuration import, start-up data steps and the demo seed. Each of those must hold
 /// "nobody grants what they do not hold" and drop the role cache by its own means, so a new writer is a decision, not an
 /// accident. This guard fails when product code adds, changes or removes a role row anywhere not listed below: route the

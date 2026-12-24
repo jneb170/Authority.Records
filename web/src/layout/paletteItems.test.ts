@@ -17,7 +17,7 @@ describe('paletteItems', () => {
   });
   it('offers classic-view screens never (they have no route here)', () => {
     expect(paletteItems(all, '').every((i) => i.to.startsWith('/'))).toBe(true);
-    expect(to(all, 'Roles')).toEqual(['/search']);
+    expect(to(all, 'Nicknames')).toEqual(['/search']);
   });
   it('turns a record number into by-number routes for the types the user may read', () => {
     expect(to(all, '12345')).toEqual([

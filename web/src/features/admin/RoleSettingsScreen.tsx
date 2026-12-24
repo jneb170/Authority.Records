@@ -4,6 +4,7 @@
 // gives or takes a permission. The server is the authority on every value and lock.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { AlertTriangle, Lock, Pencil, Trash2 } from 'lucide-react';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -39,7 +40,7 @@ export function RoleSettingsScreen() {
         meta="How the product starts for the people of each role"
       />
       <p className={styles.note}>
-        Nothing here changes what anybody may see or do: that is on <a href="/admin/roles">Roles</a>.
+        Nothing here changes what anybody may see or do: that is on <Link to="/admin/roles">Roles</Link>.
       </p>
       {data ? (
         <div className={styles.sections}>

@@ -71,11 +71,11 @@ public sealed class SetAgencyModuleHandler(
         }
 
         // Switching on gives back what the module's permissions open, and those of the modules that need it (1.3R, R10).
-        var confirmed = RestrictedAccessConfirmation.Require(
+        var confirmed = await RestrictedAccessConfirmation.RequireAsync(db, agencyId,
             StructureConfirmation.ForModule(roles, modules, agencyId, request.ModuleKey,
                 new(row.IsEnabled, row.LimitedToUnitIds), new(request.Enabled, row.LimitedToUnitIds),
                 await StructureConfirmation.PlacesAsync(db, agencyId, cancellationToken)),
-            request.ConfirmRestrictedAccess);
+            request.ConfirmRestrictedAccess, cancellationToken);
         row.SetEnabled(request.Enabled, confirmed);
 
         try

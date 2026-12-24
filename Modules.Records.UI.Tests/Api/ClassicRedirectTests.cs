@@ -50,6 +50,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/names/create", "/app/names/new" },
         { "/incidents/10005/case", "/app/cases/by-incident/10005" },
         { "/admin/users", "/app/admin/users" },
+        { "/admin/roles", "/app/admin/roles" },
         { "/incidents/10005/relationships", "/app/incidents/by-number/10005/relationships" },
         { "/arrests/10007/relationships", "/app/arrests/by-number/10007/relationships" },
         { "/incidents/10005/arrests/10007/relationships", "/app/arrests/by-number/10007/relationships" },
@@ -384,6 +385,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/")]
     [InlineData("/incidents/10005/case")]
     [InlineData("/admin/users")]
+    [InlineData("/admin/roles")]
     [InlineData("/locations/10013/relationships")]
     [InlineData("/locations/20000?autoModify=true")]
     [InlineData("/incidents/10005/citations/10009/relationships")]

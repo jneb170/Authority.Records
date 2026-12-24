@@ -1,4 +1,4 @@
-using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
+using Infrastructure.IntegrationTests.Identity;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -239,7 +239,7 @@ public sealed class AssignmentCommandsTests : OrganizationHarness
         // An agency gives admin.org to its supervisors (a personnel clerk's job), not admin.users.
         AsAdminA();
         var supervisor = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Supervisor);
-        await Send(new SetAgencyRolePermissionsCommand(
+        await Send(RoleSaves.Of(
             RoleNames.Supervisor, [.. supervisor.Permissions, Permissions.AdminOrg], supervisor.Version));
 
         ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
@@ -262,7 +262,7 @@ public sealed class AssignmentCommandsTests : OrganizationHarness
 
         AsAdminA();
         var supervisor = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Supervisor);
-        await Send(new SetAgencyRolePermissionsCommand(
+        await Send(RoleSaves.Of(
             RoleNames.Supervisor, [.. supervisor.Permissions, Permissions.AdminOrg], supervisor.Version));
 
         ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);

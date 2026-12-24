@@ -11,7 +11,6 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
 using Modules.Records.Application.Release.Requests;
-using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
 using Modules.Records.Application.Search;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
@@ -175,9 +174,9 @@ public sealed class AgencyModulesTests : IDisposable
         // And with the read, when the agency edits the role (1.3R), on the next request: the citation permissions go
         // together, as a role holds a write only with its read.
         await Send(new SetAgencyModuleCommand(ModuleCatalog.Citations, Enabled: true, ExpectedVersion: version));
-        await Send(new SetAgencyRolePermissionsCommand(
+        await Send(RoleSaves.Of(
             RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Where(p => !p.StartsWith("citation.", StringComparison.Ordinal))],
-            ExpectedVersion: 0));
+            expectedVersion: 0));
         var lost = await SearchAsOfficerAsync();
         Assert.Empty(lost.Groups);
         Assert.DoesNotContain(SearchKinds.Citation, lost.SearchedKinds);
@@ -230,9 +229,9 @@ public sealed class AgencyModulesTests : IDisposable
         }
         Assert.Contains(SearchKinds.Vehicle, (await SearchAsOfficerAsync()).Groups.Select(g => g.Kind));
 
-        await Send(new SetAgencyRolePermissionsCommand(
+        await Send(RoleSaves.Of(
             RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Where(p => !p.StartsWith("vehicle.", StringComparison.Ordinal))],
-            ExpectedVersion: 0));
+            expectedVersion: 0));
         var lost = await SearchAsOfficerAsync();
         Assert.Empty(lost.Groups);
         Assert.DoesNotContain(SearchKinds.Vehicle, lost.SearchedKinds);

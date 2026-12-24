@@ -88,11 +88,11 @@ public sealed class SetAgencyModuleUnitsHandler(
 
         // Lifting the limit, or naming a unit outside it, opens the module to people it was closed to, now or when it is
         // switched on again (1.3R, R10).
-        var confirmed = RestrictedAccessConfirmation.Require(
+        var confirmed = await RestrictedAccessConfirmation.RequireAsync(db, agencyId,
             StructureConfirmation.ForLimit(roles, modules, agencyId, request.ModuleKey,
                 row.LimitedToUnitIds, request.Limited ? unitIds.ToHashSet() : null,
                 await StructureConfirmation.PlacesAsync(db, agencyId, cancellationToken)),
-            request.ConfirmRestrictedAccess);
+            request.ConfirmRestrictedAccess, cancellationToken);
         row.LimitToUnits(request.Limited ? unitIds : null, confirmed);
 
         try

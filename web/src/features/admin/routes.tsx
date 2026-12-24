@@ -1,9 +1,8 @@
 // The administration screens of 1.3R: the agency's structure (units, shifts, personnel and a person's unit assignments)
-// on admin.org, and its modules and the settings of its roles (3.11 PR 11) on admin.roles (R23). Anyone else gets "Page not found" (layout/areas.ts); the server
-// refuses the requests itself. Each route takes a list of permissions, any one enough (`requireAnyOf`), so the person
+// on admin.org, and its modules, its roles (PR 6) and the settings of its roles (3.11 PR 11) on admin.roles (R23). Anyone else gets
+// "Page not found" (layout/areas.ts); the server refuses the requests itself. Each route takes a list of permissions, any one enough (`requireAnyOf`), so the person
 // screen, which PR 7 opens to admin.users and audit.read as well, needs no second guard. The selected unit and the
-// personnel list's inactive accounts are search parameters, so either can be bookmarked and restored with Back. PR 6
-// adds the roles here.
+// personnel list's inactive accounts are search parameters, so either can be bookmarked and restored with Back.
 import { createRoute } from '@tanstack/react-router';
 import { z } from 'zod';
 import { Permissions } from '../../auth/permissions';
@@ -12,7 +11,10 @@ import { signedInRoute } from '../../routes/base';
 import { ModulesScreen } from './ModulesScreen';
 import { PersonnelScreen } from './PersonnelScreen';
 import { PersonScreen } from './PersonScreen';
+import { RoleNewScreen } from './RoleNewScreen';
+import { RoleScreen } from './RoleScreen';
 import { RoleSettingsScreen } from './RoleSettingsScreen';
+import { RolesScreen } from './RolesScreen';
 import { ShiftsScreen } from './ShiftsScreen';
 import { UnitsScreen } from './UnitsScreen';
 
@@ -72,7 +74,32 @@ const modules = createRoute({
   component: ModulesScreen,
 });
 
-// Beside the Roles screens to come (1.3R PR 6), whose own addresses are /admin/roles and /admin/roles/{key}: no role has this key.
+const roles = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/admin/roles',
+  beforeLoad: rolesGuard,
+  component: RolesScreen,
+});
+
+const roleNew = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/admin/roles/new',
+  beforeLoad: rolesGuard,
+  component: RoleNewScreen,
+});
+
+// Addressed by the role's key, which never changes: a default role's code name, or custom- and twelve letters and digits. No key
+// is "new" or "settings", the two addresses beside it.
+const role = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/admin/roles/$role',
+  beforeLoad: rolesGuard,
+  component: function RoleRoute() {
+    const { role: key } = role.useParams();
+    return <RoleScreen key={key} roleKey={key} />;
+  },
+});
+
 const roleSettings = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/admin/roles/settings',
@@ -80,4 +107,4 @@ const roleSettings = createRoute({
   component: RoleSettingsScreen,
 });
 
-export const adminRoutes = [units, shifts, personnel, person, modules, roleSettings] as const;
+export const adminRoutes = [units, shifts, personnel, person, modules, roles, roleNew, role, roleSettings] as const;
