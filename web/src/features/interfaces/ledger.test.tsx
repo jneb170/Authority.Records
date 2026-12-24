@@ -378,6 +378,8 @@ it('lists a monthly report to the state by its month, and says how many reports 
   );
   expect(within(dialog).getByText('New reports').nextSibling).toHaveTextContent('41');
   expect(within(dialog).getByText('Kept out of the file').nextSibling).toHaveTextContent('2');
+  // None waits for an answer, so there is no line that says 0.
+  expect(within(dialog).queryByText('Not answered yet')).toBeNull();
 });
 
 it('says of a report that nobody recorded as sent when its file was taken out, and of an empty one that there was nothing to report', async () => {

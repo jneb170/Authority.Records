@@ -268,7 +268,7 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
                 />
                 <p className={styles.note}>
                   {onlyStateReports
-                    ? 'A person sends these to the state and records it here. The days are those they were sent on.'
+                    ? 'A person sends these to the state and records that they did. From and To go by the day they were sent on.'
                     : 'A hatched line was held back: it was not sent.'}
                 </p>
               </>

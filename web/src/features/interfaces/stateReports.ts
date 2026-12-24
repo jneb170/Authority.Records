@@ -42,7 +42,8 @@ export function whatItWaitsFor(r: StateReport, when: (utc: string) => string): s
 }
 
 /** Whether a person at the agency has to do something, not only the server or the state. */
-export const waitsForAPerson = (r: StateReport) => r.step === 'NotPrepared' || r.step === 'NothingToSend' || r.step === 'NotRecorded';
+export const waitsForAPerson = (r: StateReport) =>
+  r.step === 'NotPrepared' || r.step === 'NothingToSend' || r.step === 'NotRecorded';
 
 const mostMonths = 3;
 

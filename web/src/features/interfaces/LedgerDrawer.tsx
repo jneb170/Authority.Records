@@ -109,7 +109,7 @@ export function LedgerDrawer({
                       ]
                     : [['When', when(line.atUtc)]]) satisfies [string, string | null][]),
                   ['To', line.party],
-                  ['Kind of system', line.destinationKindLabel],
+                  ['Kind of system', stateReport ? null : line.destinationKindLabel],
                   ['Its ORI', line.partyOri],
                   ['Connection', stateReport ? 'None: a person sends it' : line.connectionName],
                   ['Release table', line.releaseTable],
@@ -141,6 +141,9 @@ export function LedgerDrawer({
   );
 }
 
+/** A count, or nothing for none: a line of zeros says nothing. */
+const someOf = (n: number) => (n > 0 ? count(n) : null);
+
 /** How many reports a monthly report to the state holds, for who may open the submission; anyone else is told who knows. */
 function Holds({ report }: { report: LineStateReport }) {
   const { reports } = report;
@@ -155,11 +158,11 @@ function Holds({ report }: { report: LineStateReport }) {
         <Facts
           facts={[
             ['New reports', count(reports.new)],
-            ['Changed reports', count(reports.changed)],
-            ['Reports to delete', count(reports.deleted)],
-            ['Not answered yet', count(reports.noAnswer)],
-            ['Rejected', count(reports.rejected)],
-            ['Kept out of the file', count(reports.held)],
+            ['Changed reports', someOf(reports.changed)],
+            ['Reports to delete', someOf(reports.deleted)],
+            ['Not answered yet', someOf(reports.noAnswer)],
+            ['Rejected', someOf(reports.rejected)],
+            ['Kept out of the file', someOf(reports.held)],
           ]}
         />
       )}
