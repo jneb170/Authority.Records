@@ -647,6 +647,19 @@ describe('messages by day', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('tells who may not know of court orders what is left out of the counts', async () => {
+    traffic.mockReturnValue({
+      testMode: false,
+      from: '',
+      to: '',
+      listedFrom: '2025-10-01',
+      rows: [],
+      recordCallsLeftOut: true,
+    });
+    days({ from: '2026-01-05', to: '2026-01-05' });
+    expect(await screen.findByText(/is neither listed nor counted here unless it is held or failed/)).toBeInTheDocument();
+  });
+
   it('checks the call numbers only when asked', async () => {
     traffic.mockReturnValue({ testMode: false, from: '', to: '', listedFrom: '2025-10-01', rows: [] });
     breaks.mockReturnValue({

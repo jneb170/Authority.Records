@@ -36,6 +36,7 @@ import {
   groupTitle,
   messageCount,
   mostAtOnce,
+  callsLeftOut,
   messageGroupsQuery,
   messageListQuery,
   messageQuery,
@@ -404,7 +405,12 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
         )}
       </section>
 
-      <DeliveriesSection connection={search.connection} mayReplay={mayReplay} when={when} />
+      <DeliveriesSection
+        connection={search.connection}
+        mayReplay={mayReplay}
+        mayAudit={hasPermission(user, Permissions.interfaceAudit)}
+        when={when}
+      />
 
       <section ref={listSection} tabIndex={-1} aria-labelledby="list-title" className={styles.listSection}>
         <h2 id="list-title">The messages</h2>
@@ -465,6 +471,9 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
               Messages of the last {list.data.days} days: as long as{' '}
               {isTesting ? 'test messages are kept' : 'your agency keeps what they carried'}.
             </p>
+          )}
+          {list.data?.recordCallsLeftOut && params.view !== 'NeedsPerson' && (
+            <p className={styles.note}>{callsLeftOut}</p>
           )}
         </Tabs>
       </section>

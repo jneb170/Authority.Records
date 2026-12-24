@@ -1,0 +1,206 @@
+// The words and the comparisons of roadmap 1G.0 PR 15b, on their own: two versions of a mapping or of a rule, a run on recent messages, and
+// what was sent against what is due.
+import { canHelp, differenceText, headline, restText, standingText } from './againstDue';
+import type { SentAgainstDue, SentDifference } from './ledger';
+import type { MappingLine, OnRecent, RecentMessage } from './mappingApi';
+import { linesOf } from './matching';
+import { comesOut, recentHeadline, recentTotals } from './recent';
+import { aRule, arrestForBooking, mapping as aVersion } from './testConnection';
+import { ourFields } from './testMapping';
+import { comparedAtFirst } from './VersionChanges';
+import { matchChanges, matchText, ruleChanges } from './versions';
+
+const copy = (to: string, from: string): MappingLine => ({ to, change: 'Copy', from: [from] });
+
+describe('two versions of a mapping', () => {
+  it('lists what is added, taken away and made another way, in our fields’ order, and nothing that is the same', () => {
+    const before = linesOf([copy('title', 'Nature'), copy('reference', 'Ref'), copy('note', 'Remark')]);
+    const after = linesOf([
+      copy('kind', 'Type'),
+      copy('reference', 'Ref'),
+      { to: 'title', change: 'Split', from: ['Nature'], separator: ',', part: 2 },
+      copy('gone-field', 'X'),
+    ]);
+    const changes = matchChanges(ourFields, before, after);
+    expect(changes.map((c) => [c.field.key, matchText(c.field, c.before), matchText(c.field, c.after)])).toEqual([
+      ['kind', 'Not matched', 'Type: copy as it is'],
+      ['title', 'Nature: copy as it is', 'Nature: part 2 between “,”'],
+      ['note', 'Remark: copy as it is', 'Not matched'],
+    ]);
+  });
+
+  it('is compared with the live one at first, or with the one it was copied from while none is live', () => {
+    const [v1, v2, v3] = [
+      aVersion({ id: 'v1', number: 1, status: 'Earlier' }),
+      aVersion({ id: 'v2', number: 2, status: 'Live' }),
+      aVersion({ id: 'v3', number: 3, status: 'Draft', copiedFromNumber: 1 }),
+    ];
+    expect(comparedAtFirst([v3, v2, v1], v3)).toBe(v2);
+    expect(comparedAtFirst([v3, v1], v3)).toBe(v1);
+    expect(comparedAtFirst([v3, v2, v1], v2)).toBeUndefined();
+    expect(comparedAtFirst([v1], v1)).toBeUndefined();
+  });
+});
+
+describe('two versions of a rule', () => {
+  it('says each slot that is not the same, both ways', () => {
+    const live = aRule({ heldBackFields: ['height'] });
+    const other = aRule({
+      trigger: 'Approved',
+      triggerName: 'the report of such an arrest is approved',
+      facilityId: 'j1',
+      facilityName: 'County Detention Center',
+      heldBackFields: ['weight', 'shoe-size'],
+    });
+    expect(ruleChanges(other, live, arrestForBooking)).toEqual([
+      'Sent when the report of such an arrest is approved',
+      'Only for County Detention Center',
+      'Also leaves out Weight, shoe-size',
+      'Also sends Height',
+    ]);
+    expect(ruleChanges(live, other, arrestForBooking)[1]).toBe('For any jail');
+    expect(ruleChanges(live, aRule({ number: 7, heldBackFields: ['height'] }), arrestForBooking)).toEqual([]);
+  });
+});
+
+const run = (change: Partial<OnRecent> = {}): OnRecent => ({
+  mappingId: 'm',
+  number: 4,
+  comparedWith: 3,
+  messages: 10,
+  oldestUtc: '2026-12-20T15:00:00',
+  mapped: 10,
+  held: 0,
+  skipped: 0,
+  notRead: 0,
+  same: 10,
+  different: 0,
+  heldOnlyNow: 0,
+  heldOnlyLive: 0,
+  fields: [],
+  heldFor: [],
+  examples: [],
+  examplesRefusal: null,
+  examplesWithheld: 0,
+  ...change,
+});
+
+describe('a run on recent messages', () => {
+  it.each([
+    [{ messages: 0, same: 0, oldestUtc: null }, 'info', 'There is no recent message to try it on'],
+    [{}, 'success', 'All 10 recent messages come out as with version 3, live now'],
+    [{ messages: 1, same: 1 }, 'success', 'The recent message comes out as with version 3, live now'],
+    [{ same: 6, different: 4 }, 'info', '4 of 10 recent messages come out another way than with version 3'],
+    [{ same: 9, heldOnlyLive: 1 }, 'info', '1 of 10 recent messages comes out another way than with version 3'],
+    [
+      { same: 5, different: 3, heldOnlyNow: 2, held: 2 },
+      'warning',
+      '2 of 10 recent messages would be held that version 3 takes',
+    ],
+    [{ notRead: 10, same: 0 }, 'warning', 'None of the 10 recent messages could be read'],
+    [{ comparedWith: null, same: 0, held: 3 }, 'warning', '3 of 10 recent messages would be held for a person'],
+    [{ comparedWith: null, same: 0 }, 'success', 'All 10 recent messages are taken'],
+  ])('says %j first', (change, kind, title) => {
+    expect(recentHeadline(run(change))).toEqual({ kind, title });
+  });
+
+  it('counts nothing that there is none of', () => {
+    expect(recentTotals(run())).toEqual([['The same', 10]]);
+    expect(recentTotals(run({ same: 0, different: 4, heldOnlyNow: 5, notRead: 1 }))).toEqual([
+      ['The same', 0],
+      ['Another way', 4],
+      ['Held only by version 4', 5],
+      ['Could not be read', 1],
+    ]);
+    expect(recentTotals(run({ comparedWith: null, mapped: 8, held: 2, same: 0 }))).toEqual([
+      ['Taken', 8],
+      ['Held for a person', 2],
+    ]);
+  });
+
+  it('says of a message what becomes of it by each version', () => {
+    const message = (change: Partial<RecentMessage>): RecentMessage => ({
+      messageId: 'a',
+      receivedUtc: '2026-12-20T15:00:00',
+      liveOutcome: 'Mapped',
+      nowOutcome: 'Mapped',
+      reason: null,
+      changes: [],
+      callIds: [],
+      ...change,
+    });
+    const field = (item: number, key: string) => ({ item, field: key, name: key, live: null, now: 'x' });
+    expect(comesOut(message({ nowOutcome: 'Held' }))).toBe('held by this version, taken by the live one');
+    expect(comesOut(message({ liveOutcome: 'Held', nowOutcome: 'Held' }))).toBe('held by both');
+    expect(comesOut(message({ liveOutcome: null, nowOutcome: 'Held' }))).toBe('would be held');
+    expect(comesOut(message({ changes: [field(1, 'a'), field(2, 'a'), field(2, 'b')] }))).toBe('2 fields another way');
+  });
+});
+
+const compared = (change: Partial<SentAgainstDue> = {}): SentAgainstDue => ({
+  from: '2026-11-25',
+  to: '2026-12-24',
+  ruleNumber: 2,
+  ruleLiveSinceUtc: '2026-12-01T15:00:00',
+  compared: 41,
+  asSent: 36,
+  heldBack: 3,
+  notForIt: 2,
+  changedMeanwhile: 0,
+  differences: [],
+  records: [],
+  notListed: 0,
+  closedLeftOut: false,
+  ...change,
+});
+
+describe('what was sent against what is due', () => {
+  it('says first whether something is wrong', () => {
+    expect(headline(compared(), 'Jail').title).toBe('Jail has what it should');
+    expect(headline(compared({ ruleNumber: null }), 'Jail')).toEqual({
+      kind: 'info',
+      title: 'No rule is live, so nothing is due to go to Jail',
+    });
+    expect(headline(compared({ compared: 0 }), 'Jail').title).toBe('No arrest was made or sent on these days');
+    const one = compared({ compared: 1, differences: [{ difference: 'NeverSent', records: 1 }] });
+    expect(headline(one, 'Jail')).toEqual({ kind: 'warning', title: '1 of 1 arrest is not as it should be at Jail' });
+    const more = compared({
+      differences: [
+        { difference: 'HeldBackNow', records: 1 },
+        { difference: 'OutOfDate', records: 2 },
+      ],
+    });
+    expect(headline(more, 'Jail').title).toBe('3 of 41 arrests are not as they should be at Jail');
+  });
+
+  it('tells of the rest, and of nothing there is none of', () => {
+    expect(restText(compared())).toBe(
+      'Compared with version 2 of the rule, by the arrests as they are now. 36 there as they would go now; 3 held back, and not there; 2 not for the rule, and not there.',
+    );
+    expect(restText(compared({ asSent: 0, heldBack: 0, notForIt: 0 }))).toBe(
+      'Compared with version 2 of the rule, by the arrests as they are now.',
+    );
+  });
+
+  it('offers to send again only what sending mends', () => {
+    const d = (change: Partial<SentDifference>) =>
+      canHelp({ difference: 'OutOfDate', standing: 'NothingDue', recordVoided: false, ...change });
+    expect([d({}), d({ difference: 'NeverSent', standing: 'Failed' })]).toEqual([true, true]);
+    expect([
+      d({ standing: 'Waiting' }),
+      d({ recordVoided: true }),
+      d({ difference: 'HeldBackNow' }),
+      d({ difference: 'NoLongerSent' }),
+      d({ difference: 'NameRecordDiffers' }),
+    ]).toEqual([false, false, false, false, false]);
+  });
+
+  it('has words for each difference and each standing', () => {
+    expect(Object.values(differenceText).map((t) => t.title('Jail'))).toHaveLength(5);
+    const standing = (change: Partial<SentDifference>) => standingText({ ...change } as SentDifference);
+    expect(standing({ standing: 'Failed', failedBecause: 'Not one of our codes.' })).toBe(
+      'Failed. Not one of our codes.',
+    );
+    expect(standing({ standing: 'Waiting' })).toBe('Waits to go by itself');
+  });
+});

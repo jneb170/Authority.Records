@@ -22,6 +22,8 @@ export type Suggestion = components['schemas']['InterfaceMappingSuggestionDto'];
 export type Preview = components['schemas']['InterfaceMappingPreviewDto'];
 export type PreviewItem = components['schemas']['InterfacePreviewItemDto'];
 export type PreviewValue = components['schemas']['InterfacePreviewValueDto'];
+export type OnRecent = components['schemas']['InterfaceMappingOnRecentDto'];
+export type RecentMessage = components['schemas']['InterfaceRecentMessageDto'];
 export type Crosswalk = components['schemas']['InterfaceCrosswalkDto'];
 export type CrosswalkEntry = components['schemas']['InterfaceCrosswalkEntryDto'];
 export type Disposition = CrosswalkEntry['disposition'];
@@ -80,6 +82,23 @@ export const previewQuery = (id: string, mapping: Mapping) =>
           signal,
         }),
       ),
+    refetchOnWindowFocus: false,
+  });
+
+/** A version, as saved, run on the last messages that came, beside the live one. Each run is recorded: never made by itself again. */
+export const onRecentQuery = (id: string, version: Pick<Mapping['version'], 'id' | 'revision'>) =>
+  queryOptions({
+    queryKey: [...mappingKeys.previews(id), 'recent', version.id, version.revision] as const,
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/interfaces/connections/{id}/mappings/{mappingId}/recent', {
+          params: { path: { id, mappingId: version.id } },
+          signal,
+        }),
+      ),
+    // It shows what messages said: dropped with the page.
+    gcTime: 0,
+    retry: false,
     refetchOnWindowFocus: false,
   });
 
