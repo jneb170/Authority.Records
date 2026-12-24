@@ -93,6 +93,8 @@ export interface PeopleSectionProps {
    * whose Save ends the amendment and with it the row (roadmap 1.23, the owner's ruling on question 4).
    */
   onEditDraft?: ((hasInput: boolean) => void) | undefined;
+  /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
+  startAdding?: boolean | undefined;
 }
 
 type Done = { kind: 'success' | 'info' | 'warning'; text: string };
@@ -125,11 +127,12 @@ export function PeopleSection({
   onActivity,
   onDraft,
   onEditDraft,
+  startAdding = false,
 }: PeopleSectionProps) {
   const queryClient = useQueryClient();
   const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
   const { data, error } = useQuery({ ...incidentPersonsQuery(incident.id), enabled: () => notDeleted() });
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(startAdding);
   const [done, setDone] = useState<Done>();
   // The entry whose heading takes focus once the list shows it (after a save: a change of role makes a new entry).
   const [focusEntry, setFocusEntry] = useState<string>();

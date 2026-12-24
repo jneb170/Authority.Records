@@ -103,3 +103,28 @@ export function formatClockTime(instant: number, timeZone: string, timeDisplayFo
     timeZoneName: 'short',
   }).format(instant);
 }
+
+/** The calendar date of an instant in a zone: "Dec 18, 2026". */
+export function formatInstantDate(instant: number, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'short', day: 'numeric' }).format(
+    instant,
+  );
+}
+
+/**
+ * From one instant to another in a zone, saying once what both share: "Dec 18, 2026, 04:30 to 07:10 CST" on one date,
+ * "Dec 23, 22:00 to Dec 24, 2026, 07:00 CST" over midnight. The zone's abbreviation is given twice where a clock change
+ * falls between them.
+ */
+export function formatInstantRange(from: number, to: number, timeZone: string, timeDisplayFormat: string): string {
+  const zoneName = (instant: number) => formatClockTime(instant, timeZone, timeDisplayFormat).split(' ').at(-1) ?? '';
+  const time = (instant: number) =>
+    formatClockTime(instant, timeZone, timeDisplayFormat).split(' ').slice(0, -1).join(' ');
+  const [startDate, endDate] = [formatInstantDate(from, timeZone), formatInstantDate(to, timeZone)];
+  const start = zoneName(from) === zoneName(to) ? time(from) : `${time(from)} ${zoneName(from)}`;
+  const end = `${time(to)} ${zoneName(to)}`;
+  if (startDate === endDate) return `${startDate}, ${start} to ${end}`;
+  const [startYear, endYear] = [startDate.slice(-4), endDate.slice(-4)];
+  const short = startYear === endYear ? startDate.slice(0, startDate.lastIndexOf(',')) : startDate;
+  return `${short}, ${start} to ${endDate}, ${end}`;
+}

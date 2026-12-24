@@ -1,0 +1,46 @@
+.card {
+  padding: var(--space-3) var(--space-5) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.title {
+  font-size: var(--font-size-500);
+}
+
+.parts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Dashed: a place for something that is not there yet. */
+.add,
+.parts a {
+  border-style: dashed;
+}
+
+.name {
+  padding: 0 var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding-bottom: var(--space-3);
+}
+
+.note {
+  flex: 1 1 12rem;
+  font-size: var(--font-size-300);
+  color: var(--color-text-muted);
+}
