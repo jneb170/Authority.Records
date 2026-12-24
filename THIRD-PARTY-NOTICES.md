@@ -79,6 +79,10 @@ licence.
   | `@fontsource-variable/source-serif-4` (Source Serif 4) | SIL Open Font License 1.1 |
   | `@fontsource/atkinson-hyperlegible-next` (Atkinson Hyperlegible Next) | SIL Open Font License 1.1 |
 
+  Two of them are also copied for the pages the host serves outside `/app/`, so those pages show the
+  same menu and type: six files of `@fontsource/ibm-plex-sans@5.3.0` and `@fontsource/ibm-plex-mono@5.3.0`
+  in `Modules.Records.UI/wwwroot/lib/ibm-plex/` (with their `LICENSE`), and the menu's `lucide-react`
+  icons in `Modules.Records.UI/Shared/menu.json`.
 - **Source:** the npm registry, installed with `npm ci` from the lockfile.
 - **Licence:** as listed. Each package's full licence text is in its `LICENSE` file in the
   package (`web/node_modules/<package>/LICENSE` after `npm ci`). The fonts are served unmodified,

@@ -1,0 +1,507 @@
+/* The React app's frame, on the pages the host still serves: its menu, header, colours and type, so opening one of these
+   pages changes the page and nothing around it. The numbers follow web/src/layout/AppFrame.module.css; every colour and size
+   is a design token, from css/tokens.css, the app's own file (written by `npm run menu` in web/). Loaded after app.css. */
+
+/* IBM Plex, as the app ships it (web/src/theme/fonts.ts). */
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 500; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-sans-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-sans-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-mono-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 500; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-mono-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 600; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-mono-latin-600-normal.woff2') format('woff2'); }
+
+/* ── The page's own colours ─────────────────────────────────── */
+/* app.css's names take the app's values, so a page's cards, tables and links sit in the frame they are shown in. */
+@media screen {
+    :root:has(.app-shell) {
+        --ar-bg: var(--color-canvas);
+        --ar-surface: var(--color-surface);
+        --ar-surface-alt: var(--color-surface);
+        --ar-border: var(--color-border);
+        --ar-line-solid: var(--color-border);
+        --ar-ink: var(--color-text);
+        --ar-muted: var(--color-text-muted);
+        --ar-link: var(--color-accent-text);
+        --ar-link-hover: var(--color-accent-text);
+        --ar-neutral-bg: var(--color-surface-sunken);
+        --bs-body-bg: var(--color-surface);
+        --bs-body-color: var(--color-text);
+        --bs-border-color: var(--color-border);
+    }
+}
+
+.app-shell {
+    display: grid;
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    font-family: var(--font-body);
+}
+
+.app-shell .main-content a:not(.btn) {
+    color: var(--color-accent-text);
+}
+
+.app-shell .btn-primary {
+    --bs-btn-color: var(--color-on-accent);
+    --bs-btn-bg: var(--color-accent);
+    --bs-btn-border-color: var(--color-accent);
+    --bs-btn-hover-color: var(--color-on-accent);
+    --bs-btn-hover-bg: var(--color-accent-hover);
+    --bs-btn-hover-border-color: var(--color-accent-hover);
+    --bs-btn-active-color: var(--color-on-accent);
+    --bs-btn-active-bg: var(--color-accent-hover);
+    --bs-btn-active-border-color: var(--color-accent-hover);
+    --bs-btn-disabled-color: var(--color-on-accent);
+    --bs-btn-disabled-bg: var(--color-accent);
+    --bs-btn-disabled-border-color: var(--color-accent);
+    font-weight: 600;
+}
+
+.app-shell .btn-outline-primary {
+    --bs-btn-color: var(--color-accent-text);
+    --bs-btn-border-color: var(--color-accent-text);
+    --bs-btn-hover-color: var(--color-on-accent);
+    --bs-btn-hover-bg: var(--color-accent);
+    --bs-btn-hover-border-color: var(--color-accent);
+    --bs-btn-active-color: var(--color-on-accent);
+    --bs-btn-active-bg: var(--color-accent);
+    --bs-btn-active-border-color: var(--color-accent);
+}
+
+/* At the least specificity, so the borders of a focused and of an invalid field still win. */
+:where(.app-shell) .form-control,
+:where(.app-shell) .form-select,
+:where(.app-shell) .form-check-input {
+    border-color: var(--color-border-strong);
+}
+
+.app-shell .form-check-input:checked {
+    border-color: var(--color-accent-text);
+    background-color: var(--color-accent-text);
+}
+
+/* ── Menu ───────────────────────────────────────────────────── */
+.sidebar {
+    min-height: 0;
+    overflow-y: auto;
+    border-right: var(--border-width) solid var(--color-border);
+    background: var(--color-nav-bg);
+    color: var(--color-nav-text);
+    font-size: var(--body-size);
+    line-height: var(--line-height);
+}
+
+.menu-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-4) calc(var(--space-3) + var(--space-2)) var(--space-5);
+}
+
+.menu-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.menu-brand-mark {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--radius-md);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-200);
+    font-weight: 600;
+}
+
+.menu-brand-name {
+    font-family: var(--font-heading);
+    font-size: var(--font-size-400);
+    font-weight: var(--heading-weight);
+}
+
+.menu-scroll {
+    padding: 0 var(--space-3) var(--space-4);
+}
+
+.menu-section + .menu-section {
+    margin-top: var(--space-5);
+}
+
+.menu-title {
+    margin: 0;
+    padding: 0 var(--space-2) var(--space-2);
+    color: var(--color-nav-text);
+    font-family: var(--font-label);
+    font-size: var(--font-size-100);
+    font-weight: 600;
+    letter-spacing: var(--label-tracking);
+    line-height: 1.2;
+    opacity: 0.85;
+    text-transform: var(--label-transform);
+}
+
+.menu-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.menu-link {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--touch-target);
+    padding: 0 var(--space-3);
+    border-left: var(--nav-indicator-width) solid transparent;
+    border-radius: var(--nav-item-radius);
+    color: var(--color-nav-text);
+    font-size: var(--font-size-300);
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.menu-link svg {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+}
+
+.menu-link > .bi {
+    width: 1.125rem;
+    font-size: 1.125rem;
+}
+
+.menu-link:hover,
+.menu-link.active {
+    background: var(--color-nav-active-bg);
+    color: var(--color-nav-active-text);
+}
+
+.menu-link.active {
+    border-left-color: var(--color-accent);
+    font-weight: 600;
+}
+
+.menu-count {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-left: auto;
+    padding: 0 var(--space-2);
+    border: var(--border-width) solid currentColor;
+    border-radius: var(--status-radius);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-200);
+    font-weight: 600;
+}
+
+.menu-count .bi {
+    font-size: 0.875rem;
+}
+
+.menu-count-overdue {
+    border-width: calc(var(--border-width) * 2);
+}
+
+.menu-display {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+    gap: var(--space-2);
+    margin: var(--space-5) var(--space-2);
+}
+
+.menu-display label,
+.top-header-agency-label {
+    display: block;
+    font-family: var(--font-label);
+    font-size: var(--font-size-100);
+    font-weight: var(--label-weight);
+    letter-spacing: var(--label-tracking);
+    text-transform: var(--label-transform);
+}
+
+.menu-display select,
+.top-header-agency-select {
+    width: 100%;
+    min-height: var(--control-height);
+    padding: 0 var(--space-2);
+    border: var(--border-width) solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-size: var(--control-font-size);
+}
+
+.menu-display p {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: var(--font-size-300);
+}
+
+.menu-icon-button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: inherit;
+    font-size: 1.5rem;
+}
+
+/* The drawer's own (52 rem and below). */
+.menu-icon-button.menu-close,
+.menu-icon-button.hamburger-btn {
+    display: none;
+}
+
+/* ── Header ─────────────────────────────────────────────────── */
+.content-shell {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.top-header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    min-height: var(--header-height);
+    padding: var(--space-2) var(--space-5);
+    border-bottom: var(--border-width) solid var(--color-border);
+    background: var(--color-header-bg);
+    color: var(--color-text);
+    font-size: var(--font-size-300);
+}
+
+.top-header-agency {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.2;
+}
+
+.top-header-agency-label,
+.top-header-agency-note {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-100);
+}
+
+.top-header-agency-name {
+    font-weight: 600;
+}
+
+.top-header-agency-select {
+    width: 16rem;
+    max-width: 100%;
+}
+
+.top-header-action {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-width: var(--touch-target);
+    min-height: var(--control-height);
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-md);
+    color: var(--color-text);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.top-header-action:hover {
+    background: var(--color-surface-sunken);
+    color: var(--color-text);
+}
+
+.top-header-icon {
+    width: var(--touch-target);
+    margin-left: calc(-1 * var(--space-3));
+    padding: 0;
+    font-size: 1.125rem;
+}
+
+.top-header-user {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+}
+
+.top-header-avatar {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    background: var(--color-accent-subtle);
+    color: var(--color-accent-text);
+    font-size: var(--font-size-200);
+    font-weight: 600;
+}
+
+.top-header-user-copy {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+}
+
+.top-header-user-name {
+    font-weight: 600;
+}
+
+.top-header-user-role {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-100);
+}
+
+.top-header-agency-banner {
+    margin: 0;
+    border-right: 0;
+    border-left: 0;
+    border-radius: 0;
+}
+
+.main-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--space-5);
+    -webkit-overflow-scrolling: touch;
+}
+
+.app-shell .menu-link:focus-visible,
+.app-shell .menu-icon-button:focus-visible,
+.app-shell .top-header-action:focus-visible,
+.app-shell .menu-display select:focus-visible,
+.app-shell .top-header-agency-select:focus-visible {
+    outline: var(--focus-ring-width) solid var(--color-focus);
+    outline-offset: calc(-1 * var(--focus-ring-width));
+    box-shadow: none;
+}
+
+/* ── The menu as a drawer, at the app's width for it (AppFrame.tsx, DRAWER_QUERY) ── */
+@media (max-width: 52rem) {
+    .app-shell {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .menu-icon-button.menu-close,
+    .menu-icon-button.hamburger-btn {
+        display: grid;
+    }
+
+    .sidebar {
+        position: fixed;
+        inset: 0 auto 0 0;
+        z-index: 1045;
+        display: flex;
+        flex-direction: column;
+        width: min(20rem, 100%);
+        overflow: hidden;
+        box-shadow: var(--shadow-popover);
+        /* Hidden while closed, so its links are out of the tab order (WCAG 2.4.3, 2.4.7). */
+        visibility: hidden;
+    }
+
+    .sidebar.sidebar-open {
+        visibility: visible;
+    }
+
+    .sidebar-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 1040;
+        background: rgb(0 0 0 / 0.5);
+    }
+
+    .menu-head {
+        padding: var(--space-2) var(--space-3) var(--space-3) calc(var(--space-3) + var(--space-2));
+    }
+
+    /* The links scroll under the head, which keeps Close in view. */
+    .menu-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+    }
+
+    .top-header {
+        gap: var(--space-2);
+        padding: var(--space-2) var(--space-3);
+    }
+
+    .top-header-agency {
+        flex: 1;
+    }
+
+    .top-header-agency-select {
+        width: 100%;
+    }
+
+    .top-header-action {
+        padding: 0;
+    }
+
+    /* Their words stay for a screen reader. */
+    .top-header-action-text {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .top-header-user-copy {
+        display: none;
+    }
+
+    .main-content {
+        padding: var(--space-4) var(--space-3);
+    }
+}
+
+/* A phone: the header's controls keep their size, and the avatar gives the agency its room. */
+@media (max-width: 30rem) {
+    .top-header-user {
+        display: none;
+    }
+}
+
+@media (min-width: 52.01rem) {
+    .sidebar-backdrop {
+        display: none;
+    }
+}
+
+/* The user's own password and second factor are in the header where it is wide, and in the menu below that, so the agency
+   keeps its room. */
+@media (max-width: 64rem) {
+    .top-header-icon {
+        display: none;
+    }
+}
+
+@media (min-width: 64.01rem) {
+    .menu-account {
+        display: none;
+    }
+}

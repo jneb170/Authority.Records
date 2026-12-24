@@ -7,6 +7,8 @@ const IGNORED_KEYS = new Set(['Control', 'Alt', 'Shift', 'Meta', 'CapsLock', 'Nu
 
 function captureKeyDown(e) {
     if (IGNORED_KEYS.has(e.key)) return;
+    // The menu is open as a drawer over the page: its keys are its own, and the capture waits until it is closed.
+    if (document.querySelector('.sidebar-open')) return;
 
     e.preventDefault();
     e.stopPropagation();
