@@ -46,29 +46,34 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => mock.notice,
 }));
 vi.mock('../../layout/NotFoundScreen', () => ({ NotFoundScreen: () => <h1>Page not found</h1> }));
-vi.mock('./api', async (original) => ({
-  ...(await original<typeof import('./api')>()),
-  allRolesQuery: {
-    queryKey: ['admin', 'roles', 'all'],
-    queryFn: () => (mock.rolesError ? Promise.reject(mock.rolesError as Error) : { roles: mock.roles }),
-  },
-  permissionCatalogQuery: { queryKey: ['admin', 'permissions'], queryFn: () => mock.catalog },
-  roleSettingsQuery: { queryKey: ['admin', 'roles', 'settings'], queryFn: () => mock.settings },
-  rolePreviewQuery: (...args: unknown[]) => ({ queryKey: ['preview', ...args], queryFn: () => mock.preview(...args) }),
-  permissionHoldersQuery: (p: string) => ({ queryKey: ['holders', p], queryFn: () => mock.holders(p) }),
-  setRoleGrants: (...args: unknown[]) => mock.save(...args) as unknown,
-  resetRole: (...args: unknown[]) => mock.reset(...args) as unknown,
-  acceptRoleDefaults: (...args: unknown[]) => mock.accept(...args) as unknown,
-  retireRole: (...args: unknown[]) => mock.retire(...args) as unknown,
-  reinstateRole: (...args: unknown[]) => mock.reinstate(...args) as unknown,
-  updateRole: (...args: unknown[]) => mock.rename(...args) as unknown,
-}));
+vi.mock('./api', async (original) => {
+  const api = await original<typeof import('./api')>();
+  return {
+    ...api,
+    // As the app reads it: what is kept of the answer, and for how long, is part of what is tested.
+    permissionHoldersQuery: (p: string) => ({ ...api.permissionHoldersQuery(p), queryFn: () => mock.holders(p) }),
+    allRolesQuery: {
+      queryKey: ['admin', 'roles', 'all'],
+      queryFn: () => (mock.rolesError ? Promise.reject(mock.rolesError as Error) : { roles: mock.roles }),
+    },
+    permissionCatalogQuery: { queryKey: ['admin', 'permissions'], queryFn: () => mock.catalog },
+    roleSettingsQuery: { queryKey: ['admin', 'roles', 'settings'], queryFn: () => mock.settings },
+    rolePreviewQuery: (...args: unknown[]) => ({ queryKey: ['preview', ...args], queryFn: () => mock.preview(...args) }),
+    setRoleGrants: (...args: unknown[]) => mock.save(...args) as unknown,
+    resetRole: (...args: unknown[]) => mock.reset(...args) as unknown,
+    acceptRoleDefaults: (...args: unknown[]) => mock.accept(...args) as unknown,
+    retireRole: (...args: unknown[]) => mock.retire(...args) as unknown,
+    reinstateRole: (...args: unknown[]) => mock.reinstate(...args) as unknown,
+    updateRole: (...args: unknown[]) => mock.rename(...args) as unknown,
+  };
+});
 
 const { RoleScreen } = await import('./RoleScreen');
 
 let client: QueryClient;
 function show(key = 'Officer') {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // What is read stays fresh for 15 seconds, as in the app (main.tsx).
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000 } } });
   return render(
     <QueryClientProvider client={client}>
       <RoleScreen roleKey={key} />
@@ -289,7 +294,7 @@ describe('a save', () => {
     await u.click(screen.getByRole('button', { name: 'Save' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Take this away from Officer?' });
     expect(mock.save).not.toHaveBeenCalled();
-    expect(await within(ask).findByText('Avery Cole could give it back.')).toBeInTheDocument();
+    expect(await within(ask).findByText(/Avery Cole could give it back\.$/)).toBeInTheDocument();
     expect(within(ask).getByRole('listitem')).toHaveTextContent('Do incident.write (their unit’s records)');
     expect((await axe(ask)).violations).toEqual([]);
     // Cancel keeps the change unsaved.
@@ -307,6 +312,41 @@ describe('a save', () => {
     );
   });
 
+  it('says when the change takes it from the editor too, who holds it through this very role', async () => {
+    mock.holds = ['Officer'];
+    mock.roles = [admin, officer()];
+    const u = userEvent.setup();
+    show();
+    await open(u);
+    await u.click(box(/Do incident\.write/));
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Take this away from Officer?' });
+    expect(within(ask).getByRole('listitem')).toHaveTextContent('You hold it only through this role, so this takes it from you too.');
+    expect(ask).not.toHaveTextContent('You do not hold');
+  });
+
+  it('looks up anew who could for each question: the last save may have taken it from them', async () => {
+    mock.roles = [role('Admin', { grants: { 'admin.roles': 'agency', 'incident.read': 'agency' } }), officer()];
+    let records = [person('a', 'Avery Cole', { Records: 'agency' })];
+    mock.holders.mockImplementation((p) =>
+      Promise.resolve(holdersOf(p, p === 'admin.roles' ? [person('a', 'Avery Cole', { Admin: 'agency' })] : records)),
+    );
+    const u = userEvent.setup();
+    show();
+    await open(u);
+    await u.click(box(/Do incident\.write/));
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    let ask = await screen.findByRole('alertdialog');
+    expect(await within(ask).findByText(/Avery Cole could give it back\./)).toBeInTheDocument();
+    await u.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    records = [];
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    ask = await screen.findByRole('alertdialog');
+    expect(ask).not.toHaveTextContent('Avery Cole');
+    expect(await within(ask).findByText(/Nobody else in the agency could\./)).toBeInTheDocument();
+  });
+
   it('says that nobody could, and that a Super user’s reset would, only when it is so', async () => {
     mock.roles = [role('Admin', { grants: { 'admin.roles': 'agency' } }), officer()];
     const u = userEvent.setup();
@@ -322,6 +362,20 @@ describe('a save', () => {
       // The default has it only for one's own records, and the role had more.
       expect(write).toHaveTextContent(/Nobody else in the agency could\.$/);
     });
+  });
+
+  it('says that changes to a role somebody else retired meanwhile are dropped, and drops them', async () => {
+    const u = userEvent.setup();
+    show();
+    await open(u);
+    await u.click(box(/Do case\.read/));
+    savedAs(officer({ version: 9, isRetired: true }));
+    await client.refetchQueries({ queryKey: ['admin', 'roles', 'all'] });
+    expect(await screen.findByText('Somebody else retired this role meanwhile')).toBeInTheDocument();
+    expect(screen.queryByText(/Your changes are kept/)).toBeNull();
+    await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    expect(await screen.findByText('This role is retired')).toBeInTheDocument();
+    expect(mock.shouldBlock()).toBe(false);
   });
 
   it('is asked about when it opens restricted access, and sent again confirmed', async () => {
@@ -408,7 +462,7 @@ describe('what is new in the default', () => {
     show();
     const section = await screen.findByRole('region', { name: 'New in the default' });
     expect(section).toHaveTextContent('Accepted together with “Do admin.roles”.');
-    expect(section).toHaveTextContent('You do not hold it yourself. You may accept it as the default’s own');
+    expect(section).toHaveTextContent('You do not hold it yourself, or not as widely. You may accept it as the default’s own');
     expect(section).toHaveTextContent('You cannot accept it. It is restricted access, which you do not hold.');
     expect(within(section).queryByRole('button', { name: /sealed/ })).toBeNull();
     await u.click(within(section).getByRole('button', { name: 'Accept “Do case.read”' }));
@@ -455,8 +509,9 @@ describe('the comparison with the default', () => {
     show();
     await u.click(await screen.findByRole('button', { name: 'Reset to the default' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Reset Officer to the default?' });
-    expect(ask).toHaveTextContent('You do not hold this permission yourself, so you could not give it back to the role:');
-    expect(await within(ask).findByText('Nobody else in the agency could.')).toBeInTheDocument();
+    expect(ask).toHaveTextContent('You could not give this permission back to the role:');
+    expect(ask).toHaveTextContent('You do not hold it yourself.');
+    expect(await within(ask).findByText(/Nobody else in the agency could\.$/)).toBeInTheDocument();
   });
 
   it('closes the question when somebody else changes the role, which it no longer tells the truth of', async () => {
@@ -472,7 +527,7 @@ describe('the comparison with the default', () => {
     // Asked again, it says what is so now: sealed.read, which this administrator could not give back.
     await u.click(screen.getByRole('button', { name: 'Reset to the default' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Reset Officer to the default?' });
-    expect(ask).toHaveTextContent('You do not hold this permission yourself');
+    expect(ask).toHaveTextContent('You could not give this permission back to the role:');
     await u.click(within(ask).getByRole('button', { name: 'Reset' }));
     await waitFor(() =>
       expect(mock.reset).toHaveBeenCalledWith('Officer', { expectedVersion: 9, confirmRestrictedAccess: false }),

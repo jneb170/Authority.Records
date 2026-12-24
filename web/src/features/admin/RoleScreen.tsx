@@ -107,7 +107,9 @@ function RoleEditor({
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const confirmed = useConfirmedChange();
+  const confirmed = useConfirmedChange(
+    'This opens restricted access, or a part of the system that is limited to some units. Everyone who holds the role will be able to:',
+  );
   const [changes, setChanges] = useState<GrantChanges>({});
   // The role the changes were begun on, kept while there are any: they are saved against its version, so what somebody else
   // saves meanwhile is never lost unseen.
@@ -305,11 +307,12 @@ function RoleEditor({
         {changedMeanwhile && (
           <StatusMessage
             kind="warning"
-            title="Somebody else changed this role meanwhile"
+            title={latest.isRetired ? 'Somebody else retired this role meanwhile' : 'Somebody else changed this role meanwhile'}
             actions={<Button onPress={showNewest}>Show the newest version</Button>}
           >
-            Your changes are kept, and are made to the newest version once you show it, except to a permission they changed too.
-            Look them over before you save.
+            {latest.isRetired
+              ? 'A retired role takes no change, so the changes you have not saved are dropped once you show it.'
+              : 'Your changes are kept, and are made to the newest version once you show it, except to a permission they changed too. Look them over before you save.'}
           </StatusMessage>
         )}
         {overtaken && !changedMeanwhile && (

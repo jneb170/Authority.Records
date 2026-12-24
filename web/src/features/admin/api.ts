@@ -189,7 +189,10 @@ export const permissionCatalogQuery = queryOptions({
 /** The most users one page of a permission's holders gives (ListPaging.MaxPageSize). */
 const holdersPage = 200;
 
-/** Who holds a permission in the agency, and through which roles. Read only when the answer is shown: its audit row names them. */
+/**
+ * Who holds a permission in the agency, and through which roles. Read only when the answer is shown: its audit row names them.
+ * Nothing of it is kept: the change just made may have taken it from somebody, so each question reads it anew, and once.
+ */
 export const permissionHoldersQuery = (permission: string) =>
   queryOptions({
     queryKey: adminKeys.permissionHolders(permission),
@@ -200,6 +203,8 @@ export const permissionHoldersQuery = (permission: string) =>
           signal,
         }),
       ),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
   });
 
 /**

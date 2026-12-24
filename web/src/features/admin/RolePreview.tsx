@@ -76,7 +76,7 @@ function PreviewBody({
           ' This agency does not organize access by unit, so a unit’s or a division’s records are the whole agency’s.'}
       </p>
       {unsaved && preview.cannotGrant.length > 0 && (
-        <Warning title="You cannot save this: you do not hold it yourself">
+        <Warning title="You cannot save this: you may give only what you hold yourself">
           {preview.cannotGrant.map((c) => (
             <li key={c.permission}>
               {describe(catalog, c.permission)}

@@ -102,7 +102,7 @@ describe('the new-role screen', () => {
     expect(mock.shouldBlock()).toBe(false);
   });
 
-  it('copies a role whole, as the server holds it, and offers no retired one', async () => {
+  it('copies a role whole, as the screen showed it, and offers no retired one', async () => {
     const u = userEvent.setup();
     show();
     await u.type(await screen.findByRole('textbox', { name: /Name/ }), 'Reserve officer');
@@ -114,7 +114,16 @@ describe('the new-role screen', () => {
     expect(mock.preview).toHaveBeenCalledWith(null, 7, mock.roles[0]?.grants);
     await u.click(screen.getByRole('button', { name: 'Make the role' }));
     await waitFor(() =>
-      expect(mock.create).toHaveBeenCalledWith(expect.objectContaining({ copyFrom: 'Officer', grants: null })),
+      expect(mock.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          copyFrom: 'Officer',
+          grants: [
+            { permission: 'case.read', scope: 'agency' },
+            { permission: 'incident.read', scope: 'agency' },
+            { permission: 'incident.write', scope: 'unit' },
+          ],
+        }),
+      ),
     );
   });
 

@@ -49,20 +49,31 @@ export function CannotGiveBack({
     <>
       <p>
         {lost.length === 1
-          ? 'You do not hold this permission yourself, so you could not give it back to the role:'
-          : 'You do not hold these permissions yourself, so you could not give them back to the role:'}
+          ? 'You could not give this permission back to the role:'
+          : 'You could not give these permissions back to the role:'}
       </p>
       <ul className={styles.bullets}>
         {lost.map((l, index) => (
           <li key={l.permission}>
             {describe(catalog, l.permission)}
             {l.scope !== 'agency' && ` (${scopeName(l.scope).toLowerCase()})`}
-            <span className={styles.reach}>{who(l, index)}</span>
+            <span className={styles.reach}>
+              {why(l)} {who(l, index)}
+            </span>
           </li>
         ))}
       </ul>
     </>
   );
+}
+
+/** Why the editor could not: nobody gives what they do not hold, nor wider than they hold it (D37). */
+function why({ throughThisRole, youHold }: Lost): string {
+  if (throughThisRole)
+    return youHold === null
+      ? 'You hold it only through this role, so this takes it from you too.'
+      : `You hold it this widely only through this role. After this you hold it for ${scopeName(youHold).toLowerCase()} only.`;
+  return youHold === null ? 'You do not hold it yourself.' : `You hold it for ${scopeName(youHold).toLowerCase()} only.`;
 }
 
 function restorers({ names, complete }: Restorers, standard: boolean): string {

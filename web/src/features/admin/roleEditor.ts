@@ -134,6 +134,10 @@ export interface Lost {
   permission: string;
   /** The scope the role held it at, which the editor could not give it again. */
   scope: string;
+  /** The editor holds it at that scope now, through this very role alone, so the change takes it from them too. */
+  throughThisRole: boolean;
+  /** The narrower scope the editor holds it at once the change is saved; null where they don't hold it. */
+  youHold: string | null;
 }
 
 /**
@@ -149,15 +153,23 @@ export function cannotGiveBack(
   after: Grants,
 ): Lost[] {
   const saved = grantsOf(role.grants);
-  const mine = roles
-    .filter((r) => holds.includes(r.name) && !r.isRetired)
-    .map((r) => (r.name === role.name ? after : grantsOf(r.grants)));
+  const held = roles.filter((r) => holds.includes(r.name) && !r.isRetired);
+  const now = held.map((r) => grantsOf(r.grants));
+  const mine = held.map((r) => (r.name === role.name ? after : grantsOf(r.grants)));
   return catalog.flatMap((entry) => {
     const scope = saved[entry.permission];
     if (scope === undefined) return [];
     const kept = after[entry.permission];
     if (kept !== undefined && covers(kept, scope)) return [];
-    return mine.some((grants) => gives(entry, grants, scope)) ? [] : [{ permission: entry.permission, scope }];
+    if (mine.some((grants) => gives(entry, grants, scope))) return [];
+    return [
+      {
+        permission: entry.permission,
+        scope,
+        throughThisRole: now.some((grants) => gives(entry, grants, scope)),
+        youHold: scopeOrder.findLast((s) => mine.some((grants) => gives(entry, grants, s))) ?? null,
+      },
+    ];
   });
 }
 
@@ -198,7 +210,12 @@ export function whoCanGiveBack(
     names: editors.users.items
       .filter(
         (u) =>
-          u.isActive && u.userId !== me && holds.has(u.userId) && byOtherRole(u.fromRoles, editors.permission, 'agency'),
+          u.isActive &&
+          u.userId !== me &&
+          // Whoever edits roles needs what that needs, too.
+          u.notInEffect !== 'requirement-missing' &&
+          holds.has(u.userId) &&
+          byOtherRole(u.fromRoles, editors.permission, 'agency'),
       )
       .map((u) => u.displayName),
     complete: all(holders) && all(editors),

@@ -31,7 +31,9 @@ export function RoleNewScreen() {
   const navigate = useNavigate();
   const roles = useQuery(allRolesQuery);
   const catalog = useQuery(permissionCatalogQuery);
-  const confirmed = useConfirmedChange();
+  const confirmed = useConfirmedChange(
+    'The role opens restricted access, or a part of the system that is limited to some units. Whoever is given it will be able to:',
+  );
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [from, setFrom] = useState<string>();
@@ -81,8 +83,8 @@ export function RoleNewScreen() {
           name: name.trim(),
           description: description.trim() || null,
           copyFrom: source?.name ?? null,
-          // The role as the server holds it now, unless something is left out.
-          grants: partial ? toGrantList(copy.grants) : null,
+          // What the screen showed, not what the role copied may hold by now: a permission added to it meanwhile was seen by nobody.
+          grants: copy ? toGrantList(copy.grants) : null,
           confirmRestrictedAccess,
         }),
       );

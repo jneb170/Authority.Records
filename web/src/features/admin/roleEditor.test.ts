@@ -124,7 +124,22 @@ describe('what the editor could not give back', () => {
     grants: { 'incident.read': 'agency', 'incident.write': 'unit', 'incident.approve': 'agency' },
   });
   const lost = (holds: string[], of: AgencyRole, after: Record<string, string>, roles = [admin, officer]) =>
-    cannotGiveBack(catalog, roles, holds, of, after);
+    cannotGiveBack(catalog, roles, holds, of, after).map(({ permission, scope }) => ({ permission, scope }));
+
+  it('says why: not held, held through this very role, or held less widely', () => {
+    const all = [admin, officer, role('Own', { grants: { 'incident.read': 'agency', 'incident.write': 'own' } })];
+    const why = (holds: string[], after: Record<string, string>) =>
+      cannotGiveBack(catalog, all, holds, officer, { 'incident.approve': 'agency', ...after }).find((l) => l.permission === 'incident.write');
+    expect(why(['Admin'], { 'incident.read': 'agency' })).toMatchObject({ throughThisRole: false, youHold: null });
+    expect(why(['Own'], { 'incident.read': 'agency' })).toMatchObject({ throughThisRole: false, youHold: 'own' });
+    expect(why(['Officer'], { 'incident.read': 'agency' })).toMatchObject({ throughThisRole: true, youHold: null });
+    expect(why(['Officer', 'Own'], { 'incident.read': 'agency' })).toMatchObject({ throughThisRole: true, youHold: 'own' });
+    // Narrowed in the role itself: that is what they hold afterwards.
+    expect(why(['Officer'], { 'incident.read': 'agency', 'incident.write': 'own' })).toMatchObject({
+      throughThisRole: true,
+      youHold: 'own',
+    });
+  });
 
   it('is what it takes away and they do not hold', () => {
     // incident.read the administrator holds, so it is no loss; the other two they don't.
@@ -167,7 +182,7 @@ describe('what the editor could not give back', () => {
 });
 
 describe('who could give it back', () => {
-  const lost = { permission: 'incident.write', scope: 'unit' };
+  const lost = { permission: 'incident.write', scope: 'unit', throughThisRole: false, youHold: null };
   const editors = holdersOf('admin.roles', [
     person('me', 'Me', { Admin: 'agency' }),
     person('a', 'Avery', { Admin: 'agency' }),
@@ -204,6 +219,15 @@ describe('who could give it back', () => {
   it('says when it did not see everybody', () => {
     const holders = holdersOf('incident.write', [], 240);
     expect(who(holders)).toEqual({ names: [], complete: false });
+  });
+
+  it('leaves out who may not edit roles, for want of what that needs', () => {
+    const holders = holdersOf('incident.write', [person('a', 'Avery', { Records: 'agency' }), person('b', 'Blake', { Records: 'agency' })]);
+    const some = holdersOf('admin.roles', [
+      person('a', 'Avery', { Desk: 'agency' }, { inEffect: false, notInEffect: 'requirement-missing' }),
+      person('b', 'Blake', { Admin: 'agency' }),
+    ]);
+    expect(who(holders, {}, some).names).toEqual(['Blake']);
   });
 
   it('leaves out who holds it without what it needs', () => {

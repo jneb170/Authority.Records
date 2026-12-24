@@ -52,7 +52,8 @@ export function PendingDefaults({
                   {together.length > 0 && <p className={styles.note}>Accepted together with {quoted(together)}.</p>}
                   {p.withoutHolding && (
                     <p className={styles.note}>
-                      You do not hold it yourself. You may accept it as the default’s own, and the audit log will say so.
+                      You do not hold it yourself, or not as widely. You may accept it as the default’s own, and the audit log
+                      will say so.
                     </p>
                   )}
                   <Button isDisabled={isBusy} onPress={() => onAccept([p.permission, ...together])}>
