@@ -82,10 +82,11 @@ public sealed class FormerAdministratorApiTests(ApiTestHost host) : IClassFixtur
         Assert.Equal(2, requests.Count(r => r.RequestName == nameof(DeleteFormerAdministratorTemplatesCommand)));
         var looks = requests.Where(r => r.RequestName == nameof(GetFormerAdministratorTemplatesQuery)).ToList();
         Assert.Equal(3, looks.Count);
-        // Each look names whom it showed: this person in the one between losing the role and the delete.
+        // Each look names whom it showed: this person in the one between losing the role and the delete. A row about one person
+        // names them itself, one about several lists them, and how many there are depends on the tests that ran before.
         var shown = new List<Guid?>();
         foreach (var look in looks)
-            shown.AddRange((await host.AuditSubjectsAsync(look.Id)).Select(s => s.RecordId));
+            shown.AddRange(look.SubjectCount == 1 ? [look.AggregateId] : (await host.AuditSubjectsAsync(look.Id)).Select(s => s.RecordId));
         Assert.Single(shown, administrator.UserId);
         Assert.DoesNotContain(colleague.UserId, shown);
         // One change row, in no agency's trail and no region's: Super's log holds it.
