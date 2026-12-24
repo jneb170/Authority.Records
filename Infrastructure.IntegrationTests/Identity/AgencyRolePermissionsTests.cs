@@ -577,7 +577,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
             supervisor.Permissions.Where(p => p is not (Permissions.RecordsRead or Permissions.RecordsWrite or Permissions.RecordsDelete)).ToList(),
             supervisor.Version));
         var withoutRead = await Assert.ThrowsAsync<ValidationException>(() => Send(setting));
-        Assert.Contains("Supervisor cannot edit records or see who holds a lock in this agency", withoutRead.Message);
+        Assert.Contains("Patrol supervisor cannot edit records or see who holds a lock in this agency", withoutRead.Message);
     }
 
     private Task<long> SetOfficer(IEnumerable<string> permissions, long expectedVersion)

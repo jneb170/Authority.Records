@@ -1,6 +1,6 @@
 // The interface engine's routes (roadmap 1G.0 PR 6), under Admin, Interfaces: the agency's connections, the connector
 // catalog, one connection, and under it (PR 7) its fields, its codes and the sample test, and (PR 8) a test file and (PR 9) its messages
-// by day, (PR 11) the keys its system calls in with and (PR 14) the rule that says what it is sent; and the message monitor, of every connection or one (PR 9). The import of a live connection's file is under Calls
+// by day, (PR 11) the keys its system calls in with and (PR 14) the rule that says what it is sent; and the message monitor (PR 9) and what was sent (PR 14, for holders of interface.audit), of every connection or one. The import of a live connection's file is under Calls
 // (calls/routes.tsx). For holders of interface.read; anyone else gets "Page not found", and where the agency has switched the
 // module off the page says so (requireRead with ModuleCatalog's key, layout/areas.ts). React only: there is no classic
 // interfaces page.
@@ -11,9 +11,18 @@ import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
 import { CatalogScreen } from './CatalogScreen';
 import { ConnectionNotFound, ConnectionScreen } from './ConnectionScreen';
+import { DeliveryRecordsScreen } from './DeliveryRecordsScreen';
 import { InterfacesScreen } from './InterfacesScreen';
 import { KeysScreen } from './KeysScreen';
-import { interfacesSearch, matchSearch, messagesSearch, trafficSearch } from './listSearch';
+import { LedgerScreen } from './LedgerScreen';
+import {
+  deliveryRecordsSearch,
+  interfacesSearch,
+  ledgerSearch,
+  matchSearch,
+  messagesSearch,
+  trafficSearch,
+} from './listSearch';
 import { MatchCodesScreen } from './MatchCodesScreen';
 import { MatchFieldsScreen } from './MatchFieldsScreen';
 import { MessagesScreen } from './MessagesScreen';
@@ -155,6 +164,30 @@ const traffic = createRoute({
   },
 });
 
+/** The auditor's page: interface.audit alone opens it, whether or not the connections may be read. */
+const ledger = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/admin/interfaces/ledger',
+  beforeLoad: ({ context }) => requireRead(context.user, Permissions.interfaceAudit, module),
+  validateSearch: ledgerSearch,
+  component: function LedgerRoute() {
+    return <LedgerScreen search={ledger.useSearch()} />;
+  },
+});
+
+const deliveryRecords = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/admin/interfaces/connections/$connectionId/records',
+  beforeLoad: readable,
+  validateSearch: deliveryRecordsSearch,
+  component: function DeliveryRecordsRoute() {
+    const { connectionId } = deliveryRecords.useParams();
+    const search = deliveryRecords.useSearch();
+    if (!z.guid().safeParse(connectionId).success) return <ConnectionNotFound />;
+    return <DeliveryRecordsScreen key={connectionId} connectionId={connectionId} search={search} />;
+  },
+});
+
 export const interfaceRoutes = [
   home,
   catalog,
@@ -167,4 +200,6 @@ export const interfaceRoutes = [
   testFile,
   messages,
   traffic,
+  ledger,
+  deliveryRecords,
 ] as const;

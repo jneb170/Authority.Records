@@ -1,7 +1,7 @@
 // One message, beside the monitor (roadmap 1G.0 PR 9; GET /api/v1/interfaces/messages/{id}): what became of it and why, what
 // to do about it, how it came, its tries, and behind a button what it carried. Opening that is recorded, and takes the
 // reader's own access to everything in it, which the server decides and says beforehand.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Eye, EyeOff, RotateCcw, X } from 'lucide-react';
@@ -12,7 +12,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { ModalOverlay } from '../../layout/actionSlot';
-import { FixLink, OutcomeMark } from './MessageParts';
+import { Facts, FixLink, OutcomeMark } from './MessageParts';
 import {
   messageContentQuery,
   messageQuery,
@@ -217,21 +217,6 @@ function Body({
         <Carried message={m} when={when} />
       </section>
     </>
-  );
-}
-
-function Facts({ facts }: { facts: [label: string, value: ReactNode][] }) {
-  return (
-    <dl className={styles.facts}>
-      {facts
-        .filter(([, value]) => value !== null && value !== undefined && value !== '')
-        .map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-    </dl>
   );
 }
 

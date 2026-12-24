@@ -150,6 +150,27 @@
   border-bottom-right-radius: calc(var(--radius-lg) - var(--border-width));
 }
 
+/* One hatch across the row, in either layout, over the stripe. The last row's lower corners follow the wrapper's. */
+.wrapper .table .tr.hatched {
+  /* A browser's print leaves backgrounds out otherwise. */
+  print-color-adjust: exact;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--color-surface-sunken) 0 var(--space-2),
+    var(--color-surface) var(--space-2) var(--space-4)
+  );
+}
+
+.wrapper[data-layout='table'] .tr.hatched > .td {
+  background: transparent;
+}
+
+.wrapper .table .tr.hatched:last-child {
+  clip-path: inset(
+    0 round 0 0 calc(var(--radius-lg) - var(--border-width)) calc(var(--radius-lg) - var(--border-width))
+  );
+}
+
 .end {
   text-align: right;
 }

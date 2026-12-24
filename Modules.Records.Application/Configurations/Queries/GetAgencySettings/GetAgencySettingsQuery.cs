@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Configurations.Queries.GetAgencySettings;
@@ -169,7 +170,7 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
         var stored = settings.StoredValue(d.Key);
         var defaultValue = d.Default(state);
         var problem = stored is null ? null
-            : d.Validate(stored, context) is { } refusal ? $"The stored value \"{stored}\" is no longer accepted: {refusal}"
+            : d.Validate(stored, context) is { } refusal ? $"The stored value \"{(d.NamesRoles ? d.Shown(stored, context) : stored)}\" is no longer accepted: {refusal}"
             : StoredFormProblem(d, stored, state);
         var status = stored is null ? SettingStatus.Default
             : problem is not null ? SettingStatus.Refused
@@ -179,16 +180,23 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
         var canChange = _currentUser is not null && d.Applies(state)
             && _currentUser.HasPermission(Permissions.AdminConfig) && _currentUser.HasPermission(d.Permission);
         // Only the choices the agency's rules accept (a lock takeover role must edit records), so the page offers no
-        // value a save refuses.
+        // value a save refuses; the roles are the agency's own, by name (1.3R, R16).
+        var allowed = d.AllowedValuesFor(context);
         var choices = d.Kind == SettingKind.ChoiceList && d.CheckForAgency is not null
-            ? d.AllowedValues.Where(c => d.CheckForAgency(c.Code, context) is null).ToList()
-            : d.AllowedValues;
+            ? allowed.Where(c => d.CheckForAgency(c.Code, context) is null).ToList()
+            : allowed;
         // Nor a value the user may not move to: OrganizationScope back to AgencyWide also needs admin.roles (1.3 PR 5).
         if (d.AlsoNeedsToChange is not null)
         {
             var current = settings.Effective(d.Key);
             choices = choices.Where(c => d.PermissionToMove(current, d.Resolve(c.Code, state)) is not { } needed
                                          || _currentUser?.HasPermission(needed) == true).ToList();
+        }
+        // The agency's roles are listed for whoever may choose among them; a reader is told only the roles the setting names.
+        if (d.NamesRoles && !canChange)
+        {
+            var named = NamedRoles.KeysIn(stored, defaultValue, settings.Effective(d.Key));
+            choices = choices.Where(c => named.Contains(c.Code)).ToList();
         }
         var maxLength = d.Kind is SettingKind.Text or SettingKind.Structured ? d.MaxLength ?? Domain.Common.ConfigurationKeys.MaxValueLength : (int?)null;
 
