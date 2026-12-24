@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Interfaces.Messages;
@@ -28,6 +29,7 @@ using Modules.Records.Application.Users;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Areas;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.UI.Api;
@@ -80,11 +82,13 @@ namespace Modules.Records.UI.Api;
 /// <c>matches</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, a vehicle create, VIN change or restore stopped by
 /// the duplicate check (<c>vehicle.possible-duplicate</c>, roadmap 1.9), with the <c>matches</c>, <c>blocked</c>,
 /// <c>vinIndexed</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, a location create or save stopped by the duplicate check it asked
-/// for (<c>location.possible-duplicate</c>, roadmap 1.12), with the <c>matches</c>, a configuration
+/// for (<c>location.possible-duplicate</c>, roadmap 1.12), with the <c>matches</c>, a boundary version
+/// somebody put in force meanwhile (<c>area.version-not-draft</c>) or whose date is another's, with none or the wrong one named to
+/// replace (<c>area.version-date-taken</c>, <c>area.version-replaces</c>, roadmap 1.12), a configuration
 /// import whose agency, or its region's settings, changed after its preview (<c>configuration-changed</c>), or a request whose
 /// <c>X-Active-Agency</c> names another agency than its session's (<c>agency-changed</c>, classic B0, D12: nothing
 /// ran).</description></item>
-/// <item><term>408</term><description>An upload (an attachment, or a file or sample for an interface connection, 1G.0) whose body was still arriving when the host's
+/// <item><term>408</term><description>An upload (an attachment, a boundary file, 1.12, or a file or sample for an interface connection, 1G.0) whose body was still arriving when the host's
 /// <c>Attachments:UploadTimeoutSeconds</c> ran out (<c>upload-timeout</c>, roadmap 1.8, A6), refused with no audit
 /// row.</description></item>
 /// <item><term>401, 403, 408, 409, 413</term><description>On the routes outside systems call (roadmap 1G.0, D28): a key that does not
@@ -103,6 +107,8 @@ namespace Modules.Records.UI.Api;
 /// than 5,000 figures, more than 100,000 rows, or reads past the 30-second timeout.</description></item>
 /// <item><term>422</term><description>A DPS import's file the reader refuses (<c>dps-file-refused</c>, roadmap 1.25 PR 14):
 /// not the workbook it reads, rows it cannot read, or far larger than any DPS file once unpacked.</description></item>
+/// <item><term>422</term><description>A boundary file of which nothing was loaded (<c>area.import-refused</c>, roadmap 1.12, D16), with the
+/// <c>problems</c> (each the <c>number</c> of a feature or line and a <c>message</c>).</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
 /// <c>incident.narrative.closed</c>, or <c>attachment-limit-reached</c> for a record that holds as many attachments as the
 /// agency allows), or a refusal the application layer raised with a message for the user. A link
@@ -449,6 +455,14 @@ public static class ApiProblems
         // the id sent, for an item not found) with its rule's code, so a scan station marks the bags to set aside.
         Modules.Records.Application.Evidence.Items.EvidenceBatchRefusedException batch => Problem(StatusCodes.Status422UnprocessableEntity, batch.Code, "Refused", batch.Message,
             new Dictionary<string, object?> { ["refusals"] = batch.Refusals }),
+
+        // A boundary file nothing was loaded from (roadmap 1.12, D16): what was wrong, by feature or line, for whoever sent it.
+        AreaImportRefusedException boundaries => Problem(StatusCodes.Status422UnprocessableEntity, boundaries.Code, "File refused", boundaries.Message,
+            new Dictionary<string, object?> { ["problems"] = boundaries.Problems }),
+
+        // A boundary version somebody put in force meanwhile, and one whose date is another's (roadmap 1.12, D14): read them again.
+        DomainException { Code: AreaLayerVersion.NotDraftCode or AreaLayerVersion.DateTakenCode or AreaLayerVersion.ReplacesCode } version =>
+            Problem(StatusCodes.Status409Conflict, version.Code, "Boundaries not changed", version.Message),
 
         // The Texas DPS NIBRS addendum for an agency outside Texas (roadmap 1.2): no such segment exists for it, as the
         // specification's API table says. The domain's code, so a client can tell it from an incident that is not there.

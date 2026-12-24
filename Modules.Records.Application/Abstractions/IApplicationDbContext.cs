@@ -106,6 +106,15 @@ public interface IApplicationDbContext
     DbSet<AddedField> AddedFields => throw new NotSupportedException("This context has no added fields.");
     /// <summary>Each added field's wordings, written only by the field's own methods.</summary>
     DbSet<AddedFieldVersion> AddedFieldVersions => throw new NotSupportedException("This context has no added fields.");
+
+    /// <summary>The agency's area layers, their boundary versions and what each holds (roadmap 1.12, D14).</summary>
+    DbSet<Modules.Records.Domain.Entities.Areas.AreaLayer> AreaLayers => throw new NotSupportedException("This context has no area layers.");
+
+    DbSet<Modules.Records.Domain.Entities.Areas.AreaLayerVersion> AreaLayerVersions => throw new NotSupportedException("This context has no area layers.");
+
+    DbSet<Modules.Records.Domain.Entities.Areas.Area> Areas => throw new NotSupportedException("This context has no area layers.");
+
+    DbSet<Modules.Records.Domain.Entities.Areas.AreaAddressRange> AreaAddressRanges => throw new NotSupportedException("This context has no area layers.");
     /// <summary>The interface engine's connections (roadmap 1G.0, D2). The default is for the application tests' contexts.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => throw new NotSupportedException("This context has no interface connections.");
     /// <summary>Each connection's history (D2), written only by the connection's own methods.</summary>

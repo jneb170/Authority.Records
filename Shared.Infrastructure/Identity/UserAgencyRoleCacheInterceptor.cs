@@ -102,6 +102,9 @@ public sealed class UserAgencyRoleCacheInterceptor(UserAgencyRoleCache cache) : 
                 case ApplicationUserAgency membership:
                     Add(membership.UserId);
                     break;
+                case RoleAssignment assignment:
+                    Add(assignment.UserId);
+                    break;
                 case IdentityRole:
                     touched.Everyone = true;
                     break;

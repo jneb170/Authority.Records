@@ -28,7 +28,7 @@ internal sealed class CitationReportBuilder(
     {
         if (!currentUser.HasPermission(Permissions.CitationRead))
             throw new UnauthorizedAccessException("Printing a citation needs permission to read citations.");
-        var c = await sender.Send(new GetCitationByIdQuery(citationId), cancellationToken)
+        var c = await sender.Send(new GetCitationByIdQuery(citationId) { AsRecorded = true }, cancellationToken)
             ?? throw new InvalidOperationException("Citation record not found.");
 
         await p.LoadAsync(cancellationToken);

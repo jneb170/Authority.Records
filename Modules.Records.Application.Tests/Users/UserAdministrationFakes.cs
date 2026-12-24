@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Narratives.Templates;
 using Modules.Records.Application.Roles;
+using Modules.Records.Application.Tests.Roles;
 using Modules.Records.Application.Users;
 using Modules.Records.Domain.Abstractions;
 
@@ -24,6 +25,7 @@ internal sealed class UserAdministrationFakes
     public Store Roles { get; } = new();
     public PerAgencyRoles Permissions { get; } = new();
     public Agencies AgencyNames { get; } = new();
+    public AgencyDays Days { get; } = new();
     public Writer Audit { get; } = new();
 
     /// <summary>What a person kept for themselves; its deletion is noted among <see cref="Users"/>' calls, so a test sees the order.</summary>
@@ -37,7 +39,7 @@ internal sealed class UserAdministrationFakes
     public Dictionary<Guid, List<(string First, string Second, string Mode)>> Pairs { get; } = [];
 
     /// <summary>The separation checks of roadmap 1.3 PR 7c over <see cref="RestrictedModes"/> and <see cref="Pairs"/>.</summary>
-    public ISeparationOfDuties Separation() => new SeparationOfDuties(Permissions, Roles, (agencyId, _) =>
+    public ISeparationOfDuties Separation() => new SeparationOfDuties(Permissions, Roles, Days, (agencyId, _) =>
     {
         List<ConflictRule> rules = [SeparationRules.UserAdminRestrictedIn(RestrictedModes.GetValueOrDefault(agencyId, "Warn"))];
         rules.AddRange(Pairs.GetValueOrDefault(agencyId, []).Select((p, i) => new ConflictRule(
@@ -46,7 +48,7 @@ internal sealed class UserAdministrationFakes
     });
 
     public UserRoleAssignment Assignment() =>
-        new(Roles, Users, Permissions, Tenant, Audit, SystemAuditOrigin.Instance, Separation(), NullLogger<UserRoleAssignment>.Instance);
+        new(Roles, Users, Permissions, Days, Tenant, Audit, SystemAuditOrigin.Instance, Separation(), NullLogger<UserRoleAssignment>.Instance);
 
     /// <summary>An account in the store, with every agency it belongs to; its home agency is the first unless told otherwise.</summary>
     public UserRoleAccount Account(Guid id, string[] roles, Guid[] agencies, bool active = true, Guid? home = null)

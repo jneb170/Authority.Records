@@ -55,6 +55,7 @@ public sealed class EvidenceSettingWaitFlowTests : MasterIndexHarness, IDisposab
         services.AddSingleton<IUserDirectory>(new Directory());
         services.AddSingleton<IAgencyNameLookup, Names>();
         services.AddSingleton<ISeparationOfDuties, NoSeparation>(); // no role changes here
+        services.AddSingleton<IRoleAssignments, NoRoleAssignments>();
     }
 
     private sealed class NoSeparation : ISeparationOfDuties

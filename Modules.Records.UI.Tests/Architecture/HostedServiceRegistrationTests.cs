@@ -22,6 +22,7 @@ public sealed class HostedServiceRegistrationTests
     {
         [typeof(DemoVisitorCleanupService)] = "Registered only with the demo on, which the test host has off.",
         [typeof(NorthlineCadSimulator)] = "Registered only with the demo on, which the test host has off.",
+        [typeof(CountyJailSimulator)] = "Registered only with the demo on, which the test host has off.",
     };
 
     [Fact]

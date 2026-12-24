@@ -60,7 +60,7 @@ export function RolesScreen() {
       <div className={styles.note}>
         <p>
           A change to a role applies at once to everyone who holds it, and is written to the audit log. Give the
-          standard roles to people on Users; a role of your agency’s own cannot be given to people yet. Where the people of a role start after signing in is on{' '}
+          standard roles to people on Users; the screen for giving people a role of your agency’s own comes with a later update. Where the people of a role start after signing in is on{' '}
           <Link to="/admin/roles/settings">Settings by role</Link>.
         </p>
       </div>

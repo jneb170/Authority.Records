@@ -57,6 +57,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         services.AddSingleton<IRecordsCustodians>(_custodians);
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddSingleton<IUserRoleStore, Infrastructure.IntegrationTests.TestInfrastructure.NoAccountsRoleStore>();
+        services.AddSingleton<IRoleAssignments, Infrastructure.IntegrationTests.TestInfrastructure.NoRoleAssignments>();
         services.AddApplication();
 
         _provider = services.BuildServiceProvider();

@@ -62,6 +62,17 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
 
     public bool IsInRole(string roleName) => Roles.Contains(roleName, StringComparer.Ordinal);
 
+    public bool HoldsRoleForGood(string roleName) => GetUser() is { Identity.IsAuthenticated: true } user
+        && ActiveAgencyPermissions.RolesForGood(_userRoles, user, _tenantProvider.GetAgencyId()).Contains(roleName, StringComparer.Ordinal);
+
+    public bool HoldsRoleNowOrLater(string roleName) => GetUser() is { Identity.IsAuthenticated: true } user
+        && ActiveAgencyPermissions.RolesNowOrLater(_userRoles, user, _tenantProvider.GetAgencyId()).Contains(roleName, StringComparer.Ordinal);
+
+    /// <summary>As <see cref="ScopeOf"/>, by the roles the user holds for good (roadmap 1.3R PR 5b).</summary>
+    public PermissionScope? ScopeForGood(string permission) => GetUser() is { Identity.IsAuthenticated: true } user
+        ? ActiveAgencyPermissions.ScopeForGood(_rolePermissions, _userRoles, user, _tenantProvider.GetAgencyId(), permission)
+        : null;
+
     /// <summary>
     /// Asks the active agency's version of the roles the user holds there (roadmap 1.3; classic B0, D10), so an agency's changes to them apply; a
     /// jurisdiction-level permission follows the user's own roles and home agency instead

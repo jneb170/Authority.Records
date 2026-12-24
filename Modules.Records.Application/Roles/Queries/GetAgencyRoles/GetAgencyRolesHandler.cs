@@ -29,8 +29,8 @@ public sealed class GetAgencyRolesHandler(
             .ThenBy(r => r.RoleName, StringComparer.Ordinal)
             .Select(r => r.RoleName);
 
-        // What the caller holds, for whether they may accept what a role's default gained (1.3R, R9).
-        var callerHolds = roles.ScopesGrantedBy(agencyId, currentUser.IsInRole);
+        // What the caller holds for good, for whether they may accept what a role's default gained (1.3R, R9).
+        var callerHolds = roles.ScopesGrantedBy(agencyId, currentUser.HoldsRoleForGood);
 
         var custody = await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken);
         var custodianNotice = custody.RoleNotice((await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken)).RequiresAnotherUser);
@@ -38,7 +38,7 @@ public sealed class GetAgencyRolesHandler(
         return RoleNames.Agency.Concat(custom)
             .Select(role => (Role: role, Row: stored.GetValueOrDefault(role)))
             .Where(r => request.IncludeRetired || r.Row?.IsRetired != true)
-            .Select(r => Describe(r.Role, r.Row, PendingDefaults.Read(r.Role, r.Row, callerHolds, currentUser.IsInRole(r.Role)),
+            .Select(r => Describe(r.Role, r.Row, PendingDefaults.Read(r.Role, r.Row, callerHolds, currentUser.HoldsRoleNowOrLater(r.Role)),
                 r.Role == RoleNames.CustodianOfRecords ? custodianNotice : null))
             .ToList();
     }

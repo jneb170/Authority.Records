@@ -337,7 +337,7 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         Assert.Equal(10, ten.Split(" | ").Length);
 
         var form = FormOf(await OpenAsync());
-        Assert.Equal("location.place-name", (await Assert.ThrowsAsync<DomainException>(() => Send(form with { CommonPlaceName = "Quellinger house 11" }))).Code);
+        Assert.Equal("location.place-name", (await Assert.ThrowsAnyAsync<DomainException>(() => Send(form with { CommonPlaceName = "Quellinger house 11" }))).Code);
         Assert.Equal(ten, (await RecordedAsync()).Names);
         await Send(form with { Zip = "75075" });
         Assert.Equal(ten, (await RecordedAsync()).Names);

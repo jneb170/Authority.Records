@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Tests.Roles;
 using Shared.Infrastructure;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
@@ -34,6 +35,7 @@ public sealed class UserDirectoryTests : IDisposable
         services.AddHttpContextAccessor();
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
+        services.AddSingleton<IUserOrganization>(new AgencyDays());
         services.AddSingleton<IAgencyRolePermissions, DefaultRolesAlone>();
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IRecordsCustodians, RecordsCustodians>();

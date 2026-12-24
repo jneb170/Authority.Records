@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -61,10 +62,45 @@ public sealed class PostgresPlaceWordsTests : IDisposable
         await using var db = Context(false);
         const string copied = "Quellinger residence, 4512 Harborview, Plano";
         var address = await ScreenPseudonyms.ForCopiedAddressesAsync(db, new Reader(false), [(lodger, copied)], CancellationToken.None);
-        Assert.Equal("4512 Harborview, Plano", address(lodger, copied));
+        Assert.Equal("4512 Harborview, Plano", address(lodger, copied, copied));
         await using var holders = Context(true);
         address = await ScreenPseudonyms.ForCopiedAddressesAsync(holders, new Reader(true), [(lodger, copied)], CancellationToken.None);
-        Assert.Equal(copied, address(lodger, copied));
+        Assert.Equal(copied, address(lodger, copied, copied));
+        // Whoever's copy it is: by its street and number, or by the name of the place.
+        foreach (var (typed, shown) in new[]
+            {
+                ("Quellinger's, 4512 Harborview Ln, Plano", "[Withheld], 4512 Harborview Ln, Plano"), ("Quellinger residence, Plano", "Plano"),
+                (copied, "4512 Harborview, Plano"),
+                // Written as on an envelope, or with no comma between the name and the number.
+                ("Quellinger residence\n4512 Harborview Ln\nPlano, TX 75074", "4512 Harborview Ln\nPlano, TX 75074"),
+                ("c/o Quellinger, 4512 Harborview Ln\r\nPlano, TX 75074", "c/o [Withheld], 4512 Harborview Ln\r\nPlano, TX 75074"),
+                ("Quellinger 4512 Harborview Ln, Plano", "[Withheld] 4512 Harborview Ln, Plano"),
+                ("Quellinger residence 4512 Harborview Lane, Plano", "[Withheld] residence 4512 Harborview Lane, Plano"),
+                ("Apt 2 at Quellinger's - 4512 Harborview Ln behind the barn, Plano", "Apt 2 at [Withheld] - 4512 Harborview Ln behind the barn, Plano"),
+            })
+            Assert.Equal(shown, (await ScreenPseudonyms.ForCopiedAddressesAsync(db, new Reader(false), [(null, typed)], CancellationToken.None))(null, typed, typed));
+        const string elsewhere = "Quellinger's, 99 Harborview Ln, Plano";
+        Assert.Equal(elsewhere, (await ScreenPseudonyms.ForCopiedAddressesAsync(db, new Reader(false), [(null, elsewhere)], CancellationToken.None))(null, elsewhere, elsewhere));
+    }
+
+    /// <summary>An arrest's or a citation's copy says where it was taken, and a filing packet asks by the case's incident.</summary>
+    [PostgresFact]
+    public async Task A_copy_that_says_its_location_and_a_filing_packet_leave_her_name_out()
+    {
+        const string copied = "Quellinger residence, 4512 Harborview, Plano";
+        var home = await LocationAsync("4512", "Quellinger residence", "The blue house");
+        await VictimAndLodgerAsync(home);
+
+        await using var db = Context(false);
+        var copy = new CopiedAddress(null, home, copied);
+        Assert.Equal("4512 Harborview, Plano", (await ScreenPseudonyms.ForCopiedAddressesAsync(db, new Reader(false), [copy], CancellationToken.None)).Address(copy));
+        await using var holders = Context(true);
+        Assert.Equal(copied, (await ScreenPseudonyms.ForCopiedAddressesAsync(holders, new Reader(true), [copy], CancellationToken.None)).Address(copy));
+
+        var place = await db.Locations.SingleAsync(l => l.Id == home);
+        var hers = await db.VictimPseudonyms.Select(p => p.OwnerId).SingleAsync();
+        Assert.Equal(copied, (await ScreenPseudonyms.ForFilingAsync(db, hers, [place], CancellationToken.None)).Address(home, copied));
+        Assert.Equal("4512 Harborview, Plano", (await ScreenPseudonyms.ForFilingAsync(db, Guid.NewGuid(), [place], CancellationToken.None)).Address(home, copied));
     }
 
     private Listing ListAsync(bool holder, params string[] shown) => new(this, holder, shown);
@@ -98,6 +134,7 @@ public sealed class PostgresPlaceWordsTests : IDisposable
             Kind = LocationKinds.Address, StreetNumber = number, StreetAddress = "Harborview", City = "Plano", PlaceNames = names,
         });
         await using var app = Database.CreateAppContext();
+        await LocationMatchKeyBuilder.SetAsync(app, location, CancellationToken.None);
         app.Locations.Add(location);
         await app.SaveChangesAsync();
         app.LocationReadModels.Add(LocationReadModel.From(location));

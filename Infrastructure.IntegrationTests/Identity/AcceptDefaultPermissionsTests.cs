@@ -498,7 +498,8 @@ public sealed class AcceptDefaultPermissionsTests : OrganizationHarness
         public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<UserRoleAccount>>([]);
 
-        public Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(Guid agencyId, string role, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(
+            Guid agencyId, string role, DateOnly from, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<RoleHolder>>(agencyId == test.AgencyB && test._holders.TryGetValue(role, out var holder) ? [new(holder, null)] : []);
 
         public Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default) =>

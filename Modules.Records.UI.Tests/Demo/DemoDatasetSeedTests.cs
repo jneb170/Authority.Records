@@ -108,8 +108,8 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Equal(weeksIncidents.Sum(p => p.Value.Assisting.Length),
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Assisting));
 
-        // And the juvenile's, which is no arrest of the weeks (DemoJuvenileCustody).
-        Assert.Equal(weeksArrests.Count + 1,
+        // And three that are none of the weeks': the juvenile's (DemoJuvenileCustody) and the two for the simulated jail (DemoCountyJail).
+        Assert.Equal(weeksArrests.Count + 3,
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Arrest && o.Role == OfficerOfRecordRoles.Arresting && ids.Contains(o.UserId!.Value)));
         Assert.Equal(2, named.Count(o => o.OwnerType == RestrictableRecordTypes.Arrest && o.Role == OfficerOfRecordRoles.Transporting));
 

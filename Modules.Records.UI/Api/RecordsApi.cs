@@ -299,6 +299,7 @@ public static class RecordsApi
         api.MapAttachmentApi();
         api.MapNameIndexApi();
         api.MapLocationApi();
+        api.MapAreaApi();
         api.MapPropertyApi();
         api.MapEvidenceApi();
         api.MapVehicleApi();
@@ -315,6 +316,7 @@ public static class RecordsApi
         api.MapUserApi();
         api.MapModuleApi();
         api.MapRoleApi();
+        api.MapRoleAssignmentApi();
         api.MapPermissionApi();
         api.MapSeparationApi();
         api.MapOrganizationApi();

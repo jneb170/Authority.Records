@@ -45,7 +45,7 @@ public sealed class GetCitationsByIncidentHandler
             .Where(c => citationIds.Contains(c.Id))
             .ToListAsync(cancellationToken);
 
-        var citations = await CitationDtoMapper.ToDtosAsync(results, _dbContext, cancellationToken);
+        var citations = await CitationDtoMapper.ToDtosAsync(results, _dbContext, _currentUser, cancellationToken, request.AsRecorded);
         if (request.AsRecorded || citations.Count == 0)
             return citations;
 

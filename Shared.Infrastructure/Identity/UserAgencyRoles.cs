@@ -7,27 +7,37 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Identity;
 
 /// <summary>
-/// <see cref="IUserAgencyRoles"/> over Identity (roadmap 1.3R PR 5a, R12): the account's standing roles where it belongs to the
-/// agency (<see cref="UserRoleAccount.RolesIn"/>), less those the agency retired and any key it does not have, which
+/// <see cref="IUserAgencyRoles"/> over Identity and the dated assignments (roadmap 1.3R PRs 5a and 5b, R12): the roles the account
+/// holds in the agency on the agency's day (<see cref="UserRoleAccount.RolesIn"/>, <see cref="IUserOrganization.TodayIn"/>), less those the agency retired and any key it does not have, which
 /// <see cref="IAgencyRolePermissions.ActiveRoles"/> answers from its own cache, so a role retired or reinstated needs nothing
 /// dropped here. The accounts come from <see cref="UserAgencyRoleCache"/>.
 /// </summary>
-public sealed class UserAgencyRoles(IServiceScopeFactory scopes, IAgencyRolePermissions agencyRoles, UserAgencyRoleCache cache) : IUserAgencyRoles
+public sealed class UserAgencyRoles(
+    IServiceScopeFactory scopes, IAgencyRolePermissions agencyRoles, IUserOrganization organization, UserAgencyRoleCache cache) : IUserAgencyRoles
 {
-    public IReadOnlyList<string> RolesOf(Guid agencyId, Guid userId)
-        => userId == Guid.Empty ? [] : Active(agencyId, cache.Get([userId], Load)[userId]);
+    public IReadOnlyList<string> RolesOf(Guid agencyId, Guid userId) => Active(agencyId, userId, a => a.RolesIn(agencyId, organization.TodayIn(agencyId)));
 
-    // Standing roles have no dates. PR 5b reads the assignments current on the date here, and asks IUserOrganization.TodayIn for today's.
-    public IReadOnlyList<string> RolesOf(Guid agencyId, Guid userId, DateOnly on) => RolesOf(agencyId, userId);
+    public IReadOnlyList<string> RolesOf(Guid agencyId, Guid userId, DateOnly on) => Active(agencyId, userId, a => a.RolesIn(agencyId, on));
+
+    public IReadOnlyList<string> RolesForGood(Guid agencyId, Guid userId)
+        => Active(agencyId, userId, a => a.RolesThroughout(agencyId, organization.TodayIn(agencyId), to: null));
+
+    public IReadOnlyList<string> RolesNowOrLater(Guid agencyId, Guid userId)
+        => Active(agencyId, userId, a => a.RolesFrom(agencyId, organization.TodayIn(agencyId)));
 
     public IReadOnlyDictionary<Guid, IReadOnlyList<string>> RolesOf(Guid agencyId, IReadOnlyCollection<Guid> userIds)
-        => cache.Get(userIds, Load).ToDictionary(a => a.Key, a => Active(agencyId, a.Value));
-
-    private IReadOnlyList<string> Active(Guid agencyId, UserRoleAccount? account)
     {
-        if (account is null)
-            return [];
-        var held = account.RolesIn(agencyId);
+        if (userIds.Count == 0)
+            return new Dictionary<Guid, IReadOnlyList<string>>();
+        var today = organization.TodayIn(agencyId);
+        return cache.Get(userIds, Load).ToDictionary(a => a.Key, a => a.Value is null ? [] : Active(agencyId, a.Value.RolesIn(agencyId, today)));
+    }
+
+    private IReadOnlyList<string> Active(Guid agencyId, Guid userId, Func<UserRoleAccount, IReadOnlyList<string>> held)
+        => userId != Guid.Empty && cache.Get([userId], Load)[userId] is { } account ? Active(agencyId, held(account)) : [];
+
+    private IReadOnlyList<string> Active(Guid agencyId, IReadOnlyList<string> held)
+    {
         // With no agency there are no agency's roles to compare with: the standing roles, as the sign-in's claims carry them.
         if (agencyId == Guid.Empty || held.Count == 0)
             return held;
@@ -46,9 +56,11 @@ public sealed class UserAgencyRoles(IServiceScopeFactory scopes, IAgencyRolePerm
             .ToList();
         var roles = UserRoleStore.RoleNamesOf(db, ids).ToList().ToLookup(r => r.UserId, r => r.Role, StringComparer.Ordinal);
         var memberships = UserRoleStore.MembershipsOf(db, ids).ToList().ToLookup(m => m.UserId, m => m.AgencyId, StringComparer.Ordinal);
+        var assignments = UserRoleStore.AssignmentsOf(db, ids).ToList().ToLookup(a => a.UserId, a => a.Role, StringComparer.Ordinal);
         return users.ToDictionary(
             u => Guid.Parse(u.Id),
-            u => UserRoleStore.Account(Guid.Parse(u.Id), u.JurisdictionId, u.AgencyId, u.IsActive, roles[u.Id], memberships[u.Id]));
+            u => UserRoleStore.Account(
+                Guid.Parse(u.Id), u.JurisdictionId, u.AgencyId, u.IsActive, roles[u.Id], memberships[u.Id], assignments[u.Id]));
     }
 }
 
@@ -59,8 +71,8 @@ public sealed class UserAgencyRoles(IServiceScopeFactory scopes, IAgencyRolePerm
 /// </summary>
 /// <remarks>
 /// Kept per user rather than per user, agency and date: what is stored of a user is the same for every agency and day, and what
-/// differs (the agency's active roles, and from PR 5b the date) is worked out from it at each question, so an assignment will
-/// start and end at the agency's midnight with nothing dropped.
+/// differs (the agency's active roles, and the date) is worked out from it at each question, so an assignment starts and ends at
+/// the agency's midnight with nothing dropped.
 /// </remarks>
 public sealed class UserAgencyRoleCache(TimeProvider? time = null)
 {

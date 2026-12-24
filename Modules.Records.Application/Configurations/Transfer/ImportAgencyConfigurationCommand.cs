@@ -83,16 +83,18 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
     private readonly Roles.ISeparationOfDuties _separation;
+    private readonly IRoleAssignments _assignments;
     private readonly IAgencyModules? _modules;
 
     public ImportAgencyConfigurationHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        Roles.ISeparationOfDuties separation, ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
+        Roles.ISeparationOfDuties separation, IRoleAssignments assignments, ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
         _separation = separation;
+        _assignments = assignments;
         _currentUser = currentUser;
         _modules = modules;
     }
@@ -109,7 +111,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         using var serialized = await Roles.LastAdministratorRule.SerializeAsync(cancellationToken);
 
         // The same plan the preview showed, recomputed, so nothing the preview did not show is applied.
-        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
         // Approving the plan, whose row says what it opens, is the confirmation (1.3R, R10): the preview must have said the same.
         var opened = OpenedBy(plan, target, _modules, agencyId);
@@ -188,7 +190,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
                 throw Changed();
             // A change to a role the importer holds says so on its audit row, as the Roles screen's does (1.3R, R24).
             // What the import takes away is the agency's decision, so it is not offered back as pending (defaultsSeen, R9).
-            var ownAccess = _currentUser?.IsInRole(change.Role) == true;
+            var ownAccess = _currentUser?.HoldsRoleNowOrLater(change.Role) == true;
             var defaults = Roles.RoleGrants.Stored(Roles.RoleGrants.DefaultsOf(change.Role, role));
             if (role is null)
             {

@@ -261,7 +261,8 @@ internal static partial class ConfigurationImportPlan
 
     /// <summary>
     /// Why the importer cannot take a role from <paramref name="before"/> to <paramref name="after"/>, or null: nobody grants what they
-    /// do not hold, nor wider than they hold it (D37, PR 5); narrowing a scope gives nothing.
+    /// do not hold, nor wider than they hold it (D37, PR 5), nor what they hold only until a date (1.3R PR 5b); narrowing a scope
+    /// gives nothing.
     /// </summary>
     private static string? NotTheImportersToGive(
         IReadOnlyDictionary<string, PermissionScope> before, IReadOnlyDictionary<string, PermissionScope> after, ICurrentUserContext? currentUser)
@@ -269,12 +270,13 @@ internal static partial class ConfigurationImportPlan
         var heldByImporter = currentUser is null
             ? new Dictionary<string, PermissionScope>()
             : Permissions.Agency.Where(currentUser.HasPermission)
-                // A permission whose scope cannot be told (the roles changed between the two answers) grants only at own.
-                .ToDictionary(p => p, p => currentUser.ScopeOf(p) ?? PermissionScope.Own, StringComparer.Ordinal);
+                .Select(p => (Permission: p, Scope: currentUser.ScopeForGood(p)))
+                .Where(p => p.Scope is not null)
+                .ToDictionary(p => p.Permission, p => p.Scope!.Value, StringComparer.Ordinal);
         var notHeld = Roles.RoleGrants.NotHeldBy(Roles.RoleGrants.Widened(before, after), heldByImporter);
         return notHeld.Count == 0
             ? null
-            : $"It would grant {string.Join(", ", notHeld)}, which you do not hold yourself (or whose module is switched off in this agency). "
+            : $"It would grant {string.Join(", ", notHeld)}, which you do not hold yourself, or hold only until a date (or whose module is switched off in this agency). "
               + "An import never hands out a permission its importer lacks.";
     }
 
