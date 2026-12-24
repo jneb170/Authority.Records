@@ -304,7 +304,7 @@ internal static class AuditLogQueryExecutor
         var narrow = request.RecordNumber.HasValue || request.CorrelationId.HasValue;
         if (narrow || !string.IsNullOrWhiteSpace(request.RecordType) || !string.IsNullOrWhiteSpace(request.ActionType)
             || request.SortField is AuditLogSortFields.RecordType or AuditLogSortFields.ActionType or AuditLogSortFields.EventType)
-            query = await WithoutSealedAsync(db, query, reader, withPayload: narrow, cancellationToken);
+            query = await WithoutSealedAsync(db, query, reader, pseudonyms, withPayload: narrow, cancellationToken);
 
         if (!string.IsNullOrWhiteSpace(request.Severity))
         {
@@ -882,9 +882,14 @@ internal static class AuditLogQueryExecutor
     /// (parts of it included), by its case, and by number for a row written before rows were stamped. A row that names it in its content
     /// alone (one from before the stamp, or one stamped with another record) is left out <paramref name="withPayload"/>: for a filter that leaves few rows,
     /// since every row's content is read. Without, the page still shows it as about a sealed record.
+    /// <para>
+    /// A row about a name stays where the page shows every name's alike (<see cref="AuditLogPseudonyms.WithholdsNameRows"/>): it says nothing there
+    /// of what the detail was learned from, and one that a filter leaves out would say which name a sealed record told of.
+    /// </para>
     /// </summary>
     private static async Task<IQueryable<AuditLogReadModel>> WithoutSealedAsync(
-        IApplicationDbContext db, IQueryable<AuditLogReadModel> query, RecordAccess access, bool withPayload, CancellationToken cancellationToken)
+        IApplicationDbContext db, IQueryable<AuditLogReadModel> query, RecordAccess access, AuditLogPseudonyms pseudonyms, bool withPayload,
+        CancellationToken cancellationToken)
     {
         if (access.SeesEverySeal)
             return query;
@@ -892,22 +897,24 @@ internal static class AuditLogQueryExecutor
         var ids = await db.RestrictedRecords.SealsClosedTo(access).ToListAsync(cancellationToken);
         if (ids.Count == 0)
             return query;
-        if (withPayload)
-        {
-            var written = ids.Select(id => id.ToString("D")).ToList();
-            query = query.Where(x => !written.Any(id => x.Payload.Contains(id)));
-        }
+        var written = ids.Select(id => id.ToString("D")).ToList();
         ids.AddRange(await db.Cases.ReadToDecide(access).Where(c => ids.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken));
         var incidents = await db.Incidents.ReadToDecide(access).Where(i => ids.Contains(i.Id)).Select(i => i.RecordNumber).ToListAsync(cancellationToken);
         var arrests = await db.Arrests.ReadToDecide(access).Where(a => ids.Contains(a.Id)).Select(a => a.RecordNumber).ToListAsync(cancellationToken);
         var citations = await db.Citations.ReadToDecide(access).Where(c => ids.Contains(c.Id)).Select(c => c.RecordNumber).ToListAsync(cancellationToken);
         var agencyId = access.AgencyId;
-        return query
-            .Where(x => !ids.Contains(x.AggregateId) && (x.RestrictedRecordId == null || !ids.Contains(x.RestrictedRecordId.Value)))
-            .Where(x => x.RestrictedRecordId != null || x.RecordNumber == null || x.AgencyId != agencyId
-                        || !((x.RecordType == RestrictableRecordTypes.Incident && incidents.Contains(x.RecordNumber.Value))
-                             || (x.RecordType == RestrictableRecordTypes.Arrest && arrests.Contains(x.RecordNumber.Value))
-                             || (x.RecordType == RestrictableRecordTypes.Citation && citations.Contains(x.RecordNumber.Value))));
+        var row = Expression.Parameter(typeof(AuditLogReadModel), "x");
+        Expression Of(Expression<Func<AuditLogReadModel, bool>> test) => new ParameterSwap(test.Parameters[0], row).Visit(test.Body);
+        var open = Of(x => !ids.Contains(x.AggregateId) && (x.RestrictedRecordId == null || !ids.Contains(x.RestrictedRecordId.Value))
+            && (x.RestrictedRecordId != null || x.RecordNumber == null || x.AgencyId != agencyId
+                || !((x.RecordType == RestrictableRecordTypes.Incident && incidents.Contains(x.RecordNumber.Value))
+                     || (x.RecordType == RestrictableRecordTypes.Arrest && arrests.Contains(x.RecordNumber.Value))
+                     || (x.RecordType == RestrictableRecordTypes.Citation && citations.Contains(x.RecordNumber.Value)))));
+        if (withPayload)
+            open = Expression.AndAlso(open, Of(x => !written.Any(id => x.Payload.Contains(id))));
+        if (pseudonyms.WithholdsNameRows)
+            open = Expression.OrElse(open, Of(AuditLogNameRows.AboutAName(db)));
+        return query.Where(Expression.Lambda<Func<AuditLogReadModel, bool>>(open, row));
     }
 
     /// <param name="recordType">Only records of this type; null for every type.</param>

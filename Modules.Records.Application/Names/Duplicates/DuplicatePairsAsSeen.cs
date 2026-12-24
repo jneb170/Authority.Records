@@ -1,7 +1,11 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Names.Profile;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Matching;
 
 namespace Modules.Records.Application.Names.Duplicates;
@@ -15,6 +19,26 @@ namespace Modules.Records.Application.Names.Duplicates;
 /// </summary>
 internal static class DuplicatePairsAsSeen
 {
+    /// <summary>
+    /// The pair <paramref name="candidateId"/>, to be set aside or put back by a reviewer whose queue has it. One with a name hidden from them
+    /// (roadmap 1.3, D15), or that only a detail closed to them made (3.3 D18), is not found, as one that does not exist: whoever is not shown
+    /// a pair does not take it off everybody's queue.
+    /// </summary>
+    public static async Task<NameDuplicateCandidate> FindAsync(IApplicationDbContext db, Guid candidateId, CancellationToken cancellationToken)
+    {
+        // The jurisdiction filter keeps another jurisdiction's pairs out of reach.
+        var access = db.Access;
+        var pair = await db.NameDuplicateCandidates
+            .WhereNameAllows(access, c => c.FirstNameId)
+            .WhereNameAllows(access, c => c.SecondNameId)
+            .FirstOrDefaultAsync(c => c.Id == candidateId, cancellationToken);
+        if (pair is not null
+            && ((await ClosedNameDetails.NamesAsync(db, pair.JurisdictionId, [pair.FirstNameId, pair.SecondNameId], cancellationToken)).Count == 0
+                || (await ScoreAsync(db, pair.JurisdictionId, [(pair.Id, pair.FirstNameId, pair.SecondNameId)], cancellationToken))[pair.Id] is not null))
+            return pair;
+        throw new DomainException("duplicate.not-found", "That possible duplicate was not found.");
+    }
+
     /// <summary>
     /// How each of <paramref name="pairs"/>, whose names have a detail closed to the reader, scores for them, by the pair's key; null for a
     /// pair that is not theirs to know of: it would not be on the queue, or cannot be scored any more (a name of it was deleted).

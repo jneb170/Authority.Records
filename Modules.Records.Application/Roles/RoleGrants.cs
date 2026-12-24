@@ -78,12 +78,16 @@ public static class RoleGrants
 
     /// <summary>
     /// The default a role is compared with and reset to (roadmap 1.3R, R8): a default role's own; a custom role's
-    /// <see cref="AgencyRole.BasedOn"/> default, which it never follows (R2); none for a custom role made empty.
+    /// <see cref="AgencyRole.BasedOn"/> default, which it never follows (R2), without what that default role alone can hold
+    /// (<see cref="RolePermissions.HeldOnlyBy"/>); none for a custom role made empty.
     /// </summary>
     public static IReadOnlyDictionary<string, PermissionScope> DefaultsOf(string role, AgencyRole? row)
         => row is { IsCustom: true } && !AgencyRoleNames.IsDefaultKey(role)
-            ? row.BasedOn is { } basedOn && AgencyRoleNames.IsDefaultKey(basedOn) ? Defaults(basedOn) : NoGrants
+            ? row.BasedOn is { } basedOn && AgencyRoleNames.IsDefaultKey(basedOn) ? CopyOf(basedOn, role) : NoGrants
             : Defaults(role);
+
+    private static IReadOnlyDictionary<string, PermissionScope> CopyOf(string basedOn, string role)
+        => Defaults(basedOn).Where(g => RolePermissions.CanHold(role, g.Key)).ToDictionary(g => g.Key, g => g.Value, StringComparer.Ordinal);
 
     /// <summary>
     /// The default grants <paramref name="row"/> was last saved against, as stored (roadmap 1.3R, R9): what its

@@ -391,6 +391,22 @@ public sealed class AgencyRoleRequestsTests : IDisposable
             (await RoleMessagesAsync("PermissionsChanged")).Single());
     }
 
+    /// <summary>3.3 D18: one role alone opens a sealed record, so a copy of it goes back to the rest of its default.</summary>
+    [Fact]
+    public async Task A_copy_of_the_custodians_role_is_reset_without_what_that_role_alone_can_hold()
+    {
+        var custodians = RoleGrants.Held(RoleNames.CustodianOfRecords, null).Keys.ToList();
+        Assert.Contains(Permissions.RestrictedSealed, custodians);
+        var rest = custodians.Except([Permissions.RestrictedSealed]).ToArray();
+        await AdminAlsoHoldsAsync(rest);
+        var made = await Send(new CreateAgencyRoleCommand("Court clerk", null, RoleNames.CustodianOfRecords,
+            [new RoleGrantInput(Permissions.IncidentRead, "agency")], true));
+
+        await Send(new ResetAgencyRoleCommand(made.Role, made.Version, ConfirmRestrictedAccess: true));
+
+        Assert.Equal(rest.Order(), RoleGrants.Held(made.Role, await RowAsync(made.Role)).Keys.Order());
+    }
+
     private async Task AdminAlsoHoldsAsync(params string[] permissions)
     {
         var admin = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Admin);

@@ -24,6 +24,7 @@ using Modules.Records.Application.Names.Organizations.Contacts;
 using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.Restrictions;
@@ -83,9 +84,19 @@ public sealed partial class SealedRecordTests
         Assert.Null(seen.DuplicateCandidateId);
         Assert.DoesNotContain(seen.Evidence, e => whole.Evidence.Any(w => w.Code == e.Code));
 
-        // The queue is everybody's: put back by somebody who does not see why, the pair stays on it.
+        // The queue is everybody's, so whoever is not shown the pair neither sets it aside nor puts it back by an id noted before.
+        async Task NotFoundAsync(IRequest request) =>
+            Assert.Equal("duplicate.not-found", (await Assert.ThrowsAsync<DomainException>(() => Send(request))).Code);
+        await NotFoundAsync(new ReopenNameDuplicateCommand(pair.Id));
+        AsCustodian();
         await Send(new ReopenNameDuplicateCommand(pair.Id));
-        Assert.Single(await QueueAsync());
+        AsReader();
+        await NotFoundAsync(new DismissNameDuplicateCommand(pair.Id));
+        // The one they are shown is theirs to set aside, and put back it is matched on everything again.
+        var shown = Assert.Single(await QueueAsync());
+        await Send(new DismissNameDuplicateCommand(shown.Id));
+        await Send(new ReopenNameDuplicateCommand(shown.Id));
+        Assert.Equal(shown.Id, Assert.Single(await QueueAsync()).Id);
         AsCustodian();
         Assert.Equal(2, (await QueueAsync()).Count);
 

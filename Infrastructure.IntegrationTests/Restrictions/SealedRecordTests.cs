@@ -30,6 +30,7 @@ using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameProfile;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Vehicles;
@@ -413,6 +414,60 @@ public sealed partial class SealedRecordTests : MasterIndexHarness
         // Another record of the type is still found, and what the page does show of the row still finds it.
         Assert.Contains(await RowsAsync(new(RecordType: RestrictableRecordTypes.Arrest)), r => r.AggregateId == other.Id);
         Assert.Contains(await RowsAsync(new(UserId: Custodian)), r => stamped.Contains(r.Id));
+    }
+
+    /// <summary>
+    /// Beside roadmap 1.27: while a victim's pseudonym is in force, a reader who does not hold <c>records.pseudonym</c> is shown every name's
+    /// rows alike. A filter or an order that left out the row of a detail learned from a sealed record would say which name has one.
+    /// </summary>
+    [Fact]
+    public async Task No_filter_of_the_audit_log_tells_which_name_a_sealed_record_told_of()
+    {
+        AsAuthor();
+        var incident = await CreateIncidentAsync();
+        await OnReportAsync(incident, "HOLLAND", "VERA", "Victim");
+        Guid victim;
+        await using (var db = CreateDb())
+            victim = await db.NameInvolvements.Where(i => i.OwnerId == incident).Select(i => i.Id).SingleAsync();
+        await Send(new RecordVictimPseudonymCommand(victim, "V.H.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var people = new List<(Guid Id, long Number)>();
+        foreach (var first in new[] { "OTTO", "IRIS" })
+        {
+            var person = await OnReportAsync(await CreateIncidentAsync(), "MARLOW", first, "Witness");
+            var arrest = await ArrestOfAsync(person);
+            await Send(new SaveNameAliasCommand(person, null, null, "QUILLFEATHER", first, null, InvolvementOwnerTypes.Arrest, arrest.Id));
+            people.Add((person, await NumberOfNameAsync(person)));
+            if (people.Count == 1)
+                await SealAsync(RestrictableRecordTypes.Arrest, arrest.Id);
+        }
+
+        ActAs(Reader, AgencyA);
+        ActWith(AllButTheCustodians.Except([Permissions.RecordsPseudonym]).ToHashSet());
+        async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(AuditLogSearchRequest asked) =>
+            (await Send(new GetJurisdictionAuditLogsQuery(asked with { PageSize = 200 }))).Items;
+        async Task<(int OfSealed, int OfOpen)> CountedAsync(Func<int, AuditLogSearchRequest> asked)
+        {
+            var counts = new List<int>();
+            for (var i = 0; i < people.Count; i++)
+                counts.Add((await RowsAsync(asked(i))).Count(r => r.AggregateId == people[i].Id));
+            return (counts[0], counts[1]);
+        }
+        var plain = await CountedAsync(_ => new());
+        Assert.True(plain.OfSealed > 1);
+        Assert.Equal(plain.OfSealed, plain.OfOpen);
+        var action = (await RowsAsync(new())).First(r => r.AggregateId == people[0].Id).ActionType;
+        foreach (var asked in new Func<int, AuditLogSearchRequest>[]
+                 {
+                     _ => new(RecordType: AuditSubjects.Name), i => new(RecordNumber: people[i].Number),
+                     i => new(RecordNumber: people[i].Number, SubjectRecordType: AuditSubjects.Name),
+                     _ => new(SortField: AuditLogSortFields.RecordType), _ => new(SortField: AuditLogSortFields.EventType),
+                     _ => new(SortField: AuditLogSortFields.ActionType, SortDescending: false),
+                 })
+            Assert.Equal(plain, await CountedAsync(asked));
+        var byAction = await CountedAsync(_ => new(ActionType: action));
+        Assert.Equal(byAction.OfOpen, byAction.OfSealed);
+        // The sealed arrest's own rows are still found by none of them.
+        Assert.DoesNotContain(await RowsAsync(new(RecordType: RestrictableRecordTypes.Arrest)), r => r.RecordType == AuditLogQueryExecutor.SealedRecordType);
     }
 
     /// <summary>Opening one, and being refused one, are recorded as for any restricted record, by the permission that opens it.</summary>
