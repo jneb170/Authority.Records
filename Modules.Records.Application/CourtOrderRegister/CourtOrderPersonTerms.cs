@@ -91,12 +91,12 @@ internal sealed partial class CourtOrderPersonTerms
         // where to look first, so one text has no more of them than a decision can take.
         var plain = text.Replace('@', ' ');
         var anybodys = ReleaseSpanFinder.Find(plain, _state, [], []).Select(s => (s.Start, s.Length)).ToHashSet();
-        // "Reyes-2026-00000001" fits a VIN's pattern: whatever a mark is of anybody, their name in it makes it theirs.
+        // "Reyes-2026-00000001" fits a VIN's pattern, and a run of digits that holds their number can pass for a card's: whatever a mark is of
+        // anybody, their name or number in it makes it theirs.
         var names = anybodys.Count == 0 ? [] : _terms.SelectMany(ReleaseSpanFinder.TermPatterns).ToList();
-        var own = _identifiers.Select(i => Digits(i.Value)).Where(d => d.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var theirs = ReleaseSpanFinder.Find(plain, _state, _terms, _identifiers)
-            .Where(s => !anybodys.Contains((s.Start, s.Length)) || own.Contains(Digits(text.Substring(s.Start, s.Length)))
-                || ReleaseSpanFinder.FoldApostrophes(plain.Substring(s.Start, s.Length)) is var marked && names.Any(n => n.IsMatch(marked)))
+            .Where(s => !anybodys.Contains((s.Start, s.Length)) || ReleaseSpanFinder.FoldApostrophes(plain.Substring(s.Start, s.Length)) is var marked
+                && (names.Any(n => n.IsMatch(marked)) || ReleaseSpanFinder.HoldsRecorded(marked, _identifiers)))
             .Select(s => new CourtOrderTextSpan(s.Start, s.Length)).Take(CourtOrderTexts.MaxSpans / 2).ToList();
         if (theirs.Count == 0)
             return [];
@@ -118,8 +118,6 @@ internal sealed partial class CourtOrderPersonTerms
 
     [GeneratedRegex(@"[\p{L}\p{M}\p{N}'’-]+")]
     private static partial Regex Words();
-
-    private static string Digits(string value) => string.Concat(value.Where(char.IsLetterOrDigit));
 
     /// <summary>The name as the order writes it, "Last, First Middle" or "First Middle Last", and its words.</summary>
     private void AddSubject(string? name)
