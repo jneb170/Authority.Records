@@ -858,7 +858,7 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         var options = new DbContextOptionsBuilder<SqliteTestAppDbContext>().UseSqlite(_connection).AddInterceptors(retiring).Options;
         await using (var db = new SqliteTestAppDbContext(options, _tenant, new TestDomainEventDispatcher()))
         {
-            var stale = await Assert.ThrowsAsync<DomainException>(() => new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new NoSeparation(), new AdminUser())
+            var stale = await Assert.ThrowsAsync<DomainException>(() => new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new NoSeparation(), new NoRoleAssignments(), new AdminUser())
                 .Handle(new ImportAgencyConfigurationCommand(document, document.Sections, preview.BaseFingerprint, false), CancellationToken.None));
             Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
         }
@@ -901,7 +901,7 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         Modules.Records.Application.Roles.ISeparationOfDuties? separation = null)
     {
         await using var db = CreateContext();
-        return await new PreviewAgencyConfigurationImportHandler(db, _tenant, new DefaultRoles(), separation ?? new NoSeparation(), user ?? new AdminUser())
+        return await new PreviewAgencyConfigurationImportHandler(db, _tenant, new DefaultRoles(), separation ?? new NoSeparation(), new NoRoleAssignments(), user ?? new AdminUser())
             .Handle(new PreviewAgencyConfigurationImportQuery(document, changeStateAndTimeZone), CancellationToken.None);
     }
 
@@ -910,7 +910,7 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         ICurrentUserContext? user = null, Modules.Records.Application.Roles.ISeparationOfDuties? separation = null)
     {
         await using var db = CreateContext();
-        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), separation ?? new NoSeparation(), user ?? new AdminUser())
+        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), separation ?? new NoSeparation(), new NoRoleAssignments(), user ?? new AdminUser())
             .Handle(new ImportAgencyConfigurationCommand(document, sections ?? document.Sections, fingerprint, changeStateAndTimeZone), CancellationToken.None);
     }
 

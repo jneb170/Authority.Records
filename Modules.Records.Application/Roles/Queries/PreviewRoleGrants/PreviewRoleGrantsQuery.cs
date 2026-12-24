@@ -141,7 +141,7 @@ public sealed class PreviewRoleGrantsHandler(
             given ?? current!,
             // A set given for a role is a change to it, so only what it widens is a grant (D37).
             given is null ? null : current,
-            roles.ScopesGrantedBy(agencyId, currentUser.IsInRole),
+            roles.ScopesGrantedBy(agencyId, currentUser.HoldsRoleForGood),
             modules,
             unitNames,
             await separation.ReadAsync(agencyId, cancellationToken),

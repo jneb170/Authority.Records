@@ -97,6 +97,8 @@ public sealed class UserRoleStoreTests : IDisposable
         Assert.Equal("UserNotFound", Assert.Single(await Store().SetRolesAsync(Guid.NewGuid(), [], [RoleNames.Officer])).Code);
     }
 
+    private static readonly DateOnly Today = new(2026, 12, 14);
+
     private IUserRoleStore Store() => _provider.GetRequiredService<IUserRoleStore>();
 
     [Fact]
@@ -111,12 +113,12 @@ public sealed class UserRoleStoreTests : IDisposable
         await CreateUserAsync("south@example.com", South, [RoleNames.Records]);
         await CreateUserAsync("foreign@example.com", North, [RoleNames.Records], jurisdiction: OtherJurisdiction);
 
-        var holders = await Store().GetRoleHoldersAsync(North, RoleNames.Records);
+        var holders = await Store().GetRoleHoldersAsync(North, RoleNames.Records, Today);
 
         Assert.Equal(new[] { home, member, inactive, visitor }.Order(), holders.Select(h => h.UserId).Order());
         Assert.All(holders, h => Assert.Equal("First Last", h.Name));
-        Assert.Empty(await Store().GetRoleHoldersAsync(North, RoleNames.Dispatcher));
-        Assert.Empty(await Store().GetRoleHoldersAsync(Guid.NewGuid(), RoleNames.Records));
+        Assert.Empty(await Store().GetRoleHoldersAsync(North, RoleNames.Dispatcher, Today));
+        Assert.Empty(await Store().GetRoleHoldersAsync(Guid.NewGuid(), RoleNames.Records, Today));
     }
 
     [Fact]

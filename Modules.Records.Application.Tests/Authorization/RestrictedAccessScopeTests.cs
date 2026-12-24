@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Roles;
+using Modules.Records.Application.Tests.Roles;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -241,12 +242,12 @@ public sealed class RestrictedAccessScopeTests
         var roles = new SupervisorJuvenileAtUnit();
         var supervisor = new UserRoleAccount(Guid.NewGuid(), Guid.NewGuid(), Agency, IsActive: true, [RoleNames.Supervisor], [Agency]);
 
-        var given = UserRoleAssignmentRule.RestrictedAccessGiven(roles, supervisor, [(RoleNames.Records, Agency)]);
+        var given = UserRoleAssignmentRule.RestrictedAccessGiven(roles, supervisor, [(RoleNames.Records, Agency)], RoleDays.ForGood(new AgencyDays()));
 
         Assert.Contains($"{Permissions.RestrictedJuvenile} at agency scope (you hold it at unit)", given);
         // As before for one the assigner does not hold at all, and nothing for an officer's role, which holds none.
         Assert.Contains(Permissions.WarrantConfidential, given);
-        Assert.Empty(UserRoleAssignmentRule.RestrictedAccessGiven(roles, supervisor, [(RoleNames.Officer, Agency)]));
+        Assert.Empty(UserRoleAssignmentRule.RestrictedAccessGiven(roles, supervisor, [(RoleNames.Officer, Agency)], RoleDays.ForGood(new AgencyDays())));
     }
 
     /// <summary>The default roles, but the Supervisor holds <c>restricted.juvenile</c> at unit scope.</summary>

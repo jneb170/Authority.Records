@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Tests.Roles;
 using Shared.Infrastructure;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
@@ -33,6 +34,7 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
         services.AddHttpContextAccessor();
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
+        services.AddSingleton<IUserOrganization>(new AgencyDays());
         services.AddSingleton<IAgencyRolePermissions>(_roles);
         services.AddScoped<ICaseAssigneeDirectory, CaseAssigneeDirectory>();
         _provider = services.BuildServiceProvider();
@@ -66,7 +68,7 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
     [Fact]
     public async Task A_role_of_the_agencys_own_that_works_cases_holds_them_there_and_nowhere_else()
     {
-        // Roadmap 1.3R, R16: case.work decides, whoever made the role. Nobody can be given such a role before PR 5b; the read is ready.
+        // Roadmap 1.3R, R16: case.work decides, whoever made the role.
         var reserve = await CreateUserAsync("Rae", "Reserve", AgencyA, ReserveDetective);
         var elsewhere = await CreateUserAsync("Eli", "Elsewhere", AgencyB, ReserveDetective);
         var dispatcher = await CreateUserAsync("Dee", "Dispatch", AgencyA, RoleNames.Dispatcher);
