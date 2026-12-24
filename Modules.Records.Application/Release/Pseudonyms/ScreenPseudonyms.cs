@@ -254,7 +254,7 @@ internal sealed partial class ScreenPseudonyms
 
     /// <summary>
     /// The incidents whose pseudonyms a record's people and text are shown under: an incident itself, or the incidents an
-    /// arrest or a field contact is linked to (a field contact's linked arrests' too), whatever the caller can see (the prints read
+    /// arrest or a field contact is linked to (a field contact's linked arrests' and citations' too), whatever the caller can see (the prints read
     /// them the same way). A citation's own screens keep
     /// the true name (the owner's ruling of 6 December 2026), so a citation gives none.
     /// </summary>
@@ -263,7 +263,7 @@ internal sealed partial class ScreenPseudonyms
     {
         InvolvementOwnerTypes.Incident => [ownerId],
         InvolvementOwnerTypes.Arrest => (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [ownerId], cancellationToken))[ownerId].Cast<Guid?>().ToList(),
-        // Those a field contact is linked to, and those of the arrests it is linked to (roadmap 1.17; FieldContactPseudonyms).
+        // Those a field contact is linked to, and those of the arrests and citations it is linked to (roadmap 1.17; FieldContactPseudonyms).
         FieldContact.RecordType => (await PrintPseudonyms.IncidentsOfContactsAsync(db, [ownerId], cancellationToken))[ownerId].Cast<Guid?>().ToList(),
         _ => [],
     };
@@ -363,6 +363,11 @@ internal sealed partial class ScreenPseudonyms
             : titles.ToDictionary(t => t.Key, t => screens.For(incidentsOf.GetValueOrDefault(t.Key, [])).Text(t.Value) ?? t.Value);
     }
 
+    /// <summary><see cref="TitlesAsync"/> for one narrative, whose title a refusal quotes.</summary>
+    public static async Task<string> TitleAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid narrativeId, string title, CancellationToken cancellationToken) =>
+        (await TitlesAsync(db, user, new Dictionary<Guid, string> { [narrativeId] = title }, cancellationToken))[narrativeId];
+
     /// <summary>
     /// <see cref="IncidentsOfNarrativeAsync"/> for several narratives at once, so a list screens each by every record it
     /// is on, as its save does.
@@ -439,7 +444,7 @@ internal sealed partial class ScreenPseudonyms
     /// report) carry the incident's, which this moves too (<see cref="IncidentEntryVersions"/>, the owner's ruling of
     /// 7 December 2026 on #579, question 1): without it such a form could send back the screened text, which would then be
     /// saved, or no name id for the hidden person, which would then unlink them (<see cref="HidesPersonAsync"/> no longer
-    /// hides anyone). The field contacts linked to the incident, or to an arrest on it, are shown under its pseudonyms too and are
+    /// hides anyone). The field contacts linked to the incident, or to an arrest or a citation on it, are shown under its pseudonyms too and are
     /// moved for the same reason (roadmap 1.17 PR 4b), and so are the custody records of its arrests that name a juvenile's relatives. A save that sends no version is not checked; the incident's details command, which no screen sends,
     /// carries none.
     /// </summary>
@@ -456,11 +461,14 @@ internal sealed partial class ScreenPseudonyms
                 .Where(l => l.IncidentId == incidentId).Select(l => l.ArrestId).ToListAsync(cancellationToken))
             .Distinct()
             .ToList();
-        // The contacts linked to the incident or to one of them. Whatever this caller can read, as the narratives below: a form someone
-        // else loaded may be on a contact they cannot.
+        var citations = await db.IncidentCitationLinks.AsNoTracking()
+            .Where(l => l.IncidentId == incidentId).Select(l => l.CitationId).ToListAsync(cancellationToken);
+        // The contacts linked to the incident, to one of them or to a citation on it. Whatever this caller can read, as the narratives
+        // below: a form someone else loaded may be on a contact they cannot.
         foreach (var contact in await db.FieldContacts.ReadToDecide(access)
                      .Where(c => c.Links.Any(l => (l.RecordType == InvolvementOwnerTypes.Incident && l.RecordId == incidentId)
-                         || (l.RecordType == InvolvementOwnerTypes.Arrest && arrests.Contains(l.RecordId))))
+                         || (l.RecordType == InvolvementOwnerTypes.Arrest && arrests.Contains(l.RecordId))
+                         || (l.RecordType == InvolvementOwnerTypes.Citation && citations.Contains(l.RecordId))))
                      .ToListAsync(cancellationToken))
             contact.MarkContentChanged();
         // A juvenile's custody record names their parent, who can be the victim (post-MVP item 6).

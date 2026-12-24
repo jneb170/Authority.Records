@@ -1,4 +1,3 @@
-using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -20,7 +19,7 @@ public sealed class GetLockTakeoverNoticeHandler(
     IUserLookupService users)
     : IRequestHandler<GetLockTakeoverNoticeQuery, LockTakeoverNoticeDto?>
 {
-    private const string LockOverridden = "LockOverridden";
+    private const string LockOverridden = LockTakeoverRows.ActionType;
     private const string LockAcquired = "LockAcquired";
 
     public async Task<LockTakeoverNoticeDto?> Handle(GetLockTakeoverNoticeQuery request, CancellationToken cancellationToken)
@@ -60,7 +59,7 @@ public sealed class GetLockTakeoverNoticeHandler(
         foreach (var takeover in takeovers)
         {
             if (takeover.UserId is not { } takenBy
-                || !TryReadPayload(takeover.Payload, out var previousHolder, out var reason)
+                || !LockTakeoverRows.TryRead(takeover.Payload, out var previousHolder, out var reason)
                 || previousHolder != me)
                 continue;
 
@@ -90,25 +89,5 @@ public sealed class GetLockTakeoverNoticeHandler(
         }
 
         return null;
-    }
-
-    private static bool TryReadPayload(string payload, out Guid previousHolder, out string reason)
-    {
-        previousHolder = Guid.Empty;
-        reason = string.Empty;
-        try
-        {
-            using var doc = JsonDocument.Parse(payload);
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("PreviousHolderUserId", out var holder) || !holder.TryGetGuid(out previousHolder))
-                return false;
-            if (root.TryGetProperty("Reason", out var r) && r.ValueKind == JsonValueKind.String)
-                reason = r.GetString() ?? string.Empty;
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
     }
 }
