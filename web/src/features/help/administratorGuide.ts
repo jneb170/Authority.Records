@@ -134,16 +134,13 @@ export const administratorGuide: Guide = {
       id: 'added-fields',
       title: 'Add your own fields to incident reports',
       intro:
-        'Officers cannot fill these in yet, and no report shows or prints them. For now you can set them up and try them.',
+        'For now the menu shows Added fields only on the demo. Officers cannot fill these in yet, and no report shows or prints them. For now you can set them up and try them.',
       steps: [
         'Choose **Added fields**. Use a field the report already has when there is one.',
         'Choose **Add a field**. Enter a **Name**, answer **What kind of answer?** and **Who is it about?**, then choose **Save, switched off**.',
         'Choose **Preview and switch on** beside the field, try an answer, then choose **Switch on**.',
       ],
-      notes: [
-        'Never put a person’s name in a field’s name or its line of help.',
-        'Where the screen says the fields are not available for your agency yet, wait for a later release.',
-      ],
+      notes: ['Never put a person’s name in a field’s name or its line of help.'],
     },
     {
       id: 'switch-modules',
