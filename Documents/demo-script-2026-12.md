@@ -138,7 +138,7 @@ Q&A cheat sheet (six likely questions):
    now: 1 draft report not yet submitted, 2 reports waiting for first review".
 6. **Analytics** (catalog link or sidebar), 30 seconds: tiles for the last 7 days, each with prior period, last
    year, "How this is counted" and "See the report": 6 incidents entered, 1 violent crime offense, 2 property, 1
-   other, 3 arrests, 3 citations, 7 open cases, 1 with no recent activity. The **Activity map** lists 12 records with
+   other, 6 arrests, 3 citations, 7 open cases, 1 with no recent activity. The **Activity map** lists 15 records with
    coordinates; on the local demo it says "This jurisdiction has no map key, so the records are listed without a
    map". I did not see the live site: look before the showing, and if it is a list, say the map needs a key.
    *Why:* the same counts as the reports, at a glance.
@@ -249,7 +249,7 @@ Q&A cheat sheet (six likely questions):
 3. Press **Accept and next** (or the A key). A draft report is started and the next call opens. Press **Open incident** in the message
    and show **Dispatch** on the report: the call, and "Started from a message of Northline CAD". It can be undone.
    Accept or reject as many as you like: below three, the simulator sends more within a minute.
-4. **Interfaces** in the sidebar (a visitor looks and changes nothing): one connection that is live and one in test. The one in test has
+4. **Interfaces** in the sidebar (a visitor looks and changes nothing): two connections that are live, to dispatch and to the jail (step 16), and one in test. The one in test has
    **2 messages held**: open **Messages**, where one card says why, a call type nobody has matched. *Why:* a code nobody knows is held for
    a person, never guessed, and a test never reaches live records.
 5. Optional, as the demo admin, +4 min: connect it from nothing. **Interfaces** → **Add a connection** → **Northline CAD (simulated)** → a

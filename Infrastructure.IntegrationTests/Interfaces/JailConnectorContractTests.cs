@@ -20,6 +20,9 @@ public abstract class JailContractTests : InterfaceConnectorContract
     protected static readonly DateTimeOffset Now = new(2026, 12, 23, 18, 0, 0, TimeSpan.Zero);
     protected static readonly InterfaceSecretText Agreed = new("kT7wQ2mZ9xR4vB6nL8pJ3hF5dS1gY0cA"u8.ToArray());
 
+    /// <summary>The time at both ends.</summary>
+    protected StoppedClock Clock { get; } = new(Now);
+
     protected abstract CountyJail Jail { get; }
 
     protected override InterfaceSendContext Context(Guid connectionId) => new(connectionId, Guid.NewGuid(), TimeSpan.FromSeconds(30)) { Secret = Agreed };
@@ -102,6 +105,11 @@ public abstract class JailContractTests : InterfaceConnectorContract
 
         Assert.Equal([(first.RecordKey, Now), (other.RecordKey, Now)], Jail.ToBook(connection).Select(a => (a.Record, a.TakenAt)));
         Assert.Empty(Jail.ToBook(Guid.NewGuid()));
+
+        // A correction that comes later does not start the wait again.
+        Clock.Now = Now.AddMinutes(1);
+        await Sender.SendAsync(first with { Sequence = 2, MessageId = Guid.NewGuid() }, Context(connection), CancellationToken.None);
+        Assert.Equal(Now, Jail.ToBook(connection).Single(a => a.Record == first.RecordKey).TakenAt);
 
         await Sender.SendAsync(Cancels(other, 2), Context(connection), CancellationToken.None);
         Assert.Equal([first.RecordKey], Jail.ToBook(connection).Select(a => a.Record));
@@ -190,7 +198,7 @@ public sealed class CountyJailConnectorContractTests : JailContractTests
     protected override CountyJail Jail => _connector!.Jail;
 
     protected override IInterfaceSender CreateSender(ILoggerFactory logs) =>
-        _connector = new CountyJailConnector(new InterfaceFileReader(), new StoppedClock(Now), logs.CreateLogger<CountyJailConnector>());
+        _connector = new CountyJailConnector(new InterfaceFileReader(), Clock, logs.CreateLogger<CountyJailConnector>());
 
     [Fact]
     public async Task A_jail_told_not_to_answer_answers_nothing_until_it_is_told_to()
@@ -279,18 +287,18 @@ public sealed class CountyJailConnectorContractTests : JailContractTests
 /// <summary>The connector to a real jail passes the same contract over a real TLS connection, to a server of the test's on this machine.</summary>
 public sealed class JailHttpsConnectorContractTests : JailContractTests, IDisposable
 {
-    private readonly CountyJail _jail = new(new StoppedClock(Now));
+    private CountyJail? _jail;
     private JailServer? _server;
 
     public override Type ConnectorType => typeof(JailHttpsConnector);
 
-    protected override CountyJail Jail => _jail;
+    protected override CountyJail Jail => _jail ??= new CountyJail(Clock);
 
     protected override IInterfaceSender CreateSender(ILoggerFactory logs)
     {
-        _server = new JailServer(request => _jail.Line(base.Context(Guid.Parse(request.Headers.GetValues(InterfaceRequestSignature.ConnectionHeader).Single()))));
+        _server = new JailServer(request => Jail.Line(base.Context(Guid.Parse(request.Headers.GetValues(InterfaceRequestSignature.ConnectionHeader).Single()))));
         return new JailHttpsConnector(
-            new ApprovedAddressHandlers((_, _) => Task.FromResult<IPAddress[]>([IPAddress.Loopback]), _server.Trusted), new InterfaceFileReader(), new StoppedClock(Now), logs.CreateLogger<JailHttpsConnector>());
+            new ApprovedAddressHandlers((_, _) => Task.FromResult<IPAddress[]>([IPAddress.Loopback]), _server.Trusted), new InterfaceFileReader(), Clock, logs.CreateLogger<JailHttpsConnector>());
     }
 
     protected override InterfaceSendContext Context(Guid connectionId)
@@ -309,8 +317,10 @@ public sealed class JailHttpsConnectorContractTests : JailContractTests, IDispos
     public void Dispose() => _server?.Dispose();
 }
 
-/// <summary>A clock that stands still.</summary>
-internal sealed class StoppedClock(DateTimeOffset now) : TimeProvider
+/// <summary>A clock that stands still until a test moves it.</summary>
+public sealed class StoppedClock(DateTimeOffset now) : TimeProvider
 {
-    public override DateTimeOffset GetUtcNow() => now;
+    public DateTimeOffset Now { get; set; } = now;
+
+    public override DateTimeOffset GetUtcNow() => Now;
 }

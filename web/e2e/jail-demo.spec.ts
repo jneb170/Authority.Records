@@ -10,6 +10,19 @@ import { answer, retire, setUp } from './interfaceHelpers';
 
 const seeded = 'County Jail';
 
+/** Flow C's own connection until it is retired. One left behind by a failure would stay live and in trouble for every test after it. */
+let leftLive: string | undefined;
+test.afterEach(async ({ page }) => {
+  if (!leftLive) return;
+  const path = `/api/v1/interfaces/connections/${leftLive}`;
+  leftLive = undefined;
+  const { version } = (await (await page.request.get(path)).json()) as { version: number };
+  await page.request.post(`${path}/retire`, {
+    headers: await antiforgery(page),
+    data: { expectedVersion: version },
+  });
+});
+
 test('shows a visitor the arrest the jail was sent and booked, and the one held back with its reason', async ({
   page,
 }) => {
@@ -54,6 +67,7 @@ test('says that the jail stopped answering, keeps what waits, and sends it once 
   await setUp(page, 'County Jail (simulated)', name);
   const connection = page.url();
   const connectionId = new URL(connection).pathname.split('/').at(-1) ?? '';
+  leftLive = connectionId;
   await page.getByRole('button', { name: 'Start testing' }).click();
   await expect(page.getByText(`${name} is in test.`, { exact: false })).toBeVisible();
   const sending = page.getByRole('region', { name: 'How records are sent' });
@@ -74,6 +88,8 @@ test('says that the jail stopped answering, keeps what waits, and sends it once 
   await page.getByRole('button', { name: 'Save the draft' }).click();
   await expect(page.getByText('Version 1 is saved as a draft.', { exact: false })).toBeVisible();
   await answer(page, 'Put version 1 live', 'Put version 1 live?', 'Put it live');
+  // Leaving the page before it is said would take the request along, and nothing would ever be sent.
+  await expect(page.getByText('Version 1 is live.', { exact: false })).toBeVisible();
   await page.goto(connection);
   await answer(page, 'Turn on', `Turn on ${name}?`);
   await expect(page.getByText(`${name} is on.`)).toBeVisible();
@@ -105,13 +121,15 @@ test('says that the jail stopped answering, keeps what waits, and sends it once 
       .filter({ hasText: arrestNum })
       .filter({ has: page.getByText('Sent', { exact: true }) });
   await expect(async () => {
-    await page.goto('/app/admin/interfaces/messages');
+    await page.goto(`/app/admin/interfaces/messages?connection=${connectionId}`);
     await expect(page.getByText('The other system is not answering', { exact: false })).toHaveCount(1, {
       timeout: 3_000,
     });
   }).toPass({ timeout: 90_000 });
   await page.goto(`/app/admin/interfaces/ledger?connection=${connectionId}`);
   await expect(page.getByRole('heading', { level: 1, name: 'What was sent' })).toBeVisible();
+  // The lines are there before it is said that none of them is "Sent".
+  await expect(page.getByRole('row').filter({ hasText: 'Not confirmed' }).first()).toBeVisible();
   for (const arrestNum of arrestNums) {
     await expect(sentLine(arrestNum)).toHaveCount(0);
   }
@@ -130,5 +148,6 @@ test('says that the jail stopped answering, keeps what waits, and sends it once 
 
   await page.goto(connection);
   await retire(page, name);
+  leftLive = undefined;
   noErrors();
 });

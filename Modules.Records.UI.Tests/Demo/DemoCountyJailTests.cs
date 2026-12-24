@@ -143,7 +143,11 @@ public sealed class DemoCountyJailTests(DemoInterfacesTests.CallingHost host) : 
         await host.SendAsAsync(admin, new TurnOffInterfaceRuleCommand(jail, rule.Id, rule.Revision));
         await host.SendAsAsync(admin, new ActivateInterfaceConnectionCommand(jail, await VersionAsync(admin, jail)));
         var arrests = await ArrestCountAsync();
+        // The agency's list of jails is its own by then: a start neither misses the county's nor puts it back.
+        await RenameJailAsync("CollinCounty", "Moved");
         await StartAgainAsync();
+        Assert.Equal(1, await RenameJailAsync("Moved", "CollinCounty"));
+        Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("could not set up the simulated jail", StringComparison.Ordinal));
         Assert.DoesNotContain((await host.SendAsAsync(admin, new GetInterfaceRulesQuery(jail))).Rules, r => r.Status == InterfaceRuleStatus.Live);
         await host.SendAsAsync(admin, new RetireInterfaceConnectionCommand(jail, await VersionAsync(admin, jail)));
         await StartAgainAsync();
@@ -258,6 +262,9 @@ public sealed class DemoCountyJailTests(DemoInterfacesTests.CallingHost host) : 
          join name in db.Names.IgnoreQueryFilters() on arrest.NameId equals name.Id
          where name.LastOrBusinessName == lastName
          select arrest.Id).SingleAsync());
+
+    private Task<int> RenameJailAsync(string from, string to) => InScopeAsync(db => db.PicklistItems.IgnoreQueryFilters()
+        .Where(p => p.PicklistType == PicklistTypes.BookingFacility && p.Value == from).ExecuteUpdateAsync(u => u.SetProperty(p => p.Value, to)));
 
     private Task<int> ArrestCountAsync() => InScopeAsync(db => db.Arrests.IgnoreQueryFilters().CountAsync());
 

@@ -48,13 +48,13 @@ internal static class DemoCountyJail
         (SentLastName, new DemoWarrantArrest(
             of => Person(of, SentLastName, "Tobias", of.ArrestedUtc.Date.AddYears(-34).AddMonths(-5)),
             HoursAgo: 1, "Evading Arrest on Foot", DemoOfficers.Chen,
-            "Arrested at Haggard Park on a warrant for evading arrest. Dispatch confirmed the warrant and he was identified by his driver license. " +
+            "Arrested at Haggard Park on a warrant for evading arrest. Dispatch confirmed the warrant and he gave his name and date of birth, which match it. " +
             "He was taken to the Collin County Jail without incident.",
             ToTheCountyJail), null),
         (HeldBackLastName, new DemoWarrantArrest(
             of => Person(of, HeldBackLastName, "Roland", dateOfBirth: null),
             HoursAgo: 2, "Criminal Trespass", DemoOfficers.Ramirez,
-            "Arrested at Haggard Park on a warrant for criminal trespass, which gives no date of birth. He matched the photograph on the warrant and answered " +
+            "Arrested at Haggard Park on a warrant for criminal trespass, which gives no date of birth. He matched the description on the warrant and answered " +
             "to the name, but had no identification and gave two different dates of birth. He appears to be about thirty. His date of birth is left out " +
             "until it is confirmed. He was taken to the Collin County Jail.",
             ToTheCountyJail), EstimatedAge),
@@ -139,14 +139,14 @@ internal static class DemoCountyJail
                 .Select(c => (Guid?)c.Id).FirstOrDefaultAsync() is not { } id)
             return;
         var sender = sp.GetRequiredService<ISender>();
-        var facility = await CountyJailAsync(sender, db, agencyId);
         var rules = (await sender.Send(new GetInterfaceRulesQuery(id))).Rules;
         if (rules.All(r => r.WentLiveUtc is null))
         {
             var type = InterfaceMessageTypes.ArrestForBooking;
             if (rules.All(r => r.Status != InterfaceRuleStatus.Draft))
                 await sender.Send(new SaveInterfaceRuleDraftCommand(
-                    id, type.Key, type.Version, nameof(ArrestForBookingTrigger.Recorded), facility, HeldBackFields: [], ExpectedRevision: null));
+                    id, type.Key, type.Version, nameof(ArrestForBookingTrigger.Recorded), await CountyJailAsync(sender, db, agencyId), HeldBackFields: [],
+                    ExpectedRevision: null));
             var draft = (await sender.Send(new GetInterfaceRulesQuery(id))).Rules.Single(r => r.Status == InterfaceRuleStatus.Draft);
             await sender.Send(new PutInterfaceRuleLiveCommand(id, draft.Id, draft.Revision));
         }
