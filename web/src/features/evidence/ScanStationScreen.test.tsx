@@ -105,6 +105,11 @@ describe('ScanStationScreen', () => {
     await u.keyboard('E26-1077{Enter}');
     expect(await screen.findByText('Legal hold')).toBeInTheDocument();
     expect(scanned()[0]).toHaveTextContent('Main property room / General shelving');
+    // The server takes no time for it, so the act's time says to leave it blank, while the list has such a tag.
+    const note = /Leave it blank with a tag under a legal hold on the list\./;
+    expect(screen.getByText(note)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Remove tag E26-1077' }));
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 
   it('reads a pasted list of tags, one a line', async () => {

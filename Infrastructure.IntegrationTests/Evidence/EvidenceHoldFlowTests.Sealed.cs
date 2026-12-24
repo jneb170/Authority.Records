@@ -90,6 +90,49 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Empty(await ListedAsync(new(OnHold: true)));
     }
 
+    /// <summary>A report may carry other marks beside the seal, which open nothing; and the seal is read on every read, so a lifted one leaves nothing behind.</summary>
+    [Theory]
+    [InlineData(RecordRestrictions.Sealed)]
+    [InlineData(RecordRestrictions.Sealed | RecordRestrictions.Juvenile)]
+    [InlineData(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder)]
+    public async Task Another_mark_beside_the_seal_tells_no_more_and_a_lifted_seal_gives_all_of_it_back(RecordRestrictions marks)
+    {
+        var drop = await RoomAsync();
+        var (coat, knife) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
+        AsCommander();
+        var owner = await CreateNameAsync("Brooks", "Hannah");
+        var asked = (await AskAsync(Return, GiveBack with { RecipientNameId = owner }, coat.Item, knife.Item)).Id;
+        async Task<string> ReadAllAsync()
+        {
+            AsCustodian();
+            object?[] read =
+            [
+                await Send(new GetEvidenceItemQuery(coat.Item)), await Send(new GetEvidenceChainQuery(coat.Item)), await Send(new GetEvidenceHoldsQuery(coat.Item)),
+                await Send(new GetEvidenceItemsPageQuery(SortField: EvidenceListSortFields.Intake, SortDescending: false)), await ReadAsync(asked),
+                await Send(new GetEvidenceChainQuery(knife.Item)),
+            ];
+            return JsonSerializer.Serialize(read);
+        }
+        async Task<int> MaskedAsync()
+        {
+            AsRoomBoss();
+            return (await Send(new GetJurisdictionAuditLogsQuery(new() { PageSize = 200 }))).Items.Count(r => r.RecordType == AuditLogQueryExecutor.SealedRecordType);
+        }
+        var before = await ReadAllAsync();
+        Assert.Equal(0, await MaskedAsync());
+
+        await SaveAsync(db => db.Set<RestrictedRecord>().Add(new RestrictedRecord(coat.Incident, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, marks, Now)));
+        AsCustodian();
+        Assert.Equal(TagAndShelf, Told((await Send(new GetEvidenceItemQuery(coat.Item)))!));
+        Assert.Null(await Send(new GetEvidenceChainQuery(coat.Item)));
+        Assert.True((await ReadAsync(asked)).WordsWithheld);
+        Assert.NotEqual(0, await MaskedAsync());
+
+        await SaveAsync(db => db.Set<RestrictedRecord>().Single(r => r.RecordId == coat.Incident).Set(RecordRestrictions.None, Now));
+        Assert.Equal(before, await ReadAllAsync());
+        Assert.Equal(0, await MaskedAsync());
+    }
+
     /// <summary>A filter it answered to, or its place among the dates, would say what is not told of it.</summary>
     [Fact]
     public async Task The_list_finds_a_sealed_reports_item_by_what_is_told_of_it_and_by_nothing_else()
@@ -549,5 +592,33 @@ public sealed partial class EvidenceHoldFlowTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => PrintAsync(coat));
         AsCommander();
         Assert.Contains(coat.Tag, Words(await PrintAsync(coat)), StringComparison.Ordinal);
+    }
+
+    /// <summary>Who handed an item over prints its receipt though they see the item no more: not once its report is sealed.</summary>
+    [Fact]
+    public async Task Having_handed_a_sealed_reports_item_over_prints_no_receipt_of_it()
+    {
+        var drop = await RoomAsync();
+        var coat = await ShelvedItemAsync(drop);
+        InDirectory(Reader, RoleNames.Officer);
+        AsCustodian();
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedOut, [coat.Item], UserId: Reader, PurposeCode: "Court", DueOn: new DateOnly(2099, 1, 15)));
+        var byCustodian = new PrintEvidenceReceiptCommand([new EvidenceHandOffInput(coat.Item, (await ItemAsync(coat)).PendingHandOffEventId!.Value)]);
+        As(Reader, RoleNames.Officer);
+        await Send(new ConfirmEvidenceActCommand(coat.Item, byCustodian.HandOffs[0].EventId));
+        var toLab = Assert.Single((await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.HandedOver, [coat.Item],
+            Party: new EvidenceOutsidePartyInput("CrimeLaboratory", "Lab Clerk", null), PurposeCode: "LaboratoryAnalysis", DueOn: new DateOnly(2099, 1, 15)))).Items);
+        var byOfficer = new PrintEvidenceReceiptCommand([new EvidenceHandOffInput(coat.Item, toLab.EventId)]);
+        await Send(byOfficer);
+        AsCustodian();
+        await Send(byCustodian);
+        await SealAsync(coat.Incident);
+
+        AsCustodian();
+        Assert.Equal(LegalHoldCode, await CodeAsync(() => Send(byCustodian)));
+        As(Reader, RoleNames.Officer);
+        Assert.Equal(EvidenceItemRules.NotFoundMessage, (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(byOfficer))).Message);
+        AsCommander();
+        await Send(byOfficer);
     }
 }

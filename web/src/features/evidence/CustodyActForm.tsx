@@ -129,6 +129,8 @@ export interface CustodyActFormProps {
   item?: EvidenceItem | undefined;
   /** The act is recorded as happening now, and no time is asked for: the server takes none on an item under a legal hold. */
   isRecordedAsNow?: boolean | undefined;
+  /** Added under "When it happened", where the time is asked for and one of the items takes none. */
+  whenNote?: string | undefined;
   /** A location label scanned elsewhere (the scan station's tag field), chosen here when the act takes a location. */
   scannedLocation?: { code: string; at: number } | undefined;
   settings: AgencySettings;
@@ -149,6 +151,7 @@ export function CustodyActForm({
   target,
   item,
   isRecordedAsNow = false,
+  whenNote,
   scannedLocation,
   settings,
   onRecorded,
@@ -741,7 +744,7 @@ export function CustodyActForm({
                 <DateTimeField
                   id={id('when')}
                   label="When it happened"
-                  description={`Leave blank for now. In ${zone}.`}
+                  description={`Leave blank for now. In ${zone}.${whenNote ? ` ${whenNote}` : ''}`}
                   value={v.when ?? ''}
                   onChange={(x) => {
                     set('when', x);

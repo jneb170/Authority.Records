@@ -215,6 +215,12 @@ export function ScanStationScreen() {
               kinds={kinds}
               target={{ tags: tags.slice(0, maxPageSize) }}
               targetError={targetError}
+              // Kept for the other tags, whose act may be a late one: the server refuses a time for these alone, tag by tag.
+              whenNote={
+                lookups.some((l) => l.data?.tagOnly)
+                  ? 'Leave it blank with a tag under a legal hold on the list.'
+                  : undefined
+              }
               scannedLocation={scannedLocation}
               settings={settings}
               label="Record an act on the tags scanned"
