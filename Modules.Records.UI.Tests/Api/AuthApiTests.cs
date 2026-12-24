@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Tests.Api;
 
@@ -39,6 +42,73 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(officer.UserId, me.GetProperty("userId").GetGuid());
         Assert.Equal(ApiTestHost.AgencyA, me.GetProperty("agencyId").GetGuid());
         Assert.Contains(me.GetProperty("permissions").EnumerateArray(), p => p.GetString() == Permissions.IncidentWrite);
+        Assert.Equal([RoleNames.Officer], Strings(me, "roles"));
+        Assert.Equal([RoleNames.DisplayName(RoleNames.Officer)], Strings(me, "roleNames"));
+    }
+
+    private static string?[] Strings(JsonElement json, string property) =>
+        [.. json.GetProperty(property).EnumerateArray().Select(item => item.GetString())];
+
+    private async Task<JsonElement> MeAsync(ApiClient client)
+    {
+        var response = await client.GetAsync("/api/v1/auth/me");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+    }
+
+    [Fact]
+    public async Task A_role_given_or_taken_counts_at_the_next_request_of_the_same_session()
+    {
+        // Roadmap 1.3R, R12: the session's cookie still says Officer; what it may do follows the account.
+        var account = await host.CreateUserAsync(RoleNames.Officer);
+        await host.CreateUserAsync(RoleNames.Admin); // the role is there to give
+        using var client = await host.SignedInAsync(account);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/roles")).StatusCode);
+
+        // Straight through Identity, which ends no session, unlike the role writer.
+        await ChangeAsync(async (users, user) =>
+        {
+            Assert.True((await users.RemoveFromRoleAsync(user, RoleNames.Officer)).Succeeded);
+            Assert.True((await users.AddToRoleAsync(user, RoleNames.Admin)).Succeeded);
+        });
+        var me = await MeAsync(client);
+        Assert.Equal([RoleNames.Admin], Strings(me, "roles"));
+        Assert.Contains(Permissions.AdminRoles, Strings(me, "permissions"));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/roles")).StatusCode);
+        // A jurisdiction-level power is never a role's in an agency, whoever holds Admin there.
+        Assert.DoesNotContain(Strings(me, "permissions"), p => Permissions.IsJurisdictionLevel(p!));
+
+        await ChangeAsync(async (users, user) => Assert.True((await users.RemoveFromRoleAsync(user, RoleNames.Admin)).Succeeded));
+        me = await MeAsync(client);
+        Assert.Empty(Strings(me, "roles"));
+        Assert.Empty(Strings(me, "roleNames"));
+        Assert.Empty(Strings(me, "permissions"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/roles")).StatusCode);
+
+        async Task ChangeAsync(Func<UserManager<ApplicationUser>, ApplicationUser, Task> change)
+        {
+            using var scope = host.Services.CreateScope();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            await change(users, (await users.FindByIdAsync(account.UserId.ToString()))!);
+        }
+    }
+
+    [Fact]
+    public async Task A_role_is_shown_by_the_name_the_agency_gave_it_and_a_retired_one_not_at_all()
+    {
+        var agency = Guid.NewGuid();
+        await host.EnsureAgencyAsync(agency, name: "Naming Police", code: "NAM");
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        // Elsewhere the same role keeps its usual name.
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records));
+
+        var renamed = await admin.PutAsync($"/api/v1/roles/{RoleNames.Records}", new { expectedVersion = 0, name = "Front desk" });
+        Assert.True(renamed.IsSuccessStatusCode, await renamed.Content.ReadAsStringAsync());
+
+        Assert.Equal(["Front desk"], Strings(await MeAsync(clerk), "roleNames"));
+        Assert.Equal([RoleNames.Records], Strings(await MeAsync(clerk), "roles"));
+        Assert.Equal([RoleNames.DisplayName(RoleNames.Records)], Strings(await MeAsync(other), "roleNames"));
     }
 
     [Fact]

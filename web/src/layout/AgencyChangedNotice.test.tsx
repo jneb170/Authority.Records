@@ -56,6 +56,7 @@ function sessionIn(agency: typeof first): CurrentUser {
     displayName: 'Pat Officer',
     permissions: [],
     roles: [],
+    roleNames: [],
     isDemoUser: false,
     switchedOffModules: [],
     agencyId: agency.id,
