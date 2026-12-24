@@ -113,6 +113,11 @@ internal sealed partial class CourtOrderRemoval
                 _incidents[report.Incident] = lines = [];
             lines.Add(report.Line); // its report to the state is cut, and checked again
             MoveVersions(("Incidents", report.Incident), report.Line);
+            // The family violence section is saved by its own version: one read before the order must not put back what it took out.
+            var section = _tables["IncidentFamilyViolences"];
+            foreach (var row in await _tables.SelectAsync(section, section.Column("IncidentId"), [report.Incident], [], cancellationToken))
+                if (CourtOrderTables.ToGuid(row[0]) is var id && !_taken.Has(section.Name, id))
+                    MoveVersions((section.Name, id), report.Line);
         }
         await TakeFilingsOfPersonAsync(cancellationToken);
         await TakePacketsAsync(await PacketsNamingAsync(cancellationToken), cancellationToken);
@@ -421,11 +426,16 @@ internal sealed partial class CourtOrderRemoval
         }
 
         // What the family violence section says of whoever the suspect was (post-MVP item 7): of the person taken out, or, on a report of
-        // several, perhaps of them. Nothing there says whose it is, so it goes with either.
+        // several, perhaps of them. Nothing there says whose it is, so it goes with either. That somebody asked for an emergency order is among
+        // it: a magistrate issues one against a person who was arrested (Code of Criminal Procedure art. 17.292).
         if (report.WasOffender)
         {
             var section = _tables["IncidentFamilyViolences"];
-            string[] ofSuspect = [nameof(IncidentFamilyViolence.EarlierViolence), nameof(IncidentFamilyViolence.SuspectMilitary), nameof(IncidentFamilyViolence.MilitaryNoticeAtUtc)];
+            string[] ofSuspect =
+            [
+                nameof(IncidentFamilyViolence.EarlierViolence), nameof(IncidentFamilyViolence.OrderRequestedBy),
+                nameof(IncidentFamilyViolence.SuspectMilitary), nameof(IncidentFamilyViolence.MilitaryNoticeAtUtc),
+            ];
             foreach (var row in await _tables.SelectAsync(section, section.Column("IncidentId"), [report.Incident], [.. ofSuspect.Select(section.Column)], cancellationToken))
                 if (row.Skip(1).Any(v => v is not null))
                     found.Edits.Add((section.Name, CourtOrderTables.ToGuid(row[0]), ofSuspect.ToDictionary(c => c, _ => (object?)null)));

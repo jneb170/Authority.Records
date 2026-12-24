@@ -58,24 +58,35 @@ internal static class FamilyViolenceSections
         return RecordTimeZone.Resolve(incident.TimeZoneId, agencyZone) ?? agencyZone;
     }
 
-    /// <summary>What the points are worked out from, with <paramref name="listed"/> the name records of the victims the section lists.</summary>
+    /// <summary>
+    /// What the points are worked out from, with <paramref name="listed"/> the name records of the victims the section lists. A victim whose
+    /// name record the reader may not see is not counted, listed or not, so the count never says that somebody is kept from them.
+    /// </summary>
     public static async Task<FamilyViolenceFacts> FactsAsync(
         IApplicationDbContext db, Incident incident, StateProfile state, IReadOnlySet<Guid> listed, CancellationToken cancellationToken)
     {
         var charges = await ChargesAsync(db, incident.Id, cancellationToken);
         var family = incident.Victims.Where(v => v.RelationshipList.Any(r => FamilyViolenceCall.IsFamily(r.Code, state))).ToList();
+        var unlisted = family.Where(v => v.NameId is { } name && !listed.Contains(name)).Select(v => v.NameId!.Value).ToList();
+        if (unlisted.Count > 0)
+        {
+            var seen = await db.Names.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(n => unlisted.Contains(n.Id)).Select(n => n.Id).ToListAsync(cancellationToken);
+            unlisted.RemoveAll(id => !seen.Contains(id));
+        }
         return new FamilyViolenceFacts(
             FamilyViolenceCall.IsSignaled(incident, charges, state),
             family.Count > 0,
             // A victim linked to nobody cannot be told from one listed, so nothing is said of them.
-            family.Count(v => v.NameId is { } name && !listed.Contains(name)),
+            unlisted.Count,
             DateTime.SpecifyKind(incident.ReportedOnUtc ?? incident.CreatedAt, DateTimeKind.Utc));
     }
 
     /// <summary>
     /// Whether the report owes its family violence section (<see cref="IncidentReportRequirements.FamilyViolence"/>): it shows signs of family
-    /// violence and nobody has answered, or it is or may be family violence and the victims or a notice are missing. Everybody listed counts,
-    /// one hidden from the reader too.
+    /// violence and nobody has answered, or it is or may be family violence and the victims or a notice are missing. A person hidden from the
+    /// reader counts for nothing, as in their read of the section: a report that is complete only for a victim they are not shown would say
+    /// that there is one.
     /// </summary>
     public static async Task<bool> IsIncompleteAsync(IApplicationDbContext db, Incident incident, AgencySettings settings, CancellationToken cancellationToken)
     {
@@ -84,7 +95,7 @@ internal static class FamilyViolenceSections
         if (!FamilyViolenceAnswers.Concerns(incident.FamilyViolenceAnswer))
             return false;
         var section = await db.IncidentFamilyViolences.AsNoTracking().FirstOrDefaultAsync(s => s.IncidentId == incident.Id, cancellationToken);
-        var people = (await PeopleAsync(db, incident.Id, cancellationToken)).Select(p => p.InvolvementId).ToHashSet();
+        var people = (await PeopleAsync(db, incident.Id, cancellationToken)).Where(p => !p.Hidden).Select(p => p.InvolvementId).ToHashSet();
         return section is null || !On(section.Entry(incident.FamilyViolenceAnswer), people).IsComplete;
     }
 

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Incidents.FamilyViolence;
+using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Copies;
@@ -134,7 +135,7 @@ public sealed class FamilyViolenceProtectionTests : FamilyViolenceHarness
 
         await using var db = CreateDb();
         var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.ActionType == "FamilyViolenceUpdated");
-        Assert.Equal((incidentId, "Family violence section changed: whether it is family violence, circumstances, emergency protective order, victims, notice to the victim."),
+        Assert.Equal((incidentId, "Family violence section changed: whether it is family violence, details, victims, notice to the victim."),
             (row.AggregateId, row.Message));
         var said = $"{row.Message} {row.Payload}";
         foreach (var answer in new[] { "Yes", "Visible", "Unknown", "breath", "Officer", victim.ToString() })
@@ -160,6 +161,7 @@ public sealed class FamilyViolenceProtectionTests : FamilyViolenceHarness
     public async Task A_victim_who_is_hidden_from_the_user_is_not_shown_and_not_lost_by_their_save()
     {
         var (incidentId, victim) = await AnsweredAsync(protectedVictim: false);
+        await AssaultAsync(incidentId, "SE", await NameOfAsync(victim));
         var other = await OnReportAsync(incidentId, "Harlow", "Wren");
         await HoldForCourtOrderAsync(AuditSubjects.Name, await NameOfAsync(victim));
         ActWith(Everything.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
@@ -167,18 +169,40 @@ public sealed class FamilyViolenceProtectionTests : FamilyViolenceHarness
         var shown = await ReadAsync(incidentId);
         Assert.Empty(shown.Victims);
         Assert.DoesNotContain(shown.Points, p => p.InvolvementId == victim);
+        // Nor told that a victim with a family relationship is missing here, which would say that there is one.
+        Assert.DoesNotContain(FamilyViolencePoints.Unlisted, CodesOf(shown));
         var saved = await SaveAsync(incidentId, Input(shown) with { ChildrenPresent = false, Victims = [new(other, NoticeNotGiven: "Other")] });
         Assert.Equal([other], saved.Victims.Select(v => v.InvolvementId));
-        // Named by hand, they are nobody on this report; and an answer the hidden part does not allow is refused without saying who.
+        // Named by hand, they are nobody on this report.
         Assert.Equal("Choose a person who is on this report.", Assert.Single((await Assert.ThrowsAsync<ValidationException>(() =>
             SaveAsync(incidentId, Input(saved) with { Victims = [new(victim)] }))).Errors).ErrorMessage);
-        var refused = await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(incidentId, new("No")));
-        Assert.All(refused.Errors, e => Assert.Equal(("Answer", "Part of this section is kept from you, so you cannot change this answer."), (e.PropertyName, e.ErrorMessage)));
+        // An answer that does not go with what is recorded of the hidden one is saved as if there were nobody, and so is no answer.
+        foreach (var answer in new[] { "No", null, "Yes" })
+        {
+            saved = await SaveAsync(incidentId, new(answer));
+            Assert.Equal((answer, 0), (saved.Answer, saved.Victims.Count));
+        }
 
-        await using var db = CreateDb();
-        var stored = (await db.IncidentFamilyViolences.SingleAsync(s => s.IncidentId == incidentId)).Entry(null).VictimList;
-        Assert.Equal("Visible", stored.Single(v => v.InvolvementId == victim).Injury);
-        Assert.Equal(2, stored.Count);
+        // Whoever may see them finds them as they were recorded.
+        ActWith(Everything);
+        var kept = Assert.Single((await ReadAsync(incidentId)).Victims);
+        Assert.Equal((victim, "Visible", true), (kept.InvolvementId, kept.Injury, kept.BreathingImpeded));
+        Assert.NotNull(kept.NoticeGivenAt);
+    }
+
+    [Fact]
+    public async Task A_report_is_not_said_to_be_complete_for_a_victim_the_user_is_not_shown()
+    {
+        await SettingAsync(ConfigurationKeys.IncidentRequiredFields, IncidentReportRequirements.FamilyViolence);
+        var (incidentId, victim) = await AnsweredAsync(protectedVictim: false);
+        async Task<bool> OwedAsync() => (await Send(new GetIncidentReadinessQuery(incidentId))).Missing.Contains(IncidentReportRequirements.FamilyViolence);
+        Assert.False(await OwedAsync());
+
+        await HoldForCourtOrderAsync(AuditSubjects.Name, await NameOfAsync(victim));
+        ActWith(Everything.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
+
+        Assert.Contains(FamilyViolencePoints.Victims, CodesOf(await ReadAsync(incidentId)));
+        Assert.True(await OwedAsync());
     }
 
     [Fact]

@@ -74,7 +74,6 @@ public sealed class SaveFamilyViolenceHandler(
     : IRequestHandler<SaveFamilyViolenceCommand>
 {
     private const string NotOnReport = "Choose a person who is on this report.";
-    private const string KeptFromYou = "Part of this section is kept from you, so you cannot change this answer.";
 
     public async Task Handle(SaveFamilyViolenceCommand request, CancellationToken cancellationToken)
     {
@@ -84,11 +83,14 @@ public sealed class SaveFamilyViolenceHandler(
 
         var stored = await db.IncidentFamilyViolences.FirstOrDefaultAsync(s => s.IncidentId == incident.Id, cancellationToken);
         IncidentFamilyViolence.EnsureVersion(stored, request.ExpectedVersion);
-        var before = stored?.Entry(incident.FamilyViolenceAnswer) ?? FamilyViolenceEntry.Empty with { Answer = incident.FamilyViolenceAnswer };
 
         var typed = request.Section;
         var victims = typed.Victims ?? [];
         var people = (await FamilyViolenceSections.PeopleAsync(db, incident.Id, cancellationToken)).ToDictionary(p => p.InvolvementId);
+        // A victim the caller was not shown stays as recorded, and nothing they are told depends on one.
+        var unseen = people.Values.Where(p => p.Hidden).Select(p => p.InvolvementId).ToHashSet();
+        var before = stored?.Entry(incident.FamilyViolenceAnswer) ?? FamilyViolenceEntry.Empty with { Answer = incident.FamilyViolenceAnswer };
+        before = before with { Victims = [.. before.VictimList.Where(v => !unseen.Contains(v.InvolvementId))] };
         var failures = new List<ValidationFailure>();
         for (var i = 0; i < victims.Count; i++)
         {
@@ -119,8 +121,6 @@ public sealed class SaveFamilyViolenceHandler(
                     Read(v.NoticeGivenAt, before.VictimList.FirstOrDefault(b => b.InvolvementId == v.InvolvementId)?.NoticeGivenAtUtc,
                         PropertyOf(FamilyViolenceFields.NoticeGivenAt, i)),
                     v.NoticeNotGiven, v.BreathingImpeded, v.Injury, v.InjuriesPhotographed, v.Lethality)),
-                // A victim the caller was not shown stays as recorded, so a save never takes off somebody its user did not know was there.
-                .. before.VictimList.Where(b => people.TryGetValue(b.InvolvementId, out var person) && person.Hidden),
             ]);
         entry = entry.Normalized();
 
@@ -128,14 +128,10 @@ public sealed class SaveFamilyViolenceHandler(
         var nowUtc = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
         var problems = FamilyViolenceEntry.Problems(before, entry, questions, incident.OccurredOn, nowUtc);
         if (problems.Count > 0)
-        {
-            throw new ValidationException(problems.Select(p => p.VictimIndex >= victims.Count
-                ? Failure(FamilyViolenceFields.Answer, null, KeptFromYou)
-                : Failure(p.Field, p.VictimIndex, p.Message)));
-        }
+            throw new ValidationException(problems.Select(p => Failure(p.Field, p.VictimIndex, p.Message)));
 
         var section = stored ?? new IncidentFamilyViolence(incident);
-        if (!section.Set(incident, entry, questions, nowUtc, context))
+        if (!section.Set(incident, entry, questions, nowUtc, context, unseen))
             return;
         if (stored is null)
             db.IncidentFamilyViolences.Add(section);

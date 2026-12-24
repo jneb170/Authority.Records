@@ -84,15 +84,21 @@ public sealed class IncidentFamilyViolence : AggregateRoot, IMultiTenant, IAgenc
     /// Sets the whole section, the incident's answer with it. The incident refuses it first where it may not be edited
     /// (<see cref="Incident.EnsureFamilyViolenceEditable"/>), so a report that waits for review says so before anything else.
     /// </summary>
+    /// <param name="unseen">
+    /// The victims' entries whose person the user may not see. They stay as recorded and nothing is refused for them, not even where the new
+    /// answer does not go with them, so the save never says that there is somebody.
+    /// </param>
     /// <returns>False when nothing changed.</returns>
-    public bool Set(Incident incident, FamilyViolenceEntry typed, FamilyViolenceQuestions asked, DateTime nowUtc, IModificationContext context)
+    public bool Set(
+        Incident incident, FamilyViolenceEntry typed, FamilyViolenceQuestions asked, DateTime nowUtc, IModificationContext context, IReadOnlySet<Guid>? unseen = null)
     {
         if (incident.Id != IncidentId)
             throw new InvalidOperationException("The family violence section is another incident's.");
         incident.EnsureFamilyViolenceEditable(context);
 
         var entry = typed.Normalized();
-        var before = Entry(incident.FamilyViolenceAnswer);
+        bool IsUnseen(Guid involvementId) => unseen?.Contains(involvementId) == true;
+        var before = Entry(incident.FamilyViolenceAnswer) with { Victims = [.. _victims.Where(v => !IsUnseen(v.InvolvementId)).Select(v => v.Entry)] };
         if (FamilyViolenceEntry.Problems(before, entry, asked, incident.OccurredOn, nowUtc) is [var problem, ..])
             throw new DomainException(CodePrefix + problem.Field, problem.Message);
         var changed = FamilyViolenceEntry.Changes(before, entry);
@@ -108,7 +114,7 @@ public sealed class IncidentFamilyViolence : AggregateRoot, IMultiTenant, IAgenc
         SuspectMilitary = entry.SuspectMilitary;
         MilitaryNoticeAtUtc = entry.MilitaryNoticeAtUtc;
 
-        _victims.RemoveAll(v => entry.VictimList.All(e => e.InvolvementId != v.InvolvementId));
+        _victims.RemoveAll(v => !IsUnseen(v.InvolvementId) && entry.VictimList.All(e => e.InvolvementId != v.InvolvementId));
         foreach (var victim in entry.VictimList)
         {
             var row = _victims.FirstOrDefault(v => v.InvolvementId == victim.InvolvementId);

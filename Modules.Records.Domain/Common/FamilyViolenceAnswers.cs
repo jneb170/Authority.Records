@@ -162,17 +162,15 @@ public static class FamilyViolenceFields
     };
 
     /// <summary>
-    /// What the audit trail calls a change: the notice by its own name, because giving it is the duty a supervisor looks for, and
-    /// everything else asked of a victim as one part, since a finer name would say what was found ("breathing impeded").
+    /// What the audit trail calls a change: the answer, the victims listed and their notice by name, because those are asked whatever the
+    /// answer is, and everything else as one part. A finer name would say what was found ("breathing impeded"), or that the answer is not
+    /// "no", which is the only one that nothing else is asked under.
     /// </summary>
     public static string ChangeLabel(string field) => field switch
     {
         Answer => "whether it is family violence",
         NoticeGivenAt or NoticeNotGiven => "notice to the victim",
-        Victims or Person or BreathingImpeded or Injury or InjuriesPhotographed or Lethality => "victims",
-        OrderRequestedBy => "emergency protective order",
-        FosterHome or FosterHomeReportedAt => "foster home",
-        SuspectMilitary or MilitaryNoticeAt => "military notice",
-        _ => "circumstances",
+        Victims or Person => "victims",
+        _ => "details",
     };
 }

@@ -469,15 +469,19 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         var entry = await PutOnReportAsync(r.IncidentId, r.PersonId, "Victim");
         await SectionAsync(r.IncidentId, r.VictimEntry, entry);
         await PlantAsync("IncidentVictims", ("IncidentId", r.IncidentId), ("SequenceNumber", 2), ("NameId", r.PersonId), ("VictimType", "I"), ("Relationships", "02ST"));
+        var read = (await Send(new GetFamilyViolenceQuery(r.IncidentId)))!.Version;
         var orderId = asVictimToo ? await OrderedAsync(r, r.Suspect, r.Witness, entry) : await OrderedAsync(r, r.Suspect);
 
         await CarryOutAsync(orderId);
 
+        // Whoever had it open before cannot put back what went.
+        await Send(new AcquireIncidentLockCommand(r.IncidentId));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new SaveFamilyViolenceCommand(r.IncidentId, read, new("Yes", SuspectMilitary: true, Victims: []))));
         await using var db = CreateDb();
         var section = await db.IncidentFamilyViolences.AsNoTracking().SingleAsync(s => s.IncidentId == r.IncidentId);
-        Assert.Equal((null, null, null), (section.EarlierViolence, section.SuspectMilitary, section.MilitaryNoticeAtUtc));
+        Assert.Equal((null, null, null, null), (section.EarlierViolence, section.OrderRequestedBy, section.SuspectMilitary, section.MilitaryNoticeAtUtc));
         // What was found and done for the victim is the victim's.
-        Assert.Equal((true, true, "Officer", false), (section.ChildrenPresent, section.DeadlyWeapon, section.OrderRequestedBy, section.FosterHome));
+        Assert.Equal((true, true, false), (section.ChildrenPresent, section.DeadlyWeapon, section.FosterHome));
         Assert.Equal("Yes", await db.Incidents.Where(i => i.Id == r.IncidentId).Select(i => i.FamilyViolenceAnswer).SingleAsync());
         Assert.Equal(asVictimToo ? [r.VictimEntry] : new HashSet<Guid> { r.VictimEntry, entry }, section.Victims.Select(v => v.InvolvementId).ToHashSet());
         Assert.All(section.Victims, v => Assert.Equal(("Refused", true, "Visible", true), (v.NoticeNotGiven, v.BreathingImpeded, v.Injury, v.InjuriesPhotographed)));

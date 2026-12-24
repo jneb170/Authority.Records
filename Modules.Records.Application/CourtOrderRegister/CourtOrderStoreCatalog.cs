@@ -595,7 +595,6 @@ public static class CourtOrderStoreCatalog
         "IncidentReopenRequestApproved", "IncidentReopenRequestDeclined", "IncidentReopenRequestWithdrawn",
         "CallLinkedToIncident", "InterfaceSuggestionApplied", "InterfaceSuggestionUndone",
         "IncidentChargeLinked", "IncidentChargeUnlinked", "IncidentArrestLinkReportingChanged", "IncidentCitationLinkReportingChanged",
-        "IncidentFamilyViolenceUpdated",
         "SupplementReviewSubmitted", "SupplementReviewWithdrawn", "SupplementReviewReturned", "SupplementReviewApproved",
         "ArrestCreated", "ArrestDetailsUpdated", "ArrestFinalized", "ArrestAmended", "ArrestSoftDeleted", "ArrestRestored",
         "ArrestReviewSubmitted", "ArrestReviewWithdrawn", "ArrestReviewReturned", "ArrestReviewApproved",
