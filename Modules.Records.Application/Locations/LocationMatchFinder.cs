@@ -125,8 +125,8 @@ internal sealed class LocationMatchFinder(
         _screen ??= await ScreenPseudonyms.ForPlaceNameSearchAsync(db, user, cancellationToken);
 
     /// <summary>
-    /// What is read, each lookup one that an index serves: first what can be a strong match, on its own, so that a building with hundreds of
-    /// units cannot crowd it out; then what only supports.
+    /// What is read: first what can be a strong match, on its own, so that a building with hundreds of units cannot crowd it out; then what only
+    /// supports. An index serves each lookup but the one by the points, which reads through the jurisdiction's locations.
     /// </summary>
     private static IEnumerable<Expression<Func<Location, bool>>> Lookups(
         LocationContent content, LocationMatchKeys keys, IQueryable<LocationPlaceName>? names, bool strongOnly)
@@ -148,8 +148,9 @@ internal sealed class LocationMatchFinder(
         if (strongOnly)
             yield break;
 
-        if (street is not null && number is not null)
-            yield return l => l.StreetKey == street && l.StreetNumberValue == number;
+        // A number that begins with a letter ("N54W16164") has no value: the matcher compares it whole.
+        if (street is not null && LocationMatchKeyBuilder.Number(content.StreetNumber) is not null)
+            yield return l => l.StreetKey == street && l.StreetNumberValue == number && l.StreetNumber != null;
         if (names is not null)
         {
             var anyKind = content.Kind == LocationKinds.NamedPlace;

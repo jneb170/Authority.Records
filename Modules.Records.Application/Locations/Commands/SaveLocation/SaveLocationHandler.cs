@@ -42,7 +42,7 @@ public sealed class SaveLocationHandler(
         };
         var addressChanges = location.ChangesAddress(content);
         var asks = request.CheckMatches
-            && ((content.Kind == LocationKinds.NamedPlace && kept.ChangesNames(namesSent))
+            && ((content.Kind == LocationKinds.NamedPlace && kept.AddsAName(namesSent))
                 || (addressChanges && await LocationDuplicateCheck.ChangesWhatMatchesAsync(dbContext, jurisdictionId, location.Content(), content, cancellationToken)));
         var pointChanges = (location.Latitude, location.Longitude) != (content.Latitude, content.Longitude);
         // Text that nobody has read as a point is kept by a save that gives none, so sending it back says nothing.
@@ -61,8 +61,8 @@ public sealed class SaveLocationHandler(
             await LocationContents.EnsureRequiredFieldsAsync(
                 dbContext, tenantProvider.GetAgencyId(), content, coordinatesOnly: !addressChanges, cancellationToken);
 
-        // Nor is a location that was in the index twice before asked about by a save that leaves what matches as it was. Whether its
-        // names change, and what they match, goes by those that were sent and shown: one that was not shown must not make a difference.
+        // Nor is a location that was in the index twice before asked about by a save that leaves what matches as it was. Whether it
+        // has a new name, and what its names match, goes by those that were sent and shown: one that was not shown must not make a difference.
         if (asks)
             location.ConfirmDifferentFrom(await LocationDuplicateCheck.EnsureConfirmedAsync(
                 dbContext, currentUser, jurisdictionId, tenantProvider.GetAgencyId(), request, content with { PlaceNames = namesSent }, location.Id, cancellationToken));

@@ -242,10 +242,11 @@ internal sealed partial class PlaceWords
         public bool ShowsNoName => _namesShown.Count == 0 && location.AllPlaceNames.Count > 0;
 
         /// <summary>
-        /// The names sent are not those the caller was shown. Never decided by what is stored of them (<see cref="Names"/>): a name sent that is also a
+        /// The names sent hold one, as a match compares them, that is none of those the caller was shown. Never decided by what is stored of them (<see cref="Names"/>): a name sent that is also a
         /// hidden one changes nothing there, and to treat it otherwise than a wrong guess would confirm it.
         /// </summary>
-        public bool ChangesNames(IReadOnlyList<string> sent) => !sent.SequenceEqual(_namesShown);
+        public bool AddsAName(IReadOnlyList<string> sent) =>
+            sent.Select(LocationMatchKeyBuilder.Text).Except(_namesShown.Select(LocationMatchKeyBuilder.Text)).Any(key => key is not null);
 
         /// <summary>The names to store. One sent that is also a hidden one is not taken for another: a guess at it is neither refused nor answered.</summary>
         public IReadOnlyList<string> Names(IReadOnlyList<string> sent)

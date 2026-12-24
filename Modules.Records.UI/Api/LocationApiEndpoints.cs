@@ -73,8 +73,8 @@ public static class LocationApiEndpoints
                 + "send again with each one's id in confirmedDifferentFrom, or use the location that is there.");
         locations.MapPut("/{id:guid}", SaveAsync).Produces<LocationDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the location's details (requires the lock while someone else may hold it)")
-            .WithDescription("Replaces every field in the body; a field left out is cleared. With checkMatches, a save that changes the address meets the "
-                + "duplicate check as a create does (409 location.possible-duplicate).");
+            .WithDescription("Replaces every field in the body; a field left out is cleared. With checkMatches, a save that changes the kind or the "
+                + "address, or gives a named place a new name, meets the duplicate check as a create does (409 location.possible-duplicate).");
         locations.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the location (it can be restored)");
         locations.MapPost("/{id:guid}/restore", RestoreAsync).Produces<LocationDto>().Produces(StatusCodes.Status204NoContent)

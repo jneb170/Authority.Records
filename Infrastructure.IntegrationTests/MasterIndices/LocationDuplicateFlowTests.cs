@@ -115,6 +115,11 @@ public sealed class LocationDuplicateFlowTests : MasterIndexHarness
         Assert.Equal((flat, "SAME_ADDRESS"), (await Send(new FindLocationMatchesQuery(
             StreetNumber: "123", StreetAddress: "N Main St", UnitType: "APT", AptSuite: "#5", City: "Plano"))).Select(m => (m.LocationId, Codes(m))).First());
 
+        // So is that of a grid number, which begins with a letter.
+        var grid = await CreateAsync(Main with { StreetNumber = "N54W16164", AptSuite = "1" });
+        Assert.Equal([(grid, "SAME_BUILDING")], (await Send(new FindLocationMatchesQuery(
+            StreetNumber: "n54 w16164", StreetAddress: "N Main St", AptSuite: "2", City: "Plano"))).Select(m => (m.LocationId, Codes(m))));
+
         var corner = await CreateAsync(new CreateLocationCommand("15th", "Plano", StreetTypeId: street, Kind: LocationKinds.Intersection, CrossStreetName: "K", CrossStreetTypeId: avenue));
         Assert.Equal([(corner, "SAME_INTERSECTION")], (await Send(new FindLocationMatchesQuery(
             LocationKinds.Intersection, StreetAddress: "K Avenue", CrossStreetName: "15th Street", City: "Plano"))).Select(m => (m.LocationId, Codes(m))));
@@ -264,6 +269,10 @@ public sealed class LocationDuplicateFlowTests : MasterIndexHarness
         SaveLocationCommand Named(params string[] names) => Versioned(new SaveLocationCommand(field, LocationKinds.NamedPlace, City: "Plano", PlaceNames: names, CheckMatches: true));
         Assert.Equal([park], (await Assert.ThrowsAsync<PossibleDuplicateLocationException>(() => Send(Named("The Meadow", "Old Green, The Old Green", "The old green")))).Matches.Select(m => m.LocationId));
         await Send(Named("The Meadow", "The New Green"));
+        // Twice in the index now: the same names in another order or in other letters, or one fewer, match nothing new.
+        await Send(Named("The Meadow", "The Old Green") with { ConfirmedDifferentFrom = [park] });
+        await Send(Named("THE OLD GREEN", "The meadow"));
+        await Send(Named("The Old Green"));
     }
 
     // ---- A protected person's name ----

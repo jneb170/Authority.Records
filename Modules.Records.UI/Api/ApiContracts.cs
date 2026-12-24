@@ -597,8 +597,8 @@ public sealed record LocationRequest(
 /// and another is Unspecified. Legacy, a point read from text recorded before the numbers, is only taken back for the same point.</param>
 /// <param name="CoordinateAccuracyMeters">How far off the point can be, in whole meters, as a GPS says it.</param>
 /// <param name="GeocodeQuality">How close a geocoder's match was: Rooftop, Interpolated, Center or Approximate.</param>
-/// <param name="CheckMatches">As on create, for a save that changes the kind, the address, or a named place's names. Any other save is refused for no
-/// match.</param>
+/// <param name="CheckMatches">As on create, for a save that changes the kind or the address, or gives a named place a new name. Any other save is
+/// refused for no match.</param>
 /// <param name="ConfirmedDifferentFrom">With <paramref name="CheckMatches"/>: the ids of the matches the user said are other places.</param>
 public sealed record UpdateLocationRequest(
     string? StreetAddress,

@@ -76134,7 +76134,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field in the body; a field left out is cleared. With checkMatches, a save that changes the address meets the duplicate check as a create does (409 location.possible-duplicate).",
+        "description": "Replaces every field in the body; a field left out is cleared. With checkMatches, a save that changes the kind or the address, or gives a named place a new name, meets the duplicate check as a create does (409 location.possible-duplicate).",
         "parameters": [
           {
             "in": "path",
