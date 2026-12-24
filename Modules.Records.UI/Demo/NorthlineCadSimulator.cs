@@ -14,10 +14,10 @@ namespace Modules.Records.UI.Demo;
 /// <summary>
 /// Plays the dispatch system on the other side of each Northline CAD connection (roadmap 1G.0 PR 10; the connector is
 /// <see cref="NorthlineCadConnector"/>). It calls the systems routes with the connection's key, as a real one would (PR 11,
-/// <see cref="NorthlineCadLine"/>), and stops there: the inbound worker reads, maps and applies its messages like any other.
+/// <see cref="SimulatedSystemLine"/>), and stops there: the inbound worker reads, maps and applies its messages like any other.
 /// Registered only where the demo is on.
 /// <list type="bullet">
-/// <item>It sends nothing to a connection whose key it does not hold (<see cref="NorthlineCadKeys"/>): one with no key for its mode,
+/// <item>It sends nothing to a connection whose key it does not hold (<see cref="SimulatedSystemKeys"/>): one with no key for its mode,
 /// or whose key was revoked, until a new one is made.</item>
 /// <item>A connection just turned on is sent <see cref="DemoDispatchCalls.Opening"/>: most of a day's calls, five needing a report.</item>
 /// <item>When fewer than <see cref="TopUpBelow"/> of what it sent still wait for a person, it sends calls that need a report until
@@ -35,8 +35,8 @@ namespace Modules.Records.UI.Demo;
 /// <see cref="MostInADay"/> bounds each connection.
 /// </remarks>
 public sealed class NorthlineCadSimulator(
-    IServiceScopeFactory scopes, NorthlineCadKeys keys, NorthlineCadLine line, IHostApplicationLifetime lifetime, TimeProvider time,
-    ILogger<NorthlineCadSimulator> logger) : BackgroundService
+    IServiceScopeFactory scopes, SimulatedSystemKeys keys, SimulatedSystemLine line, IHostApplicationLifetime lifetime, TimeProvider time,
+    ILogger<NorthlineCadSimulator> logger) : SimulatedSystem(scopes, lifetime, time, logger)
 {
     internal const int TopUpBelow = 3, KeptWaiting = 5, MostInADay = 200;
 
@@ -46,72 +46,18 @@ public sealed class NorthlineCadSimulator(
     /// <summary>How long a held message, or a draft started by itself, keeps others from being sent.</summary>
     internal static readonly TimeSpan HeldCounts = TimeSpan.FromHours(1);
 
-    /// <summary>How often it looks at its connections.</summary>
-    internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
+    protected override string ConnectorKey => NorthlineCadConnector.ConnectorKey;
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await StartedAsync(stoppingToken); // after the migrations and the seeder
-            while (!stoppingToken.IsCancellationRequested)
-            {
-                await RunOnceAsync(stoppingToken);
-                await Task.Delay(Interval, time, stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Shutting down: what was sent is stored, and the next start goes on from it.
-        }
-    }
+    protected override string What => "dispatch system";
 
-    /// <summary>One look at every Northline connection of the installation. Returns how many messages it sent.</summary>
-    internal async Task<int> RunOnceAsync(CancellationToken cancellationToken)
-    {
-        // What to send is decided by looking at what the agency has answered, as nobody of the agency; every message goes in by the
-        // front door, with a key.
-        using var system = SystemAccess.Begin();
-        List<InterfaceConnection> connections;
-        try
-        {
-            await using var scope = scopes.CreateAsyncScope();
-            connections = await scope.ServiceProvider.GetRequiredService<AppDbContext>().InterfaceConnections.IgnoreQueryFilters().AsNoTracking()
-                .Where(c => c.ConnectorKey == NorthlineCadConnector.ConnectorKey
-                            && (c.Status == InterfaceConnectionStatus.Live || c.Status == InterfaceConnectionStatus.Test))
-                .OrderBy(c => c.Id)
-                .ToListAsync(cancellationToken);
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "The simulated dispatch system could not list its connections. It looks again in {Interval}.", Interval);
-            return 0;
-        }
+    protected override InterfaceConnectionStatus[] Served => [InterfaceConnectionStatus.Live, InterfaceConnectionStatus.Test];
 
-        // By the token and not by the kind of exception, here and above: an answer that takes too long ends as a cancelled call too, and
-        // must not end the simulator for good.
-        var sent = 0;
-        foreach (var connection in connections)
-        {
-            try
-            {
-                sent += await SendAsync(connection, cancellationToken);
-            }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-            {
-                logger.LogWarning(ex, "The simulated dispatch system could not send to connection {ConnectionId}. It looks again in {Interval}.",
-                    connection.Id, Interval);
-            }
-        }
-        return sent;
-    }
-
-    private async Task<int> SendAsync(InterfaceConnection connection, CancellationToken cancellationToken)
+    protected override async Task<int> SendAsync(InterfaceConnection connection, CancellationToken cancellationToken)
     {
         var mode = connection.Status == InterfaceConnectionStatus.Test ? InterfaceKeyMode.Test : InterfaceKeyMode.Live;
         if (keys.For(connection.Id, mode) is not { } key)
             return 0;
-        await using var scope = scopes.CreateAsyncScope();
+        await using var scope = Scopes.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         if (!sp.GetRequiredService<IAgencyModules>().IsEnabled(connection.AgencyId, ModuleCatalog.Interfaces))
             return 0; // Switched off, no connection moves anything (ModuleCatalog).
@@ -129,7 +75,7 @@ public sealed class NorthlineCadSimulator(
         else
             calls = await TopUpAsync(db, connection, messages, next, cancellationToken);
 
-        var now = time.GetUtcNow();
+        var now = Time.GetUtcNow();
         var zone = sp.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(connection.AgencyId);
         var sent = 0;
         foreach (var call in calls)
@@ -145,14 +91,14 @@ public sealed class NorthlineCadSimulator(
                 // As a real one would: a key refused is not tried again, and anything else is, at the next look.
                 if (answer == HttpStatusCode.Unauthorized)
                     keys.Forget(connection.Id, mode, key);
-                logger.LogInformation("The simulated dispatch system stopped sending to connection {ConnectionId}: it was answered {Status}.",
+                Logger.LogInformation("The simulated dispatch system stopped sending to connection {ConnectionId}: it was answered {Status}.",
                     connection.Id, answer);
                 break;
             }
             sent++;
         }
         if (sent > 0)
-            logger.LogInformation("The simulated dispatch system sent {Count} calls to connection {ConnectionId}.", sent, connection.Id);
+            Logger.LogInformation("The simulated dispatch system sent {Count} calls to connection {ConnectionId}.", sent, connection.Id);
         return sent;
     }
 
@@ -162,7 +108,7 @@ public sealed class NorthlineCadSimulator(
     {
         if (await messages.AnyAsync(m => m.Outcome == InterfaceMessageOutcome.Waiting, cancellationToken))
             return [];
-        var now = time.GetUtcNow().UtcDateTime;
+        var now = Time.GetUtcNow().UtcDateTime;
         var (since, lately) = (now.AddDays(-1), now - HeldCounts);
         var today = await messages.CountAsync(m => m.ReceivedUtc >= since, cancellationToken);
         var held = (await messages.Where(m => m.ReceivedUtc >= lately).OrderByDescending(m => m.ReceivedUtc).ThenByDescending(m => m.SourceMessageId).Take(KeptWaiting)
@@ -213,12 +159,4 @@ public sealed class NorthlineCadSimulator(
     private static string SourceIdOf(int number) => number.ToString($"D{SourceIdDigits}", CultureInfo.InvariantCulture);
 
     private const int SourceIdDigits = 9;
-
-    private async Task StartedAsync(CancellationToken stoppingToken)
-    {
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var onStarted = lifetime.ApplicationStarted.Register(() => started.TrySetResult());
-        await using var onStopping = stoppingToken.Register(() => started.TrySetCanceled(stoppingToken));
-        await started.Task;
-    }
 }

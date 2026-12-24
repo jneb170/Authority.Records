@@ -73,13 +73,13 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
                 Page = incidents.Page with { Items = await StampAsync(db.Incidents, incidents.Page.Items, i => i.Id, i => i.Version, (i, v) => i with { Version = v }, cancellationToken) },
             },
 
-            ArrestDto one => (await StampAsync(db.Arrests, [one], a => a.Id, a => a.Version, (a, v) => a with { Version = v }, cancellationToken))[0],
-            IReadOnlyList<ArrestDto> many => await StampAsync(db.Arrests, many, a => a.Id, a => a.Version, (a, v) => a with { Version = v }, cancellationToken),
-            PagedResult<ArrestDto> page => page with { Items = await StampAsync(db.Arrests, page.Items, a => a.Id, a => a.Version, (a, v) => a with { Version = v }, cancellationToken) },
+            ArrestDto one => (await StampAsync(db.Arrests, [one], a => a.Id, a => a.Version, (a, v) => a with { Version = v }, cancellationToken, VersionShown))[0],
+            IReadOnlyList<ArrestDto> many => await StampAsync(db.Arrests, many, a => a.Id, a => a.Version, (a, v) => a with { Version = v }, cancellationToken, VersionShown),
+            PagedResult<ArrestDto> page => page with { Items = await StampAsync(db.Arrests, page.Items, a => a.Id, a => a.Version, (a, v) => a with { Version = v }, cancellationToken, VersionShown) },
 
-            CitationDto one => (await StampAsync(db.Citations, [one], c => c.Id, c => c.Version, (c, v) => c with { Version = v }, cancellationToken))[0],
-            IReadOnlyList<CitationDto> many => await StampAsync(db.Citations, many, c => c.Id, c => c.Version, (c, v) => c with { Version = v }, cancellationToken),
-            PagedResult<CitationDto> page => page with { Items = await StampAsync(db.Citations, page.Items, c => c.Id, c => c.Version, (c, v) => c with { Version = v }, cancellationToken) },
+            CitationDto one => (await StampAsync(db.Citations, [one], c => c.Id, c => c.Version, (c, v) => c with { Version = v }, cancellationToken, VersionShown))[0],
+            IReadOnlyList<CitationDto> many => await StampAsync(db.Citations, many, c => c.Id, c => c.Version, (c, v) => c with { Version = v }, cancellationToken, VersionShown),
+            PagedResult<CitationDto> page => page with { Items = await StampAsync(db.Citations, page.Items, c => c.Id, c => c.Version, (c, v) => c with { Version = v }, cancellationToken, VersionShown) },
 
             NameDto one => (await StampAsync(db.Names, [one], n => n.Id, n => n.Version, (n, v) => n with { Version = v }, cancellationToken))[0],
             IReadOnlyList<NameDto> many => await StampAsync(db.Names, many, n => n.Id, n => n.Version, (n, v) => n with { Version = v }, cancellationToken),
@@ -105,6 +105,14 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
     /// <summary>A location shown without the words that name a protected person carries a version that says so (roadmap 1.12, 1.27).</summary>
     private static Guid VersionShown(LocationDto location, Guid contentVersion) =>
         location.HidesWords ? PlaceWords.VersionShown(contentVersion, location) : contentVersion;
+
+    /// <summary>So does an arrest or a citation whose copy of an address was shown without them.</summary>
+    private static Guid VersionShown(ArrestDto arrest, Guid contentVersion) => VersionShown(arrest.AddressesShown, contentVersion);
+
+    private static Guid VersionShown(CitationDto citation, Guid contentVersion) => VersionShown(citation.AddressesShown, contentVersion);
+
+    private static Guid VersionShown(string? shown, Guid contentVersion) =>
+        shown is null ? contentVersion : PlaceWords.VersionShown(contentVersion, shown);
 
     /// <summary>
     /// Settles each item's version against its record's own, read now with the tenant filters (a deleted incident

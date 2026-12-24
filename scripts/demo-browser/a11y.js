@@ -283,11 +283,17 @@ const DEFAULT_PAGES = [
     // Settings by role (roadmap 3.11 PR 11): the values and the order of the roles, and the form for one role's.
     { route: '/app/admin/roles/settings', admin: true, waitFor: 'h2:has-text("Order of the roles")' },
     { route: '/app/admin/roles/settings', admin: true, clicks: ['button:has-text("Change"):has-text("Records clerk")'], waitFor: '[role="dialog"]', as: 'role setting dialog' },
-    // What was sent to other systems (roadmap 1G.0 PR 14), empty until the demo seeds a rule (PR 15), and its print.
-    { route: '/app/admin/interfaces/ledger', admin: true, waitFor: '[role="grid"]' },
+    // What was sent to other systems (roadmap 1G.0 PRs 14 and 15), a line of each kind opened, and its print. The demo's
+    // arrests for the simulated jail (Demo/DemoCountyJail.cs) are sent and held back half a minute after the start.
+    { route: '/app/admin/interfaces/ledger', admin: true, waitFor: '[role="rowheader"] a' },
+    { route: '/app/admin/interfaces/ledger', clicks: ['[role="row"]:has-text("Sent") [role="rowheader"] a'], waitFor: '[role="dialog"] h3:has-text("What was sent")', as: 'line of one sent' },
+    { route: '/app/admin/interfaces/ledger', clicks: ['[role="row"]:has-text("No date of birth") [role="rowheader"] a'], waitFor: '[role="dialog"] h3', as: 'line of one held back' },
     { route: '/app/admin/interfaces/ledger', admin: true, clicks: ['button:has-text("Print the list")'], waitFor: '[role="dialog"]', as: 'ledger print dialog' },
-    // The interface engine (roadmap 1G.0 PRs 6 to 10), for interface.read, over the two connections the demo is seeded with
-    // (Demo/DemoInterfaces.cs): the simulated dispatch system that is on, and one in test holding two messages of a type
+    // The simulated jail's connection (roadmap 1G.0 PR 15), and the rule that says what it is sent.
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("County Jail")'], waitFor: 'h2:has-text("How records are sent")', as: 'jail connection' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("County Jail")', 'a:has-text("Choose what is sent")'], waitFor: 'h1:has-text("What is sent")', as: 'jail rule' },
+    // The interface engine (roadmap 1G.0 PRs 6 to 10), for interface.read, over the two connections to dispatch the demo is seeded
+    // with (Demo/DemoInterfaces.cs): the simulated dispatch system that is on, and one in test holding two messages of a type
     // nobody has matched, so the monitor has a cause and a message to open. The simulator sends their calls within seconds
     // of the start and keeps some waiting. The crawl changes nothing: a draft, a sample and an upload are checked by their
     // Vitest tests and web/e2e (interfaces, messages and incoming).
@@ -295,13 +301,13 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/interfaces', waitFor: '[role="row"]:has-text("Northline CAD upgrade")', as: 'as a visitor' },
     { route: '/app/admin/interfaces/catalog', admin: true, waitFor: 'h2:has-text("Planned")' },
     { route: '/app/admin/interfaces/catalog', admin: true, clicks: ['button:has-text("Set up")'], waitFor: '[role="dialog"]', as: 'connection name dialog' },
-    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Live")'], waitFor: 'h1:has-text("Northline")', as: 'live connection' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'h1:has-text("Northline")', as: 'live connection' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")'], waitFor: 'text=Nothing here reaches live records', as: 'connection in test' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match fields")'], waitFor: 'h1:has-text("Match fields")', as: 'connection fields' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match codes")'], waitFor: 'h3:has-text("No answer yet")', as: 'connection codes' },
-    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Live")', 'a:has-text("Manage its keys")'], waitFor: 'h2:has-text("Its keys")', as: 'connection keys' },
-    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Live")', 'a:has-text("Manage its keys")', 'button:has-text("Replace")'], waitFor: '[role="dialog"]', as: 'replace key dialog' },
-    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Live")', 'a:has-text("Messages by day")'], waitFor: '#traffic-days', as: 'connection messages by day' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'a:has-text("Manage its keys")'], waitFor: 'h2:has-text("Its keys")', as: 'connection keys' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'a:has-text("Manage its keys")', 'button:has-text("Replace")'], waitFor: '[role="dialog"]', as: 'replace key dialog' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'a:has-text("Messages by day")'], waitFor: '#traffic-days', as: 'connection messages by day' },
     { route: '/app/admin/interfaces/messages', admin: true, waitFor: 'h3:has-text("a code nobody has matched")' },
     { route: '/app/admin/interfaces/messages', admin: true, clicks: ['[role="rowheader"] a'], waitFor: '[role="dialog"] h3', as: 'interface message' },
     // What dispatch sent and what of it waits (roadmap 1G.0 PR 8): the queue with one opened, the calls, one call, and a

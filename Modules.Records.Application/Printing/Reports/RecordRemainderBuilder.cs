@@ -85,7 +85,7 @@ internal sealed class RecordRemainderBuilder(
     /// <summary>The arrest's type, and its whole copy of the person arrested, of which the report prints a few fields.</summary>
     private async Task ArrestAsync(Guid arrestId, PseudonymSubstitution pseudonyms, CancellationToken cancellationToken)
     {
-        if (await sender.Send(new GetArrestByIdQuery(arrestId), cancellationToken) is not { } arrest)
+        if (await sender.Send(new GetArrestByIdQuery(arrestId) { AsRecorded = true }, cancellationToken) is not { } arrest)
         {
             _notIncluded.Add("The arrest's details" + NotAvailable);
             return;
@@ -121,7 +121,7 @@ internal sealed class RecordRemainderBuilder(
     /// <summary>What a citation says beside its printed form: whether it came from a motor vehicle stop.</summary>
     private async Task CitationAsync(Guid citationId, CancellationToken cancellationToken)
     {
-        if (await sender.Send(new GetCitationByIdQuery(citationId), cancellationToken) is not { } citation)
+        if (await sender.Send(new GetCitationByIdQuery(citationId) { AsRecorded = true }, cancellationToken) is not { } citation)
         {
             _notIncluded.Add("The citation's details" + NotAvailable);
             return;

@@ -43,6 +43,12 @@ public static class PseudonymScreens
         "This text names a victim who has a pseudonym, so it is shown with their details replaced. Only a user who may see the victim's name can change it.";
 
     /// <summary>
+    /// The code of that refusal of a location's text, which its audit row keeps: only a place that hides something is refused so, and the log leaves
+    /// the row out for a reader who may not know which do (<c>AuditLogNameRows.WithoutThoseOnlyAProtectedNameGets</c>).
+    /// </summary>
+    public const string TextWithheldCode = "pseudonym-text-withheld";
+
+    /// <summary>
     /// Why a text is refused that still holds what a form opened earlier was shown in place of a victim's details, now that the record
     /// shows it whole: saving it would lose what it stands for. Or it was typed, which nothing tells from the first: hence the two ways out.
     /// </summary>

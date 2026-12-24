@@ -15,12 +15,12 @@ using Shared.Infrastructure.Persistence;
 namespace Modules.Records.UI.Demo;
 
 /// <summary>
-/// The keys the simulated dispatch system holds (roadmap 1G.0 PR 11), one for each Northline connection and mode, in memory only:
-/// our side keeps a hash, so after a restart it holds none until a new one is made (<see cref="DemoInterfaces"/> replaces the demo
+/// The keys the simulated systems hold (roadmap 1G.0 PRs 11 and 15), one for each of their connections and modes, in memory only:
+/// our side keeps a hash, so after a restart they hold none until a new one is made (<see cref="DemoInterfaces"/> replaces the demo
 /// agency's at each start). A real vendor's engineer is sent the key once; the simulator is given it the same moment
-/// (<see cref="NorthlineCadKeyHandover{TRequest}"/>).
+/// (<see cref="SimulatedSystemKeyHandover{TRequest}"/>).
 /// </summary>
-public sealed class NorthlineCadKeys
+public sealed class SimulatedSystemKeys
 {
     private readonly ConcurrentDictionary<(Guid Connection, InterfaceKeyMode Mode), string> _held = new();
 
@@ -33,42 +33,44 @@ public sealed class NorthlineCadKeys
 }
 
 /// <summary>
-/// Gives the simulator the key an administrator just made or replaced for a Northline connection, wherever they did it: nobody is on
-/// the other side of an invented vendor to send it to. Registered only where the demo is on, for those two requests; no other
+/// Gives a simulator the key an administrator just made or replaced for a connection to it, wherever they did it: nobody is on
+/// the other side of an invented system to send it to. Registered only where the demo is on, for those two requests; no other
 /// connection's key is looked at.
 /// </summary>
-internal sealed class NorthlineCadKeyHandover<TRequest>(AppDbContext db, NorthlineCadKeys keys, Func<TRequest, Guid> connectionOf)
+internal sealed class SimulatedSystemKeyHandover<TRequest>(AppDbContext db, SimulatedSystemKeys keys, Func<TRequest, Guid> connectionOf)
     : IPipelineBehavior<TRequest, InterfaceKeyMadeDto> where TRequest : IRequest<InterfaceKeyMadeDto>
 {
+    private static readonly string[] Simulated = [NorthlineCadConnector.ConnectorKey, CountyJailConnector.ConnectorKey];
+
     public async Task<InterfaceKeyMadeDto> Handle(TRequest request, RequestHandlerDelegate<InterfaceKeyMadeDto> next, CancellationToken cancellationToken)
     {
         var made = await next(cancellationToken);
         var connectionId = connectionOf(request);
         if (await db.InterfaceConnections.AsNoTracking()
-                .AnyAsync(c => c.Id == connectionId && c.ConnectorKey == NorthlineCadConnector.ConnectorKey, CancellationToken.None))
+                .AnyAsync(c => c.Id == connectionId && Simulated.Contains(c.ConnectorKey), CancellationToken.None))
             keys.Hold(connectionId, made.Key.Mode, made.Secret);
         return made;
     }
 }
 
 /// <summary>
-/// The line from the simulated dispatch system to this server (roadmap 1G.0 PR 11): an ordinary HTTP client calling the systems
-/// routes at the server's own address with a connection's key, so the demo runs what a real dispatch system would. The call never
+/// The line from a simulated system to this server (roadmap 1G.0 PR 11): an ordinary HTTP client calling the systems
+/// routes at the server's own address with a connection's key, so the demo runs what a real system would. The call never
 /// leaves this machine, which is why it may be plain http:// (<see cref="InterfaceKeyAuthenticationHandler"/>).
 /// </summary>
-public sealed class NorthlineCadLine : IDisposable
+public sealed class SimulatedSystemLine : IDisposable
 {
     private readonly HttpClient _client;
     private readonly Func<Uri?> _address;
 
-    public NorthlineCadLine(IServer server)
+    public SimulatedSystemLine(IServer server)
         // No proxy and no redirect: the key goes to this server and nowhere else.
         : this(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false },
             () => AddressOf(server.Features.Get<IServerAddressesFeature>()?.Addresses))
     {
     }
 
-    internal NorthlineCadLine(HttpMessageHandler handler, Func<Uri?> address)
+    internal SimulatedSystemLine(HttpMessageHandler handler, Func<Uri?> address)
     {
         _client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
         _address = address;
@@ -107,19 +109,20 @@ public sealed class NorthlineCadLine : IDisposable
     public void Dispose() => _client.Dispose();
 }
 
-/// <summary>Registers what plays the simulated dispatch system. Only a host that shows the demo adds it.</summary>
-public static class NorthlineCadSimulatorRegistration
+/// <summary>Registers what plays the simulated systems. Only a host that shows the demo adds it.</summary>
+public static class SimulatedSystemRegistration
 {
-    public static IServiceCollection AddNorthlineCadSimulator(this IServiceCollection services)
+    public static IServiceCollection AddSimulatedSystems(this IServiceCollection services)
     {
-        services.AddSingleton<NorthlineCadKeys>();
-        services.AddSingleton<NorthlineCadLine>();
+        services.AddSingleton<SimulatedSystemKeys>();
+        services.AddSingleton<SimulatedSystemLine>();
         services.AddTransient<IPipelineBehavior<MakeInterfaceKeyCommand, InterfaceKeyMadeDto>>(sp =>
-            new NorthlineCadKeyHandover<MakeInterfaceKeyCommand>(
-                sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<NorthlineCadKeys>(), made => made.ConnectionId));
+            new SimulatedSystemKeyHandover<MakeInterfaceKeyCommand>(
+                sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<SimulatedSystemKeys>(), made => made.ConnectionId));
         services.AddTransient<IPipelineBehavior<ReplaceInterfaceKeyCommand, InterfaceKeyMadeDto>>(sp =>
-            new NorthlineCadKeyHandover<ReplaceInterfaceKeyCommand>(
-                sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<NorthlineCadKeys>(), replaced => replaced.ConnectionId));
-        return services.AddHostedService<NorthlineCadSimulator>();
+            new SimulatedSystemKeyHandover<ReplaceInterfaceKeyCommand>(
+                sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<SimulatedSystemKeys>(), replaced => replaced.ConnectionId));
+        services.AddHostedService<NorthlineCadSimulator>();
+        return services.AddHostedService<CountyJailSimulator>();
     }
 }

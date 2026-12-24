@@ -1,363 +1,212 @@
+@using MediatR
+@using Microsoft.AspNetCore.Authorization
+@using Modules.Records.Application.Interfaces.Messages
+@using Modules.Records.Application.Interfaces.Suggestions
+@using Modules.Records.UI.Authorization
+@using Modules.Records.UI.Demo
+@inject IAuthorizationService Authorization
+@inject IConfiguration Configuration
 @inject NavigationManager Navigation
+@inject ISender Sender
+@inject TimeProvider Time
 @implements IDisposable
-<a href="/" class="sidebar-brand" @onclick="OnNavClicked">
-    <span class="sidebar-brand-icon-wrap">
-        <img src="/favicon.svg" width="24" height="24" alt="" />
-    </span>
-    <span class="sidebar-brand-text">
-        Authority Records
-        <span class="sidebar-brand-sub">Records Management</span>
-    </span>
-</a>
 
-<nav class="nav flex-column px-0 pb-2 sidebar-nav" aria-label="Primary">
-    <AuthorizeView Policy="@OperationsPolicy">
-        <div class="sidebar-section">
-            <button type="button"
-                    class="sidebar-section-toggle"
-                    aria-expanded="@_operationsExpanded"
-                    @onclick="ToggleOperations">
-                <span>Operations</span>
-                <i class="bi bi-chevron-down sidebar-section-chevron" aria-hidden="true"></i>
-            </button>
-
-            <div class="@GetSectionContentClass(_operationsExpanded)">
-                @* The home page and the incident, arrest and citation lists are React screens (classic retirement A1), and so
-                   are the case and location lists (A2) and the name list (B8): plain anchors, which the browser loads from the server, as the menu's
-                   tests read them (NavMenuAuthorizationTests). Each record list stays lit on its classic record pages, as the
-                   NavLink's prefix match lit it (ClassicAreaClass); no classic page is the home's, the case list's (a case
-                   page is under /incidents) or the location list's (the location page went in A4), so those three are never lit. *@
-                <AuthorizeView Policy="@Permissions.RecordsRead" Context="navHomeAuth">
-                    <a href="/app/" class="nav-link" @onclick="OnNavClicked" title="Home">
-                        <i class="bi bi-house-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Home</span>
-                            <span class="nav-label-short">Home</span>
-                        </span>
-                    </a>
-                </AuthorizeView>
-                <AuthorizeView Policy="@Permissions.IncidentRead" Context="navIncidentsAuth">
-                    <a href="/app/incidents" class="@ClassicAreaClass("incidents")" @onclick="OnNavClicked" title="Incidents">
-                        <i class="bi bi-clipboard2-pulse-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Incidents</span>
-                            <span class="nav-label-short">Incidents</span>
-                        </span>
-                    </a>
-                </AuthorizeView>
-                @* The case pages need incident.read as well as case.read (a case shows its incident), so the link does too. The
-                   list is a React screen (classic retirement A2): a plain anchor, as the incident list's. A classic case page is
-                   under /incidents, whose link it lights. *@
-                <AuthorizeView Policy="@Permissions.CaseRead" Context="navCasesAuth">
-                    <AuthorizeView Policy="@Permissions.IncidentRead" Context="navCasesIncidentsAuth">
-                        <a href="/app/cases" class="nav-link" @onclick="OnNavClicked" title="Cases">
-                            <i class="bi bi-folder2-open"></i>
-                            <span class="nav-link-label">
-                                <span class="nav-label-full">Cases</span>
-                                <span class="nav-label-short">Cases</span>
-                            </span>
-                        </a>
-                    </AuthorizeView>
-                </AuthorizeView>
-                <AuthorizeView Policy="@Permissions.ArrestRead" Context="navArrestsAuth">
-                    <a href="/app/arrests" class="@ClassicAreaClass("arrests")" @onclick="OnNavClicked" title="Arrests">
-                        <i class="bi bi-person-badge-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Arrests</span>
-                            <span class="nav-label-short">Arrests</span>
-                        </span>
-                    </a>
-                </AuthorizeView>
-                <AuthorizeView Policy="@Permissions.CitationRead" Context="navCitationsAuth">
-                    <a href="/app/citations" class="@ClassicAreaClass("citations")" @onclick="OnNavClicked" title="Citations">
-                        <i class="bi bi-file-earmark-text-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Citations</span>
-                            <span class="nav-label-short">Citations</span>
-                        </span>
-                    </a>
-                </AuthorizeView>
-                @* The name list is a React screen (classic retirement B8): a plain anchor, lit on the classic name page left
-                   (print), as the NavLink's prefix match lit it. *@
-                <AuthorizeView Policy="@Permissions.NameRead" Context="navNamesAuth">
-                    <a href="/app/names" class="@ClassicAreaClass("names")" @onclick="OnNavClicked" title="Names (MNI)">
-                        <i class="bi bi-people-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Names (MNI)</span>
-                            <span class="nav-label-short">Names</span>
-                        </span>
-                    </a>
-                </AuthorizeView>
-                @* The possible duplicate queue is a React screen (classic retirement B9): a plain anchor, never lit, as no
-                   classic duplicate or merge page is left. *@
-                <AuthorizeView Policy="@Permissions.NameMerge" Context="nameReviewContext">
-                    <a href="/app/names/duplicates" class="nav-link" @onclick="OnNavClicked" title="Possible Duplicate Names">
-                        <i class="bi bi-people"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Possible Duplicates</span>
-                            <span class="nav-label-short">Duplicates</span>
-                        </span>
-                    </a>
-                </AuthorizeView>
-                @* The location list is a React screen (classic retirement A2): a plain anchor, never lit, as no classic location
-                   page is left (A4). *@
-                <AuthorizeView Policy="@Permissions.LocationRead" Context="navLocationsAuth">
-                    <a href="/app/locations" class="nav-link" @onclick="OnNavClicked" title="Locations (MLI)">
-                        <i class="bi bi-geo-alt-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Locations (MLI)</span>
-                            <span class="nav-label-short">Locations</span>
-                        </span>
-                    </a>
-                </AuthorizeView>
-            </div>
+@* The React app's menu, on the pages the host still serves: the same sections, entries, icons and permissions (HostMenu), in
+   the same look (css/frame.css), so opening one of these pages does not change the menu. js/menu.js starts it at the page's entry. *@
+<div class="menu-head">
+    <div class="menu-brand">
+        <span class="menu-brand-mark" aria-hidden="true">AR</span>
+        <span class="menu-brand-name">Authority Records</span>
+    </div>
+    <button type="button" id="menu-close" class="menu-icon-button menu-close" aria-label="Close menu" @ref="_close" @onclick="OnClose">
+        <i class="bi bi-x-lg" aria-hidden="true"></i>
+    </button>
+</div>
+<nav class="menu-scroll" aria-label="Primary">
+    @foreach (var part in _sections)
+    {
+        <div class="menu-section" @key="part.Title">
+            <h2 class="menu-title">@part.Title</h2>
+            <ul class="menu-list">
+                @foreach (var entry in part.Entries)
+                {
+                    <li @key="entry.Address">
+                        @if (entry.IsAppScreen)
+                        {
+                            @* target="_top": Blazor's router leaves the link to the browser, which loads the screen from the server. *@
+                            <a href="@entry.Address" target="_top" class="menu-link">
+                                @((MarkupString)entry.Icon)
+                                <span>@entry.Label</span>
+                                @CountBeside(entry)
+                            </a>
+                        }
+                        else
+                        {
+                            <NavLink href="@entry.Address" class="menu-link" @onclick="OnClose">
+                                @((MarkupString)entry.Icon)
+                                <span>@entry.Label</span>
+                            </NavLink>
+                        }
+                    </li>
+                }
+            </ul>
         </div>
-    </AuthorizeView>
-
-    <AuthorizeView Policy="@AdministrationPolicy" Context="supervisorContext">
-        <div class="sidebar-section">
-            <button type="button"
-                    class="sidebar-section-toggle"
-                    aria-expanded="@_administrationExpanded"
-                    @onclick="ToggleAdministration">
-                <span>Administration</span>
-                <i class="bi bi-chevron-down sidebar-section-chevron" aria-hidden="true"></i>
-            </button>
-
-            <div class="@GetSectionContentClass(_administrationExpanded)">
-                @* The Picklists screens are React (classic retirement B5): a plain anchor, never lit, as no classic picklist page
-                   is left. *@
-                <AuthorizeView Policy="@Permissions.AdminPicklists" Context="navAdminPicklistsAuth">
-                    <a href="/app/admin/picklists" class="nav-link" @onclick="OnNavClicked" title="Picklist Items">
-                        <i class="bi bi-list-ul"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Picklist Items</span>
-                            <span class="nav-label-short">Picklists</span>
-                        </span>
-                    </a>
-                </AuthorizeView>
-                @* The Charges screen is React too (classic retirement B5b): a plain anchor, never lit. *@
-                <AuthorizeView Policy="@ChargesPolicy" Context="navAdminChargesAuth">
-                    <a href="/app/admin/charges" class="nav-link" @onclick="OnNavClicked" title="Charges">
-                        <i class="bi bi-exclamation-diamond-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Charges</span>
-                            <span class="nav-label-short">Charges</span>
-                        </span>
-                    </a>
-                </AuthorizeView>
-
-                @* Each link shows to holders of its page's permission (roadmap 1.3). *@
-                <AuthorizeView Policy="@Permissions.AdminConfig" Context="navAdminConfigurationsAuth">
-                    <NavLink class="nav-link" href="admin/configurations" @onclick="OnNavClicked" title="Agency Settings">
-                        <i class="bi bi-gear-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Agency Settings</span>
-                            <span class="nav-label-short">Settings</span>
-                        </span>
-                    </NavLink>
-                </AuthorizeView>
-                <AuthorizeView Policy="@Permissions.AdminMaintenance" Context="navAdminReadModelRebuildAuth">
-                    <NavLink class="nav-link" href="admin/read-model-rebuild" @onclick="OnNavClicked" title="Read Model Rebuild">
-                        <i class="bi bi-arrow-repeat"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Read Model Rebuild</span>
-                            <span class="nav-label-short">Rebuild</span>
-                        </span>
-                    </NavLink>
-                </AuthorizeView>
-                <AuthorizeView Policy="@Permissions.AdminAgencies" Context="navAdminAgenciesAuth">
-                    <NavLink class="nav-link" href="admin/agencies" @onclick="OnNavClicked" title="Agencies">
-                        <i class="bi bi-building-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Agencies</span>
-                            <span class="nav-label-short">Agencies</span>
-                        </span>
-                    </NavLink>
-                </AuthorizeView>
-                @* The Roles screens are React (roadmap 1.3R PR 6): a plain anchor, never lit, as no classic roles page is left. *@
-                <AuthorizeView Policy="@Permissions.AdminRoles" Context="navAdminRolesAuth">
-                    <a href="/app/admin/roles" class="nav-link" @onclick="OnNavClicked" title="Roles">
-                        <i class="bi bi-shield-lock-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Roles</span>
-                            <span class="nav-label-short">Roles</span>
-                        </span>
-                    </a>
-                </AuthorizeView>
-                <AuthorizeView Policy="@Permissions.AdminConfig" Context="navAdminHotkeysAuth">
-                    <NavLink class="nav-link" href="admin/hotkeys" @onclick="OnNavClicked" title="Hotkey Settings">
-                        <i class="bi bi-keyboard"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Hotkey Settings</span>
-                            <span class="nav-label-short">Hotkeys</span>
-                        </span>
-                    </NavLink>
-                </AuthorizeView>
-                <AuthorizeView Policy="@Permissions.AdminNameIndex" Context="navAdminNicknamesAuth">
-                    <NavLink class="nav-link" href="admin/nicknames" @onclick="OnNavClicked" title="Nicknames">
-                        <i class="bi bi-person-vcard"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Nicknames</span>
-                            <span class="nav-label-short">Nicknames</span>
-                        </span>
-                    </NavLink>
-                </AuthorizeView>
-                <AuthorizeView Policy="@Permissions.AdminNameIndex" Context="navAdminNameIndexSettingsAuth">
-                    <NavLink class="nav-link" href="admin/name-index-settings" @onclick="OnNavClicked" title="Name Index Settings">
-                        <i class="bi bi-person-lines-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Name Index Settings</span>
-                            <span class="nav-label-short">Name Index</span>
-                        </span>
-                    </NavLink>
-                </AuthorizeView>
-                <AuthorizeView Policy="@Permissions.AdminConfig" Context="navAdminLocationSettingsAuth">
-                    <NavLink class="nav-link" href="admin/location-settings" @onclick="OnNavClicked" title="Location Settings">
-                        <i class="bi bi-geo-alt-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Location Settings</span>
-                            <span class="nav-label-short">Location</span>
-                        </span>
-                    </NavLink>
-                </AuthorizeView>
-                <AuthorizeView Policy="@Permissions.AuditRead" Context="navAdminLogsAuth">
-                    <NavLink class="nav-link" href="admin/logs" @onclick="OnNavClicked" title="Logs">
-                        <i class="bi bi-journal-text"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Logs</span>
-                            <span class="nav-label-short">Logs</span>
-                        </span>
-                    </NavLink>
-                </AuthorizeView>
-            </div>
+    }
+    @if (HasOwnAccount)
+    {
+        @* Shown on a narrower window; on a wide one the header has them (MainLayout). *@
+        <div class="menu-section menu-account">
+            <h2 class="menu-title">Account</h2>
+            <ul class="menu-list">
+                <li><a href="/account/change-password" target="_top" class="menu-link"><i class="bi bi-key" aria-hidden="true"></i><span>Change password</span></a></li>
+                <li><a href="/account/mfa" target="_top" class="menu-link"><i class="bi bi-shield-lock" aria-hidden="true"></i><span>Two-step sign-in</span></a></li>
+            </ul>
         </div>
-    </AuthorizeView>
-
-    <AuthorizeView Policy="@SuperPolicy">
-        <div class="sidebar-section">
-            <button type="button"
-                    class="sidebar-section-toggle"
-                    aria-expanded="@_superAdminExpanded"
-                    @onclick="ToggleSuperAdmin">
-                <span>Super Admin</span>
-                <i class="bi bi-chevron-down sidebar-section-chevron" aria-hidden="true"></i>
-            </button>
-
-            <div class="@GetSectionContentClass(_superAdminExpanded)">
-                <AuthorizeView Policy="@Permissions.SuperJurisdictions" Context="navSuperJurisdictionsAuth">
-                    <NavLink class="nav-link" href="super/jurisdictions" @onclick="OnNavClicked" title="Jurisdictions">
-                        <i class="bi bi-bank"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Jurisdictions</span>
-                            <span class="nav-label-short">Jurisdictions</span>
-                        </span>
-                    </NavLink>
-                </AuthorizeView>
-                @* A React screen (roadmap 1.6, D32), so a full page load. Asked for as such: the layout sends Super back to its pages from
-                   any other address the router reports, and which of the two came first would decide. *@
-                <AuthorizeView Policy="@Permissions.SuperJurisdictions" Context="navSuperNoticeAuth">
-                    <a href="/app/installation-notice" class="nav-link" title="Installation notice" @onclick="OpenInstallationNotice" @onclick:preventDefault>
-                        <i class="bi bi-megaphone"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Installation notice</span>
-                            <span class="nav-label-short">Notice</span>
-                        </span>
-                    </a>
-                </AuthorizeView>
-                @* A React screen too (roadmap 3.11, D32), opened as the notice is. *@
-                <AuthorizeView Policy="@Permissions.SuperJurisdictions" Context="navSuperFormerAdminsAuth">
-                    <a href="/app/former-administrators" class="nav-link" title="Former administrators' templates" @onclick="OpenFormerAdministrators" @onclick:preventDefault>
-                        <i class="bi bi-person-x"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Former administrators</span>
-                            <span class="nav-label-short">Former admins</span>
-                        </span>
-                    </a>
-                </AuthorizeView>
-                <AuthorizeView Policy="@Permissions.SuperAuditRead" Context="navSuperLogsAuth">
-                    <NavLink class="nav-link" href="super/logs" @onclick="OnNavClicked" title="Logs">
-                        <i class="bi bi-journal-richtext"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Logs</span>
-                            <span class="nav-label-short">Logs</span>
-                        </span>
-                    </NavLink>
-                </AuthorizeView>
-            </div>
+    }
+    @* The same choices the React app stores, so one made here is in use there too; js/theme.js applies them. *@
+    <div class="menu-display" role="group" aria-label="Display">
+        <div>
+            <label for="theme-selector">Theme</label>
+            <select id="theme-selector">
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+            </select>
         </div>
-    </AuthorizeView>
+        <div>
+            <label for="density-selector">Density</label>
+            <select id="density-selector">
+                <option value="auto">Automatic</option>
+                <option value="standard">Standard</option>
+                <option value="comfortable">Touch</option>
+                <option value="compact">Compact</option>
+            </select>
+        </div>
+        <p>A change here stays on this device. My settings has your default.</p>
+    </div>
 </nav>
 
-<div class="sidebar-footer">
-    <div class="sidebar-footer-label">Session</div>
-    @* The React front end (Documents/specs/frontend-shell.md), same sign-in. Not a Blazor route: a full page load. *@
-    <a href="/app/" class="nav-link" title="New interface (preview)" @onclick="OpenNewInterface" @onclick:preventDefault>
-        <i class="bi bi-window-sidebar" aria-hidden="true"></i>
-        <span class="nav-link-label">
-            <span class="nav-label-full">New interface (preview)</span>
-            <span class="nav-label-short">New UI</span>
-        </span>
-    </a>
-    <a href="/account/logout" class="nav-link" title="Sign Out" @onclick="OnNavClicked">
-        <i class="bi bi-box-arrow-left"></i>
-        <span class="nav-link-label">
-            <span class="nav-label-full">Sign Out</span>
-            <span class="nav-label-short">Sign Out</span>
-        </span>
-    </a>
-</div>
-
 @code {
-    // A menu section shows to anyone who can open one of its pages (roadmap 1.3).
-    /// <summary>The Operations section: the home page and the record areas, each link guarded by its own read permission.</summary>
-    private static readonly string OperationsPolicy = PermissionPolicyProvider.AnyOf(
-        Permissions.RecordsRead, Permissions.IncidentRead, Permissions.CaseRead, Permissions.ArrestRead,
-        Permissions.CitationRead, Permissions.NameRead, Permissions.LocationRead);
-    private static readonly string ChargesPolicy = PermissionPolicyProvider.AnyOf(Permissions.ChargeSeed, Permissions.AdminCharges);
-    private static readonly string AdministrationPolicy = PermissionPolicyProvider.AnyOf(
-        Permissions.AdminPicklists, Permissions.ChargeSeed, Permissions.AdminCharges,
-        Permissions.AdminConfig, Permissions.AdminMaintenance, Permissions.AdminAgencies, Permissions.AdminUsers,
-        Permissions.AdminNameIndex, Permissions.AdminRoles, Permissions.AuditRead);
-    private static readonly string SuperPolicy = PermissionPolicyProvider.AnyOf(Permissions.SuperJurisdictions, Permissions.SuperAuditRead);
+    /// <summary>How old a count may be before moving to another page reads it again, as in the React app: never on a timer.</summary>
+    public static readonly TimeSpan CountsFor = TimeSpan.FromMinutes(1);
 
-    [Parameter] public EventCallback OnNavLinkClicked { get; set; }
+    /// <summary>The menu is open as a drawer over the page (52 rem and below).</summary>
+    [Parameter] public bool IsOpen { get; set; }
 
-    private bool _operationsExpanded = true;
-    private bool _administrationExpanded = true;
-    private bool _superAdminExpanded = true;
+    /// <summary>The user may change their own password and second factor: anybody but a demo visitor.</summary>
+    [Parameter] public bool HasOwnAccount { get; set; }
 
-    private string GetSectionContentClass(bool isExpanded)
-        => isExpanded ? "sidebar-section-content expanded" : "sidebar-section-content collapsed";
+    /// <summary>The drawer's Close button, or a link to another of the host's pages.</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
 
-    private void ToggleOperations() => _operationsExpanded = !_operationsExpanded;
-    private void ToggleAdministration() => _administrationExpanded = !_administrationExpanded;
-    private void ToggleSuperAdmin() => _superAdminExpanded = !_superAdminExpanded;
-    private Task OnNavClicked() => OnNavLinkClicked.InvokeAsync();
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
 
-    private void OpenNewInterface() => Navigation.NavigateTo("/app/", forceLoad: true);
-
-    private void OpenInstallationNotice() => Navigation.NavigateTo("/app/installation-notice", forceLoad: true);
-
-    private void OpenFormerAdministrators() => Navigation.NavigateTo("/app/former-administrators", forceLoad: true);
+    private IReadOnlyList<HostMenuSection> _sections = [];
+    private ElementReference _close;
+    private bool _wasOpen;
+    private bool _rendered;
+    private bool _disposed;
+    private DateTimeOffset? _countsReadAt;
+    private SuggestionCountsDto? _incoming;
+    private int _interfaceProblems;
 
     protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
 
-    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
-        InvokeAsync(StateHasChanged);
-
-    /// <summary>
-    /// The class of a record list's menu link, a plain anchor to its React screen (classic retirement A1): active on the
-    /// classic pages under <paramref name="area"/> (<c>/incidents/10000</c> and below), as the <c>NavLink</c> it replaced
-    /// matched them by prefix.
-    /// </summary>
-    private string ClassicAreaClass(string area)
+    // Asked again each time the layout renders, as an AuthorizeView is: the agency, and with it what the user holds, may have
+    // loaded since.
+    protected override async Task OnParametersSetAsync()
     {
-        var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0];
-        var active = path.Equals(area, StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith(area + "/", StringComparison.OrdinalIgnoreCase);
-        return active ? "nav-link active" : "nav-link";
+        if (AuthenticationState is null) return;
+        var user = (await AuthenticationState).User;
+        if (user.Identity?.IsAuthenticated != true)
+        {
+            _sections = [];
+            return;
+        }
+        var demoOffered = DemoSignIn.IsOffered(Configuration);
+        var sections = new List<HostMenuSection>();
+        foreach (var section in HostMenu.Sections)
+        {
+            var entries = new List<HostMenuEntry>();
+            foreach (var entry in section.Entries)
+                if ((!entry.DemoOnly || demoOffered)
+                    && (entry.Everyone || (await HoldsAnyAsync(user, entry.AnyOf) && (entry.AndAnyOf is null || await HoldsAnyAsync(user, entry.AndAnyOf)))))
+                    entries.Add(entry);
+            if (entries.Count > 0)
+                sections.Add(section with { Entries = entries });
+        }
+        _sections = sections;
     }
 
-    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+    private async Task<bool> HoldsAnyAsync(System.Security.Claims.ClaimsPrincipal user, IReadOnlyList<string> permissions) =>
+        (await Authorization.AuthorizeAsync(user, null, PermissionPolicyProvider.AnyOf([.. permissions]))).Succeeded;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Never while prerendering (this does not run then): the page would read the counts twice.
+        _rendered = true;
+        if (IsOpen != _wasOpen)
+        {
+            _wasOpen = IsOpen;
+            if (IsOpen) await _close.FocusAsync();
+        }
+        if (_countsReadAt is null)
+            await ReadCountsAsync();
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(ReadCountsAsync);
+
+    /// <summary>The counts of the entries on show. One that can't be read shows nothing: the menu never stops a page.</summary>
+    private async Task ReadCountsAsync()
+    {
+        var now = Time.GetUtcNow();
+        if (!_rendered || _disposed || _sections.Count == 0 || now - _countsReadAt < CountsFor) return;
+        _countsReadAt = now;
+        var shown = _sections.SelectMany(s => s.Entries).Select(e => e.Count).ToHashSet();
+        if (shown.Contains("incoming"))
+            _incoming = await ReadAsync(new GetSuggestionCountsQuery());
+        if (shown.Contains("interfaces"))
+            _interfaceProblems = (await ReadAsync(new GetInterfaceAlertQuery()))?.Problems.Count ?? 0;
+        if (!_disposed && (shown.Contains("incoming") || shown.Contains("interfaces")))
+            StateHasChanged();
+    }
+
+    private async Task<T?> ReadAsync<T>(IRequest<T> request) where T : class
+    {
+        try
+        {
+            return _disposed ? null : await Sender.Send(request);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    // As the React app's IncomingCount and InterfaceAlertCount say them.
+    private RenderFragment? CountBeside(HostMenuEntry entry) => entry.Count switch
+    {
+        "incoming" when _incoming is { Open: > 0 } c =>
+            @<span class="menu-count @(c.Overdue > 0 ? "menu-count-overdue" : "")">
+                @if (c.Overdue > 0)
+                {
+                    <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+                }
+                <span aria-hidden="true">@(c.Open > 999 ? "999+" : c.Open)</span>
+                <span class="visually-hidden">@($" {c.Open:N0} waiting{(c.Overdue > 0 ? $", {c.Overdue:N0} too long" : "")}")</span>
+            </span>,
+        "interfaces" when _interfaceProblems > 0 =>
+            @<span class="menu-count menu-count-overdue">
+                <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+                <span aria-hidden="true">@_interfaceProblems</span>
+                <span class="visually-hidden">@(_interfaceProblems == 1 ? " 1 connection needs attention" : $" {_interfaceProblems} connections need attention")</span>
+            </span>,
+        _ => null,
+    };
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
 }
