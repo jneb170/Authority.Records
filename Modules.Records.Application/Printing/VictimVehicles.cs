@@ -38,7 +38,8 @@ internal sealed record VictimVehicles(
     private static readonly HashSet<string> NoPlate = new(StringComparer.Ordinal)
     {
         "NONE", "NOPLATE", "NOPLATES", "NOTAG", "NOTAGS", "UNK", "UNKN", "UNKNOWN", "UNREADABLE", "MISSING", "TEMP", "TEMPTAG", "TEMPORARY",
-        "PAPER", "PAPERTAG", "PAPERPLATE", "DEALER",
+        "TEMPTAGS", "PAPER", "PAPERTAG", "PAPERTAGS", "PAPERPLATE", "DEALER", "DEALERTAG", "BUYERTAG", "BUYERSTAG", "STOLEN", "EXPIRED", "PARTIAL",
+        "NOTVISIBLE", "OBSCURED", "COVERED", "ILLEGIBLE", "NOTAPPLICABLE",
     };
 
     /// <summary>A plate in normal form; null when what was typed says there was none, in a vehicle record as on a contact or a citation.</summary>
@@ -245,10 +246,14 @@ internal sealed record VictimVehicles(
     /// The plates and VINs that vehicles, a victim's or anybody's, are known by: to ask whether a report that has one shows it as a victim's,
     /// and for what a release copy withholds.
     /// </summary>
+    /// <param name="shownTo">
+    /// The agency somebody of which is shown where a number was found: a plate that another agency recorded and took off as an error is not
+    /// among them, since the mark would confirm it (<see cref="VehiclePlate.IsVisibleTo"/>). Null counts every plate, to hide a vehicle by.
+    /// </param>
     public static async Task<(IReadOnlySet<string> Plates, IReadOnlySet<string> Vins)> PlatesAndVinsOfAsync(
-        IApplicationDbContext db, IReadOnlyList<Guid> vehicleIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, IReadOnlyList<Guid> vehicleIds, Guid? shownTo, CancellationToken cancellationToken)
     {
-        var numbers = await NumbersOfAsync(db, vehicleIds, cancellationToken);
+        var numbers = await NumbersOfAsync(db, vehicleIds, cancellationToken, shownTo);
         HashSet<string> Of(NumberKind kind) => numbers.Where(n => n.Kind == kind).Select(n => n.Number).ToHashSet(StringComparer.Ordinal);
         return (Of(NumberKind.Plate), Of(NumberKind.Vin));
     }
@@ -257,7 +262,7 @@ internal sealed record VictimVehicles(
 
     /// <summary>What the vehicles are recorded with now, and what the agency's reports and contacts copied or saw, which may differ.</summary>
     private static async Task<IReadOnlyList<(Guid VehicleId, NumberKind Kind, string Number)>> NumbersOfAsync(
-        IApplicationDbContext db, IReadOnlyList<Guid> vehicleIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, IReadOnlyList<Guid> vehicleIds, CancellationToken cancellationToken, Guid? shownTo = null)
     {
         var numbers = new List<(Guid, NumberKind, string)>();
         if (vehicleIds.Count == 0)
@@ -275,7 +280,10 @@ internal sealed record VictimVehicles(
             Add(v.Id, NumberKind.Vin, SeenVin(v.Vin));
             Add(v.Id, NumberKind.OwnerApplied, v.OwnerAppliedNumber);
         }
-        foreach (var p in await db.VehiclePlates.AsNoTracking().Where(p => vehicleIds.Contains(p.VehicleId))
+        var plates = db.VehiclePlates.AsNoTracking().Where(p => vehicleIds.Contains(p.VehicleId));
+        if (shownTo is { } agencyId)
+            plates = plates.Where(p => p.RemovedAtUtc == null || p.RecordedByAgencyId == agencyId);
+        foreach (var p in await plates
                      .Select(p => new { p.VehicleId, p.Number }).ToListAsync(cancellationToken))
             Add(p.VehicleId, NumberKind.Plate, SeenPlate(p.Number));
         foreach (var i in await db.VehicleInvolvements.AsNoTracking().ReadToDecide(access)

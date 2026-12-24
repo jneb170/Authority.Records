@@ -194,7 +194,7 @@ public sealed class IncidentReleaseBuilder(
 
         var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
-        var protections = await ReleaseProtections.LoadAsync(db, incident.Id, p, cancellationToken);
+        var protections = await ReleaseProtections.LoadAsync(db, incident.Id, p, withVehicleNumbers: true, cancellationToken);
         var elements = new List<ReleaseElement>();
         var number = string.IsNullOrWhiteSpace(incident.Details.IncidentNum) ? $"#{incident.RecordNumber}" : incident.Details.IncidentNum;
 
@@ -360,11 +360,14 @@ public sealed class IncidentReleaseBuilder(
             { PlainStretches = city.Length > 0 ? [(text.Length - city.Length, text.Length)] : [] };
         }
         var address = Join(", ", street, location.City);
-        return protections.HasProtectedPerson
+        var element = protections.HasProtectedPerson
             ? Plain("incident.location", OffenseReport, "Location", address, basic: true,
                 ReleaseProtection.NeedsLocationConfirmation, protections.LocationConfirmationKey(locationId),
                 "A protected person is on this report: confirm the location is not their residence or a shelter.")
             : Plain("incident.location", OffenseReport, "Location", address, basic: true);
+        return protections.HoldsANumber(address)
+            ? element with { IsFreeText = true, StartsUndecidedInBasic = true, PlainStretches = [(0, address.Length)] }
+            : element;
     }
 
     private async Task<ReleaseElement> OffensesAsync(Guid incidentId, ReportPrinter p, CancellationToken cancellationToken)
@@ -425,13 +428,14 @@ public sealed class IncidentReleaseBuilder(
                 basic: false, identifying.Item1, identifying.Item2, identifying.Item3));
             // An address can lead with words somebody typed about the place (roadmap 1.12: "Trailer behind Rhea's shop"), which can name
             // anyone on the report: that is text, whose names the copy withholds and the rest of which the clerk reads. So is one that reads
-            // as a street and a city and has a word of a protected person's name: no rule tells for certain whose the word is.
+            // as a street and a city and has a word of a protected person's name (no rule tells for certain whose the word is), or a number the
+            // copy withholds ("2003 Honda ABC1234, Austin, TX").
             elements.Add(Plain($"{key}.contact", Persons, $"{label}, address and phone",
                 Join("; ", s?.Address, s?.Phone is null ? null : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)) is { Length: > 0 } contact ? contact : "Not recorded",
                 basic: false, identifying.Item1, identifying.Item2, identifying.Item3) with
                 {
                     IsFreeText = identifying.Item1 != ReleaseProtection.Withheld
-                        && (AddressLines.MayHoldTypedText(s?.Address) || protections.HoldsAName(s?.Address)),
+                        && (AddressLines.MayHoldTypedText(s?.Address) || protections.HoldsAName(s?.Address) || protections.HoldsANumber(s?.Address)),
                     // The address is trimmed and comes first in the value, so its stretches stand where they do in it.
                     PlainStretches = AddressLines.PlainStretches(s?.Address?.Trim()),
                 });
@@ -609,6 +613,9 @@ internal sealed class ReleaseProtections
     public bool HoldsAName(string? text) => text is { Length: > 0 } && ReleaseSpanFinder.FoldApostrophes(text) is var folded
         && NameWords.Concat(_wordsWithinNames).Distinct().SelectMany(ReleaseSpanFinder.TermPatterns).Any(pattern => pattern.IsMatch(folded));
 
+    /// <summary>The text has a number in it that a copy withholds: a recorded one of anybody or any vehicle on the record, or a VIN.</summary>
+    public bool HoldsANumber(string? text) => text is { Length: > 0 } && ReleaseSpanFinder.HoldsNumber(text, Identifiers);
+
     /// <summary>
     /// Whether the caller may be told that an order of nondisclosure withholds something (3.3 D25): they can open every record under one
     /// here, the report among them. To say it of one they cannot open would tell them that it exists, whatever keeps it from them.
@@ -694,7 +701,9 @@ internal sealed class ReleaseProtections
     private static void Protect<TKey>(Dictionary<TKey, string?> addresses, TKey address, string? under) where TKey : notnull =>
         addresses[address] = addresses.TryGetValue(address, out var before) && before != under ? null : under;
 
-    public static async Task<ReleaseProtections> LoadAsync(IApplicationDbContext db, Guid incidentId, ReportPrinter p, CancellationToken cancellationToken)
+    /// <param name="withVehicleNumbers">False only for output with no text that somebody typed, where a plate or VIN could be.</param>
+    public static async Task<ReleaseProtections> LoadAsync(
+        IApplicationDbContext db, Guid incidentId, ReportPrinter p, bool withVehicleNumbers, CancellationToken cancellationToken)
     {
         var access = db.Access;
         var result = new ReleaseProtections();
@@ -743,7 +752,7 @@ internal sealed class ReleaseProtections
             .Select(c => new { c.Id, c.DefendantNameId, c.IssueDate, c.IsDeleted })
             .ToListAsync(cancellationToken);
         var citationSnapshots = await ReleaseDecideReads.CitationSnapshotsAsync(db, access, citations.Select(c => c.Id).ToList(), cancellationToken);
-        var vehicleNumbers = await ReleaseDecideReads.VehicleNumbersAsync(
+        var vehicleNumbers = !withVehicleNumbers ? new HashSet<string>() : await ReleaseDecideReads.VehicleNumbersAsync(
             db, access, incidentId, arrests.Select(a => a.Id).ToList(), citations.Select(c => c.Id).ToList(), cancellationToken);
 
         // The people listed on the linked arrests and citations themselves (D12 covers everyone on the incident and on
@@ -1662,7 +1671,7 @@ internal static class ReleaseDecideReads
                      .ToListAsync(cancellationToken))
             Add(seen.VehicleId, seen.PlateNumber, seen.Vin);
 
-        var (plates, vins) = await VictimVehicles.PlatesAndVinsOfAsync(db, [.. vehicles], cancellationToken);
+        var (plates, vins) = await VictimVehicles.PlatesAndVinsOfAsync(db, [.. vehicles], shownTo: access.AgencyId, cancellationToken);
         numbers.UnionWith(plates);
         numbers.UnionWith(vins);
         return numbers;

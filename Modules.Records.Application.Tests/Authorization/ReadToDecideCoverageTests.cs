@@ -315,7 +315,8 @@ public sealed class ReadToDecideCoverageTests
             ["Printing/VictimVehicles.cs"] = (12,
                 "The vehicles any record ties to a victim with a pseudonym, the role Victim Vehicle on a report they are a victim on among them, and "
                 + "their plates, VINs and owner-applied numbers: which rows show a "
-                + "vehicle without its numbers and the terms replaced in text (the owner's ruling of 23 December 2026, 1.17); none is shown."),
+                + "vehicle without its numbers and the terms replaced in text (the owner's ruling of 23 December 2026, 1.17); and the plates and VINs of any "
+                + "vehicle on a report, which its release copies withhold (the ruling of 24 December 2026, 1.19); none is shown."),
             ["Printing/Reports/PrintCaseReportCommand.cs"] = (1, "A case found by its incident's number; the printed number comes from the case's own query."),
             ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (5,
                 "An arrestee's name and birth date, to tell a protected victim from a namesake: the pseudonym replaces the name. An "

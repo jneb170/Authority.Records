@@ -15,6 +15,7 @@ using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
@@ -227,6 +228,63 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.Equal([Plate], await WithheldOfAsync(report, $"Plate {Plate}, once ZZB7001."));
     }
 
+    /// <summary>A plate taken off a vehicle as an error is its recording agency's only (1.9 D20): a mark would confirm it to another.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_plate_taken_off_a_vehicle_is_marked_for_the_agency_that_recorded_it_alone(bool ours)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var car = await OldCarAsync();
+        await OnReportAsync(InvolvementOwnerTypes.Incident, report.IncidentId, car);
+        if (!ours)
+            ActAs(UserB, AgencyB);
+        await Send(new AcquireVehicleLockCommand(car));
+        var plate = await Send(new RecordVehiclePlateCommand(car, PlateOf("ZZB7001")));
+        await Send(new RemoveVehiclePlateCommand(car, plate.PlateId));
+        await Send(new ReleaseVehicleLockCommand(car));
+        ActAs(UserA, AgencyA);
+
+        Assert.Equal(ours ? [Plate, "ZZB7001"] : [Plate], await WithheldOfAsync(report, $"Plate {Plate}, once ZZB7001."));
+    }
+
+    /// <summary>Somebody who lives in their car: the model year reads as a house number, and the address as a plain street's.</summary>
+    [Theory]
+    [InlineData("2003 Honda QXZ4821, Austin, TX 78701", true)]
+    [InlineData("2003 Honda Accord, Austin, TX 78701", false)]
+    public async Task An_address_that_reads_as_a_street_is_text_when_it_has_a_plate_in_it(string address, bool withPlate)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "Witness"));
+        await OnReportAsync(InvolvementOwnerTypes.Incident, report.IncidentId, await OldCarAsync());
+        await using (var db = CreateDb())
+        {
+            db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[0])).Snapshot!)
+                .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = address;
+            await db.SaveChangesAsync();
+        }
+
+        var element = Element(await WorkbenchAsync(await CopyAsync(report)), $"person.{report.People[0]}.contact");
+
+        Assert.Equal(withPlate, element.IsFreeText);
+        Assert.Equal(withPlate ? [Plate] : [], element.MandatorySpans.Select(s => element.Value!.Substring(s.Start, s.Length)));
+    }
+
+    [Theory]
+    [InlineData(ReleaseCopies.Report)]
+    [InlineData(ReleaseCopies.BasicInformation)]
+    public async Task A_location_with_a_plate_in_its_street_is_text_nobody_included_yet(string kind)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "Witness"));
+        await OnReportAsync(InvolvementOwnerTypes.Incident, report.IncidentId, await OldCarAsync());
+        await SetIncidentLocationAsync(report.IncidentId, await CreateLocationAsync($"Marigold Ct {Plate}", "Austin"));
+
+        var element = Element(await WorkbenchAsync(await CopyAsync(report, kind)), "incident.location");
+
+        Assert.True(element.IsFreeText);
+        Assert.Null(element.Decision);
+        Assert.Equal([Plate], element.MandatorySpans.Select(s => element.Value!.Substring(s.Start, s.Length)));
+    }
+
     [Fact]
     public async Task Each_plate_a_vehicle_has_had_is_withheld_and_a_word_that_is_a_plate_only_where_it_is_one()
     {
@@ -257,6 +315,9 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.Equal(1, copy.Undecided);
         Assert.True(copy.Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements.Single().ChangedSinceDecided);
 
+        ActAs(UserB, AgencyA);
+        Assert.Equal("release.changed", (await Assert.ThrowsAsync<DomainException>(() => IssueAsync(copyId))).Code);
+        ActAs(UserA, AgencyA);
         await DecideAllAsync(copyId);
         ActAs(UserB, AgencyA);
         await IssueAsync(copyId);

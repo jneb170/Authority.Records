@@ -104,6 +104,8 @@ public sealed class ReleaseSpanFinderTests
     // A word processor's dash and hyphen, and the state or "VIN" run into the number.
     [InlineData("ABC1234", "ABC\u20131234 or ABC\u20111234, TXABC1234, not XABC1234", $"{MotorVehicle} or {MotorVehicle}, TX{MotorVehicle}, not XABC1234")]
     [InlineData("136370K123456", "VIN136370K123456", $"VIN{MotorVehicle}")]
+    [InlineData("ABC1234", "ABC*1234 ABC\u20221234 ABC_1234 ABC\u22121234 ABC\u200B1234", $"{MotorVehicle} {MotorVehicle} {MotorVehicle} {MotorVehicle} {MotorVehicle}")]
+    [InlineData("ABC1234", "LPABC1234, ABC1234TX, not ABC1234X", $"LP{MotorVehicle}, {MotorVehicle}TX, not ABC1234X")]
     // A plate that is also a word: in capitals, or where the text says that it is a plate.
     [InlineData("HOPE", "He had no hope. HOPE was on the car.", $"He had no hope. {MotorVehicle} was on the car.")]
     [InlineData("HOPE", "A red Ford, license plate number hope, left.", $"A red Ford, license plate number {MotorVehicle}, left.")]
@@ -131,6 +133,14 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("11111111111111111")] // digits alone, though they pass
     public void Another_run_of_characters_is_not_taken_for_a_vin(string number) =>
         Assert.Equal($"Serial {number} noted.", Redact($"Serial {number} noted."));
+
+    [Theory]
+    [InlineData("2003 Honda ABC 1234, Austin, TX", true)]
+    [InlineData("2003 Honda 1HGCM82633A004352, Austin, TX", true)]
+    [InlineData("4521 Oak St, Austin, TX 78701-1234", false)] // nine digits, which a social security number has too
+    [InlineData("1234 ABC St, Austin, TX", false)]
+    public void A_text_holds_a_number_when_a_recorded_one_or_a_vin_is_in_it(string text, bool holds) =>
+        Assert.Equal(holds, ReleaseSpanFinder.HoldsNumber(text, [("ABC1234", ReleaseSpanKind.VehicleNumber), (" ", ReleaseSpanKind.LicenceOrId)]));
 
     [Fact]
     public void Outside_texas_a_vehicles_number_carries_the_neutral_reason() =>
