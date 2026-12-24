@@ -238,7 +238,6 @@ flowchart LR
   n1_7 --> n3_1
   n3_1 --> n3_2
   n1_20 --> n3_3
-  n1_20 --> n4_11
   n1_19 --> n3_4
   nD4 --> n3_5
   n1_1 --> n3_5
@@ -303,7 +302,7 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 | 3.11 Customization layers |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |
 | 4.2 Use-of-force and pursuit reports |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 4.10 Explicit cross-agency sharing |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 4.11 Agency-defined custom fields |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  | B |  |  |  |
+| 4.11 Agency-defined custom fields |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B |  |  |  |
 
 ## Build order
 
@@ -329,7 +328,8 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 
 - The 1G items except 1.6I, booking (1.22), the administrative modules (1.24), and tier 4 items other
   than 4.2, 4.10 and 4.11. These depend on a pilot agency's needs. 4.11 custom fields
-  is scheduled because configurability is now a product rule (it builds on 1.26).
+  is scheduled because configurability is now a product rule (it builds on 1.26). Its page (PR 1) waits for nothing;
+  answers on a report (PR 2) are not started before 1.20 is finished.
 - 3.10 offline field reporting, which depends on the outcome of D1.
 - Tiers 5 and 6.
 
@@ -521,7 +521,7 @@ dependency on this one.
 | 1.17 | Field interviews and contacts | 1 | 3 | M | New modules | 1.9 | 1.3 |  | 3.7 |
 | 1.18 | Protection orders | 1 | 3 | M | New modules |  |  |  |  |
 | 1.19 | Records release and redaction | 1 | 5 | L | Records unit | 1.7, P183 | 1.3 |  | 3.4 |
-| 1.20 | Sealing, nondisclosure, expunction | 1 | 5 | L | Records unit |  | 1.3 |  | 3.3, 4.11 |
+| 1.20 | Sealing, nondisclosure, expunction | 1 | 5 | L | Records unit |  | 1.3 |  | 3.3 |
 | 1.21 | Standard reports and statistics | 1 | 4 | L | NIBRS | 1.2, 1.12 | #134, 1.3 |  | 1.28, 4.1, 4.9 |
 | 1.22 | Booking record | 1 | 3 | L | New modules |  |  | 1.8 | 6.3 |
 | 1.23 | Field-usable layout | 1 | 4 | M | Platform | #132 |  |  | 3.10 |
@@ -567,7 +567,7 @@ dependency on this one.
 | 4.8 | Photo lineup builder | 4 | 3 | M | New modules |  |  |  |  |
 | 4.9 | Transparency portal and open data | 4 | 3 | M | NIBRS | 1.21 | 1.3 |  |  |
 | 4.10 | Explicit cross-agency sharing | 4 | 3 | L | Security | 1.3 |  |  |  |
-| 4.11 | Agency-defined custom fields | 4 | 4 | L | Configuration | 1.26, 1.20 (answers on a report; the page does not wait) |  |  |  |
+| 4.11 | Agency-defined custom fields | 4 | 4 | L | Configuration | 1.26 | 1.20 |  |  |
 | 5.1 | Recently viewed records | 5 | 2 | S | UX |  |  |  |  |
 | 5.2 | Agency logo on prints | 5 | 2 | S | Data |  |  | 1.7 |  |
 | 5.3 | Per-user hotkey overrides | 5 | 1 | S | UX |  |  |  |  |
