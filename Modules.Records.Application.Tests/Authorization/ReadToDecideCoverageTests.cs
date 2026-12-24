@@ -256,7 +256,7 @@ public sealed class ReadToDecideCoverageTests
             ["CourtOrderRegister/CourtOrderSealing.cs"] = (7,
                 "Whether a line of an order to seal reaches somebody else's matter, or is a case whose report is no line: a yes or no "
                 + "on the line, or a refusal that names nothing."),
-            ["CourtOrderRegister/CourtOrderClosesWith.cs"] = (5,
+            ["CourtOrderRegister/CourtOrderClosesWith.cs"] = (7,
                 "What closes with a report on an order to seal, for the custodian of records alone: people, cases and warrants are "
                 + "shown only where the custodian may open them, and counted otherwise. Which arrests and citations are deleted, to leave them out."),
             ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = (7,

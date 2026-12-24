@@ -7,6 +7,8 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
@@ -631,6 +633,12 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
         var caseId = await Send(new OpenCaseCommand(report));
         var own = await ArrestOfAsync(subject, DaysAgo(30), report);
         var others = await ArrestOfAsync(other, DaysAgo(29), report);
+        // An offender and a victim of the crime data, each linked to a name record that is not on the report as a person.
+        var offender = await CreateNameAsync("Pemberton", "Vale", new DateTime(1985, 6, 6));
+        await Send(new AcquireIncidentLockCommand(report));
+        await Send(new SaveIncidentOffenderCommand(report, null, new IncidentOffenderDetails { NameId = offender }));
+        var victim = await CreateNameAsync("Abernathy", "Lorne", new DateTime(1990, 7, 7));
+        await Send(new SaveIncidentVictimCommand(report, null, new IncidentVictimDetails { VictimType = "I", NameId = victim }));
         var filing = await FilingAsync(caseId, other);
         var warrant = await WarrantAsync(other, report);
         var tag = await EvidenceAsync(report);
@@ -652,7 +660,7 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
         var closes = (await Send(new GetCourtOrderClosesWithQuery(order)))!;
         var item = Assert.Single(closes.Reports);
         Assert.Equal(report, item.IncidentId);
-        Assert.Equal(other, Assert.Single(item.OtherPeople!).NameId);
+        Assert.Equal([victim, other, offender], item.OtherPeople!.Select(p => p.NameId)); // by surname
         Assert.Equal((others, false), (Assert.Single(item.LoseTheirReport).RecordId, item.LoseTheirReport[0].IsSubjects));
         Assert.Equal((caseId, true), (item.Case!.CaseId, item.Case.IsOpen));
         Assert.Equal((filing, false), (Assert.Single(item.Case.Filings).FilingId, item.Case.Filings[0].IsSubjects));
@@ -666,7 +674,7 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
         closes = (await Send(new GetCourtOrderClosesWithQuery(order)))!;
         item = Assert.Single(closes.Reports);
         Assert.Null(item.OtherPeople);
-        Assert.Equal(1, item.OtherPeopleNotShown);
+        Assert.Equal(3, item.OtherPeopleNotShown);
         Assert.Null(item.Case);
         Assert.Empty(item.Evidence);
         Assert.Empty(item.Warrants);

@@ -190,7 +190,10 @@ public sealed class GetCourtOrderClosesWithHandler(
         }
     }
 
-    /// <summary>The people on each report but the subject, each once, with the name record of those the caller may see.</summary>
+    /// <summary>
+    /// The people on each report but the subject, each once, with the name record of those the caller may see. An offender or a victim of its crime data counts, linked
+    /// to the report as a person or not.
+    /// </summary>
     private async Task<ILookup<Guid, (Guid NameId, CourtOrderCandidatePersonDto? Seen)>> PeopleAsync(
         IReadOnlyList<Guid> incidentIds, IReadOnlySet<Guid> person, CancellationToken cancellationToken)
     {
@@ -198,6 +201,12 @@ public sealed class GetCourtOrderClosesWithHandler(
         var on = (await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
                 .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && incidentIds.Contains(x.OwnerId) && x.UnlinkedAtUtc == null && !x.IsDeleted)
                 .Select(x => new { x.OwnerId, x.NameId }).ToListAsync(cancellationToken))
+            .Concat(await db.Incidents.AsNoTracking().ReadToDecide(access).Where(i => incidentIds.Contains(i.Id))
+                .SelectMany(i => i.Offenders, (i, o) => new { OwnerId = i.Id, o.NameId }).Where(o => o.NameId != null)
+                .Select(o => new { o.OwnerId, NameId = o.NameId!.Value }).ToListAsync(cancellationToken))
+            .Concat(await db.Incidents.AsNoTracking().ReadToDecide(access).Where(i => incidentIds.Contains(i.Id))
+                .SelectMany(i => i.Victims, (i, v) => new { OwnerId = i.Id, v.NameId }).Where(v => v.NameId != null)
+                .Select(v => new { v.OwnerId, NameId = v.NameId!.Value }).ToListAsync(cancellationToken))
             .Distinct().Where(x => !person.Contains(x.NameId)).ToList();
         var nameIds = on.Select(x => x.NameId).Distinct().ToList();
         var seen = await db.NameReadModels.AsNoTracking().WhereVisibleTo(access).Where(n => nameIds.Contains(n.Id))

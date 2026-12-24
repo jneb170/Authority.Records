@@ -34,8 +34,8 @@ internal sealed record CourtOrderCustody(int Custodians, bool HoldsSealedRecord)
     /// <summary>What the Roles page says while one person holds the role and the rule of two people stands (B1).</summary>
     private const string OnlyOneNotice =
         "One person holds this role. In the court order register, whoever prepares a list of records or proposes a close cannot confirm it, and a custodian of "
-        + "records has to, so an order this person prepared waits. Give the role to a second person on Users, or let the same person confirm it on Settings, under "
-        + "\"Who may confirm a court order's scope\".";
+        + "records has to, so an order this person prepared waits. Give the role to a second person on Users. Or have somebody who may change settings and confirm "
+        + "court orders let the same person confirm it on Settings, under \"Who may confirm a court order's scope\".";
 
     public bool HasCustodian => Custodians > 0;
 
