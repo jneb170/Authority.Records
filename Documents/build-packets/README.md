@@ -450,8 +450,7 @@ Spec `Documents/specs/4.11-added-fields.md` (an agency's own fields on incidents
 
 Attacked before PR 2 (24 December), against PR 1 as merged and what 1.20, 1.12, 1.19 and the role editor changed since the spec was written:
 [4.11-attack-notes](4.11-attack-notes.md), with the spec's "Amendments of 24 December 2026" (A1 to A14), PR 2 in three parts and six questions,
-closed as recommended on 24 December (three answered by the owner, three defaults: `Documents/rulings/4.11.md`), but for one part
-of question 5 that PR 3 waits for (an edited Admin role). It goes when the last
+all closed as recommended on 24 December (three answered by the owner, three defaults: `Documents/rulings/4.11.md`). It goes when the last
 4.11 packet does.
 
 | Packet | PR | Size | Model, effort | Split | After |
