@@ -95,12 +95,23 @@ public sealed class ReportAreaStamp
     public static AreaLayerVersion? Due(
         ReportAreaStamp? stamp, StampedReport report, Guid? locationVersion, IReadOnlyCollection<AreaLayerVersion> versions)
     {
-        ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(versions);
-        if (stamp is null || stamp.LocationId != report.LocationId || stamp.EventDate != report.EventDate)
-            return AreaLayerVersion.ForReportOn(versions, report.EventDate);
-        return stamp.LocationVersion == locationVersion ? null : versions.First(v => v.Id == stamp.VersionId);
+        if (!IsDue(stamp, report, locationVersion))
+            return null;
+        return stamp is null || !stamp.IsWhereAndWhen(report)
+            ? AreaLayerVersion.ForReportOn(versions, report.EventDate)
+            : versions.First(v => v.Id == stamp.VersionId);
     }
+
+    /// <summary>Whether <see cref="Due"/> names a version, which it takes no versions to tell.</summary>
+    /// <inheritdoc cref="Due"/>
+    public static bool IsDue(ReportAreaStamp? stamp, StampedReport report, Guid? locationVersion)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return stamp is null || !stamp.IsWhereAndWhen(report) || stamp.LocationVersion != locationVersion;
+    }
+
+    private bool IsWhereAndWhen(StampedReport report) => LocationId == report.LocationId && EventDate == report.EventDate;
 }
 
 /// <summary>

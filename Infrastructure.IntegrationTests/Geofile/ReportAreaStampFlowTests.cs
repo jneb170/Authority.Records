@@ -55,6 +55,23 @@ public sealed class ReportAreaStampFlowTests : AreaFlowHarness
 
     private static IncidentDetails Details(string number) => new() { IncidentNum = number, LocalNum = string.Empty, Description = "Disturbance" };
 
+    /// <summary>An arrest of 11 March, a citation of the 12th and a field contact of the 13th.</summary>
+    private async Task<(Guid Arrest, Guid Citation, Guid Contact)> OthersAsync(Guid place)
+    {
+        var person = await CreateNameAsync("Sample", "Jordan", new DateTime(1988, 2, 2));
+        var arrested = await Send(new CreateArrestCommand(person, new DateTime(2025, 3, 11, 9, 0, 0), [], LocationId: place));
+        var cited = await Send(new CreateCitationCommand("Speeding", new DateTime(2025, 3, 12, 9, 0, 0), [], LocationId: place));
+        var contact = await Send(new CreateFieldContactCommand(new FieldContactEntry
+        {
+            Kind = FieldContactKind.Consensual, ReasonId = (await Send(new GetFieldContactOptionsQuery())).Reasons[0].Id,
+            ContactedAt = new DateTimeOffset(Noon(3, 13)), LocationId = place,
+            Persons = [new() { Role = FieldContactPersonRole.Contacted, DescriptionAtTime = "Tall, green jacket" }],
+        }));
+        await using var db = CreateDb();
+        return (await db.Arrests.Where(a => a.RecordNumber == arrested).Select(a => a.Id).SingleAsync(),
+            await db.Citations.Where(c => c.RecordNumber == cited).Select(c => c.Id).SingleAsync(), contact.Id);
+    }
+
     /// <summary>The save of the report's page, with what a user may change of where and when it happened.</summary>
     private async Task SaveAsync(Guid incidentId, Guid? place, DateTime? occurredUtc = null, string? description = null)
     {
@@ -103,23 +120,8 @@ public sealed class ReportAreaStampFlowTests : AreaFlowHarness
         var place = await PlaceAsync("100", -96.75);
         var layer = await LayerAsync();
         var version = await InForceAsync(layer, Past, Shapes(-96.8, "101", "102"));
-        var person = await CreateNameAsync("Sample", "Jordan", new DateTime(1988, 2, 2));
-
         var incident = await ReportAsync(Noon(3, 10), place);
-        var arrested = await Send(new CreateArrestCommand(person, new DateTime(2025, 3, 11, 9, 0, 0), [], LocationId: place));
-        var cited = await Send(new CreateCitationCommand("Speeding", new DateTime(2025, 3, 12, 9, 0, 0), [], LocationId: place));
-        var contact = (await Send(new CreateFieldContactCommand(new FieldContactEntry
-        {
-            Kind = FieldContactKind.Consensual, ReasonId = (await Send(new GetFieldContactOptionsQuery())).Reasons[0].Id,
-            ContactedAt = new DateTimeOffset(Noon(3, 13)), LocationId = place,
-            Persons = [new() { Role = FieldContactPersonRole.Contacted, DescriptionAtTime = "Tall, green jacket" }],
-        }))).Id;
-        Guid arrest, citation;
-        await using (var db = CreateDb())
-        {
-            arrest = await db.Arrests.Where(a => a.RecordNumber == arrested).Select(a => a.Id).SingleAsync();
-            citation = await db.Citations.Where(c => c.RecordNumber == cited).Select(c => c.Id).SingleAsync();
-        }
+        var (arrest, citation, contact) = await OthersAsync(place);
 
         var expected = new ReportAreaDto(layer, AreaLayerKinds.Beat, "Patrol beats", version, Past, AreaAssignmentMethods.Polygon, false, "101", "Beat 101");
         Assert.Equal(expected, Assert.Single((await Send(new GetIncidentByIdQuery(incident)))!.Areas));
@@ -204,6 +206,36 @@ public sealed class ReportAreaStampFlowTests : AreaFlowHarness
         Assert.Equal("102", await CodeAsync(report));
         await SaveAsync(report, null, occurredUtc: Noon(6, 30));
         Assert.Equal(AreaAssignmentMethods.NoCoordinates, (await AreaAsync(report)).Method);
+    }
+
+    /// <summary>The same of the other three, each change saved alone, as one of the ways of saving them may make it.</summary>
+    [Fact]
+    public async Task An_arrest_a_citation_and_a_contact_are_placed_again_when_their_place_or_day_changes()
+    {
+        Guid west = await PlaceAsync("100", -96.75), east = await PlaceAsync("200", -96.65);
+        var layer = await LayerAsync();
+        await InForceAsync(layer, Past, Shapes(-96.8, "101", "102"));
+        await InForceAsync(layer, Later, Shapes(-96.8, "201", "202"));
+        var (arrest, citation, contact) = await OthersAsync(west);
+        // Eleven at night of 30 June in Texas, which is July by then in UTC, and an hour and a minute later.
+        DateTime june = new(2025, 7, 1, 4, 0, 0, DateTimeKind.Utc), july = new(2025, 7, 1, 5, 1, 0, DateTimeKind.Utc);
+
+        await CheckAsync<Arrest>(arrest, nameof(Arrest.LocationId), nameof(Arrest.ArrestedAtUtc));
+        await CheckAsync<Citation>(citation, nameof(Citation.LocationId), nameof(Citation.IssuedAtUtc));
+        await CheckAsync<FieldContact>(contact, nameof(FieldContact.LocationId), nameof(FieldContact.ContactedAtUtc));
+
+        async Task CheckAsync<TReport>(Guid id, string place, string instant) where TReport : class
+        {
+            Assert.Equal("101", Assert.Single(await StoredAsync(id)).AreaCode);
+            foreach (var (property, value, code) in new (string, object?, string?)[]
+                     { (place, east, "102"), (instant, july, "202"), (instant, june, "102"), (place, null, null), (place, west, "101") })
+            {
+                await using var db = CreateDb();
+                db.Entry((await db.Set<TReport>().FindAsync(id))!).Property(property).CurrentValue = value;
+                await db.SaveChangesAsync();
+                Assert.Equal((typeof(TReport).Name, property, code), (typeof(TReport).Name, property, Assert.Single(await StoredAsync(id)).AreaCode));
+            }
+        }
     }
 
     // ---- When the location is corrected ----

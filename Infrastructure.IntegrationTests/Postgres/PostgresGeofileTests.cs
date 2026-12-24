@@ -201,6 +201,35 @@ public sealed class PostgresGeofileTests : IDisposable
         Assert.Equal("102", (await StampAsync(report))!.AreaCode);
     }
 
+    /// <summary>
+    /// A pass over many reports goes on for minutes. A report it comes to after boundaries were replaced goes by those that replaced them: it
+    /// would else keep the wrong ones for good, and the count told to whoever put them in force would not have it.
+    /// </summary>
+    [PostgresFact]
+    public async Task Boundaries_replaced_while_a_pass_goes_on_are_what_the_rest_of_it_goes_by()
+    {
+        var report = await ReportAsync(await PlaceAsync(-96.75));
+        var layer = await CreateAsync("Beats");
+        var first = await ActivateAsync(layer.Id, (await ImportAsync(layer.Id, Past)).Id);
+        Task<AreaWorkPass>? pass = null;
+        Guid second = default;
+
+        await using var holder = Database.CreateAppContext();
+        await holder.SaveReportAreasAsync([(RestrictableRecordTypes.Incident, report)], async (_, token) =>
+        {
+            pass = Task.Run(() => RunAsync(db => AreaWork.RunAsync(db, Database.TenantId, DateTime.UtcNow, new AreaWorkMemory(), token)), token);
+            while (!pass.IsCompleted && await WaitingForAreasAsync() == 0)
+                await Task.Delay(20, token);
+            var draft = await ImportAsync(layer.Id, Past);
+            var replaced = await RunAsync(db => new ActivateAreaVersionHandler(db, Tenant, Users, Clock).Handle(new(layer.Id, draft.Id, first.Id), token));
+            Assert.Equal(0, replaced.ReportsToRederive);
+            second = replaced.Id;
+        }, new CancellationTokenSource(TimeSpan.FromMinutes(1)).Token);
+
+        Assert.Empty((await pass!).Failures);
+        Assert.Equal(second, (await StampAsync(report))!.VersionId);
+    }
+
     /// <summary>A report that an order is removing is left alone, and one being stamped is not removed under the job; a save of it need not wait.</summary>
     [PostgresFact]
     public async Task The_job_stamps_no_report_that_is_being_removed_and_keeps_nobody_from_saving_one()

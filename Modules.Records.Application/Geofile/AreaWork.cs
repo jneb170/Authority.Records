@@ -110,8 +110,8 @@ public static class AreaWork
 
         foreach (var (agency, layer) in agencies.SelectMany(a => a.Layers.Select(layer => (a, layer))))
         {
-            var work = new ReportStampWork(db, agency, layer, Now());
             var layerId = layer[0].LayerId;
+            var work = new ReportStampWork(db, agency, layerId, Now());
             if (memory.IsStampingDue(layerId, nowUtc))
             {
                 await TryStampAsync(layerId, async () =>
@@ -122,7 +122,7 @@ public static class AreaWork
                 });
                 await WorkOffQueueAsync();
             }
-            // One asked for since the versions were read may be about a version that was put in force since, so it waits for the next pass.
+            // One asked for since the pass began waits for the next, which reads the agency's layers and time zone again.
             if (memory.HasStamped(layerId))
                 await TryStampAsync(layerId, async () => stamped += await work.RederiveAsync(nowUtc, cancellationToken));
         }
@@ -150,7 +150,7 @@ public static class AreaWork
                 foreach (var version in inForce.Where(memory.HasPlaced))
                     await TryPlaceAsync(version, () => PlaceAsync(version, placers[version.Id], places));
                 foreach (var (agency, layer) in agencies.SelectMany(a => a.Layers.Select(layer => (a, layer))).Where(l => memory.HasStamped(l.layer[0].LayerId)))
-                    await TryStampAsync(layer[0].LayerId, async () => stamped += await new ReportStampWork(db, agency, layer, until).StampMovedAsync(ids, cancellationToken));
+                    await TryStampAsync(layer[0].LayerId, async () => stamped += await new ReportStampWork(db, agency, layer[0].LayerId, until).StampMovedAsync(ids, cancellationToken));
 
                 var done = rows.Select(r => r.Id).ToList();
                 queued += await db.AreaWorkQueue.Where(q => done.Contains(q.Id)).ExecuteDeleteAsync(cancellationToken);

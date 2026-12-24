@@ -53,12 +53,14 @@ internal sealed class ReportAreaStamper(IApplicationDbContext db, DateTime nowUt
 
     private sealed record DueReport(StampedReport Report, ReportAreaStamp? Stamp, AreaLayerVersion Version);
 
-    /// <summary>Which of the reports have a stamp missing in one of the layers, or one that no longer stands.</summary>
-    public async Task<IReadOnlyList<StampedReport>> DueAsync(
-        IReadOnlyList<StampedReport> reports, IReadOnlyList<IReadOnlyList<AreaLayerVersion>> layers, CancellationToken cancellationToken)
+    /// <summary>Which of the reports have no stamp in the layer, or one that no longer stands.</summary>
+    public async Task<IReadOnlyList<StampedReport>> DueAsync(IReadOnlyList<StampedReport> reports, Guid layerId, CancellationToken cancellationToken)
     {
-        var due = await DueAsync(reports, layers, await PlacesAsync(reports, cancellationToken), tracked: false, cancellationToken);
-        return due.Select(d => d.Report).Distinct().ToList();
+        var places = await PlacesAsync(reports, cancellationToken);
+        var stamps = await StampsAsync(reports, [layerId], tracked: false, cancellationToken);
+        return reports
+            .Where(r => ReportAreaStamp.IsDue(stamps.GetValueOrDefault((r.OwnerType, r.OwnerId, layerId)), r, PlaceOf(r, places)?.ContentVersion))
+            .ToList();
     }
 
     /// <summary>Stages each stamp that is due. Returns how many there were.</summary>
@@ -66,7 +68,16 @@ internal sealed class ReportAreaStamper(IApplicationDbContext db, DateTime nowUt
         IReadOnlyList<StampedReport> reports, IReadOnlyList<IReadOnlyList<AreaLayerVersion>> layers, CancellationToken cancellationToken)
     {
         var places = await PlacesAsync(reports, cancellationToken);
-        var due = await DueAsync(reports, layers, places, tracked: true, cancellationToken);
+        var stamps = await StampsAsync(reports, layers.Select(l => l[0].LayerId).ToList(), tracked: true, cancellationToken);
+        List<DueReport> due =
+        [
+            .. from layer in layers
+               from report in reports
+               let stamp = stamps.GetValueOrDefault((report.OwnerType, report.OwnerId, layer[0].LayerId))
+               let version = ReportAreaStamp.Due(stamp, report, PlaceOf(report, places)?.ContentVersion, layer)
+               where version is not null
+               select new DueReport(report, stamp, version),
+        ];
         foreach (var (report, stamp, version, placement, name) in await PlaceAsync(due, places, cancellationToken))
         {
             var locationVersion = PlaceOf(report, places)?.ContentVersion;
@@ -99,27 +110,11 @@ internal sealed class ReportAreaStamper(IApplicationDbContext db, DateTime nowUt
                 db.ReportAreaStampHistory.Add(new(stamp, runId, nowUtc));
                 changed++;
             }
-            else if (ReportAreaStamp.Due(stamp, report, PlaceOf(report, places)?.ContentVersion, layer) is null)
+            else if (!ReportAreaStamp.IsDue(stamp, report, PlaceOf(report, places)?.ContentVersion))
                 continue;
             stamp.Place(report, version, PlaceOf(report, places)?.ContentVersion, placement, name, nowUtc);
         }
         return changed;
-    }
-
-    private async Task<List<DueReport>> DueAsync(
-        IReadOnlyList<StampedReport> reports, IReadOnlyList<IReadOnlyList<AreaLayerVersion>> layers, Dictionary<Guid, AreaPlace> places, bool tracked,
-        CancellationToken cancellationToken)
-    {
-        var stamps = await StampsAsync(reports, layers.Select(l => l[0].LayerId).ToList(), tracked, cancellationToken);
-        return
-        [
-            .. from layer in layers
-               from report in reports
-               let stamp = stamps.GetValueOrDefault((report.OwnerType, report.OwnerId, layer[0].LayerId))
-               let version = ReportAreaStamp.Due(stamp, report, PlaceOf(report, places)?.ContentVersion, layer)
-               where version is not null
-               select new DueReport(report, stamp, version),
-        ];
     }
 
     private async Task<Dictionary<(string, Guid, Guid), ReportAreaStamp>> StampsAsync(
