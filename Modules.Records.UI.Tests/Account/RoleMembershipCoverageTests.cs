@@ -35,7 +35,7 @@ public sealed partial class RoleMembershipCoverageTests
         ["Shared.Infrastructure/Identity/RecordsUserClaimsPrincipalFactory.cs"] = "Builds the sign-in's claims.",
         ["Shared.Infrastructure/Identity/SignInAuditRecorder.cs"] = "Whether a sign-in is Super's, which belongs to no agency's log.",
         ["Shared.Infrastructure/Identity/AccountChangeReader.cs"] = "The account audit: the roles an account held, named on the row of its deletion.",
-        ["Modules.Records.UI/Services/UserManagementService.cs"] = "User administration: shows and changes the stored roles; its rules ask UserRoleAccount.",
+        ["Modules.Records.UI/Services/UserManagementService.cs"] = "User administration: shows and changes the stored roles; what the caller and the user hold in an agency, its rules ask UserRoleAccount.",
         ["Modules.Records.UI/Program.cs"] = "Start-up: gives the configured administrators their role once.",
         ["Modules.Records.UI/Setup/SuperUserBootstrapper.cs"] = "Start-up: whether there is a Super account yet.",
         ["Modules.Records.UI/Demo/DemoSeeder.cs"] = "Demo seeding: gives the demo's accounts their roles.",
@@ -87,6 +87,9 @@ public sealed partial class RoleMembershipCoverageTests
             .ToHashSet(StringComparer.Ordinal);
 
         AssertListed(ClaimReaders, askers, "ask ClaimsPrincipal.IsInRole", "R12: ask IUserAgencyRoles or ICurrentUserContext");
+
+        // The Api host, which these tests do not build, asks about no role at all.
+        Assert.DoesNotContain(Matching(IsInRole()), path => path.StartsWith("Api/", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -145,6 +148,9 @@ public sealed partial class RoleMembershipCoverageTests
 
     [GeneratedRegex(@"\b(GetRolesAsync|IsInRoleAsync|GetUsersInRoleAsync)\s*\(|\.UserRoles\b|\bSet<IdentityUserRole\b")]
     private static partial Regex StoredRoles();
+
+    [GeneratedRegex(@"\.IsInRole\b")]
+    private static partial Regex IsInRole();
 
     [GeneratedRegex(@"\bRoleNames\.(All|Agency)\b")]
     private static partial Regex RoleList();

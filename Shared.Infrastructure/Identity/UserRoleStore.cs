@@ -29,11 +29,8 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
             return null;
 
         var roles = await RolesOfAsync(lease.Context, [user.Id], cancellationToken);
-        var memberships = await lease.Context.UserAgencies.AsNoTracking()
-            .Where(m => m.UserId == user.Id)
-            .Select(m => m.AgencyId)
-            .ToListAsync(cancellationToken);
-        return Account(userId, user.JurisdictionId, user.AgencyId, user.IsActive, roles.GetValueOrDefault(user.Id), memberships);
+        var memberships = await MembershipsOfAsync(lease.Context, [user.Id], cancellationToken);
+        return Account(userId, user.JurisdictionId, user.AgencyId, user.IsActive, roles.GetValueOrDefault(user.Id), memberships.GetValueOrDefault(user.Id) ?? []);
     }
 
     public async Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default)
