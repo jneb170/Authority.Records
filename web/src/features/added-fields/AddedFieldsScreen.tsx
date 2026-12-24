@@ -83,6 +83,10 @@ export function AddedFieldsScreen() {
     } catch (e) {
       setProblem(e);
       await refresh();
+      // While it was tried every Delete button was off, so the dialog had none to give the focus back to.
+      focusAfterDialog(
+        () => list.current?.querySelector<HTMLElement>(`[data-preview="${field.id}"]`) ?? heading.current,
+      );
     } finally {
       setBusy(undefined);
     }
@@ -125,8 +129,23 @@ export function AddedFieldsScreen() {
       />
       <div className={styles.page}>
         {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
-        {problem !== undefined && (
-          <ProblemMessage error={problem} action="Could not change the field" onDismiss={() => setProblem(undefined)} />
+        {problem instanceof ApiProblem && problem.code === ProblemCodes.concurrency ? (
+          <StatusMessage
+            kind="error"
+            title="Nothing was changed: somebody changed this field first"
+            dismissible
+            onDismiss={() => setProblem(undefined)}
+          >
+            The list shows it as it is now.
+          </StatusMessage>
+        ) : (
+          problem !== undefined && (
+            <ProblemMessage
+              error={problem}
+              action="Could not change the field"
+              onDismiss={() => setProblem(undefined)}
+            />
+          )
         )}
         {!canManage ? (
           <p className={styles.note}>Your role cannot manage added fields.</p>

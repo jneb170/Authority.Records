@@ -259,7 +259,7 @@ export function AddedFieldDialog({ field, roles, onCancel, onChangedMeanwhile, o
       <ConfirmDialog
         isOpen={asking === 'built-in'}
         title="The report already has this field"
-        confirmLabel="Add mine as well"
+        confirmLabel={field ? 'Use the name anyway' : 'Add mine as well'}
         cancelLabel="Go back"
         confirmVariant="primary"
         announceBody

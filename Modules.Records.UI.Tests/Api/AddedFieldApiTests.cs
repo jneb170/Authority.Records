@@ -189,6 +189,28 @@ public sealed class AddedFieldApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.DoesNotContain((await JsonAsync(await admin.GetAsync(Route))).GetProperty("fields").EnumerateArray(), f => f.GetProperty("name").GetString() == name);
     }
 
+    /// <summary>
+    /// Where the agency records reference reads a check leaves a row, and a refused one leaves one everywhere: neither holds what was typed.
+    /// </summary>
+    [Fact]
+    public async Task What_was_tried_in_a_preview_is_not_in_the_rows_of_its_checks()
+    {
+        var agency = Guid.NewGuid();
+        await host.EnsureAgencyAsync(agency, code: "NOR");
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.AuditRecordReferenceReads, "true");
+        var (admin, account) = await AdminAsync(agency);
+        using var client = admin;
+        const string tried = "198.51.100.88";
+
+        await JsonAsync(await admin.PostAsync($"{Route}/check", new { kind = "IpAddress", value = tried }));
+        await JsonAsync(await admin.PostAsync($"{Route}/check", new { kind = "Number", value = tried }));
+        await Problem.ReadAsync(await admin.PostAsync($"{Route}/check", new { kind = "Number", value = tried + new string('9', 200) }), HttpStatusCode.BadRequest);
+
+        var rows = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.RequestName == nameof(CheckAddedFieldValueQuery)).ToList();
+        Assert.Equal(3, rows.Count);
+        Assert.Equal(0, await host.AuditRowsContainingAsync(tried));
+    }
+
     [Fact]
     public async Task The_audit_log_names_the_field_and_what_changed_and_never_what_was_tried()
     {

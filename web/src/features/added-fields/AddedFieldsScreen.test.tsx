@@ -362,6 +362,8 @@ describe('the preview', () => {
     await waitFor(() => expect(box).toHaveAccessibleDescription(/Enter all four numbers/));
     expect(mock.check).toHaveBeenCalledWith('IpAddress', '10.1');
     expect(box).toBeInvalid();
+    // The focus stays in the box, so a screen reader is told in words.
+    expect(within(sample).getByRole('status')).toHaveTextContent(/^Enter all four numbers/);
 
     await user.clear(box);
     expect(box).toBeValid();
@@ -405,6 +407,16 @@ describe('the preview', () => {
         /could not be submitted while this is empty/,
       ),
     );
+  });
+
+  it('puts the refusal of an answer longer than any on the field', async () => {
+    const user = userEvent.setup();
+    const long = 'An answer is at most 200 characters.';
+    mock.check.mockRejectedValueOnce(problem(400, 'validation', { errors: { Value: [long] } }));
+    const sample = await preview(user, {});
+    await user.type(within(sample).getByRole('textbox'), '1{Enter}');
+    await waitFor(() => expect(within(sample).getByRole('textbox')).toHaveAccessibleDescription(new RegExp(long)));
+    expect(within(dialog()).queryByText('Could not check the answer')).toBeNull();
   });
 
   it.each([
@@ -485,6 +497,7 @@ describe('order, off and delete', () => {
         .map((i) => i.textContent),
     ).toEqual(['1Portal report number', "2Reporter's IP address"]);
     expect(within(dialog()).getByText('Portal report number is now 1 of 2.')).toBeInTheDocument();
+    expect((await axe(dialog())).violations).toEqual([]);
     // The button pressed is turned off at the top: the keyboard stays with the field.
     await waitFor(() =>
       expect(within(dialog()).getByRole('button', { name: 'Move Portal report number down' })).toHaveFocus(),
@@ -524,8 +537,9 @@ describe('order, off and delete', () => {
     );
   });
 
-  it('deletes the edition it asked about, not one read again meanwhile', async () => {
+  it('deletes the edition it asked about, not one read again meanwhile, and keeps the keyboard with the field', async () => {
     const user = userEvent.setup();
+    mock.remove.mockRejectedValue(problem(409, 'concurrency'));
     const { client } = showWithClient();
     await user.click(await screen.findByRole('button', { name: "Delete Reporter's IP address" }));
     mock.list.mockResolvedValue(fields(field({ name: 'Renamed meanwhile', edition: 9 }), second));
@@ -535,6 +549,8 @@ describe('order, off and delete', () => {
     await user.click(within(question).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(mock.remove).toHaveBeenCalledTimes(1));
     expect(mock.remove.mock.calls[0]?.[0]).toMatchObject({ id: 'f1', edition: 4 });
+    expect(await screen.findByText('Nothing was changed: somebody changed this field first')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Preview Renamed meanwhile' })).toHaveFocus());
   });
 
   it('deletes a field only once that is confirmed', async () => {

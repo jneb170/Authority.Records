@@ -6,6 +6,7 @@ import { useMutation } from '@tanstack/react-query';
 import { AddedFieldInput } from '../../components/AddedFieldInput';
 import { Button } from '../../components/Button';
 import { SelectField } from '../../components/fields';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { checkAddedFieldValue, type AddedFieldKind } from './api';
 import styles from './addedFields.module.css';
@@ -71,7 +72,9 @@ export function AddedFieldPreview({ field }: { field: PreviewedField }) {
         )}
       </div>
       <p className={styles.note}>
-        {field.prints ? 'It prints on the report, where it has an answer.' : 'It does not print on the report.'}
+        {field.prints
+          ? 'It is set to print on the report, where it has an answer.'
+          : 'It does not print on the report.'}
       </p>
     </div>
   );
@@ -87,6 +90,12 @@ function SampleAnswer({ field, canChange }: { field: PreviewedField; canChange: 
   const checked = check.variables === value ? check.data : undefined;
   const isEmpty = checked && !checked.stored && !checked.problem;
   const missing = isEmpty && field.required ? 'A report could not be submitted while this is empty.' : undefined;
+  // Longer than an answer of any kind: refused before its kind is asked.
+  const tooLong =
+    check.variables === value && check.error instanceof ApiProblem && check.error.code === ProblemCodes.validation
+      ? check.error.problem.errors?.Value?.[0]
+      : undefined;
+  const refusal = checked?.problem ?? missing ?? tooLong;
   const run = () => check.mutate(value);
 
   return (
@@ -100,7 +109,7 @@ function SampleAnswer({ field, canChange }: { field: PreviewedField; canChange: 
         canChange={canChange}
         whyNot="Only people allowed to change locked fields can change this."
         isRequired={field.required}
-        error={checked?.problem ?? missing}
+        error={refusal}
         onEnter={run}
       />
       {canChange && (
@@ -108,16 +117,19 @@ function SampleAnswer({ field, canChange }: { field: PreviewedField; canChange: 
           <Button onPress={run} isPending={check.isPending}>
             Check the answer
           </Button>
-          <p role="status" className={styles.note}>
-            {checked?.stored
-              ? `A report would keep it as ${checked.stored}`
-              : isEmpty && !missing
-                ? 'Nothing is typed, and a report does not need an answer.'
-                : 'Try an answer. It is checked as a real one is, and not kept.'}
+          {/* The refusal stands on the field. A screen reader hears it here, since the focus stays where it was. */}
+          <p role="status" className={refusal ? 'sr-only' : styles.note}>
+            {refusal
+              ? refusal
+              : checked?.stored
+                ? `A report would keep it as ${checked.stored}`
+                : isEmpty
+                  ? 'Nothing is typed, and a report does not need an answer.'
+                  : 'Try an answer. It is checked as a real one is, and not kept.'}
           </p>
         </div>
       )}
-      {check.error && <ProblemMessage error={check.error} action="Could not check the answer" />}
+      {check.error && !tooLong && <ProblemMessage error={check.error} action="Could not check the answer" />}
     </>
   );
 }

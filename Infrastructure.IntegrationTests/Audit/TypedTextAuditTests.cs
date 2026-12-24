@@ -311,6 +311,12 @@ public sealed class TypedTextAuditTests
         var (was, now) = (new AddedFieldRules(AddedFieldKind.Number, Typed), new AddedFieldRules(AddedFieldKind.Date));
         Assert.Equal($"Added field \"{Masked}\" changed: renamed from \"{Masked}\"; number, now date; about \"{Masked}\", now about the event.",
             Message(new AddedFieldSavedDomainEvent(id, agency, Typed, Typed, false, now, was, false)), ignoreCase: true);
+        // The role stands a level down in the payload, in the rules as they were and in those there are.
+        var saved = AuditLogEntryFactory.CreateFromDomainEvent(
+            new AddedFieldSavedDomainEvent(id, agency, "Portal report", null, false, was, was with { Prints = false }, false), Guid.NewGuid(), Guid.NewGuid());
+        Assert.Contains("AboutRole", saved.Payload, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Ssn, saved.Message + saved.Payload);
+        Assert.DoesNotContain(Phone, saved.Message + saved.Payload);
         Assert.Equal($"Added field \"{Masked}\" switched off.", Message(new AddedFieldActiveChangedDomainEvent(id, agency, Typed, false)));
         Assert.Equal($"Added field \"{Masked}\" moved from place 3 to 1.", Message(new AddedFieldMovedDomainEvent(id, agency, Typed, 3, 1)));
         Assert.Equal($"Added field \"{Masked}\" deleted.", Message(new AddedFieldDeletedDomainEvent(id, agency, Typed)));
