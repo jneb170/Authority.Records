@@ -14,12 +14,21 @@ export const officerGuide: Guide = {
         'Choose a screen in the menu. On a phone or an upright tablet, open it with the menu button (three lines) at the top.',
         'To jump to a screen or a record, press **Ctrl K** (**⌘ K** on a Mac) or choose **Go to…** at the top.',
         'Check **Home** at the start of a shift. It lists your recent work, the records you have open and reports returned to you.',
+        'On a long record, choose **Sections** at the bottom of the screen to jump to a part of it. **Ctrl K** lists the parts too, under **On this screen**.',
         'Sign out when you finish, especially on a shared computer. The button is at the top right.',
       ],
       notes: [
         'When you press **Modify**, the record is locked to you. **Save** saves your changes and lets the record go. **Release** lets it go and discards unsaved changes, after asking.',
         'The lock lapses if you stop typing for too long, and someone with permission can take it over. Save before you step away.',
         'The screen locks after a while without input. Unlock it to carry on where you were.',
+      ],
+    },
+    {
+      id: 'your-sign-in',
+      title: 'Change your password or two-step sign-in',
+      steps: [
+        'Choose **My settings** in the menu.',
+        'Under **Sign-in**, choose **Change your password** or **Two-step sign-in**.',
       ],
     },
     {
@@ -50,7 +59,9 @@ export const officerGuide: Guide = {
         'Choose **Save**. To change it again, open the report and choose **Modify**.',
       ],
       notes: [
-        'The list at the top of the report shows what it still needs. Choose an item to go to it.',
+        'The top of the report shows who, what, when and where. Below it, the report lists what it still needs. Choose an item to go to it.',
+        'Parts with nothing in them yet are gathered under **Not on this report**. Choose the button there to add to one.',
+        'If the address is not in the **Location** list, choose **New location from** (followed by what you typed). If the form then lists places that may be the same, choose **Use this one** instead of **Create anyway**.',
         'Your agency may have drafts started for you from dispatch calls that need a report. Look under **My drafts** on **Home** before you start one yourself.',
       ],
     },
@@ -58,11 +69,11 @@ export const officerGuide: Guide = {
       id: 'add-people',
       title: 'Add people, vehicles and property',
       steps: [
-        'Open the report. In **People**, choose **Add person**.',
+        'Open the report and choose **Add person**, under **People** or **Not on this report**.',
         'Search for the person in **Person**. If there is no record, choose **New name…**. For someone you cannot identify, tick **Not identified (an unknown person)** and describe them.',
         'Choose the **Role**, such as Victim, Suspect or Witness, then **Add to the report**.',
         'For a vehicle, choose **Add a vehicle**, find it by plate, choose its **Role on this report**, then **Add to report**.',
-        'For a stolen or recovered vehicle, choose **Add a stolen or recovered vehicle** instead.',
+        'For a stolen or recovered vehicle, choose **Add a stolen or recovered vehicle** instead. If the report has no vehicle yet, choose **Add a vehicle** first to see it.',
         'For other property, choose **Add property**, find the item, choose its role, then **Put on the report**.',
       ],
       notes: [
@@ -76,6 +87,7 @@ export const officerGuide: Guide = {
       title: 'Write the narrative',
       steps: [
         'Open the report. If you have saved it, choose **Modify**.',
+        'If there is no **Narratives** part, choose **Add a narrative** under **Not on this report**.',
         'In **Narratives**, you can pick **Start from a template** and choose **Insert template** to get headings to replace.',
         'Enter a **Title** and write the **Narrative**.',
         'Choose **Add narrative**. The narrative is saved by itself, so do this before you leave the screen.',
@@ -122,12 +134,26 @@ export const officerGuide: Guide = {
       id: 'add-to-an-approved-report',
       title: 'Add to an approved report',
       steps: [
-        'To add new information, such as a follow-up, go to **Narratives**. If your agency lets you add a supplement to this report, write it and choose **Write supplement**.',
+        'To add new information, such as a follow-up, go to **Narratives**, or choose **Write a supplement** under **Not on this report**. If your agency lets you add a supplement to this report, write it and choose **Write supplement**.',
         'If your agency reviews supplements, choose **Submit supplement for review**.',
       ],
       notes: [
         'To correct the report itself, choose **Modify**, if your role offers it. You are asked why, and the reason is kept with the change. The narratives already on the report stay fixed.',
         'Some agencies send a corrected report back for approval. If **Submit for review** shows again, choose it.',
+      ],
+    },
+    {
+      id: 'restrict-a-record',
+      title: 'Restrict a sensitive record',
+      intro: 'Not every role can do this. If you do not see the button, ask a supervisor.',
+      steps: [
+        'Open the report or other record and choose **Restrict** at the top.',
+        'Under **Mark it**, choose **Sensitive** or **Internal** (a record about somebody who works here), and say why.',
+        'Choose **Mark it**.',
+      ],
+      notes: [
+        'Once marked, only people whose role opens marked records, whoever wrote or worked on it, and the people and units on its list can find or open it. **Change the list** adds to the list.',
+        'To see or change who can open it, choose **Who can open** at the top.',
       ],
     },
     {
