@@ -68,6 +68,10 @@ public sealed class DemoCountyJailTests(DemoInterfacesTests.CallingHost host) : 
         Assert.StartsWith("BK-", number.Value);
         Assert.Equal(0, await SimulateAsync());
         _time.Now += CountyJailSimulator.BookedAfter;
+        // Down, by the secret stored for it, it calls nobody of what it took before; back, it does.
+        await host.SendAsAsync(admin, new StoreInterfaceSigningSecretCommand(jail, CountyJail.SilentSecret + "0123456789abcdefghijklmnop"));
+        Assert.Equal(0, await SimulateAsync());
+        await host.SendAsAsync(admin, new StoreInterfaceSigningSecretCommand(jail, "a-first-secret-0123456789abcdefghijklmnop"));
         Assert.Equal(1, await SimulateAsync());
         Assert.Equal(0, await SimulateAsync());
         await host.ProcessInterfaceMessagesAsync();

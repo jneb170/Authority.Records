@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Sending;
 using Shared.Infrastructure.Interfaces.Https;
 
 namespace Shared.Infrastructure.Interfaces.Simulators;
@@ -34,6 +35,9 @@ public sealed class CountyJail(TimeProvider clock)
 
     /// <summary>While the connection's secret starts with this, the jail answers nothing on it. Storing another brings it back.</summary>
     public const string SilentSecret = "no-answer-";
+
+    /// <summary>Whether <paramref name="secret"/> asks the jail to be down.</summary>
+    public static bool IsSilent(InterfaceSecretText? secret) => secret?.Bytes.StartsWith(Encoding.ASCII.GetBytes(SilentSecret)) == true;
 
     private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(5);
 
@@ -115,7 +119,7 @@ public sealed class CountyJail(TimeProvider clock)
     {
         lock (_gate)
         {
-            if (_silent.Contains(context.ConnectionId) || context.Secret?.Bytes.StartsWith(Encoding.ASCII.GetBytes(SilentSecret)) == true)
+            if (_silent.Contains(context.ConnectionId) || IsSilent(context.Secret))
                 throw new HttpRequestException(HttpRequestError.ConnectionError);
             if (!_next.TryGetValue(context.ConnectionId, out var queue) || !queue.TryDequeue(out var next))
                 return Answer(request, content, context);

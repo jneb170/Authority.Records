@@ -1,10 +1,15 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.References;
+using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Interfaces.Simulators;
+using Shared.Infrastructure.Persistence;
 
 namespace Modules.Records.UI.Demo;
 
@@ -39,8 +44,19 @@ public sealed class CountyJailSimulator(
         if (toBook.Count == 0 || keys.For(connection.Id, InterfaceKeyMode.Live) is not { } key)
             return 0;
         await using (var scope = Scopes.CreateAsyncScope())
-            if (!scope.ServiceProvider.GetRequiredService<IAgencyModules>().IsEnabled(connection.AgencyId, ModuleCatalog.Interfaces))
+        {
+            var sp = scope.ServiceProvider;
+            if (!sp.GetRequiredService<IAgencyModules>().IsEnabled(connection.AgencyId, ModuleCatalog.Interfaces))
                 return 0; // Switched off, no connection moves anything (ModuleCatalog).
+            // A jail that is down, by the secret stored for it, calls nobody: what it took before then it books once it is back.
+            var setUp = await InterfaceSending.ReadAsync(
+                sp.GetRequiredService<AppDbContext>().InterfaceSigningSecrets.IgnoreQueryFilters().Where(s => s.JurisdictionId == connection.JurisdictionId),
+                sp.GetRequiredService<IFieldProtector>(),
+                sp.GetRequiredService<IOptionsMonitor<InterfaceHostOptions>>().CurrentValue, connector.Descriptor, connection.Id, connection.AgencyId,
+                now.UtcDateTime, cancellationToken);
+            if (CountyJail.IsSilent(setUp.Secret))
+                return 0;
+        }
 
         var sent = 0;
         foreach (var arrest in toBook)
