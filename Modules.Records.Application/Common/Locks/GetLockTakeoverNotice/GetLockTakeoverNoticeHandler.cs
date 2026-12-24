@@ -98,10 +98,13 @@ public sealed class GetLockTakeoverNoticeHandler(
     /// <summary>
     /// Victim pseudonyms (roadmap 1.27; the owner's ruling of 24 December 2026 for an arrest's): the reason as the user is shown what else is
     /// typed on the record, under the incidents its own screens go by. On an approved report it is an amendment's reason, which the review shows
-    /// so. A record whose screens keep the true name (a citation, a name) goes by none, and gives it as typed.
+    /// so. A record whose screens keep the true name (a citation, a name) goes by none, and gives it as typed. A location is on no incident: its
+    /// reason is shown as its comments are, without the name of a protected person whose place it is (roadmap 1.12).
     /// </summary>
     private async Task<string> ReasonShownAsync(string recordType, Guid recordId, string reason, CancellationToken cancellationToken)
     {
+        if (recordType == AuditSubjects.Location)
+            return (await ScreenPseudonyms.ForPlacesAsync(db, currentUser, [PlaceTyped.Saying(recordId, reason)], cancellationToken)).Text(recordId, reason) ?? reason;
         var incidents = recordType == AuditSubjects.Narrative
             ? await ScreenPseudonyms.IncidentsOfNarrativeAsync(db, recordId, cancellationToken)
             : await ScreenPseudonyms.IncidentsOfAsync(db, recordType, recordId, cancellationToken);
