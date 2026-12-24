@@ -183,6 +183,9 @@ public sealed class PostgresBehaviorTests : IDisposable
         // Carried out with files still to delete: none or a few, and the after-commit service asks for them on every pass; an
         // order whose work is finished has moved on to CarriedOut (roadmap 1.20 PR 4b).
         Assert.Equal("((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))", predicates["IX_CourtOrders_CarriedOutAtUtc"]);
+        // One re-derive of a layer's areas waits at a time; those carried out, and the layer's first pass, are kept beside it
+        // (roadmap 1.12 PR 6a, D22).
+        Assert.Equal("(\"CompletedAtUtc\" IS NULL)", predicates["IX_AreaStampRuns_OneWaiting"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -216,6 +219,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"DraftDueUtc\" IS NOT NULL)",
             "(((\"Outcome\")::text = 'Failed'::text) AND (\"DueSinceUtc\" IS NULL))",
             "((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))",
+            "(\"CompletedAtUtc\" IS NULL)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(
