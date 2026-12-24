@@ -8,14 +8,14 @@
 **Depends on:** nothing unmerged
 **Collides with:** `web/src/components/NarrativesSection.tsx`: 4.13 PR 4 (narratives as reading text) and PR 6 (editing); whichever comes second re-applies its lines. 1.12 PR 6 changes `ArrestScreen.tsx` and `IncidentScreen.tsx`, not the section. The rest: the [index](README.md#post-mvp-items-11-12-14-and-17)
 
-Lines marked **(Q4)** rest on the [answer](../rulings/narrative-kinds.md) to that question.
+The owner answered every question about this item on 24 December: [rulings](../rulings/narrative-kinds.md). No question is open.
 
 ## What master has
 The incident and arrest prints already name each narrative's author. The screen says only "Written" and a time. No narrative says what kind it is: `NarrativeLink.IsSupplement` is the only difference, and it is about the report, not the text. Templates by region, role, agency and person exist (3.11 PR 13), with no kind.
 
 ## Decided for the builder
-1. **Kind (Q4)** is a picklist, `NarrativeKind`, that each agency can change and a region can publish as other lists: Report, Arrest narrative, Statement, Follow-up, Other. The affidavit is **not** one of its items: it is a document with rules of its own (PR 2). It is stored on the narrative as the item's id.
-2. **Nullable, never guessed (Q4).** A narrative written before this shows no kind, and nobody is asked for one. No backfill, no reading of titles. A new one starts as "Report" on an incident and "Arrest narrative" on an arrest while those items are on, and as nothing on a citation or where they are off; the writer can change or clear it.
+1. **Kind** is a picklist, `NarrativeKind`, that each agency can change and a region can publish as other lists: Report, Arrest narrative, Statement, Follow-up, Other. The affidavit is **not** one of its items: it is a document with rules of its own (PR 2). It is stored on the narrative as the item's id.
+2. **Nullable, never guessed.** A narrative written before this shows no kind, and nobody is asked for one. No backfill, no reading of titles. A new one starts as "Report" on an incident and "Arrest narrative" on an arrest while those items are on, and as nothing on a citation or where they are off; the writer can change or clear it.
 3. A **supplement** may have a kind too and stays a supplement: badge "Supplement", then the kind.
 4. Kind is content: changing it needs the narrative's lock, is refused under review or after approval like its title (`ArrestReviewFreeze`, `IncidentReviewFreeze`), makes the editor a contributor and is a named change in history ("Kind: Report to Statement").
 5. A template may name a kind; using it fills an empty kind and never replaces one.

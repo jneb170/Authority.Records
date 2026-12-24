@@ -529,7 +529,7 @@ Spec `Documents/specs/4.13-record-screens.md`. Not a core item. Fourteen build P
 
 Not core items. No specification yet: the first PR of each item writes a short one from its packet. Rulings:
 [charge search](../rulings/charge-search.md), [narrative kinds](../rulings/narrative-kinds.md),
-[records review](../rulings/records-review.md), [3.4](../rulings/3.4.md). A line in a packet marked **(Q…)** rests on that answer.
+[records review](../rulings/records-review.md), [3.4](../rulings/3.4.md). The owner answered every question on 24 December.
 The owner's plan of 24 December: two Fable lanes side by side from 26 December, 11 then 12 (PR 1, PR 2), and 14 then 17. 12 PR 3 is
 Opus work, after them.
 

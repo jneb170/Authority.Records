@@ -8,7 +8,7 @@
 **Depends on:** post-MVP 17 PR 1
 **Collides with:** as PR 1; also `Modules.Records.Domain/Entities/ReleaseRequest.cs` (its dates)
 
-Lines marked **(Q11)** rest on the [answer](../rulings/3.4.md) to that question.
+The owner answered every question about this item on 24 December: [rulings](../rulings/3.4.md). No question is open.
 
 ## What master has
 No fee, estimate, deposit or payment anywhere (D25 of 1.19). Printing and copying cost nothing in the app.
@@ -24,14 +24,14 @@ No fee, estimate, deposit or payment anywhere (D25 of 1.19). Printing and copyin
 **First step of this PR:** read 70.3 to 70.10 on `texreg.sos.state.tx.us` or `www.texasattorneygeneral.gov` (ask the owner to allow the hosts if they are refused). A rate that differs is corrected here and in the ruling; if neither can be read, the rates ship as suggestions marked "check against the rule", which decision 1 already requires.
 
 ## Decided for the builder
-1. **No estimate until the agency has confirmed its rates (Q11).** One structured setting, `ReleaseFeeRates`, in cents; unset means not confirmed. The page fills in the state's rates, the administrator checks and saves them. Each may be lower, or higher by up to 25 percent, never more: the ceiling is computed from the state's rate, exactly and rounded down to the cent. An agency that charges nothing saves zeros.
+1. **No estimate until the agency has confirmed its rates.** One structured setting, `ReleaseFeeRates`, in cents; unset means not confirmed. The page fills in the state's rates, the administrator checks and saves them. Each may be lower, or higher by up to 25 percent, never more: the ceiling is computed from the state's rate, exactly and rounded down to the cent. An agency that charges nothing saves zeros.
 2. **The estimate** is made of lines: what (paper pages, oversize, disc or drive, labor, programming, computer time, postage, supplies at cost), how many, the rate, the amount. Rules applied by the calculator, each shown in words beside the line it changed: 50 pages or fewer; two buildings or remote storage; overhead on labor only; no labor for deciding what to withhold. An estimate keeps the rates it was made with.
 3. **Money is whole cents** in `long`; rounding is half up at each line; hours in quarter hours, decimals never in floating point.
 4. **Over $40 the statement is a letter** of PR 1's kind, with the lines as a table and the required statements fixed; at $40 or less it is a plain notice of the charge. An updated statement names the one before.
 5. **What the requester answered** and when: accepted, changed the request, complained to the Attorney General, or nothing. With nothing after the last day the request shows "Counted as withdrawn since 14 January (552.2615(b))"; **the app never closes it**: the clerk does, by the existing close, as "Withdrawn".
 6. **A deposit** can be asked for only when the law allows it: after the statement was sent, over $100 or $50 by the setting `ReleaseLargeStaff` ("more than 15 full-time employees": no default, asked the first time). An earlier unpaid amount is typed with its reason.
 7. **The day the deposit arrives restarts the clocks,** as an answered clarification can: `ClockStartsOn` moves to it, the dates are worked out again and the first ones are kept. Only for a deposit asked for under 552.263. Never earlier than the request; and if a ruling was already requested, the dates of that ruling stay.
-8. **Payments are written down, not taken (Q11):** amount, date, how (cash, check, money order, card at the counter), receipt number, by whom. **No card or account number is asked for or accepted**: a text with 13 to 19 digits in a row is refused. A refund is its own line. A mistake is reversed with a reason, never deleted.
+8. **Payments are written down, not taken:** amount, date, how (cash, check, money order, card at the counter), receipt number, by whom. **No card or account number is asked for or accepted**: a text with 13 to 19 digits in a row is refused. A refund is its own line. A mistake is reversed with a reason, never deleted.
 9. **The final charge** is made from the actual lines and refused above what 552.2615(d) allows, saying which statement sets the limit. A release copy can be issued with an unpaid charge, after a warning: whether to hold it back is the agency's choice.
 10. **Free or reduced** (552.267) needs a reason from its two grounds, and `release.issue`.
 11. **Combining** requests of one day: the clerk picks others by the same requester and day; offered only where the names match, refused across two people.

@@ -3,25 +3,21 @@
 Format: see [README.md](README.md). Packets: [PR 1](../build-packets/post-mvp-12-pr1.md), [PR 2](../build-packets/post-mvp-12-pr2.md),
 [PR 3](../build-packets/post-mvp-12-pr3.md); PR 1 writes the specification.
 
-## Owner decisions (24 December, about 23:08 UTC)
+## Owner decisions (24 December, about 23:12 UTC)
 
-Answered by: the owner, to question 5 ("the agency should have the option to use a pen pad or screen. also, the officers should each
-have a stored signature")
-Source: the packets for the work from 26 December (questions posted about 22:59 UTC); no PR
+Answered by: the owner ("all as recommended", to all twelve questions about post-MVP items 11, 12, 14 and 17)
+Source: the packets written for the work from 26 December (questions 1 to 11 put about 22:59 UTC, question 12 about 23:11 UTC); PR #979
 
-- **Question 5: besides paper, an agency can allow signing on a pen pad or a screen, and each officer has a stored signature.** Carried
-  out in: PR 3 (paper alone in PR 2).
-- Defaults told to the owner and not confirmed: only the officer places their own signature, on each document, after confirming their
-  password; never automatic, and no administrator can place it; each use is audited; the signed copy locks and keeps the signature as it
-  was; paper stays the default until an agency turns the others on. Carried out in: PR 3, decisions 1 to 8.
-
-## Taken as recommended (24 December, about 23:14 UTC)
-
-Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec. The owner was still going through
-the questions, so an answer that comes later is added below and corrects the packet
-Source: the packets for the work from 26 December (questions posted about 22:59 UTC); no PR
-
-- **Question 4: each narrative says what kind it is,** from a list each agency can change. Narratives already written show none. Carried
-  out in: PR 1, decisions 1 and 2 (the affidavit is a document of its own, not an item of that list: PR 2).
-- **Question 6: an affidavit marked as sworn locks.** A correction is a new affidavit, and both are kept. Carried out in: PR 2,
+- **Question 4: each narrative says what kind it is,** from a list each agency can change. Older narratives show none. Carried out in:
+  PR 1, decisions 1 and 2 (the affidavit is a document of its own, not an item of that list: PR 2).
+- **Question 5: the affidavit is signed on paper, with blank lines;** an agency can choose "under penalty of perjury" wording if its
+  magistrates accept it. Carried out in: PR 2, decisions 6 and 7.
+- **Question 5, added by the owner (about 23:08 UTC): an agency can also allow a pen pad or the screen, and each officer has a stored
+  signature.** Two safeguards: only the officer can use their own, placing it on each document after confirming it is them, never
+  automatically and never by an administrator; and each use is in the audit log, with the signed copy locked, so a later change of the
+  signature alters no old document. Whoever gives the oath signs the same way or on paper, with both people present. Paper stays the
+  default until an agency turns the others on. Carried out in: PR 3.
+- **Question 6: the text locks once it is marked as sworn.** A correction is a new affidavit, and both are kept. Carried out in: PR 2,
   decisions 8 and 9.
+- **Question 12: start with drawing on any touch or pen screen;** Wacom's USB pads once an agency has them; no Topaz pads for now.
+  Carried out in: PR 3, decision 10.
