@@ -190,6 +190,7 @@ public sealed class CallDraftTests : SuggestionHarness
         Assert.Equal(ReviewStatuses.Approved, (await ReportAsync(report)).ReviewStatus);
 
         // They stay one of its authors, as who created a report does, though another officer answers for it by the next submission.
+        await SettingAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
         await Send(new StartIncidentAmendmentCommand(report, "Add the serial number."));
         await WriteAsync(report, "Bicycle, serial 4410, taken from the porch.", new OfficerChoice(OfficerOfRecordRoles.Reporting, Officer));
         var again = await Send(new SubmitIncidentForReviewCommand(report));
