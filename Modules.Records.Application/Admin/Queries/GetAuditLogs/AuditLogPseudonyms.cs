@@ -7,6 +7,8 @@ using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 
@@ -43,11 +45,12 @@ internal sealed record AuditRowRecords(
 /// A row is tied to an incident when it names it (as its subject, stamped on it, or by id in its payload), is about a part of
 /// it (a case, a filing, a narrative, a person on it, a photo, a release copy of it, a victim's pseudonym on it), is about
 /// a part of an arrest linked to it (a person, a narrative or a vehicle on the arrest), which the screens show under the
-/// arrest's incidents, or names a field contact linked to it or to such an arrest (roadmap 1.17), whose own screen shows its texts and
-/// the reasons typed on it under the incident's pseudonyms. An arrest's and a citation's own rows keep their text unless they name the
+/// arrest's incidents, or names a field contact linked to it, to such an arrest or to a citation on it (roadmap 1.17), whose own screen
+/// shows its texts and the reasons typed on it under the incident's pseudonyms. An arrest's and a citation's own rows keep their text unless they name the
 /// incident (an arrest created for it, a link to it), as their own screens keep the true name (the owner's rulings of
-/// 7 December 2026). The rows about name records are withheld together, whichever name they are about
-/// (<see cref="WithholdsNameRows"/>, <see cref="AuditLogNameRows"/>).
+/// 7 December 2026), but for an arrest's that hold an amendment reason (<see cref="ArrestReviewRows"/>), which its screens
+/// show under those incidents since the ruling of 24 December. The rows about name records are withheld together,
+/// whichever name they are about (<see cref="WithholdsNameRows"/>, <see cref="AuditLogNameRows"/>).
 /// The pseudonyms, the links, the cases and the copies are read past the tenant filters, only to decide, so the super-user's
 /// viewer, which has no agency, decides the same rows; a holder's grant covers only their own agency's incidents.
 /// </remarks>
@@ -59,6 +62,17 @@ internal sealed class AuditLogPseudonyms
     /// <summary>The text shown instead of a row's own when it is tied to an incident with a pseudonym in force.</summary>
     public const string WithheldMessage =
         "A victim on this record has a pseudonym. The details are shown only to those who may see the victim's name.";
+
+    /// <summary>
+    /// The arrest's own rows that hold what was typed in its review: why an approved report was changed. A takeover's reason is an amendment's
+    /// too, on an approved report. No row holds what a reviewer wrote: the events of a decision leave it out, and the row of a refused request
+    /// to change a record keeps no criteria (<see cref="Common.Audit.AuditRequestRule.KeepsCriteria"/>).
+    /// </summary>
+    internal static readonly IReadOnlySet<string> ArrestReviewRows = new HashSet<string>(StringComparer.Ordinal)
+    {
+        AuditEventTypeFormatter.FromType(typeof(ArrestAmendmentStartedDomainEvent)),
+        AuditEventTypeFormatter.FromType(typeof(LockOverriddenDomainEvent<Arrest>)),
+    };
 
     private readonly RecordAccess? _reader;
     private readonly ICurrentUserContext? _user;
@@ -147,8 +161,10 @@ internal sealed class AuditLogPseudonyms
 
         // Each row's incidents: those it names, and, for a row that is not an arrest's or a citation's own, the incidents of
         // an arrest it names (a person, narrative or vehicle on the arrest is shown under them) and of a field contact it names.
+        // So for an arrest's own row that holds what was typed in its review.
         var incidentsOf = rows.ToDictionary(r => r.Id, r => named.Of.TryGetValue(r.Id, out var ids) ? new HashSet<Guid>(ids) : []);
-        var partRows = rows.Where(r => r.RecordType != RestrictableRecordTypes.Arrest && r.RecordType != RestrictableRecordTypes.Citation).ToList();
+        var partRows = rows.Where(r => r.RecordType != RestrictableRecordTypes.Arrest && r.RecordType != RestrictableRecordTypes.Citation
+            || ArrestReviewRows.Contains(AuditEventTypeFormatter.Format(r.EventType, r.RecordType))).ToList();
         var maybeLinked = partRows.SelectMany(r => incidentsOf[r.Id]).Distinct().ToList();
         if (maybeLinked.Count > 0)
         {
@@ -235,7 +251,7 @@ internal sealed class AuditLogPseudonyms
 
     /// <summary>
     /// As <see cref="IncidentsOfArrestsAsync"/>, for the incidents each id is shown under as a field contact: those it is linked to, and
-    /// those of the arrests it is linked to (<see cref="PrintPseudonyms.IncidentsOfContactsAsync"/>).
+    /// those of the arrests and citations it is linked to (<see cref="PrintPseudonyms.IncidentsOfLinksAsync"/>).
     /// </summary>
     private static async Task<ILookup<Guid, Guid>> IncidentsOfFieldContactsAsync(
         IApplicationDbContext db, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
@@ -244,11 +260,23 @@ internal sealed class AuditLogPseudonyms
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
             .Where(c => ids.Contains(c.Id))
             .SelectMany(c => c.Links, (c, l) => new { c.Id, l.RecordType, l.RecordId })
-            .Where(l => l.RecordType == InvolvementOwnerTypes.Incident || l.RecordType == InvolvementOwnerTypes.Arrest)
             .ToListAsync(cancellationToken);
-        var arrests = await IncidentsOfArrestsAsync(
-            db, links.Where(l => l.RecordType == InvolvementOwnerTypes.Arrest).Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
-        return links.SelectMany(l => l.RecordType == InvolvementOwnerTypes.Arrest ? arrests[l.RecordId] : [l.RecordId], (l, incident) => (l.Id, incident))
+        List<Guid> To(string recordType) => links.Where(l => l.RecordType == recordType).Select(l => l.RecordId).Distinct().ToList();
+        var arrests = await IncidentsOfArrestsAsync(db, To(InvolvementOwnerTypes.Arrest), cancellationToken);
+        var cited = To(InvolvementOwnerTypes.Citation);
+        var citations = (await db.IncidentCitationLinks.AsNoTracking()
+                .IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                .Where(l => cited.Contains(l.CitationId))
+                .Select(l => new { l.CitationId, l.IncidentId })
+                .ToListAsync(cancellationToken))
+            .ToLookup(l => l.CitationId, l => l.IncidentId);
+        return links.SelectMany(l => l.RecordType switch
+            {
+                InvolvementOwnerTypes.Incident => [l.RecordId],
+                InvolvementOwnerTypes.Arrest => arrests[l.RecordId],
+                InvolvementOwnerTypes.Citation => citations[l.RecordId],
+                _ => (IEnumerable<Guid>)[],
+            }, (l, incident) => (l.Id, incident))
             .ToLookup(l => l.Id, l => l.incident);
     }
 }
