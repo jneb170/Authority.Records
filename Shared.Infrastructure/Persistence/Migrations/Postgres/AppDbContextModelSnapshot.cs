@@ -8147,6 +8147,65 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("FieldContacts", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.FieldContactHold", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FieldContactId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("PlacedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PlacedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ReleaseReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("ReleasedAtUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReleasedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("ReviewOn")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FieldContactId", "ReviewOn")
+                        .HasFilter("\"ReleasedAtUtc\" IS NULL");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("FieldContactHolds", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.FieldContactLiveLink", b =>
+                {
+                    b.Property<Guid>("FieldContactId")
+                        .HasColumnType("uuid");
+
+                    b.ToTable((string)null);
+
+                    b.ToSqlQuery("SELECT l.\"FieldContactId\" FROM \"FieldContactLinks\" AS l WHERE (l.\"RecordType\" = 'Incident' AND EXISTS (SELECT 1 FROM \"Incidents\" AS i WHERE i.\"Id\" = l.\"RecordId\" AND NOT i.\"IsDeleted\")) OR (l.\"RecordType\" = 'Arrest' AND EXISTS (SELECT 1 FROM \"Arrests\" AS a WHERE a.\"Id\" = l.\"RecordId\" AND NOT a.\"IsDeleted\")) OR (l.\"RecordType\" = 'Citation' AND EXISTS (SELECT 1 FROM \"Citations\" AS c WHERE c.\"Id\" = l.\"RecordId\" AND NOT c.\"IsDeleted\"))");
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.HiddenNarrativeTemplate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -17699,6 +17758,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("StopData");
 
                     b.Navigation("Vehicles");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.FieldContactHold", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.FieldContact", null)
+                        .WithMany()
+                        .HasForeignKey("FieldContactId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Incident", b =>

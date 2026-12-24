@@ -5,6 +5,7 @@ using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.FieldContacts;
 
 namespace Modules.Records.Application.Common.Extensions;
 
@@ -52,8 +53,8 @@ internal static class AgencyScopeExtensions
 
     /// <summary>
     /// The agency's field contacts the user can read (roadmap 1.17, D17), with the module on and <c>fieldcontact.read</c> held.
-    /// The read model keeps deleted contacts, as the incidents' does, so this is what hides them. Every list, count and link
-    /// of contacts reads through here.
+    /// The read model keeps deleted contacts, as the incidents' does, so this is what hides them, and an expired one from everyone
+    /// (D19; <see cref="WhereNotExpired{T}"/>). Every list, count and link of contacts reads through here.
     /// </summary>
     public static IQueryable<FieldContactReadModel> WhereVisibleTo(this IQueryable<FieldContactReadModel> query, RecordAccess access)
     {
@@ -64,7 +65,8 @@ internal static class AgencyScopeExtensions
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
         return query.WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
-            .WhereInReadScope(access, RestrictableRecordTypes.FieldContact, x => x.Id, x => x.OwningUnitId);
+            .WhereInReadScope(access, RestrictableRecordTypes.FieldContact, x => x.Id, x => x.OwningUnitId)
+            .WhereNotExpired(access, x => x.Id, x => x.ContactedAtUtc);
     }
 
     /// <summary>
@@ -223,9 +225,106 @@ internal static class AgencyScopeExtensions
         query = access.CanSeeDeletedFieldContacts
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
-        // The Visibility filter applies this already; repeated for a query that switches every filter off.
+        // The Visibility filter applies the restrictions and the scope already; repeated for a query that switches every filter off. It
+        // does not apply the expiry, which a protective check (ReadToDecide) and a court order (WhereReadableDeletedOrNot) read past.
         return query.WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
-            .WhereInReadScope(access, RestrictableRecordTypes.FieldContact, x => x.Id, x => x.OwningUnitId);
+            .WhereInReadScope(access, RestrictableRecordTypes.FieldContact, x => x.Id, x => x.OwningUnitId)
+            .WhereNotExpired(access, x => x.Id, x => x.ContactedAtUtc);
+    }
+
+    /// <summary>
+    /// The agency's expired field contacts (roadmap 1.17, D17 and D19), which <c>WhereVisibleTo</c> keeps from everyone: read for the
+    /// retention queue and the view and holds opened from it, by holders of <c>fieldcontact.manage</c>, and nowhere else. Deleted ones are
+    /// among them, since they are disposed of on the same clock, and so are those outside the reader's own read scope, as the
+    /// permission is held for the whole agency. A contact restricted from the reader is not.
+    /// </summary>
+    public static IQueryable<FieldContactReadModel> ReadExpired(this IQueryable<FieldContactReadModel> query, RecordAccess access)
+    {
+        if (!access.ManagesFieldContactRetention)
+            return query.Where(_ => false);
+        var agencyId = access.AgencyId;
+        return query.Where(x => x.AgencyId == agencyId).WhereExpired(access, x => x.Id, x => x.ContactedAtUtc)
+            .WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId);
+    }
+
+    /// <summary>
+    /// The aggregates <see cref="ReadExpired(IQueryable{FieldContactReadModel}, RecordAccess)"/> keeps the rows of. It switches the
+    /// SoftDelete and Visibility filters off for the whole query, so nothing else is joined to it.
+    /// </summary>
+    public static IQueryable<FieldContact> ReadExpired(this IQueryable<FieldContact> query, RecordAccess access)
+    {
+        if (!access.ManagesFieldContactRetention)
+            return query.Where(_ => false);
+        var agencyId = access.AgencyId;
+        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == agencyId)
+            .WhereExpired(access, x => x.Id, x => x.ContactedAtUtc)
+            .WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId);
+    }
+
+    /// <summary>
+    /// How many of the agency's contacts are expired and restricted from a reader of the retention queue, who is told that they are
+    /// there for somebody else to decide on. Of a sealed one nothing is said: it does not expire (<see cref="FieldContactKept"/>).
+    /// </summary>
+    public static IQueryable<FieldContactReadModel> ExpiredButRestricted(this IQueryable<FieldContactReadModel> query, RecordAccess access)
+    {
+        if (!access.ManagesFieldContactRetention)
+            return query.Where(_ => false);
+        var agencyId = access.AgencyId;
+        var expired = query.Where(x => x.AgencyId == agencyId).WhereExpired(access, x => x.Id, x => x.ContactedAtUtc);
+        var open = expired.WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId).Select(x => x.Id);
+        return expired.Where(x => !open.Contains(x.Id));
+    }
+
+    /// <summary>
+    /// Leaves out the field contacts past their retention period that nothing keeps (roadmap 1.17, D19): expired ones, on no list, search,
+    /// count or page for anyone (D17). Worked out in the query from the agency's cut-offs, so a shorter period, a hold whose review date
+    /// passes and a report deleted or restored each act at once; nothing is stored and nothing removed. Not applied in system mode, as the
+    /// restrictions are not.
+    /// </summary>
+    internal static IQueryable<T> WhereNotExpired<T>(
+        this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> contactId, Expression<Func<T, DateTime>> contactedAtUtc)
+        => FieldContactKept(access) is { } kept ? query.Where(Of(kept, contactId, contactedAtUtc)) : query;
+
+    /// <summary>The rows <see cref="WhereNotExpired{T}"/> leaves out; none in system mode.</summary>
+    private static IQueryable<T> WhereExpired<T>(
+        this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> contactId, Expression<Func<T, DateTime>> contactedAtUtc)
+    {
+        if (FieldContactKept(access) is not { } kept)
+            return query.Where(_ => false);
+        var keeps = Of(kept, contactId, contactedAtUtc);
+        return query.Where(Expression.Lambda<Func<T, bool>>(Expression.Not(keeps.Body), keeps.Parameters[0]));
+    }
+
+    private static Expression<Func<T, bool>> Of<T>(
+        Expression<Func<Guid, DateTime, bool>> kept, Expression<Func<T, Guid>> contactId, Expression<Func<T, DateTime>> contactedAtUtc)
+    {
+        var parameter = contactId.Parameters[0];
+        var at = new ReplaceParameter(contactedAtUtc.Parameters[0], parameter).Visit(contactedAtUtc.Body);
+        return Expression.Lambda<Func<T, bool>>(
+            new ReplaceParameter(kept.Parameters[1], at).Visit(new ReplaceParameter(kept.Parameters[0], contactId.Body).Visit(kept.Body)), parameter);
+    }
+
+    /// <summary>
+    /// Whether a field contact is kept today (D19): within its period, a juvenile's within the shorter one; or tied to an incident, arrest
+    /// or citation that is not deleted; or on hold, its review date not yet past. One a court sealed, or that a court order is taking away,
+    /// is kept too, whatever its age: what happens to it is the court's to say. Null when nothing expires for this access.
+    /// </summary>
+    private static Expression<Func<Guid, DateTime, bool>>? FieldContactKept(RecordAccess access)
+    {
+        if (SystemAccess.IsActive || access.FieldContactCutoffs == FieldContactCutoffs.Never)
+            return null;
+        var (today, before, juvenileBefore) = access.FieldContactCutoffs;
+        // Without the tables to ask, only a contact within the shorter period is known to be kept (fails closed).
+        if (access is not { FieldContactKeeping: { } keeping, RestrictedRecords: { } restricted })
+            return (_, at) => at >= juvenileBefore;
+        var (holds, links) = keeping;
+        const int juvenile = (int)RecordRestrictions.Juvenile;
+        const int courts = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder);
+        return (id, at) => at >= juvenileBefore
+            || (at >= before && !restricted.Any(r => r.RecordId == id && (r.Restrictions & juvenile) != 0))
+            || links.Any(l => l.FieldContactId == id)
+            || holds.Any(h => h.FieldContactId == id && h.ReleasedAtUtc == null && h.ReviewOn >= today)
+            || restricted.Any(r => r.RecordId == id && (r.Restrictions & courts) != 0);
     }
 
     /// <summary>

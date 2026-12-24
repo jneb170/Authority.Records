@@ -70,7 +70,7 @@ Under `Modules.Records.Application/Organization/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `UserOrganizationResolver.cs` | 15-188 | `For` (28), `TodayIn` (55), `NondisclosureByPermissionOnly` (63), `Load` (67), `SubtreeOf` (124), `AgencyOrganizationCache` (158) | **Scope resolution**: assignments current on the date, their subtrees; cached per agency. |
+| `UserOrganizationResolver.cs` | 16-205 | `For` (29), `TodayIn` (56), `NondisclosureByPermissionOnly` (64), `Load` (74), `SubtreeOf` (141), `AgencyOrganizationCache` (175) | **Scope resolution**: assignments current on the date, their subtrees; cached per agency. |
 | `Commands/OrgUnitCommands.cs` | 14-344 | `UpdateOrgUnitCommand` (28), `OrgUnitRules` (77), `NewlyReachingAsync` (133), `Defaults` (314) | Units; a move must not widen the mover's own reach, and one that opens a limited module is confirmed (R10). |
 | `Commands/AssignmentCommands.cs` | 16-304 | `AssignUserCommand` (21), `EndAssignmentCommand` (36), `CancelAssignmentCommand` (41), `OpenedAsync` (89), `EnsureNotSelf` (116) | Unit assignments; one that opens a limited module, or a later last day, is confirmed (R10). |
 | `Queries/OrganizationQueries.cs` | 16-244 | `PersonnelDto` (52), `GetPersonnelQuery` (78), `ShownName` (203) | Reads; emails and roles only with `admin.users`. |

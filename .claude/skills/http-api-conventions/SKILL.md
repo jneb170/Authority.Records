@@ -36,7 +36,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - a record's related records (1.25 PR 13: `/{incidents|arrests|citations|names|locations}/by-number/{n}/relationships`)
 - protection orders
 - warrants
-- field contacts (1.17 PRs 4a, 4b, 4c and 5: `/field-contacts` with `search`, `export`, `by-number`, `review-queue`, `options`, `officer-choices`, a contact's `submit`, `review`, `return`, `links`, `stop-data`, `restore` and lock; the stop a record came from at `/citations|arrests/{id}/stop-contact`; the contacts linked to a report at `/incidents|arrests|citations/{id}/field-contacts`, and those on a name, vehicle or location at `/names|vehicles|locations/{id}/field-contacts`)
+- field contacts (1.17 PRs 4a, 4b, 4c, 5 and 6a: `/field-contacts` with `search`, `export`, `by-number`, `review-queue`, `retention-queue`, `options`, `officer-choices`, a contact's `submit`, `review`, `return`, `links`, `stop-data`, `holds`, `restore` and lock; the stop a record came from at `/citations|arrests/{id}/stop-contact`; the contacts linked to a report at `/incidents|arrests|citations/{id}/field-contacts`, and those on a name, vehicle or location at `/names|vehicles|locations/{id}/field-contacts`)
 - picklists
 - charges
 - agency settings (1.26) and the settings and user names the React screens read

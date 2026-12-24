@@ -127,6 +127,9 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         return citation.Id;
     }
 
+    /// <summary>Contacts are kept 36 months and a juvenile's 12, as by default; the ones here are days old where a test says no other.</summary>
+    private static FieldContactCutoffs Cutoffs => new FieldContactRetention(36, 12, TimeZoneInfo.Utc).At(DateTime.UtcNow);
+
     private AppDbContext ContextFor(PermissionScope read, PermissionScope review) => new(
         new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,
         Tenant(), new TestDomainEventDispatcher(),
@@ -134,7 +137,8 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
             Database.AgencyId, Reviewer, _ => true, null,
             p => p == Permissions.FieldContactRead ? read : p == Permissions.FieldContactReview ? review : PermissionScope.Agency,
             // The reviewer works North, in a division that holds North and South.
-            () => new ScopeUnits(true, [North], [North, South]))));
+            () => new ScopeUnits(true, [North], [North, South]),
+            fieldContactCutoffs: () => Cutoffs)));
 
     private ReviewersTenant Tenant() => new(Database.TenantId, Database.AgencyId);
 
@@ -257,6 +261,64 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
             context, new HoldsEverything(without), context.Access, [plain.Id, tied.Id, untied.Id, onArrest.Id, onCitation.Id], CancellationToken.None);
         Assert.Equal(new[] { tied.Id, onArrest.Id, onCitation.Id }.Order(), (await WithheldAsync(pseudonym)).Order());
         Assert.Empty(await WithheldAsync());
+    }
+
+    /// <summary>
+    /// Which contacts are past their period and what keeps one (PR 6a, D19), as PostgreSQL works it out: a report that is not deleted, a hold
+    /// before its review date, a court order's mark; and a juvenile's sooner. The rest are on the retention queue only.
+    /// </summary>
+    [PostgresFact]
+    public async Task What_is_past_its_period_is_on_the_retention_queue_alone_unless_a_report_or_a_hold_keeps_it_on_postgres()
+    {
+        const int past36Months = 1200; // days
+        var today = Cutoffs.Today;
+        var (arrest, deletedArrest) = (await ArrestOnAsync(Guid.NewGuid()), await ArrestOnAsync(Guid.NewGuid()));
+        var recent = await ContactAsync(North, 2);
+        var past = await ContactAsync(North, past36Months);
+        var tied = await ContactAsync(South, past36Months + 1, arrest: arrest);
+        var onDeleted = await ContactAsync(South, past36Months + 2, arrest: deletedArrest);
+        var held = await ContactAsync(North, past36Months + 3);
+        var lapsed = await ContactAsync(North, past36Months + 4);
+        var released = await ContactAsync(North, past36Months + 5);
+        var underOrder = await ContactAsync(North, past36Months + 6);
+        var child = await ContactAsync(North, 400);
+        var heldRecent = await ContactAsync(North, 3);
+        await using (var app = Database.CreateAppContext())
+        {
+            var user = new UserModificationContext(Author);
+            (await app.Arrests.SingleAsync(a => a.Id == deletedArrest)).SoftDelete(Author);
+            app.FieldContactHolds.Add(held.PlaceHold("Open appeal", today.AddDays(30), today, user));
+            app.FieldContactHolds.Add(heldRecent.PlaceHold("Open appeal", today.AddDays(9), today, user));
+            app.FieldContactHolds.Add(lapsed.PlaceHold("Open appeal", today.AddDays(-1), today.AddDays(-1), user));
+            var over = released.PlaceHold("Open appeal", today.AddDays(30), today, user);
+            released.ReleaseHold(over, "Dismissed", user);
+            app.FieldContactHolds.Add(over);
+            app.AddRange(
+                new RestrictedRecord(child.Id, Database.TenantId, Database.AgencyId, RestrictableRecordTypes.FieldContact, RecordRestrictions.Juvenile, DateTime.UtcNow),
+                RestrictedRecord.HeldForCourtOrder(underOrder.Id, Database.TenantId, Database.AgencyId, RestrictableRecordTypes.FieldContact, DateTime.UtcNow));
+            await app.SaveChangesAsync();
+        }
+
+        await using var db = ContextFor(PermissionScope.Agency, PermissionScope.Agency);
+        var listed = (await Handlers(db).Handle(new GetFieldContactsPageQuery(), CancellationToken.None)).Items.Select(i => i.Id).ToList();
+        // The one under an order is the custodian's alone, or nobody's; that is the restriction's to say, not the period's.
+        Assert.Equal([recent.Id, heldRecent.Id, tied.Id, held.Id], listed.Where(id => id != underOrder.Id));
+        Assert.Equal(listed.Order(), (await db.FieldContacts.Select(c => c.Id).ToListAsync()).Intersect(listed).Order());
+        Assert.Equal([tied.Id], (await SearchHandlers(db).Handle(new SearchFieldContactsQuery(LocationId: tied.LocationId), CancellationToken.None)).Items.Select(i => i.Id));
+        Assert.Empty((await SearchHandlers(db).Handle(new SearchFieldContactsQuery(LocationId: past.LocationId), CancellationToken.None)).Items);
+
+        var access = new HoldsEverything();
+        var retention = new FieldContactRetentionHandlers(db, new FieldContactPresenter(db, Tenant(), access, new NoUserNames()));
+        var expired = await retention.Handle(new GetFieldContactRetentionQueueQuery(), CancellationToken.None);
+        Assert.Equal([released.Id, lapsed.Id, onDeleted.Id, past.Id, child.Id], expired.Contacts.Items.Select(r => r.Contact.Id)); // the oldest first
+        Assert.Equal(0, expired.RestrictedCount);
+        Assert.Equal((false, today.AddDays(-1)), (expired.Contacts.Items[1].Hold!.IsInForce, expired.Contacts.Items[1].Hold!.ReviewOn));
+        var onHold = await retention.Handle(new GetFieldContactRetentionQueueQuery(FieldContactRetentionView.Held), CancellationToken.None);
+        Assert.Equal([heldRecent.Id, held.Id], onHold.Contacts.Items.Select(r => r.Contact.Id)); // the first to be reviewed first
+
+        Assert.True((await retention.Handle(new GetExpiredFieldContactQuery(onDeleted.Id), CancellationToken.None))!.Retention!.IsExpired);
+        Assert.Null(await retention.Handle(new GetExpiredFieldContactQuery(held.Id), CancellationToken.None));
+        Assert.Null(await retention.Handle(new GetExpiredFieldContactQuery(underOrder.Id), CancellationToken.None));
     }
 
     /// <summary>The reads that say which vehicles are a protected victim's (<see cref="VictimVehicles"/>), each in the shape its SQL takes.</summary>

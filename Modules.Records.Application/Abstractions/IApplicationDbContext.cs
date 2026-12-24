@@ -159,6 +159,8 @@ public interface IApplicationDbContext
     DbSet<Domain.Entities.Interfaces.InterfaceSigningSecret> InterfaceSigningSecrets => throw new NotSupportedException("This context has no interface secrets.");
     /// <summary>Field contacts (roadmap 1.17). The default is for the application tests' contexts.</summary>
     DbSet<FieldContact> FieldContacts => throw new NotSupportedException("This context has no field contacts.");
+    /// <summary>What keeps a field contact past its retention period (1.17, D19).</summary>
+    DbSet<FieldContactHold> FieldContactHolds => throw new NotSupportedException("This context has no field contacts.");
     DbSet<FieldContactReadModel> FieldContactReadModels => throw new NotSupportedException("This context has no field contacts.");
     /// <summary>Agency code groups for the custom report builder (1.28, D26).</summary>
     DbSet<ReportCodeGroup> ReportCodeGroups => throw new NotSupportedException("This context has no report code groups.");

@@ -277,6 +277,9 @@ public sealed record FieldContactDto
     /// <summary>What the reader may do with the contact as it stands.</summary>
     public required FieldContactStepsDto Steps { get; init; }
 
+    /// <summary>How long the contact is kept and its holds (D19), for a reader who answers for that (<c>fieldcontact.manage</c>); null for others.</summary>
+    public FieldContactRetentionDto? Retention { get; init; }
+
     /// <summary>Without who or what is on it, as <see cref="FieldContactEntry.ToString"/>.</summary>
     public override string ToString() => $"{nameof(FieldContactDto)} {{ RecordNumber = {RecordNumber} }}";
 }
@@ -389,6 +392,60 @@ public sealed record FieldContactStepsDto
     public bool Delete { get; init; }
     public bool Restore { get; init; }
 }
+
+/// <summary>
+/// How long a contact is kept (D19), for a reader who answers for it (<c>fieldcontact.manage</c>).
+/// </summary>
+public sealed record FieldContactRetentionDto
+{
+    /// <summary>The last day of its retention period, on the agency's calendar, by the agency's settings as they are now.</summary>
+    public required DateOnly PeriodEndsOn { get; init; }
+
+    /// <summary>That day is past.</summary>
+    public required bool PeriodIsPast { get; init; }
+
+    /// <summary>Its period is past and nothing keeps it: it is on no list and in no search, and only the retention queue opens it.</summary>
+    public required bool IsExpired { get; init; }
+
+    /// <summary>
+    /// Its period is past and no hold is in force, and something else keeps it: a report it is tied to, which the reader may not be able to
+    /// see, or a court order.
+    /// </summary>
+    public bool KeptOtherwise { get; init; }
+
+    /// <summary>Its holds, the newest first, released ones included.</summary>
+    public IReadOnlyList<FieldContactHoldDto> Holds { get; init; } = [];
+}
+
+/// <summary>A hold on a contact (D19).</summary>
+/// <param name="ReviewOn">The last day it holds, on the agency's calendar.</param>
+/// <param name="IsInForce">It keeps the contact now: neither released nor past its review date.</param>
+/// <param name="Reason">Why, as typed, but for what a victim's pseudonym hides from the reader.</param>
+public sealed record FieldContactHoldDto(
+    Guid Id, DateOnly ReviewOn, bool IsInForce, string Reason, DateTime PlacedAtUtc, string? PlacedBy,
+    DateTime? ReleasedAtUtc, string? ReleasedBy, string? ReleaseReason)
+{
+    public override string ToString() => $"{nameof(FieldContactHoldDto)} {{ Id = {Id}, ReviewOn = {ReviewOn:O} }}";
+}
+
+/// <summary>A contact in the retention queue: its row, when its period ended or ends, and the hold that decides how long it is kept.</summary>
+/// <param name="Hold">
+/// Of the holds nobody released, the one that lasts longest; null when it has none. One whose review date is past holds nothing any more.
+/// </param>
+public sealed record FieldContactRetentionRowDto(FieldContactListItemDto Contact, DateOnly PeriodEndsOn, FieldContactHoldDto? Hold);
+
+/// <summary>A page of the retention queue (D17).</summary>
+/// <param name="RestrictedCount">
+/// Expired contacts that are restricted from the reader, for a colleague who can open them to decide on; only their number is told.
+/// </param>
+public sealed record FieldContactRetentionQueueDto(PagedResult<FieldContactRetentionRowDto> Contacts, int RestrictedCount) : IAuditSubjects
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Contacts.Items.Select(c => c.Contact.GetAuditSubject());
+}
+
+/// <summary>What a hold placed or released left behind.</summary>
+/// <param name="IsExpired">Nothing keeps the contact now that its period is past, so only the retention queue opens it.</param>
+public sealed record FieldContactHoldSavedDto(Guid FieldContactId, Guid HoldId, bool IsExpired);
 
 /// <param name="NeedsReason">The request has to say why.</param>
 public sealed record FieldContactStepDto(bool Allowed, bool NeedsReason)

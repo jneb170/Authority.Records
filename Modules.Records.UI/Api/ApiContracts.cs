@@ -2316,6 +2316,14 @@ public sealed record ReturnFieldContactRequest(string? Reason, Guid? ExpectedVer
     public override string ToString() => nameof(ReturnFieldContactRequest);
 }
 
+/// <summary>A hold on a field contact (roadmap 1.17, D19).</summary>
+/// <param name="Reason">Why the contact is kept past its retention period; required.</param>
+/// <param name="ReviewOn">The last day it holds, on the agency's calendar; required, today to twelve months ahead.</param>
+public sealed record PlaceFieldContactHoldRequest(string? Reason, DateOnly? ReviewOn)
+{
+    public override string ToString() => nameof(PlaceFieldContactHoldRequest);
+}
+
 /// <summary>A motor vehicle stop's data (roadmap 1.17), whole: an answer left out is taken back.</summary>
 /// <param name="StopData">The answers, by the codes GET <c>/field-contacts/options</c> gives in <c>stopData</c>.</param>
 /// <param name="Reason">Required once the contact is reviewed.</param>

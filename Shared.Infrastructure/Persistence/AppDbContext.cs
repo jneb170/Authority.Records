@@ -119,6 +119,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
     public DbSet<Warrant> Warrants => Set<Warrant>();
     public DbSet<FieldContact> FieldContacts => Set<FieldContact>();
+    public DbSet<FieldContactHold> FieldContactHolds => Set<FieldContactHold>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
@@ -533,7 +534,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public RecordAccess Access => (_recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId()))
         .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>(), Set<RecordAccessListEntry>(), Set<JuvenileOnlyNameRecord>(),
             new RecordUnitSources(Set<IncidentReadModel>(), Set<ArrestReadModel>(), Set<CitationReadModel>(),
-                Set<FieldContactReadModel>()));
+                Set<FieldContactReadModel>()),
+            new FieldContactKeepingSources(Set<FieldContactHold>(), Set<FieldContactLiveLink>()));
 
     // ---- The Visibility filter's inputs (roadmap 1.3, D18, D19), read by EF Core on each query ----
     //
@@ -1666,6 +1668,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<NibrsSubmissionResult>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // A field contact's holds (roadmap 1.17, D19): rows of their own beside the contact and not AggregateRoots, the same.
+        modelBuilder.Entity<FieldContactHold>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, h => h.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<FieldContactHold>()
+            .HasQueryFilter(QueryFilterNames.Agency, h => !IsAgencyScoped || h.AgencyId == CurrentAgencyId);
 
         // An outside system's key (roadmap 1G.0, D28): part of its connection and not an AggregateRoot, so the same by hand.
         modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceKey>()
