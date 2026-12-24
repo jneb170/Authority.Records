@@ -23,6 +23,7 @@ export const SearchKinds = [
   'Incident',
   'Arrest',
   'Citation',
+  'FieldContact',
   'Case',
 ] as const;
 export type SearchKind = (typeof SearchKinds)[number];
@@ -94,6 +95,7 @@ export const kindLabels: Record<SearchKind, string> = {
   Incident: 'Incidents',
   Arrest: 'Arrests',
   Citation: 'Citations',
+  FieldContact: 'Field contacts',
   Case: 'Cases',
 };
 
@@ -109,6 +111,7 @@ const areas: Record<SearchKind, string> = {
   Incident: 'incidents',
   Arrest: 'arrests',
   Citation: 'citations',
+  FieldContact: 'field-contacts',
   Case: 'cases',
 };
 

@@ -120,6 +120,15 @@ internal static class FieldContactRules
         !row.IsDeleted && row.ContactStatus == nameof(FieldContactStatus.Submitted) && row.ReviewedAtUtc is null
         && FieldContactReviewModes.GoesToReview(reviewMode, Enum.Parse<FieldContactKind>(row.Kind), row.IsNotableStop);
 
+    /// <summary>
+    /// Where a contact that is not deleted stands, the same words wherever the server writes them (the list's own are
+    /// <c>standing</c> in <c>web/src/features/field-contacts/labels.ts</c>).
+    /// </summary>
+    public static string Standing(FieldContactStatus status, bool isReviewed, bool awaitsReview) =>
+        status == FieldContactStatus.Draft ? "Draft"
+        : isReviewed ? "Reviewed"
+        : awaitsReview ? "Awaiting review" : "Submitted";
+
     /// <summary><see cref="AwaitsReview(FieldContact, AgencySettings)"/> for the database.</summary>
     public static IQueryable<FieldContactReadModel> WhereAwaitsReview(this IQueryable<FieldContactReadModel> contacts, AgencySettings settings)
     {

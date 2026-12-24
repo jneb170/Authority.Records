@@ -74,10 +74,7 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
 
     /// <summary>Where the contact stands, in the list's words.</summary>
     private static string Standing(FieldContactListItemDto r) =>
-        r.IsDeleted ? "Deleted"
-        : r.Status == FieldContactStatus.Draft ? "Draft"
-        : r.IsReviewed ? "Reviewed"
-        : r.AwaitsReview ? "Awaiting review" : "Submitted";
+        r.IsDeleted ? "Deleted" : FieldContactRules.Standing(r.Status, r.IsReviewed, r.AwaitsReview);
 
     /// <summary>What decides each row's person and place in a file: read for the whole file before it is written, and never put in it.</summary>
     private sealed class RowFacts(IApplicationDbContext db)

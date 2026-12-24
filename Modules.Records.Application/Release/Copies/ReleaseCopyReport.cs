@@ -89,10 +89,10 @@ internal static class ReleaseCopyReport
                     var citation = byLaw ? printed.PrintedCitation : decision.PrintedCitation ?? printed.PrintedCitation;
                     var withheldLabel = element.WithheldLabel ?? element.Label;
                     withheldList.Add([withheldLabel, citation]);
-                    if (element.IsFreeText)
-                        texts.Add(new ReportText(withheldLabel, null, $"[Withheld: {citation}]"));
-                    else
+                    if (element.IsField)
                         fields.Add(new ReportField(withheldLabel, $"[Withheld: {citation}]"));
+                    else
+                        texts.Add(new ReportText(withheldLabel, null, $"[Withheld: {citation}]"));
                     continue;
                 }
 
@@ -121,7 +121,11 @@ internal static class ReleaseCopyReport
                     withheldList.Add([$"{element.Label}, part", Cite(printed)]);
                 }
                 var merged = ReleaseSpanFinder.Merge(spans);
-                texts.Add(new ReportText(element.Label, null, ReleaseSpanFinder.Apply(element.Value!, merged, Cite)));
+                var text = ReleaseSpanFinder.Apply(element.Value!, merged, Cite);
+                if (element.IsField)
+                    fields.Add(new ReportField(element.Label, text));
+                else
+                    texts.Add(new ReportText(element.Label, null, text));
             }
 
             // A section with nothing included is not printed (never "none", D17); its withheld items are on the list.

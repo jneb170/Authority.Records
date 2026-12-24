@@ -6,7 +6,7 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// The search across the indices and reports (roadmap 1.14, PR 4): one box that finds persons, organizations, locations,
-/// vehicles, property, incidents, arrests, citations and cases; the organizations group can be narrowed to a type (PR 6). A POST, because the term is what a person typed (#342),
+/// vehicles, property, incidents, arrests, citations, field contacts and cases; the organizations group can be narrowed to a type (PR 6). A POST, because the term is what a person typed (#342),
 /// so it needs the antiforgery token as every unsafe method does. The endpoint sends <see cref="SearchAllQuery"/> and
 /// nothing else: the permission, the validator, the visibility rules, the pseudonym rule and the audit row are the
 /// query's. One user runs at most <see cref="SearchesAtOncePerUser"/> searches at once (A6): a third is refused with
@@ -31,7 +31,7 @@ public static class SearchApiEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
-            .WithSummary("Search persons, organizations, locations, vehicles, property, incidents, arrests, citations and cases at once")
+            .WithSummary("Search persons, organizations, locations, vehicles, property, incidents, arrests, citations, field contacts and cases at once")
             .WithDescription(
                 "Needs records.read. A POST so that the term never travels in a URL. The term is read once: a record or report "
                 + "number, a plate, VIN or serial, a date of birth, a name (\"Last, First\", a year of birth, sounds-like), "
