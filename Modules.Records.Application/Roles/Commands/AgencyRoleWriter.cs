@@ -15,7 +15,8 @@ namespace Modules.Records.Application.Roles.Commands;
 /// (roadmap 1.3, D37 and PR 5): the editor may give a role
 /// only what they hold themselves, and at a scope no wider than they hold it; removing a permission or narrowing its scope
 /// is always allowed. The code's defaults set an agency up; Super holds no <c>admin.roles</c>. And no save, Super's reset
-/// included, adds to a conflict the agency enforces (roadmap 1.3 PR 7c, D27, <see cref="ISeparationOfDuties"/>).
+/// included, adds to a conflict the agency enforces (roadmap 1.3 PR 7c, D27, <see cref="ISeparationOfDuties"/>), or leaves the agency
+/// with no administrator on any day from today on (1.3R, R14, <see cref="LastAdministratorRule"/>).
 /// </summary>
 /// <remarks>
 /// Roles are data (roadmap 1.3R PR 3a): the role is a default role or one of the agency's custom roles (a key the agency does
@@ -46,6 +47,7 @@ internal static class AgencyRoleWriter
         IAgencyModules modules,
         ICurrentUserContext currentUser,
         ISeparationOfDuties separation,
+        LastAdministratorRule administrators,
         string roleName,
         Func<RoleWriteState, IReadOnlyDictionary<string, PermissionScope>> choose,
         long expectedVersion,
@@ -53,7 +55,7 @@ internal static class AgencyRoleWriter
         CancellationToken cancellationToken)
     {
         var agencyId = ActiveAgency(tenant);
-        return WriteCoreAsync(db, tenant.GetJurisdictionId(), agencyId, roles, modules, separation, currentUser, roleName, choose,
+        return WriteCoreAsync(db, tenant.GetJurisdictionId(), agencyId, roles, modules, separation, administrators, currentUser, roleName, choose,
             expectedVersion, confirmRestrictedAccess, reset: false, cancellationToken);
     }
 
@@ -69,16 +71,17 @@ internal static class AgencyRoleWriter
         IAgencyModules modules,
         ICurrentUserContext currentUser,
         ISeparationOfDuties separation,
+        LastAdministratorRule administrators,
         string roleName,
         long expectedVersion,
         bool confirmRestrictedAccess,
         CancellationToken cancellationToken)
-        => WriteCoreAsync(db, tenant.GetJurisdictionId(), ActiveAgency(tenant), roles, modules, separation, currentUser,
+        => WriteCoreAsync(db, tenant.GetJurisdictionId(), ActiveAgency(tenant), roles, modules, separation, administrators, currentUser,
             roleName, state => state.Defaults, expectedVersion, confirmRestrictedAccess, reset: true, cancellationToken);
 
     /// <summary>
     /// Super's reset of <paramref name="roleName"/> of <paramref name="agencyId"/> (roadmap 1.3 PR 7b), as
-    /// <see cref="ResetAsync(IApplicationDbContext, ITenantProvider, IAgencyRolePermissions, IAgencyModules, ICurrentUserContext, ISeparationOfDuties, string, long, bool, CancellationToken)"/>
+    /// <see cref="ResetAsync(IApplicationDbContext, ITenantProvider, IAgencyRolePermissions, IAgencyModules, ICurrentUserContext, ISeparationOfDuties, LastAdministratorRule, string, long, bool, CancellationToken)"/>
     /// for any agency, held to no D37 and asking no confirmation. A retired role is refused (<see cref="RoleRetiredException"/>):
     /// it grants nothing, so a reset gives nobody anything, and reinstating it is the agency's decision under D37 and R10.
     /// </summary>
@@ -89,9 +92,10 @@ internal static class AgencyRoleWriter
         IAgencyRolePermissions roles,
         IAgencyModules modules,
         ISeparationOfDuties separation,
+        LastAdministratorRule administrators,
         string roleName,
         CancellationToken cancellationToken)
-        => WriteCoreAsync(db, jurisdictionId, agencyId, roles, modules, separation, editor: null, roleName,
+        => WriteCoreAsync(db, jurisdictionId, agencyId, roles, modules, separation, administrators, editor: null, roleName,
             state => state.Defaults, expectedVersion: null, confirmRestrictedAccess: null, reset: true, cancellationToken);
 
     /// <param name="editor">The editor, held to D37 by the roles they hold for good; null for Super, who may grant anything (D37)
@@ -107,6 +111,7 @@ internal static class AgencyRoleWriter
         IAgencyRolePermissions roles,
         IAgencyModules modules,
         ISeparationOfDuties separation,
+        LastAdministratorRule administrators,
         ICurrentUserContext? editor,
         string roleName,
         Func<RoleWriteState, IReadOnlyDictionary<string, PermissionScope>> choose,
@@ -115,16 +120,16 @@ internal static class AgencyRoleWriter
         bool reset,
         CancellationToken cancellationToken)
     {
-        // The separation check below and the save run under the gate the user saves share (roadmap 1.3 PR 7c), so a user given
+        // The checks below and the save run in the turn the user saves take too (roadmap 1.3 PR 7c), so a user given
         // this role meanwhile, with the other side of a conflict, is either seen by the check or checked after this save.
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        await using var serialized = await administrators.EnterAsync(agencyId, cancellationToken);
         var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken, refuseRetired: true);
         var isNew = row is null;
 
         var current = RoleGrants.Held(roleName, row);
         var defaults = RoleGrants.DefaultsOf(roleName, row);
         var chosen = choose(new RoleWriteState(current, defaults));
-        var confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, editor is null ? null : editor.HoldsRoleForGood, roleName, current, chosen,
+        var confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, administrators, editor is null ? null : editor.HoldsRoleForGood, roleName, current, chosen,
             confirmRestrictedAccess, cancellationToken);
 
         var storedDefaults = RoleGrants.Stored(defaults).ToArray();
@@ -166,6 +171,7 @@ internal static class AgencyRoleWriter
         IAgencyModules modules,
         ICurrentUserContext currentUser,
         ISeparationOfDuties separation,
+        LastAdministratorRule administrators,
         string roleName,
         IReadOnlyCollection<string> permissions,
         long expectedVersion,
@@ -173,7 +179,7 @@ internal static class AgencyRoleWriter
         CancellationToken cancellationToken)
     {
         var agencyId = ActiveAgency(tenant);
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        await using var serialized = await administrators.EnterAsync(agencyId, cancellationToken);
         var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken, refuseRetired: true);
 
         var ownRole = currentUser.HoldsRoleNowOrLater(roleName);
@@ -210,7 +216,7 @@ internal static class AgencyRoleWriter
         var chosen = new Dictionary<string, PermissionScope>(current, StringComparer.Ordinal);
         foreach (var grant in accepted)
             chosen[grant.Permission] = grant.Scope;
-        var confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, editorIsInRole: null, roleName, current, chosen,
+        var confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, administrators, editorIsInRole: null, roleName, current, chosen,
             confirmRestrictedAccess, cancellationToken);
 
         row.AcceptDefaults(
@@ -240,6 +246,7 @@ internal static class AgencyRoleWriter
         IAgencyModules modules,
         ICurrentUserContext currentUser,
         ISeparationOfDuties separation,
+        LastAdministratorRule administrators,
         IRoleAssignments assignments,
         string name,
         string? description,
@@ -250,7 +257,7 @@ internal static class AgencyRoleWriter
         CancellationToken cancellationToken)
     {
         var agencyId = ActiveAgency(tenant);
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        await using var serialized = await administrators.EnterAsync(agencyId, cancellationToken);
 
         // Every row the agency ever had, deleted ones included, so a key is never reused (R1); the limit counts the live rows,
         // retired ones included (R18).
@@ -274,7 +281,7 @@ internal static class AgencyRoleWriter
         IReadOnlyList<string> confirmed;
         try
         {
-            confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, currentUser.HoldsRoleForGood, key, none, grants,
+            confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, administrators, currentUser.HoldsRoleForGood, key, none, grants,
                 confirmRestrictedAccess, cancellationToken);
         }
         catch (SeparationOfDutiesRefusedException refused)
@@ -305,6 +312,7 @@ internal static class AgencyRoleWriter
         IAgencyModules modules,
         ICurrentUserContext currentUser,
         ISeparationOfDuties separation,
+        LastAdministratorRule administrators,
         IUserRoleStore store,
         IUserOrganization organization,
         string roleName,
@@ -313,7 +321,7 @@ internal static class AgencyRoleWriter
         CancellationToken cancellationToken)
     {
         var agencyId = ActiveAgency(tenant);
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        await using var serialized = await administrators.EnterAsync(agencyId, cancellationToken);
         var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken);
         if (row is not { IsRetired: true })
             throw new InvalidOperationException($"The {roles.NameOf(agencyId, roleName)} role is not retired.");
@@ -322,7 +330,7 @@ internal static class AgencyRoleWriter
         var holders = await store.GetRoleHoldersAsync(agencyId, roleName, organization.TodayIn(agencyId), cancellationToken);
         var held = holders.Count > 0;
         var none = new Dictionary<string, PermissionScope>(StringComparer.Ordinal);
-        var confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, held ? currentUser.HoldsRoleForGood : null, roleName,
+        var confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, administrators, held ? currentUser.HoldsRoleForGood : null, roleName,
             none, grants, held ? confirmRestrictedAccess : null, cancellationToken);
 
         // Asked of the holders: while the role is retired nobody is "in" it, its holders included (ICurrentUserContext.IsInRole).
@@ -343,6 +351,7 @@ internal static class AgencyRoleWriter
         IApplicationDbContext db,
         ITenantProvider tenant,
         IAgencyRolePermissions roles,
+        LastAdministratorRule administrators,
         string roleName,
         string? name,
         string? description,
@@ -350,7 +359,7 @@ internal static class AgencyRoleWriter
         CancellationToken cancellationToken)
     {
         var agencyId = ActiveAgency(tenant);
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        await using var serialized = await administrators.EnterAsync(agencyId, cancellationToken);
         var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken);
         var isCustom = row?.IsCustom == true;
 
@@ -396,6 +405,7 @@ internal static class AgencyRoleWriter
         IAgencyRolePermissions roles,
         IUserRoleStore store,
         IUserOrganization organization,
+        LastAdministratorRule administrators,
         string roleName,
         long expectedVersion,
         DateTime nowUtc,
@@ -406,7 +416,7 @@ internal static class AgencyRoleWriter
             throw new InvalidOperationException(
                 "The Admin role can't be retired: someone in the agency must always be able to manage users and roles.");
 
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        await using var serialized = await administrators.EnterAsync(agencyId, cancellationToken);
         var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken, refuseRetired: true);
         var name = roles.NameOf(agencyId, roleName);
 
@@ -490,8 +500,8 @@ internal static class AgencyRoleWriter
     }
 
     /// <summary>
-    /// The checks every grant passes, in order, from <paramref name="current"/> to <paramref name="chosen"/>: D37, the
-    /// separation rules the agency enforces, then R10, asked last, after every refusal a confirmation could not lift. Returns
+    /// The checks every change of grants passes, in order, from <paramref name="current"/> to <paramref name="chosen"/>: D37, the
+    /// separation rules the agency enforces, the last administrator (R14), then R10, asked last, after every refusal a confirmation could not lift. Returns
     /// the restricted access confirmed, which the change's audit row names.
     /// </summary>
     /// <param name="editorIsInRole">The roles the editor holds for good, held to D37; null where nothing is granted to anyone (Super's reset, a
@@ -503,6 +513,7 @@ internal static class AgencyRoleWriter
         IAgencyRolePermissions roles,
         IAgencyModules modules,
         ISeparationOfDuties separation,
+        LastAdministratorRule administrators,
         Func<string, bool>? editorIsInRole,
         string roleName,
         IReadOnlyDictionary<string, PermissionScope> current,
@@ -528,12 +539,16 @@ internal static class AgencyRoleWriter
 
         // Nor adds to a conflict the agency enforces, in the role or for anyone who holds it (D27, PR 7c), Super's reset
         // included. Locked permissions are held whatever the list says (RoleGrants.Held).
-        await separation.ThrowIfRoleChangesConflictAsync(agencyId, new Dictionary<string, RolePermissionChange>
+        var changes = new Dictionary<string, RolePermissionChange>
         {
             [roleName] = new(
                 current.Keys.ToHashSet(StringComparer.Ordinal),
                 chosen.Keys.Concat(RolePermissions.LockedFor(roleName)).ToHashSet(StringComparer.Ordinal)),
-        }, cancellationToken);
+        };
+        await separation.ThrowIfRoleChangesConflictAsync(agencyId, changes, cancellationToken);
+
+        // Nor takes from the agency its last administrator, on any day from today on (1.3R, R14), Super's reset included.
+        await administrators.ThrowIfRoleChangesLeaveWithoutAsync(agencyId, changes, cancellationToken);
 
         // Restricted access, or a permission of a module limited to units, given or widened is confirmed in the request (1.3R,
         // R10), and the change's audit row names it.

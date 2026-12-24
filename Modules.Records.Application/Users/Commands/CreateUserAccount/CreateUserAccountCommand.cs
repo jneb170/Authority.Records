@@ -52,6 +52,7 @@ public sealed class CreateUserAccountHandler(
     IUserAccountAdministration users,
     IUserRoleStore store,
     UserRoleAssignment assignment,
+    LastAdministratorRule administrators,
     ITenantProvider tenantProvider) : IRequestHandler<CreateUserAccountCommand, CreatedUserAccount>
 {
     /// <summary>The answer when the roles could not be given and the account made for them could not be removed.</summary>
@@ -63,9 +64,10 @@ public sealed class CreateUserAccountHandler(
     {
         // One at a time with the other role and user saves (roadmap 1.3 PR 7c): the separation check of the roles given sees
         // every role change made before it.
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
         var roles = UserAccountInputRules.Roles(request.Roles);
         var agencyIds = UserAccountInputRules.Agencies(request.AgencyIds);
+        await using var serialized = await administrators.EnterForUserAsync(
+            Guid.Empty, agencyIds.Append(request.PrimaryAgencyId), cancellationToken);
 
         // The roles are checked before the account is made, as given to a user with no role yet in the agencies it will belong
         // to where the administrator holds admin.users (an agency outside them is refused by the create itself).

@@ -55,7 +55,14 @@ public interface IRoleAssignments
 public sealed record NewRoleAssignment(Guid AgencyId, Guid UserId, string Role, DateOnly StartsOn, DateOnly? EndsOn);
 
 /// <summary>Who changes an assignment and on which day of the agency, and what the change's audit row says of the role.</summary>
-public sealed record RoleAssignmentChange(Guid ByUserId, DateOnly Today, RoleAssignmentNote Note);
+public sealed record RoleAssignmentChange(Guid ByUserId, DateOnly Today, RoleAssignmentNote Note)
+{
+    /// <summary>
+    /// Asked before an end, a revocation or a cancellation is saved, once the rules of the dates allow it, with what is left of the
+    /// assignment: null when it grants nothing any more. It throws to refuse, and then nothing is saved. A role given asks nobody.
+    /// </summary>
+    public Func<AssignedRole?, Task>? Allow { get; init; }
+}
 
 /// <summary>What an assignment's audit row says that its columns do not.</summary>
 /// <param name="RoleName">The agency's name for the role, beside its key.</param>

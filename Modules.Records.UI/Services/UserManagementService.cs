@@ -138,24 +138,42 @@ public sealed class UserManagementService(
     }
 
     /// <summary>
-    /// The refusal of a change that leaves one of the user's agencies with no administrator (<see cref="LastAdministratorRule"/>),
-    /// or null: the user with <paramref name="roles"/> and <paramref name="isActive"/>, their agencies as they are.
+    /// A Super user's turn to change an account (<see cref="LastAdministratorRule"/>), in the user's agencies and
+    /// <paramref name="andIn"/>; null inside a request, which holds it already and has asked the rule, whoever sent it (an account may be
+    /// Super and an agency's administrator at once, and a turn is not re-entrant), and for an agency administrator. A turn not had in
+    /// time is the refusal instead, which the Super pages show.
     /// </summary>
-    private async Task<IdentityResult?> LastAdministratorRefusalAsync(string userId, IReadOnlyCollection<string> roles, bool isActive)
+    private async Task<(IAsyncDisposable? Turn, IdentityResult? Refused)> EnterAsSuperAsync(
+        AccountsContextLease accounts, string userId, IEnumerable<Guid> andIn)
+    {
+        if (AdminCallAuditRecorder.InsideRequest || !Guid.TryParse(userId, out var id) || await GetCallerAgencyIdsAsync(accounts) is not null)
+            return (null, null);
+        using var scope = serviceScopeFactory.CreateScope();
+        try
+        {
+            return (await scope.ServiceProvider.GetRequiredService<LastAdministratorRule>()
+                .EnterForUserAsync(id, andIn, CancellationToken.None), null);
+        }
+        catch (AccessChangeBusyException busy)
+        {
+            return (null, IdentityResult.Failed(new IdentityError { Code = "AccessChangeBusy", Description = busy.Message }));
+        }
+    }
+
+    /// <summary>
+    /// The refusal of a change that leaves one of the user's agencies with no administrator (<see cref="LastAdministratorRule"/>),
+    /// or null: from the account as stored to what <paramref name="change"/> makes of it, null when it is deleted.
+    /// </summary>
+    private async Task<IdentityResult?> LastAdministratorRefusalAsync(string userId, Func<UserRoleAccount, UserRoleAccount?> change)
     {
         using var scope = serviceScopeFactory.CreateScope();
-        var store = scope.ServiceProvider.GetRequiredService<IUserRoleStore>();
-        if (!Guid.TryParse(userId, out var id) || await store.FindAsync(id) is not { } before)
+        if (!Guid.TryParse(userId, out var id)
+            || await scope.ServiceProvider.GetRequiredService<IUserRoleStore>().FindAsync(id) is not { } before)
             return null;
         try
         {
-            await LastAdministratorRule.ThrowIfLeftWithoutAsync(
-                store,
-                scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>(),
-                scope.ServiceProvider.GetRequiredService<IAgencyDirectory>(),
-                before,
-                before with { Roles = roles.ToList(), IsActive = isActive },
-                CancellationToken.None);
+            await scope.ServiceProvider.GetRequiredService<LastAdministratorRule>()
+                .ThrowIfLeftWithoutAsync(before, change(before), CancellationToken.None);
             return null;
         }
         catch (LastAdministratorRefusedException refused)
@@ -469,14 +487,21 @@ public sealed class UserManagementService(
                 Description = Modules.Records.Application.Users.UserAccountRefusals.DemoAccountRolesNotChanged,
             });
 
-        // A Super user's role removal or deactivation (the Super pages, which list every user holding Admin) keeps each
-        // agency's last administrator too (1.3 PR 7b, LastAdministratorRule), one at a time with the requests' own checks.
-        // Never for an agency administrator, whose requests apply the rule and already hold the gate (taking it again here
-        // would wait on itself): their role changes are refused above, and their deactivation is checked by the request.
-        using var serialized = (toRemove.Count > 0 || (user.IsActive && !isActive)) && await GetCallerAgencyIdsAsync(accounts) is null
-            ? await LastAdministratorRule.SerializeAsync(CancellationToken.None)
-            : null;
-        if (serialized is not null && await LastAdministratorRefusalAsync(userId, desiredRoles, isActive) is { } lastAdministrator)
+        // A Super user's save (the Super pages, which list every user holding Admin) keeps each agency's last administrator too
+        // (LastAdministratorRule), whether it takes a role or an agency away or deactivates the account, in turn with the requests'
+        // own saves. An agency administrator's request asks the rule and holds the turn: their role changes are refused above.
+        var requestedAgencies = agencyIds.ToList();
+        var (turn, busy) = await EnterAsSuperAsync(accounts, userId, requestedAgencies.Append(primaryAgencyId));
+        await using var serialized = turn;
+        if (busy is not null)
+            return busy;
+        if (serialized is not null && await LastAdministratorRefusalAsync(userId, account => account with
+            {
+                Roles = desiredRoles,
+                IsActive = isActive,
+                HomeAgencyId = primaryAgencyId,
+                Agencies = requestedAgencies.Append(primaryAgencyId).Where(a => a != Guid.Empty).Distinct().ToList(),
+            }) is { } lastAdministrator)
             return lastAdministrator;
 
         // Changing the email a password reset goes to lets the caller take the account over (D37).
@@ -484,7 +509,6 @@ public sealed class UserManagementService(
             && await AccountTakeoverRefusalAsync(accounts, user) is { } takeover)
             return takeover;
 
-        var requestedAgencies = agencyIds.ToList();
         var callerAgencies = await GetCallerReachAsync(accounts);
         List<(string Role, Guid AgencyId)> grantList = [];
         if (callerAgencies is not null)
@@ -710,6 +734,14 @@ public sealed class UserManagementService(
 
         if (!await CanManageUserAsync(accounts, userId))
             return Refused();
+
+        // Nor does a Super user delete an agency's last administrator; an agency administrator's request has asked.
+        var (turn, busy) = await EnterAsSuperAsync(accounts, userId, []);
+        await using var serialized = turn;
+        if (busy is not null)
+            return busy;
+        if (serialized is not null && await LastAdministratorRefusalAsync(userId, _ => null) is { } lastAdministrator)
+            return lastAdministrator;
 
         var agencies = await accounts.Context.UserAgencies.Where(ua => ua.UserId == userId).ToListAsync();
         accounts.Context.UserAgencies.RemoveRange(agencies);

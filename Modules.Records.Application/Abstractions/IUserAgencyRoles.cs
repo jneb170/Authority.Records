@@ -43,6 +43,13 @@ public interface IUserAgencyRoles
 
     /// <summary>As <see cref="RolesOf(Guid, Guid)"/> for each of <paramref name="userIds"/>, read together: for a list of people.</summary>
     IReadOnlyDictionary<Guid, IReadOnlyList<string>> RolesOf(Guid agencyId, IReadOnlyCollection<Guid> userIds);
+
+    /// <summary>
+    /// Every way each of <paramref name="userIds"/> holds an active role of <paramref name="agencyId"/> today or on a later day, with
+    /// its days, in the order of <see cref="RolesOf(Guid, Guid)"/>: for the reads that show what somebody will hold beside what they
+    /// do (roadmap 1.3R PR 5b). Nothing is allowed by it: a check asks for a day.
+    /// </summary>
+    IReadOnlyDictionary<Guid, IReadOnlyList<HeldRole>> HoldingsNowOrLater(Guid agencyId, IReadOnlyCollection<Guid> userIds);
 }
 
 /// <summary>For a host with no accounts: nobody holds a role anywhere.</summary>
@@ -58,4 +65,7 @@ internal sealed class NoUserAgencyRoles : IUserAgencyRoles
 
     public IReadOnlyDictionary<Guid, IReadOnlyList<string>> RolesOf(Guid agencyId, IReadOnlyCollection<Guid> userIds)
         => userIds.Distinct().ToDictionary(id => id, _ => (IReadOnlyList<string>)[]);
+
+    public IReadOnlyDictionary<Guid, IReadOnlyList<HeldRole>> HoldingsNowOrLater(Guid agencyId, IReadOnlyCollection<Guid> userIds)
+        => userIds.Distinct().ToDictionary(id => id, _ => (IReadOnlyList<HeldRole>)[]);
 }

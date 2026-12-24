@@ -214,6 +214,22 @@ public abstract class OrganizationHarness : IDisposable
         }
     }
 
+    /// <summary>Ends an assignment, from the version its person's assignments have now.</summary>
+    protected async Task EndAssignmentAsync(Guid assignmentId, DateOnly endsOn, bool confirm = false) =>
+        await Send(new EndAssignmentCommand(assignmentId, endsOn, await AssignmentVersionAsync(assignmentId), confirm));
+
+    /// <summary>Cancels an assignment, from the version its person's assignments have now.</summary>
+    protected async Task CancelAssignmentAsync(Guid assignmentId) =>
+        await Send(new CancelAssignmentCommand(assignmentId, await AssignmentVersionAsync(assignmentId)));
+
+    /// <summary>The version of whoever's assignment it is, in any agency; 0 for one that is not there.</summary>
+    protected async Task<long> AssignmentVersionAsync(Guid assignmentId)
+    {
+        using var db = CreateDb();
+        return await db.Personnel.IgnoreQueryFilters().AsNoTracking()
+            .Where(p => p.Assignments.Any(a => a.Id == assignmentId)).Select(p => p.Version).SingleOrDefaultAsync();
+    }
+
     protected async Task<OrgUnitDto> UnitAsync(Guid unitId)
     {
         var previous = Snapshot();
@@ -342,6 +358,15 @@ public abstract class OrganizationHarness : IDisposable
         /// <summary>A member of the agency whose account is of another jurisdiction, which cannot work in it.</summary>
         public void AddFromAnotherJurisdiction(Guid userId, Guid agencyId, string name, string role)
             => _users.Add((userId, agencyId, new AgencyUserDto(userId, name, null, true, [role], JurisdictionId: Guid.NewGuid())));
+
+        /// <summary>
+        /// Gives somebody added these roles, in place of the one they were added with; <paramref name="today"/> is the agency's day.
+        /// </summary>
+        public void Hold(Guid userId, DateOnly today, params HeldRole[] holdings)
+        {
+            var i = _users.FindIndex(u => u.UserId == userId);
+            _users[i] = _users[i] with { User = _users[i].User with { Roles = holdings.Where(h => h.Covers(today)).Select(h => h.Role).Distinct().ToList(), Holdings = holdings } };
+        }
 
         public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<AgencyUserDto>>(_users.Where(u => u.AgencyId == agencyId)

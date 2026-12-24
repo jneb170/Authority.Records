@@ -103,6 +103,7 @@ const member: UnitMember = {
     endsOn: null,
     isCancelled: false,
     isCurrent: true,
+    version: 1,
   },
 };
 

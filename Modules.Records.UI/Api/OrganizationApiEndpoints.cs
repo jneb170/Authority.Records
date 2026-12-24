@@ -23,6 +23,8 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 public static class OrganizationApiEndpoints
 {
+    private const string StaleAssignments = "409, concurrency, when any assignment of the user's changed since expectedVersion: read them again. ";
+
     public static RouteGroupBuilder MapOrganizationApi(this RouteGroupBuilder api)
     {
         var units = api.MapGroup("/units").WithTags("Organization");
@@ -91,10 +93,14 @@ public static class OrganizationApiEndpoints
 
         var personnel = api.MapGroup("/personnel").WithTags("Organization");
         personnel.MapGet("/", (ISender sender, CancellationToken ct) => sender.Send(new GetPersonnelQuery(), ct))
-            .WithSummary("The agency's users with their primary unit today, unassigned users included");
+            .WithSummary("The agency's users with their primary unit today, unassigned users included")
+            .WithDescription("unitEndsOn is the nearest last day, today or later, of a unit assignment of theirs, and roleEndsOn that of a role "
+                + "given to them for dates; null when none ends. roles, roleEndsOn and email are given only to a reader who holds admin.users too.");
         personnel.MapGet("/{userId:guid}/assignments", (Guid userId, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetUserAssignmentsQuery(userId), ct))
-            .WithSummary("Every assignment of a user, cancelled ones included, newest first");
+            .WithSummary("Every assignment of a user, cancelled ones included, newest first")
+            .WithDescription("version is the same on each: that of all the user's assignments together. Send it back as expectedVersion to end or "
+                + "cancel one.");
         personnel.MapPost("/{userId:guid}/assignments", async (Guid userId, AssignUserRequest body, ISender sender, CancellationToken ct) =>
             {
                 var id = await sender.Send(new AssignUserCommand(
@@ -117,17 +123,18 @@ public static class OrganizationApiEndpoints
         var assignments = api.MapGroup("/assignments").WithTags("Organization");
         assignments.MapPost("/{id:guid}/end", async (Guid id, EndAssignmentRequest body, ISender sender, CancellationToken ct) =>
             {
-                await sender.Send(new EndAssignmentCommand(id, Required(body.EndsOn, "endsOn"), body.ConfirmRestrictedAccess), ct);
+                await sender.Send(new EndAssignmentCommand(id, Required(body.EndsOn, "endsOn"), body.ExpectedVersion, body.ConfirmRestrictedAccess), ct);
                 return TypedResults.NoContent();
             })
             .WithSummary("End an assignment on a date, its last day")
-            .WithDescription("A later last day than it has now gives the days between. " + ApiProblems.ConfirmationNote);
-        assignments.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
+            .WithDescription("A later last day than it has now gives the days between. " + StaleAssignments + ApiProblems.ConfirmationNote);
+        assignments.MapDelete("/{id:guid}", async (Guid id, long expectedVersion, ISender sender, CancellationToken ct) =>
             {
-                await sender.Send(new CancelAssignmentCommand(id), ct);
+                await sender.Send(new CancelAssignmentCommand(id, expectedVersion), ct);
                 return TypedResults.NoContent();
             })
-            .WithSummary("Cancel an assignment that has not started (it stays in the history as cancelled)");
+            .WithSummary("Cancel an assignment that has not started (it stays in the history as cancelled)")
+            .WithDescription(StaleAssignments);
 
         api.MapPut("/modules/{key}/units", async (string key, SetModuleUnitsRequest body, ISender sender, CancellationToken ct) =>
                 new SetAgencyModuleResponse(key, await sender.Send(new SetAgencyModuleUnitsCommand(
