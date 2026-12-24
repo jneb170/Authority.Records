@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Printing;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -365,6 +366,8 @@ internal static class CourtOrderRules
         // who cannot read name records, so what the page hides the caller cannot change or take out either.
         if (!CanReadType(access, line.RecordType) || (line.PersonNameId is not null && !access.CanReadNames))
             throw new InvalidOperationException("Record not found.");
+        if ((await KeptSinceCarriedOutAsync(db, user, access, order, cancellationToken)).Contains(line.RecordId))
+            throw new InvalidOperationException("Record not found.");
         if (orGone && !await RecordExistsAsync(db, line.RecordType, line.RecordId, cancellationToken))
             return;
         await RecordNumberAsync(db, access, line.RecordType, line.RecordId, cancellationToken);
@@ -373,23 +376,25 @@ internal static class CourtOrderRules
     }
 
     /// <summary>
-    /// Of <paramref name="lines"/>, those that name a person on a report, its case or its arrest with a victim whose name is kept from the caller
-    /// (1.27): who is on such a record, and as what, is not theirs to know. And those that put somebody in a wrongly named person's place whose name record the
+    /// Of <paramref name="lines"/>, those on a report with a victim whose name is kept from the caller (1.27), on its case, or taking somebody off its arrest:
+    /// beside the order's subject, or the person it names, a line says who is on the record, and the record's own page then says by elimination whom the pseudonym
+    /// stands for. And those that put somebody in a wrongly named person's place whose name record the
     /// caller cannot open (D17): what the line does could not be judged. A name record that is gone hides nothing. And those on a field contact that keeps
-    /// something from the caller, who need name nobody (B4): beside the order's subject the line says who is on it, as a set-aside does.
+    /// something from the caller, under an order to seal (B4), as a set-aside of one is.
     /// </summary>
     private static async Task<IReadOnlySet<Guid>> WithheldLinesAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IEnumerable<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
     {
-        var naming = lines.Where(l => l.PersonNameId is not null || l.RecordType == CourtOrders.FieldContactRecord).ToList();
+        // A line that takes the arrest as it is names nobody, and tells of the one arrested, not of a victim.
+        var telling = lines.Where(l => l.PersonNameId is not null || l.RecordType != CourtOrders.ArrestRecord).ToList();
         var withheld = await CourtOrderInvolvements.WithheldAsync(
-            db, user, access, naming.Select(l => (l.RecordType, l.RecordId)), withArrests: true, cancellationToken);
-        var substitutes = naming.Select(l => l.SubstituteNameId).OfType<Guid>().Distinct().ToList();
+            db, user, access, telling.Select(l => (l.RecordType, l.RecordId)), withArrests: true, cancellationToken);
+        var substitutes = telling.Select(l => l.SubstituteNameId).OfType<Guid>().Distinct().ToList();
         var unreadable = substitutes.Except(await ReadableIdsAsync(db, access, CourtOrders.NameRecord, substitutes, cancellationToken)).ToHashSet();
         foreach (var gone in unreadable.ToList())
             if (!await RecordExistsAsync(db, CourtOrders.NameRecord, gone, cancellationToken))
                 unreadable.Remove(gone);
-        return naming.Where(l => withheld.Contains(l.RecordId) || (l.SubstituteNameId is { } substitute && unreadable.Contains(substitute)))
+        return telling.Where(l => withheld.Contains(l.RecordId) || (l.SubstituteNameId is { } substitute && unreadable.Contains(substitute)))
             .Select(l => l.Id).ToHashSet();
     }
 
@@ -448,23 +453,62 @@ internal static class CourtOrderRules
     {
         var readable = new HashSet<Guid>();
         var withheld = await WithheldLinesAsync(db, user, access, order.ScopeLines, cancellationToken);
-        foreach (var group in order.ScopeLines.Where(l => !withheld.Contains(l.Id)).GroupBy(l => l.RecordType))
+        var seesVictims = await SeesEveryVictimAsync(db, user, access, cancellationToken);
+        var kept = await KeptSinceCarriedOutAsync(db, user, access, order, cancellationToken);
+        foreach (var group in order.ScopeLines.Where(l => !withheld.Contains(l.Id) && !kept.Contains(l.RecordId)).GroupBy(l => l.RecordType))
         {
             var set = await ReadableIdsAsync(db, access, group.Key, group.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
             // A line that names a person is readable only by someone who can read name records.
             // A line carried out names a record that is gone, so whether they could open it can no longer be asked: it is shown to
             // whoever reads every record of its kind, one that was restricted or deleted only to whoever could see any such record.
             // One the person was taken out of is there and is asked, unless another order removed it since: whether a victim's name was kept
-            // from them on it can then not be asked either.
+            // from them on it can then not be asked either (of a report or its case it never can, once the line is carried out: KeptSinceCarriedOutAsync).
             foreach (var line in group.Where(l => l.PersonNameId is null || access.CanReadNames))
                 if (set.Contains(line.RecordId)
                     || (line.JournalEntryId is not null && ReadsEveryRecordLike(access, line)
                         && (line.Disposition == CourtOrders.Remove
-                            || (user.HasPermission(Permissions.RecordsPseudonym) && !await RecordExistsAsync(db, line.RecordType, line.RecordId, cancellationToken)))))
+                            || (seesVictims && !await RecordExistsAsync(db, line.RecordType, line.RecordId, cancellationToken)))))
                     readable.Add(line.Id);
         }
         return readable;
     }
+
+    /// <summary>
+    /// The reports and cases of <paramref name="order"/> that are kept from a caller who may not see every victim's name, whatever was decided on them, since a line
+    /// was carried out that removed one or took a person out of it. That person can be the victim: their pseudonym went with them, so that the report kept a name
+    /// from the caller (<see cref="CourtOrderInvolvements.WithheldAsync"/>) can no longer be asked. A report's case is one too: an order finds it by its report, so
+    /// what was decided on the case would say which report the hidden line is on. So is, under an order for mistaken identity, an arrest on the report, as before the
+    /// line was carried out (<see cref="WithholdsArrests"/>).
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> KeptSinceCarriedOutAsync(
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
+    {
+        var lines = order.ScopeLines.Where(l => l.JournalEntryId is not null && CourtOrders.TakesAway(l.Disposition)
+                                                && l.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord).ToList();
+        if (lines.Count == 0 || await SeesEveryVictimAsync(db, user, access, cancellationToken))
+            return new HashSet<Guid>();
+        var reports = lines.Where(l => l.RecordType == CourtOrders.IncidentRecord).Select(l => l.RecordId).ToList();
+        var kept = lines.Select(l => l.RecordId).Concat(await CourtOrderInvolvements.CasesOfAsync(db, access, reports, cancellationToken)).ToHashSet();
+        if (WithholdsArrests(order))
+            kept.UnionWith((await PrintPseudonyms.IncidentsOfArrestsAsync(db,
+                    order.ScopeLines.Select(l => (l.RecordType, l.RecordId)).Concat(order.SetAsides.Select(a => (a.RecordType, a.RecordId)))
+                        .Where(r => r.RecordType == CourtOrders.ArrestRecord).Select(r => r.RecordId), cancellationToken))
+                .Where(a => a.Value.Exists(reports.Contains)).Select(a => a.Key));
+        return kept;
+    }
+
+    /// <summary>
+    /// Whether no victim's name is kept from the caller on any report of the agency: they hold <c>records.pseudonym</c> for all of it, or its screens show true
+    /// names (<see cref="PseudonymScreens"/>).
+    /// </summary>
+    private static async Task<bool> SeesEveryVictimAsync(
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CancellationToken cancellationToken) =>
+        (user.HasPermission(Permissions.RecordsPseudonym) && access.ScopeFor(Permissions.RecordsPseudonym) == PermissionScope.Agency)
+        || !await PseudonymScreens.IsOnAsync(db, access.AgencyId, cancellationToken);
+
+    /// <summary>Whether the line removed its record and the caller reads every record of the kind: they could have opened it.</summary>
+    public static bool CouldOpenRemoved(RecordAccess access, CourtOrderScopeLine line) =>
+        line.JournalEntryId is not null && line.Disposition == CourtOrders.Remove && ReadsEveryRecordLike(access, line);
 
     private static bool ReadsEveryRecordLike(RecordAccess access, CourtOrderScopeLine line) =>
         CanReadType(access, line.RecordType)
@@ -474,8 +518,8 @@ internal static class CourtOrderRules
     /// <summary>
     /// The set-asides of <paramref name="order"/> whose record the caller can open, by the same rule as its lines, to a
     /// caller who reads name records: a set-aside is a judgement about who the person on a record is, as the candidates
-    /// it answers are, which a reader without <c>name.read</c> is not shown. One of a field contact that keeps something of a victim from the caller is not
-    /// theirs to read either (<see cref="CourtOrderInvolvements.WithheldContactsAsync"/>): beside the order's subject it says who that is.
+    /// it answers are, which a reader without <c>name.read</c> is not shown. One of a record that is withheld from the caller for a victim's sake
+    /// (<see cref="CourtOrderInvolvements.WithheldAsync"/>) is not theirs to read either: beside the order's subject it says who that is.
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> ReadableSetAsidesAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
@@ -483,14 +527,13 @@ internal static class CourtOrderRules
         var readable = new HashSet<Guid>();
         if (!access.CanReadNames)
             return readable;
-        foreach (var group in order.SetAsides.GroupBy(a => a.RecordType))
+        var withheld = await CourtOrderInvolvements.WithheldAsync(
+            db, user, access, order.SetAsides.Select(a => (a.RecordType, a.RecordId)), WithholdsArrests(order), cancellationToken);
+        var kept = await KeptSinceCarriedOutAsync(db, user, access, order, cancellationToken);
+        foreach (var group in order.SetAsides.Where(a => !withheld.Contains(a.RecordId) && !kept.Contains(a.RecordId)).GroupBy(a => a.RecordType))
         {
-            var ids = group.Select(a => a.RecordId).Distinct().ToList();
-            var set = await ReadableIdsAsync(db, access, group.Key, ids, cancellationToken);
-            var withheld = group.Key == CourtOrders.FieldContactRecord
-                ? await CourtOrderInvolvements.WithheldContactsAsync(db, user, access, ids, cancellationToken)
-                : new HashSet<Guid>();
-            readable.UnionWith(group.Where(a => set.Contains(a.RecordId) && !withheld.Contains(a.RecordId)).Select(a => a.Id));
+            var set = await ReadableIdsAsync(db, access, group.Key, group.Select(a => a.RecordId).Distinct().ToList(), cancellationToken);
+            readable.UnionWith(group.Where(a => set.Contains(a.RecordId)).Select(a => a.Id));
         }
         return readable;
     }
@@ -547,7 +590,7 @@ internal static class CourtOrderRules
     }
 
     /// <summary>
-    /// A set-aside is taken back only by someone who could have made it: the record readable by the caller and no field contact that is withheld from
+    /// A set-aside is taken back only by someone who could have made it: the record readable by the caller and not withheld from
     /// them (<see cref="ReadableSetAsidesAsync"/>), or no longer there at all (as for a scope line). Otherwise not found. One that is not on the
     /// order is left to the order's refusal.
     /// </summary>
@@ -561,8 +604,8 @@ internal static class CourtOrderRules
         if (!await RecordExistsAsync(db, setAside.RecordType, setAside.RecordId, cancellationToken))
             return;
         await RecordNumberAsync(db, access, setAside.RecordType, setAside.RecordId, cancellationToken);
-        if (setAside.RecordType == CourtOrders.FieldContactRecord
-            && (await CourtOrderInvolvements.WithheldContactsAsync(db, user, access, [setAside.RecordId], cancellationToken)).Count > 0)
+        if ((await CourtOrderInvolvements.WithheldAsync(
+                db, user, access, [(setAside.RecordType, setAside.RecordId)], WithholdsArrests(order), cancellationToken)).Count > 0)
             throw new InvalidOperationException("Record not found.");
     }
 
@@ -685,18 +728,24 @@ internal static class CourtOrderRules
     {
         RequireNameRead(access);
         var withheld = await CourtOrderInvolvements.WithheldAsync(db, user, access, records, WithholdsArrests(order), cancellationToken);
-        if (withheld.Count > 0)
-            throw new DomainException(CourtOrders.PseudonymCode,
-                records.Any(r => r.RecordType != CourtOrders.FieldContactRecord && withheld.Contains(r.RecordId)) ? ReportWithheldMessage : ContactWithheldMessage);
+        if (withheld.Count == 0)
+            return;
+        var types = records.Where(r => withheld.Contains(r.RecordId)).Select(r => r.RecordType).ToHashSet();
+        throw new DomainException(CourtOrders.PseudonymCode,
+            types.Contains(CourtOrders.IncidentRecord) || types.Contains(CourtOrders.CaseRecord) ? ReportWithheldMessage
+            : types.Contains(CourtOrders.ArrestRecord) ? ArrestWithheldMessage
+            : ContactWithheldMessage);
     }
 
+    /// <summary>Of a report or its case, whose own page shows the pseudonym to whoever is told this.</summary>
     private const string ReportWithheldMessage =
         "A victim on this record's report has a pseudonym. Only a user who may see the victim's name can decide what an order does with it.";
 
-    /// <summary>
-    /// The caller may be unable to open the report that protects them, so this speaks as the contact's own page does (<see cref="FieldContacts.FieldContactPseudonyms"/>),
-    /// never of a victim or a pseudonym.
-    /// </summary>
+    /// <summary>The caller may be unable to open the arrest's report, and would learn that it has a victim to protect: never of a victim or a pseudonym.</summary>
+    private const string ArrestWithheldMessage =
+        "Something about this arrest is kept from you. Only a user who may see it can decide what an order does with it.";
+
+    /// <summary>As <see cref="ArrestWithheldMessage"/>, in the words of the contact's own page (<see cref="FieldContacts.FieldContactPseudonyms"/>).</summary>
     private const string ContactWithheldMessage =
         "Something on this field contact is kept from you. Only a user who may see it can decide what an order does with it.";
 
@@ -1154,6 +1203,7 @@ public sealed class AddCourtOrderScopeLineHandler(
         var access = db.Access;
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        order.EnsureBeforeCarryOut();
         var number = await CourtOrderRules.RecordNumberAsync(db, access, request.RecordType, request.RecordId, cancellationToken);
         await CourtOrderRules.RequireMayDecideOnAsync(db, currentUser, access, order, [(request.RecordType, request.RecordId)], cancellationToken);
         order.EnsureDispositionAllowed(request.RecordType, request.Disposition);
@@ -1182,6 +1232,7 @@ public sealed class ChangeCourtOrderScopeLineHandler(
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        order.EnsureBeforeCarryOut();
         var access = db.Access;
         await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, access, order, request.LineId, cancellationToken);
         var line = order.ScopeLines.FirstOrDefault(l => l.Id == request.LineId);
@@ -1218,6 +1269,7 @@ public sealed class RemoveCourtOrderScopeLineHandler(IApplicationDbContext db, I
         CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        order.EnsureBeforeCarryOut();
         await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, db.Access, order, request.LineId, cancellationToken, orGone: true);
         order.RemoveScopeLine(request.LineId);
         await db.SaveChangesAsync(cancellationToken);
@@ -1234,6 +1286,7 @@ public sealed class SetAsideCourtOrderCandidatesHandler(
         var access = db.Access;
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        order.EnsureBeforeCarryOut();
 
         // Each record must be one the caller could put on the order (otherwise not found, as for a scope line), and one the
         // search proposes for it now: a set-aside answers a candidate, and nothing else is one.
@@ -1266,6 +1319,7 @@ public sealed class RemoveCourtOrderSetAsideHandler(IApplicationDbContext db, IT
         CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        order.EnsureBeforeCarryOut();
         await CourtOrderRules.RequireSetAsideReadableAsync(db, currentUser, db.Access, order, request.SetAsideId, cancellationToken);
         order.RemoveSetAside(request.SetAsideId);
         await db.SaveChangesAsync(cancellationToken);

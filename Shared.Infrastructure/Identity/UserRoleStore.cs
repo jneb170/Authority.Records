@@ -29,11 +29,8 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
             return null;
 
         var roles = await RolesOfAsync(lease.Context, [user.Id], cancellationToken);
-        var memberships = await lease.Context.UserAgencies.AsNoTracking()
-            .Where(m => m.UserId == user.Id)
-            .Select(m => m.AgencyId)
-            .ToListAsync(cancellationToken);
-        return Account(userId, user.JurisdictionId, user.AgencyId, user.IsActive, roles.GetValueOrDefault(user.Id), memberships);
+        var memberships = await MembershipsOfAsync(lease.Context, [user.Id], cancellationToken);
+        return Account(userId, user.JurisdictionId, user.AgencyId, user.IsActive, roles.GetValueOrDefault(user.Id), memberships.GetValueOrDefault(user.Id) ?? []);
     }
 
     public async Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default)
@@ -154,27 +151,35 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
     private static async Task<Dictionary<string, List<string>>> RolesOfAsync(
         AuthDbContext authDb, IReadOnlyCollection<string> userIds, CancellationToken cancellationToken)
     {
-        var rows = await (
-                from userRole in authDb.UserRoles
-                join role in authDb.Roles on userRole.RoleId equals role.Id
-                where userIds.Contains(userRole.UserId) && role.Name != null
-                select new { userRole.UserId, Role = role.Name! })
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
+        var rows = await RoleNamesOf(authDb, userIds).ToListAsync(cancellationToken);
         return rows.GroupBy(r => r.UserId).ToDictionary(g => g.Key, g => g.Select(r => r.Role).ToList());
     }
 
+    /// <summary>A role a user holds, as stored: read here and by <see cref="UserAgencyRoles"/>, and nowhere else (roadmap 1.3R, R12).</summary>
+    internal sealed record StandingRole(string UserId, string Role);
+
+    internal sealed record Membership(string UserId, Guid AgencyId);
+
+    internal static IQueryable<StandingRole> RoleNamesOf(AuthDbContext authDb, IReadOnlyCollection<string> userIds) =>
+        (from userRole in authDb.UserRoles
+         join role in authDb.Roles on userRole.RoleId equals role.Id
+         where userIds.Contains(userRole.UserId) && role.Name != null
+         select new StandingRole(userRole.UserId, role.Name!))
+        .AsNoTracking();
+
+    internal static IQueryable<Membership> MembershipsOf(AuthDbContext authDb, IReadOnlyCollection<string> userIds) =>
+        authDb.UserAgencies.AsNoTracking()
+            .Where(m => userIds.Contains(m.UserId))
+            .Select(m => new Membership(m.UserId, m.AgencyId));
+
     private static async Task<Dictionary<string, List<Guid>>> MembershipsOfAsync(
         AuthDbContext authDb, IReadOnlyCollection<string> userIds, CancellationToken cancellationToken) =>
-        (await authDb.UserAgencies.AsNoTracking()
-            .Where(m => userIds.Contains(m.UserId))
-            .Select(m => new { m.UserId, m.AgencyId })
-            .ToListAsync(cancellationToken))
+        (await MembershipsOf(authDb, userIds).ToListAsync(cancellationToken))
         .GroupBy(m => m.UserId)
         .ToDictionary(g => g.Key, g => g.Select(m => m.AgencyId).ToList());
 
-    private static UserRoleAccount Account(
-        Guid userId, Guid jurisdictionId, Guid homeAgencyId, bool isActive, IReadOnlyCollection<string>? roles, IEnumerable<Guid> memberships)
+    internal static UserRoleAccount Account(
+        Guid userId, Guid jurisdictionId, Guid homeAgencyId, bool isActive, IEnumerable<string>? roles, IEnumerable<Guid> memberships)
     {
         var agencies = memberships.Where(a => a != Guid.Empty).ToHashSet();
         if (homeAgencyId != Guid.Empty)

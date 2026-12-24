@@ -30,8 +30,6 @@ internal static class CourtOrderSealing
     public const string CaseNote = "A case follows its report, which does not start from sealing.";
     public const string ContactNote =
         "A field contact follows the report or the arrest it is about, and none of those listed here starts from sealing.";
-    public const string WithheldNote =
-        "A victim on this record's report has a pseudonym. Only a user who may see the victim's name can decide what an order does with it.";
 
     /// <summary>
     /// Of the incidents and cases among <paramref name="records"/>, those that carry somebody else's criminal matter: another person on the report as a
@@ -125,14 +123,15 @@ internal static class CourtOrderSealing
     /// state's adult criminal age at the time; that report's case; and a field contact about such a report or arrest. Everything else starts from nothing,
     /// with the reason: the order is a paper the system cannot read, and what it reaches beyond that is for the agency's legal adviser.
     /// </summary>
-    /// <param name="shown">The candidates the caller is shown: a case or a contact follows only a record that is among them.</param>
-    /// <param name="withheld">Of those, the ones with a victim whose name is kept from the caller: nothing is said of who is on them.</param>
+    /// <param name="shown">
+    /// The candidates the caller is shown, none of them with a victim whose name is kept from them: a case or a contact follows only a record that is among them.
+    /// </param>
     public static async Task<IReadOnlyDictionary<(string Type, Guid Id), CourtOrderSealStart>> StartsAsync(
         IApplicationDbContext db, RecordAccess access, StateProfile state, TimeZoneInfo zone, IReadOnlySet<Guid> person,
-        IReadOnlyList<CourtOrderCandidate> shown, IReadOnlySet<Guid> withheld, CancellationToken cancellationToken)
+        IReadOnlyList<CourtOrderCandidate> shown, CancellationToken cancellationToken)
     {
         List<Guid> Of(string type) => shown.Where(c => c.RecordType == type).Select(c => c.RecordId).ToList();
-        var asked = shown.Where(c => c.RecordType is CourtOrders.ArrestRecord or CourtOrders.IncidentRecord && !withheld.Contains(c.RecordId))
+        var asked = shown.Where(c => c.RecordType is CourtOrders.ArrestRecord or CourtOrders.IncidentRecord)
             .Select(c => (c.RecordType, c.RecordId)).ToList();
         var othersArrests = await CourtOrderRecordFacts.ConcernsOthersAsync(
             db, access, person, asked.Where(r => r.RecordType == CourtOrders.ArrestRecord).ToList(), cancellationToken);
@@ -158,7 +157,6 @@ internal static class CourtOrderSealing
             starts[(c.RecordType, c.RecordId)] = c switch
             {
                 { IsSealed: true } => CourtOrderSealStart.Seal,
-                _ when withheld.Contains(c.RecordId) => CourtOrderSealStart.Nothing(WithheldNote),
                 { RecordType: CourtOrders.ArrestRecord } when othersArrests.Contains(c.RecordId) => CourtOrderSealStart.Nothing(OtherPersonNote),
                 { RecordType: CourtOrders.CitationRecord } => CourtOrderSealStart.Nothing(CitationNote),
                 _ when juvenile.Contains(c.RecordId) => CourtOrderSealStart.Seal,
@@ -168,7 +166,6 @@ internal static class CourtOrderSealing
         foreach (var c in shown.Where(c => c.RecordType == CourtOrders.CaseRecord))
             starts[(c.RecordType, c.RecordId)] =
                 c.IsSealed || (reportOf.TryGetValue(c.RecordId, out var report) && Starts(CourtOrders.IncidentRecord, report)) ? CourtOrderSealStart.Seal
-                : withheld.Contains(c.RecordId) ? CourtOrderSealStart.Nothing(WithheldNote)
                 : CourtOrderSealStart.Nothing(CaseNote);
         foreach (var c in shown.Where(c => c.RecordType == CourtOrders.FieldContactRecord))
             starts[(c.RecordType, c.RecordId)] =

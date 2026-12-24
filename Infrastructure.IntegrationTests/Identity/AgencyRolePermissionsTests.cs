@@ -539,22 +539,23 @@ public sealed class AgencyRolePermissionsTests : IDisposable
 
         using var scope = _provider.CreateScope();
         var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+        var accounts = new GivenUserAgencyRoles();
         // The request's agency is the one SessionStateMiddleware resolved (classic B0, D4, D10); the claim is the home agency.
-        ICurrentUserContext As(Guid? active, params Claim[] claims)
+        ICurrentUserContext As(Guid? active, string role, Guid? home)
         {
-            var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) };
+            var http = new DefaultHttpContext { User = accounts.SignIn(home, role) };
             if (active is { } agency)
                 http.Features.Set(new ActiveAgencyFeature(agency, []));
-            return new HttpCurrentUserContext(new FixedHttpContext(http), roles, new ConfigurationBuilder().Build());
+            return new HttpCurrentUserContext(new FixedHttpContext(http), roles, accounts, new ConfigurationBuilder().Build());
         }
 
-        var officerInA = As(AgencyA, new Claim(ClaimTypes.Role, RoleNames.Officer), new Claim("agency", AgencyA.ToString()));
-        var officerInB = As(AgencyB, new Claim(ClaimTypes.Role, RoleNames.Officer), new Claim("agency", AgencyB.ToString()));
-        var officerOfAInB = As(AgencyB, new Claim(ClaimTypes.Role, RoleNames.Officer), new Claim("agency", AgencyA.ToString()));
-        var officerOfBInA = As(AgencyA, new Claim(ClaimTypes.Role, RoleNames.Officer), new Claim("agency", AgencyB.ToString()));
-        var super = As(null, new Claim(ClaimTypes.Role, RoleNames.Super));   // no agency claim, no active agency
+        var officerInA = As(AgencyA, RoleNames.Officer, home: AgencyA);
+        var officerInB = As(AgencyB, RoleNames.Officer, home: AgencyB);
+        var officerOfAInB = As(AgencyB, RoleNames.Officer, home: AgencyA);
+        var officerOfBInA = As(AgencyA, RoleNames.Officer, home: AgencyB);
+        var super = As(null, RoleNames.Super, home: null);   // no agency claim, no active agency
         var signedOut = new HttpCurrentUserContext(
-            new FixedHttpContext(new DefaultHttpContext()), roles, new ConfigurationBuilder().Build());
+            new FixedHttpContext(new DefaultHttpContext()), roles, accounts, new ConfigurationBuilder().Build());
 
         Assert.False(officerInA.HasPermission(Permissions.RecordsPrint));
         Assert.True(officerInA.HasPermission(Permissions.IncidentWrite));
@@ -565,6 +566,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         Assert.True(super.HasPermission(Permissions.SuperJurisdictions));
         Assert.False(super.HasPermission(Permissions.IncidentRead));
         Assert.False(signedOut.HasPermission(Permissions.IncidentRead));
+        Assert.Empty(signedOut.Roles);
     }
 
     [Fact]
@@ -574,13 +576,10 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
         ICurrentUserContext AdminOf(Guid home, Guid active)
         {
-            var http = new DefaultHttpContext
-            {
-                User = new ClaimsPrincipal(new ClaimsIdentity(
-                    [new Claim(ClaimTypes.Role, RoleNames.Admin), new Claim("agency", home.ToString())], "test")),
-            };
+            var accounts = new GivenUserAgencyRoles();
+            var http = new DefaultHttpContext { User = accounts.SignIn(home, RoleNames.Admin) };
             http.Features.Set(new ActiveAgencyFeature(active, []));
-            return new HttpCurrentUserContext(new FixedHttpContext(http), roles, new ConfigurationBuilder().Build());
+            return new HttpCurrentUserContext(new FixedHttpContext(http), roles, accounts, new ConfigurationBuilder().Build());
         }
 
         // A jurisdiction administrator (no home agency) holds it in whichever member agency it works in; an agency's own

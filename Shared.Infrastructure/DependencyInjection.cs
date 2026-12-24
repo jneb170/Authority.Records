@@ -112,6 +112,8 @@ public static class DependencyInjection
         // Roadmap 1.4, D14: every change saved to the accounts database is an Account audit row, whichever service
         // made it. The interceptor resolves what it needs when a save happens, so building it here asks for nothing.
         services.AddScoped<AccountAuditInterceptor>();
+        // Before it, so its interceptor comes first: a role taken away stops without waiting for the audit row to be written.
+        services.AddUserAgencyRoles();
         services.AddDbContext<AuthDbContext>((sp, options) =>
         {
             ConfigureProvider(options, dbProvider, isAuth: true, configuration);
@@ -397,12 +399,30 @@ public static class DependencyInjection
     }
 
     /// <summary>
+    /// Roadmap 1.3R, R12 and R15: who holds a role in an agency, read once per account. The interceptor that drops what was read
+    /// goes on the accounts context here, beside the cache, so no host can have the one without the other. Interceptors run in the
+    /// order they are registered. A second call does nothing.
+    /// </summary>
+    private static void AddUserAgencyRoles(this IServiceCollection services)
+    {
+        if (services.Any(d => d.ServiceType == typeof(UserAgencyRoleCacheInterceptor)))
+            return;
+        services.AddSingleton<UserAgencyRoleCache>();
+        services.AddSingleton<UserAgencyRoleCacheInterceptor>();
+        services.ConfigureDbContext<AuthDbContext>((sp, options) =>
+            options.AddInterceptors(sp.GetRequiredService<UserAgencyRoleCacheInterceptor>()));
+        services.Replace(ServiceDescriptor.Scoped<IUserAgencyRoles, UserAgencyRoles>());
+    }
+
+    /// <summary>
     /// Registers ASP.NET Core Identity (users, roles, sign-in) and the application cookie.
     /// Requires <see cref="AuthDbContext"/> to be registered. Called by
     /// <see cref="AddInfrastructure"/>; public so integration tests can wire the same stack.
     /// </summary>
     public static IServiceCollection AddRecordsIdentity(this IServiceCollection services)
     {
+        services.AddUserAgencyRoles();
+
         services.AddIdentityCore<ApplicationUser>(options =>
             {
                 // Roadmap 1.5 PR 6a (D13; CJIS IA-5(1)(a)): no composition rules. RecordsPasswordValidator, which replaces

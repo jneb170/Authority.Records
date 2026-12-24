@@ -1166,7 +1166,11 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
     private CourtOrderKind Kind() =>
         CourtOrderKinds.FindAny(KindCode) ?? throw new DomainException("court-order.kind", "The order's kind is not known.");
 
-    private void EnsureBeforeCarryOut()
+    /// <summary>
+    /// Refuses a change once the order is carried out, closed or the system's to finish. Asked before a request looks at a line or a record too: a line may be
+    /// hidden from the caller by then, and a refusal that turned on it would say which record it is on.
+    /// </summary>
+    public void EnsureBeforeCarryOut()
     {
         EnsureNotFinishedBySystem();
         if (!IsBeforeCarryOut)

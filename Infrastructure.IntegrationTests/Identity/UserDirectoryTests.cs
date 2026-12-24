@@ -34,6 +34,7 @@ public sealed class UserDirectoryTests : IDisposable
         services.AddHttpContextAccessor();
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
+        services.AddSingleton<IAgencyRolePermissions, DefaultRolesAlone>();
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IRecordsCustodians, RecordsCustodians>();
         _provider = services.BuildServiceProvider();
@@ -134,6 +135,42 @@ public sealed class UserDirectoryTests : IDisposable
         Assert.True(created.Succeeded, string.Join("; ", created.Errors.Select(e => e.Description)));
         await users.AddToRoleAsync(user, role);
         return Guid.Parse(user.Id);
+    }
+
+    [Fact]
+    public async Task Each_user_is_listed_with_the_roles_they_hold_in_the_agency()
+    {
+        // Roadmap 1.3R, R12: as IUserAgencyRoles answers, so a retired role is not among them, for a member as for a home agency.
+        var clerk = await CreateUserAsync("Rae", "Clerk", RoleNames.Records, "rae@example.com");
+        var evidence = await CreateUserAsync("Eve", "Tech", DefaultRolesAlone.Retired, "eve@example.com");
+        var member = await CreateUserAsync("Moe", "Member", RoleNames.Officer, "moe@example.com", homeAgency: Guid.NewGuid());
+        using (var write = _provider.CreateScope())
+        {
+            var db = write.ServiceProvider.GetRequiredService<AuthDbContext>();
+            db.UserAgencies.Add(ApplicationUserAgency.Create(member.ToString(), Agency));
+            await db.SaveChangesAsync();
+        }
+
+        using var scope = _provider.CreateScope();
+        var users = await scope.ServiceProvider.GetRequiredService<IUserDirectory>().GetAgencyUsersAsync(Agency);
+
+        Assert.Equal([RoleNames.Records], users.Single(u => u.UserId == clerk).Roles);
+        Assert.Empty(users.Single(u => u.UserId == evidence).Roles);
+        Assert.Equal([RoleNames.Officer], users.Single(u => u.UserId == member).Roles);
+    }
+
+    /// <summary>Every agency holds the default roles, less one it retired.</summary>
+    private sealed class DefaultRolesAlone : IAgencyRolePermissions
+    {
+        public const string Retired = RoleNames.EvidenceTechnician;
+
+        public IReadOnlyList<string> ActiveRoles(Guid agencyId) => [.. RoleNames.Agency.Where(r => r != Retired)];
+
+        public IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
+
+        public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) => RolePermissions.IsGranted(permission, isInRole);
+
+        public void Invalidate(Guid agencyId) { }
     }
 
     public void Dispose()

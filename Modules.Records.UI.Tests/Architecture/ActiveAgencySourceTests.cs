@@ -14,15 +14,15 @@ public sealed partial class ActiveAgencySourceTests
     private static readonly string[] Products =
         ["Modules.Records.UI", "Modules.Records.Application", "Modules.Records.Domain", "Shared.Infrastructure", "Api"];
 
-    /// <summary>Who may read or write the <c>agency</c> claim, and why.</summary>
+    /// <summary>Who may read or write the <c>agency</c> claim, itself or by <c>ActiveAgencyPermissions.HomeAgencyOf</c>, and why.</summary>
     private static readonly Dictionary<string, string> AgencyClaim = new(StringComparer.Ordinal)
     {
         ["Shared.Infrastructure/Identity/RecordsUserClaimsPrincipalFactory.cs"] = "Writes it: the account's own (home) agency; none for Super.",
-        ["Shared.Infrastructure/Identity/HttpCurrentUserContext.cs"] = "The home agency: a jurisdiction-level permission, and whether a session in no agency holds an agency-level one (D10).",
+        ["Shared.Infrastructure/Identity/ActiveAgency.cs"] = "The home agency, for the one permission check of the API and the pages: a jurisdiction-level permission, and whether a session in no agency holds an agency-level one (D10).",
         ["Shared.Infrastructure/Identity/SignInAuditRecorder.cs"] = "A sign-out row's attribution: the home agency (1.4 D19, B0 D9).",
         ["Shared.Infrastructure/Identity/ActiveAgencySwitcher.cs"] = "Whether the principal works in an agency at all (Super has no claim); a row's fallback attribution.",
         ["Modules.Records.UI/Api/AuthApiEndpoints.cs"] = "/auth/me's homeAgencyId and its jurisdiction-level permissions (D11).",
-        ["Modules.Records.UI/Services/BlazorCurrentUserContext.cs"] = "The home agency on the pages, as on the API: a jurisdiction-level permission, and whether a session in no agency holds an agency-level one (D10).",
+        ["Modules.Records.UI/Shared/MainLayout.razor"] = "Whether a session in no agency has a home agency, so its banner stands in place of a page (D10).",
         ["Modules.Records.UI/Services/BlazorTenantProvider.cs"] = "Only work the host runs as a user with no session (the demo seeder): its account's own agency (D19).",
     };
 
@@ -55,7 +55,7 @@ public sealed partial class ActiveAgencySourceTests
         ["Shared.Infrastructure/Identity/ActiveAgencySwitcher.cs"] = "Resets a stale one (D5).",
     };
 
-    [GeneratedRegex(@"(?:FindFirst(?:Value)?|GuidClaim|GetRequiredGuidClaim|GetOptionalGuidClaim|HasClaim)\([^;]*""agency""|Type\s*==\s*""agency""|Claim\(\s*""agency""")]
+    [GeneratedRegex(@"(?:FindFirst(?:Value)?|GuidClaim|GetRequiredGuidClaim|GetOptionalGuidClaim|HasClaim)\([^;]*""agency""|Type\s*==\s*""agency""|Claim\(\s*""agency""|\bHomeAgencyOf\(")]
     private static partial Regex AgencyClaimUse();
 
     [GeneratedRegex(@"\bActiveAgencyFeature\b")]

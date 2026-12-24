@@ -10,6 +10,17 @@ namespace Modules.Records.Application.Abstractions;
 /// </summary>
 public interface ICurrentUserContext
 {
+    /// <summary>
+    /// The keys of the roles the user holds in the agency they work in, as <see cref="IUserAgencyRoles"/> answers it (roadmap
+    /// 1.3R, R12); none when nobody is signed in. This default, for hosts and tests that answer <see cref="IsInRole"/> alone,
+    /// lists none.
+    /// </summary>
+    IReadOnlyList<string> Roles => [];
+
+    /// <summary>
+    /// Whether <paramref name="roleName"/> is one of <see cref="Roles"/>, spelled exactly. A retired role is not, whoever still
+    /// holds it. Ask <see cref="HasPermission"/> for what the user may do; this is for a rule about the role itself.
+    /// </summary>
     bool IsInRole(string roleName);
 
     /// <summary>

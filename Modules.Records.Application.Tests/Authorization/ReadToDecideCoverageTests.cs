@@ -267,10 +267,11 @@ public sealed class ReadToDecideCoverageTests
                 + "Nothing of it goes out: a refusal names the line and never the record (D25)."),
             ["CourtOrderRegister/CourtOrderEvidence.cs"] = (2,
                 "Which incident a case on the order is about, and which one an arrest on it was made on: whether evidence is held refuses the order, and nothing of either goes out."),
-            ["CourtOrderRegister/CourtOrderInvolvements.cs"] = (3,
+            ["CourtOrderRegister/CourtOrderInvolvements.cs"] = (4,
                 "The person's entries on a report the clerk can open, and which name records are the person: "
                 + "which entries a line takes off it, or that it is refused. Only the ids of the person's own entries are kept, on the line. And which "
-                + "report a case is of: whether a victim on it is kept from the clerk, so that they decide nothing about it."),
+                + "report a case is of: whether a victim on it is kept from the clerk, so that they decide nothing about it, and whether they can open the report a copy "
+                + "that left is of. And the cases of a report that an order took a person out of: what was decided on them is hidden from the clerk with it."),
             ["CourtOrderRegister/CourtOrderIdentities.cs"] = (6,
                 "Whether the person a line names is on its arrest or citation, still when the scope is declared or confirmed, and whether the name record to take "
                 + "their place still stands and is a person: the line is refused, or a line where either changed since is counted. No value of a name goes out."),
