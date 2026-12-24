@@ -3,6 +3,7 @@ using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -58,7 +59,8 @@ internal static class FieldContactPseudonyms
 
     /// <summary>
     /// As <see cref="TieHeldMessage"/>, for an arrest or a citation. The caller may read that record and not the incident, so it speaks of what the
-    /// contact already says is kept from them, whether a person, a vehicle or a detail in a text, and never of a report.
+    /// contact already says is kept from them, whether a person, a vehicle or a detail in a text, and never of a report. A detail in the
+    /// reason of a lock takeover is kept from them by the notice and the audit log, not by the contact's page.
     /// </summary>
     public const string RecordTieHeldMessage =
         "Something on this contact is kept from you, and this link is what keeps it so. Only a user who may see it can take the link away.";
@@ -155,9 +157,10 @@ internal static class FieldContactPseudonyms
         if (pseudonyms.IsEmpty)
             return new HashSet<(string, Guid)>();
         var under = await UnderAsync(db, [contact], cancellationToken);
+        var takeovers = await LockTakeoverRows.ReasonsAsync(db, [contact.Id], cancellationToken);
         bool Holds(FieldContactLink tie) => under(tie).Any(incident => tie.RecordType == InvolvementOwnerTypes.Incident
             ? !pseudonyms.For(incident).SeesTrueName
-            : Withholds(pseudonyms.For(incident), contact) && !contact.Links.Any(other => other != tie && under(other).Contains(incident)));
+            : Withholds(pseudonyms.For(incident), contact, takeovers[contact.Id]) && !contact.Links.Any(other => other != tie && under(other).Contains(incident)));
         return contact.Links.Where(Holds).Select(l => (l.RecordType, l.RecordId)).ToHashSet();
     }
 
@@ -199,7 +202,8 @@ internal static class FieldContactPseudonyms
         var under = await UnderAsync(db, contacts, cancellationToken);
         var leaves = contacts.ToDictionary(c => c, c => incidentIds
             .Where(id => !c.Links.Any(l => l.RecordId != recordId && under(l).Contains(id))).ToList());
-        var holding = contacts.Where(c => leaves[c].Any(id => Withholds(pseudonyms.For(id), c))).Select(c => c.Id).ToList();
+        var takeovers = await LockTakeoverRows.ReasonsAsync(db, contacts.Select(c => c.Id).ToList(), cancellationToken);
+        var holding = contacts.Where(c => leaves[c].Any(id => Withholds(pseudonyms.For(id), c, takeovers[c.Id]))).Select(c => c.Id).ToList();
         if (holding.Count > 0)
             return holding;
         foreach (var contact in contacts)
@@ -217,8 +221,15 @@ internal static class FieldContactPseudonyms
     public static Task<bool> ShowsAnyAsync(IApplicationDbContext db, IReadOnlyList<Guid> holding, CancellationToken cancellationToken) =>
         db.FieldContacts.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(c => holding.Contains(c.Id) && !c.IsDeleted, cancellationToken);
 
-    /// <summary>Whether the contact, shown under <paramref name="screen"/>, keeps anything from the caller: a person, a vehicle, or a victim's details in a text or on someone else's copy.</summary>
-    private static bool Withholds(ScreenSubstitution screen, FieldContact contact)
+    /// <summary>
+    /// Whether the contact, shown under <paramref name="screen"/>, keeps anything from the caller: a person, a vehicle, or a victim's details in a
+    /// text or on someone else's copy.
+    /// </summary>
+    /// <param name="takeoverReasons">
+    /// Why its lock was taken over (<see cref="LockTakeoverRows.ReasonsAsync"/>): whoever lost it is told that under the same pseudonyms
+    /// (<c>GetLockTakeoverNoticeHandler</c>), and the audit log withholds it.
+    /// </param>
+    private static bool Withholds(ScreenSubstitution screen, FieldContact contact, IEnumerable<string> takeoverReasons)
     {
         if (screen.IsNothing || screen.SeesTrueName)
             return false;
@@ -228,6 +239,7 @@ internal static class FieldContactPseudonyms
             contact.StopData?.ContrabandDescription, contact.StopData?.OffenseText,
             .. contact.Persons.Select(p => p.DescriptionAtTime), .. contact.Actions.Select(a => a.Basis),
             .. contact.Vehicles.SelectMany(v => new[] { v.Description, v.Snapshot?.Features }),
+            .. takeoverReasons,
         ];
         return texts.Any(screen.MatchesText)
             || contact.Persons.Any(p => ShownAs(screen, p) is { Hide: true }

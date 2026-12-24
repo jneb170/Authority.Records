@@ -443,12 +443,12 @@ all three are built. The later PRs have no packet: each one's scope is its Progr
 
 ### 4.11 Added fields
 
-Spec `Documents/specs/4.11-added-fields.md` (an agency's own fields on incidents; not a core item). One packet, for PR 1, written at
-`2d608ed2` (24 December 2026) with the specification. PR 2 waits for 1.20 and gets its packet from PR 1's builder.
+Spec `Documents/specs/4.11-added-fields.md` (an agency's own fields on incidents; not a core item). One packet, for PR 2, written by PR 1's builder
+(24 December 2026). Each PR's builder writes the next one's.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [4.11-pr1](4.11-pr1.md) | the Added fields page | M | Opus `xhigh` |  | nothing unmerged |
+| [4.11-pr2](4.11-pr2.md) | answers on incidents | L | Opus `xhigh` | server, then the screen | 1.20 finished (its PR 10) |
 
 ### 1.12 Location index upgrade
 

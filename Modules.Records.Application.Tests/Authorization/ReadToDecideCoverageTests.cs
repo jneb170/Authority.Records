@@ -188,7 +188,7 @@ public sealed class ReadToDecideCoverageTests
         new Dictionary<string, (int, string)>(StringComparer.Ordinal)
         {
             // Audit, access and scope.
-            ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = (12,
+            ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = (13,
                 "A typed record number to its ids, a case's incident and assigned unit (a case's own or a case file's, roadmap 1.8 D34): "
                 + "which audit rows the reader sees or has withheld. And the numbers and cases of sealed records, whose rows a filter by record "
                 + "leaves out for whoever is no custodian (roadmap 1.20; 3.3 D25)."),

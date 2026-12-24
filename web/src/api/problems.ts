@@ -42,7 +42,10 @@ export interface ProblemDetails {
   takenOver?: LockTakenOver | null;
 }
 
-/** Who took the caller's lock over, when (UTC, with its offset) and the reason they gave (`LockTakenOverResponse`). */
+/**
+ * Who took the caller's lock over, when (UTC, with its offset) and the reason they gave, as the caller may read it: a protected victim's
+ * details can be replaced (`LockTakenOverResponse`).
+ */
 export interface LockTakenOver {
   userId: string;
   displayName?: string | null;
