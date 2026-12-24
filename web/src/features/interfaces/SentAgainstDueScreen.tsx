@@ -21,6 +21,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { todayIn } from '../admin/dates';
 import {
+  arrivedText,
   canHelp,
   daysText,
   differenceText,
@@ -289,7 +290,10 @@ function Answer({
             : 'It goes as it is now, and what may not leave is held back.'}
         </p>
         {asking?.mayHaveIt && (
-          <p>One message about it was never confirmed, so {connection.name} may have it already.</p>
+          <p>
+            {connection.name} may have it already: a message about it was not confirmed, or was left for a later one
+            that they keep.
+          </p>
         )}
       </ConfirmDialog>
     </>
@@ -355,13 +359,7 @@ function Group({
           {
             id: 'sent',
             header: 'Arrived',
-            cell: (d: SentDifference) =>
-              [
-                d.sentUtc ? when(d.sentUtc) : 'Never',
-                d.mayHaveIt && (d.sentUtc ? 'a later message was not confirmed' : 'a message was not confirmed'),
-              ]
-                .filter(Boolean)
-                .join('; '),
+            cell: (d: SentDifference) => arrivedText(d, when),
             wraps: true,
             width: 11.5,
           },

@@ -77,7 +77,8 @@ vi.mock('./mappingApi', async (original) => {
       queryKey: real.mappingKeys.mapping(id, m),
       queryFn: () => Promise.resolve(others[m] ?? mapping),
     }),
-    onRecentQuery: (id: string, v: { id: string; revision: number }) => ({
+    onRecentQuery: (id: string, v: { id: string; revision: number }, isAskedFor: boolean) => ({
+      enabled: isAskedFor,
       queryKey: [...real.mappingKeys.previews(id), 'recent', v.id, v.revision],
       queryFn: () => {
         runOnRecent(v.id);
@@ -785,6 +786,24 @@ describe('a version on recent messages', () => {
     await recentPage();
     await waitFor(() => expect(runOnRecent).toHaveBeenCalledExactlyOnceWith(mappingId));
     await userEvent.click(await screen.findByRole('button', { name: 'Run it again' }));
+    await waitFor(() => expect(runOnRecent).toHaveBeenCalledTimes(2));
+  });
+
+  it('is not run by itself on the version it was put live as, and says so beside the way to', async () => {
+    await recentPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Put version 2 live' }));
+    calls.putLive.mockResolvedValue(
+      aMapping({
+        version: { ...mapping.version, status: 'Live', revision: mapping.version.revision + 1 },
+        beforeLive: [],
+      }),
+    );
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Put it live' }));
+    expect(await screen.findByText(/Version 2 is live/)).toBeInTheDocument();
+    expect(screen.getByText('The version has changed since it was tried.')).toBeInTheDocument();
+    expect(screen.queryByText(/live now/)).toBeNull();
+    expect(runOnRecent).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Run it again' }));
     await waitFor(() => expect(runOnRecent).toHaveBeenCalledTimes(2));
   });
 });

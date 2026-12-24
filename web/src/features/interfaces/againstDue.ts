@@ -51,8 +51,17 @@ export const daysText = (from: string, to: string) =>
 
 export function headline(r: SentAgainstDue, other: string): { kind: 'success' | 'warning' | 'info'; title: string } {
   if (r.ruleNumber === null) return { kind: 'info', title: `No rule is live, so nothing is due to go to ${other}` };
-  if (r.compared === 0) return { kind: 'info', title: 'No arrest was made or sent on these days' };
   const wrong = howMany(r);
+  // Those that changed as they were read are in no other number, so nothing is said of how they are.
+  if (wrong === 0 && r.changedMeanwhile > 0)
+    return {
+      kind: 'info',
+      title:
+        r.compared === 0
+          ? `${arrests(r.changedMeanwhile)} could not be compared`
+          : `${other} has what it should of ${arrests(r.compared)}, and ${count(r.changedMeanwhile)} more could not be compared`,
+    };
+  if (r.compared === 0) return { kind: 'info', title: 'No arrest was made or sent on these days' };
   if (wrong === 0) return { kind: 'success', title: `${other} has what it should` };
   return {
     kind: 'warning',
@@ -81,11 +90,26 @@ export const standingText = (d: SentDifference): string =>
 
 /**
  * Which fields differ from the message that arrived. None where they do not, and a later message may have arrived that says something else. Of a voided
- * arrest no field does: they were not told yet that it is off.
+ * arrest no field does: they were not told yet that it is off; nor of one that they were told was voided, and that is not any more.
  */
-export const fieldsText = ({ fields, recordVoided }: Pick<SentDifference, 'fields' | 'recordVoided'>) =>
+export const fieldsText = ({
+  fields,
+  recordVoided,
+  toldItIsOff,
+}: Pick<SentDifference, 'fields' | 'recordVoided' | 'toldItIsOff'>) =>
   recordVoided
     ? 'It was voided'
-    : fields === null
-      ? 'Not known: what was sent is no longer kept'
-      : fields.join(', ') || 'Nothing, unless the later message arrived after all';
+    : toldItIsOff
+      ? 'They were told that it was voided, and it is not any more'
+      : fields === null
+        ? 'Not known: what was sent is no longer kept'
+        : fields.join(', ') || 'Nothing, unless the later message arrived after all';
+
+/** When a message of it last arrived there. A record can also have one they never answered, or that they left for a later one of theirs. */
+export const arrivedText = (d: Pick<SentDifference, 'sentUtc' | 'mayHaveIt'>, when: (utc: string) => string) =>
+  [
+    d.sentUtc ? when(d.sentUtc) : 'Never, as far as is known',
+    d.mayHaveIt && `they may have ${d.sentUtc ? 'a later one' : 'one'}`,
+  ]
+    .filter(Boolean)
+    .join('; ');

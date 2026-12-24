@@ -132,6 +132,7 @@ let groups: MessageGroup[][] = [];
 let items: MessageItem[] = [];
 let opened: Message;
 let deliveries: Deliveries;
+let recordCallsLeftOut = false;
 const get = vi.fn();
 const post = vi.fn();
 const traffic = vi.fn();
@@ -149,7 +150,7 @@ vi.mock('../../api/client', async (original) => ({
         return answer({ messageId: item().id, itemCount: 1, callId: null, items: content });
       if (path.endsWith('/messages/{id}')) return answer(opened);
       if (path.endsWith('/interfaces/messages'))
-        return answer({ items, totalCount: items.length, pageNumber: 1, pageSize: 50, days: 90 });
+        return answer({ items, totalCount: items.length, pageNumber: 1, pageSize: 50, days: 90, recordCallsLeftOut });
       if (path.endsWith('/traffic')) return answer(traffic(init.params?.query));
       if (path.endsWith('/numbering-breaks')) return answer(breaks(init.params?.query));
       if (path.endsWith('/connections/{id}')) return answer(connection);
@@ -193,9 +194,23 @@ beforeEach(() => {
   items = [item()];
   opened = message();
   deliveries = { connections: [], courtOrdersLeftOut: false, mayListRecords: true, allHeldUpSinceUtc: null };
+  recordCallsLeftOut = false;
   vi.clearAllMocks();
 });
 afterEach(() => vi.useRealTimers());
+
+it('says that nothing waits only to who is told of every call', async () => {
+  groups = [[]];
+  const { unmount } = monitor();
+  expect(await screen.findByText('Nothing that came in is held, failed or waiting.')).toBeInTheDocument();
+  unmount();
+  recordCallsLeftOut = true;
+  monitor();
+  expect(
+    await screen.findByText('Nothing that came in is held or failed, and nothing you are told of waits.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/held, failed or waiting/)).toBeNull();
+});
 
 it('says one cause once, with how many it holds up and where to put it right', async () => {
   groups = [

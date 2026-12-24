@@ -89,11 +89,12 @@ public static class InterfaceMappingApiEndpoints
                 sender.Send(new RunInterfaceMappingOnRecentQuery(id, mappingId), ct))
             .Produces<InterfaceMappingOnRecentDto>()
             .WithSummary("Run a mapping version on the last messages that came")
-            .WithDescription("Needs interface.configure and interface.content. Any version, a draft or an earlier one, on the last 100 messages of its type whose "
+            .WithDescription("Needs interface.configure, interface.content and what the message type takes to open (GET /interfaces/messages/{id}/content): 403 without, which a "
+                + "version's recentRefusal says beforehand. Any version, a draft or an earlier one, on the last 100 messages of its type whose "
                 + "content is kept, beside the live version (comparedWith; null when none is live, or it is the one that was run), both with today's crosswalk answers. "
                 + "Nothing is applied. The counts are of messages: mapped, held and skipped by the version; same, different, heldOnlyNow and heldOnlyLive against the live "
                 + "one. fields says which of our fields differ, and in how many messages. examples shows at most 25 messages with what each version makes "
-                + "of them, only to a caller who could open the message (GET /interfaces/messages/{id}/content); examplesRefusal says why there are none.");
+                + "of them. leftOut counts the messages about a record the caller may not see: they are not run, and in no other number.");
 
         connection.MapPut("/samples/{messageTypeKey}/{messageTypeVersion:int}", UploadSampleAsync)
             .Accepts<byte[]>("text/csv", "text/plain", "application/json", "application/xml", "text/xml")

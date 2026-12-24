@@ -42,6 +42,7 @@ const record = (n: number, change: Partial<SentDifference> = {}): SentDifference
   recordId: `0f0f0f0f-0000-4000-8000-0000000000c${n}`,
   recordNumber: `A-26-000${n}`,
   recordVoided: false,
+  toldItIsOff: false,
   fields: ['Charges', 'Weight'],
   reasons: [],
   sentUtc: '2026-12-21T18:00:00',
@@ -165,7 +166,7 @@ it('puts the most pressing first, each with what to do about it, and is accessib
   expect(await rowOf('A-26-0002')).toHaveTextContent('Charges, Weight');
   expect(await rowOf('A-26-0002')).toHaveTextContent('Dec 21, 2026, 12:00 CST');
   expect(await rowOf('A-26-0003')).toHaveTextContent('Not known: what was sent is no longer kept');
-  expect(await rowOf('A-26-0004')).toHaveTextContent('Never; a message was not confirmed');
+  expect(await rowOf('A-26-0004')).toHaveTextContent('Never, as far as is known; they may have one');
   expect(await rowOf('A-26-0004')).toHaveTextContent('Failed. Not one of our codes.');
   expect(screen.getByText(/correct the arrest, and it goes by itself/)).toBeInTheDocument();
   expect(

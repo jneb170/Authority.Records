@@ -5,6 +5,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.RestoreArrest;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Interfaces;
@@ -277,6 +278,39 @@ public sealed class InterfaceSentAgainstDueTests : InterfaceDeliveryHarness
         await DeliverAsync();
         // The first was never sent there, and was voided before this connection had a rule: it is not for it.
         Assert.Empty((await CompareAsync(county)).Records);
+
+        // Put back, it is told apart from one whose fields changed: they have it as cancelled until it goes again.
+        await Send(new RestoreArrestCommand(other));
+        var back = Assert.Single((await CompareAsync(county)).Records);
+        Assert.Equal((InterfaceSentDifference.OutOfDate, false, true, null), (back.Difference, back.RecordVoided, back.ToldItIsOff, back.Fields));
+        await DeliverAsync();
+        Assert.Empty((await CompareAsync(county)).Records);
+    }
+
+    [Fact]
+    public async Task One_that_is_changed_whenever_it_is_read_is_in_no_other_number_and_one_changed_once_is_read_again()
+    {
+        var connection = await SendingAsync();
+        var arrest = await ArrestAsync("AR-26-0873");
+        await DeliverAsync();
+        ActWithout();
+
+        AfterReading = () => MoveVersionAsync(arrest);
+        var report = await CompareAsync(connection);
+        Assert.Null(AfterReading);
+        Assert.Equal((1, 1, 0), (report.Compared, report.AsSent, report.ChangedMeanwhile));
+
+        AfterReading = AgainAsync;
+        report = await CompareAsync(connection);
+        AfterReading = null;
+        Assert.Equal((0, 0, 1), (report.Compared, report.AsSent, report.ChangedMeanwhile));
+        Assert.Empty(report.Records);
+
+        Task AgainAsync()
+        {
+            AfterReading = AgainAsync;
+            return MoveVersionAsync(arrest);
+        }
     }
 
     [Fact]
@@ -372,7 +406,10 @@ public sealed class InterfaceSentAgainstDueTests : InterfaceDeliveryHarness
         // After a restored backup what they had can be a later message, about that person.
         Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Delivered("THEIRS", alreadyHad: true) with { BookingNumber = "26-000777" });
         await DeliverAsync(TimeSpan.FromMinutes(5));
-        Assert.Equal((InterfaceSendOutcome.Sent, false), ((await StateAsync(connection, arrest))!.Outcome, (await StateAsync(connection, arrest))!.UnheardUntilDelivered));
+        var state = (await StateAsync(connection, arrest))!;
+        Assert.Equal((InterfaceSendOutcome.Sent, false), (state.Outcome, state.UnheardUntilDelivered));
+        // Nor is what they call it kept, which can be what they call the person.
+        Assert.Null(state.SentReference);
         await using (var db = CreateDb())
             Assert.Empty(await db.InterfaceOutsideReferences.IgnoreQueryFilters().ToListAsync());
     }

@@ -309,6 +309,39 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
         Assert.Equal("26-008812", Assert.Single(await StoredAsync()).Value);
     }
 
+    /// <summary>
+    /// A restored backup forgot what the jail was sent since, so the jail keeps a later message than is known here: an order can have taken the person in it off the arrest, and what the
+    /// jail says is of them until it takes a message about the arrest as it is (PR 15b).
+    /// </summary>
+    [Fact]
+    public async Task What_the_jail_says_is_not_heard_while_it_keeps_a_message_a_restored_backup_forgot()
+    {
+        var (connection, arrest) = await SentAsync("AR-26-0453");
+        await CorrectAsync(arrest, 5);
+        await SayItChangedAsync(arrest);
+        await DeliverAsync();
+        Assert.Equal(2L, Assert.Single(Jail.Arrests(connection.Id)).Sequence);
+        await using (var db = CreateDb())
+        {
+            await db.InterfaceOutsideReferences.IgnoreQueryFilters().ExecuteDeleteAsync();
+            await db.InterfaceSentContents.IgnoreQueryFilters().ExecuteDeleteAsync();
+            await db.InterfaceSendStates.IgnoreQueryFilters().ExecuteDeleteAsync();
+        }
+
+        await SayItChangedAsync(arrest);
+        await DeliverAsync();
+        Assert.Equal(OutboundDeliveryWorker.KeptALaterOneReason, (await StateAsync(connection, arrest))!.LastReason);
+        await CallsInAsync(connection, Says(arrest, number: "26-004417"));
+        Assert.Empty(await StoredAsync());
+
+        ActWith(new HashSet<string>(Permissions.Agency));
+        await Send(new SendInterfaceRecordAgainCommand(connection.Id, RestrictableRecordTypes.Arrest, arrest));
+        await DeliverAsync();
+        Assert.Equal(InterfaceSendState.NumbersPastUnknown + 2, Assert.Single(Jail.Arrests(connection.Id)).Sequence);
+        await CallsInAsync(connection, Says(arrest, "released"));
+        Assert.Equal("released", Assert.Single(await StoredAsync(), r => r.Kind == InterfaceReferenceKind.CustodyStatus).Value);
+    }
+
     // ---- Who is told that the jail called (PR 15b) ----
 
     /// <summary>

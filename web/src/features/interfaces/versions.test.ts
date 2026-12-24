@@ -109,12 +109,14 @@ const run = (change: Partial<OnRecent> = {}): OnRecent => ({
 });
 
 it('says which fields differ, that nobody knows, or that only a later message could differ', () => {
-  const text = (fields: string[] | null, recordVoided = false) => fieldsText({ fields, recordVoided });
+  const text = (fields: string[] | null, recordVoided = false, toldItIsOff = false) =>
+    fieldsText({ fields, recordVoided, toldItIsOff });
   expect(text(['Charges', 'Weight'])).toBe('Charges, Weight');
   expect(text(null)).toBe('Not known: what was sent is no longer kept');
   expect(text([])).toBe('Nothing, unless the later message arrived after all');
   // What was sent may well be kept: that it was voided is what they are to be told, and no field.
   expect(text(null, true)).toBe('It was voided');
+  expect(text(null, false, true)).toBe('They were told that it was voided, and it is not any more');
 });
 
 describe('a run on recent messages', () => {
@@ -194,6 +196,15 @@ describe('what was sent against what is due', () => {
       title: 'No rule is live, so nothing is due to go to Jail',
     });
     expect(headline(compared({ compared: 0 }), 'Jail').title).toBe('No arrest was made or sent on these days');
+    // One that changed as it was read is in no other number, and nobody can say of it that all is well.
+    expect(headline(compared({ compared: 0, changedMeanwhile: 1 }), 'Jail')).toEqual({
+      kind: 'info',
+      title: '1 arrest could not be compared',
+    });
+    expect(headline(compared({ changedMeanwhile: 2 }), 'Jail')).toEqual({
+      kind: 'info',
+      title: 'Jail has what it should of 41 arrests, and 2 more could not be compared',
+    });
     const one = compared({ compared: 1, differences: [{ difference: 'NeverSent', records: 1 }] });
     expect(headline(one, 'Jail')).toEqual({ kind: 'warning', title: '1 of 1 arrest is not as it should be at Jail' });
     const more = compared({

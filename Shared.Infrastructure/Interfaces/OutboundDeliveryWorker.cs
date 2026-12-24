@@ -462,7 +462,9 @@ public sealed class OutboundDeliveryWorker(
                     outcome with { BookingNumber = null });
                 return Look.Ended;
             case InterfaceOutcomeKind.Delivered:
-                await SettleAsync(served, stateId, tryId, (s, now) => s.Delivered(recordVersion, outcome.OtherSystemReference, now, cancels), messageId, InterfaceLedgerOutcome.Sent, outcome);
+                await SettleAsync(served, stateId, tryId, (s, now) => s.Delivered(recordVersion,
+                    // What they call the one they had goes the way of its booking number, of a record that an order took a person off (ofSomebodyElse).
+                    outcome.AlreadyHad && s.UnheardUntilDelivered ? null : outcome.OtherSystemReference, now, cancels), messageId, InterfaceLedgerOutcome.Sent, outcome);
                 return Look.Ended;
             case InterfaceOutcomeKind.NeedsPerson:
                 await SettleAsync(served, stateId, tryId, (s, now) => s.Refused(outcome.Reason!, now), messageId, InterfaceLedgerOutcome.Refused, outcome);

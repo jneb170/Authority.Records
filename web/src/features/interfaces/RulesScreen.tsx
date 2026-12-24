@@ -461,6 +461,7 @@ function RuleOf({
           when={when}
           onBringBack={canConfigure ? bringBack : undefined}
           isDisabled={!mayBringBack}
+          isDirty={isDirty}
         />
       )}
 
@@ -729,6 +730,7 @@ function Versions({
   when,
   onBringBack,
   isDisabled,
+  isDirty,
 }: {
   type: SentType;
   prefix: string;
@@ -737,6 +739,7 @@ function Versions({
   when: (utc: string) => string;
   onBringBack: ((rule: Rule) => void) | undefined;
   isDisabled: boolean;
+  isDirty: boolean;
 }) {
   const hasOther = live !== undefined && rules.length > 1;
   const canBring = (r: Rule) =>
@@ -813,6 +816,9 @@ function Versions({
         rows={[...rules]}
         rowKey={(r) => r.id}
       />
+      {onBringBack && isDisabled && isDirty && rules.some(canBring) && (
+        <p className={shared.note}>Save or undo your changes first to bring a version back.</p>
+      )}
     </section>
   );
 }

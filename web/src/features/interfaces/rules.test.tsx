@@ -241,6 +241,7 @@ describe('the rule', () => {
     await userEvent.click(button('Change the rule'));
     await userEvent.click(screen.getByRole('radio', { name: /^The report/ }));
     expect(button('Bring back version 1')).toBeDisabled();
+    expect(screen.getByText('Save or undo your changes first to bring a version back.')).toBeInTheDocument();
     unmount();
     permissions = ['interface.read', 'interface.activate'];
     await open(rules);

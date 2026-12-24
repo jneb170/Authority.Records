@@ -86,9 +86,10 @@ export const previewQuery = (id: string, mapping: Mapping) =>
     refetchOnWindowFocus: false,
   });
 
-/** A version, as saved, run on the last messages that came, beside the live one. Each run is recorded: never made by itself again. */
-export const onRecentQuery = (id: string, version: Pick<Mapping['version'], 'id' | 'revision'>) =>
+/** A version, as saved, run on the last messages that came, beside the live one. Each run is recorded: never made by itself again (RecentMessagesScreen.tsx, for a version that changed). */
+export const onRecentQuery = (id: string, version: Pick<Mapping['version'], 'id' | 'revision'>, isAskedFor = true) =>
   queryOptions({
+    enabled: isAskedFor,
     queryKey: [...mappingKeys.previews(id), 'recent', version.id, version.revision] as const,
     queryFn: ({ signal }) =>
       unwrap(() =>

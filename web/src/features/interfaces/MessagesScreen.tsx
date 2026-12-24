@@ -365,7 +365,9 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
         {groups.data?.length === 0 && (
           <p className={styles.allWell}>
             <CheckCircle2 aria-hidden="true" />
-            Nothing that came in is held, failed or waiting.
+            {list.data?.recordCallsLeftOut
+              ? 'Nothing that came in is held or failed, and nothing you are told of waits.'
+              : 'Nothing that came in is held, failed or waiting.'}
           </p>
         )}
         {shownGroups.length > 0 && (

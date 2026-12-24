@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Calls;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Messages;
@@ -41,7 +42,7 @@ public sealed record InterfaceRecentMessageDto(
 /// <param name="Messages">How many messages were run: the last ones whose content is kept, less repeats and <paramref name="LeftOut"/>.</param>
 /// <param name="OldestUtc">When the first of them came; null when there are none.</param>
 /// <param name="Mapped">By the version that was run, as are <paramref name="Held"/> and <paramref name="Skipped"/>.</param>
-/// <param name="NotRead">Messages that cannot be opened or read, by any version: they are in no other count.</param>
+/// <param name="NotRead">Messages that cannot be opened or read, by any version: they are in no other count but <paramref name="Messages"/>.</param>
 /// <param name="Same">Of those compared: how many come out just the same.</param>
 /// <param name="HeldOnlyNow">Of those compared: how many the version would hold and the live one takes.</param>
 /// <param name="HeldOnlyLive">Of those compared: how many the live one holds and the version would take.</param>
@@ -212,8 +213,21 @@ public sealed class RunInterfaceMappingOnRecentHandler(
         public static Made By(
             InterfaceMessageType type, IReadOnlyList<InterfaceMappingLine> lines, IReadOnlyList<InterfaceReadItem> read, InterfaceCrosswalkBook book, TimeZoneInfo zone)
         {
+            var isCall = type.Key == CallForServiceMessage.Key;
+            if (isCall && read.Count != 1)
+                return new Made([], new InterfaceMappingVerdict(InterfaceHeldCause.Unreadable, false, CallForServiceMessage.HoldsOneCall(read.Count), string.Empty));
             var items = read.Select(i => InterfaceMappingRunner.Run(type, lines, i, book, zone)).ToList();
-            return new Made(items, InterfaceMappingRunner.Decide(type, items));
+            var verdict = InterfaceMappingRunner.Decide(type, items);
+            if (isCall && verdict.Mapped)
+                try
+                {
+                    CallForServiceMessage.Read(items[0]);
+                }
+                catch (CallFieldMissingException missing)
+                {
+                    verdict = verdict with { HeldCause = InterfaceHeldCause.RequiredFieldMissing, Reason = missing.Message };
+                }
+            return new Made(items, verdict);
         }
     }
 

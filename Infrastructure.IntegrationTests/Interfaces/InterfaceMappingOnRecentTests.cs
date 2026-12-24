@@ -116,6 +116,35 @@ public sealed class InterfaceMappingOnRecentTests : CallHarness
     }
 
     [Fact]
+    public async Task A_call_with_nothing_to_keep_in_a_field_it_needs_is_held_as_the_worker_holds_it()
+    {
+        var connection = await DispatchAsync();
+        // A number of control characters only, which a call cannot keep.
+        await ImportAsync(connection, new Row("S-3"), new Row("\u0001\u0002"));
+        await using (var db = CreateDb())
+            Assert.Equal("Call number is required and came out empty.",
+                (await db.InterfaceMessages.IgnoreQueryFilters().SingleAsync(m => m.Outcome == InterfaceMessageOutcome.Held)).OutcomeReason);
+
+        var draft = await DraftAsync(connection.Id, lines => lines.Where(l => l.To != CallForServiceMessage.CallerName));
+        Hold();
+        var run = await RunAsync(connection, draft);
+        Assert.Equal((2, 1, 1, 2), (run.Messages, run.Mapped, run.Held, run.Same));
+        Assert.Equal((InterfaceHeldCause.RequiredFieldMissing, "Call number is required and came out empty."), (Assert.Single(run.HeldFor).Cause, run.HeldFor[0].Reason));
+    }
+
+    [Fact]
+    public async Task No_more_than_the_last_hundred_are_run()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, Enumerable.Range(1, RunInterfaceMappingOnRecentHandler.MostMessages + 1).Select(i => new Row($"M-{i:000}") { Caller = i == 1 ? CallerName : "" }).ToArray());
+        var draft = await DraftAsync(connection.Id, lines => lines.Where(l => l.To != CallForServiceMessage.CallerName));
+        Hold();
+        var run = await RunAsync(connection, draft);
+        // The oldest is the one that would have come out another way.
+        Assert.Equal((RunInterfaceMappingOnRecentHandler.MostMessages, RunInterfaceMappingOnRecentHandler.MostMessages), (run.Messages, run.Same));
+    }
+
+    [Fact]
     public async Task The_live_version_itself_and_a_connection_with_none_are_compared_with_nothing()
     {
         var connection = await DispatchAsync();

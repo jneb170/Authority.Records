@@ -105,6 +105,7 @@ function RecentMessages({ connection, when, search }: PageParts & { search: Matc
         </StatusMessage>
       ) : (
         <Result
+          key={mapping.version.id}
           connection={connection}
           mapping={mapping}
           when={when}
@@ -149,9 +150,15 @@ function Result({
   onRefused: (error: unknown) => void;
 }) {
   const user = useCurrentUser();
-  const run = useQuery(onRecentQuery(connection.id, mapping.version));
+  // Run once as the page opens. A version that changed since, as by being put live here, is run again only when asked for.
+  const [askedFor, setAskedFor] = useState(mapping.version.revision);
+  const isAskedFor = askedFor === mapping.version.revision;
+  const run = useQuery(onRecentQuery(connection.id, mapping.version, isAskedFor));
   const again = (
-    <Button isPending={run.isFetching} onPress={() => void run.refetch()}>
+    <Button
+      isPending={run.isFetching}
+      onPress={() => (isAskedFor ? void run.refetch() : setAskedFor(mapping.version.revision))}
+    >
       <RefreshCw aria-hidden="true" />
       Run it again
     </Button>
@@ -163,6 +170,13 @@ function Result({
         action="Could not try it"
         actions={isProblem(run.error, ProblemCodes.forbidden) ? undefined : again}
       />
+    );
+  if (!run.data && !isAskedFor)
+    return (
+      <>
+        <p>The version has changed since it was tried.</p>
+        <div className={styles.actions}>{again}</div>
+      </>
     );
   if (!run.data) return <p role="status">Running the recent messages through version {mapping.version.number}…</p>;
   const r = run.data;

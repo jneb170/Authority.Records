@@ -130,6 +130,8 @@ public class InterfaceSendStateTests
             (_state.Outcome, _state.LastCause, _state.LastReason, _state.DueSinceUtc));
         // What they have is neither this one nor, as far as is known, the one they took last.
         Assert.Equal((behind.MessageId, null), (_state.UnansweredMessageId, _state.PendingMessageId));
+        // What they say of the record is of the one they keep, whoever that is about.
+        Assert.True(_state.UnheardUntilDelivered);
 
         // The same is not sent again by itself.
         _state.Raise(Start.AddMinutes(4));
@@ -141,6 +143,8 @@ public class InterfaceSendStateTests
         _state.Raise(Start.AddMinutes(6));
         var next = Try("a", Start.AddMinutes(7));
         Assert.Equal((true, behind.Sequence + InterfaceSendState.NumbersPastUnknown + 1), (next.IsNew, next.Sequence));
+        _state.Delivered(1, null, Start.AddMinutes(7));
+        Assert.False(_state.UnheardUntilDelivered);
     }
 
     [Fact]

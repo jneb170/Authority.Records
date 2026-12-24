@@ -189,6 +189,11 @@ public static class CallForServiceMessage
         DateTime.ParseExact(value, "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
 
+    /// <summary>
+    /// Why a message with another number of calls is held: a file is split into its calls when it is uploaded, and a system hands in one call a message.
+    /// </summary>
+    public static string HoldsOneCall(int items) => $"A {Type.Name} message holds one call; this one holds {items}.";
+
     /// <summary>A required field cleaned to nothing (control characters only): the item is held for it, as for one that came out empty.</summary>
     private static CallFieldMissingException Missing(string field) => new(Type.Field(field)!.Name);
 }

@@ -121,7 +121,8 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
 
     /// <summary>
     /// What the other system says of the record is not heard until it takes a message of it: it may have another person under it still, who is off the record since. Set where that person is
-    /// taken off (3.3), whatever is handed over after it and not answered; a message that only cancels the record names nobody and ends nothing of it.
+    /// taken off (3.3), whatever is handed over after it and not answered, and where they keep a message that is not known here (<see cref="KeptALaterOne"/>), which can name such a person;
+    /// a message that only cancels the record names nobody and ends nothing of it.
     /// </summary>
     public bool UnheardUntilDelivered { get; private set; }
 
@@ -299,11 +300,13 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
     /// <summary>
     /// The try ends with the other system keeping a later message about the record, which this row does not know of: a restored backup has forgotten it. They did not
     /// take ours, so it waits for a person as one they refused does, or for the record to change. Its numbering goes on well past theirs, so the next message is the latest.
+    /// Until they take that one, what they say of the record is of the one they keep, which can be about somebody an order took off it (<see cref="UnheardUntilDelivered"/>).
     /// </summary>
     public void KeptALaterOne(string reason, DateTime nowUtc)
     {
         // They have something of it, and not what they took last as far as this row knows: a void is told to them, and what they took before goes again.
         UnansweredMessageId ??= PendingMessageId;
+        UnheardUntilDelivered = true;
         Refused(reason, nowUtc);
         Messages += NumbersPastUnknown;
     }

@@ -57,6 +57,7 @@ public sealed record InterfaceSentDifferenceCountDto(InterfaceSentDifference Dif
 
 /// <summary>One record that is not as the other system has it, which the reader may see.</summary>
 /// <param name="RecordVoided">The record was voided, so it has no page to open.</param>
+/// <param name="ToldItIsOff">The last they took said that the record was voided, and it is not any more: they have it as cancelled.</param>
 /// <param name="Fields">
 /// Which fields differ, by our names and never by what they say. Null when that is not known: what was sent is no longer kept, or it was another kind of message than would go
 /// now, as when the record was voided and they are to be told so.
@@ -66,7 +67,7 @@ public sealed record InterfaceSentDifferenceCountDto(InterfaceSentDifference Dif
 /// <param name="MayHaveIt">A message was handed over that they never answered: they may have that one.</param>
 /// <param name="FailedBecause">Of one that failed: why, in plain words.</param>
 public sealed record InterfaceSentDifferenceDto(
-    InterfaceSentDifference Difference, string RecordType, Guid RecordId, string RecordNumber, bool RecordVoided, IReadOnlyList<string>? Fields,
+    InterfaceSentDifference Difference, string RecordType, Guid RecordId, string RecordNumber, bool RecordVoided, bool ToldItIsOff, IReadOnlyList<string>? Fields,
     IReadOnlyList<InterfaceReasonDto> Reasons, DateTime? SentUtc, bool MayHaveIt, InterfaceSendStanding Standing, string? FailedBecause);
 
 /// <summary>What a connection was sent over some days, against what its live rule sends now.</summary>
@@ -216,6 +217,16 @@ public sealed class GetInterfaceSentAgainstDueHandler(
             .Where(e => e.ConnectionId == connection.Id && e.MessageId != null && sentIds.Contains(e.MessageId.Value) && e.MessageTypeKey == ArrestCancelledMessage.Key)
             .Select(e => e.MessageId!.Value).ToListAsync(cancellationToken)).ToHashSet();
 
+        // By the digest each left first, and what was sent is asked only of those that left another.
+        var otherDigest = new List<(Guid Id, InterfaceSendState State)>();
+        foreach (var (id, made) in prepared)
+            if (made.Message is { } would && states.GetValueOrDefault(id) is { SentUtc: not null } state
+                && state.SentDigest != await protector.DigestAsync(would.Content, InterfaceOutbound.DigestContext(state), cancellationToken))
+                otherDigest.Add((id, state));
+        var differs = otherDigest.Select(d => d.Id).ToHashSet();
+        var kept = await KeptAsync(connection.AgencyId, otherDigest.Select(d => d.State), cancellationToken);
+        var access = db.Access;
+
         foreach (var id in page)
         {
             var state = states.GetValueOrDefault(id);
@@ -226,12 +237,12 @@ public sealed class GetInterfaceSentAgainstDueHandler(
                 continue;
             }
             // A court's mark that was put on it since the list was made.
-            if (now is not null && !InterfaceReleaseReading.MayBeToldOf(db.Access, now.Facts))
+            if (now is not null && !InterfaceReleaseReading.MayBeToldOf(access, now.Facts))
                 continue;
 
             counted.Compared++;
-            var theyHaveIt = state is not null && (state.SentUtc is not null || InterfaceHandedOver.Of(state).TheyMayHaveIt)
-                             && !(state.SentMessageId is { } last && cancelled.Contains(last));
+            var toldItIsOff = state?.SentMessageId is { } last && cancelled.Contains(last);
+            var theyHaveIt = state is not null && (state.SentUtc is not null || InterfaceHandedOver.Of(state).TheyMayHaveIt) && !toldItIsOff;
             if (now is null)
             {
                 if (theyHaveIt)
@@ -250,9 +261,9 @@ public sealed class GetInterfaceSentAgainstDueHandler(
             {
                 counted.Found.Add(new Found(InterfaceSentDifference.NeverSent, id, state, [], []));
             }
-            else if (await WhatDiffersAsync(state, message, cancellationToken) is (true, var fields))
+            else if (differs.Contains(id) && await DifferingFieldsAsync(state, message, kept, cancellationToken) is var fields and not { Count: 0 })
             {
-                counted.Found.Add(new Found(InterfaceSentDifference.OutOfDate, id, state, fields, []));
+                counted.Found.Add(new Found(InterfaceSentDifference.OutOfDate, id, state, fields, [], toldItIsOff && !now.Facts.Deleted));
             }
             else if ((state.PendingMessageId ?? state.UnansweredMessageId) is not null)
             {
@@ -269,28 +280,23 @@ public sealed class GetInterfaceSentAgainstDueHandler(
         await FindNamesAsync(counted, cancellationToken);
     }
 
-    /// <summary>
-    /// Whether <paramref name="now"/> says something else than the message they have, by the digest it left, and in which fields, null where that is not known. What was
-    /// sent is asked too while it is kept: a digest made before the key was changed is another one of the same message.
-    /// </summary>
-    private async Task<(bool Differs, IReadOnlyList<string>? Fields)> WhatDiffersAsync(
-        InterfaceSendState state, InterfaceOutboundMessage now, CancellationToken cancellationToken)
+    /// <summary>What the last message each of <paramref name="states"/> has arrived said, protected, by the message and the record; less those not kept any more.</summary>
+    private async Task<IReadOnlyDictionary<(Guid Message, Guid Record), byte[]>> KeptAsync(Guid agencyId, IEnumerable<InterfaceSendState> states, CancellationToken cancellationToken)
     {
-        if (state.SentDigest == await protector.DigestAsync(now.Content, InterfaceOutbound.DigestContext(state), cancellationToken))
-            return (false, null);
-        var fields = await DifferingFieldsAsync(state, now, cancellationToken);
-        return (fields is not { Count: 0 }, fields);
+        var messages = states.Where(s => s.SentMessageId is not null).Select(s => s.SentMessageId!.Value).ToList();
+        return messages.Count == 0 ? new Dictionary<(Guid, Guid), byte[]>()
+            : (await db.InterfaceSentContents.AsNoTracking().Where(c => c.AgencyId == agencyId && messages.Contains(c.MessageId))
+                .Select(c => new { c.MessageId, c.RecordId, c.Protected }).ToListAsync(cancellationToken)).ToDictionary(c => (c.MessageId, c.RecordId), c => c.Protected);
     }
 
     /// <summary>
-    /// The fields of <paramref name="now"/> that say something else than the message they have, by name; none when it says the same; null when what was sent is not kept
-    /// any more, cannot be opened, or was another kind of message.
+    /// The fields of <paramref name="now"/>, which left another digest, that say something else than the message they have, by name; none when it says the same, as where
+    /// the digest was made before the key was changed; null when what was sent is not kept any more, cannot be opened, or was another kind of message.
     /// </summary>
-    private async Task<IReadOnlyList<string>?> DifferingFieldsAsync(InterfaceSendState state, InterfaceOutboundMessage now, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<string>?> DifferingFieldsAsync(
+        InterfaceSendState state, InterfaceOutboundMessage now, IReadOnlyDictionary<(Guid Message, Guid Record), byte[]> kept, CancellationToken cancellationToken)
     {
-        if (state.SentMessageId is not { } messageId
-            || await db.InterfaceSentContents.AsNoTracking().Where(c => c.MessageId == messageId && c.AgencyId == state.AgencyId && c.RecordId == state.RecordId)
-                .Select(c => c.Protected).FirstOrDefaultAsync(cancellationToken) is not { } stored)
+        if (state.SentMessageId is not { } messageId || !kept.TryGetValue((messageId, state.RecordId), out var stored))
             return null;
         byte[] sent;
         try
@@ -380,7 +386,7 @@ public sealed class GetInterfaceSentAgainstDueHandler(
                     : state.Outcome == InterfaceSendOutcome.Failed ? InterfaceSendStanding.Failed
                     : InterfaceSendStanding.NothingDue;
                 return new InterfaceSentDifferenceDto(
-                    f.Difference, RestrictableRecordTypes.Arrest, f.Id, arrest.ArrestNum, arrest.IsDeleted, f.Fields, InterfaceReleaseReading.Reasons(f.Reasons),
+                    f.Difference, RestrictableRecordTypes.Arrest, f.Id, arrest.ArrestNum, arrest.IsDeleted, f.ToldItIsOff, f.Fields, InterfaceReleaseReading.Reasons(f.Reasons),
                     state?.SentUtc, state is not null && (state.PendingMessageId ?? state.UnansweredMessageId) is not null, standing,
                     standing == InterfaceSendStanding.Failed ? state!.LastReason ?? InterfaceKindLabels.Of(state.LastCause) : null);
             }));
@@ -389,7 +395,8 @@ public sealed class GetInterfaceSentAgainstDueHandler(
     }
 
     private sealed record Found(
-        InterfaceSentDifference Difference, Guid Id, InterfaceSendState? State, IReadOnlyList<string>? Fields, IReadOnlyList<InterfaceWithheldReason> Reasons);
+        InterfaceSentDifference Difference, Guid Id, InterfaceSendState? State, IReadOnlyList<string>? Fields, IReadOnlyList<InterfaceWithheldReason> Reasons,
+        bool ToldItIsOff = false);
 
     private sealed class Tally
     {
