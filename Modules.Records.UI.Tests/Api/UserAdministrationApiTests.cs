@@ -763,7 +763,7 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
     [Fact]
     public async Task An_administrator_whose_roles_were_taken_away_cannot_go_on_giving_them_from_an_open_session()
     {
-        // D37 reads the caller's roles as stored, not as the session's cookie still carries them.
+        // The caller's roles are read as stored, not as the session's cookie still carries them.
         var agency = await AgencyAsync("Stale Police");
         var admin = await UserAsync(RoleNames.Admin, agency);
         var officer = await UserAsync(RoleNames.Officer, agency);
@@ -778,12 +778,12 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
             await accounts.SaveChangesAsync();
         }
 
-        // Without Admin as stored they hold admin.users nowhere, so user administration reaches no agency of theirs (Q1 of
-        // 13 December): the officer is one "not found", on the account's route and the roles' alike, and nothing changes.
-        await NotFoundAsync(await client.PutAsync($"/api/v1/users/{officer.UserId}",
-            Save(officer, agency, [RoleNames.Officer, RoleNames.Supervisor])));
-        await NotFoundAsync(await client.PutAsync($"/api/v1/users/{officer.UserId}/roles",
-            new { roles = new[] { RoleNames.Officer, RoleNames.Supervisor } }));
+        // Without Admin as stored they hold admin.users nowhere, and every check asks the accounts (1.3R, R12): the request is
+        // refused as one of theirs is without the permission, on the account's route and the roles' alike, and nothing changes.
+        await Problem.ReadAsync(await client.PutAsync($"/api/v1/users/{officer.UserId}",
+            Save(officer, agency, [RoleNames.Officer, RoleNames.Supervisor])), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await client.PutAsync($"/api/v1/users/{officer.UserId}/roles",
+            new { roles = new[] { RoleNames.Officer, RoleNames.Supervisor } }), HttpStatusCode.Forbidden);
         Assert.Equal([RoleNames.Officer], await RolesOfAsync(officer.UserId));
     }
 

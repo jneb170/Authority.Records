@@ -39,7 +39,7 @@ public static class LastAdministratorRule
     {
         if (account is not { IsActive: true } || account.HomeAgencyId == Guid.Empty || !account.Agencies.Contains(agencyId))
             return false;
-        var held = roles.GrantedBy(agencyId, account.IsInRole);
+        var held = roles.GrantedBy(agencyId, role => account.IsInRole(agencyId, role));
         return held.Contains(Permissions.AdminUsers) && held.Contains(Permissions.AdminRoles);
     }
 

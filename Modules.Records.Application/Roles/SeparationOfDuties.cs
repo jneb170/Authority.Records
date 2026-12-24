@@ -71,7 +71,7 @@ public sealed class SeparationOfDuties : ISeparationOfDuties
         // The changed roles' holders, each with every change applied and their other roles as they are: an active account of
         // the agency that holds a changed role.
         var holders = (await store.GetAgencyAccountsAsync(agencyId, cancellationToken))
-            .Where(a => a.IsActive && changes.Keys.Any(a.IsInRole))
+            .Where(a => a.IsActive && changes.Keys.Any(role => a.IsInRole(agencyId, role)))
             .ToList();
         // The changed roles in RoleNames.All order, so the refusal reads the same whatever order they came in.
         var names = RoleNames.All.Where(changes.ContainsKey).Concat(changes.Keys.Where(k => !RoleNames.All.Contains(k)))
@@ -82,8 +82,8 @@ public sealed class SeparationOfDuties : ISeparationOfDuties
             var conflicts = holders
                 .Select(account =>
                 {
-                    var held = Held(agencyId, account.Roles, changes, after: true);
-                    return rule.AddsTo(Held(agencyId, account.Roles, changes, after: false), held) ? rule.ConflictIn(held) : null;
+                    var held = Held(agencyId, account, changes, after: true);
+                    return rule.AddsTo(Held(agencyId, account, changes, after: false), held) ? rule.ConflictIn(held) : null;
                 })
                 .OfType<(IReadOnlyList<string> A, IReadOnlyList<string> B)>()
                 .ToList();
@@ -100,10 +100,10 @@ public sealed class SeparationOfDuties : ISeparationOfDuties
     {
         foreach (var agencyId in after.Agencies.Where(a => a != Guid.Empty).Distinct())
         {
-            var heldAfter = after.IsActive ? Held(agencyId, after.Roles) : Empty;
+            var heldAfter = after.IsActive ? Held(agencyId, after) : Empty;
             if (heldAfter.Count == 0)
                 continue;
-            var heldBefore = before.IsActive && before.Agencies.Contains(agencyId) ? Held(agencyId, before.Roles) : Empty;
+            var heldBefore = before.IsActive ? Held(agencyId, before) : Empty;
 
             foreach (var rule in (await ReadAsync(agencyId, cancellationToken)).Enforced)
             {
@@ -116,21 +116,19 @@ public sealed class SeparationOfDuties : ISeparationOfDuties
     }
 
     /// <summary>
-    /// What <paramref name="userRoles"/> hold in <paramref name="agencyId"/> as stored, by role: the agency roles among them,
-    /// each as the agency holds it now.
+    /// What <paramref name="account"/> holds in <paramref name="agencyId"/> as stored, by role: every role they hold there,
+    /// default or the agency's own, as the agency holds it now (a retired one, or a key it does not have, holds nothing). Not
+    /// Super's: the rules are about an agency's permissions.
     /// </summary>
-    private IReadOnlySet<string> Held(Guid agencyId, IEnumerable<string> userRoles) =>
-        userRoles.Where(r => RoleNames.Agency.Contains(r, StringComparer.Ordinal))
-            .SelectMany(r => roles.For(agencyId, r))
-            .ToHashSet(StringComparer.Ordinal);
+    private IReadOnlySet<string> Held(Guid agencyId, UserRoleAccount account) => Held(agencyId, account, NoChanges, after: false);
 
     /// <summary>
-    /// What <paramref name="userRoles"/> hold in <paramref name="agencyId"/> with <paramref name="changes"/> taken before or
-    /// after: a changed role as the change says, every other as the agency holds it now.
+    /// As <see cref="Held(Guid, UserRoleAccount)"/>, with <paramref name="changes"/> taken before or after: a changed role as the
+    /// change says (one reinstated is retired until then), every other as the agency holds it now.
     /// </summary>
     private IReadOnlySet<string> Held(
-        Guid agencyId, IEnumerable<string> userRoles, IReadOnlyDictionary<string, RolePermissionChange> changes, bool after) =>
-        userRoles.Where(r => RoleNames.Agency.Contains(r, StringComparer.Ordinal))
+        Guid agencyId, UserRoleAccount account, IReadOnlyDictionary<string, RolePermissionChange> changes, bool after) =>
+        account.RolesIn(agencyId).Where(r => r != RoleNames.Super)
             .SelectMany(r => changes.TryGetValue(r, out var change) ? (after ? change.After : change.Before) : roles.For(agencyId, r))
             .ToHashSet(StringComparer.Ordinal);
 
@@ -138,6 +136,8 @@ public sealed class SeparationOfDuties : ISeparationOfDuties
 
     private static IReadOnlyList<string> Merged(IEnumerable<string> permissions) =>
         permissions.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+
+    private static readonly IReadOnlyDictionary<string, RolePermissionChange> NoChanges = new Dictionary<string, RolePermissionChange>();
 
     private static readonly IReadOnlySet<string> Empty = new HashSet<string>(StringComparer.Ordinal);
 }
