@@ -55114,7 +55114,7 @@
     },
     "/api/v1/admin/added-fields/check": {
       "post": {
-        "description": "Needs admin.config. 404 added-fields.unavailable for an agency that cannot add fields yet (every one but the demo's, until a public copy of a report can hold them). Always a 200 for a value that could be read or not: stored is the form it would be kept in, problem says what is wrong with it, and both are null when nothing was typed. The value is kept nowhere, the audit log included.",
+        "description": "Needs admin.config. 404 added-fields.unavailable for an agency that cannot add fields yet (every one but the demo's, until a public copy of a report can hold them). A 200 whether or not the value is an answer: stored is the form it would be kept in, problem says what is wrong with it, and both are null when nothing was typed. 400 on Value for one longer than any answer (200 characters). The value is kept nowhere, the audit log included.",
         "requestBody": {
           "content": {
             "application/json": {

@@ -316,6 +316,19 @@ public sealed class TypedTextAuditTests
         Assert.Equal($"Added field \"{Masked}\" deleted.", Message(new AddedFieldDeletedDomainEvent(id, agency, Typed)));
     }
 
+    [Theory]
+    [InlineData(true, false, "Warning")]
+    [InlineData(false, true, "Warning")]
+    [InlineData(false, false, "Information")]
+    public void A_change_of_who_can_change_or_see_an_added_field_is_a_warning_both_ways(bool locked, bool restricted, string severity)
+    {
+        var (open, now) = (new AddedFieldRules(AddedFieldKind.Number), new AddedFieldRules(AddedFieldKind.Number, IsLocked: locked, IsRestricted: restricted, Prints: false));
+        string Severity(AddedFieldRules rules, AddedFieldRules previous) => AuditLogEntryFactory.CreateFromDomainEvent(
+            new AddedFieldSavedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), "Portal report", null, false, rules, previous, false), Guid.NewGuid(), Guid.NewGuid()).Severity;
+
+        Assert.Equal((severity, severity), (Severity(now, open), Severity(open, now)));
+    }
+
     [Fact]
     public void Who_can_see_an_added_field_is_never_cut_off_its_row_and_a_role_cannot_imitate_it()
     {

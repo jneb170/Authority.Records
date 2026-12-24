@@ -1,7 +1,7 @@
 // The Added fields page mounted with the API replaced: what it lists and says is not built yet, what its form sends, the field an
 // administrator tries before it is saved and before it is switched on, the order by keyboard, and where a refusal lands.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -79,14 +79,16 @@ const fields = (...list: AddedField[]): AddedFields => ({
 const problem = (status: number, code: string, more: object = {}) =>
   new ApiProblem(status, { status, code, title: 'Refused', ...more });
 
-function show() {
+function showWithClient() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const shown = render(
     <QueryClientProvider client={client}>
       <AddedFieldsScreen />
     </QueryClientProvider>,
   );
+  return { ...shown, client };
 }
+const show = () => showWithClient();
 
 /** Opens a select and takes an option, by keyboard. */
 async function choose(user: ReturnType<typeof userEvent.setup>, label: RegExp, option: string) {
@@ -206,6 +208,25 @@ describe('adding and changing a field', () => {
       'true',
     );
     expect(dialog()).toHaveTextContent("A field that not everybody can change or see can't be required");
+  });
+
+  it.each([
+    ['IP address', (sample: HTMLElement) => within(sample).getByRole('textbox')],
+    ['Yes or no', (sample: HTMLElement) => within(sample).getByRole('radio', { name: 'Yes' })],
+  ])('saves nothing on Enter in the preview of the kind %s', async (kind, control) => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Add a field' }));
+    await user.type(within(dialog()).getByLabelText(/^Name/), 'Sent from');
+    await choose(user, /What kind of answer/, kind);
+    const box = control(within(dialog()).getByRole('group', { name: 'Sample incident' }));
+    await user.click(box);
+    await user.keyboard('{Enter}');
+    expect(dialog()).toBeInTheDocument();
+    expect(mock.create).not.toHaveBeenCalled();
+    // The one button that does.
+    await user.click(within(dialog()).getByRole('button', { name: 'Save, switched off' }));
+    await waitFor(() => expect(mock.create).toHaveBeenCalledTimes(1));
   });
 
   it('says what is missing without asking the server, and puts the server’s refusal on its field', async () => {
@@ -337,7 +358,6 @@ describe('the preview', () => {
     });
     const sample = await preview(user, {});
     const box = within(sample).getByRole('textbox', { name: "Reporter's IP address" });
-    // Enter checks, and sends no form the preview stands in.
     await user.type(box, '10.1{Enter}');
     await waitFor(() => expect(box).toHaveAccessibleDescription(/Enter all four numbers/));
     expect(mock.check).toHaveBeenCalledWith('IpAddress', '10.1');
@@ -502,6 +522,19 @@ describe('order, off and delete', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: "Preview and switch on Reporter's IP address" })).toHaveFocus(),
     );
+  });
+
+  it('deletes the edition it asked about, not one read again meanwhile', async () => {
+    const user = userEvent.setup();
+    const { client } = showWithClient();
+    await user.click(await screen.findByRole('button', { name: "Delete Reporter's IP address" }));
+    mock.list.mockResolvedValue(fields(field({ name: 'Renamed meanwhile', edition: 9 }), second));
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(mock.list).toHaveBeenCalledTimes(2));
+    const question = screen.getByRole('alertdialog', { name: "Delete “Reporter's IP address” for good?" });
+    await user.click(within(question).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(mock.remove).toHaveBeenCalledTimes(1));
+    expect(mock.remove.mock.calls[0]?.[0]).toMatchObject({ id: 'f1', edition: 4 });
   });
 
   it('deletes a field only once that is confirmed', async () => {

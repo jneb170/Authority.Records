@@ -21,7 +21,7 @@ export interface AddedFieldInputProps {
   whyNot?: string | undefined;
   isRequired?: boolean;
   error?: string | undefined;
-  /** What Enter does in a box, for a field that stands outside the form it would otherwise send. */
+  /** What Enter does in a text box, instead of sending a form the field stands in. */
   onEnter?: () => void;
 }
 

@@ -51,7 +51,7 @@ public static class AddedFieldApiEndpoints
                 sender.Send(new CheckAddedFieldValueQuery(request.Kind, request.Value), ct))
             .Produces<AddedFieldCheckDto>()
             .WithSummary("Check what was typed into a field's preview, as an answer on a report is checked")
-            .WithDescription(Needs + "Always a 200 for a value that could be read or not: stored is the form it would be kept in, problem says what is wrong with it, and both are null when nothing was typed. "
+            .WithDescription(Needs + "A 200 whether or not the value is an answer: stored is the form it would be kept in, problem says what is wrong with it, and both are null when nothing was typed. 400 on Value for one longer than any answer (200 characters). "
                 + "The value is kept nowhere, the audit log included.");
 
         fields.MapPut("/{id:guid}", (Guid id, SaveAddedFieldRequest request, ISender sender, CancellationToken ct) => sender.Send(request.ToCommand(id), ct))

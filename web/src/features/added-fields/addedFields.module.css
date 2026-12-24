@@ -97,6 +97,11 @@
   gap: var(--space-4);
 }
 
+/* The questions, then what is outside their form: the preview and what the server said. */
+.dialogForm + .dialogForm {
+  margin-top: var(--space-4);
+}
+
 .dialogNotes {
   display: flex;
   flex-direction: column;

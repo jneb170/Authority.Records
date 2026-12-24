@@ -248,11 +248,12 @@ export function AddedFieldsScreen() {
         />
       )}
       <ConfirmDialog
-        isOpen={open?.kind === 'delete' && chosen !== undefined}
-        title={`Delete “${chosen?.name ?? ''}” for good?`}
+        isOpen={open?.kind === 'delete'}
+        // The field as it was asked about: one changed meanwhile is refused, not deleted unseen.
+        title={`Delete “${opened?.name ?? ''}” for good?`}
         confirmLabel="Delete"
         onCancel={() => setOpen(undefined)}
-        onConfirm={() => chosen && void remove(chosen)}
+        onConfirm={() => opened && void remove(opened)}
       >
         Nothing brings it back, and its name can be used again. No report has an answer in it. To keep it for later,
         switch it off instead.

@@ -350,7 +350,7 @@ public sealed class SetAddedFieldOrderHandler(IApplicationDbContext db, ITenantP
         var agencyId = await AddedFieldStore.AgencyAsync(db, tenant, cancellationToken);
         var fields = await AddedFieldStore.InOrder(db, agencyId).ToListAsync(cancellationToken);
         if (!fields.Select(f => f.Id).ToHashSet().SetEquals(request.FieldIds))
-            throw new RecordVersionConflictException("list of added fields", "A field was added or deleted after you opened the list. Reload it, then put it in order again.");
+            throw new RecordVersionConflictException("list of added fields", "A field was added or deleted since the list was read. Look at the order as it is now, then save it again.");
         AddedField.PutInOrder(fields, request.FieldIds);
         await AddedFieldStore.SaveAsync(db, cancellationToken);
         return await AddedFieldStore.ListAsync(db, agencyId, cancellationToken);

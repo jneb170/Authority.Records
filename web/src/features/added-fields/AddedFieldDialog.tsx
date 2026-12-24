@@ -52,6 +52,7 @@ export interface AddedFieldDialogProps {
 
 export function AddedFieldDialog({ field, roles, onCancel, onChangedMeanwhile, onSaved }: AddedFieldDialogProps) {
   const noteId = useId();
+  const formId = useId();
   const previewId = useId();
   const form = useRef<HTMLFormElement>(null);
   const focusFirstInvalid = useFocusFirstInvalid(form);
@@ -117,7 +118,7 @@ export function AddedFieldDialog({ field, roles, onCancel, onChangedMeanwhile, o
         onCancel={cancel}
         describedBy={noteId}
       >
-        <form ref={form} onSubmit={submit} noValidate className={styles.dialogForm}>
+        <form id={formId} ref={form} onSubmit={submit} noValidate className={styles.dialogForm}>
           <div id={noteId} className={styles.dialogNotes}>
             <p className={styles.note}>
               {field
@@ -202,6 +203,9 @@ export function AddedFieldDialog({ field, roles, onCancel, onChangedMeanwhile, o
             value={draft.prints ? 'yes' : 'no'}
             onChange={(prints) => set({ prints: prints === 'yes' })}
           />
+        </form>
+        {/* Outside the form: Enter on an answer that is only being tried must not save the field. */}
+        <div className={styles.dialogForm}>
           {notYet(draft).map((line) => (
             <p key={line} className={styles.note}>
               {line}
@@ -242,15 +246,15 @@ export function AddedFieldDialog({ field, roles, onCancel, onChangedMeanwhile, o
             problem !== undefined &&
             code !== addedFieldCodes.builtInName && <ProblemMessage error={problem} action="Could not save the field" />
           )}
-          <div className={styles.dialogActions}>
-            <Button onPress={cancel} isDisabled={busy}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" isPending={busy}>
-              {field ? 'Save' : 'Save, switched off'}
-            </Button>
-          </div>
-        </form>
+        </div>
+        <div className={styles.dialogActions}>
+          <Button onPress={cancel} isDisabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} variant="primary" isPending={busy}>
+            {field ? 'Save' : 'Save, switched off'}
+          </Button>
+        </div>
       </FormDialog>
       <ConfirmDialog
         isOpen={asking === 'built-in'}
