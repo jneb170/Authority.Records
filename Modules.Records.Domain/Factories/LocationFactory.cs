@@ -2,9 +2,16 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Domain.Factories;
 
-/// <summary>Creates locations for the master location index.</summary>
+/// <summary>
+/// The one way to make a location for the master location index: the aggregate's constructor is not public, so every location
+/// meets its kind's rules (<see cref="Common.LocationRules"/>) from the start.
+/// </summary>
 public sealed class LocationFactory
 {
+    /// <summary>A location of any kind.</summary>
+    public Location Create(Guid jurisdictionId, LocationContent content) => new(jurisdictionId, content);
+
+    /// <summary>A street address from its first fields.</summary>
     public Location Create(
         Guid jurisdictionId,
         string streetAddress,
@@ -21,6 +28,21 @@ public sealed class LocationFactory
         string? commonPlaceName = null,
         string? comments = null,
         string? address = null)
-        => new(jurisdictionId, streetAddress, city, streetNumber, preDirectionId, streetTypeId,
-            postDirectionId, stateId, countryId, zip, aptSuite, coordinates, commonPlaceName, comments, address);
+        => Create(jurisdictionId, new LocationContent
+        {
+            StreetNumber = streetNumber,
+            PreDirectionId = preDirectionId,
+            StreetAddress = streetAddress,
+            StreetTypeId = streetTypeId,
+            PostDirectionId = postDirectionId,
+            AptSuite = aptSuite,
+            City = city,
+            StateId = stateId,
+            CountryId = countryId,
+            Zip = zip,
+            Coordinates = coordinates,
+            PlaceNames = commonPlaceName is null ? [] : [commonPlaceName],
+            Comments = comments,
+            Address = address,
+        });
 }

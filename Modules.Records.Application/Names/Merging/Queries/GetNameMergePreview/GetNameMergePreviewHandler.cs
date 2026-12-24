@@ -219,11 +219,7 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
         var addresses = await _db.LocationReadModels
             .AsNoTracking()
             .Where(l => locationIds.Contains(l.Id))
-            .Select(l => new { l.Id, l.RecordNumber, l.Address, l.StreetNumber, l.StreetAddress, l.City })
-            .ToDictionaryAsync(
-                l => l.Id,
-                l => l.Address ?? $"{l.StreetNumber} {l.StreetAddress}, {l.City}".Trim(),
-                cancellationToken);
+            .ToDictionaryAsync(l => l.Id, l => LocationAddressText.Format(l) ?? $"#{l.RecordNumber}", cancellationToken);
 
         return differing.Select(x => new NameMergeFieldDto(
                 x.Field.Key,

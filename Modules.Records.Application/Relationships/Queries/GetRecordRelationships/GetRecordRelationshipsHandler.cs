@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Release.Pseudonyms;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -562,12 +563,22 @@ public sealed class GetRecordRelationshipsHandler(
     private static string BuildLocationTitle(LocationReadModel location) =>
         !string.IsNullOrWhiteSpace(location.CommonPlaceName)
             ? location.CommonPlaceName
-            : !string.IsNullOrWhiteSpace(location.Address)
-                ? location.Address
-                : $"{location.StreetAddress}, {location.City}";
+            : LocationAddressText.PlaceLabel(location) is { } place
+                ? place
+                : !string.IsNullOrWhiteSpace(location.Address)
+                    ? location.Address
+                    : $"{location.StreetAddress}, {location.City}";
 
     private static string? BuildLocationSubtitle(LocationReadModel location)
     {
+        // A place that is not a street address (roadmap 1.12): what the title leaves out of its name, description, streets and address.
+        if (location.Kind != LocationKinds.Address)
+        {
+            var title = BuildLocationTitle(location);
+            var rest = new[] { LocationAddressText.PlaceLabel(location), LocationAddressText.PlaceDetail(location) }.Where(t => t is not null && t != title);
+            return NullIfWhiteSpace(string.Join(", ", rest)) ?? NullIfWhiteSpace(location.City);
+        }
+
         var address = !string.IsNullOrWhiteSpace(location.Address)
             ? location.Address
             : $"{location.StreetAddress}, {location.City}";

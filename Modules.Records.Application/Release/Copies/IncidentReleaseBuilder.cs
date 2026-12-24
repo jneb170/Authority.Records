@@ -63,6 +63,12 @@ public sealed record ReleaseElement(
     /// </summary>
     internal string? WithheldUnder { get; init; }
 
+    /// <summary>
+    /// Where an address given as text is plainly a street or its city (<see cref="AddressLines.PlainStretches"/>). There a word of a
+    /// protected person's name is the street's or the city's, and withholding it would tell the word (roadmap 1.12).
+    /// </summary>
+    internal IReadOnlyList<(int Start, int End)> PlainStretches { get; init; } = [];
+
     public ReleaseElementFacts Facts => new(Key, Protection, IsFreeText, Value?.Length ?? 0, Fingerprint, ConfirmationKey, WithheldUnder);
 }
 
@@ -253,7 +259,7 @@ public sealed class IncidentReleaseBuilder(
 
         // Free text: the spans the system withholds whatever the clerk decides (D15), then every fingerprint.
         var finished = elements.Select(e => e.IsFreeText && e.Value is { } text
-                ? e with { MandatorySpans = ReleaseSpanFinder.Find(text, p.State, protections.Terms, protections.Identifiers) }
+                ? e with { MandatorySpans = SpansOf(text, e.PlainStretches, p.State, protections) }
                 : e)
             .Select(e => e with { Fingerprint = FingerprintOf(e) })
             .ToList();
@@ -270,6 +276,17 @@ public sealed class IncidentReleaseBuilder(
 
         return new ReleaseBuild(incident.Id, incident.RecordNumber, number, finished, protections.Refusal,
             confirmations, protections.HasDeceased, protections.NamesOrders, withholdsUnseen);
+    }
+
+    /// <summary>What the system withholds of a text; in its <paramref name="plain"/> stretches, no word that is only part of a name.</summary>
+    private static IReadOnlyList<ReleaseSpan> SpansOf(string text, IReadOnlyList<(int Start, int End)> plain, StateProfile state, ReleaseProtections protections)
+    {
+        var spans = ReleaseSpanFinder.Find(text, state, protections.Terms, protections.Identifiers);
+        bool IsInPlain(ReleaseSpan span) => plain.Any(p => p.Start <= span.Start && span.End <= p.End);
+        return spans.Any(IsInPlain)
+            ? ReleaseSpanFinder.Merge(spans.Where(s => !IsInPlain(s))
+                .Concat(ReleaseSpanFinder.Find(text, state, protections.TermsButNameWords, protections.Identifiers)))
+            : spans;
     }
 
     private static ReleaseElement Plain(string key, string section, string label, string? value, bool basic,
@@ -300,16 +317,36 @@ public sealed class IncidentReleaseBuilder(
         if (protections.HasProtectedPerson && !p.Can(Permissions.RecordsRead))
             return Unreadable("incident.location", OffenseReport, "Location", basic: true);
 
-        var street = LocationAddressFormatter.StreetLine(location);
+        // A copy gives the street or streets and the city, never a place's name, its description or its coordinates (roadmap 1.12,
+        // D24), unless they are all that says where it was: that is text somebody typed, so the clerk reads and decides it.
+        var street = location.Streets ?? LocationAddressFormatter.StreetLine(location);
+        var place = LocationAddressFormatter.PlaceText(location);
         // D14: withheld at a protected person's recorded address; otherwise confirmed by the clerk when anyone is protected.
-        if (protections.IsProtectedAddress(locationId, street, out var under))
+        // A place's one-line address is not printed, but it tells whose address the place is.
+        string[] lines = location.Kind == LocationKinds.Address ? [street] : [street, .. place is null ? [] : new[] { place }, .. AddressLines.Of(location.Address)];
+        string? under = null;
+        if (lines.Any(line => protections.IsProtectedAddress(locationId, line, out under)))
             return Plain("incident.location", OffenseReport, "Location", null, basic: true, ReleaseProtection.Withheld,
                 note: "The incident location is a protected person's recorded address.", withheldUnder: under);
+        if (street.Length == 0)
+        {
+            var (text, city) = (LocationAddressFormatter.ShortAddress(location), location.City?.Trim() ?? string.Empty);
+            return new ReleaseElement("incident.location", OffenseReport, "Location", text,
+                IsFreeText: true, IsBasic: true, StartsUndecidedInBasic: true,
+                protections.HasProtectedPerson ? ReleaseProtection.NeedsLocationConfirmation : ReleaseProtection.None,
+                protections.HasProtectedPerson ? protections.LocationConfirmationKey(locationId) : null,
+                protections.HasProtectedPerson
+                    ? "A protected person is on this report, and this place has no street: confirm the location is not their residence or a shelter."
+                    : "This place has no street. Read its name or description before you include it.",
+                [])
+            { PlainStretches = city.Length > 0 ? [(text.Length - city.Length, text.Length)] : [] };
+        }
+        var address = Join(", ", street, location.City);
         return protections.HasProtectedPerson
-            ? Plain("incident.location", OffenseReport, "Location", $"{street}, {location.City}", basic: true,
+            ? Plain("incident.location", OffenseReport, "Location", address, basic: true,
                 ReleaseProtection.NeedsLocationConfirmation, protections.LocationConfirmationKey(locationId),
                 "A protected person is on this report: confirm the location is not their residence or a shelter.")
-            : Plain("incident.location", OffenseReport, "Location", $"{street}, {location.City}", basic: true);
+            : Plain("incident.location", OffenseReport, "Location", address, basic: true);
     }
 
     private async Task<ReleaseElement> OffensesAsync(Guid incidentId, ReportPrinter p, CancellationToken cancellationToken)
@@ -368,9 +405,16 @@ public sealed class IncidentReleaseBuilder(
                 basic: isComplainant, identifying.Item1, identifying.Item2, identifying.Item3));
             elements.Add(Plain($"{key}.dob", Persons, $"{label}, date of birth", ReportPrinter.Date(s?.DateOfBirth) is { Length: > 0 } dob ? dob : "Not recorded",
                 basic: false, identifying.Item1, identifying.Item2, identifying.Item3));
+            // An address can lead with words somebody typed about the place (roadmap 1.12: "Trailer behind Rhea's shop"), which can name
+            // anyone on the report: that is text, whose names the copy withholds and the rest of which the clerk reads.
             elements.Add(Plain($"{key}.contact", Persons, $"{label}, address and phone",
                 Join("; ", s?.Address, s?.Phone is null ? null : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)) is { Length: > 0 } contact ? contact : "Not recorded",
-                basic: false, identifying.Item1, identifying.Item2, identifying.Item3));
+                basic: false, identifying.Item1, identifying.Item2, identifying.Item3) with
+                {
+                    IsFreeText = identifying.Item1 != ReleaseProtection.Withheld && AddressLines.MayHoldTypedText(s?.Address),
+                    // The address is trimmed and comes first in the value, so its stretches stand where they do in it.
+                    PlainStretches = AddressLines.PlainStretches(s?.Address?.Trim()),
+                });
         }
         return elements;
     }
@@ -520,6 +564,12 @@ internal sealed class ReleaseProtections
     /// <summary>The arrests on the report now, whatever the caller can open, but for those that are held for a court order.</summary>
     public List<Guid> ArrestsOnReport { get; } = [];
     public List<ProtectedTerm> Terms { get; } = [];
+
+    /// <summary>
+    /// <see cref="Terms"/> without the words that are only part of a name (a surname or a first name alone): what still finds a person
+    /// in a street or a city, where such a word is the street's or the city's.
+    /// </summary>
+    public List<ProtectedTerm> TermsButNameWords { get; } = [];
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];
     public string? Refusal { get; private set; }
@@ -927,8 +977,11 @@ internal sealed class ReleaseProtections
         var addresses = new Dictionary<Guid, string?>();
         void ProtectAddress(string address, string? under)
         {
-            result.AddTerms([StreetPart(address)], null, under);
-            Protect(result._protectedStreetLines, NormaliseStreet(StreetPart(address)), under);
+            foreach (var line in AddressLines.Of(address))
+            {
+                result.AddTerms([line], null, under);
+                Protect(result._protectedStreetLines, NormaliseStreet(line), under);
+            }
         }
         void ProtectAddresses(ReleaseDecideReads.SnapshotFacts snapshot, string? under)
         {
@@ -1016,10 +1069,12 @@ internal sealed class ReleaseProtections
             foreach (var location in name.AddressLocationIds)
                 Protect(addresses, location, under);
         }
+        // The record itself, whatever its text: a home with no words that find it ("Trailer behind the barn") has no line below.
+        foreach (var (location, under) in addresses)
+            Protect(result._protectedAddressIds, location, under);
         foreach (var address in await ReleaseDecideReads.StreetLinesAsync(db, access, addresses.Keys.ToList(), cancellationToken))
         {
             var under = addresses[address.Id];
-            Protect(result._protectedAddressIds, address.Id, under);
             Protect(result._protectedStreetLines, NormaliseStreet(address.StreetLine), under);
             result.AddTerms([address.StreetLine], null, under);
         }
@@ -1246,27 +1301,39 @@ internal sealed class ReleaseProtections
         return Age.Unknown;
     }
 
-    private void AddPersonTerms(string? last, string? first, string? middle, string? pseudonym, string? under = null) =>
-        AddTerms([last, first, middle, Full(first, middle, last), Full(first, null, last)], pseudonym, under);
+    private void AddPersonTerms(string? last, string? first, string? middle, string? pseudonym, string? under = null)
+    {
+        Terms.AddRange(TermsOf([last, first, middle], pseudonym, under));
+        AddTerms([Full(first, middle, last), Full(first, null, last)], pseudonym, under);
+    }
 
     private void AddTerms(IEnumerable<string?> values, string? pseudonym, string? under = null)
     {
-        foreach (var value in values.Where(v => !string.IsNullOrWhiteSpace(v)))
-            Terms.Add(new ProtectedTerm(value!.Trim(), IsPhone: false, pseudonym, WithheldUnder: under));
+        foreach (var term in TermsOf(values, pseudonym, under))
+            Add(term);
+    }
+
+    private static IEnumerable<ProtectedTerm> TermsOf(IEnumerable<string?> values, string? pseudonym, string? under) =>
+        values.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => new ProtectedTerm(v!.Trim(), IsPhone: false, pseudonym, WithheldUnder: under));
+
+    private void Add(ProtectedTerm term)
+    {
+        Terms.Add(term);
+        TermsButNameWords.Add(term);
     }
 
     /// <summary>A date of birth, found whole in its numeric and written forms (<see cref="ProtectedTerm.IsDate"/>).</summary>
     private void AddBirth(DateTime? birth, string? under)
     {
         if (birth is { } date)
-            Terms.Add(new ProtectedTerm(date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            Add(new ProtectedTerm(date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                 IsPhone: false, null, IsDate: true, WithheldUnder: under));
     }
 
     private void AddPhone(string? phone, string? under)
     {
         if (!string.IsNullOrWhiteSpace(phone))
-            Terms.Add(new ProtectedTerm(phone.Trim(), IsPhone: true, null, WithheldUnder: under));
+            Add(new ProtectedTerm(phone.Trim(), IsPhone: true, null, WithheldUnder: under));
     }
 
     private void AddIdentifier(string? value, ReleaseSpanKind kind)
@@ -1279,9 +1346,6 @@ internal sealed class ReleaseProtections
         string.IsNullOrWhiteSpace(last) || string.IsNullOrWhiteSpace(first)
             ? null
             : string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
-
-    /// <summary>The street part of an address as the report copied it ("4418 Larkspur Ln, Austin, TX" → "4418 Larkspur Ln").</summary>
-    private static string StreetPart(string address) => address.Split(',')[0].Trim();
 
     /// <summary>Somebody by every name and date of birth the records give them.</summary>
     private sealed record NamedPerson(IReadOnlyList<(string? Last, string? First)> Names, IReadOnlyList<DateTime?> Births)
@@ -1502,6 +1566,11 @@ internal static class ReleaseDecideReads
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// How each location is written, for finding it in text and comparing it with another: its street line, or an intersection's
+    /// streets, and the names, description or coordinates of a place that is known by those (roadmap 1.12). A location can have
+    /// several.
+    /// </summary>
     public static async Task<IReadOnlyList<(Guid Id, string StreetLine)>> StreetLinesAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> locationIds, CancellationToken cancellationToken)
     {
@@ -1509,10 +1578,44 @@ internal static class ReleaseDecideReads
             return [];
         var rows = await db.Locations.AsNoTracking().ReadToDecide(access)
             .Where(l => locationIds.Contains(l.Id))
-            .Select(l => new { l.Id, l.StreetNumber, l.StreetAddress })
+            .Select(l => new
+            {
+                l.Id, l.JurisdictionId, l.Kind, l.StreetNumber, l.PreDirectionId, l.StreetAddress, l.StreetTypeId, l.PostDirectionId, l.CrossStreetName,
+                l.Address, l.City, l.CommonPlaceName, l.PlaceDescription, l.Coordinates,
+                OtherNames = l.PlaceNames.Where(n => n.SortOrder > 0).Select(n => n.Name).ToList(),
+            })
             .ToListAsync(cancellationToken);
-        return rows.Select(l => (l.Id, string.Join(' ', new[] { l.StreetNumber, l.StreetAddress }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()))))
-            .Where(l => l.Item2.Length > 0)
+        if (rows.Count == 0)
+            return [];
+        var labelOf = await LocationAddressFormatter.LabelsAsync(
+            db, rows[0].JurisdictionId, rows.SelectMany(l => new[] { l.PreDirectionId, l.StreetTypeId, l.PostDirectionId }), cancellationToken);
+        return rows.SelectMany(l =>
+            {
+                var street = LocationAddressFormatter.Intersection(
+                    string.Join(' ', new[] { l.StreetNumber, l.StreetAddress }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim())),
+                    l.CrossStreetName);
+                // With the direction and the street type its picklists give, as a print writes it: "100 N Larkspur Ln".
+                var written = LocationAddressFormatter.StreetLine(
+                    l.StreetNumber, labelOf(l.PreDirectionId), l.StreetAddress, labelOf(l.StreetTypeId), labelOf(l.PostDirectionId));
+                IEnumerable<string?> lines = l.Kind switch
+                {
+                    LocationKinds.Address => [street, written],
+                    // Its one-line address, which the server writes, has the street types that the names alone lack.
+                    LocationKinds.Intersection => [street, l.Address?.Split(',')[0]],
+                    LocationKinds.NamedPlace => [street, written, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City)],
+                    LocationKinds.DescribedPlace =>
+                        [street, written, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City)],
+                    _ => [l.Coordinates, .. OneLine(l.Address, l.City)],
+                };
+                // "Trailer" finds nothing alone, and would be withheld wherever a text says it.
+                return lines.Where(line => !string.IsNullOrWhiteSpace(line))
+                    .Select(line => AddressLines.TellsAPlace(line!) ? line!.Trim() : $"{line!.Trim()}, {l.City}".TrimEnd(',', ' '))
+                    .Where(line => AddressLines.TellsAPlace(line)).Distinct().Select(line => (l.Id, line));
+            })
             .ToList();
+
+        // The street of a place whose record gives it only in its one-line address; its city alone says nothing.
+        static IEnumerable<string> OneLine(string? address, string city) => AddressLines.Of(address).Where(line =>
+            city.Trim().Length == 0 ? AddressLines.IsStreet(line) : !string.Equals(line, city.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 }
