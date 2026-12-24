@@ -618,6 +618,12 @@ internal sealed class ReleaseProtections
     /// A.B. is a Garcia.
     /// </summary>
     private readonly HashSet<string> _wordsOfOthers = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The same of the people and officers of a record that was deleted, taken off the report or is held for a court order. The copy has no
+    /// part for them, but the text can still name them, so the word is withheld without the pseudonym (<see cref="ProtectedTerm.IsShared"/>).
+    /// </summary>
+    private readonly HashSet<string> _wordsOfFormer = new(StringComparer.Ordinal);
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];
     public string? Refusal { get; private set; }
@@ -1035,29 +1041,34 @@ internal sealed class ReleaseProtections
             ? (null, nondisclosure)
             : (pseudonymOf.GetValueOrDefault(person), null);
 
-        // Everybody else whose name is on the copy or can be in its text, by the entries that stand: a record that was deleted or taken off
-        // the report puts nobody on it. Not one who can be a protected person under another name record, nor the person of a record that is
-        // held, whose own names are withheld below.
+        // Everybody else whose name is on the copy or can be in its text: by the entries that stand, and apart from them by a record that was
+        // deleted, taken off the report or is held. Not one who can be a protected person under another name record, nor the person of a record
+        // that is held, whose own names are withheld below.
         var standing = arrests.Where(a => !a.IsDeleted && arrestIds.Contains(a.Id)).Select(a => a.Id)
             .Concat(citations.Where(c => !c.IsDeleted).Select(c => c.Id)).Except(held).ToHashSet();
         var ofRecords = arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, NameId: c.DefendantNameId))).ToList();
         var ofHeld = ofRecords.Where(r => held.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>().Select(Person).ToHashSet();
         var guarded = guardOf.Where(g => g.Value != Guard.None).Select(g => Named(g.Key)).ToList();
-        var others = involvements.Select(x => x.NameId)
-            .Concat(onRecords.Where(x => standing.Contains(x.OwnerId)).Select(x => x.NameId))
-            .Concat(ofRecords.Where(r => standing.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>())
-            .Select(Person).Distinct()
-            .Where(person => guardOf.GetValueOrDefault(person) == Guard.None && !ofHeld.Contains(person)).Select(Named)
-            .Concat(unnamed.Where(a => standing.Contains(a.Id) && !unnamedNondisclosed.Contains(a.Id)).Select(a => a.Person))
-            .Concat(citations.Where(c => c.DefendantNameId is null && standing.Contains(c.Id) && !nondisclosedRecords.Contains(c.Id))
-                .Select(c => citationSnapshots.GetValueOrDefault(c.Id)).OfType<ReleaseDecideReads.SnapshotFacts>().Select(Copy));
-        result._wordsOfOthers.UnionWith(others.Where(other => !guarded.Any(other.CanBe)).SelectMany(other => other.Names)
-            .SelectMany(n => new[] { n.Last, n.First, n.Middle }).SelectMany(Printing.PrintPseudonyms.Words));
+        IEnumerable<string> WordsOfOthers(IEnumerable<Guid> entries, Func<Guid, bool> counts) =>
+            entries.Concat(onRecords.Where(x => counts(x.OwnerId)).Select(x => x.NameId))
+                .Concat(ofRecords.Where(r => counts(r.Id)).Select(r => r.NameId).OfType<Guid>())
+                .Select(Person).Distinct()
+                .Where(person => guardOf.GetValueOrDefault(person) == Guard.None && !ofHeld.Contains(person)).Select(Named)
+                .Concat(unnamed.Where(a => counts(a.Id) && !unnamedNondisclosed.Contains(a.Id)).Select(a => a.Person))
+                .Concat(citations.Where(c => c.DefendantNameId is null && counts(c.Id) && !nondisclosedRecords.Contains(c.Id))
+                    .Select(c => citationSnapshots.GetValueOrDefault(c.Id)).OfType<ReleaseDecideReads.SnapshotFacts>().Select(Copy))
+                .Where(other => !guarded.Any(other.CanBe)).SelectMany(other => other.Names)
+                .SelectMany(n => new[] { n.Last, n.First, n.Middle }).SelectMany(Printing.PrintPseudonyms.Words);
+        result._wordsOfOthers.UnionWith(WordsOfOthers(involvements.Select(x => x.NameId), standing.Contains));
+        result._wordsOfFormer.UnionWith(WordsOfOthers([], id => !standing.Contains(id)));
         if (writers is not null)
         {
-            var officers = await db.OfficersOfRecord.AsNoTracking().Where(o => o.OwnerId == incidentId || standing.Contains(o.OwnerId))
-                .Select(o => o.Name).ToListAsync(cancellationToken);
-            result._wordsOfOthers.UnionWith(officers.Concat(writers).SelectMany(Printing.PrintPseudonyms.Words));
+            var officers = await db.OfficersOfRecord.AsNoTracking().Where(o => o.OwnerId == incidentId || recordIds.Contains(o.OwnerId))
+                .Select(o => new { o.OwnerId, o.Name }).ToListAsync(cancellationToken);
+            foreach (var officer in officers)
+                (officer.OwnerId == incidentId || standing.Contains(officer.OwnerId) ? result._wordsOfOthers : result._wordsOfFormer)
+                    .UnionWith(Printing.PrintPseudonyms.Words(officer.Name));
+            result._wordsOfOthers.UnionWith(writers.SelectMany(Printing.PrintPseudonyms.Words));
         }
 
         // ---- The protection applied to every involvement of a protected person, whatever its role ----
@@ -1391,7 +1402,8 @@ internal sealed class ReleaseProtections
     /// <summary>
     /// The name whole, each part of it, and the words of a compound part (<see cref="Printing.PrintPseudonyms.WordsWithin"/>, which the internal
     /// prints replace), in any case though one can be an ordinary word ("White"), as a name of one word is. Not a word that somebody else on
-    /// the report has too (<see cref="_wordsOfOthers"/>), but for a name of one word with a hyphen, each part of which the finder looks for.
+    /// the report has too (<see cref="_wordsOfOthers"/>), but for a name of one word with a hyphen, each part of which the finder looks for; it is
+    /// found all the same beside the rest of the name (<see cref="ShortForms"/>).
     /// </summary>
     /// <param name="nameType">A business is only its whole name: "house" does not say that it is Harbor House.</param>
     private void AddPersonTerms(string? nameType, string? last, string? first, string? middle, string? pseudonym, string? under = null)
@@ -1399,13 +1411,39 @@ internal sealed class ReleaseProtections
         string?[] parts = [last, first, middle];
         var within = TermsOf(parts.SelectMany(Printing.PrintPseudonyms.WordsWithin), pseudonym, under).ToList();
         _wordsWithinNames.AddRange(within);
-        var words = TermsOf(parts, pseudonym, under)
-            .Concat(within.Where(word => nameType != NameTypes.Business && !_wordsOfOthers.Contains(word.Text))).ToList();
-        var whole = TermsOf([Full(first, middle, last), Full(first, null, last)], pseudonym, under).ToList();
+        var isPerson = nameType != NameTypes.Business;
+        var words = TermsOf(parts, pseudonym, under).Concat(within.Where(word => isPerson && !_wordsOfOthers.Contains(word.Text))
+            .Select(word => _wordsOfFormer.Contains(word.Text) ? word with { Replacement = null, IsShared = true } : word)).ToList();
+        var whole = TermsOf([Full(first, middle, last), Full(first, null, last)], pseudonym, under)
+            .Concat(isPerson ? ShortForms(last, first, middle).Select(form => new ProtectedTerm(form.Text, IsPhone: false, pseudonym, form.IsExact, WithheldUnder: under)) : [])
+            .ToList();
         Terms.AddRange(words.Concat(whole));
         NameWords.AddRange(words);
         // Surname first too ("Ventana Marisol"): in any other text its two words are found by themselves.
         WholeNames.AddRange(whole.Concat(TermsOf([Full(last, first, middle), Full(last, null, first)], pseudonym, under)));
+    }
+
+    /// <summary>
+    /// What a compound name is shortened to that still says whose it is, whoever else has one of its words: "Maria Garcia", "Maria E. Garcia"
+    /// and "Garcia, Maria" of Maria Elena Garcia Lopez, and "Garcia-Lopez" (exact: its parts are not looked for by themselves).
+    /// </summary>
+    private static IEnumerable<(string Text, bool IsExact)> ShortForms(string? last, string? first, string? middle)
+    {
+        List<string?> lasts = [last, .. Printing.PrintPseudonyms.WordsWithin(last)], firsts = [first, .. Printing.PrintPseudonyms.WordsWithin(first)];
+        if (lasts.Count > 1)
+            yield return (string.Join('-', Printing.PrintPseudonyms.Words(last)), true);
+        if (lasts.Count < 2 && firsts.Count < 2)
+            yield break;
+        string?[] middles = string.IsNullOrWhiteSpace(middle) ? [null] : [null, middle, middle.Trim()[..1]];
+        foreach (var surname in lasts)
+            foreach (var given in firsts)
+            {
+                foreach (var between in middles)
+                    if (Full(given, between, surname) is { } name)
+                        yield return (name, false);
+                if (Full(surname, null, given) is { } reversed)
+                    yield return (reversed, false);
+            }
     }
 
     private void AddTerms(IEnumerable<string?> values, string? pseudonym, string? under = null)

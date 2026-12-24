@@ -358,6 +358,10 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("1123\u201345\u20136789")]
     [InlineData("123\u201345\u201367890")]
     [InlineData("123 -- 45 -- 6789")]
+    [InlineData("26-00345 - 1430 hours")] // a case number and a time
+    [InlineData("10234 \u2013 2230")]
+    [InlineData("75201 - 2014")]
+    [InlineData("214 - 100345")]
     [InlineData("2024\u20132026")]
     public void Another_number_with_a_dash_in_it_is_not_taken_for_a_social_security_number(string written) =>
         Assert.Equal($"See {written} there.", Redact($"See {written} there."));

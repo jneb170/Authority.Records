@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -892,8 +893,8 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
 
     /// <summary>
     /// A word of a protected person's compound name says who they are by itself ("Ms. Garcia" of Garcia Lopez), so it is withheld as the
-    /// internal prints replace it: in any case, also where it is an ordinary word, as a name of one word is. A particle ("de la", "Santa")
-    /// and a word of three letters are not.
+    /// internal prints replace it: in any case, also where it is an ordinary word, as a name of one word is. A particle ("de la", "Santa"),
+    /// a word of three letters and what stands in the place of a name ("Baby Girl") are not.
     /// </summary>
     [Theory]
     [InlineData("Garcia Lopez", "Juniper", "Ms. Garcia called. LOPEZ's bike, or lopez-garcia's, was gone.", "Garcia|LOPEZ|lopez|garcia")]
@@ -902,6 +903,8 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     [InlineData("Santa Cruz", "Juniper", "He drove her to Santa Fe.", "")]
     [InlineData("Littlewren", "Mary Ann", "Mary said that Ann saw it.", "Mary")]
     [InlineData("White Eagle", "Juniper", "A white Ford left.", "white")]
+    [InlineData("Littlewren", "Baby Girl", "The baby slept beside a girl of six. Baby Girl Littlewren was well.", "Baby Girl Littlewren")]
+    [InlineData("Garcia Lopez", "Unknown White Female", "A white male told a female clerk about Garcia today. Nobody unknown to her came.", "Garcia")]
     public async Task A_word_of_a_protected_persons_compound_name_is_withheld_from_free_text(string last, string first, string text, string withheld)
     {
         var report = await ReportAsync((last, first, YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));
@@ -978,18 +981,23 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         var narrative = Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."));
 
         Assert.Equal(withheld.Split('|'), WithheldIn(narrative));
+        // The officer of a deleted arrest is not on the copy, but the text can name him: his word is not put down as the victim's.
+        Assert.Equal(who == "nobody" ? "A.B." : null, narrative.MandatorySpans.FirstOrDefault(s => s.Length == "Garcia".Length)?.Replacement);
+        Assert.Equal("A.B.", narrative.MandatorySpans[^1].Replacement);
         Assert.StartsWith($"Report\n{UserNames[UserA]}, ", narrative.Value, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// Somebody who is on the report only by a record that was deleted, taken off it or is held for a court order is nowhere on the copy: a word
-    /// of a protected person's name that they have too is withheld, as with nobody.
+    /// Somebody who is on the report only by a record that was deleted, taken off it or is held for a court order has no part on the copy: a word
+    /// of a protected person's name that they have too is withheld. The text can still name them, so it is not replaced by the pseudonym.
     /// </summary>
     [Theory]
     [InlineData("arrest", "", "Maria Garcia Lopez|Lopez")]
+    [InlineData("arrest", "with no name record", "Maria Garcia Lopez|Lopez")]
     [InlineData("arrest", "deleted", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
     [InlineData("arrest", "taken off", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
     [InlineData("citation", "", "Maria Garcia Lopez|Lopez")]
+    [InlineData("citation", "with no name record", "Maria Garcia Lopez|Lopez")]
     [InlineData("citation", "deleted", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
     [InlineData("witness on an arrest", "", "Maria Garcia Lopez|Lopez")]
     [InlineData("witness on an arrest", "deleted", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
@@ -1003,15 +1011,11 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         Guid recordId;
         if (on == "citation")
         {
-            var cited = await CreateNameAsync("Garcia", "John", Adult);
             await using var db = CreateDb();
-            var issued = DateTime.UtcNow.Date.AddDays(-3);
-            var citation = new Citation(JurisdictionId, AgencyA, "Speeding", issued, "CT-26-REL20");
-            citation.UpdateDetails("Speeding", issued, null, "CT-26-REL20", cited, new UserModificationContext(UserA));
-            db.Citations.Add(citation);
-            db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, report.IncidentId, citation.Id, UserA));
-            await db.SaveChangesAsync();
-            recordId = citation.Id;
+            var number = await Send(new CreateCitationCommand("Speeding", DateTime.UtcNow.Date.AddDays(-3),
+                [await db.Incidents.Where(i => i.Id == report.IncidentId).Select(i => i.RecordNumber).SingleAsync()], "CT-26-REL20",
+                DefendantNameId: await CreateNameAsync("Garcia", "John", Adult)));
+            recordId = await db.Citations.Where(c => c.RecordNumber == number).Select(c => c.Id).SingleAsync();
         }
         else if (on == "arrest")
             recordId = await ArrestAsync(report, Adult, "AR-26-REL21", "Garcia", "John");
@@ -1030,13 +1034,62 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
                 await db.Arrests.Where(a => a.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(a => a.PrimaryIncidentId, report.IncidentId));
                 await db.IncidentArrestLinks.Where(l => l.ArrestId == recordId).ExecuteDeleteAsync();
             }
+            if (since == "with no name record")
+            {
+                await db.Arrests.Where(a => a.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(a => a.NameId, (Guid?)null));
+                await db.Citations.Where(c => c.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(c => c.DefendantNameId, (Guid?)null));
+            }
             if (since == "deleted" && on == "citation")
                 await db.Citations.Where(c => c.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsDeleted, true));
             else if (since == "deleted")
                 await db.Arrests.Where(a => a.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(a => a.IsDeleted, true));
         }
 
-        Assert.Equal(withheld.Split('|'), WithheldIn(Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."))));
+        var narrative = Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."));
+
+        Assert.Equal(withheld.Split('|'), WithheldIn(narrative));
+        Assert.All(narrative.MandatorySpans, s => Assert.Equal(s.Length == "Garcia".Length ? null : "A.B.", s.Replacement));
+    }
+
+    /// <summary>
+    /// Beside the rest of the name a word is the protected person's own, whoever else has it: "[A.B.] Garcia" would print the surname beside
+    /// the pseudonym. The word by itself, and John Garcia's name, stay.
+    /// </summary>
+    [Theory]
+    [InlineData("Maria Garcia ran.", "Maria Garcia")]
+    [InlineData("Garcia, Maria ran.", "Garcia, Maria")]
+    [InlineData("Maria Elena Garcia ran, and Maria E. Garcia fell.", "Maria Elena Garcia|Maria E. Garcia")]
+    [InlineData("Maria Garcia-Lopez ran from the Garcia-Lopez home.", "Maria Garcia-Lopez|Garcia-Lopez")]
+    [InlineData("John Garcia ran. Ms. Garcia fell.", "")]
+    public async Task A_word_that_somebody_else_has_is_withheld_beside_the_rest_of_the_protected_persons_name(string text, string withheld)
+    {
+        var report = await ReportAsync(("Garcia Lopez", "Maria", Adult, "Victim"), ("Garcia", "John", Adult, "Suspect"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.LastOrBusinessName == "Garcia Lopez").ExecuteUpdateAsync(s => s.SetProperty(n => n.MiddleName, "Elena"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", text));
+
+        var narrative = Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."));
+
+        Assert.Equal(withheld.Split('|', StringSplitOptions.RemoveEmptyEntries), WithheldIn(narrative));
+        Assert.All(narrative.MandatorySpans, s => Assert.Equal("A.B.", s.Replacement));
+    }
+
+    /// <summary>The words of whoever is named on a held record are withheld, though they are on the report as well and nothing protects them there.</summary>
+    [Fact]
+    public async Task The_words_of_the_name_on_a_held_arrest_are_withheld_though_the_person_is_on_the_report_too()
+    {
+        var report = await ReportAsync(("Garcia Lopez", "Maria", Adult, "Witness"));
+        var held = await ArrestAsync(report, Adult, "AR-26-REL23", "Garcia Lopez", "Maria");
+        await using (var db = CreateDb())
+        {
+            var witness = await db.NameInvolvements.Where(x => x.Id == report.People[0]).Select(x => x.NameId).SingleAsync();
+            await db.Arrests.Where(a => a.Id == held).ExecuteUpdateAsync(s => s.SetProperty(a => a.NameId, witness));
+        }
+        await HoldForCourtOrderAsync(AuditSubjects.Arrest, held);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", "Ms. Garcia left."));
+
+        Assert.Equal(["Garcia"], WithheldIn(Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."))));
     }
 
     /// <summary>
