@@ -17,8 +17,8 @@ namespace Modules.Records.Application.Roles;
 /// <remarks>
 /// Roles are data (roadmap 1.3R PR 3a, R12's first step): the checks walk the agency's active roles, default and custom
 /// (<see cref="ActiveRoles"/>), not the code's list. A retired role grants nothing, and a key the agency does not have holds
-/// nothing. Until 1.3R PR 5b nobody holds a custom role: membership is still the Identity roles, which only the default keys
-/// are.
+/// nothing. Who holds a role is <see cref="IUserAgencyRoles"/>' to say: a custom one by an assignment only, since no custom key is an
+/// Identity role.
 /// </remarks>
 internal sealed class AgencyRolePermissions(
     IApplicationDbContextFactory contexts,

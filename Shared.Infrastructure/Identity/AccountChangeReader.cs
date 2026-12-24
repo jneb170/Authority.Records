@@ -20,6 +20,8 @@ public static class AccountActions
     public const string PasswordChangeFailed = "PasswordChangeFailed";
     public const string RoleGranted = "RoleGranted";
     public const string RoleRevoked = "RoleRevoked";
+    /// <summary>A dated role's last day set nearer (roadmap 1.3R, R11); one given is a <see cref="RoleGranted"/>, one stopped a <see cref="RoleRevoked"/>.</summary>
+    public const string RoleEnded = "RoleEnded";
     public const string RoleChanged = "RoleChanged";
     public const string ClaimChanged = "ClaimChanged";
     public const string AuthenticatorChanged = "AuthenticatorChanged";
@@ -57,7 +59,7 @@ public static class AccountActions
 /// after the change, so a membership removed in the same save still tells the agency it left. An account that is Super
 /// before and after belongs to no agency and is written once with neither, as its sign-ins are. A row about an agency
 /// goes to that agency, a row about a jurisdiction to each of its agencies, and a row about a role definition, or about
-/// anything with no agency, once with neither.
+/// anything with no agency, once with neither. A role given for dates (roadmap 1.3R PR 5b) goes to the agency it is given in alone.
 /// </para>
 /// </remarks>
 internal sealed class AccountChangeReader(
@@ -130,6 +132,7 @@ internal sealed class AccountChangeReader(
         var agencies = await AgenciesAsync(entries.Select(e => e.Entity switch
         {
             ApplicationUserAgency m => (Guid?)m.AgencyId,
+            RoleAssignment a => a.AgencyId,
             _ => null,
         }).OfType<Guid>(), cancellationToken);
 
@@ -139,7 +142,10 @@ internal sealed class AccountChangeReader(
                 changes.Add(change);
         }
 
-        var usersWithOtherChanges = changes.Where(c => c.Target == TargetKind.User).Select(c => c.TargetId!).ToHashSet(StringComparer.Ordinal);
+        // A role assigned for dates says who by its subjects, not its target: it goes to one agency only.
+        var usersWithOtherChanges = changes.Where(c => c.Target == TargetKind.User).Select(c => c.TargetId!)
+            .Concat(entries.Select(e => e.Entity).OfType<RoleAssignment>().Select(a => a.UserId))
+            .ToHashSet(StringComparer.Ordinal);
         foreach (var entry in entries.Where(e => e.Entity is ApplicationUser))
             changes.AddRange(await DescribeUserAsync(entry, signingIn, usersWithOtherChanges, cancellationToken));
 
@@ -379,6 +385,9 @@ internal sealed class AccountChangeReader(
                     AlsoTell: [membership.AgencyId]);
             }
 
+            case RoleAssignment assignment:
+                return Describe(entry, assignment, agencies);
+
             case Agency agency:
                 return await DescribeRecordAsync(entry, AccountActions.AgencyChanged, $"Agency {Text(agency.Code)}",
                     AuditSubject.ById(AuditSubjects.Agency, agency.Id), TargetKind.Agency, agency.Id.ToString(), cancellationToken);
@@ -405,6 +414,44 @@ internal sealed class AccountChangeReader(
                 // Fails closed: a table added to the accounts model later is recorded by name until it is described.
                 return new Change(AccountActions.AccountChanged, $"{entry.Metadata.ClrType.Name} {verb}.", [], TargetKind.None, null, "{}");
         }
+    }
+
+    /// <summary>
+    /// A role given for dates, its last day set nearer, or stopped (roadmap 1.3R, R24): the role by its key and the agency's name
+    /// for it, the dates, and the restricted access the request confirmed. For the assignment's own agency only: what somebody
+    /// holds in one agency is not another's to read.
+    /// </summary>
+    private Change Describe(EntityEntry entry, RoleAssignment assignment, IReadOnlyDictionary<Guid, (string Code, Guid JurisdictionId)> agencies)
+    {
+        var role = assignment.Note?.RoleName is { Length: > 0 } name && name != assignment.RoleKey
+            ? $"{assignment.RoleKey} (\"{Text(name)}\")"
+            : assignment.RoleKey;
+        var days = assignment.EndsOn is { } last
+            ? $"from {assignment.StartsOn:yyyy-MM-dd} to {last:yyyy-MM-dd}"
+            : $"from {assignment.StartsOn:yyyy-MM-dd}, with no last day";
+        var confirmed = assignment.Note?.Confirmed is { Count: > 0 } access ? $" Confirmed: {string.Join(", ", access)}." : "";
+        var code = agencies.TryGetValue(assignment.AgencyId, out var agency) ? Text(agency.Code) : assignment.AgencyId.ToString();
+        bool Set(string column) => entry.Property(column) is { IsModified: true, CurrentValue: not null };
+        var (action, message) = entry.State switch
+        {
+            EntityState.Added => (AccountActions.RoleGranted, $"Role {role} given in agency {code} {days}.{confirmed}"),
+            // Nothing deletes one: should anything, the row says so.
+            EntityState.Deleted => (AccountActions.RoleRevoked, $"Role {role} in agency {code}: its assignment {days} was deleted."),
+            _ when Set(nameof(RoleAssignment.CancelledAtUtc)) =>
+                (AccountActions.RoleRevoked, $"Role {role} in agency {code}, {days}, cancelled."),
+            _ when Set(nameof(RoleAssignment.RevokedAtUtc)) =>
+                (AccountActions.RoleRevoked, $"Role {role} in agency {code} revoked, from {assignment.StartsOn:yyyy-MM-dd}."),
+            _ => (AccountActions.RoleEnded, $"Role {role} in agency {code} now ends {assignment.EndsOn:yyyy-MM-dd}."),
+        };
+        return new Change(action, message, [UserSubject(assignment.UserId), AuditSubject.ById(AuditSubjects.Agency, assignment.AgencyId)],
+            TargetKind.None, null,
+            Serialize([
+                ("AssignmentId", assignment.Id), ("AgencyId", assignment.AgencyId), ("Role", assignment.RoleKey),
+                ("StartsOn", assignment.StartsOn), ("EndsOn", assignment.EndsOn),
+                ("EndedBefore", entry.State == EntityState.Modified ? entry.Property(nameof(RoleAssignment.EndsOn)).OriginalValue : null),
+                ("Confirmed", assignment.Note?.Confirmed),
+            ]),
+            AlsoTell: [assignment.AgencyId]);
     }
 
     /// <summary>An agency, a jurisdiction or a role definition: created, deleted, or which of its columns changed.</summary>

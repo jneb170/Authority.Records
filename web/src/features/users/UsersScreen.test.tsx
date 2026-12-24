@@ -357,8 +357,8 @@ describe('the users screen', () => {
     [
       'a reactivation of a user who holds more',
       'forbidden',
-      "This user's roles grant permissions you don't hold in their agencies, so you can't reactivate their account. " +
-        'Ask an administrator who holds them.',
+      "This user's roles grant permissions you don't hold in their agencies, or hold only until a date, so you can't " +
+        'reactivate their account. Ask an administrator who holds them.',
     ],
     ["a demo account's roles", 'DemoAccount', "A demo account's roles can't be changed while the demo is on."],
     // Roadmap 1.3 PR 7c: the separation of duties an agency enforces, and the owner's rulings of 13 December, about 16:09

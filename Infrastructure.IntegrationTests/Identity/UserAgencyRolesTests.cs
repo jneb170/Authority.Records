@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Tests.Roles;
 using Modules.Records.Domain.Common;
 using Shared.Infrastructure;
 using Shared.Infrastructure.Identity;
@@ -41,6 +42,7 @@ public sealed class UserAgencyRolesTests : IDisposable
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
         services.AddSingleton<IAgencyRolePermissions>(_roles);
+        services.AddSingleton<IUserOrganization>(new AgencyDays());
         services.AddScoped<IUserRoleStore, UserRoleStore>();
         services.AddScoped<IAgencyDirectory, AgencyDirectory>();
         _provider = services.BuildServiceProvider();
@@ -140,7 +142,7 @@ public sealed class UserAgencyRolesTests : IDisposable
         Assert.Equal([RoleNames.Records], all[clerk]);
         Assert.Empty(all[unknown]);
         Assert.Empty(roles.RolesOf(Agency, []));
-        // Standing roles have no dates (PR 5b adds the assignments, which do).
+        // Standing roles have no dates; those given for dates are RoleAssignmentTests'.
         Assert.Equal([RoleNames.Officer], roles.RolesOf(Agency, officer, new DateOnly(2020, 1, 1)));
     }
 

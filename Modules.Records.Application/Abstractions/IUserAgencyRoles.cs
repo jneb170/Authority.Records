@@ -15,8 +15,8 @@ namespace Modules.Records.Application.Abstractions;
 public interface IUserAgencyRoles
 {
     /// <summary>
-    /// The keys of the roles <paramref name="userId"/> holds in <paramref name="agencyId"/> today: their standing roles that are
-    /// active roles of the agency, in <see cref="IAgencyRolePermissions.ActiveRoles"/> order, after <see cref="RoleNames.Super"/>
+    /// The keys of the roles <paramref name="userId"/> holds in <paramref name="agencyId"/> today, the agency's day: their standing
+    /// roles and those assigned to them there for dates that hold today (roadmap 1.3R PR 5b) that are active roles of the agency, in <see cref="IAgencyRolePermissions.ActiveRoles"/> order, after <see cref="RoleNames.Super"/>
     /// for an account that holds it. None for a user who does not belong to the agency, and none for an unknown one. With no
     /// agency (<see cref="Guid.Empty"/>: a Super user, a jurisdiction administrator before their first agency, a session that may
     /// work in none) their standing roles, as stored. Whether the account is active is for the caller to ask.
@@ -24,10 +24,22 @@ public interface IUserAgencyRoles
     IReadOnlyList<string> RolesOf(Guid agencyId, Guid userId);
 
     /// <summary>
-    /// As <see cref="RolesOf(Guid, Guid)"/>, on the agency-local date <paramref name="on"/>. Standing roles have no dates, so
-    /// every date has today's answer until roadmap 1.3R PR 5b, whose assignments start and end.
+    /// As <see cref="RolesOf(Guid, Guid)"/>, on the agency-local date <paramref name="on"/>. Standing roles have no dates: every
+    /// date has today's.
     /// </summary>
     IReadOnlyList<string> RolesOf(Guid agencyId, Guid userId, DateOnly on);
+
+    /// <summary>
+    /// As <see cref="RolesOf(Guid, Guid)"/>, the roles they hold today and on every later day: not one assigned until a date. What
+    /// somebody may put into a role, which keeps it for good (D37 over time, R13).
+    /// </summary>
+    IReadOnlyList<string> RolesForGood(Guid agencyId, Guid userId);
+
+    /// <summary>
+    /// As <see cref="RolesOf(Guid, Guid)"/>, the roles they hold today or on any later day: one that starts next week too. Whose
+    /// role it is, when somebody changes a role they hold (R9, R24).
+    /// </summary>
+    IReadOnlyList<string> RolesNowOrLater(Guid agencyId, Guid userId);
 
     /// <summary>As <see cref="RolesOf(Guid, Guid)"/> for each of <paramref name="userIds"/>, read together: for a list of people.</summary>
     IReadOnlyDictionary<Guid, IReadOnlyList<string>> RolesOf(Guid agencyId, IReadOnlyCollection<Guid> userIds);
@@ -39,6 +51,10 @@ internal sealed class NoUserAgencyRoles : IUserAgencyRoles
     public IReadOnlyList<string> RolesOf(Guid agencyId, Guid userId) => [];
 
     public IReadOnlyList<string> RolesOf(Guid agencyId, Guid userId, DateOnly on) => [];
+
+    public IReadOnlyList<string> RolesForGood(Guid agencyId, Guid userId) => [];
+
+    public IReadOnlyList<string> RolesNowOrLater(Guid agencyId, Guid userId) => [];
 
     public IReadOnlyDictionary<Guid, IReadOnlyList<string>> RolesOf(Guid agencyId, IReadOnlyCollection<Guid> userIds)
         => userIds.Distinct().ToDictionary(id => id, _ => (IReadOnlyList<string>)[]);

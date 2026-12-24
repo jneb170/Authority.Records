@@ -45,6 +45,7 @@ public sealed class RoleSettingsTests : MasterIndexHarness
     {
         services.AddSingleton<IAgencyNameLookup, NoAgencyNames>();
         services.AddSingleton<IUserRoleStore, NoAccountsRoleStore>();
+        services.AddSingleton<IRoleAssignments, NoRoleAssignments>();
     }
 
     // ---- What the people of a role get ----

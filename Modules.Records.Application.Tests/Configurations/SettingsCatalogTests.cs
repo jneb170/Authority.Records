@@ -723,7 +723,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.OrganizationScope: return await Modules.Records.Application.Organization.OrganizationSettings.GetScopeAsync(db, agencyId, ct);
             // The separation checks read it (roadmap 1.3 PR 7c), with no user store needed for the mode.
             case ConfigurationKeys.UserAdminRestrictedMode:
-                return (await new Modules.Records.Application.Roles.SeparationOfDuties(db, new NoRoles(), new NoAccounts()).ReadAsync(agencyId, ct)).UserAdminRestrictedMode;
+                return (await new Modules.Records.Application.Roles.SeparationOfDuties(db, new NoRoles(), new NoAccounts(), new Roles.AgencyDays()).ReadAsync(agencyId, ct)).UserAdminRestrictedMode;
             case ConfigurationKeys.ReportApprovalRequired:
             {
                 var required = new List<string>();
