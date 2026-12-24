@@ -2914,6 +2914,17 @@ public static class SettingsCatalog
             Scope = SettingScope.System,
             DefaultFor = _ => null,
         },
+        new()
+        {
+            Key = ConfigurationKeys.AddedFieldsEnabled,
+            Area = SettingAreas.System,
+            Title = "Fields of the agency's own on incident reports",
+            Description = "Whether administrators can add fields to incident reports. Off until a public copy of a report can hold their " +
+                          "answers; on for the demo, which holds no real report.",
+            Kind = SettingKind.Text,
+            Scope = SettingScope.System,
+            DefaultFor = _ => AddedFields.AddedFieldsAvailability.Off,
+        },
     ];
 
     /// <summary>Holds a loosening until it takes effect (<see cref="SettingWaits"/>): when, then the value.</summary>

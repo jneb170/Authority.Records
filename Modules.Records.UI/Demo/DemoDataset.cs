@@ -222,6 +222,8 @@ internal static partial class DemoDataset
             // theirs only after the nightly reset.
             await DemoAttachments.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNarrativeTemplates.EnsureSafelyAsync(db, jurisdictionId, agencyId, logger);
+            // A field of the agency's own on its incidents (roadmap 4.11), and the switch that lets the demo alone have any.
+            await DemoAddedFields.EnsureSafelyAsync(db, jurisdictionId, agencyId, logger);
             // The seeded property taken into evidence, with its chains, and the visitor's evidence grants (roadmap 1.11): after
             // the property, before the modules are switched off. The module was switched back on before seeding (it has its
             // screens), so a database that was not reset gets its evidence now; only where Demo:DisabledModules lists it are
@@ -284,6 +286,8 @@ internal static partial class DemoDataset
             // The case's file, now that the cases are opened (the reports' went in before their approval, above).
             await DemoAttachments.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNarrativeTemplates.EnsureSafelyAsync(db, jurisdictionId, agencyId, logger);
+            // A field of the agency's own on its incidents (roadmap 4.11), and the switch that lets the demo alone have any.
+            await DemoAddedFields.EnsureSafelyAsync(db, jurisdictionId, agencyId, logger);
             // The seeded property taken into evidence, with its chains, and the visitor's evidence grants (roadmap 1.11): after the
             // property and the reports' approval, before the hidden modules are switched off below.
             await DemoEvidence.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);

@@ -464,6 +464,12 @@ public static class ConfigurationKeys
     public const string EvidenceFormerStates = "EvidenceFormerStates";
 
     /// <summary>
+    /// Whether the agency adds fields of its own to its incident reports (roadmap 4.11, D17): <c>On</c> or <c>Off</c>, off everywhere but
+    /// on the demo, whose seeder writes it, until a public copy of a report can hold their answers. That release takes it away.
+    /// </summary>
+    public const string AddedFieldsEnabled = "AddedFieldsEnabled";
+
+    /// <summary>
     /// Where the systems of digital evidence show a recording (roadmap 1.11, D22): an https address with <c>{id}</c> for the
     /// recording's id, for each value of the agency's <c>DigitalEvidenceSystem</c> picklist, as <c>System=Address</c> pairs
     /// separated by <c>|</c>, or <c>None</c> (<c>DigitalEvidenceLinks</c>). Default <c>None</c>: ids are shown without a link.

@@ -414,6 +414,156 @@
         ],
         "type": "object"
       },
+      "AddedFieldCheckDto": {
+        "properties": {
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stored": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "stored",
+          "problem"
+        ],
+        "type": "object"
+      },
+      "AddedFieldDto": {
+        "properties": {
+          "aboutRole": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "aboutRoleActive": {
+            "type": "boolean"
+          },
+          "aboutRoleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "edition": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "help": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AddedFieldKind"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "prints": {
+            "type": "boolean"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "restricted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "recordType",
+          "name",
+          "help",
+          "kind",
+          "aboutRole",
+          "aboutRoleName",
+          "aboutRoleActive",
+          "locked",
+          "restricted",
+          "required",
+          "prints",
+          "isActive",
+          "edition"
+        ],
+        "type": "object"
+      },
+      "AddedFieldKind": {
+        "enum": [
+          "YesNo",
+          "Number",
+          "Date",
+          "IpAddress",
+          "ReferenceNumber"
+        ]
+      },
+      "AddedFieldRoleDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "type": "object"
+      },
+      "AddedFieldsDto": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/AddedFieldDto"
+            },
+            "type": "array"
+          },
+          "maxActive": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxFields": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/AddedFieldRoleDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields",
+          "roles",
+          "maxActive",
+          "maxFields"
+        ],
+        "type": "object"
+      },
       "AgencyChoiceResponse": {
         "properties": {
           "code": {
@@ -7027,6 +7177,31 @@
           "hasDpsOffenseCodeList",
           "levels",
           "states"
+        ],
+        "type": "object"
+      },
+      "CheckAddedFieldValueRequest": {
+        "properties": {
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AddedFieldKind"
+              }
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "value"
         ],
         "type": "object"
       },
@@ -45143,6 +45318,76 @@
         ],
         "type": "object"
       },
+      "SaveAddedFieldRequest": {
+        "properties": {
+          "aboutRole": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "confirmBuiltInName": {
+            "default": false,
+            "type": "boolean"
+          },
+          "edition": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "help": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AddedFieldKind"
+              }
+            ]
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prints": {
+            "type": "boolean"
+          },
+          "recordType": {
+            "default": "Incident",
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "restricted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "help",
+          "kind",
+          "aboutRole",
+          "locked",
+          "restricted",
+          "required",
+          "prints"
+        ],
+        "type": "object"
+      },
       "SaveCodeGroupRequest": {
         "properties": {
           "codes": {
@@ -46310,6 +46555,43 @@
         },
         "required": [
           "isActive"
+        ],
+        "type": "object"
+      },
+      "SetAddedFieldActiveRequest": {
+        "properties": {
+          "edition": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isActive",
+          "edition"
+        ],
+        "type": "object"
+      },
+      "SetAddedFieldOrderRequest": {
+        "properties": {
+          "fieldIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "fieldIds"
         ],
         "type": "object"
       },
@@ -54780,6 +55062,233 @@
   },
   "openapi": "3.1.1",
   "paths": {
+    "/api/v1/admin/added-fields": {
+      "get": {
+        "description": "Needs admin.config. 404 added-fields.unavailable for an agency that cannot add fields yet (every one but the demo's, until a public copy of a report can hold them). No answer of any report is part of it. aboutRoleName is what the agency calls the role now; aboutRoleActive is false when the role has been switched off since. roles are the agency's active roles on a report, for a field about a person. maxActive and maxFields are the most an agency has switched on, and in all.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedFieldsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every field the agency added to its incident reports, in the order they show, switched-off ones too",
+        "tags": [
+          "Added fields"
+        ]
+      },
+      "post": {
+        "description": "Needs admin.config. 404 added-fields.unavailable for an agency that cannot add fields yet (every one but the demo's, until a public copy of a report can hold them). recordType is Incident. name is 1 to 60 characters and help at most 200, on one line: never a person's name. kind is YesNo, Number, Date, IpAddress or ReferenceNumber. aboutRole is the code of a role on a report that is switched on in the agency's list (roles in the answer of GET), when the answer tells something about the people in it; null for the event itself. locked: only people allowed to change locked fields change its answer. restricted: only people allowed to see restricted fields see it. required (from now on) is a 400 with either. A name the agency has already, switched on or off, case and spacing ignored, is a 400 under errors.Name; one the report has a field of its own for is a 422 added-field.built-in-name, whose detail says which and where, until confirmBuiltInName is true. It is added after the others and shows on no report until it is switched on. Audited.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAddedFieldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedFieldDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a field to the agency's incident reports, switched off",
+        "tags": [
+          "Added fields"
+        ]
+      }
+    },
+    "/api/v1/admin/added-fields/check": {
+      "post": {
+        "description": "Needs admin.config. 404 added-fields.unavailable for an agency that cannot add fields yet (every one but the demo's, until a public copy of a report can hold them). Always a 200 for a value that could be read or not: stored is the form it would be kept in, problem says what is wrong with it, and both are null when nothing was typed. The value is kept nowhere, the audit log included.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckAddedFieldValueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedFieldCheckDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Check what was typed into a field's preview, as an answer on a report is checked",
+        "tags": [
+          "Added fields"
+        ]
+      }
+    },
+    "/api/v1/admin/added-fields/order": {
+      "put": {
+        "description": "Needs admin.config. 404 added-fields.unavailable for an agency that cannot add fields yet (every one but the demo's, until a public copy of a report can hold them). fieldIds names every field of the agency once, switched-off ones too, in the order they should show; 409 concurrency when one was added or deleted since the list was read. Audited, for the fields that moved.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAddedFieldOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedFieldsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Put the agency's fields in another order",
+        "tags": [
+          "Added fields"
+        ]
+      }
+    },
+    "/api/v1/admin/added-fields/{id}": {
+      "delete": {
+        "description": "Needs admin.config. 404 added-fields.unavailable for an agency that cannot add fields yet (every one but the demo's, until a public copy of a report can hold them). edition is the one the change was made from: 400 without it, 409 concurrency when somebody changed the field in between. Another agency's field is a 404. Nothing restores it, and its name can be used again. No report holds an answer yet, so none is lost. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "edition",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete a field for good",
+        "tags": [
+          "Added fields"
+        ]
+      },
+      "put": {
+        "description": "Needs admin.config. 404 added-fields.unavailable for an agency that cannot add fields yet (every one but the demo's, until a public copy of a report can hold them). recordType is Incident. name is 1 to 60 characters and help at most 200, on one line: never a person's name. kind is YesNo, Number, Date, IpAddress or ReferenceNumber. aboutRole is the code of a role on a report that is switched on in the agency's list (roles in the answer of GET), when the answer tells something about the people in it; null for the event itself. locked: only people allowed to change locked fields change its answer. restricted: only people allowed to see restricted fields see it. required (from now on) is a 400 with either. A name the agency has already, switched on or off, case and spacing ignored, is a 400 under errors.Name; one the report has a field of its own for is a 422 added-field.built-in-name, whose detail says which and where, until confirmBuiltInName is true. edition is the one the change was made from: 400 without it, 409 concurrency when somebody changed the field in between. Another agency's field is a 404. It stays switched on or off as it was. A role switched off since may stay. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAddedFieldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedFieldDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change a field's name, help, kind and rules",
+        "tags": [
+          "Added fields"
+        ]
+      }
+    },
+    "/api/v1/admin/added-fields/{id}/active": {
+      "put": {
+        "description": "Needs admin.config. 404 added-fields.unavailable for an agency that cannot add fields yet (every one but the demo's, until a public copy of a report can hold them). edition is the one the change was made from: 400 without it, 409 concurrency when somebody changed the field in between. Another agency's field is a 404. An agency has at most 40 switched on at once: 400 under errors.IsActive. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAddedFieldActiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedFieldDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Switch a field on, or off",
+        "tags": [
+          "Added fields"
+        ]
+      }
+    },
     "/api/v1/admin/charges": {
       "get": {
         "description": "By offense name. Every word of q must match the literal, statute citation, DPS offense code, NIBRS code or level. Rows of another state's law are included (an agency that changed state still sees its old rows); inactive rows only with includeInactive=true, and rows a later state list closed only with includeHistorical=true. At most 100. Needs charge.read, as the lookups do.",
@@ -88259,6 +88768,9 @@
     },
     {
       "name": "Region"
+    },
+    {
+      "name": "Added fields"
     },
     {
       "name": "Arrests"
