@@ -20,6 +20,9 @@ public static class AuditCategories
     /// </summary>
     public const string AuditRead = nameof(AuditKind.AuditRead);
 
+    /// <summary>A search (<see cref="AuditKind.Search"/>): its row lists every record it found.</summary>
+    public const string Search = nameof(AuditKind.Search);
+
     public static string Of(AuditKind kind) => kind == AuditKind.Change ? Command : kind.ToString();
 }
 

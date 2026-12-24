@@ -61,6 +61,7 @@ using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Narratives.Templates;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
@@ -686,7 +687,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
 
     /// <summary>
     /// Roadmap 1.20 PR 7a (3.3 D18, D25): what a sealed arrest closes beside itself runs SQL of its own once one is sealed: the person's
-    /// details learned from it, the searches that no longer use them, and the audit log's filters, which leave its rows out.
+    /// details learned from it, the searches that no longer use them, and the audit log's filters, which leave its rows out,
+    /// a search's that found it among them.
     /// </summary>
     [PostgresFact]
     public async Task WithASealedArrest_TheNameQueries_AndEachAuditFilter_Run_AndShowNothingOfIt()
@@ -750,6 +752,28 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                          new(SearchText: "arrest", FromUtc: from, ToUtc: to), new(RecordNumber: personNumber), new(SortField: AuditLogSortFields.RecordType),
                      })
                 Assert.Empty(await AuditAsync(request));
+
+            // A search that found it behind an open report, and a name behind both: every record a search lists is asked about, for a reader from
+            // whom the rows about names are withheld as well.
+            await EnsureAccountAsync(CommandEmail, RoleNames.Command, enrolMfa: false);
+            var search = AuditLogReadModel.CreateAccess(new AuditAccessEntry
+            {
+                Category = AuditCategories.Search, ActionType = nameof(AuditKind.Search), EventType = nameof(SearchAllQuery), Outcome = AuditOutcomes.Succeeded,
+                Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = jurisdictionId, AgencyId = agencyId, Source = "Web", Message = "Searched.",
+                Subjects = [AuditSubject.ById(AuditSubjects.Incident, openReport), AuditSubject.ById(AuditSubjects.Arrest, arrest), AuditSubject.ById(AuditSubjects.Name, person)],
+            }, null);
+            await ReadAsync(async db =>
+            {
+                db.AuditLogReadModels.Add(search);
+                return await db.SaveChangesAsync();
+            });
+            foreach (var reader in new[] { AdminEmail, CommandEmail })
+            {
+                async Task<AuditLogEntryDto?> SearchRowAsync(string? type) => (await SendAsync(reader, new GetJurisdictionAuditLogsQuery(
+                    new AuditLogSearchRequest(RecordType: type, FromUtc: from, ToUtc: to, PageSize: 200)))).Items.SingleOrDefault(i => i.Id == search.Id);
+                Assert.Equal(AuditLogQueryExecutor.SealedMessage, (await SearchRowAsync(null))?.Message);
+                Assert.Null(await SearchRowAsync(AuditSubjects.Incident));
+            }
         }
         finally
         {
