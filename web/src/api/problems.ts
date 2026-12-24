@@ -11,6 +11,8 @@ export interface OpenedPermission {
   permission: string;
   area: string;
   description: string;
+  /** For restricted access: what it opens and why it is kept apart, with the law the agency’s state has on file. */
+  reason?: string | null;
 }
 
 export interface ProblemDetails {
@@ -29,7 +31,7 @@ export interface ProblemDetails {
   problems?: { code: string; message: string }[];
   /** With a change that opens restricted access unconfirmed (422 `confirmation-required`), the permissions it opens. */
   permissions?: string[];
-  /** With `permissions`: each one's area and description. */
+  /** With `permissions`: each one's area and description, and for restricted access the reason it is kept apart. */
   opens?: OpenedPermission[];
   /** With a lock conflict (409 `record.lock*`), who holds the lock. */
   lockedBy?: LockHolder | null;

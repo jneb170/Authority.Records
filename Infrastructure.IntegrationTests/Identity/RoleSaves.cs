@@ -10,8 +10,11 @@ namespace Infrastructure.IntegrationTests.Identity;
 /// </summary>
 internal static class RoleSaves
 {
-    public static SetAgencyRoleGrantsCommand Of(string role, IEnumerable<string> permissions, long expectedVersion) =>
-        new(role,
-            [.. permissions.Select(p => new RoleGrantInput(p, PermissionScopes.NameOf(RoleGrants.DefaultScopeOf(role, p))))],
+    public static SetAgencyRoleGrantsCommand Of(string role, IEnumerable<string> permissions, long expectedVersion)
+    {
+        var defaults = RoleGrants.Defaults(role);
+        return new(role,
+            [.. permissions.Select(p => new RoleGrantInput(p, PermissionScopes.NameOf(defaults.GetValueOrDefault(p, PermissionScope.Agency))))],
             expectedVersion, ConfirmRestrictedAccess: true);
+    }
 }

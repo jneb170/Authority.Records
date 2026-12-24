@@ -57,7 +57,7 @@ test('a role is made from a copy, changed, compared with the default, renamed an
   await expect(h1(page, name)).toBeVisible();
   const key = new URL(page.url()).pathname.split('/').pop() ?? '';
   expect(key).toMatch(/^custom-[a-z0-9]{12}$/);
-  await expect(region(page, 'Compared with Dispatcher')).toBeVisible();
+  await expect(region(page, 'Compared with the default of Dispatcher')).toBeVisible();
 
   // What the change would do shows before it is saved, in the server's words.
   await page.getByRole('button', { name: 'Open all' }).click();
@@ -81,7 +81,7 @@ test('a role is made from a copy, changed, compared with the default, renamed an
   await page.getByRole('button', { name: 'Open all' }).click();
   await expect(permission(page, 'citation.read')).toBeChecked();
 
-  const comparison = region(page, 'Compared with Dispatcher');
+  const comparison = region(page, 'Compared with the default of Dispatcher');
   await comparison.getByRole('button', { name: 'Reset to the default' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Reset', exact: true }).click();
   await saved(page, `${name} has what the default gives.`);

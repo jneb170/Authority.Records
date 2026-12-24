@@ -167,6 +167,20 @@ describe('the new-role screen', () => {
     );
   });
 
+  it('leaves out what the role copied alone can hold, though the editor holds it too', async () => {
+    mock.catalog = mock.catalog.map((e) => (e.permission === 'case.read' ? { ...e, heldOnlyBy: 'Officer' } : e));
+    const u = userEvent.setup();
+    show();
+    await u.type(await screen.findByRole('textbox', { name: /Name/ }), 'Reserve officer');
+    await startWith(u, 'What Officer grants');
+    const said = (await screen.findByText('The copy leaves something out')).closest('[role="status"]') as HTMLElement;
+    expect(within(said).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Do case.read']);
+    await u.click(screen.getByRole('button', { name: 'Make the role without them' }));
+    await waitFor(() => expect(mock.create).toHaveBeenCalled());
+    const sent = mock.create.mock.calls[0]?.[0] as { grants: { permission: string }[] };
+    expect(sent.grants.map((g) => g.permission)).not.toContain('case.read');
+  });
+
   it('asks before a copy that gives restricted access, and makes nothing when it is called off', async () => {
     mock.create.mockRejectedValueOnce(
       new ApiProblem(422, {

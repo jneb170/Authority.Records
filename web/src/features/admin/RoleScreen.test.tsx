@@ -207,6 +207,21 @@ describe('a role’s permissions', () => {
 });
 
 describe('a save', () => {
+  it('offer no permission that another role alone can hold, and say which', async () => {
+    mock.catalog = mock.catalog.map((e) => (e.permission === 'sealed.read' ? { ...e, heldOnlyBy: 'Custodian' } : e));
+    mock.roles = [...mock.roles, role('Custodian', { displayName: 'Custodian of records', grants: { 'sealed.read': 'agency' } })];
+    const u = userEvent.setup();
+    const { unmount } = show();
+    await open(u);
+    expect(box(/Do sealed\.read/)).toBeDisabled();
+    expect(screen.getByText('Only Custodian of records can hold it')).toBeInTheDocument();
+    unmount();
+    show('Custodian');
+    await open(u);
+    expect(box(/Do sealed\.read/)).toBeEnabled();
+    expect(screen.queryByText(/can hold it/)).toBeNull();
+  });
+
   it('is never made over another editor’s change: the newest version is shown first, the changes over it', async () => {
     const u = userEvent.setup();
     show();
@@ -464,6 +479,23 @@ describe('the comparison with the default', () => {
     );
   });
 
+  it('asks nothing of a role somebody else changed while changes are not saved, until their version is shown', async () => {
+    mock.roles = [admin, officer({ pending: [pending('case.read')] })];
+    const u = userEvent.setup();
+    show();
+    await open(u);
+    await u.click(box(/Do incident\.write/));
+    savedAs(officer({ version: 9, pending: [pending('case.read')] }));
+    await client.refetchQueries({ queryKey: ['admin', 'roles', 'all'] });
+    await screen.findByText('Somebody else changed this role meanwhile');
+    // Each would be asked about, or sent against, a version that is no longer the role's.
+    for (const name of ['Retire', 'Reset to the default', 'Accept “Do case.read”', 'Save'])
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    await u.click(screen.getByRole('button', { name: 'Retire' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Retire Officer?' })).toBeInTheDocument();
+  });
+
   it('says a role follows the default, and compares a role of the agency’s own with the one it was made from', async () => {
     mock.roles = [
       officer({ isCustomized: false, grants: { 'case.read': 'assigned' }, defaults: { 'case.read': 'assigned' } }),
@@ -476,7 +508,7 @@ describe('the comparison with the default', () => {
     expect(within(follows).queryByRole('button')).toBeNull();
     unmount();
     const second = show('custom-aaaaaaaaaaaa');
-    expect(await screen.findByRole('region', { name: 'Compared with Officer' })).toHaveTextContent(
+    expect(await screen.findByRole('region', { name: 'Compared with the default of Officer' })).toHaveTextContent(
       'It gives what the default gives.',
     );
     second.unmount();

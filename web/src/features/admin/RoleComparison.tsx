@@ -54,7 +54,7 @@ export function RoleComparison({
 }: {
   role: AgencyRole;
   catalog: readonly PermissionEntry[];
-  /** What people read for the role this one was made from; its key where that role is not listed. */
+  /** What people read for the role this one was made from. */
   baseName: string | undefined;
   isBusy: boolean;
   /** Absent where the role cannot be reset (retired). */
@@ -66,7 +66,7 @@ export function RoleComparison({
   const follows = !custom && !role.isCustomized;
   return (
     <section aria-labelledby="role-default" className={styles.panel}>
-      <h2 id="role-default">{custom ? `Compared with ${baseName ?? role.basedOn}` : 'Compared with the default'}</h2>
+      <h2 id="role-default">{custom ? `Compared with the default of ${baseName}` : 'Compared with the default'}</h2>
       {follows ? (
         <p>This role follows the default: what an update adds to the default, it gets.</p>
       ) : (
@@ -78,7 +78,8 @@ export function RoleComparison({
             </p>
           ) : custom ? (
             <p className={styles.note}>
-              A role of the agency’s own keeps its own list: it was made from the standard role, and does not follow it.
+              A role of the agency’s own keeps its own list. It was made from {baseName}, and does not follow it. What the agency
+              itself changed in {baseName} counts as a difference here.
             </p>
           ) : (
             <p className={styles.note}>

@@ -8,6 +8,7 @@ import { CheckboxField, SelectField } from '../../components/fields';
 import type { AgencyRole, PermissionEntry } from './api';
 import {
   byModule,
+  canHold,
   edited,
   grantsOf,
   hasDefault,
@@ -27,11 +28,13 @@ export interface RoleGrantEditorProps {
   role: AgencyRole;
   catalog: readonly PermissionEntry[];
   changes: GrantChanges;
+  /** What people read for a role, by its key. */
+  roleName: (key: string) => string;
   isDisabled: boolean;
   onChange: (changes: GrantChanges) => void;
 }
 
-export function RoleGrantEditor({ role, catalog, changes, isDisabled, onChange }: RoleGrantEditorProps) {
+export function RoleGrantEditor({ role, catalog, changes, roleName, isDisabled, onChange }: RoleGrantEditorProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const saved = grantsOf(role.grants);
   const now = edited(saved, changes);
@@ -83,6 +86,7 @@ export function RoleGrantEditor({ role, catalog, changes, isDisabled, onChange }
                     catalog={catalog}
                     saved={saved[entry.permission]}
                     scope={now[entry.permission]}
+                    heldOnlyBy={canHold(entry, role.name) ? undefined : roleName(entry.heldOnlyBy ?? '')}
                     lacks={now[entry.permission] === undefined ? [] : missingNeeds(entry, now)}
                     isDisabled={isDisabled}
                     onChange={(scope) => onChange(withChange(saved, changes, entry.permission, scope))}
@@ -103,6 +107,7 @@ function PermissionRow({
   catalog,
   saved,
   scope,
+  heldOnlyBy,
   lacks,
   isDisabled,
   onChange,
@@ -113,6 +118,8 @@ function PermissionRow({
   /** The scope saved, and the one now chosen; undefined where the role does not hold it. */
   saved: string | undefined;
   scope: string | undefined;
+  /** The one role that can hold it, where that is another. */
+  heldOnlyBy: string | undefined;
   lacks: readonly string[];
   isDisabled: boolean;
   onChange: (scope: string | null) => void;
@@ -122,6 +129,7 @@ function PermissionRow({
   const changed = saved !== scope;
   const marks = [
     locked && 'Always kept',
+    heldOnlyBy !== undefined && `Only ${heldOnlyBy} can hold it`,
     entry.restrictedAccess && 'Restricted access',
     changed && 'Not saved',
     hasDefault(role) && scope !== undefined && byDefault === undefined && 'Not in the default',
@@ -143,7 +151,7 @@ function PermissionRow({
           </>
         }
         isSelected={scope !== undefined}
-        isDisabled={isDisabled || locked}
+        isDisabled={isDisabled || locked || (heldOnlyBy !== undefined && scope === undefined)}
         onChange={(give) => onChange(give ? scopeWhenGiven(role, entry.permission) : null)}
       />
       {marks.length > 0 && (

@@ -655,6 +655,9 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var unconfirmed = await Problem.ReadAsync(await admin.PostAsync(accept, give), HttpStatusCode.UnprocessableEntity);
         Assert.Equal(ApiProblems.ConfirmationRequiredCode, Problem.Code(unconfirmed));
         Assert.Equal([Permissions.ReleasePrepare], unconfirmed.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        // The question says what it opens, in the preview's words (PR 6).
+        Assert.Equal("Decides what the public is given of a record and what is withheld.",
+            Assert.Single(unconfirmed.GetProperty("opens").EnumerateArray()).GetProperty("reason").GetString());
         await ApiRecords.JsonAsync(await admin.PostAsync(accept,
             new { give.permissions, give.expectedVersion, confirmRestrictedAccess = true }));
         Assert.Empty((await RoleAsync(admin, RoleNames.Records)).GetProperty("pending").EnumerateArray());

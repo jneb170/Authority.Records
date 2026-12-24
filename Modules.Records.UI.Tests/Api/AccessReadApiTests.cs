@@ -135,7 +135,9 @@ public sealed class AccessReadApiTests(ApiTestHost host) : IClassFixture<ApiTest
             Assert.Equal(PermissionScopes.TakesNarrowerScope(permission), entry.GetProperty("scopable").GetBoolean());
             Assert.Equal(PermissionCatalog.Requires(permission).Order(StringComparer.Ordinal), Strings(entry.GetProperty("requires")));
             Assert.Equal(RolePermissions.RestrictedAccess.Contains(permission), entry.GetProperty("restrictedAccess").GetBoolean());
+            Assert.Equal(RolePermissions.HeldOnlyBy.GetValueOrDefault(permission), entry.GetProperty("heldOnlyBy").GetString());
         }
+        Assert.Contains(catalogue, p => p.GetProperty("heldOnlyBy").GetString() == RoleNames.CustodianOfRecords);
         var incidentWrite = catalogue.Single(p => p.GetProperty("permission").GetString() == Permissions.IncidentWrite);
         Assert.Equal([Permissions.IncidentRead], Strings(incidentWrite.GetProperty("requires")));
         Assert.True(incidentWrite.GetProperty("scopable").GetBoolean());

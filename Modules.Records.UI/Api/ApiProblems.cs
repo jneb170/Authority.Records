@@ -525,7 +525,11 @@ public static class ApiProblems
             {
                 ["permissions"] = confirm.Permissions,
                 ["opens"] = confirm.Permissions.Select(PermissionCatalog.Describe)
-                    .Select(p => new { permission = p.Permission, area = p.Area, description = p.Description }).ToList(),
+                    .Select(p => new
+                    {
+                        permission = p.Permission, area = p.Area, description = p.Description,
+                        reason = confirm.Reasons.GetValueOrDefault(p.Permission),
+                    }).ToList(),
             }),
         Modules.Records.Application.Roles.RoleRetiredException retired => Problem(StatusCodes.Status422UnprocessableEntity,
             RoleRetiredCode, "Role retired", retired.Message),

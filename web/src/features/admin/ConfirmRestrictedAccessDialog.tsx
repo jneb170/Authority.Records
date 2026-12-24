@@ -1,7 +1,7 @@
 // Restricted access is confirmed in the request (roadmap 1.3R, R10). A change to the agency's structure that opens
 // restricted access, or a module limited to some units, is refused (422 `confirmation-required`) naming what it opens,
 // until it is sent again with `confirmRestrictedAccess` true. The screens send every change with false first: the server
-// alone decides what needs the question, and words what each permission lets somebody do.
+// alone decides what needs the question, and words what each permission lets somebody do and why it is kept apart.
 import { useCallback, useRef, useState } from 'react';
 import { isProblem, ProblemCodes, type OpenedPermission } from '../../api/problems';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -80,7 +80,15 @@ export function ConfirmRestrictedAccessDialog({
           </p>
           <ul className={styles.opened}>
             {opens.map((o) => (
-              <li key={o.permission}>{o.area ? `${o.area}: ${o.description}` : o.description}</li>
+              <li key={o.permission}>
+                {o.area ? `${o.area}: ${o.description}` : o.description}
+                {o.reason && (
+                  <>
+                    {' '}
+                    <span className={styles.reason}>{o.reason}</span>
+                  </>
+                )}
+              </li>
             ))}
           </ul>
           <p>The audit log records that you confirmed it.</p>

@@ -156,7 +156,7 @@ public sealed class AssignUserHandler(
             await names.GetDisplayNameAsync(request.UserId, cancellationToken), opened);
 
         // Asked last, once nothing else refuses the assignment, and before anything is saved (1.3R, R10).
-        RestrictedAccessConfirmation.Require(opened, request.ConfirmRestrictedAccess);
+        await RestrictedAccessConfirmation.RequireAsync(db, agencyId, opened, request.ConfirmRestrictedAccess, cancellationToken);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -199,7 +199,7 @@ public sealed class EndAssignmentHandler(
                 db, roles, modules, personnel, await OrgUnitRules.FindAsync(db, agencyId, assignment.UnitId, cancellationToken),
                 lastDay.AddDays(1), request.EndsOn, today, assignment.Id, cancellationToken);
         personnel.End(request.AssignmentId, request.EndsOn, today, tenant.GetUserId(), DateTime.UtcNow, person, unit, opened);
-        RestrictedAccessConfirmation.Require(opened, request.ConfirmRestrictedAccess);
+        await RestrictedAccessConfirmation.RequireAsync(db, agencyId, opened, request.ConfirmRestrictedAccess, cancellationToken);
         try
         {
             await db.SaveChangesAsync(cancellationToken);

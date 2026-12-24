@@ -124,7 +124,7 @@ internal static class AgencyRoleWriter
         var current = RoleGrants.Held(roleName, row);
         var defaults = RoleGrants.DefaultsOf(roleName, row);
         var chosen = choose(new RoleWriteState(current, defaults));
-        var confirmed = await CheckGrantAsync(agencyId, roles, modules, separation, editorIsInRole, roleName, current, chosen,
+        var confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, editorIsInRole, roleName, current, chosen,
             confirmRestrictedAccess, cancellationToken);
 
         var storedDefaults = RoleGrants.Stored(defaults).ToArray();
@@ -210,7 +210,7 @@ internal static class AgencyRoleWriter
         var chosen = new Dictionary<string, PermissionScope>(current, StringComparer.Ordinal);
         foreach (var grant in accepted)
             chosen[grant.Permission] = grant.Scope;
-        var confirmed = await CheckGrantAsync(agencyId, roles, modules, separation, editorIsInRole: null, roleName, current, chosen,
+        var confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, editorIsInRole: null, roleName, current, chosen,
             confirmRestrictedAccess, cancellationToken);
 
         row.AcceptDefaults(
@@ -272,7 +272,7 @@ internal static class AgencyRoleWriter
         IReadOnlyList<string> confirmed;
         try
         {
-            confirmed = await CheckGrantAsync(agencyId, roles, modules, separation, currentUser.IsInRole, key, none, grants,
+            confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, currentUser.IsInRole, key, none, grants,
                 confirmRestrictedAccess, cancellationToken);
         }
         catch (SeparationOfDutiesRefusedException refused)
@@ -318,7 +318,7 @@ internal static class AgencyRoleWriter
         var grants = RoleGrants.Held(roleName, row);
         var held = (await store.GetRoleHoldersAsync(agencyId, roleName, cancellationToken)).Count > 0;
         var none = new Dictionary<string, PermissionScope>(StringComparer.Ordinal);
-        var confirmed = await CheckGrantAsync(agencyId, roles, modules, separation, held ? currentUser.IsInRole : null, roleName,
+        var confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, held ? currentUser.IsInRole : null, roleName,
             none, grants, held ? confirmRestrictedAccess : null, cancellationToken);
 
         row.Reinstate(confirmed, changesEditorsOwnAccess: currentUser.IsInRole(roleName));
@@ -491,6 +491,7 @@ internal static class AgencyRoleWriter
     /// role nobody holds reinstated) and where the caller decided it (a default's permissions accepted, R9).</param>
     /// <param name="confirmRestrictedAccess">The request's R10 confirmation; null where none is asked.</param>
     private static async Task<IReadOnlyList<string>> CheckGrantAsync(
+        IApplicationDbContext db,
         Guid agencyId,
         IAgencyRolePermissions roles,
         IAgencyModules modules,
@@ -530,7 +531,8 @@ internal static class AgencyRoleWriter
         // Restricted access, or a permission of a module limited to units, given or widened is confirmed in the request (1.3R,
         // R10), and the change's audit row names it.
         return confirmRestrictedAccess is { } confirm
-            ? RestrictedAccessConfirmation.Require(modules, agencyId, widened, confirm)
+            ? await RestrictedAccessConfirmation.RequireAsync(
+                db, agencyId, RestrictedAccessConfirmation.Needed(modules, agencyId, widened), confirm, cancellationToken)
             : [];
     }
 }

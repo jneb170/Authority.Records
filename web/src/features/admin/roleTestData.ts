@@ -12,6 +12,7 @@ export const entry = (permission: string, over: Partial<PermissionEntry> = {}): 
   scopes: ['agency'],
   requires: [],
   restrictedAccess: false,
+  heldOnlyBy: null,
   ...over,
 });
 

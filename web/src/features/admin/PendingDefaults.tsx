@@ -34,7 +34,8 @@ export function PendingDefaults({
         )}
       </div>
       <p className={styles.note}>
-        An update gave these to the standard role. This role was changed, so it does not get them until somebody accepts them.
+        An update gave these to the standard role. This role keeps a list of its own, so it does not get them until
+        somebody accepts them.
         Any other change to its permissions takes them off this list.
       </p>
       <ul className={styles.list}>

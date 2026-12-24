@@ -117,6 +117,9 @@ export function byModule(catalog: readonly PermissionEntry[]): PermissionGroup[]
   return [...groups.values()];
 }
 
+/** Whether the role can hold the permission at all: a few are one role's alone, and refused in any other (3.3 D18). */
+export const canHold = (entry: PermissionEntry, role: string) => entry.heldOnlyBy === null || entry.heldOnlyBy === role;
+
 /** What the permission needs and the grants don't hold (D34): nobody holds it without them, and a save is refused. */
 export const missingNeeds = (entry: PermissionEntry, grants: Grants): string[] =>
   entry.requires.filter((p) => grants[p] === undefined);
@@ -202,26 +205,30 @@ export function whoCanGiveBack(
   };
 }
 
+/** A role not made yet: its key is none a permission is held by alone. */
+const noRole = '';
+
 export interface CopyWithout {
   grants: Grants;
-  /** Left out: the editor doesn't hold them, or they need one that is left out. */
+  /** Left out: the editor doesn't hold them, no other role can, or they need one that is left out. */
   left: string[];
   /** Given narrower than the role copied holds them: the scope the editor holds them at. */
   narrowed: string[];
 }
 
 /**
- * A copy without what the editor may not give (R3): each permission they don't hold left out, and each they hold at a narrower
- * scope given at theirs; then whatever needs one that was left out, since a role holds a permission only with what it needs (D34).
+ * A copy without what the editor may not give (R3): each permission they don't hold, or one role alone can hold, left out, and
+ * each they hold at a narrower scope given at theirs; then whatever needs one that was left out, since a role holds a permission only with what it needs (D34).
  */
 export function copyWithout(
   catalog: readonly PermissionEntry[],
   source: Grants,
   cannotGrant: RolePreview['cannotGrant'],
 ): CopyWithout {
-  let grants = source;
+  let grants = edited(source, Object.fromEntries(catalog.filter((e) => !canHold(e, noRole)).map((e) => [e.permission, null])));
   for (const { permission, youHold } of cannotGrant) {
     const allowed = catalog.find((e) => e.permission === permission)?.scopes ?? [];
+    if (grants[permission] === undefined) continue;
     grants = edited(grants, { [permission]: youHold != null && allowed.includes(youHold) ? youHold : null });
   }
   for (;;) {

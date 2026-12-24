@@ -135,8 +135,11 @@ function RoleEditor({
   // The role was saved meanwhile, so the question no longer says what would happen: it closes, and the screen says why.
   const overtaken = question !== undefined && question.version !== latest.version;
   const asking = overtaken ? undefined : question;
+  // Somebody else's version is shown before anything more is asked of the role: the server would refuse it.
+  const waits = busy !== undefined || changedMeanwhile;
   const custom = isCustom(role);
   const mine = user.roles.includes(role.name);
+  const roleName = (key: string) => roles.find((r) => r.name === key)?.displayName ?? key;
   const blocker = useUnsavedGuard(dirty);
 
   /** Takes changes over the role they are made to; none left, and the screen follows the role as it is read again. */
@@ -275,7 +278,7 @@ function RoleEditor({
               </Button>
             ) : (
               role.name !== adminRole && (
-                <Button isDisabled={busy !== undefined} onPress={() => setQuestion({ kind: 'retire', version: role.version })}>
+                <Button isDisabled={waits} onPress={() => setQuestion({ kind: 'retire', version: role.version })}>
                   <Archive aria-hidden="true" />
                   Retire
                 </Button>
@@ -336,7 +339,7 @@ function RoleEditor({
               <PendingDefaults
                 role={role}
                 catalog={catalog}
-                isBusy={busy !== undefined}
+                isBusy={waits}
                 onAccept={(permissions) => void accept(permissions)}
               />
             )}
@@ -346,6 +349,7 @@ function RoleEditor({
                   role={role}
                   catalog={catalog}
                   changes={changes}
+                  roleName={roleName}
                   isDisabled={busy !== undefined}
                   onChange={(next) => {
                     setNotice(undefined);
@@ -372,7 +376,7 @@ function RoleEditor({
                       variant="primary"
                       isPending={busy === 'save'}
                       // Never over somebody else's change: the newest version is shown first.
-                      isDisabled={busy !== undefined || changedMeanwhile}
+                      isDisabled={waits}
                       onPress={save}
                     >
                       <Save aria-hidden="true" />
@@ -385,8 +389,8 @@ function RoleEditor({
             <RoleComparison
               role={role}
               catalog={catalog}
-              baseName={roles.find((r) => r.name === role.basedOn)?.displayName}
-              isBusy={busy !== undefined}
+              baseName={role.basedOn === null ? undefined : roleName(role.basedOn)}
+              isBusy={waits}
               {...(role.isRetired
                 ? {}
                 : {

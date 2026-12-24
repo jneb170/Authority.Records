@@ -235,7 +235,7 @@ public sealed class UpdateOrgUnitHandler(
             unit.MoveTo(parent, descendants, previousParent, opened);
 
             // Asked last, once nothing else refuses the move, and before anything is saved (1.3R, R10).
-            RestrictedAccessConfirmation.Require(opened, request.ConfirmRestrictedAccess);
+            await RestrictedAccessConfirmation.RequireAsync(db, agencyId, opened, request.ConfirmRestrictedAccess, cancellationToken);
         }
 
         try

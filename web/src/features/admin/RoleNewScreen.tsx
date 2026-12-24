@@ -156,8 +156,8 @@ export function RoleNewScreen() {
           {partial && (
             <StatusMessage kind="warning" title="The copy leaves something out">
               <p>
-                You may give a role only what you hold yourself, with everything it needs. The rest of{' '}
-                {source?.displayName} is copied.
+                You may give a role only what you hold yourself, with everything it needs, and not what one role alone may
+                hold. The rest of {source?.displayName} is copied.
               </p>
               {copy.left.length > 0 && (
                 <>
