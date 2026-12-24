@@ -584,10 +584,10 @@ public static class SettingsCatalog
             Description = "What an incident report must contain before it can be opened (leave Draft) and again before it can be closed.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = IncidentReportRequirements.All.Select(c => new SettingChoice(c, IncidentReportRequirements.Label(c))).ToList(),
-            DefaultFor = _ => IncidentReportRequirements.DefaultValue,
+            DefaultFor = s => string.Join(",", IncidentReportRequirements.DefaultFor(s)),
             ToCanonical = v => IncidentReportRequirements.TryParse(v, out var codes, out _) ? JoinOrNone(codes, IncidentReportRequirements.None) : v,
             Check = v => IncidentReportRequirements.TryParse(v, out _, out var error) ? null : $"IncidentRequiredFields: {error}",
-            ResolveWith = (stored, _state) => JoinOrNone(IncidentReportRequirements.FromSetting(stored), IncidentReportRequirements.None),
+            ResolveWith = (stored, state) => JoinOrNone(IncidentReportRequirements.FromSetting(stored, state), IncidentReportRequirements.None),
         },
         new()
         {

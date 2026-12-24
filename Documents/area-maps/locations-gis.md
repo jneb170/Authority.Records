@@ -51,7 +51,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 | `Persistence/Configurations/LocationConfiguration.cs` | 8-77 | `Configure` (10), `HasIdentityOptions` (17), `HasIndex` (53), `LocationPlaceNameConfiguration` (66) | Numbers from 20000; five indexes led by `JurisdictionId`. `LocationReadModelConfiguration.cs`: the same columns, and for 1.14's search `(JurisdictionId, RecordNumber)` and `text_pattern_ops` on `Zip` and `StreetNumber` (with trigram indexes on `lower()` of the address, city and place name in the `AddSearchIndexes` migration). |
 | `Api/LocationApiEndpoints.cs` | 29-185 | `MapLocationApi` (29), `ListAsync` (84), `CreateAsync` (111), `SaveAsync` (126), `Locked` (160), `LocationListParameters` (176) | Routes to 80 (`GET /locations/{id}/organizations`, roadmap 1.13 D16, among them); then thin handlers, writes under the lock. |
 | `Api/ApiContracts.cs` | 466-570 | `LocationRequest` (466), `UpdateLocationRequest` (519), `ToSaveCommand` (554), `HasFieldsOfAWholeSave` (566) | The bodies. |
-| `Demo/DemoDataset.cs` | 491-582 | `Places` (501), `RelocateLegacyPlacesAsync` (573) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (1044). |
+| `Demo/DemoDataset.cs` | 495-588 | `Places` (505), `RelocateLegacyPlacesAsync` (577) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (1050). |
 
 The server makes no call to Google (the Places client went with the test-data page, classic retirement A3).
 

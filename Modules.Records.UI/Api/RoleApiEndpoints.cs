@@ -1,6 +1,7 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.ByRole;
+using Modules.Records.Application.Roles.Commands.AcceptDefaultPermissions;
 using Modules.Records.Application.Roles.Commands.CreateAgencyRole;
 using Modules.Records.Application.Roles.Commands.ReinstateAgencyRole;
 using Modules.Records.Application.Roles.Commands.ResetAgencyRole;
@@ -9,6 +10,7 @@ using Modules.Records.Application.Roles.Commands.RetireAgencyRole;
 using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
 using Modules.Records.Application.Roles.Commands.UpdateAgencyRole;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
+using Modules.Records.Application.Roles.Queries.PreviewRoleGrants;
 
 namespace Modules.Records.UI.Api;
 
@@ -38,7 +40,26 @@ public static class RoleApiEndpoints
                 + "first, then the custom roles by name; a retired role (isRetired: it grants nothing) only with includeRetired=true. "
                 + "scopes lists, for every permission, the scopes a role may hold "
                 + "it at now: agency alone for most. Unit and division reach agency-wide until the agency sets OrganizationScope to Units. "
-                + "Send version back as expectedVersion when you change a role.");
+                + "Send version back as expectedVersion when you change a role. defaultGrants is what a reset would give the role, with "
+                + "scopes, to compare it with. pending is what that default gained since the role was last saved: each with the scope it "
+                + "comes at, what it needs that the role does not hold, whether you may accept it (canAccept, and refusal in words when "
+                + "not) and whether that is without holding it yourself (withoutHolding). POST /roles/{role}/accept-defaults accepts them; "
+                + "a save that changes the role's grants, or a reset, leaves nothing pending.");
+
+        roles.MapPost("/preview", (PreviewRoleGrantsRequest request, ISender sender, CancellationToken ct) =>
+                sender.Send(new PreviewRoleGrantsQuery(
+                    request.Role, request.Grants?.Select(g => new RoleGrantInput(g?.Permission ?? "", g?.Scope ?? "")).ToList()), ct))
+            .WithSummary("What somebody with a role can see and do, in plain words")
+            .WithDescription("Changes nothing. role alone previews the role as it is saved; grants alone a set that belongs to no role yet; "
+                + "both, a set not yet saved for that role. Each line is a permission in words with how far it reaches (scopeText), "
+                + "under its module: state is on, off or limited (to the units limits names), with note saying why. notHeldBecause is why "
+                + "nobody holds the permission through this role in this agency; null when somebody with the role does (in a limited module, "
+                + "somebody in its units); a line's note, what stops it short of its scope. restricted is the restricted access among the "
+                + "grants and why it is kept apart; requirementsMissing what a save would refuse until it is added; separation the "
+                + "agency's separation rules the grants conflict with (mode Warn or Enforce); cannotGrant what you could not save, "
+                + "with the narrower scope you hold it at (youHold): of a set for a role, only what it widens. organizationScope is "
+                + "AgencyWide or Units: until Units, unit and division scope reach the whole agency. 404 for a key the "
+                + "agency does not have; 400 for a permission, or a scope it does not take, that is not one.");
 
         roles.MapPost("/", async (CreateAgencyRoleRequest request, ISender sender, CancellationToken ct) =>
                 {
@@ -100,6 +121,20 @@ public static class RoleApiEndpoints
                 + "restricted-access permission, or one of a module limited to units, needs confirmRestrictedAccess: true (otherwise "
                 + "422, confirmation-required, naming them in permissions). 404 for a key the agency does not have; 422, role-retired, "
                 + "for a retired role.");
+
+        roles.MapPost("/{role}/accept-defaults", async (string role, AcceptDefaultPermissionsRequest request, ISender sender, CancellationToken ct) =>
+                new AgencyRoleVersionResponse(role, await sender.Send(new AcceptDefaultPermissionsCommand(
+                    role, request.Permissions ?? [], request.ExpectedVersion, request.ConfirmRestrictedAccess), ct)))
+            .WithSummary("Give a role permissions its default gained since the role was last saved")
+            .WithDescription("permissions names some of the role's pending (GET /roles); each is given at the default's scope, beside what the "
+                + "role holds, and the others stay pending. You may accept one you hold at least at that scope. One you don't hold you may accept "
+                + "too, as the recommended default's own grant, which the change's audit row then says, unless it is restricted access, of the "
+                + "Administration or Audit module, or for a role you hold. In no case may it switch on a permission that the "
+                + "role keeps without what it needs and you don't hold (403, forbidden, naming each and why). One that is not pending, or "
+                + "that needs a permission the role neither holds nor accepts with it, is refused (422, refused), and so is one that adds "
+                + "to a conflict the agency enforces, which canAccept does not look at. Restricted access, or a permission of a "
+                + "module limited to units, needs confirmRestrictedAccess: true (422, confirmation-required). 404 for a key the agency "
+                + "does not have; 422, role-retired, for a retired role. Answers the role's new version.");
 
         roles.MapPost("/{role}/reset", async (string role, ResetAgencyRoleRequest request, ISender sender, CancellationToken ct) =>
                 new AgencyRoleVersionResponse(role, await sender.Send(
@@ -232,6 +267,19 @@ public sealed record RetireAgencyRoleRequest(long ExpectedVersion);
 /// that restricted access the role gives back to whoever holds it was meant (R10).
 /// </summary>
 public sealed record ReinstateAgencyRoleRequest(long ExpectedVersion, bool ConfirmRestrictedAccess = false);
+
+/// <summary>
+/// Body of <c>POST /api/v1/roles/preview</c> (roadmap 1.3R, R7): a role's key, a set of grants not saved yet, or both for a set
+/// that is to be that role's.
+/// </summary>
+public sealed record PreviewRoleGrantsRequest(string? Role = null, IReadOnlyList<RoleGrantRequest>? Grants = null);
+
+/// <summary>
+/// Body of <c>POST /api/v1/roles/{role}/accept-defaults</c> (roadmap 1.3R, R9): the pending permissions to accept, the version the
+/// list returned, and the confirmation that restricted access among them was meant (R10).
+/// </summary>
+public sealed record AcceptDefaultPermissionsRequest(
+    IReadOnlyList<string>? Permissions, long ExpectedVersion, bool ConfirmRestrictedAccess = false);
 
 /// <summary>The role's version after the change, for the next change.</summary>
 public sealed record AgencyRoleVersionResponse(string Role, long Version);

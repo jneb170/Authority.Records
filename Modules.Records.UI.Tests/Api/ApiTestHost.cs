@@ -254,9 +254,12 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         Assert.Equal(1, await command.ExecuteNonQueryAsync());
     }
 
-    /// <summary>Changes what <paramref name="role"/> holds in <paramref name="agencyId"/>, as an agency does on its Roles page.</summary>
+    /// <summary>
+    /// Changes what <paramref name="role"/> holds in <paramref name="agencyId"/>, as an agency does on its Roles page;
+    /// <paramref name="unseen"/> are permissions its default did not hold yet, so they are pending (roadmap 1.3R, R9).
+    /// </summary>
     public async Task SetAgencyRolePermissionsAsync(Guid agencyId, string role, IReadOnlyCollection<string> permissions,
-        Guid? jurisdictionId = null)
+        Guid? jurisdictionId = null, params string[] unseen)
     {
         var jurisdiction = jurisdictionId ?? JurisdictionId;
         await using var connection = new SqliteConnection(AppConnection);
@@ -274,8 +277,10 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         }
         // Against the default grants as stored (1.3 PR 6 narrows some) and what a legacy role holds: a list of names is the
         // role held agency-wide.
-        agencyRole.SetPermissions(permissions, Modules.Records.Application.Roles.RoleGrants.StoredDefaults(role),
-            Modules.Records.Application.Roles.RoleGrants.StoredFallback(agencyRole));
+        agencyRole.SetPermissions(permissions,
+            [.. Modules.Records.Application.Roles.RoleGrants.StoredDefaults(role)
+                .Where(g => !unseen.Contains(Modules.Records.Domain.Entities.AgencyRole.PermissionOf(g)))],
+            Modules.Records.Application.Roles.RoleGrants.StoredFallback(agencyRole), savedByEditor: unseen.Length > 0);
         await db.SaveChangesAsync();
 
         // Written around the roles command, so drop the agency's cached roles as it does.

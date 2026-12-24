@@ -429,10 +429,22 @@ public sealed record StateProfile(string Code)
     public string? JuvenileReferralAuthority => IsTexas ? "Family Code 58.001(c)" : null;
 
     /// <summary>
+    /// The law that keeps a child's electronic records "accessible only under controls that are separate and distinct" from those of
+    /// adults' records, where it is on file: why opening juvenile records in a role is confirmed (roadmap 1.3R, R7 and R10).
+    /// </summary>
+    public string? JuvenileRecordsAccessAuthority => IsTexas ? "Family Code 58.008(b)(2)" : null;
+
+    /// <summary>
     /// What the state's law asks of an officer on a family violence call (post-MVP item 7), as it is numbered on <paramref name="day"/>.
     /// Null where none is on file: an agency there sees no citation, and is not asked what only that law asks.
     /// </summary>
     public FamilyViolenceLaw? FamilyViolenceLawOn(DateOnly day) => IsTexas ? FamilyViolenceLaw.TexasOn(day) : null;
+
+    /// <summary>
+    /// Whether an agency's reports need the family violence section before they are opened and closed, unless it chooses otherwise
+    /// (<see cref="ConfigurationKeys.IncidentRequiredFields"/>): where the state's law has the officer write that report and give the notice.
+    /// </summary>
+    public bool RequiresFamilyViolenceSection => IsTexas;
 
     /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to

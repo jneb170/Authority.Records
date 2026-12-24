@@ -322,6 +322,35 @@ public sealed class TypedTextAuditTests
     }
 
     [Fact]
+    public void An_acceptance_from_the_default_and_a_change_to_the_editors_own_role_say_so_ahead_of_the_lists()
+    {
+        // Roadmap 1.3R, R9 and R24.
+        Assert.Equal("Role Records changed, accepted from the default (beyond what the editor holds: name.merge): added name.merge.",
+            Message(RoleChange(["name.merge"], accepted: true, withoutHolding: ["name.merge"])));
+        Assert.Equal("Role Records changed, accepted from the default (confirmed as restricted access or limited to units: release.prepare): added release.prepare. It now follows the default.",
+            Message(RoleChange(["release.prepare"], accepted: true, confirmed: ["release.prepare"], followsDefault: true)));
+        Assert.Equal("Role Records changed (changes the editor's own access): added name.merge.",
+            Message(RoleChange(["name.merge"], own: true)));
+        Assert.Equal("Role Records reinstated (changes the editor's own access).",
+            Message(new AgencyRoleReinstatedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Records", null, [], ChangesEditorsOwnAccess: true)));
+
+        // However long the lists and the name are, every mark is read; the payload holds the lists whole.
+        var many = Enumerable.Range(0, 60).Select(i => $"permission.number{i:D2}").ToArray();
+        var message = Message(RoleChange(many, accepted: true, withoutHolding: many, confirmed: many, own: true) with
+        {
+            RoleName = "custom-abcdef123456", RoleDisplayName = new string('n', 60),
+        });
+        Assert.True(message.Length <= 512, $"{message.Length} characters");
+        Assert.StartsWith($"Role custom-abcdef123456 (\"{new string('n', 60)}\") changed, accepted from the default (beyond what the editor holds: permission.number00, ", message);
+        Assert.Matches(@"permission\.number\d\d and \d\d more\) \(changes the editor's own access\) \(confirmed as restricted access or limited to units: permission\.number00, .* and \d\d more\): added", message);
+
+        static AgencyRolePermissionsChangedDomainEvent RoleChange(
+            string[] added, bool accepted = false, string[]? withoutHolding = null, string[]? confirmed = null, bool own = false, bool followsDefault = false)
+            => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Records", added, [], followsDefault, null, confirmed,
+                AcceptedFromDefault: accepted, AcceptedWithoutHolding: withoutHolding, ChangesEditorsOwnAccess: own);
+    }
+
+    [Fact]
     public void No_typed_text_is_written_into_a_message_unmasked()
     {
         // Any reason the factory puts in a message goes through Scrubbed(...). A new message that interpolates one

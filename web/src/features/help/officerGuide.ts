@@ -83,6 +83,20 @@ export const officerGuide: Guide = {
       notes: ['Write what you saw and did, and say who told you the rest. Do not put facts only in coded fields.'],
     },
     {
+      id: 'family-violence',
+      title: 'Answer the family violence section',
+      steps: [
+        'Add the victims and the suspect under **People** first. If you have saved the report, choose **Modify**.',
+        'In **Family violence**, choose **Answer the family violence section**.',
+        'Answer **Is this family violence?** Then answer what is asked about each victim, the written notice first.',
+        'Choose **Save the family violence section**. It is saved by itself.',
+      ],
+      notes: [
+        'A Texas agency asks for this section on a report that shows signs of family violence before you can submit it, unless it has changed that setting.',
+        'The section then lists what is still owed, such as a notice or photographs.',
+      ],
+    },
+    {
       id: 'submit-for-review',
       title: 'Submit a report for review',
       steps: [

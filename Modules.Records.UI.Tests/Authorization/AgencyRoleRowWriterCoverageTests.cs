@@ -66,6 +66,7 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
     [InlineData("var row = AgencyRole.Create(jurisdictionId, agencyId, name);")]
     [InlineData("db.Add(AgencyRole.CreateCustom(jurisdictionId, agencyId, key, name, null, null, grants, null));")]
     [InlineData("role.SetPermissions(grants, defaults);")]
+    [InlineData("role.AcceptDefaults(accepted, defaults, stillPending);")]
     [InlineData("if (row.KeepOnLegacyBasis(kept)) { }")]
     [InlineData("db.Set<AgencyRole>().Add(row);")]
     [InlineData("db.Set<AgencyRole>().Where(r => r.Open).ExecuteDeleteAsync(ct);")]
@@ -133,7 +134,7 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
         @"\b(AgencyRoles|Set\s*<\s*AgencyRole\s*>\s*\(\s*\))\s*\.\s*(Add|AddAsync|AddRange|AddRangeAsync|Remove|RemoveRange|Attach|AttachRange|Update|UpdateRange)\s*\("
         + @"|\b(AgencyRoles|Set\s*<\s*AgencyRole\s*>\s*\(\s*\))[^;{}]*?\.\s*Execute(Update|Delete)(Async)?\s*\("
         + @"|\bAgencyRole\s*\.\s*Create(Custom)?\s*\("
-        + @"|\.\s*SetPermissions\s*\("
+        + @"|\.\s*(SetPermissions|AcceptDefaults)\s*\("
         + @"|\.\s*KeepOnLegacyBasis\s*\("
         + @"|\bExecuteSql\w*\s*\([^;]*\bAgencyRoles\b"
         + @"|\b(Insert|Update|Delete)Data\s*\([^;]*""AgencyRoles"""

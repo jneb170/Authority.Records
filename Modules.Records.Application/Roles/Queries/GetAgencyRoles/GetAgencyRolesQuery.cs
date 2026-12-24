@@ -25,6 +25,9 @@ public sealed record GetAgencyRolesQuery(bool IncludeRetired = false) : IRequest
 /// <see cref="Kind"/> is <c>Default</c> or <c>Custom</c> (1.3R, R2); a custom role's <see cref="DefaultPermissions"/> are those
 /// of the default it is <see cref="BasedOn"/> (none when made empty), which it never follows, and it is always shown as
 /// changed. A retired role (<see cref="IsRetired"/>, R5) keeps its grants and grants none of them.
+/// <see cref="DefaultGrants"/> is <see cref="DefaultPermissions"/> with the scope of each (1.3R, R8): what the role is compared
+/// with and a reset gives it. <see cref="Pending"/> is what that default gained since the role was last saved (R9), and what
+/// the caller may do with each; empty for a role that follows its default, was made empty or is retired.
 /// </summary>
 public sealed record AgencyRoleDto(
     string Name,
@@ -39,7 +42,24 @@ public sealed record AgencyRoleDto(
     string? Basis,
     string Kind,
     string? BasedOn,
-    bool IsRetired);
+    bool IsRetired,
+    IReadOnlyList<RoleGrantDto> DefaultGrants,
+    IReadOnlyList<PendingDefaultDto> Pending);
+
+/// <summary>
+/// A permission a role's default gained since the role was last saved (roadmap 1.3R, R9), which
+/// <c>AcceptDefaultPermissionsCommand</c> gives the role at <see cref="Scope"/>. <see cref="Needs"/> names what it requires that
+/// the role does not hold, to be accepted with it. <see cref="CanAccept"/> is whether the caller may accept it, and
+/// <see cref="Refusal"/> why not; <see cref="WithoutHolding"/> that they may though they don't hold it at that scope (the owner's
+/// exception to D37), which the change's audit row then says.
+/// </summary>
+public sealed record PendingDefaultDto(
+    string Permission,
+    string Scope,
+    IReadOnlyList<string> Needs,
+    bool CanAccept,
+    bool WithoutHolding,
+    string? Refusal);
 
 /// <summary>A permission a role holds and the scope it holds it at: <c>own</c>, <c>assigned</c>, <c>unit</c>, <c>division</c> or <c>agency</c>.</summary>
 public sealed record RoleGrantDto(string Permission, string Scope);

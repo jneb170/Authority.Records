@@ -140,6 +140,9 @@ const DEFAULT_PAGES = [
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the
     // seeded 7-Eleven robbery, whose arrestee is linked to the arrest.
     { route: '/app/incidents?q=26-004588', clicks: ['[role="row"][data-href]'], waitFor: '#nibrs-arrestees', as: 'incident nibrs arrestees' },
+    // The family violence section (post-MVP item 7), on the seeded draft that owes its victim's notice: read, and its form open.
+    { route: '/app/incidents?q=26-004597', clicks: ['[role="row"][data-href]'], waitFor: 'section[aria-labelledby="sec-family-violence"] li', as: 'incident family violence' },
+    { route: '/app/incidents?q=26-004597', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")', 'button:has-text("Change the family violence section")'], waitFor: 'button:has-text("Save the family violence section")', as: 'incident family violence editing' },
     // A lifecycle dialog (roadmap 1.23 PR 4, R4): Reopen on the seeded closed assault, opened and left unanswered.
     { route: '/app/incidents?q=26-004530', clicks: ['[role="row"][data-href]', 'button:text-is("Reopen")'], waitFor: '[role="alertdialog"]', as: 'incident reopen dialog' },
     { route: '/app/names/by-number/10000/relationships', as: 'name relationships' },
