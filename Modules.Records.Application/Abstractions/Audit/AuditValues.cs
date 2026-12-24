@@ -23,6 +23,12 @@ public static class AuditCategories
     /// <summary>A search (<see cref="AuditKind.Search"/>): its row lists every record it found.</summary>
     public const string Search = nameof(AuditKind.Search);
 
+    /// <summary>A page of a list (<see cref="AuditKind.List"/>): its row lists every record on it.</summary>
+    public const string List = nameof(AuditKind.List);
+
+    /// <summary>An export or a downloaded file (<see cref="AuditKind.Export"/>): its row lists every record in it.</summary>
+    public const string Export = nameof(AuditKind.Export);
+
     public static string Of(AuditKind kind) => kind == AuditKind.Change ? Command : kind.ToString();
 }
 

@@ -717,6 +717,7 @@ controls:
       - test: AuditIntegrityTests.An_altered_column_is_found_at_its_entry
       - test: AuditRetentionTests.Nothing_but_retention_removes_audit_entries
       - test: AuditTombstoneTests.Content_replaced_by_anyone_but_the_application_is_still_altered_content
+      - test: SealedListAuditLogTests.A_list_that_had_a_record_on_it_after_it_was_sealed_reads_as_a_sealed_records
 
   - id: "AU-9(4)"
     title: Only audit, security and system staff manage audit logging
