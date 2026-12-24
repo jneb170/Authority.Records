@@ -53,7 +53,8 @@ internal sealed record StateReportRow(
     {
         { Status: NibrsSubmissionStatus.Withdrawn } => "It was withdrawn: the state never received it or did not process it",
         { SentAtUtc: null } => "Its file was taken out to be sent, and nobody has recorded that it was. The state may have it",
-        { IsAnswered: true } => "The state has answered it",
+        { Status: NibrsSubmissionStatus.Closed } => "The state has answered all of it",
+        { IsAnswered: true } => "The state has answered, but not all of it yet",
         _ => "It was recorded as sent, and the state has not answered yet",
     };
 

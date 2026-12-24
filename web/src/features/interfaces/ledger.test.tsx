@@ -102,7 +102,7 @@ const stateReport = (change: Partial<LineStateReport> = {}): LedgerLine =>
     stateReport: {
       name: 'November 2026, submission 5',
       sentOn: '2026-12-03',
-      standing: 'The state has answered it',
+      standing: 'The state has answered all of it',
       reports: null,
       ...change,
     },
@@ -355,7 +355,9 @@ it('lists a monthly report to the state by its month, and says how many reports 
   lines = [line(), stateReport()];
   const { container, unmount } = ledger();
   const row = await rowOf('November 2026, submission 5');
-  expect(row).toHaveTextContent('Sent on Dec 3, 2026. The state has answered it');
+  expect(row).toHaveTextContent('Sent on Dec 3, 2026. The state has answered all of it');
+  // It can stand under another day than the one that was asked for, so the list says why.
+  expect(screen.getByText(/From and To go by the day it was sent on/)).toBeInTheDocument();
   expect(row).toHaveTextContent('The state’s crime reporting program');
   // Its page answers nobody without nibrs.report, whom the server gives no counts.
   expect(within(row).queryByRole('link', { name: /November/ })).toBeNull();
@@ -411,7 +413,10 @@ it('shows the reports to the state alone, and asks of them nothing that only a r
   // None of them is about a court order, so there is nothing to say of those.
   expect(screen.queryByText(/court orders/)).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Print the list' }));
-  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Print (PDF)' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('with what was recorded of each and never how many reports it holds.');
+  expect(dialog).not.toHaveTextContent(/court order|names of the fields/);
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Print (PDF)' }));
   await waitFor(() => expect(post).toHaveBeenCalled());
   expect(post.mock.calls[0]?.[1]).toMatchObject({ source: 'StateReports', connectionId: null, reason: null });
 });

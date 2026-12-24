@@ -33,7 +33,8 @@ export function whatItWaitsFor(r: StateReport, when: (utc: string) => string): s
     case 'NotRecorded':
       return `its file was taken out${r.fileTakenUtc ? ` ${when(r.fileTakenUtc)}` : ''}, and nobody has recorded that it was sent.`;
     case 'AwaitingState':
-      return r.reports && r.reports.noAnswer > 0
+      // A report of nothing holds none, so there is no number to say.
+      return r.reports && r.reports.noAnswer > 0 && !r.reports.isZeroReport
         ? `sent ${formatDate(r.sentOn)}. The state has not answered ${count(r.reports.noAnswer)} of its reports yet.`
         : `sent ${formatDate(r.sentOn)}. The state has not answered all of it yet.`;
     case 'Answered':

@@ -111,7 +111,9 @@ public sealed class StateReportsInTheLedgerTests : InterfaceDeliveryHarness
             lines.Select(l => (l.Id, l.Outcome)));
         foreach (var outcome in Enum.GetValues<InterfaceLedgerOutcome>())
             Assert.Equal(lines.Where(l => l.Outcome == outcome).Select(l => l.Id), (await LedgerAsync(outcome)).Items.Select(l => l.Id));
-        Assert.Equal(5, lines.Select(l => l.StateReport!.Standing).Distinct().Count() + 1); // the two the state answered read the same
+        Assert.Equal(5, lines.Select(l => l.StateReport!.Standing).Distinct().Count());
+        // Something came back for the one, and every report in the other has its answer.
+        Assert.Equal(["The state has answered, but not all of it yet", "The state has answered all of it"], lines.Skip(2).Take(2).Select(l => l.StateReport!.Standing));
         Assert.Equal([null, Today, Today, Today, Today], lines.Select(l => l.StateReport!.SentOn));
         Assert.All(lines, l =>
         {
@@ -190,6 +192,22 @@ public sealed class StateReportsInTheLedgerTests : InterfaceDeliveryHarness
         Assert.Equal([report], rows.Select(r => r.AggregateId).Distinct());
         Assert.All(rows, r => Assert.DoesNotContain(DeletedReport, r.Payload + r.Message, StringComparison.Ordinal));
         Assert.Equal([report], (await AuditRowsAsync(nameof(PrintInterfaceLedgerCommand))).Select(r => r.AggregateId).Distinct());
+    }
+
+    /// <summary>None of these lines is about a record, so a paper of them alone has nothing to say of court orders: by what was asked for, never by what there is.</summary>
+    [Fact]
+    public async Task A_paper_of_them_alone_says_nothing_of_court_orders()
+    {
+        ActWith(new HashSet<string> { Permissions.InterfaceAudit, Permissions.CourtOrderRead });
+        var all = await Send(new PrintInterfaceLedgerCommand());
+        Assert.Contains(InterfaceLedgerDocument.TellsOfOrders, Notes(all), StringComparison.Ordinal);
+        Assert.Single(all.NotIncluded);
+
+        var alone = await Send(new PrintInterfaceLedgerCommand(Source: InterfaceLedgerSource.StateReports));
+        Assert.DoesNotContain(InterfaceLedgerDocument.TellsOfOrders, Notes(alone), StringComparison.Ordinal);
+        Assert.Empty(alone.NotIncluded);
+
+        static string Notes(RecordReport paper) => JsonSerializer.Serialize(paper.Sections.SelectMany(s => s.Blocks).OfType<ReportNote>());
     }
 
     [Fact]

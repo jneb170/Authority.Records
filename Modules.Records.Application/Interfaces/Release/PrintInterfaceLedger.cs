@@ -81,7 +81,7 @@ public sealed class PrintInterfaceLedgerHandler(
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
         var sections = new InterfaceLedgerDocument(
-            request, connection?.Name, lines, tellsOfOrders: db.Access.CanReadCourtOrders, printer).Sections();
+            request, connection?.Name, lines, tellsOfOrders: db.Access.CanReadCourtOrders && !OfStateReportsAlone(request), printer).Sections();
 
         var log = new RecordOutputLog(db, tenant, timeZones);
         var reservation = await log.ReserveAsync(cancellationToken);
@@ -100,11 +100,14 @@ public sealed class PrintInterfaceLedgerHandler(
         return new RecordReport(
             await printer.HeaderAsync(reservation, request.Recipient, ofAChild, cancellationToken, restricted: restricted),
             "What was sent to other systems", "Interface ledger", Watermark: null, sections,
-            NotIncluded: LeftOut(db.Access))
+            NotIncluded: OfStateReportsAlone(request) ? [] : LeftOut(db.Access))
         {
             AlsoNames = lines.SelectMany(l => l.GetAuditSubjects()).Distinct().ToList(),
         };
     }
+
+    /// <summary>No line of these is about a record, so none is about a court order. Told by what was asked for, never by what was found.</summary>
+    private static bool OfStateReportsAlone(IInterfaceLedgerFilter asked) => asked.Source == InterfaceLedgerSource.StateReports;
 
     /// <summary>What the reader's own access leaves out, said whether or not there is any of it (D23).</summary>
     private static string[] LeftOut(RecordAccess access) =>
@@ -125,7 +128,10 @@ public sealed class PrintInterfaceLedgerHandler(
 internal sealed class InterfaceLedgerDocument(
     IInterfaceLedgerFilter asked, string? connectionName, IReadOnlyList<InterfaceLedgerEntryDto> lines, bool tellsOfOrders, ReportPrinter printer)
 {
-    /// <summary>On every paper of who reads the register of court orders, whether or not one is on it: it may be printed for somebody who may not know of them (D23).</summary>
+    /// <summary>
+    /// On every paper of who reads the register of court orders, whether or not one is on it: it may be printed for somebody who may not know of them (D23). Not on
+    /// one that was asked for the monthly reports to the state alone.
+    /// </summary>
     public const string TellsOfOrders = "This copy can name records that a court order seals, restricts or takes away, with that reason. Give it only to someone who may know of them.";
 
     /// <summary>What the messages carried, by the fields that left: most lines share a few sets, so each is written once and a line names it by its letter.</summary>
@@ -155,8 +161,8 @@ internal sealed class InterfaceLedgerDocument(
             .. lines.Any(l => l.StateReport is not null)
                 ? new ReportBlock[]
                 {
-                    new ReportNote("A monthly report to the state is sent by a person and not by a connection: its line says what was recorded of it. How many reports each one "
-                        + "holds, and which, is on its own page and not on this paper."),
+                    new ReportNote("A monthly report to the state is sent by a person and not by a connection: its line says what was recorded of it, at the time it was "
+                        + "recorded, and the days asked for are those it was sent on. How many reports each one holds, and which, is on its own page and not on this paper."),
                 }
                 : [],
             .. tellsOfOrders ? new ReportBlock[] { new ReportNote(TellsOfOrders) } : [],

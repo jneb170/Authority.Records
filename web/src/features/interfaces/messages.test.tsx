@@ -1056,6 +1056,17 @@ it('says which months are past due and what each unfinished report waits for, an
     `/app/nibrs/submissions/${report().id}`,
   );
   expect(within(known).getByRole('link', { name: 'NIBRS submissions' })).toBeInTheDocument();
+  // One that was withdrawn is no longer the last one sent, and has its line there.
+  expect(within(known).getByRole('link', { name: 'Reports that were sent' })).toBeInTheDocument();
+});
+
+it('says of a report of nothing that the state has not answered it, not how many of its reports', async () => {
+  const reports = { new: 0, changed: 0, deleted: 0, held: 0, noAnswer: 1, rejected: 0, isZeroReport: true };
+  stateReports.unfinished = [report({ reports })];
+  monitor();
+  const told = await stateSection();
+  expect(told).toHaveTextContent('The state has not answered all of it yet.');
+  expect(told).not.toHaveTextContent('of its reports');
 });
 
 it('says in one line that all is well with the reports to the state', async () => {
@@ -1085,5 +1096,5 @@ it.each([
   monitor();
   const told = await stateSection();
   expect(told).toHaveTextContent(`November 2026, submission 5: ${words}`);
-  expect(told).toHaveTextContent('None has been recorded as sent yet.');
+  expect(told).toHaveTextContent('None is recorded as sent now.');
 });

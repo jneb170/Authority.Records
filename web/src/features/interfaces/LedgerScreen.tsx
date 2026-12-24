@@ -268,8 +268,11 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
                 />
                 <p className={styles.note}>
                   {onlyStateReports
-                    ? 'A person sends these to the state and records that they did. From and To go by the day they were sent on.'
+                    ? 'A person sends these to the state and records that they did. When is the time of that record; From and To go by the day they were sent on.'
                     : 'A hatched line was held back: it was not sent.'}
+                  {!onlyStateReports &&
+                    list.data.items.some((l) => l.stateReport) &&
+                    ' For a monthly report to the state, When is the time it was recorded; From and To go by the day it was sent on.'}
                 </p>
               </>
             )}
@@ -281,7 +284,8 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
         isOpen={printing}
         choices={choices}
         isNarrowed={isNarrowed}
-        tellsOfOrders={list.data?.tellsOfCourtOrders !== false}
+        onlyStateReports={onlyStateReports}
+        tellsOfOrders={!onlyStateReports && list.data?.tellsOfCourtOrders !== false}
         total={list.isPlaceholderData ? undefined : list.data?.totalCount}
         onClose={() => setPrinting(false)}
       />
@@ -322,6 +326,7 @@ function PrintDialog({
   isOpen,
   choices,
   isNarrowed,
+  onlyStateReports,
   tellsOfOrders,
   total,
   onClose,
@@ -329,6 +334,7 @@ function PrintDialog({
   isOpen: boolean;
   choices: LedgerChoices;
   isNarrowed: boolean;
+  onlyStateReports: boolean;
   /** The printing person reads the register of court orders, so the paper may give one as a reason. So it is said too while that is not known. */
   tellsOfOrders: boolean;
   total: number | undefined;
@@ -341,7 +347,10 @@ function PrintDialog({
         <p className={shared.note}>
           {total === undefined ? 'All lines' : total === 1 ? '1 line' : `${count(total)} lines`}
           {isNarrowed ? ', as the list is narrowed now,' : ''} {total === 1 ? 'is' : 'are'} printed, not only this page,
-          with the names of the fields that were sent and never what they said. The print log keeps that you printed it.
+          {onlyStateReports
+            ? ' with what was recorded of each and never how many reports it holds.'
+            : ' with the names of the fields that were sent and never what they said.'}{' '}
+          The print log keeps that you printed it.
         </p>
         {tellsOfOrders && (
           <p className={shared.note}>

@@ -61,7 +61,8 @@ export function StateReportsSection({ when }: { when: (utc: string) => string })
                 The last one that was sent, <ReportName report={last} />: {whatItWaitsFor(last, when)}
               </p>
             )}
-            {!last && <p className={styles.note}>None has been recorded as sent yet.</p>}
+            {/* One that was withdrawn was recorded as sent, and is not any more. */}
+            {!last && <p className={styles.note}>None is recorded as sent now.</p>}
             {(mayOpen || mayAudit) && (
               <div className={styles.actions}>
                 {mayOpen && (
@@ -69,7 +70,7 @@ export function StateReportsSection({ when }: { when: (utc: string) => string })
                     NIBRS submissions
                   </Link>
                 )}
-                {mayAudit && last && (
+                {mayAudit && (
                   <Link
                     className={shared.secondaryLink}
                     to="/admin/interfaces/ledger"
