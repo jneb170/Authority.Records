@@ -77,7 +77,9 @@ internal sealed partial class ScreenPseudonyms
         if (others.Ids.Count == 0)
             return PlaceWords.AsRecorded;
         var own = await VictimNamesAsync(db, InForce(db).Where(p => p.OwnerId == incidentId), cancellationToken);
-        return await WordsAsync(db, typed, new ProtectedNames(others.Ids.Except(own.Ids).ToHashSet()), shownToHolder: null, cancellationToken);
+        // The other incident can name them by a record that was merged with the one this case has.
+        var theirs = await WithMergedIntoAsync(db, own.Ids, cancellationToken);
+        return await WordsAsync(db, typed, new ProtectedNames(others.Ids.Where(id => !theirs.ContainsKey(id)).ToHashSet()), shownToHolder: null, cancellationToken);
     }
 
     /// <summary>The places' words without the names of <paramref name="leftOut"/>, and with those of <paramref name="shownToHolder"/> recorded where they are shown.</summary>
@@ -185,14 +187,13 @@ internal sealed partial class ScreenPseudonyms
     }
 
     /// <summary>
-    /// The locations that each address plainly is: those on its street with its house number, and those that have a name it says. So what it hides does not depend on
+    /// The locations that each address plainly is: those on a street that it says with the house number, and those that have a name it says. So what it hides does not depend on
     /// whose copy it is, on where that person's name record says they live now, or on the location that the page kept beside an address typed over with another one.
     /// </summary>
     private static async Task<ILookup<string, Guid>> PlacesSaidAsync(
         IApplicationDbContext db, IReadOnlyCollection<string> addresses, CancellationToken cancellationToken)
     {
-        var streets = addresses.SelectMany(address => AddressLines.Parts(address).Where(p => p.IsStreet && p.HasHouseNumber)
-                .Select(p => (Address: address, Street: address[p.Start..p.End])))
+        var streets = addresses.SelectMany(address => AddressLines.StreetsWithNumber(address).Select(street => (Address: address, Street: street)))
             .Select(x => (x.Address, Number: LocationMatchKeyBuilder.StreetNumberValue(x.Street), Key: LocationMatchKeyBuilder.Street(null, x.Street, null, null)))
             .Where(x => x.Number is not null).ToList();
         // A name can hold a comma, and an address begins with it.

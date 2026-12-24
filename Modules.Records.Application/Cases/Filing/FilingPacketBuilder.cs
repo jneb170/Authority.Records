@@ -373,8 +373,8 @@ public static class FilingPacketBuilder
     internal const string PlaceNameWithheld = "Place name withheld. Ask the records office.";
 
     /// <summary>
-    /// The place as one line. One with a name or other words for somebody protected on another incident is its street and city alone, or its point where it
-    /// has neither, and <see cref="PlaceNameWithheld"/>.
+    /// The place as one line. One with a name or other words for somebody protected on another incident is its street and city alone, and <see cref="PlaceNameWithheld"/>;
+    /// one with no street its point and city where the point is all it is known by, and its point where it has no city.
     /// </summary>
     internal static string FormatLocation(Location l, PlaceWords words, Func<Guid?, string?>? codeOf = null)
     {
@@ -389,8 +389,10 @@ public static class FilingPacketBuilder
             if (words.PlainAddress(l.Id, l.Address) is { } address && AddressLines.Parts(address).Any(p => p.IsStreet))
                 return address;
             var (street, city) = StreetAndCity(l, codeOf);
-            return string.Join(", ", new[] { street, city }.Where(s => !string.IsNullOrWhiteSpace(s))) is { Length: > 0 } text ? text
-                : l.Latitude is not null ? l.Coordinates : null;
+            // Text that is no point can hold a name.
+            var point = l.Latitude is not null ? l.Coordinates : null;
+            return string.Join(", ", new[] { l.Kind == LocationKinds.CoordinatesOnly ? point : null, street, city }.Where(s => !string.IsNullOrWhiteSpace(s)))
+                is { Length: > 0 } text ? text : point;
         }
     }
 

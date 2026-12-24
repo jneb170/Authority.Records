@@ -209,4 +209,27 @@ public class AddressLinesTests
     [InlineData(null, "", "")]
     public void A_form_gets_everything_before_the_city_on_one_line_and_the_city_on_the_next(string? address, string street, string city) =>
         Assert.Equal((street, city), AddressLines.StreetAndCity(address));
+
+    /// <summary>An address typed as on an envelope: a line break stands where a comma could.</summary>
+    [Theory]
+    [InlineData("Rhea's place\n4512 Harborview Ln\r\nPlano, TX 75074", new[] { "Rhea's place", "4512 Harborview Ln", "Plano", "TX 75074" })]
+    [InlineData("4512 Harborview Ln\n\nPlano", new[] { "4512 Harborview Ln", "Plano" })]
+    [InlineData("4512 Harborview Ln,\nPlano", new[] { "4512 Harborview Ln", "Plano" })]
+    public void A_line_break_parts_an_address_as_a_comma_does(string address, string[] parts)
+    {
+        var found = AddressLines.Parts(address);
+        Assert.Equal(parts, found.Select(p => address[p.Start..p.End]));
+        Assert.True(found.Single(p => p.HasHouseNumber).IsStreet);
+        // Up to the next part, or all of it.
+        Assert.StartsWith(parts[1], address[AddressLines.NextStart(address, found[0])..].TrimStart());
+        Assert.Equal(address.Length, AddressLines.NextStart(address, found[^1]));
+    }
+
+    [Theory]
+    [InlineData("4512 Harborview Ln Apt 2, Plano, TX 75074", new[] { "4512 Harborview Ln Apt 2" })]
+    [InlineData("c/o Rhea 4512 Harborview Ln, Plano", new[] { "4512 Harborview", "4512 Harborview Ln" })]
+    [InlineData("Harborview Ln, Plano TX 75074", new string[0])]
+    [InlineData("behind the barn at 12", new string[0])]
+    public void A_house_number_is_found_with_its_street_inside_other_words(string address, string[] streets) =>
+        Assert.Equal(streets, AddressLines.StreetsWithNumber(address));
 }

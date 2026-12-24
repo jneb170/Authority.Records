@@ -68,6 +68,24 @@ public sealed class CopiedAddressWordsTests
         Assert.Equal("Quellinger residence", Kept(Copy("Quellinger residence", Home), Sent(null, Home)).PrimaryAddress!.Address);
     }
 
+    /// <summary>One address can have two records: hers, by its name, and one that only a report of hers is at, which has no name to leave out.</summary>
+    [Fact]
+    public void A_second_record_of_her_home_marks_no_word_of_the_name_that_is_left_out()
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            var (home, twin) = (Guid.NewGuid(), Guid.NewGuid());
+            var copy = new CopiedAddress(null, i % 2 == 0 ? twin : null, "Quellinger residence\n12 Harborview Ln, Plano");
+            var words = new CopiedAddressWords(
+                new PlaceWords(new Dictionary<Guid, PlaceWords.Place>
+                {
+                    [twin] = Place("", "QUELLINGER", "Harborview") with { Names = [] }, [home] = Place("Quellinger residence", "QUELLINGER", "Harborview"),
+                }),
+                new[] { twin, home }.ToLookup(_ => copy));
+            Assert.Equal("12 Harborview Ln, Plano", words.Address(copy));
+        }
+    }
+
     private static NameSnapshotInput Kept(NameSnapshotDto stored, NameSnapshotInput sent)
     {
         var save = Words.SaveOf(stored);
@@ -87,6 +105,7 @@ public sealed class CopiedAddressWordsTests
     [InlineData("9 Mill Rd, Plano", "9 Mill Rd, Plano")]
     [InlineData("General Delivery, Plano", "General Delivery, Plano")]
     [InlineData("Homeless", "Homeless")]
+    [InlineData("12 Harborview Ln\nPlano", "Quellinger residence, 12 Harborview Ln\nPlano")]
     public void An_address_that_comes_back_keeps_the_name_it_was_shown_without(string sent, string kept)
     {
         var stored = Copy("Quellinger residence, 12 Harborview Ln, Plano", Home);
@@ -94,6 +113,21 @@ public sealed class CopiedAddressWordsTests
         // Of another location it is another address, whatever it says.
         Assert.Equal(new NameSnapshotAddressDto(Other, null, sent), Kept(stored, Sent(sent, Other)).PrimaryAddress);
     }
+
+    /// <summary>Two addresses can both have a unit, a crossing or a road known by its number: only the number or the name of the street makes them one.</summary>
+    [Theory]
+    [InlineData("12 Harborview Ln Apt 4, Plano", "900 Oak St Apt 7, Allen", false)]
+    [InlineData("12 Harborview Ln Apt 4, Plano", "900 Oak St Apt 4, Allen", false)]
+    [InlineData("12 Harborview Ln Apt 4, Plano", "12 Harborview Ln Apt 7, Plano", true)]
+    [InlineData("12500 FM 1460, Georgetown", "900 FM 2478, McKinney", false)]
+    [InlineData("12500 FM 1460, Georgetown", "12600 FM 1460, Georgetown", true)]
+    [InlineData("4521 County Road 12, Anna", "77 County Road 341, Anna", false)]
+    [InlineData("Harborview Ln & Oak St, Plano", "Elm St & Mill Rd, Plano", false)]
+    [InlineData("Harborview Ln & Oak St, Plano", "Harborview Ln and Elm St, Plano", true)]
+    [InlineData("4521 N Avenue K, Plano", "77 Avenue N, Plano", false)]
+    public void Another_street_is_told_by_its_number_and_name(string shown, string sent, bool isCorrection) =>
+        Assert.Equal(isCorrection ? $"Quellinger residence, {sent}" : sent,
+            Kept(Copy($"Quellinger residence, {shown}", Home), Sent(sent, Home)).PrimaryAddress!.Address);
 
     /// <summary>Of an address with no street only the city is shown, or nothing: another address can be in the same city, and is no correction of hers.</summary>
     [Theory]
@@ -105,6 +139,7 @@ public sealed class CopiedAddressWordsTests
     [InlineData("Quellinger residence, Harborview, Plano", "12 Harborview Ln, Plano", "Quellinger residence, 12 Harborview Ln, Plano")]
     [InlineData("Quellinger residence", "77 Oak St, Plano", "77 Oak St, Plano")]
     [InlineData("White trailer behind the Quellinger barn, Plano", "77 Oak St, Plano", "77 Oak St, Plano")]
+    [InlineData("White trailer behind the Quellinger barn, Plano", "The Oaks Apartments, 77 Oak St, Plano", "The Oaks Apartments, 77 Oak St, Plano")]
     public void An_address_without_a_street_is_told_from_another_by_what_it_begins_with(string recorded, string sent, string kept) =>
         Assert.Equal(new NameSnapshotAddressDto(Home, null, kept), Kept(Copy(recorded, Home), Sent(sent, Home)).PrimaryAddress);
 
@@ -130,6 +165,8 @@ public sealed class CopiedAddressWordsTests
         foreach (var sent in new[] { "14 Harborview Ln, behind the [Withheld] barn, Plano", "77 Oak St, [Withheld], Allen", "12 Harborview Ln, Plano" })
             Assert.Equal("AtTimeOfName.PrimaryAddress.Address",
                 Assert.Single(Assert.Throws<ValidationException>(() => Kept(stored, Sent(sent, Home))).Errors).PropertyName);
+        // With no street in it, by its other words, however common they are.
+        Assert.Throws<ValidationException>(() => Kept(Copy("Quellinger's trailer, Plano", Home), Sent("Trailer, Plano", Home)));
     }
 
     [Fact]

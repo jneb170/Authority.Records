@@ -31,15 +31,20 @@ internal sealed class CopiedAddressWords(PlaceWords words, ILookup<CopiedAddress
     /// <summary>Every copy as it was taken: no copy names anybody protected, or the answer is not for a screen.</summary>
     public static readonly CopiedAddressWords AsRecorded = new(PlaceWords.AsRecorded, Array.Empty<Guid>().ToLookup(_ => default(CopiedAddress)));
 
-    private IEnumerable<Guid> PlacesOf(CopiedAddress copy) =>
-        copy.LocationId is { } location ? places[copy].Prepend(location).Distinct() : places[copy];
+    /// <summary>
+    /// The places of a copy, in an order of their own: first the one whose hidden name <paramref name="address"/> begins with, so that it is left out whole and no
+    /// second record of the same address marks a word of it.
+    /// </summary>
+    private IEnumerable<Guid> PlacesOf(CopiedAddress copy, string? address) =>
+        (copy.LocationId is { } location ? places[copy].Append(location) : places[copy]).Distinct()
+            .OrderByDescending(place => words.AddressShown(place, address).LeftOut.Length).ThenBy(place => place);
 
     /// <summary>The address as shown. Each protected person whom it names to a caller who may know them is recorded on the audit row.</summary>
     public string? Address(CopiedAddress copy) => Address(copy, copy.Text);
 
     /// <summary>The same for what a record's own pseudonyms leave of the address.</summary>
     /// <param name="copy">The copy as it is recorded.</param>
-    public string? Address(CopiedAddress copy, string? left) => PlacesOf(copy).Aggregate(left, (shown, place) => words.Address(place, shown));
+    public string? Address(CopiedAddress copy, string? left) => PlacesOf(copy, left).Aggregate(left, (shown, place) => words.Address(place, shown));
 
     /// <summary>An arrest's or a citation's copy of its person as shown.</summary>
     /// <returns>The copy, and what stands for its addresses in the version it is given (<see cref="PlaceWords.VersionShown(Guid, string)"/>); null where it hides nothing.</returns>
@@ -65,7 +70,7 @@ internal sealed class CopiedAddressWords(PlaceWords words, ILookup<CopiedAddress
     private (string? Shown, string LeftOut) ShownOf(CopiedAddress copy, string? address)
     {
         var (shown, leftOut) = (address, "");
-        foreach (var place in PlacesOf(copy))
+        foreach (var place in PlacesOf(copy, address))
         {
             var (next, names) = words.AddressShown(place, shown);
             if (names.Length > 0)
@@ -144,18 +149,16 @@ internal sealed class CopiedAddressWords(PlaceWords words, ILookup<CopiedAddress
         {
             if (string.IsNullOrWhiteSpace(sent) || sent.Contains(PseudonymText.Withheld, StringComparison.Ordinal))
                 return false;
-            var street = StreetWords(shown);
-            return street.Count > 0
-                ? !street.Overlaps(LocationMatchKeyBuilder.Words(sent))
-                : !FirstWords(shown).Intersect(FirstWords(sent)).Any();
+            var street = AddressLines.StreetNames(shown).ToHashSet();
+            if (street.Count == 0)
+                return !FirstWords(shown).Intersect(FirstWords(sent)).Any();
+            var streetSent = AddressLines.StreetNames(sent).ToList();
+            // One with no street that it is plainly ("Harborview, Plano") can still say its name.
+            return !street.Overlaps(streetSent.Count > 0 ? streetSent
+                : AddressLines.Parts(sent).Where(p => p.IsTyped).SelectMany(p => LocationMatchKeyBuilder.Words(sent[p.Start..p.End])));
         }
 
-        private static IReadOnlyList<string> FirstWords(string? address) =>
-            AddressLines.Parts(address).FirstOrDefault() is { } first ? LocationMatchKeyBuilder.Words(address![first.Start..first.End]) : [];
-
-        /// <summary>The numbers and names of its streets, without their directions and types.</summary>
-        private static HashSet<string> StreetWords(string? address) => AddressLines.Parts(address).Where(p => p.IsStreet)
-            .SelectMany(p => LocationMatchKeyBuilder.Words(address![p.Start..p.End]))
-            .Where(word => AddressWords.DirectionForms(word).Count == 0 && AddressWords.StreetTypeForms(word).Count == 0).ToHashSet();
+        private static IReadOnlyList<string> FirstWords(string? address) => AddressLines.Parts(address).FirstOrDefault() is { } first
+            ? AddressLines.TellingWords(address![first.Start..first.End].Replace(PseudonymText.Withheld, " ", StringComparison.Ordinal)) : [];
     }
 }

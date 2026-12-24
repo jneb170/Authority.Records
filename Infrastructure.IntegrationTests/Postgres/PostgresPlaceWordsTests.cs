@@ -71,6 +71,11 @@ public sealed class PostgresPlaceWordsTests : IDisposable
             {
                 ("Quellinger's, 4512 Harborview Ln, Plano", "[Withheld], 4512 Harborview Ln, Plano"), ("Quellinger residence, Plano", "Plano"),
                 (copied, "4512 Harborview, Plano"),
+                // Written as on an envelope, or with no comma between the name and the number.
+                ("Quellinger residence\n4512 Harborview Ln\nPlano, TX 75074", "4512 Harborview Ln\nPlano, TX 75074"),
+                ("c/o Quellinger, 4512 Harborview Ln\r\nPlano, TX 75074", "c/o [Withheld], 4512 Harborview Ln\r\nPlano, TX 75074"),
+                ("Quellinger residence 4512 Harborview Lane, Plano", "[Withheld] residence 4512 Harborview Lane, Plano"),
+                ("Apt 2 at Quellinger's - 4512 Harborview Ln behind the barn, Plano", "Apt 2 at [Withheld] - 4512 Harborview Ln behind the barn, Plano"),
             })
             Assert.Equal(shown, (await ScreenPseudonyms.ForCopiedAddressesAsync(db, new Reader(false), [(null, typed)], CancellationToken.None))(null, typed, typed));
         const string elsewhere = "Quellinger's, 99 Harborview Ln, Plano";

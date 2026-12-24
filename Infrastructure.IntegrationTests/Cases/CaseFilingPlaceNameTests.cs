@@ -49,6 +49,32 @@ public sealed partial class CaseManagementFlowTests
         Assert.All(await PlacesAsync(), place => Assert.Equal(named, place));
     }
 
+    /// <summary>Entered twice, protected by the first record on another report and by the second on the case's own, and merged since: one victim, and the case is hers.</summary>
+    [Fact]
+    public async Task The_filing_packet_knows_the_cases_own_victim_by_a_record_merged_with_the_one_on_it()
+    {
+        var s = await FilingSetupAsync();
+        var home = new LocationContent
+        {
+            Kind = LocationKinds.Address, StreetNumber = "4512", StreetAddress = "Harborview", City = "Plano", Zip = "75074", PlaceNames = ["Quellinger residence"],
+        };
+        var (first, second) = (await VictimAsync(s, home), await VictimAsync(s, home));
+        await ProtectAsync(first, (await CreateOpenIncidentAsync()).Id);
+        await ProtectAsync(second, s.Incident.Id);
+        await using (var db = CreateDb())
+        {
+            await db.Names.Where(n => n.Id == first).ExecuteUpdateAsync(x => x.SetProperty(n => n.MergedIntoNameId, second));
+            // Both at the home where the defendant lives.
+            var at = await db.Names.Where(n => n.Id == second).Select(n => n.PrimaryLocationId).SingleAsync();
+            await db.Names.Where(n => n.Id == first).ExecuteUpdateAsync(x => x.SetProperty(n => n.PrimaryLocationId, at));
+        }
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+
+        var packet = await Send(new ExportFilingPacketCommand(await StartFilingAsync(s), null));
+
+        Assert.Equal("Quellinger residence, 4512 Harborview, Plano 75074", packet.Defendant.Address);
+    }
+
     /// <summary>What the packet says of a place whose name is withheld, by what is recorded of it.</summary>
     [Theory]
     // The address from the map, with its state, as any other place's.
@@ -59,13 +85,15 @@ public sealed partial class CaseManagementFlowTests
     [InlineData(null, null, "Plano", null, null, "Plano")]
     // Neither: its point.
     [InlineData(null, null, null, null, "33.0198, -96.6989", "33.0198,-96.6989")]
+    // One that is known by its point alone keeps it beside the city.
+    [InlineData(null, null, "Plano", null, "33.0198, -96.6989", "33.0198,-96.6989, Plano", LocationKinds.CoordinatesOnly)]
     public async Task A_place_whose_name_the_filing_packet_withholds_is_its_street_and_city(
-        string? number, string? street, string? city, string? address, string? point, string expected)
+        string? number, string? street, string? city, string? address, string? point, string expected, string? kind = null)
     {
         var s = await FilingSetupAsync();
         var victim = await VictimAsync(s, new LocationContent
         {
-            Kind = street is null ? LocationKinds.NamedPlace : LocationKinds.Address, StreetNumber = number, StreetAddress = street, City = city, Address = address,
+            Kind = kind ?? (street is null ? LocationKinds.NamedPlace : LocationKinds.Address), StreetNumber = number, StreetAddress = street, City = city, Address = address,
             Coordinates = point, PlaceNames = ["Quellinger farm"],
         });
         await ProtectAsync(victim, (await CreateOpenIncidentAsync()).Id);

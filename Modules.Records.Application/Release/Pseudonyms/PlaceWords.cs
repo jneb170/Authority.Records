@@ -147,8 +147,7 @@ internal sealed partial class PlaceWords
             var text = address[part.Start..part.End];
             if (address[start..part.Start].Trim() is "" && hiddenNames.Contains(KeyOf(text)))
             {
-                var next = address.IndexOf(',', part.End);
-                start = at = next < 0 ? address.Length : next + 1;
+                start = at = AddressLines.NextStart(address, part);
                 continue;
             }
             shown.Append(address, at, part.Start - at).Append(_showsNone ? PseudonymText.Withheld : Without(text, place));
