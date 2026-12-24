@@ -13,6 +13,7 @@ using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Systems;
+using Modules.Records.Application.Configurations.AddedFields;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
@@ -66,7 +67,8 @@ namespace Modules.Records.UI.Api;
 /// content view) it is a kind only downloaded, is answered the same (roadmap 1.8, D12, D17, D18): the codes
 /// <c>attachment-withheld</c> and <c>attachment-unavailable</c> are logged and kept on the audit row, never sent. The Texas DPS NIBRS
 /// segments for an agency whose state has no addendum (<c>nibrs.texas.unavailable</c>, roadmap 1.2): they do not exist
-/// for it. A NIBRS submission's item the route names that is not in the submission (<c>not-found</c>, roadmap 1.15).</description></item>
+/// for it; nor do the fields of an agency's own where they are not switched on (<c>added-fields.unavailable</c>, roadmap 4.11).
+/// A NIBRS submission's item the route names that is not in the submission (<c>not-found</c>, roadmap 1.15).</description></item>
 /// <item><term>409</term><description>A record lock held by someone else or not held by the caller (the domain's
 /// <c>record.lock*</c> code, with <c>lockedBy</c> and <c>canTakeOver</c> when another user holds it, and
 /// <c>takenOver</c> when the caller's own lock was taken over), a lock takeover that lost a race
@@ -445,6 +447,10 @@ public static class ApiProblems
         // specification's API table says. The domain's code, so a client can tell it from an incident that is not there.
         DomainException { Code: TexasNibrsAvailability.UnavailableCode } texas =>
             Problem(StatusCodes.Status404NotFound, texas.Code, "Not found", texas.Message),
+
+        // Fields of an agency's own, where they are not switched on (roadmap 4.11, D17): the page does not exist for it yet.
+        DomainException { Code: AddedFieldsAvailability.UnavailableCode } addedFields =>
+            Problem(StatusCodes.Status404NotFound, addedFields.Code, "Not found", addedFields.Message),
 
         // An item a NIBRS submission route names that is not in the submission (roadmap 1.15 PR 6a): a child the route names
         // under its parent, so a 404 as the parent's would be.
