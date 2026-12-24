@@ -319,13 +319,16 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
 
     /// <summary>
     /// The engine is to make a draft of it (D17): asked by each applied message of the call that says a report is needed, in an agency
-    /// that has drafts made, so one left to a person is looked at again once dispatch says something new.
+    /// that has drafts made, so one left to a person is looked at again once dispatch says something new. Nothing changes while a person's
+    /// accept of it runs, which a write here would end: that accept answers it, and if it is refused, what was asked before still stands.
     /// </summary>
     public void AskForDraft(DateTime nowUtc)
     {
         EnsureOpen();
         if (Kind != InterfaceSuggestionKind.NewReport)
             throw new InvalidOperationException("Only a new report is made as a draft.");
+        if (Status == InterfaceSuggestionStatus.BeingAccepted && !ClaimIsOver(nowUtc))
+            return;
         DraftDueUtc = nowUtc;
         DraftTries = 0;
         NoDraftReason = null;
@@ -335,7 +338,10 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public bool DraftIsDue(DateTime nowUtc) =>
         DraftDueUtc is { } due && due <= nowUtc
         && (Status == InterfaceSuggestionStatus.Waiting
-            || (Status == InterfaceSuggestionStatus.BeingAccepted && ClaimedUtc is { } since && nowUtc - since >= AcceptTimeout));
+            || (Status == InterfaceSuggestionStatus.BeingAccepted && ClaimIsOver(nowUtc)));
+
+    /// <summary>True when the accept that claimed it never ended, and so gives way.</summary>
+    private bool ClaimIsOver(DateTime nowUtc) => ClaimedUtc is { } since && nowUtc - since >= AcceptTimeout;
 
     /// <summary>
     /// A try to make a draft begins: counted and saved before anything else, so of two workers one goes on, and a try that never

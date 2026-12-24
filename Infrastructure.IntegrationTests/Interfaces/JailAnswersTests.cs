@@ -348,7 +348,6 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
         Assert.Contains(Last, Encoding.UTF8.GetString(held.Content));
     }
 
-    /// <summary>The jail says that it has the person: nobody tells it that nobody is coming. The agency's ledger says that the jail still has the arrest, as for one with no such message.</summary>
     /// <summary>
     /// After an order took a person off the arrest (the send state's mark, <c>CourtOrderExecutorRefusalTests</c>), a cancel message that the jail takes says nothing of who is on it now:
     /// what the jail says is still of the person who went, until it takes the arrest itself.
@@ -376,6 +375,7 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
         Assert.Equal("released", Assert.Single(await StoredAsync(), r => r.Kind == InterfaceReferenceKind.CustodyStatus).Value);
     }
 
+    /// <summary>The jail says that it has the person: nobody tells it that nobody is coming. The agency's ledger says that the jail still has the arrest, as for one with no such message.</summary>
     [Fact]
     public async Task An_arrest_the_jail_booked_is_not_cancelled_and_the_ledger_says_that_the_jail_has_it()
     {

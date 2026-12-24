@@ -259,11 +259,20 @@ describe('a call', () => {
           linkedUtc: '2026-12-20T21:00:00Z',
           linkedBy: null,
         },
+        {
+          incidentId: 'e',
+          incidentNum: 'N-e',
+          recordNumber: 5,
+          status: 'Draft',
+          linkedUtc: '2026-12-20T22:00:00Z',
+          linkedBy: 'Ana Lee',
+        },
       ],
     });
     mount(<CallScreen callId={call.id} />);
     // Nobody linked it: its draft was started by itself.
     expect(await screen.findByText(/^Draft started automatically .*15:00 CST$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Linked .*16:00 CST by Ana Lee$/)).toBeInTheDocument();
     const user = userEvent.setup();
     const offer = await screen.findByRole('button', { name: 'This is its report: N-a' });
     expect(screen.getAllByRole('button', { name: /This is its report/ })).toHaveLength(1);

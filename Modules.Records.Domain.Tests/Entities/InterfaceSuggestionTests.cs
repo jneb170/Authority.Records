@@ -248,6 +248,12 @@ public sealed class InterfaceSuggestionTests
         Assert.False(suggestion.DraftIsDue(Now));
         // An accept that never ended gives way, as it does to another person's.
         Assert.True(suggestion.DraftIsDue(Now + InterfaceSuggestion.AcceptTimeout));
+
+        // Dispatch says something that changes nothing proposed: nothing is written that the running accept's save would fail on.
+        suggestion.AskForDraft(Now.AddSeconds(1));
+        Assert.Equal((InterfaceSuggestionStatus.BeingAccepted, (DateTime?)Now), (suggestion.Status, suggestion.DraftDueUtc));
+        suggestion.AskForDraft(Now + InterfaceSuggestion.AcceptTimeout);
+        Assert.Equal(Now + InterfaceSuggestion.AcceptTimeout, suggestion.DraftDueUtc);
         suggestion.Accept(Reviewer, Report, Now);
         Assert.Equal((null, null), (suggestion.DraftDueUtc, suggestion.DraftedForUserId));
 

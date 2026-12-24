@@ -22,9 +22,11 @@ using Modules.Records.Application.Organization.Commands;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Release.Requests;
+using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Entities.Organization;
@@ -405,6 +407,51 @@ public sealed class CallDraftTests : SuggestionHarness
         Assert.Equal(0, await MakeDraftsAsync());
     }
 
+    [Theory]
+    [InlineData("untouched", true)]
+    [InlineData("lifted", false)]
+    [InlineData("marked", false)]
+    [InlineData("somebody listed", false)]
+    public async Task The_restriction_its_unit_puts_on_a_draft_by_itself_does_not_stop_an_undo(string since, bool undone)
+    {
+        var unit = OrgUnit.Create(JurisdictionId, AgencyA, "Vice", "VICE", OrgUnitKind.Unit, null, null);
+        await using (var db = CreateDb())
+        {
+            db.OrgUnits.Add(unit);
+            await db.SaveChangesAsync();
+        }
+        AsAdmin();
+        // Who may see every restriction and put them on and off: only what was done to the draft since decides.
+        var any = new HashSet<string>(Permissions.Agency);
+        ActWith(any);
+        await Send(new AssignUserCommand(Officer, unit.Id, AssignmentPosition.Member, AssignmentKind.Primary, null, new DateOnly(2026, 1, 1), null));
+        await Send(new SetUnitDefaultRestrictionCommand(unit.Id, "Sensitive", "Undercover work."));
+        await ImportAsync(await OnAsync(), Call("26-0001"));
+        await MakeDraftsAsync();
+        var report = Assert.Single(await ReportsAsync()).Id;
+        await using (var db = CreateDb())
+        {
+            Assert.Single(await db.RecordRestrictionLedger.IgnoreQueryFilters().Where(r => r.RecordId == report).ToListAsync());
+            Assert.Single(await db.RecordAccessListEntries.IgnoreQueryFilters().Where(e => e.RecordId == report).ToListAsync());
+        }
+
+        ActAs(UserA, AgencyA);
+        ActWith(any);
+        if (since == "lifted")
+            await Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, report, "Sensitive", "Ordinary theft."));
+        if (since == "marked")
+            await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, report, "Internal", "About an employee."));
+        if (since == "somebody listed")
+            await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, report, [Supervisor], [unit.Id]));
+        var undo = Send(new UndoSuggestionCommand((await StoredSuggestionAsync()).Id));
+
+        if (undone)
+            await undo;
+        else
+            Assert.Equal(UndoSuggestionHandler.AddedToCode, (await Assert.ThrowsAsync<DomainException>(() => undo)).Code);
+        Assert.Equal(undone, Assert.Single(await ReportsAsync()).IsDeleted);
+    }
+
     [Fact]
     public async Task A_paused_connection_makes_no_drafts_until_it_runs_again()
     {
@@ -603,6 +650,78 @@ public sealed class CallDraftTests : SuggestionHarness
         As(Officer);
         using (InterfaceEngineWork.Begin())
         using (InterfaceEngineWork.AllowDraft(Guid.NewGuid()))
-            await Assert.ThrowsAnyAsync<InvalidOperationException>(() => Send(new CreateIncidentCommand(Details())));
+            Assert.Contains("Incident", (await Assert.ThrowsAnyAsync<InvalidOperationException>(() => Send(new CreateIncidentCommand(Details())))).Message, StringComparison.Ordinal);
+    }
+
+    public static TheoryData<string> NotTheDraft =>
+    [
+        "opened", "officer named by a person", "officer of another report", "linked by a person", "link of another report",
+        "accepted by a person", "source of a change", "source of another report", "copy of another report", "an arrest on it", "taken off",
+    ];
+
+    /// <summary>What making a draft adds passes the engine's save guard; the same rows with one thing about them otherwise do not.</summary>
+    [Theory]
+    [MemberData(nameof(NotTheDraft))]
+    public async Task Beside_the_draft_the_engine_saves_nothing_of_a_record(string which)
+    {
+        await ImportAsync(await OnAsync(), Call("26-0001"));
+        await MakeDraftsAsync();
+        await using var db = CreateDb();
+        var report = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        var officer = await db.OfficersOfRecord.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        var link = await db.CallIncidentLinks.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        var source = await db.InterfaceRecordSources.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        var copy = new IncidentFact { IncidentId = report.Id, JurisdictionId = JurisdictionId, AgencyId = AgencyA };
+        var other = Guid.NewGuid();
+
+        // As it was made: the guard lets all of it by.
+        Assert.Null(await RefusedAsync(report.Id, report, officer, link, source, copy));
+
+        object changed = which switch
+        {
+            "opened" => With(report, nameof(Incident.Status), RecordStatus.Open),
+            "officer named by a person" => With(officer, nameof(OfficerOfRecord.NamedByUserId), Supervisor),
+            "officer of another report" => With(officer, nameof(OfficerOfRecord.OwnerId), other),
+            "linked by a person" => With(link, nameof(CallIncidentLink.LinkedByUserId), Supervisor),
+            "link of another report" => With(link, nameof(CallIncidentLink.IncidentId), other),
+            "accepted by a person" => With(source, nameof(InterfaceRecordSource.AcceptedByUserId), Supervisor),
+            "source of a change" => With(source, nameof(InterfaceRecordSource.MadeRecord), false),
+            "source of another report" => With(source, nameof(InterfaceRecordSource.RecordId), other),
+            "copy of another report" => With(copy, nameof(IncidentFact.IncidentId), other),
+            "an arrest on it" => new IncidentArrestLink(JurisdictionId, report.Id, other, Officer),
+            _ => officer,
+        };
+        var refused = await RefusedAsync(report.Id, which == "taken off" ? EntityState.Deleted : EntityState.Added, changed);
+        Assert.Contains(changed.GetType().Name, refused, StringComparison.Ordinal);
+    }
+
+    private Task<string?> RefusedAsync(Guid draft, params object[] added) => RefusedAsync(draft, EntityState.Added, added);
+
+    /// <summary>What the engine's guard says of a save of <paramref name="rows"/> while <paramref name="draft"/> is being made; null when it lets them by.</summary>
+    private async Task<string?> RefusedAsync(Guid draft, EntityState state, params object[] rows)
+    {
+        await using var db = CreateDb();
+        foreach (var row in rows)
+            db.Entry(row).State = state;
+        using (InterfaceEngineWork.Begin())
+        using (InterfaceEngineWork.AllowDraft(draft))
+        {
+            try
+            {
+                InterfaceEngineSaveGuard.Apply(db.ChangeTracker);
+                return null;
+            }
+            catch (InvalidOperationException refusal)
+            {
+                return refusal.Message;
+            }
+        }
+    }
+
+    private static T With<T>(T row, string property, object value) where T : class
+    {
+        var declared = typeof(T).GetProperty(property)!;
+        declared.DeclaringType!.GetProperty(property)!.SetValue(row, value);
+        return row;
     }
 }
