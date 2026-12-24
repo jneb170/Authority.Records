@@ -1084,13 +1084,13 @@ internal static class AuditLogQueryExecutor
     {
         if (ids.Count == 0)
             return [];
-        var incidents = await db.Incidents.IgnoreQueryFilters().AsNoTracking().Where(i => ids.Contains(i.Id))
+        var incidents = await db.Incidents.IgnoreQueryFilters(EveryFilter).AsNoTracking().Where(i => ids.Contains(i.Id))
             .Select(i => new { i.RecordNumber, i.AgencyId }).ToListAsync(cancellationToken);
-        var arrests = await db.Arrests.IgnoreQueryFilters().AsNoTracking().Where(a => ids.Contains(a.Id))
+        var arrests = await db.Arrests.IgnoreQueryFilters(EveryFilter).AsNoTracking().Where(a => ids.Contains(a.Id))
             .Select(a => new { a.RecordNumber, a.AgencyId }).ToListAsync(cancellationToken);
-        var citations = await db.Citations.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.Id))
+        var citations = await db.Citations.IgnoreQueryFilters(EveryFilter).AsNoTracking().Where(c => ids.Contains(c.Id))
             .Select(c => new { c.RecordNumber, c.AgencyId }).ToListAsync(cancellationToken);
-        var contacts = await db.FieldContacts.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.Id))
+        var contacts = await db.FieldContacts.IgnoreQueryFilters(EveryFilter).AsNoTracking().Where(c => ids.Contains(c.Id))
             .Select(c => new { c.RecordNumber, c.AgencyId }).ToListAsync(cancellationToken);
         return
         [
@@ -1103,6 +1103,9 @@ internal static class AuditLogQueryExecutor
 
     // Past the tenant filters, as every part of a record is read here: the super-user's viewer has no jurisdiction or agency of its own.
     private static readonly string[] TenantFilters = [QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency];
+
+    // The records' own marks too: which rows say a sealed record's number is asked for a reader whom the seal keeps from it.
+    private static readonly string[] EveryFilter = [.. TenantFilters, QueryFilterNames.Visibility];
 
     private static IQueryable<EvidenceItem> EvidenceAnyAgency(IApplicationDbContext db) => db.EvidenceItems.IgnoreQueryFilters(TenantFilters).AsNoTracking();
 

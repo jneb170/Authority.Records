@@ -325,6 +325,9 @@ public sealed class RecordVisibilityCoverageTests
         // A name a record already holds and keeps unchanged (a protection order's party, a warrant's subject) is found past
         // D15 when the record is saved again, restored or reactivated: keeping it shows the caller nothing of the name.
         ["Names/Merging/ActiveNames.cs"] = 1,
+        // The numbers of the records sealed to whoever reads the audit log, to know which rows say one of them (roadmap 1.20): those rows are
+        // shown as a sealed record's, and no number is.
+        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 1,
         // Closing an incident counts linked arrests and citations hidden from the closer, and names neither (WithheldLinkedRecords).
         ["Incidents/Commands/CloseIncident/CloseIncidentHandler.cs"] = 2,
         // The incident print's clearance says "Not shown" rather than "Not cleared" when an arrest hidden from the printer is
@@ -415,6 +418,9 @@ public sealed class RecordVisibilityCoverageTests
         // The duplicate scan keeps the jurisdiction's queue in system mode, over the whole index; each reviewer's queue is
         // read through WhereNameAllows.
         ["Names/Duplicates/Commands/ScanNameDuplicates/ScanNameDuplicatesHandler.cs"] = 2,
+        // A court order took a detail off a name, in system mode: that name's pairs are matched again on what is left, as the scan
+        // matches them, and each reviewer's queue is still read through WhereNameAllows (roadmap 1.20).
+        ["Names/Duplicates/MatchesOfRemovedDetails.cs"] = 2,
         // The pairs between two names the merge, its undoing or its preview loaded through the Visibility filter on names,
         // and, on a merge, every open pair of the retired name, which closes whoever may see the other name.
         ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 2,
