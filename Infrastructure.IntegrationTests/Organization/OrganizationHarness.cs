@@ -252,6 +252,13 @@ public abstract class OrganizationHarness : IDisposable
         scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
     }
 
+    /// <summary>Drops the agency's cached modules, as the module commands do, after an arrangement that goes around them.</summary>
+    protected void ForgetModules(Guid agencyId)
+    {
+        using var scope = _provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IAgencyModules>().Invalidate(agencyId);
+    }
+
     private (Guid, Guid, HashSet<string>) Snapshot() => (_actor.UserId, _actor.AgencyId, _actor.Roles);
 
     private void Restore((Guid UserId, Guid AgencyId, HashSet<string> Roles) snapshot)

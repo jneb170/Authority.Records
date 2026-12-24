@@ -17,6 +17,7 @@ using Modules.Records.Application.Roles.Commands.RetireAgencyRole;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
 
 namespace Infrastructure.IntegrationTests.Organization;
@@ -215,6 +216,43 @@ public sealed class StructureConfirmationTests : OrganizationHarness
         refused = await Assert.ThrowsAsync<ConfirmationRequiredException>(() => LimitAsync(ModuleCatalog.Incidents, null));
         Assert.Contains(Permissions.CaseRead, refused.Permissions);
         Assert.Contains(Permissions.IncidentRead, refused.Permissions);
+    }
+
+    /// <summary>
+    /// Sends <paramref name="change"/> while another module change holds the gate, which then saves <paramref name="other"/>'s row
+    /// as <paramref name="meanwhile"/> leaves it: module changes take turns, so the one waiting is judged against that.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> AskedAfterAsync(Func<Task> change, string other, Action<AgencyModule> meanwhile)
+    {
+        Task waiting;
+        using (await LastAdministratorRule.SerializeAsync(CancellationToken.None))
+        {
+            waiting = change();
+            await using var db = CreateDb();
+            meanwhile(await db.AgencyModules.SingleAsync(m => m.ModuleKey == other));
+            await db.SaveChangesAsync();
+            ForgetModules(AgencyA);
+        }
+        return (await Assert.ThrowsAsync<ConfirmationRequiredException>(() => waiting)).Permissions;
+    }
+
+    [Fact]
+    public async Task Two_module_changes_at_once_each_see_what_the_other_opens()
+    {
+        // Cases off beside incidents off: switching either on alone opens no case, and both together open cases to their unit.
+        await ArrangeAsync();
+        await LimitAsync(ModuleCatalog.Cases, [_investigations]);
+        await SwitchAsync(ModuleCatalog.Cases, on: false);
+        await SwitchAsync(ModuleCatalog.Incidents, on: false);
+        var version = await VersionAsync(ModuleCatalog.Cases);
+        Assert.Contains(Permissions.CaseRead, await AskedAfterAsync(
+            () => Send(new SetAgencyModuleCommand(ModuleCatalog.Cases, true, version)), ModuleCatalog.Incidents, m => m.SetEnabled(true)));
+
+        // Cases and incidents limited to one unit: lifting either limit alone leaves cases to that unit.
+        await LimitAsync(ModuleCatalog.Incidents, [_investigations]);
+        version = await VersionAsync(ModuleCatalog.Cases);
+        Assert.Contains(Permissions.CaseRead, await AskedAfterAsync(
+            () => Send(new SetAgencyModuleUnitsCommand(ModuleCatalog.Cases, false, [], version)), ModuleCatalog.Incidents, m => m.LimitToUnits(null)));
     }
 
     // ---- a unit moved ----

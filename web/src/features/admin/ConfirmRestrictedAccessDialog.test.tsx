@@ -68,6 +68,8 @@ describe('the restricted access question', () => {
         .map((li) => li.textContent),
     ).toEqual(['Records release: See release requests', 'Records release: Work release requests']);
     expect(within(ask).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    // Focus starts past the list, so a screen reader is told it with the title.
+    expect(ask).toHaveAccessibleDescription(expect.stringContaining('Records release: See release requests'));
     expect((await axe(ask)).violations).toEqual([]);
     await u.click(within(ask).getByRole('button', { name: 'Give the access' }));
     expect(await screen.findByText('saved')).toBeInTheDocument();

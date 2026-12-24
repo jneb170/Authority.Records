@@ -68,6 +68,7 @@ export function ConfirmRestrictedAccessDialog({
       isOpen={opens !== undefined}
       title="Give this access?"
       confirmLabel="Give the access"
+      announceBody
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
