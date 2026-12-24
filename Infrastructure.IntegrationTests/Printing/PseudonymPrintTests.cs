@@ -587,6 +587,22 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         Assert.DoesNotContain("Larkspur", Printed(printed));
     }
 
+    /// <summary>A home with a street is found by its point too: in a narrative, and as the incident's location where that is known by the point alone.</summary>
+    [Fact]
+    public async Task The_point_of_a_victims_street_address_is_withheld()
+    {
+        var incidentId = await ReportAtAsync(
+            new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin", Coordinates = "30.2672, -97.7431" },
+            new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2672, -97.7431" });
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Report", "The drone hovered at 30.2672 N, 97.7431 W for an hour."));
+
+        var printed = await Send(new PrintIncidentReportCommand(incidentId));
+
+        Assert.Equal(PseudonymSubstitution.WithheldCell, LocationOf(printed));
+        Assert.DoesNotContain("97.7431", Printed(printed));
+        Assert.Contains("for an hour", Printed(printed));
+    }
+
     /// <summary>Roadmap 1.12: a place's description is text somebody typed, which can name the victim as a narrative can.</summary>
     [Fact]
     public async Task A_victims_name_in_a_places_description_prints_as_the_pseudonym()
