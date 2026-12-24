@@ -100,6 +100,8 @@ export interface DataTableProps<T> {
   hidden?: ReadonlySet<string>;
   rows: T[];
   rowKey: (row: T) => string;
+  /** Rows set apart by a grey hatch, which a print without colour keeps (what was held back). Say it in words in a cell too. */
+  isHatched?: (row: T) => boolean;
   /** Makes each row a link (Enter or click opens it). */
   rowHref?: (row: T) => string;
   sort?: TableSort;
@@ -116,6 +118,7 @@ export function DataTable<T>({
   hidden,
   rows,
   rowKey,
+  isHatched,
   rowHref,
   sort,
   onSortChange,
@@ -205,7 +208,11 @@ export function DataTable<T>({
           )}
         >
           {(item) => (
-            <Row id={item.id} className={styles.tr} href={rowHref?.(item.row)}>
+            <Row
+              id={item.id}
+              className={isHatched?.(item.row) ? `${styles.tr} ${styles.hatched}` : styles.tr}
+              href={rowHref?.(item.row)}
+            >
               {columns.map((c) => (
                 <Cell
                   key={c.id}

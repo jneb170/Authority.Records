@@ -299,6 +299,8 @@ public static class CourtOrders
 
     /// <summary>A print of the record, or of the case a report belongs to.</summary>
     public const string PrintedCopy = "Print";
+    /// <summary>A printed list that names the record: what was sent to other systems (roadmap 1G.0 PR 14b).</summary>
+    public const string PrintedListCopy = "PrintedList";
     /// <summary>A list or a report's records exported as a file with the record in it.</summary>
     public const string ExportedCopy = "Export";
     /// <summary>A file kept on the record, downloaded as it was stored.</summary>
@@ -319,12 +321,13 @@ public static class CourtOrders
     public const string InterfaceMessageCopy = "InterfaceMessage";
 
     public static readonly IReadOnlyList<string> CopyKinds =
-        [PrintedCopy, ExportedCopy, DownloadedFileCopy, ProsecutorFilingCopy, ProsecutorDisclosureCopy, FilingPacketCopy,
+        [PrintedCopy, PrintedListCopy, ExportedCopy, DownloadedFileCopy, ProsecutorFilingCopy, ProsecutorDisclosureCopy, FilingPacketCopy,
          ReleasedCopy, MediaBlotterCopy, StateReportCopy, InterfaceMessageCopy];
 
     public static string CopyKindLabel(string kind) => kind switch
     {
         PrintedCopy => "Print",
+        PrintedListCopy => "Printed list of what was sent to other systems",
         ExportedCopy => "Exported list",
         DownloadedFileCopy => "Attached file downloaded",
         ProsecutorFilingCopy => "Filed with the prosecutor",

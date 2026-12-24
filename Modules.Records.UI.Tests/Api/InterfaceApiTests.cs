@@ -203,6 +203,17 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         var ledger = await JsonAsync(await auditor.GetAsync($"/api/v1/interfaces/ledger?connectionId={id}&outcome=Withheld&reason=SealedByOrder&page=1&pageSize=10"));
         Assert.Equal((0, 1, 10), (ledger.GetProperty("totalCount").GetInt32(), ledger.GetProperty("pageNumber").GetInt32(), ledger.GetProperty("pageSize").GetInt32()));
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/interfaces/ledger")).StatusCode);
+
+        // Its print is the auditor's too, who holds no records.print.
+        const string print = "/api/v1/interfaces/ledger/print";
+        using var printed = await auditor.PostAsync(print, new { connectionId = id, outcome = "Withheld", reason = "SealedByOrder", from = "2026-12-01", recipient = "County auditor" });
+        Assert.Equal((HttpStatusCode.OK, "application/pdf"), (printed.StatusCode, printed.Content.Headers.ContentType?.MediaType));
+        Assert.StartsWith("Interface-ledger-P-", printed.Content.Headers.ContentDisposition?.FileName, StringComparison.Ordinal);
+        Assert.Equal("%PDF"u8.ToArray(), (await printed.Content.ReadAsByteArrayAsync())[..4]);
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.PostAsync(print, new { })).StatusCode);
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await outsider.PostAsync(print, new { connectionId = id }), HttpStatusCode.NotFound)));
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
+            await auditor.PostAsync(print, new { from = "2026-12-02", to = "2026-12-01" }), HttpStatusCode.BadRequest)));
         Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
             await auditor.GetAsync("/api/v1/interfaces/ledger?from=2026-12-02&to=2026-12-01"), HttpStatusCode.BadRequest)));
     }

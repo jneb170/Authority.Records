@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Settings;
@@ -100,6 +101,28 @@ public sealed record SettingDefinition
     public IReadOnlyList<SettingChoice> AllowedValues { get; init; } = [];
 
     /// <summary>
+    /// The value lists roles of the agency by key (roadmap 1.3R, R16; <see cref="NamedRoles"/>), its own roles among them:
+    /// <see cref="AllowedValues"/> holds the default roles alone, and an agency's choices are <see cref="AllowedValuesFor"/>'s. A role
+    /// may be given by its name (<see cref="Keyed"/>), and another agency's own roles mean nothing here (<see cref="PartUsableHere"/>).
+    /// </summary>
+    public bool NamesRoles { get; init; }
+
+    /// <summary>The values an agency chooses from: its active roles by name where the setting <see cref="NamesRoles"/>, else <see cref="AllowedValues"/>.</summary>
+    public IReadOnlyList<SettingChoice> AllowedValuesFor(SettingContext context) =>
+        NamesRoles ? NamedRoles.Choices(context.Roles, context.AgencyId) : AllowedValues;
+
+    /// <summary>A value somebody gave, with each role named by what the agency calls it put as its key; any other setting's as it is.</summary>
+    public string Keyed(string value, SettingContext context) =>
+        NamesRoles ? NamedRoles.Keyed(value, context.Roles, context.AgencyId) : value;
+
+    /// <summary>
+    /// What this agency can use of a value from another's configuration file, where the rest means nothing here (another agency's
+    /// own roles); null is nothing of it.
+    /// </summary>
+    internal string? PartUsableHere(string value, SettingContext context) =>
+        NamesRoles ? NamedRoles.KnownHere(value, context.Roles, context.AgencyId) : value;
+
+    /// <summary>
     /// For <see cref="SettingKind.ChoiceList"/>: the value lists the codes left out rather than those chosen, so a code
     /// added in a later version is chosen for every agency until it leaves it out (the print sections). The settings
     /// page still ticks the chosen codes: every allowed code the value does not list.
@@ -190,14 +213,13 @@ public sealed record SettingDefinition
     /// <summary>A value as a person reads it: its label where the setting lists its values, else the value itself.</summary>
     internal string? Shown(string? value) => AllowedValues.FirstOrDefault(a => a.Code == value)?.Label ?? value;
 
+    /// <summary>As <see cref="Shown(string?)"/>, with an agency's roles by the names it gave them where the setting <see cref="NamesRoles"/>.</summary>
+    /// <param name="namesElsewhere">What the roles the agency does not have are called where the value comes from, by key.</param>
+    internal string? Shown(string? value, SettingContext context, IReadOnlyDictionary<string, string>? namesElsewhere = null) =>
+        NamesRoles && value is not null ? NamedRoles.Shown(value, context.Roles, context.AgencyId, namesElsewhere) : Shown(value);
+
     /// <summary>Whether somebody who holds what <paramref name="holds"/> answers can open the screen <paramref name="value"/> names; true where it names none.</summary>
     internal bool CanOpen(string value, Func<string, bool> holds) => !OpenedBy.TryGetValue(value, out var permissions) || permissions.Any(holds);
-
-    /// <summary>
-    /// What this agency can use of a value from another's configuration file, where the rest means nothing here (another agency's
-    /// own roles); null is nothing of it. No function for a setting whose values mean the same everywhere.
-    /// </summary>
-    internal Func<string, SettingContext, string?>? PartUsableHere { get; init; }
 
     /// <summary>
     /// For a whole number bounded by law or by the CJIS Security Policy: which way is stricter (roadmap 3.11, D8), so a
@@ -244,6 +266,13 @@ public sealed record SettingDefinition
 
     /// <summary>The rules that need no agency: null when the value is accepted.</summary>
     public string? Validate(string value) => Titled(Check(Canonical(value)));
+
+    /// <summary>
+    /// <see cref="Validate(string)"/> for a value somebody gave, before the agency is known: what may be the name of one of its roles
+    /// is not judged here. The agency's rules judge it once it is <see cref="Keyed"/>.
+    /// </summary>
+    public string? ValidateGiven(string value) =>
+        !NamesRoles ? Validate(value) : NamedRoles.WithoutNames(value) is { } rest ? Validate(rest) : null;
 
     /// <summary>Every rule, the agency's included: null when the value is accepted.</summary>
     public string? Validate(string value, SettingContext context)

@@ -258,8 +258,7 @@ internal static class AgencyRoleWriter
             .ToListAsync(cancellationToken);
         var live = rows.Where(r => !r.IsDeleted).ToList();
         if (live.Count(r => r.IsCustom) >= AgencyRoleNames.MaxCustomRoles)
-            throw new InvalidOperationException(
-                $"An agency has at most {AgencyRoleNames.MaxCustomRoles} roles of its own, retired ones included. Reuse a retired role instead.");
+            throw new InvalidOperationException(AgencyRoleNames.NoMoreRoles);
         if (AgencyRoleNames.NameRefusal(name, key: null, live) is { } refusal)
             throw new InvalidOperationException(refusal);
 

@@ -44,8 +44,11 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
             throw new InvalidOperationException("Select an active agency before changing its settings.");
         using var serialized = await SerializeMoveAsync(definition, cancellationToken);
 
-        var value = definition.Canonical(request.Value);
         var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
+        // A role may be named by what the agency calls it (roadmap 1.3R, R16), which the validator can't read; it is stored by key.
+        var value = definition.Canonical(definition.Keyed(request.Value, new SettingContext(state, agencyId, _agencyRoles)));
+        if (definition.NamesRoles && (definition.Validate(value) ?? TooLong(value)) is { } notRoles)
+            throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value), notRoles)]);
         IReadOnlyList<string> opened = [];
         if (definition.AlsoNeedsToChange is not null)
         {
@@ -79,6 +82,12 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         return await StoreAsync(
             _dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), request.Key, value, cancellationToken, request.Locked, confirmed);
     }
+
+    // Measured as stored, once names are keys: the column holds no more, and PostgreSQL enforces it.
+    private static string? TooLong(string value) =>
+        value.Length > ConfigurationKeys.MaxValueLength
+            ? $"A setting's value can be at most {ConfigurationKeys.MaxValueLength} characters. Name fewer roles."
+            : null;
 
     /// <summary>
     /// Refuses a value the region's lock would keep out of use (roadmap 3.11, D7 and D8), rather than store it where nobody

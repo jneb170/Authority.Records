@@ -197,6 +197,43 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         Assert.Equal(2, ArrivedAt(connection).Count);
     }
 
+    /// <summary>
+    /// The check after a restore holds all sending up (1.20, D29). The monitor says so at once; the alert once it has lasted the agency's minutes, for a check that
+    /// ends well a moment after a start is no news, and only of connections that a live rule sends on.
+    /// </summary>
+    [Fact]
+    public async Task While_the_check_after_a_restore_holds_all_sending_up_the_monitor_says_so_and_after_the_agencys_minutes_the_alert()
+    {
+        await SetSettingAsync(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "15");
+        var connection = await SendingAsync();
+        var lacking = await SendingAsync(RealJail);
+        await ConnectionAsync(InterfaceConnectionStatus.Live, connectorKey: SendingJail); // no rule sends on it
+        ActWithout(Permissions.CourtOrderCarryOut, Permissions.CourtOrderRead);
+        Assert.Null((await Send(new GetInterfaceDeliveriesQuery())).AllHeldUpSinceUtc);
+
+        Restored.SetFailed();
+        await DeliverAsync();
+        var since = Now;
+        Assert.Equal(since, (await Send(new GetInterfaceDeliveriesQuery())).AllHeldUpSinceUtc);
+        Assert.Null(await AlertedAsync(connection));
+
+        // The worker looks again and finds the same: it is one hold, not a new one.
+        await DeliverAsync(TimeSpan.FromMinutes(10));
+        Assert.Null(await AlertedAsync(connection));
+        await DeliverAsync(TimeSpan.FromMinutes(5));
+        Assert.Equal(since, (await Send(new GetInterfaceDeliveriesQuery())).AllHeldUpSinceUtc);
+        var problems = (await Send(new GetInterfaceAlertQuery())).Problems;
+        Assert.Equivalent(new[] { connection.Id, lacking.Id }, problems.Select(p => p.ConnectionId), strict: true);
+        Assert.All(problems, p => Assert.StartsWith("the check of the records after a restore", p.SendNeeds[0], StringComparison.Ordinal));
+        var problem = problems.Single(p => p.ConnectionId == connection.Id);
+        Assert.Equal((1, since, since, 0, 0), (problem.SendNeeds.Count, problem.SinceUtc, problem.LatestUtc, problem.SendLate, problem.NotSent));
+
+        Restored.Set(NothingCameBack);
+        await DeliverAsync();
+        Assert.Null((await Send(new GetInterfaceDeliveriesQuery())).AllHeldUpSinceUtc);
+        Assert.Null(await AlertedAsync(connection));
+    }
+
     /// <summary>With nothing left to try nobody would see the system answer again: what the last try found is told for the agency's days, as a failure is, and not for good.</summary>
     [Fact]
     public async Task A_system_that_did_not_answer_is_told_of_for_the_agencys_days_after_the_last_try_while_a_rule_sends_there()
@@ -379,6 +416,7 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         var item = Assert.Single(page.Items);
         Assert.Equal((refused, "AR-26-0690", Booking.Name, "Not one of our codes.", InterfaceFailureCause.RecordRefused, 1),
             (item.RecordId, item.RecordNumber, item.MessageType, item.Reason, item.Cause, page.TotalCount));
+        Assert.Equal((InterfaceKindLabels.Of(InterfaceFailureCause.RecordRefused), false), (item.CauseLabel, item.RecordVoided));
         var due = Assert.Single((await Send(new GetInterfaceDeliveryRecordsPageQuery(connection.Id, InterfaceDeliveryView.Waiting))).Items);
         Assert.Equal((waiting, 0, null), (due.RecordId, due.Tries, due.Cause));
         Assert.Empty((await Send(new GetInterfaceDeliveryRecordsPageQuery(connection.Id, ReasonKey: "0000"))).Items);
