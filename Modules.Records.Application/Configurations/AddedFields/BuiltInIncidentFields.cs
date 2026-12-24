@@ -5,8 +5,8 @@ namespace Modules.Records.Application.Configurations.AddedFields;
 /// <summary>A field every incident report has: what the screen calls it, the section it is in, and what else people call it.</summary>
 public sealed record BuiltInField(string Label, string Section, params string[] AlsoCalled)
 {
-    /// <summary>It is part of the Texas DPS NIBRS addendum, so a report has it only where the agency's state has that addendum.</summary>
-    public bool IsInTexasAddendum { get; init; }
+    /// <summary>It is asked only where the law on file for the agency's state asks it (<see cref="StateProfile.FamilyViolenceLawOn"/>).</summary>
+    public bool IsAskedByStateLaw { get; init; }
 }
 
 /// <summary>
@@ -22,6 +22,7 @@ public static class BuiltInIncidentFields
     private const string People = "People";
     private const string Property = "Property";
     private const string Vehicles = "Vehicles";
+    private const string FamilyViolence = "Family violence";
     private const string Nibrs = "NIBRS";
 
     public static IReadOnlyList<BuiltInField> All { get; } =
@@ -82,6 +83,21 @@ public static class BuiltInIncidentFields
         new("Flags", Vehicles, "Vehicle flags"),
         new("Stolen or recovered", Vehicles, "Stolen vehicle", "Recovered vehicle"),
 
+        // The NIBRS card's own "Family violence", which only a Texas report has, leads here too: this one is on every report.
+        new("Is this family violence?", FamilyViolence, "Family violence", "Family violence?", "Domestic violence"),
+        new("Children present", FamilyViolence, "Child present"),
+        new("Deadly weapon used or shown", FamilyViolence, "Deadly weapon"),
+        new("Earlier family violence between them", FamilyViolence, "Prior family violence", "Prior domestic violence"),
+        new("Emergency protective order asked for by", FamilyViolence, "Emergency protective order", "EPO"),
+        new("The address is a foster home, or somebody involved lives at one", FamilyViolence, "Foster home") { IsAskedByStateLaw = true },
+        new("Told Family and Protective Services", FamilyViolence) { IsAskedByStateLaw = true },
+        new("The suspect is in the military", FamilyViolence, "Suspect in the military") { IsAskedByStateLaw = true },
+        new("Notice sent to the military", FamilyViolence, "Notice to the military") { IsAskedByStateLaw = true },
+        new("Written notice given to the victim?", FamilyViolence, "Written notice given", "Written notice"),
+        new("Why the notice was not given", FamilyViolence),
+        new("Breathing or circulation impeded", FamilyViolence, "Breathing impeded", "Strangulation"),
+        new("Injuries photographed", FamilyViolence),
+
         new("Attempted or completed", Nibrs),
         new("Bias motivation", Nibrs, "Hate crime", "Bias"),
         new("Cargo theft", Nibrs),
@@ -89,7 +105,6 @@ public static class BuiltInIncidentFields
         new("Cleared", Nibrs, "Clearance"),
         new("Cleared on", Nibrs, "Clearance date"),
         new("Criminal activity", Nibrs, "Gang", "Gang related"),
-        new("Family violence", Nibrs, "Domestic violence") { IsInTexasAddendum = true },
         new("Injury", Nibrs, "Injuries"),
         new("Justifiable homicide circumstance", Nibrs),
         new("Location type", Nibrs, "Premise type"),
@@ -113,5 +128,5 @@ public static class BuiltInIncidentFields
 
     /// <summary>The field of that name, case and spacing ignored, that a report has in <paramref name="state"/>, or null.</summary>
     public static BuiltInField? Find(string name, StateProfile state) =>
-        ByName.GetValueOrDefault(AddedFieldLimits.Fold(name)) is { } field && (!field.IsInTexasAddendum || state.HasTexasNibrsAddendum) ? field : null;
+        ByName.GetValueOrDefault(AddedFieldLimits.Fold(name)) is { } field && (!field.IsAskedByStateLaw || state.FamilyViolenceLawOn(DateOnly.MaxValue) is not null) ? field : null;
 }

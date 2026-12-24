@@ -79,11 +79,14 @@ public sealed partial class AddedFieldRequestTests
 
     /// <summary>What only a Texas report has is never pointed out to an agency elsewhere, which would look for it in vain.</summary>
     [Fact]
-    public void A_field_of_the_Texas_addendum_is_known_in_Texas_alone()
+    public void A_field_that_only_Texas_law_asks_for_is_known_in_Texas_alone()
     {
-        Assert.NotNull(BuiltInIncidentFields.Find("Family violence", StateProfile.Texas));
-        Assert.Null(BuiltInIncidentFields.Find("Family violence", StateProfile.FromConfigValue("OK")));
-        Assert.NotNull(BuiltInIncidentFields.Find("Case number", StateProfile.FromConfigValue("OK")));
+        var oklahoma = StateProfile.FromConfigValue("OK");
+        Assert.NotNull(BuiltInIncidentFields.Find("Foster home", StateProfile.Texas));
+        Assert.Null(BuiltInIncidentFields.Find("Foster home", oklahoma));
+        Assert.NotNull(BuiltInIncidentFields.Find("Case number", oklahoma));
+        // The section is on every report, whatever the state.
+        Assert.Equal("Is this family violence?", BuiltInIncidentFields.Find("Family violence", oklahoma)?.Label);
     }
 
     [Fact]
@@ -130,6 +133,9 @@ public sealed partial class AddedFieldRequestTests
         "Officer's agency ORI, if not ours", "Property involved: answer",
         // What the submission check says is missing.
         "a description", "a location", "a narrative", "an offense", "the family violence section", "the occurred date and time",
+        // The family violence section's headings and what it lists; the assessment is asked only where the agency switched it on.
+        "The call", "Notices the law asks for", "Clear the answers about a foster home and the military", "What is still owed, and what to know",
+        "Victim", "Victims", "Victim not listed", "Photographs", "Lethality assessment",
         // The Texas addendum's drug seizure and sexual assault segments, which stand beside the national fields.
         "Drug types not seized", "How many seized", "Offender number", "Victim number", "Relationship of the victim to the offender", "Texas sex offenses", "Weapons or force",
     ];
