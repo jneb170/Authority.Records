@@ -165,7 +165,10 @@ it) and reinstates it (a grant to whoever holds it), all through `AgencyRoleWrit
 from the user's home agency instead), so the screens and the server agree. Safeguards: `super.*` and
 `jurisdiction.*` cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users`,
 `admin.roles` and the `config.read` the last needs (`RolePermissions.LockedFor`); `admin.org` and `admin.roles` require
-`config.read` (1.3R PR 4a). Each change is audited with what was added and removed.
+`config.read` (1.3R PR 4a). Each change is audited with what was added and removed, and marked when the editor holds the role
+(1.3R PR 4b). Since 1.3R PR 4b a permission a release adds to a default shows as pending on a role the agency edited, and is
+accepted at the default's scope (`PendingDefaults`; the one exception to D37: outside restricted access, administration and
+audit, into a role the editor does not hold), and `POST /api/v1/roles/preview` says in plain words what a role can see and do.
 Since 1.3 PR 5 a stored grant may carry a scope (`permission@scope`); the Roles page keeps each scope when it saves and
 shows it beside the permission, and `/api/v1/roles` sets them. Not yet: creating, renaming or retiring roles, per-agency or
 dated role assignments (a user's roles are still Identity roles, the same in every agency they belong to).
