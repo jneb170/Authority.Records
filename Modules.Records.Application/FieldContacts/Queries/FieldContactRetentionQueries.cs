@@ -25,7 +25,7 @@ public enum FieldContactRetentionView
 
 /// <summary>
 /// The retention queue (D17): the agency's expired contacts, or those on hold, for whoever answers for how long contacts are kept. With
-/// <see cref="GetExpiredFieldContactQuery"/> the only read of an expired contact.
+/// <see cref="GetFieldContactForRetentionQuery"/> the only read of an expired contact.
 /// </summary>
 [RequiresPermission(Permissions.FieldContactManage)]
 [Audited(AuditKind.List)]
@@ -34,12 +34,12 @@ public sealed record GetFieldContactRetentionQueueQuery(
     : IRequest<FieldContactRetentionQueueDto>;
 
 /// <summary>
-/// One expired contact, opened from the retention queue to decide on it (D17), as its own view shows it; null for one that is not
-/// expired, which is read as any other. Nothing about it can be changed but its holds.
+/// One contact of the retention queue, expired or on hold, opened from it to decide on it (D17), as its own view shows it; null for one
+/// that is on neither of its lists. Nothing about it can be changed from here but its holds.
 /// </summary>
 [RequiresPermission(Permissions.FieldContactManage)]
 [Audited(AuditKind.View, Subject = AuditSubjects.FieldContact, SubjectKey = nameof(FieldContactId), OpensRecord = true)]
-public sealed record GetExpiredFieldContactQuery(Guid FieldContactId) : IRequest<FieldContactDto?>;
+public sealed record GetFieldContactForRetentionQuery(Guid FieldContactId) : IRequest<FieldContactDto?>;
 
 public sealed class GetFieldContactRetentionQueueQueryValidator : AbstractValidator<GetFieldContactRetentionQueueQuery>
 {
@@ -52,7 +52,7 @@ public sealed class GetFieldContactRetentionQueueQueryValidator : AbstractValida
 
 public sealed class FieldContactRetentionHandlers(IApplicationDbContext db, FieldContactPresenter presenter) :
     IRequestHandler<GetFieldContactRetentionQueueQuery, FieldContactRetentionQueueDto>,
-    IRequestHandler<GetExpiredFieldContactQuery, FieldContactDto?>
+    IRequestHandler<GetFieldContactForRetentionQuery, FieldContactDto?>
 {
     public async Task<FieldContactRetentionQueueDto> Handle(GetFieldContactRetentionQueueQuery request, CancellationToken cancellationToken)
     {
@@ -65,7 +65,7 @@ public sealed class FieldContactRetentionHandlers(IApplicationDbContext db, Fiel
         {
             // By the hold that lasts longest: until it ends the others change nothing.
             var unreleased = db.FieldContactHolds.AsNoTracking().Where(h => h.ReleasedAtUtc == null);
-            rows = db.FieldContactReadModels.AsNoTracking().WhereVisibleTo(access).Where(c => unreleased.Any(h => h.FieldContactId == c.Id))
+            rows = db.FieldContactReadModels.AsNoTracking().ReadHeld(access)
                 .OrderBy(c => unreleased.Where(h => h.FieldContactId == c.Id).Max(h => h.ReviewOn)).ThenBy(c => c.RecordNumber);
         }
         var (found, totalCount, page) = await rows.ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
@@ -74,14 +74,18 @@ public sealed class FieldContactRetentionHandlers(IApplicationDbContext db, Fiel
             : 0;
         return new FieldContactRetentionQueueDto(
             new PagedResult<FieldContactRetentionRowDto>(
-                await presenter.RetentionRowsAsync(found, expired, cancellationToken), totalCount, page, request.PageSize),
+                await presenter.RetentionRowsAsync(found, request.View, cancellationToken), totalCount, page, request.PageSize),
             restricted);
     }
 
-    public async Task<FieldContactDto?> Handle(GetExpiredFieldContactQuery request, CancellationToken cancellationToken)
+    public async Task<FieldContactDto?> Handle(GetFieldContactForRetentionQuery request, CancellationToken cancellationToken)
     {
-        var contact = await db.FieldContacts.AsNoTracking().ReadExpired(db.Access)
-            .FirstOrDefaultAsync(c => c.Id == request.FieldContactId, cancellationToken);
-        return contact is null ? null : await presenter.ViewAsync(contact, cancellationToken, expired: true);
+        if (await db.FieldContacts.AsNoTracking().ReadExpired(db.Access)
+                .FirstOrDefaultAsync(c => c.Id == request.FieldContactId, cancellationToken) is { } expired)
+            return await presenter.ViewAsync(expired, cancellationToken, FieldContactRetentionView.Expired);
+        return await db.FieldContacts.AsNoTracking().ReadHeld(db.Access)
+                .FirstOrDefaultAsync(c => c.Id == request.FieldContactId, cancellationToken) is { } held
+            ? await presenter.ViewAsync(held, cancellationToken, FieldContactRetentionView.Held)
+            : null;
     }
 }

@@ -316,9 +316,10 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         var onHold = await retention.Handle(new GetFieldContactRetentionQueueQuery(FieldContactRetentionView.Held), CancellationToken.None);
         Assert.Equal([heldRecent.Id, held.Id], onHold.Contacts.Items.Select(r => r.Contact.Id)); // the first to be reviewed first
 
-        Assert.True((await retention.Handle(new GetExpiredFieldContactQuery(onDeleted.Id), CancellationToken.None))!.Retention!.IsExpired);
-        Assert.Null(await retention.Handle(new GetExpiredFieldContactQuery(held.Id), CancellationToken.None));
-        Assert.Null(await retention.Handle(new GetExpiredFieldContactQuery(underOrder.Id), CancellationToken.None));
+        Assert.True((await retention.Handle(new GetFieldContactForRetentionQuery(onDeleted.Id), CancellationToken.None))!.Retention!.IsExpired);
+        Assert.False((await retention.Handle(new GetFieldContactForRetentionQuery(held.Id), CancellationToken.None))!.Retention!.IsExpired);
+        Assert.Null(await retention.Handle(new GetFieldContactForRetentionQuery(recent.Id), CancellationToken.None));
+        Assert.Null(await retention.Handle(new GetFieldContactForRetentionQuery(underOrder.Id), CancellationToken.None));
     }
 
     /// <summary>The reads that say which vehicles are a protected victim's (<see cref="VictimVehicles"/>), each in the shape its SQL takes.</summary>

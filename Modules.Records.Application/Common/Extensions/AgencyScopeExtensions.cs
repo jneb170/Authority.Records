@@ -262,6 +262,36 @@ internal static class AgencyScopeExtensions
     }
 
     /// <summary>
+    /// The agency's field contacts with a hold nobody released (roadmap 1.17, D19) that are not expired, for the same readers and places as
+    /// <see cref="ReadExpired(IQueryable{FieldContactReadModel}, RecordAccess)"/>, and as wide: a hold on a deleted contact, or on one outside
+    /// the reader's own read scope, has to be found again to be released. A contact restricted from the reader is not among them.
+    /// </summary>
+    public static IQueryable<FieldContactReadModel> ReadHeld(this IQueryable<FieldContactReadModel> query, RecordAccess access)
+    {
+        if (access is not { ManagesFieldContactRetention: true, FieldContactKeeping.Holds: { } holds })
+            return query.Where(_ => false);
+        var agencyId = access.AgencyId;
+        return query.Where(x => x.AgencyId == agencyId && holds.Any(h => h.FieldContactId == x.Id && h.ReleasedAtUtc == null))
+            .WhereNotExpired(access, x => x.Id, x => x.ContactedAtUtc)
+            .WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId);
+    }
+
+    /// <summary>
+    /// The aggregates <see cref="ReadHeld(IQueryable{FieldContactReadModel}, RecordAccess)"/> keeps the rows of. It switches the SoftDelete
+    /// and Visibility filters off for the whole query, so nothing else is joined to it.
+    /// </summary>
+    public static IQueryable<FieldContact> ReadHeld(this IQueryable<FieldContact> query, RecordAccess access)
+    {
+        if (access is not { ManagesFieldContactRetention: true, FieldContactKeeping.Holds: { } holds })
+            return query.Where(_ => false);
+        var agencyId = access.AgencyId;
+        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility])
+            .Where(x => x.AgencyId == agencyId && holds.Any(h => h.FieldContactId == x.Id && h.ReleasedAtUtc == null))
+            .WhereNotExpired(access, x => x.Id, x => x.ContactedAtUtc)
+            .WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId);
+    }
+
+    /// <summary>
     /// How many of the agency's contacts are expired and restricted from a reader of the retention queue, who is told that they are
     /// there for somebody else to decide on. Of a sealed one nothing is said: it does not expire (<see cref="FieldContactKept"/>).
     /// </summary>

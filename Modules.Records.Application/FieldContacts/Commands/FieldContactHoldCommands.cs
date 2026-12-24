@@ -80,9 +80,10 @@ public sealed class FieldContactHoldHandlers(FieldContactServices services) :
         return await SaveAsync(contact, hold, cancellationToken);
     }
 
-    /// <summary>The contact as the caller sees it anywhere, or expired, as only the retention queue shows it.</summary>
+    /// <summary>The contact as the retention queue shows it, expired or with a hold to release, or as the caller sees it anywhere.</summary>
     private async Task<FieldContact> FindAsync(Guid id, CancellationToken cancellationToken) =>
         await services.Db.FieldContacts.ReadExpired(services.Db.Access).FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
+        ?? await services.Db.FieldContacts.ReadHeld(services.Db.Access).FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
         ?? await FieldContactRules.FindAsync(services.Db, id, cancellationToken, includeDeleted: true);
 
     private async Task<FieldContactHoldSavedDto> SaveAsync(FieldContact contact, FieldContactHold hold, CancellationToken cancellationToken)

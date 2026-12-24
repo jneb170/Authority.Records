@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -35,14 +36,14 @@ public sealed partial class FieldContactPresenter
     }
 
     /// <summary>Rows of the retention queue, in their order, each with the hold that lasts longest of those nobody released.</summary>
-    /// <param name="expired">The rows are expired contacts (<c>ReadExpired</c>); otherwise ones the caller sees anywhere.</param>
+    /// <param name="view">The list of the queue the rows are of.</param>
     internal async Task<IReadOnlyList<FieldContactRetentionRowDto>> RetentionRowsAsync(
-        IReadOnlyList<FieldContactReadModel> rows, bool expired, CancellationToken cancellationToken)
+        IReadOnlyList<FieldContactReadModel> rows, FieldContactRetentionView view, CancellationToken cancellationToken)
     {
         if (rows.Count == 0)
             return [];
         var ids = rows.Select(r => r.Id).ToList();
-        var items = await RowsAsync(rows, cancellationToken, expired: expired);
+        var items = await RowsAsync(rows, cancellationToken, queue: view);
         var settings = await AgencySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken);
         var retention = FieldContactRules.RetentionOf(settings);
         var juvenile = await JuvenileAsync(ids, cancellationToken);

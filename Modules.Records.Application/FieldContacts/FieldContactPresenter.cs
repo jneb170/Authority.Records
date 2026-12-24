@@ -5,6 +5,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
@@ -27,8 +28,8 @@ public sealed partial class FieldContactPresenter(
 {
     /// <summary>The contact's own view.</summary>
     /// <param name="contact">One the caller may see, read with everything on it.</param>
-    /// <param name="expired">The contact is expired and opened from the retention queue (<c>ReadExpired</c>), so no step of its own is offered.</param>
-    internal async Task<FieldContactDto> ViewAsync(FieldContact contact, CancellationToken cancellationToken, bool expired = false)
+    /// <param name="queue">The list of the retention queue the contact is opened from (<c>ReadExpired</c>, <c>ReadHeld</c>), where no step of its own is offered.</param>
+    internal async Task<FieldContactDto> ViewAsync(FieldContact contact, CancellationToken cancellationToken, FieldContactRetentionView? queue = null)
     {
         var settings = await AgencySettings.ReadAsync(db, contact.AgencyId, cancellationToken);
         var incidents = await FieldContactPseudonyms.IncidentsOfAsync(db, contact, cancellationToken);
@@ -53,7 +54,7 @@ public sealed partial class FieldContactPresenter(
         var detail = screen.Text(contact.LocationDetail);
         var basis = screen.Text(contact.LegalBasis);
         var narrative = screen.Text(contact.Narrative);
-        var steps = expired ? new FieldContactStepsDto() : await StepsAsync(contact, settings, cancellationToken);
+        var steps = queue is not null ? new FieldContactStepsDto() : await StepsAsync(contact, settings, cancellationToken);
         var contactedAt = ContactedAt(contact.ContactedAtUtc, contact.ContactedAtOffsetMinutes);
         return new FieldContactDto
         {
@@ -108,7 +109,7 @@ public sealed partial class FieldContactPresenter(
             LockedByUserId = contact.IsLocked ? contact.LockedByUserId : null,
             Version = contact.ContentVersion,
             Steps = steps,
-            Retention = await RetentionOfAsync(contact, expired, settings, screen, cancellationToken),
+            Retention = await RetentionOfAsync(contact, queue == FieldContactRetentionView.Expired, settings, screen, cancellationToken),
         };
     }
 
@@ -247,16 +248,16 @@ public sealed partial class FieldContactPresenter(
     /// The rows of a list, in its order, one person on each (D9): the first on the contact, by the copy the contact keeps, or the
     /// one the list is about.
     /// </summary>
-    /// <param name="rows">Rows the caller may see (<c>WhereVisibleTo</c>), or expired ones (<paramref name="expired"/>).</param>
+    /// <param name="rows">Rows the caller may see (<c>WhereVisibleTo</c>), or the retention queue's (<paramref name="queue"/>).</param>
     /// <param name="about">
     /// For a list about people (a search by a person, a name's own contacts): each contact's line that a row names, by the
     /// contact's id. A contact missing here is shown without anyone, never with someone the list is not about.
     /// </param>
     /// <param name="asRecorded">For a file that replaces a victim's name itself: the names as recorded, and none noted as shown.</param>
-    /// <param name="expired">The rows are the retention queue's expired contacts (<c>ReadExpired</c>), which nothing else lists.</param>
+    /// <param name="queue">The list of the retention queue the rows are of (<c>ReadExpired</c>, <c>ReadHeld</c>), which is read past what the caller sees elsewhere.</param>
     internal async Task<IReadOnlyList<FieldContactListItemDto>> RowsAsync(
         IReadOnlyList<FieldContactReadModel> rows, CancellationToken cancellationToken, IReadOnlyDictionary<Guid, Guid>? about = null,
-        bool asRecorded = false, bool expired = false)
+        bool asRecorded = false, FieldContactRetentionView? queue = null)
     {
         if (rows.Count == 0)
             return [];
@@ -270,9 +271,12 @@ public sealed partial class FieldContactPresenter(
 
         // Through the contact's own filters again, deleted ones included for those who list them. A two-argument SelectMany
         // keeps the queries free of APPLY, which SQLite can't run.
-        var contacts = (expired
-                ? db.FieldContacts.AsNoTracking().ReadExpired(access)
-                : db.FieldContacts.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access))
+        var contacts = (queue switch
+            {
+                FieldContactRetentionView.Expired => db.FieldContacts.AsNoTracking().ReadExpired(access),
+                FieldContactRetentionView.Held => db.FieldContacts.AsNoTracking().ReadHeld(access),
+                _ => db.FieldContacts.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access),
+            })
             .Where(c => ids.Contains(c.Id));
         var people = contacts.SelectMany(c => c.Persons, (c, p) => p);
         var lines = about?.Values.ToList();

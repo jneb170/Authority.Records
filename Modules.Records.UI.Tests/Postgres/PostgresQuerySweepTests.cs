@@ -1490,7 +1490,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             var listed = all.Select(i => i.GetProperty("id").GetGuid()).ToList();
             Assert.DoesNotContain(expired.Contact.Id, listed);
             Assert.Contains(held.Contact.Id, listed);
-            Assert.True((await SendAsync(AdminEmail, new GetExpiredFieldContactQuery(expired.Contact.Id)))!.Retention!.IsExpired);
+            Assert.True((await SendAsync(AdminEmail, new GetFieldContactForRetentionQuery(expired.Contact.Id)))!.Retention!.IsExpired);
 
             // A person's links, and the count a merge shows.
             var stop = all.Single(i => i.GetProperty("kind").GetString() == nameof(FieldContactKind.MotorVehicleStop)).GetProperty("id").GetGuid();

@@ -56,12 +56,12 @@ public static class FieldContactApiEndpoints
                 + "FieldContactJuvenileRetentionMonths for a juvenile's) is past and nothing keeps it: no hold in force, no incident, arrest or citation it is tied to "
                 + "that is not deleted, no court order. It is then on no other list, search or page, for anyone; nothing is removed by itself. view=Expired (as when left out) lists "
                 + "those, the oldest first, deleted ones included; restrictedCount says how many more are restricted from you. view=Held lists the contacts with a hold "
-                + "nobody released, those whose review date is past or comes first leading. hold is the one that lasts longest; isInForce false says that its review date is past, so it keeps nothing. "
+                + "nobody released, deleted ones included, those whose review date is past or comes first leading. hold is the one that lasts longest; isInForce false says that its review date is past, so it keeps nothing. "
                 + "periodEndsOn is the last day of the contact's period.");
-        contacts.MapGet("/retention-queue/{id:guid}", ExpiredAsync).Produces<FieldContactDto>()
-            .WithSummary("One expired field contact, opened from the retention queue")
-            .WithDescription("Needs fieldcontact.manage. The contact as GET /field-contacts/{id} gives one that is not expired, with no steps: only a hold can be placed on it or released. "
-                + "A 404 for a contact that is not expired, which that route opens.");
+        contacts.MapGet("/retention-queue/{id:guid}", QueuedAsync).Produces<FieldContactDto>()
+            .WithSummary("One field contact of the retention queue, expired or on hold")
+            .WithDescription("Needs fieldcontact.manage. The contact as GET /field-contacts/{id} gives one, with no steps: from here only a hold can be placed on it or released. "
+                + "It opens any contact on either view of the queue; a 404 for one that is on neither. An expired contact, and one on hold that is deleted, may open nowhere else.");
         contacts.MapPost("/search", (FieldContactSearchRequest request, ISender sender, CancellationToken ct) => sender.Send(request.ToQuery(), ct))
             .Produces<PagedResult<FieldContactListItemDto>>()
             .WithSummary("Find field contacts by a person, a plate, a vehicle or a place, a page at a time, newest first")
@@ -295,8 +295,8 @@ public static class FieldContactApiEndpoints
         sender.Send(new GetFieldContactRetentionQueueQuery(
             view ?? FieldContactRetentionView.Expired, pageNumber ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct);
 
-    private static async Task<IResult> ExpiredAsync(Guid id, ISender sender, CancellationToken ct) =>
-        await sender.Send(new GetExpiredFieldContactQuery(id), ct) is { } contact ? TypedResults.Ok(contact) : NotFound();
+    private static async Task<IResult> QueuedAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetFieldContactForRetentionQuery(id), ct) is { } contact ? TypedResults.Ok(contact) : NotFound();
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetFieldContactByIdQuery(id), ct) is { } contact ? TypedResults.Ok(contact) : NotFound();

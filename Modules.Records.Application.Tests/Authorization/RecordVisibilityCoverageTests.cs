@@ -126,7 +126,7 @@ public sealed class RecordVisibilityCoverageTests
     /// <summary>A use of one of the sets; not the constants class of the same name (<c>Domain.Common.CaseFilings.Draft</c>).</summary>
     private static readonly Regex SetUse = new(@"(?<!\bCommon)\.(" + string.Join('|', RestrictableSets) + @")\b", RegexOptions.Compiled);
 
-    private static readonly Regex Applies = new(@"\b(WhereVisibleTo|WhereRestrictionsAllow|WhereReadableDeletedOrNot|ReadExpired)\s*\(", RegexOptions.Compiled);
+    private static readonly Regex Applies = new(@"\b(WhereVisibleTo|WhereRestrictionsAllow|WhereReadableDeletedOrNot|ReadExpired|ReadHeld)\s*\(", RegexOptions.Compiled);
 
     /// <summary>
     /// Every file that reads one of <see cref="RestrictableSets"/> in a statement that does not apply the visibility rule,
@@ -136,7 +136,7 @@ public sealed class RecordVisibilityCoverageTests
     {
         // System mode (D19): the rebuild repopulates every projection.
         ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 21,
-        // The rule itself: WhereVisibleTo, WhereReadableDeletedOrNot and ReadExpired are defined here.
+        // The rule itself: WhereVisibleTo, WhereReadableDeletedOrNot, ReadExpired and ReadHeld are defined here.
         ["Common/Extensions/AgencyScopeExtensions.cs"] = 3,
         // The audit viewer resolves a record number to its rows' ids and names deleted incidents and field contacts; audit readers see that an
         // access row exists, whatever the record (D17), and its links to records go through WhereRestrictionsAllow. It also
@@ -328,9 +328,9 @@ public sealed class RecordVisibilityCoverageTests
     /// </summary>
     private static readonly IReadOnlyDictionary<string, int> VisibilityLiftsAllowed = new Dictionary<string, int>(StringComparer.Ordinal)
     {
-        // ReadToDecide itself: incidents, arrests, citations, field contacts, cases and names, read to decide only. And ReadExpired (roadmap
-        // 1.17, D17), which lifts it past the reader's own read scope and applies the restrictions itself.
-        ["Common/Extensions/AgencyScopeExtensions.cs"] = 7,
+        // ReadToDecide itself: incidents, arrests, citations, field contacts, cases and names, read to decide only. And ReadExpired and
+        // ReadHeld (roadmap 1.17, D17), which lift it past the reader's own read scope and apply the restrictions themselves.
+        ["Common/Extensions/AgencyScopeExtensions.cs"] = 8,
         // A business merged, or its merge undone: the employer rows of every name naming it move, hidden names' included
         // (D15, as D44 for records), and so do the contact rows of every organization naming a merged name (roadmap 1.13,
         // D14); nothing of those names is shown.

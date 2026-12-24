@@ -223,11 +223,11 @@ public sealed class FieldContactRetentionTests : FieldContactHarness
             .Subjects.Select(s => s.RecordId!.Value));
 
         // The queue opens the ones on it, with nothing to do to them, and no other.
-        var view = (await Send(new GetExpiredFieldContactQuery(first.Id)))!;
+        var view = (await Send(new GetFieldContactForRetentionQuery(first.Id)))!;
         Assert.Equal((true, true, true, LastDay), (view.IsDeleted, view.Retention!.IsExpired, view.Retention.PeriodIsPast, view.Retention.PeriodEndsOn));
         Assert.Equal(new FieldContactStepsDto(), view.Steps);
-        Assert.Null(await Send(new GetExpiredFieldContactQuery(kept.Id)));
-        Assert.Null(await Send(new GetExpiredFieldContactQuery(Guid.NewGuid())));
+        Assert.Null(await Send(new GetFieldContactForRetentionQuery(kept.Id)));
+        Assert.Null(await Send(new GetFieldContactForRetentionQuery(Guid.NewGuid())));
     }
 
     [Fact]
@@ -239,7 +239,7 @@ public sealed class FieldContactRetentionTests : FieldContactHarness
         {
             As(user);
             await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => QueueAsync());
-            await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new GetExpiredFieldContactQuery(contact.Id)));
+            await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new GetFieldContactForRetentionQuery(contact.Id)));
             await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => HoldAsync(contact.Id, LastDay.AddDays(30)));
         }
 
@@ -247,7 +247,7 @@ public sealed class FieldContactRetentionTests : FieldContactHarness
         ActAs(UserB, AgencyB);
         ActInRole(RoleNames.Records);
         Assert.Empty(await QueuedAsync());
-        Assert.Null(await Send(new GetExpiredFieldContactQuery(contact.Id)));
+        Assert.Null(await Send(new GetFieldContactForRetentionQuery(contact.Id)));
         await NotFoundAsync(() => HoldAsync(contact.Id, LastDay.AddDays(30)));
     }
 
@@ -267,7 +267,7 @@ public sealed class FieldContactRetentionTests : FieldContactHarness
         Assert.Equal([plain.Id], queue.Contacts.Items.Select(r => r.Contact.Id));
         Assert.Equal((1, 1), (queue.Contacts.TotalCount, queue.RestrictedCount));
         Assert.DoesNotContain(sensitive.Id.ToString(), JsonSerializer.Serialize(queue), StringComparison.OrdinalIgnoreCase);
-        Assert.Null(await Send(new GetExpiredFieldContactQuery(sensitive.Id)));
+        Assert.Null(await Send(new GetFieldContactForRetentionQuery(sensitive.Id)));
         await NotFoundAsync(() => HoldAsync(sensitive.Id, LastDay.AddDays(30)));
 
         ActWith(With(RoleNames.Records, Permissions.RestrictedSensitive));
@@ -423,7 +423,7 @@ public sealed class FieldContactRetentionTests : FieldContactHarness
         ActInRole(RoleNames.Records);
         queue = await QueueAsync();
         Assert.Equal((0, 0), (queue.Contacts.TotalCount, queue.RestrictedCount));
-        Assert.Null(await Send(new GetExpiredFieldContactQuery(contact.Id)));
+        Assert.Null(await Send(new GetFieldContactForRetentionQuery(contact.Id)));
     }
 
     // ---- The agency's periods ----
@@ -506,7 +506,7 @@ public sealed class FieldContactRetentionTests : FieldContactHarness
         Assert.NotEqual(placed, (await StoredAsync(contact.Id)).Version);
         await RefusedAsync(FieldContact.HoldCode, () => Send(new ReleaseFieldContactHoldCommand(contact.Id, hold.HoldId, "Again")));
 
-        var view = (await Send(new GetExpiredFieldContactQuery(contact.Id)))!;
+        var view = (await Send(new GetFieldContactForRetentionQuery(contact.Id)))!;
         var shown = Assert.Single(view.Retention!.Holds);
         Assert.Equal((false, "The appeal was dismissed", "Rita Records"), (shown.IsInForce, shown.ReleaseReason, shown.ReleasedBy));
 
@@ -543,7 +543,106 @@ public sealed class FieldContactRetentionTests : FieldContactHarness
         await HoldAsync(open.Id, new DateOnly(2027, 1, 15));
         ItIs(LastDay.AddDays(1));
         await HoldAsync(deleted.Id, LastDay.AddDays(30));
-        Assert.Empty(await QueuedAsync().ContinueWith(t => t.Result.Where(id => id == deleted.Id)));
+        Assert.DoesNotContain(deleted.Id, await QueuedAsync());
+    }
+
+    /// <summary>
+    /// Who manages retention may not see deleted contacts, nor all of the agency's: the queue has their holds all the same, or one placed by
+    /// mistake could not be released until its review date.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_contact_on_hold_that_the_holder_sees_nowhere_else_is_opened_from_the_queue_and_let_go(bool outOfScope)
+    {
+        void AsHolder()
+        {
+            As(Clerk);
+            Assert.DoesNotContain(Permissions.FieldContactDelete, RolePermissions.For(RoleNames.Records));
+            if (outOfScope)
+                ActWith(With(RoleNames.Records), new Dictionary<string, PermissionScope> { [Permissions.FieldContactRead] = PermissionScope.Own });
+        }
+        var contact = await CreateAsync();
+        var recent = await CreateAsync(await EntryAsync() with { ContactedAt = ContactedAt.AddDays(100) });
+        As(Clerk);
+        await HoldAsync(recent.Id, new DateOnly(2027, 1, 15));
+        if (!outOfScope)
+        {
+            As(Supervisor);
+            await Send(new SoftDeleteFieldContactCommand(contact.Id, "Entered twice"));
+            await Send(new SoftDeleteFieldContactCommand(recent.Id, "Entered twice"));
+        }
+
+        ItIs(LastDay.AddDays(1));
+        AsHolder();
+        var saved = await HoldAsync(contact.Id, LastDay.AddDays(30));
+        Assert.False(saved.IsExpired);
+        Assert.Empty(await QueuedAsync());
+        // The other is within its period, and its hold is over: that asks for a decision too.
+        Assert.Equal([recent.Id, contact.Id], await QueuedAsync(FieldContactRetentionView.Held));
+        Assert.False(await IsShownAsync(contact.Id));
+        var view = (await Send(new GetFieldContactForRetentionQuery(contact.Id)))!;
+        Assert.Equal((!outOfScope, false, saved.HoldId), (view.IsDeleted, view.Retention!.IsExpired, Assert.Single(view.Retention.Holds).Id));
+        Assert.Equal(new FieldContactStepsDto(), view.Steps);
+
+        // Nobody else is let past what they may see by it.
+        As(Officer);
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new GetFieldContactForRetentionQuery(contact.Id)));
+        ActAs(UserB, AgencyB);
+        ActInRole(RoleNames.Records);
+        Assert.Empty(await QueuedAsync(FieldContactRetentionView.Held));
+        Assert.Null(await Send(new GetFieldContactForRetentionQuery(contact.Id)));
+        await NotFoundAsync(() => Send(new ReleaseFieldContactHoldCommand(contact.Id, saved.HoldId, "Not ours")));
+
+        AsHolder();
+        Assert.True((await Send(new ReleaseFieldContactHoldCommand(contact.Id, saved.HoldId, "Placed by mistake"))).IsExpired);
+        Assert.Equal([contact.Id], await QueuedAsync());
+        Assert.Equal([recent.Id], await QueuedAsync(FieldContactRetentionView.Held));
+    }
+
+    /// <summary>Placing or releasing a hold is no part in the contact, so it opens nothing to whoever did it once the contact is restricted.</summary>
+    [Fact]
+    public async Task A_contact_on_hold_that_is_restricted_later_is_closed_to_who_held_it()
+    {
+        var contact = await CreateAsync();
+        As(Clerk);
+        await Send(new ReleaseFieldContactHoldCommand(contact.Id, (await HoldAsync(contact.Id, new DateOnly(2027, 1, 15))).HoldId, "Dismissed"));
+        var hold = await HoldAsync(contact.Id, new DateOnly(2027, 1, 15));
+        await using (var db = CreateDb())
+        {
+            Assert.Equal([Officer], (await db.RecordAccessGrants.IgnoreQueryFilters().Where(g => g.RecordId == contact.Id).Select(g => g.UserId).ToListAsync()).Distinct());
+            Assert.NotEqual(Clerk, (await db.FieldContacts.IgnoreQueryFilters().SingleAsync(c => c.Id == contact.Id)).ModifiedBy);
+        }
+        As(Supervisor);
+        ActWith(With(RoleNames.Supervisor, Permissions.RestrictedSensitive));
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.FieldContact, contact.Id, RestrictionCategories.Sensitive, "Informant."));
+
+        As(Clerk);
+        ActWith(Without(RoleNames.Records, Permissions.RestrictedSensitive));
+        Assert.Empty(await QueuedAsync(FieldContactRetentionView.Held));
+        Assert.Null(await Send(new GetFieldContactForRetentionQuery(contact.Id)));
+        await NotFoundAsync(() => Send(new ReleaseFieldContactHoldCommand(contact.Id, hold.HoldId, "Dismissed")));
+    }
+
+    [Theory]
+    [InlineData(FieldContactRetentionView.Expired)]
+    [InlineData(FieldContactRetentionView.Held)]
+    public async Task A_lock_that_ran_out_is_not_shown_as_held_in_the_queue(FieldContactRetentionView view)
+    {
+        var contact = await CreateAsync();
+        await Send(new AcquireFieldContactLockCommand(contact.Id));
+        As(Clerk);
+        if (view == FieldContactRetentionView.Held)
+            await HoldAsync(contact.Id, new DateOnly(2027, 1, 15));
+        else
+            ItIs(LastDay.AddDays(1));
+        Assert.True(Assert.Single((await QueueAsync(view)).Contacts.Items).Contact.IsLocked);
+
+        await using (var db = CreateDb())
+            await db.FieldContacts.IgnoreQueryFilters().Where(c => c.Id == contact.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.LockedAtUtc, DateTime.UtcNow.AddDays(-1)));
+        var row = Assert.Single((await QueueAsync(view)).Contacts.Items);
+        Assert.Equal((false, null, view == FieldContactRetentionView.Held), (row.Contact.IsLocked, row.Contact.LockedByUserId, row.Hold is not null));
     }
 
     [Fact]

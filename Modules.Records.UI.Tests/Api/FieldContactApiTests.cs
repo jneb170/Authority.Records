@@ -632,6 +632,7 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(JsonValueKind.Null, (await JsonAsync(await officer.GetAsync($"{Contacts}/{id}"))).GetProperty("retention").ValueKind);
         var held = Assert.Single((await JsonAsync(await records.GetAsync($"{Contacts}/retention-queue?view=Held"))).GetProperty("contacts").GetProperty("items").EnumerateArray());
         Assert.Equal("Named in an open appeal", held.GetProperty("hold").GetProperty("reason").GetString());
+        Assert.False((await JsonAsync(await records.GetAsync($"{Contacts}/retention-queue/{id}"))).GetProperty("retention").GetProperty("isExpired").GetBoolean());
 
         var hold = $"{Contacts}/{id}/holds/{saved.GetProperty("holdId").GetGuid()}";
         Assert.Equal(HttpStatusCode.BadRequest, (await records.DeleteAsync(hold)).StatusCode);
