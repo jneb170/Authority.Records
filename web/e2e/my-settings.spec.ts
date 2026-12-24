@@ -138,3 +138,74 @@ test('a shortcut of the user’s own is refused where it cannot work, and presse
   await expect(create).toHaveValue('');
   noErrors();
 });
+
+test('a list shows the columns the user kept and starts with their filter, until they show everything', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const mine = (await (await page.request.get('/api/v1/me/settings')).json()) as { canSave: boolean };
+  await page.goto('/app/settings');
+  const lists = page.getByRole('region', { name: 'Lists' });
+  const incidents = lists.getByRole('listitem').filter({ hasText: /^Incidents/ });
+  const change = incidents.getByRole('button', { name: 'Change the Incidents list' });
+  if (!mine.canSave) {
+    // Past the demo's hourly cap of visitor accounts, sign-ins share one, which keeps nothing (the run-demo skill).
+    await expect(change).toBeDisabled();
+    noErrors();
+    return;
+  }
+
+  await change.click();
+  const dialog = page.getByRole('dialog', { name: 'Your Incidents list' });
+  const lock = dialog.getByRole('checkbox', { name: 'Lock' });
+  await lock.focus();
+  await page.keyboard.press('Space');
+  await expect(lock).not.toBeChecked();
+  await dialog.getByRole('button', { name: /Start with/ }).click();
+  await page.getByRole('option', { name: 'Open', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(incidents).toContainText('Without Lock. Starts with: Open');
+  await expect(change).toBeFocused();
+
+  const menu = page.getByRole('navigation').getByRole('link', { name: 'Incidents', exact: true });
+  const note = page.getByTestId('starting-filter');
+  const headers = page.getByRole('columnheader');
+  await menu.click();
+  await expect(page).toHaveURL(/\/app\/incidents\?.*status=Open/);
+  await expect(note).toContainText('Showing your starting filter: Open.');
+  await expect(headers.filter({ hasText: 'Officer' })).toBeVisible();
+  await expect(headers.filter({ hasText: 'Lock' })).toHaveCount(0);
+
+  // Everything, and it stays so through a sort, a reload, and Back from a report.
+  await note.getByRole('link', { name: 'Show every current report' }).click();
+  await expect(page).toHaveURL(/everything=true/);
+  await expect(note).toHaveCount(0);
+  await expect(page).not.toHaveURL(/status=/);
+  await headers.filter({ hasText: 'Incident #' }).click();
+  await expect(page).toHaveURL(/sort=/);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await page.getByRole('row').nth(1).click();
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  await page.goBack();
+  await expect(page).toHaveURL(/everything=true/);
+
+  // The form's own Clear does the same, and the menu starts over with the filter.
+  await menu.click();
+  await expect(page).toHaveURL(/status=Open/);
+  await page.getByRole('search', { name: 'Filter incidents' }).getByRole('button', { name: 'Clear' }).click();
+  await expect(page).toHaveURL(/everything=true/);
+  await expect(note).toHaveCount(0);
+
+  await page.goto('/app/settings');
+  await incidents.getByRole('button', { name: 'Use the standard list for Incidents' }).click();
+  await expect(lists.getByRole('status')).toHaveText('Incidents is the standard list again.');
+  await expect(incidents).toContainText('Every column');
+  await menu.click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
+  await expect(page).not.toHaveURL(/status=/);
+  await expect(headers.filter({ hasText: 'Lock' })).toBeVisible();
+  noErrors();
+});

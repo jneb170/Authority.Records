@@ -2203,7 +2203,8 @@ public static class SettingsCatalog
             ConfigurationKeys.MinInterfaceKeyGraceHours, ConfigurationKeys.MaxInterfaceKeyGraceHours, ConfigurationKeys.DefaultInterfaceKeyGraceHours),
         InterfaceWholeNumber(ConfigurationKeys.InterfaceKeyLifetimeDays, "Days before a key must be replaced",
             "How many days a system's key works before it must be replaced. At most 365: the CJIS Security Policy has authenticators changed " +
-            "every year. A change applies to the keys made after it. A key not used for 90 days stops working whatever this says.",
+            "every year. A change applies to the keys made after it. A key not used for 90 days stops working whatever this says. The secret that " +
+            "messages to an outside system are signed with works as long: when it ends nothing is sent until another is stored.",
             ConfigurationKeys.MinInterfaceKeyLifetimeDays, ConfigurationKeys.MaxInterfaceKeyLifetimeDays, ConfigurationKeys.DefaultInterfaceKeyLifetimeDays,
             legalBasis: "CJIS Security Policy IA-5 f: authenticators changed at least every year; AC-2(3): a key unused for 90 days is disabled.",
             stricterIs: Stricter.Lower),
@@ -2703,6 +2704,9 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.Density, DisplayDensities.All),
         },
+
+        // ---- A person's own lists (roadmap 3.11 PR 9b): the columns each leaves out and the filter it starts with ----
+        .. ListSettings.Definitions(),
 
         // ---- By role (roadmap 3.11, D20 to D22): what an agency gives the people of a role, and whose settings somebody with several gets ----
         new()

@@ -316,7 +316,7 @@ internal static class DemoNibrs
     /// recorded as unarmed (DE 46 = 01) and a resident (DE 51 = R). An arrest whose DE 46, 51 or 52 is already set is
     /// the visitor's and is left alone, as is one being edited.
     /// </summary>
-    private static async Task ApplyArresteeAsync(AppDbContext db, Guid arrestId, Guid userId)
+    internal static async Task ApplyArresteeAsync(AppDbContext db, Guid arrestId, Guid userId)
     {
         var arrest = await db.Arrests.FirstAsync(a => a.Id == arrestId);
         var current = arrest.NibrsArrestee;

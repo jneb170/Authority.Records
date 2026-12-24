@@ -17,6 +17,8 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList, type Everything } from '../../lists/listSettings';
+import { StartingFilterNote } from '../../lists/StartingFilterNote';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   deletedIncidentListQuery,
@@ -34,6 +36,7 @@ const statuses = ['Draft', 'Open', 'Closed', 'Archived', 'Voided'];
 
 export function IncidentListScreen({ params }: { params: IncidentListParams }) {
   const navigate = useNavigate({ from: '/incidents' });
+  const { hidden, everything } = useRecordList('incidents');
   const user = useCurrentUser();
   const { data: settings, error: settingsError } = useAgencySettings();
   const canCreate = hasPermission(user, Permissions.incidentWrite);
@@ -59,7 +62,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
     applied.current = null;
   }, [filtersJson]);
 
-  const update = (change: Partial<IncidentListParams>) =>
+  const update = (change: Partial<IncidentListParams> & Everything) =>
     void navigate({ search: (prev: IncidentListSearch) => ({ ...prev, ...change }) });
 
   const bindings = useShortcuts({
@@ -204,7 +207,11 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
               </Link>
             </>
           ) : (
-            <Link to="/incidents" search={(prev: IncidentListSearch) => ({ ...prev, deleted: true, page: 1 })}>
+            // Without the status: only drafts are deleted, so one of the current list, a starting filter above all, would hide them.
+            <Link
+              to="/incidents"
+              search={(prev: IncidentListSearch) => ({ ...prev, status: undefined, deleted: true, page: 1 })}
+            >
               Show deleted reports
             </Link>
           )}
@@ -215,9 +222,10 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
         params={params}
         onApply={(f) => {
           applied.current = filterKey(f);
-          update({ ...f, page: 1 });
+          update({ ...f, everything: everything(hasFilters(f)), page: 1 });
         }}
       />
+      <StartingFilterNote list="incidents" params={params} />
       {hiddenArchived > 0 && (
         <p className={styles.listMode} data-testid="archived-hidden">
           {hiddenArchived.toLocaleString()} archived {hiddenArchived === 1 ? 'report is' : 'reports are'} hidden.{' '}
@@ -233,6 +241,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
           <DataTable
             label="Incidents"
             columns={columns}
+            hidden={hidden}
             rows={page?.items ?? []}
             rowKey={(i) => i.id}
             rowHref={(i) => `/app/incidents/${i.id}`}
@@ -270,7 +279,7 @@ function filterKey(p: Pick<IncidentListParams, 'q' | 'status' | 'from' | 'to'>) 
   return JSON.stringify([p.q || null, p.status || null, p.from || null, p.to || null]);
 }
 
-function hasFilters(p: IncidentListParams) {
+function hasFilters(p: FilterValues) {
   return Boolean(p.q || p.status || p.from || p.to);
 }
 

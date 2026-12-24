@@ -45,6 +45,8 @@ const vehicle = z.object({
   label: z.string(),
   /** Its record is one the reader may not see: kept by its line alone. */
   hidden: z.boolean(),
+  /** It leads back to a victim whose name the user may not see (1.27): kept, with its plate, by its line alone. */
+  vehicleWithheld: z.boolean(),
   plateNumber: text(limits.plateTyped),
   plateStateCode: z.string(),
   description: text(limits.description),
@@ -165,7 +167,7 @@ export const fieldContactSchema = (ctx: FormContext) =>
         issue(['persons', i, 'role'], 'This person is on the contact already.');
     });
     v.vehicles.forEach((c, i) => {
-      if (!c.vehicleId && !c.hidden && !c.plateNumber.trim() && !c.description.trim())
+      if (!c.vehicleId && !c.hidden && !c.vehicleWithheld && !c.plateNumber.trim() && !c.description.trim())
         issue(['vehicles', i, 'plateNumber'], 'Give the plate, or describe the vehicle.');
       if (c.plateNumber.replace(/[^A-Za-z0-9]/g, '').length > 10)
         issue(['vehicles', i, 'plateNumber'], 'A plate has at most 10 letters and digits.');
@@ -186,6 +188,7 @@ export const emptyVehicle = (stateCode: string): VehicleLine => ({
   vehicleId: null,
   label: '',
   hidden: false,
+  vehicleWithheld: false,
   plateNumber: '',
   plateStateCode: stateCode,
   description: '',
@@ -245,6 +248,7 @@ export function vehicleLabel(v: FieldContact['vehicles'][number]): string {
   const s = v.snapshot;
   const words = s ? [s.modelYear, s.make, s.model].filter(Boolean).join(' ') : '';
   if (words) return words;
+  if (v.vehicleWithheld) return 'A vehicle withheld from you';
   if (v.vehicleHidden) return 'A vehicle whose record you may not see';
   return s?.sourceRecordNumber
     ? `Vehicle #${s.sourceRecordNumber}`
@@ -274,6 +278,7 @@ export function contactValues(c: FieldContact): FieldContactValues {
       vehicleId: v.vehicleId ?? null,
       label: vehicleLabel(v),
       hidden: v.vehicleHidden ?? false,
+      vehicleWithheld: v.vehicleWithheld ?? false,
       plateNumber: v.plateNumber ?? '',
       plateStateCode: v.plateStateCode ?? '',
       description: v.description ?? '',
@@ -348,6 +353,7 @@ export function toDetails(
       plateNumber: blank(c.plateNumber),
       // A state without a plate says nothing (FieldContactVehicleLine): the default is not sent alone.
       plateStateCode: blank(c.plateNumber) ? (blank(c.plateStateCode)?.toUpperCase() ?? null) : null,
+      vehicleWithheld: c.vehicleWithheld,
       description: blank(c.description),
     })),
     actions: v.actions.map((a) => ({ actionId: a.actionId, basis: blank(a.basis) })),

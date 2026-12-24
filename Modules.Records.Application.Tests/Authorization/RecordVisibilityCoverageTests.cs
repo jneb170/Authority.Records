@@ -512,6 +512,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Common/Queries/GetMyLocks/GetMyLocksHandler.cs"] = 1,
         ["Common/Queries/GetMyRecentWork/GetMyRecentWorkHandler.cs"] = 1,
         ["Pins/PinnableRecords.cs"] = 1,
+        // A protected victim's own duplicate records, by the victim's stored name and never by typed text: their vehicles are
+        // hidden with the victim's, and nobody is shown a name (the owner's ruling of 23 December 2026, 1.17).
+        ["Printing/VictimVehicles.cs"] = 1,
         // The court order register finds every record of the subject a court named, for the clerk who carries out the order
         // (expunction, nondisclosure): leaving a protected victim out would leave records the court ordered sealed.
         ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = 1,

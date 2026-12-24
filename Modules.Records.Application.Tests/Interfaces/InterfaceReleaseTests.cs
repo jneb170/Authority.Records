@@ -339,6 +339,53 @@ public sealed class InterfaceReleaseTests
         Assert.Contains(ArrestForBookingMessage.LastName, error.Message);
     }
 
+    /// <summary>
+    /// The other party builds from <c>Documents/interface-contracts/signed-https.md</c> and nothing else (roadmap 1G.0 PR 13): each field with whether it is always there and what it
+    /// holds, and a sample that is the message as it is built.
+    /// </summary>
+    [Fact]
+    public void The_contract_lists_every_field_of_the_booking_message_and_its_sample_is_one_as_it_is_built()
+    {
+        string[] dates = [ArrestForBookingMessage.ArrestedOn, ArrestForBookingMessage.DateOfBirth, ArrestForBookingMessage.OffenseDate];
+        var contract = File.ReadAllText(Path.Combine(RepositoryRoot(), "Documents", "interface-contracts", "signed-https.md")).ReplaceLineEndings("\n");
+        var section = contract[contract.IndexOf("## The booking message", StringComparison.Ordinal)..contract.IndexOf("## Knowing that it is ours", StringComparison.Ordinal)];
+        Assert.Equal(
+            Booking.Fields.Select(f => $"| `{(f.List is null ? "" : f.List + "[].")}{f.Key}` | {(f.Required ? "yes" : "no")} | {HoldsOf(f)} | {f.Name} |"),
+            section.Split('\n').Where(l => l.StartsWith("| `", StringComparison.Ordinal)));
+
+        var sample = section[(section.IndexOf("```json\n", StringComparison.Ordinal) + 8)..section.LastIndexOf("\n```", StringComparison.Ordinal)];
+        using var read = JsonDocument.Parse(sample);
+        var charge = Assert.Single(read.RootElement.GetProperty(ArrestForBookingMessage.ChargeList).EnumerateArray());
+        var source = Source(ValuesOf(read.RootElement, null)) with { Charges = [ValuesOf(charge, ArrestForBookingMessage.ChargeList)] };
+        var built = ArrestForBookingMessage.Build(Decide(Plain), source);
+        Assert.Equal(Booking.Fields.Select(f => f.Key), built.Fields); // every one has a value in it
+        Assert.Equal(JsonSerializer.Serialize(read.RootElement), Encoding.UTF8.GetString(built.Content.Span));
+
+        string HoldsOf(InterfaceMessageField field) => field.Kind switch
+        {
+            InterfaceFieldKind.WholeNumber => "whole number",
+            InterfaceFieldKind.Instant => "date and time",
+            _ => dates.Contains(field.Key) ? "date" : "text",
+        };
+
+        // As the reader gives them to the builder.
+        Dictionary<string, object?> ValuesOf(JsonElement of, string? list) => Booking.Fields.Where(f => f.List == list).ToDictionary(f => f.Key, object? (f) => HoldsOf(f) switch
+        {
+            "whole number" => of.GetProperty(f.Key).GetInt32(),
+            "date and time" => of.GetProperty(f.Key).GetDateTimeOffset(),
+            "date" => DateOnly.ParseExact(of.GetProperty(f.Key).GetString()!, "yyyy-MM-dd"),
+            _ => of.GetProperty(f.Key).GetString(),
+        });
+    }
+
+    private static string RepositoryRoot()
+    {
+        var at = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(at.FullName, "Authority.Records.sln")))
+            at = at.Parent ?? throw new InvalidOperationException("The repository's root was not found.");
+        return at.FullName;
+    }
+
     /// <summary>What D19 says a jail is never sent has no field, by name: a later version that adds one is a decision, not a slip.</summary>
     [Fact]
     public void The_booking_message_has_no_field_for_a_victim_a_narrative_or_what_leads_to_one()

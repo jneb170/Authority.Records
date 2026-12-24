@@ -70,6 +70,9 @@ export function sentAgain(records: number, left: number): { title: string; text?
 
 /** Whether a person has to look at it. What a paused connection's other system did last is nobody's trouble until it is turned on. */
 export const needsAttention = (d: Delivery) =>
-  (d.problem !== null && d.status !== 'Paused') || d.late > 0 || d.failures.length > 0;
+  (d.problem !== null && d.status !== 'Paused') || d.late > 0 || d.failures.length > 0 || cannotSend(d);
+
+/** A connection that is on and lacks what sending takes (PR 13): an approved address, a signing secret that is not over. */
+export const cannotSend = (d: Delivery) => d.status === 'Live' && d.needs.length > 0;
 
 export { mostAtOnce };

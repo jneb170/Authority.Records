@@ -61,7 +61,10 @@ public sealed class InterfaceConnectionHealth : IMultiTenant, IAgencyOwned
     /// <summary>Whether a record may be sent now: always while there is no problem, and one at a time once each wait is over while there is.</summary>
     public bool MaySend(DateTime nowUtc) => NextProbeUtc is null || NextProbeUtc <= nowUtc;
 
-    /// <summary>A try failed for a cause that is the connection's. The next goes out after what <paramref name="waitAfter"/> says of so many failures.</summary>
+    /// <summary>
+    /// A try failed for a cause that is the connection's. The next goes out after what <paramref name="waitAfter"/> says of so many failures, and never sooner than an earlier one
+    /// said: another message that was on its way then may fail with a shorter wait.
+    /// </summary>
     public void Failed(InterfaceFailureCause cause, Func<int, TimeSpan> waitAfter, DateTime nowUtc)
     {
         if (!IsTheConnections(cause))
@@ -70,7 +73,10 @@ public sealed class InterfaceConnectionHealth : IMultiTenant, IAgencyOwned
         Cause = cause;
         FailingSinceUtc ??= nowUtc;
         if (HasProblem || FailuresInRow >= FailuresBeforeNotAnswering || cause is InterfaceFailureCause.CredentialRefused or InterfaceFailureCause.SlowDown)
-            NextProbeUtc = nowUtc + waitAfter(FailuresInRow);
+        {
+            var next = nowUtc + waitAfter(FailuresInRow);
+            NextProbeUtc = NextProbeUtc > next ? NextProbeUtc : next;
+        }
         Revision++;
     }
 

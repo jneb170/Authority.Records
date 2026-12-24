@@ -235,6 +235,23 @@ internal static class EvidencePrintRules
         return (await PrintPseudonyms.LoadAsync(db, incidents, cancellationToken)).For(incidents);
     }
 
+    /// <summary>What a paper that <see cref="VictimVehiclesAsync"/> withholds a vehicle's numbers from says of it.</summary>
+    public const string VictimVehicleNotIncluded = "The VIN and other numbers of a vehicle that leads back to a victim named by a pseudonym";
+
+    /// <summary>
+    /// Those of <paramref name="items"/> that are a vehicle that leads back to a victim under <paramref name="pseudonyms"/> (the owner's ruling of 23
+    /// December 2026): their numbers are printed for nobody, as the victim's name is not.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> VictimVehiclesAsync(
+        IApplicationDbContext db, IReadOnlyCollection<EvidenceItem> items, PseudonymSubstitution pseudonyms, CancellationToken cancellationToken)
+    {
+        if (pseudonyms.IsNothing || items.Count == 0)
+            return new HashSet<Guid>();
+        var vehicleOf = await VictimVehicles.OfPropertyAsync(db, items.Select(i => i.PropertyItemId).Distinct().ToList(), cancellationToken);
+        return items.Where(i => pseudonyms.IsVictimVehicle(vehicleOf.GetValueOrDefault(i.PropertyItemId), vin: i.IntakeCopy.SerialNumberAsMarked))
+            .Select(i => i.Id).ToHashSet();
+    }
+
     /// <summary>Everyone any version of the terms of <paramref name="requests"/> named, by the record they have now: what was typed may be of one before.</summary>
     public static async Task<IReadOnlyList<Guid>> EverNamedAsync(
         IApplicationDbContext db, Guid jurisdictionId, IEnumerable<EvidenceDispositionRequest> requests, CancellationToken cancellationToken) =>

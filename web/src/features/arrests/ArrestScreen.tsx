@@ -120,14 +120,16 @@ import { OtherAgencyHint } from '../../layout/NotFoundScreen';
  * A save refused for one of its incident links, shown on the Incidents section with everything staged kept: an
  * incident waiting for review (#250), or a link added or removed to a voided or archived incident (the API track's
  * arrests-to-parity rule; a link already there stays). Those two have codes of their own, with the incident in the
- * problem's `incidentId`, so `record.voided` and `record.archived` are only ever about the arrest itself. The last is the
- * arrest taken off an incident whose pseudonym replaces a name in its custody record (post-MVP item 6).
+ * problem's `incidentId`, so `record.voided` and `record.archived` are only ever about the arrest itself. The last two are
+ * the arrest taken off an incident whose pseudonym hides a name in its custody record (post-MVP item 6), or in a narrative
+ * or a file of the arrest's (roadmap 1.27).
  */
 const linkOnlyCodes = [
   'incident.review.pending',
   'incident.link.voided',
   'incident.link.archived',
   'arrest.custody.pseudonym',
+  'arrest.pseudonym',
 ];
 
 const formId = 'arrest';

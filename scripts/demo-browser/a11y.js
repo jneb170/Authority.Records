@@ -295,6 +295,7 @@ const DEFAULT_PAGES = [
     // My settings (roadmap 3.11 PR 9a): the signed-in user's own theme, density and keyboard shortcuts.
     { route: '/app/settings' },
     { route: '/app/settings', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'own narrative template dialog' },
+    { route: '/app/settings', clicks: ['button:has-text("the Incidents list")'], waitFor: '[role="dialog"]', as: 'own list dialog' },
     // Search all records (roadmap 1.14): the empty screen, and the results of a seeded search (the stalking victim, shown
     // to the visitor with the pseudonym beside the name, and the reports and places that match). The term is typed, as
     // it never travels in an address.

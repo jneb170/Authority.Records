@@ -1061,9 +1061,12 @@ describe('the arrest record', () => {
     expect(screen.getByText('To be linked on save')).toBeInTheDocument();
   });
 
-  it('shows on the incidents that the custody record keeps the arrest on one', async () => {
+  it.each([
+    ['custody record', 'arrest.custody.pseudonym'],
+    ['narratives and files', 'arrest.pseudonym'],
+  ])('shows on the incidents that a victim hidden in the %s keeps the arrest on one', async (_, code) => {
     const detail = 'Only a user who may see the victim’s name can take the arrest off it.';
-    saveAnswer = new ApiProblem(422, { status: 422, code: 'arrest.custody.pseudonym', title: 'Refused', detail });
+    saveAnswer = new ApiProblem(422, { status: 422, code, title: 'Refused', detail });
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
     await screen.findByText(/You are editing/);

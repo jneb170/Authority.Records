@@ -343,7 +343,14 @@ internal static class AuditLogQueryExecutor
                 var filedUnderAFind = AuditLogNameRows.FiledUnderWhatTheyFound;
                 query = query.Where(x => !filedUnderAFind.Contains(x.EventType));
             }
-            var listingRows = db.AuditLogReadModels.SelectMany(r => r.Subjects).Where(Listing(recordNumber, seen)).Select(s => s.AuditEntryId);
+            // A vehicle's number, or a property item's, finds no row of another record that lists it, whichever vehicle it is.
+            var ownRowsOnly = pseudonyms.WithholdsNameRows ? AuditLogNameRows.FoundOnlyByTheirOwnRows : [];
+            var ofOthers = seen.Where(r => !ownRowsOnly.Contains(r.Type)).ToList();
+            var ofTheirOwn = seen.Where(r => ownRowsOnly.Contains(r.Type)).ToList();
+            var ofAnyRow = db.AuditLogReadModels.SelectMany(r => r.Subjects).Where(Listing(recordNumber, ofOthers)).Select(s => s.AuditEntryId);
+            var ofOwnRow = db.AuditLogReadModels.Where(r => ownRowsOnly.Contains(r.RecordType))
+                .SelectMany(r => r.Subjects).Where(Listing(recordNumber, ofTheirOwn)).Select(s => s.AuditEntryId);
+            var listingRows = ofTheirOwn.Count == 0 ? ofAnyRow : ofOthers.Count == 0 ? ofOwnRow : ofAnyRow.Concat(ofOwnRow);
             var listed = seen.Count > 0;
             query = subjectType is null
                 ? query.Where(x => aggregateIds.Contains(x.AggregateId)

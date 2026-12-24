@@ -93,7 +93,7 @@ public sealed record GetFieldContactsForNameQuery(Guid NameId, int PageNumber = 
 
 /// <summary>
 /// The contacts a vehicle's page lists (D22), newest first: those that have this vehicle record on them. One with someone shown
-/// to the caller only by a pseudonym is not there, and nothing says so: the vehicle would say whose it is. Null for a vehicle the
+/// to the caller only by a pseudonym, or this vehicle shown without its record, is not there, and nothing says so: the vehicle would say whose it is. Null for a vehicle the
 /// caller cannot see. Needs <see cref="Permissions.VehicleRead"/> too.
 /// </summary>
 [RequiresPermission(Permissions.FieldContactRead)]
@@ -358,14 +358,14 @@ public sealed class FieldContactSearchHandlers(
             : names;
     }
 
-    /// <summary><paramref name="rows"/> without the contacts that hide anyone from the caller.</summary>
+    /// <summary><paramref name="rows"/> without the contacts that hide anyone, or a vehicle that leads back to them, from the caller.</summary>
     private async Task<IQueryable<FieldContactReadModel>> HidingNobodyAsync(IQueryable<FieldContactReadModel> rows, CancellationToken cancellationToken)
     {
         var hiding = (await HiddenLinesAsync(rows, cancellationToken)).Keys.ToList();
         return hiding.Count == 0 ? rows : rows.Where(c => !hiding.Contains(c.Id));
     }
 
-    private Task<IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>> HiddenLinesAsync(
+    private Task<IReadOnlyDictionary<Guid, FieldContactPseudonyms.HiddenLines>> HiddenLinesAsync(
         IQueryable<FieldContactReadModel> rows, CancellationToken cancellationToken)
     {
         var ids = rows.Select(c => c.Id);
@@ -400,7 +400,7 @@ public sealed class FieldContactSearchHandlers(
         {
             var ids = hidden.Keys.ToList();
             var lines = await people.Where(p => ids.Contains(p.FieldContactId)).Select(p => new { p.FieldContactId, p.Id }).ToListAsync(cancellationToken);
-            leftOut = lines.GroupBy(l => l.FieldContactId).Where(c => c.All(l => hidden[c.Key].Contains(l.Id))).Select(c => c.Key).ToList();
+            leftOut = lines.GroupBy(l => l.FieldContactId).Where(c => c.All(l => hidden[c.Key].Persons.Contains(l.Id))).Select(c => c.Key).ToList();
             rows = rows.Where(c => !leftOut.Contains(c.Id));
         }
 
@@ -408,7 +408,7 @@ public sealed class FieldContactSearchHandlers(
         var shown = found.Select(c => c.Id).ToList();
         var named = (await people.Where(p => shown.Contains(p.FieldContactId))
                 .Select(p => new { p.FieldContactId, p.Id, p.Sequence, p.NameId }).ToListAsync(cancellationToken))
-            .Where(p => !hidden.TryGetValue(p.FieldContactId, out var lines) || !lines.Contains(p.Id))
+            .Where(p => !hidden.TryGetValue(p.FieldContactId, out var lines) || !lines.Persons.Contains(p.Id))
             .GroupBy(p => p.FieldContactId).Select(c => c.MinBy(p => p.Sequence)!).ToList();
         var items = await presenter.RowsAsync(found, cancellationToken, named.ToDictionary(p => p.FieldContactId, p => p.Id));
         // Only a change between the reads of one request (a pseudonym recorded, a person taken off) can reach this.

@@ -2,9 +2,10 @@
 // practice connection set up, tested, turned on, paused, turned on again and retired, each step asked first where it
 // matters; a dispatch connection that cannot be tested until its set-up is done, with its agreement recorded; and (PR 7) one
 // whose fields and codes are matched from a sample, tested and put live; and (PR 11) a key made for a practice connection, which
-// a program calls in with until it is revoked. A demo
+// a program calls in with until it is revoked; and (PR 13) a simulated jail given a signing secret. A demo
 // visitor holds interface.read alone (PR 10): they look and change nothing. Each test makes its own connection and
 // retires it, so a run leaves on only the ones the demo is seeded with.
+import { randomBytes } from 'node:crypto';
 import { expect, test } from './test';
 import { answer, keepsLayoutRules, matchDispatchFile, retire, setUp } from './interfaceHelpers';
 import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
@@ -163,6 +164,41 @@ test.describe('on a touch screen', () => {
     await system.dispose();
 
     await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name }).click();
+    await retire(page, name);
+    noErrors();
+  });
+
+  test('gives a simulated jail its signing secret, checks that it answers, and only then turns it on', async ({
+    page,
+  }) => {
+    const noErrors = watchForErrors(page);
+    await signInAsAdmin(page);
+    const name = `Jail ${Date.now()}`;
+    await setUp(page, 'County Jail (simulated)', name);
+    const sending = page.getByRole('region', { name: 'How records are sent' });
+    await expect(sending).toContainText('It cannot be checked now.');
+    await page.getByRole('button', { name: 'Start testing' }).click();
+    await expect(page.getByText(`${name} is in test.`, { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Turn on', exact: true })).toHaveCount(0);
+
+    // One the jail would give, of this run alone. It is never shown again.
+    const secret = randomBytes(24).toString('hex');
+    await sending.getByRole('button', { name: 'Store the secret' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Store the signing secret' });
+    await dialog.getByLabel('Signing secret').fill(secret);
+    await keepsLayoutRules(page, 'the signing secret');
+    await dialog.getByRole('button', { name: 'Store the secret' }).click();
+    await expect(sending).toContainText('The signing secret is stored.');
+    expect(await page.content()).not.toContain(secret);
+
+    // Signed with it, and checked by the jail with code of its own.
+    await sending.getByRole('button', { name: 'Check the connection' }).click();
+    await expect(sending).toContainText('It answered, and takes our signature');
+    await keepsLayoutRules(page, 'how records are sent');
+
+    await answer(page, 'Turn on', `Turn on ${name}?`);
+    await expect(page.getByText(`${name} is on.`)).toBeVisible();
+    await expect(sending).not.toContainText('Nothing can be sent now');
     await retire(page, name);
     noErrors();
   });

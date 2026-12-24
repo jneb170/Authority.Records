@@ -9,7 +9,7 @@ member now: `grep -n 'MemberName' <file>`, then read about 60 lines from there (
 `limit`, or `sed -n 'A,Bp'`). If you change one of these files in a way that moves a member by more than
 a screen, update the ranges here in the same PR.
 
-## `Shared.Infrastructure/Persistence/AppDbContext.cs` (1,835 lines)
+## `Shared.Infrastructure/Persistence/AppDbContext.cs` (1,840 lines)
 
 The one EF Core context for records. **Transient**: every MediatR handler gets its own (do not make it scoped).
 A `partial` class; the visibility filters are in `AppDbContext.Visibility.cs` (311 lines).
@@ -31,14 +31,14 @@ A `partial` class; the visibility filters are in `AppDbContext.Visibility.cs` (3
 | 1389-1452 | `UpdateContentVersions`, `ContentChangedNotice`, `UpdateRowVersions` | Content version and row version stamps. |
 | 1455-1539 | `OnModelCreating`, `ApplySqliteOverrides`, `UseApplicationRowVersions` | Model build; SQLite-only overrides. |
 | **1550-1601** | **`ApplyGlobalFilters`**, `ApplyReportFactFilters` | **The global query filters on every `AggregateRoot`:** `SoftDelete` (`IsDeleted`), `Jurisdiction` (tenant), `Agency` (`IAgencyOwned`, skipped when not agency-scoped). Named in `QueryFilterNames`. |
-| 1603-1828 | `ApplyJurisdictionConfiguration`, `AppendFilterExpression` | `JurisdictionConfiguration` mapping; filter expression helper. |
+| 1603-1833 | `ApplyJurisdictionConfiguration`, `AppendFilterExpression` | `JurisdictionConfiguration` mapping; filter expression helper. |
 
 `AppDbContext.Visibility.cs`: `ApplyVisibilityFilters` (24; a case's restrictions through `CaseRestrictionsAllow`, its
 incident's unit or its assigned unit), `ApplyNameVisibilityFilter` (65), the placeholder methods `InReadScope`,
 `RestrictionsAllow`, `CaseRestrictionsAllow`, `Held`, `Lacks`, `WithinUnits` (252-261: they throw, and the `InlineVisibility`
 visitor at 267 swaps them for the real expression before translation).
 
-## `Modules.Records.Application/Common/Extensions/AgencyScopeExtensions.cs` (1,007 lines)
+## `Modules.Records.Application/Common/Extensions/AgencyScopeExtensions.cs` (1,034 lines)
 
 `internal static class`. Limits a query to what the current user may see (`RecordAccess`): the active agency,
 the record types the user can read, deleted records only for those who may see them (D30), restrictions
@@ -51,7 +51,7 @@ the record types the user can read, deleted records only for those who may see t
 | 346-469 | `WhereVisibleTo` for `ReleaseRequest` (346), `VictimPseudonym` (355), `DigitalEvidenceReference` (364: with the incident), `CourtOrder` (373), `EvidenceItem` (389, roadmap 1.11 D23/D24: `evidence.read`'s scope through `EvidenceInScope` (427), and a restricted report's item only for a holder of `evidence.custody` or one who qualifies for the report), `WhereEvidenceReportAllows` (460: that report test, a sealed report never qualified for by a role; also for another user an act names) | Later modules. |
 | 477-727 | `WhereRestrictionsAllow<T>` (477, 494), `WhereCaseRestrictionsAllow<T>` (503: a case by its incident's unit or its assigned unit), `WhereSourceAllows<T>` (525) and `WhereSourceCloses<T>` (532: a row by the record it was learned from, 3.3 D18), `ClosedSourcesAsync` (545: the same for rows already read), `ClosedRecords` (567), `RecordAllows` (596, 621), `UnitOf` (602), `Lacks` (652), `InlineLacks` visitor (659) | Restriction check; `Lacks` is a placeholder the visitor replaces before EF translates. |
 | 732-868 | `WhereNameAllows` (732), `HiddenNamesAsync` (761), `NameAllows` (805), `RecordSeen` (828), `RecordInScope` (834), `InlineRecordSeen` (840), `ReplaceParameter` (865) | Names hidden because of the records they appear on (1.3 D15), or held for a court order (1.20 D29; `HeldNamesAsync`, 773, for whom they are held). |
-| 882-1007 | `ReadToDecide` overloads (incident 882, arrest 888, citation 894, field contact 900, case 909, court order 919, name 929, release copy 937, pseudonym 949, name involvement 959, location 968, arrest and citation name snapshots 972, 978, warrant 988, protection order 997), `WhereVisibleTo` for `ReleaseCopy` (1003) | `ReadToDecide`: reads what a protective check needs (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked record) whatever the caller's permissions, restrictions or module switches, deleted rows included, but never outside the jurisdiction or the caller's active agency. Its values decide and are never shown (never select them into a DTO, page, CSV or PDF). Prefer it to a bare `IgnoreQueryFilters` so every such read is greppable. Comment at 870-880. |
+| 882-1034 | `ReadToDecide` overloads (incident 882, arrest 888, citation 894, field contact 900, case 909, court order 919, name 929, release copy 937, pseudonym 949, name involvement 959, vehicle involvement 969, property involvement 979, vehicle 988, location 995, arrest and citation name snapshots 999, 1005, warrant 1015, protection order 1024), `WhereVisibleTo` for `ReleaseCopy` (1030) | `ReadToDecide`: reads what a protective check needs (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked record) whatever the caller's permissions, restrictions or module switches, deleted rows included, but never outside the jurisdiction or the caller's active agency. Its values decide and are never shown (never select them into a DTO, page, CSV or PDF). Prefer it to a bare `IgnoreQueryFilters` so every such read is greppable. Comment at 870-880. |
 
 ## `Modules.Records.Application/Abstractions/RecordAccess.cs` (727 lines)
 

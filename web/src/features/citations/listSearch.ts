@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
 import { CitationSort, type CitationListParams } from './api';
+import { everythingParam } from '../../lists/listSettings';
 
 const date = z
   .string()
@@ -12,6 +13,7 @@ const date = z
   .catch(undefined);
 
 export const citationListSearch = z.object({
+  ...everythingParam,
   from: date,
   to: date,
   // ?issued=correction: issued citations that lack an element (the classic home linked here with it, so a saved link

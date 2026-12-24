@@ -17,6 +17,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { typedSearchState, useTypedSearch } from '../../components/typedSearch';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList, type Everything } from '../../lists/listSettings';
 import {
   WarrantSort,
   warrantListQuery,
@@ -37,6 +38,7 @@ export const subjectText = (w: Pick<WarrantListItem, 'subjectDisplayName' | 'sub
 
 export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams }) {
   const navigate = useNavigate({ from: '/warrants' });
+  const { hidden, everything } = useRecordList('warrants');
   const typed = readWarrantTyped(useTypedSearch(typedList));
   const params: WarrantListParams = { ...inUrl, q: typed.q?.trim() || undefined };
   const { data: page, error, isFetching } = useQuery(warrantListQuery(params));
@@ -69,7 +71,7 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
   }, [filtersJson]);
 
   /** A change of the list: `q` into the history entry's state (when it is part of the change), the rest into the URL. */
-  const update = (change: Partial<WarrantListParams>) => {
+  const update = (change: Partial<WarrantListParams> & Everything) => {
     const { q, ...inAddress } = change;
     void navigate({
       search: (prev: Partial<WarrantListParams>) => ({ ...prev, ...inAddress }),
@@ -174,7 +176,7 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
         types={options?.types ?? []}
         onApply={(f) => {
           applied.current = filterKey(f);
-          update({ ...f, page: 1 });
+          update({ ...f, everything: everything(hasFilters(f)), page: 1 });
         }}
       />
       {error ? (
@@ -184,6 +186,7 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
           <DataTable
             label="Warrants"
             columns={columns}
+            hidden={hidden}
             rows={items}
             rowKey={(w) => w.id}
             rowHref={(w) => `/app/warrants/${w.id}`}
