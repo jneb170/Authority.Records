@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261224210543_AddFieldContactHolds")]
+    [Migration("20261224212848_AddFieldContactHolds")]
     partial class AddFieldContactHolds
     {
         /// <inheritdoc />
@@ -88,6 +88,27 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("NextAttemptUtc", "OccurredOnUtc");
 
                     b.ToTable("RestrictedRefusalChecks", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Application.Geofile.AreaWorkQueueEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("QueuedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "QueuedAtUtc");
+
+                    b.ToTable("AreaWorkQueue", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Application.Nibrs.Reports.NibrsRecheckQueueEntry", b =>
@@ -3938,6 +3959,41 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("LayerId", "EffectiveOn");
 
                     b.ToTable("AreaLayerVersions", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Areas.LocationAreaAssignment", b =>
+                {
+                    b.Property<Guid>("LayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AreaCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("LayerId", "LocationId");
+
+                    b.HasIndex("LocationId");
+
+                    b.HasIndex("VersionId");
+
+                    b.ToTable("LocationAreaAssignments", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Arrest", b =>
@@ -16110,6 +16166,27 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasOne("Modules.Records.Domain.Entities.Areas.AreaLayer", null)
                         .WithMany()
                         .HasForeignKey("LayerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Areas.LocationAreaAssignment", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Areas.AreaLayer", null)
+                        .WithMany()
+                        .HasForeignKey("LayerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Modules.Records.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Modules.Records.Domain.Entities.Areas.AreaLayerVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
