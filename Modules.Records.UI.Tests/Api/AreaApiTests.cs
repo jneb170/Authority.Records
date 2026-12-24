@@ -246,10 +246,8 @@ public sealed class AreaApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         await Problem.ReadAsync(await admin.PostAsync(versions, Form(Beats(Beat("ZULU99", "null")))), HttpStatusCode.UnprocessableEntity);
 
         var rows = await host.AuditRowsOfAsync(account.UserId);
-        // One done is its change row, one refused a row of its own; each says which file it was.
+        // One done is its change row, which says which file it was; one refused a row of its own, which says why.
         var refused = Assert.Single(rows, r => r.RequestName == nameof(ImportAreaVersionCommand));
-        Assert.Contains("beats.geojson", refused.Payload, StringComparison.Ordinal);
-        Assert.Matches("[0-9a-f]{64}", refused.Payload);
         Assert.Contains("area.import-refused", refused.Payload, StringComparison.Ordinal);
         Assert.Matches("loaded as a draft \\(1 areas\\)\\. File \"beats\\.geojson\", SHA-256 [0-9a-f]{64}\\.", Assert.Single(rows, r => r.ActionType == "VersionLoaded").Message);
         Assert.DoesNotContain(rows, r => (r.Message + r.Payload).Contains("ZULU", StringComparison.Ordinal));

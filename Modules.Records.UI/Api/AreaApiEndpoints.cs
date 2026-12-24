@@ -82,7 +82,7 @@ public static class AreaApiEndpoints
                 + string.Create(CultureInfo.InvariantCulture, $"At most {AreaFileLimits.MaxMegabytes} MB, {AreaFileLimits.MaxAreas:N0} areas, {AreaFileLimits.MaxVertices:N0} points and {AreaFileLimits.MaxAddressRanges:N0} address ranges. ")
                 + $"200 with the draft and what was left out of it, by feature or line (the first {AreaFileLimits.MaxProblemsListed}); 422 area.import-refused, with problems, when nothing "
                 + "of the file could be loaded; 413 for a file over the limit. Nothing is in force until the draft is activated. The demo takes no file "
-                + $"(422 area.import-demo). A layer keeps at most {ImportAreaVersionHandler.MaxDrafts} drafts (422 area.version-too-many-drafts). Audited: the file's name, size and SHA-256, never what it holds.");
+                + $"(422 area.import-demo). A layer keeps at most {ImportAreaVersionHandler.MaxDrafts} drafts (422 area.version-too-many-drafts). Audited: a loaded file's name, size and SHA-256, and why one was refused; never what it holds.");
 
         layers.MapGet("/{id:guid}/versions/{versionId:guid}/areas", (Guid id, Guid versionId, bool? geometry, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetAreasQuery(id, versionId, geometry ?? false), ct))
