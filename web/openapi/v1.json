@@ -13400,6 +13400,16 @@
       },
       "EffectiveAccessDto": {
         "properties": {
+          "affiliation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserAffiliation"
+              }
+            ]
+          },
           "displayName": {
             "type": "string"
           },
@@ -13457,7 +13467,8 @@
           "units",
           "scopesByUnit",
           "permissions",
-          "jurisdictionPowers"
+          "jurisdictionPowers",
+          "affiliation"
         ],
         "type": "object"
       },
@@ -50063,6 +50074,24 @@
         ],
         "type": "object"
       },
+      "SetUserAffiliationRequest": {
+        "properties": {
+          "affiliation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserAffiliation"
+              }
+            ]
+          }
+        },
+        "required": [
+          "affiliation"
+        ],
+        "type": "object"
+      },
       "SetUserRolesRequest": {
         "properties": {
           "roles": {
@@ -54150,6 +54179,13 @@
         ],
         "type": "object"
       },
+      "UserAffiliation": {
+        "enum": [
+          "Agency",
+          "NonAgency",
+          null
+        ]
+      },
       "UserAgencyOptionDto": {
         "properties": {
           "canGrant": {
@@ -54195,6 +54231,16 @@
       },
       "UserRoleAssignmentsDto": {
         "properties": {
+          "affiliation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserAffiliation"
+              }
+            ]
+          },
           "assignments": {
             "items": {
               "$ref": "#/components/schemas/RoleAssignmentDto"
@@ -54220,7 +54266,8 @@
           "userId",
           "today",
           "standingRoles",
-          "assignments"
+          "assignments",
+          "affiliation"
         ],
         "type": "object"
       },
@@ -84087,6 +84134,41 @@
         ]
       }
     },
+    "/api/v1/personnel/{userId}/affiliation": {
+      "put": {
+        "description": "Agency, NonAgency (a contractor, a vendor's technician, another agency's officer), or null to take back what was said. In this agency alone, and read with GET /personnel/{userId}/roles and a person's access. It gives and takes no access. Refused (403) for yourself, and for a demo account while the demo is on. 400 for another value, or a body without one; 409, concurrency, when somebody else changed it at the same moment. 404 for a person you don't manage or who is not of this agency.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUserAffiliationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Say whether a person is agency personnel",
+        "tags": [
+          "Role assignments"
+        ]
+      }
+    },
     "/api/v1/personnel/{userId}/assignments": {
       "get": {
         "description": "version is the same on each: that of all the user's assignments together. Send it back as expectedVersion to end or cancel one.",
@@ -84199,7 +84281,7 @@
     },
     "/api/v1/personnel/{userId}/roles": {
       "get": {
-        "description": "standingRoles are held for good in every agency of theirs (PUT /users/{id}/roles changes them); assignments are the roles given in this agency for dates, latest start first, what is over, revoked or cancelled included. state is Upcoming, Current, Ended, Revoked or Cancelled by today's date in the agency (today). endsOn is the last day, null for good. isRetired and isInactive mark a role that grants nothing now. Send version back as expectedVersion to change an assignment. 404 for a person you don't manage or who is not of this agency.",
+        "description": "standingRoles are held for good in every agency of theirs (PUT /users/{id}/roles changes them); assignments are the roles given in this agency for dates, latest start first, what is over, revoked or cancelled included. state is Upcoming, Current, Ended, Revoked or Cancelled by today's date in the agency (today). endsOn is the last day, null for good. isRetired and isInactive mark a role that grants nothing now. Send version back as expectedVersion to change an assignment. affiliation is Agency or NonAgency, null while nobody has said (PUT /personnel/{userId}/affiliation). 404 for a person you don't manage or who is not of this agency.",
         "parameters": [
           {
             "in": "path",
@@ -90228,7 +90310,7 @@
     },
     "/api/v1/users/{id}/access": {
       "get": {
-        "description": "heldRoles are the roles they hold here today or from a later day, with the first and last day of one given for dates. Each permission the user's roles hold in this agency, with its scope and the roles it comes from; inEffect is what the server's own check answers for them today by their roles, the modules and their units (a deactivated account, isActive false, signs in to nothing), effectiveScope the scope as it applies (unit and division reach the whole agency until the agency's OrganizationScope is Units), and notInEffect why not when it is not: requirement-missing (a permission it needs, D34, or incident.read for a case permission: a case is read only with its incident), module-switched-off, module-limited-to-units (its module, or one it needs, is limited to units the user is not in today; throughUnits names the units that cover them when they are), not-started (only a role given to them from a later day holds it: laterRoles), or refused (the agency's roles or modules changed during the read). units are their assignments today; jurisdictionPowers the jurisdiction-level permissions their own roles give them. Needs admin.roles. 404 for a user who is not one of this agency's users (as GET /users/directory lists them: home agency or member, of this agency's jurisdiction).",
+        "description": "heldRoles are the roles they hold here today or from a later day, with the first and last day of one given for dates. Each permission the user's roles hold in this agency, with its scope and the roles it comes from; inEffect is what the server's own check answers for them today by their roles, the modules and their units (a deactivated account, isActive false, signs in to nothing), effectiveScope the scope as it applies (unit and division reach the whole agency until the agency's OrganizationScope is Units), and notInEffect why not when it is not: requirement-missing (a permission it needs, D34, or incident.read for a case permission: a case is read only with its incident), module-switched-off, module-limited-to-units (its module, or one it needs, is limited to units the user is not in today; throughUnits names the units that cover them when they are), not-started (only a role given to them from a later day holds it: laterRoles), or refused (the agency's roles or modules changed during the read). units are their assignments today; jurisdictionPowers the jurisdiction-level permissions their own roles give them; affiliation whether they are agency personnel (Agency or NonAgency, null while nobody has said), which gives no access. Needs admin.roles. 404 for a user who is not one of this agency's users (as GET /users/directory lists them: home agency or member, of this agency's jurisdiction).",
         "parameters": [
           {
             "in": "path",

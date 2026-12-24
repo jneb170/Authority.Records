@@ -20,6 +20,9 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
     /// <summary>The roles people hold in an agency for dates (roadmap 1.3R, R11), beside their standing roles.</summary>
     public DbSet<Identity.RoleAssignment> RoleAssignments => Set<Identity.RoleAssignment>();
 
+    /// <summary>Who is an agency's own personnel and who is not (roadmap 1.3R, R27).</summary>
+    public DbSet<Identity.UserAgencyAttributes> UserAgencyAttributes => Set<Identity.UserAgencyAttributes>();
+
     // Roadmap 1.4 PR 5 (D7): the audit trail's keys and chain heads, kept apart from the records database it protects.
     public DbSet<AuditKey> AuditKeys => Set<AuditKey>();
     public DbSet<AuditEpoch> AuditEpochs => Set<AuditEpoch>();
@@ -89,6 +92,14 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             // No foreign key to the account: the history stays when it is deleted (R29 ends what was open), and the audit log names it.
             e.HasIndex(a => new { a.UserId, a.AgencyId });
             e.HasIndex(a => new { a.AgencyId, a.RoleKey });
+        });
+
+        builder.Entity<Identity.UserAgencyAttributes>(e =>
+        {
+            e.ToTable("UserAgencyAttributes");
+            e.HasKey(a => new { a.UserId, a.AgencyId });
+            // Its own concurrency token: the audit row of a change names what the marker was, so that must be what it replaces.
+            e.Property(a => a.Affiliation).HasConversion<string>().HasMaxLength(16).IsConcurrencyToken();
         });
 
         builder.Entity<CourtOrderRegister.CourtOrderJournalEntry>(e =>
