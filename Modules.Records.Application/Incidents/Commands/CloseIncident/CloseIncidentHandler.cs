@@ -50,9 +50,9 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
                 cancellationToken)
             ?? throw new InvalidOperationException("Incident not found.");
 
-        // Every linked arrest and citation still blocks the close; one of a type the closer cannot read (roadmap 1.3),
+        // Every linked arrest and citation but a sealed one still blocks the close; one of a type the closer cannot read (roadmap 1.3),
         // or hidden from them by a restriction, is reported without its type or a count, so the refusal does not say
-        // such records exist.
+        // such records exist. A sealed one is told of to nobody (3.3 D25): it neither blocks nor changes how a refusal is worded.
         var access = _dbContext.Access;
         var reader = new IncidentCloseReader(
             access.CanReadArrests && !await HidesALinkedArrestAsync(incident.Id, cancellationToken),
@@ -86,11 +86,12 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
 
     /// <summary>
     /// Whether a live arrest linked to the incident is hidden from the closer by a restriction (roadmap 1.3). Counted to
-    /// decide how the refusal is worded, never to show: with the Visibility filter and without it, by the links.
+    /// decide how the refusal is worded, never to show: with the Visibility filter and without it, by the links, sealed ones in neither.
     /// </summary>
     private async Task<bool> HidesALinkedArrestAsync(Guid incidentId, CancellationToken cancellationToken)
     {
-        var linked = _dbContext.IncidentArrestLinks.Where(l => l.IncidentId == incidentId).Select(l => l.ArrestId);
+        var sealedRecords = SealedRecords.Ids(_dbContext);
+        var linked = _dbContext.IncidentArrestLinks.Where(l => l.IncidentId == incidentId && !sealedRecords.Contains(l.ArrestId)).Select(l => l.ArrestId);
         var all = await _dbContext.Arrests.IgnoreQueryFilters([QueryFilterNames.Visibility]).CountAsync(a => linked.Contains(a.Id), cancellationToken);
         return all > 0 && all != await _dbContext.Arrests.CountAsync(a => linked.Contains(a.Id), cancellationToken);
     }
@@ -98,7 +99,8 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
     /// <summary>As <see cref="HidesALinkedArrestAsync"/>, for citations.</summary>
     private async Task<bool> HidesALinkedCitationAsync(Guid incidentId, CancellationToken cancellationToken)
     {
-        var linked = _dbContext.IncidentCitationLinks.Where(l => l.IncidentId == incidentId).Select(l => l.CitationId);
+        var sealedRecords = SealedRecords.Ids(_dbContext);
+        var linked = _dbContext.IncidentCitationLinks.Where(l => l.IncidentId == incidentId && !sealedRecords.Contains(l.CitationId)).Select(l => l.CitationId);
         var all = await _dbContext.Citations.IgnoreQueryFilters([QueryFilterNames.Visibility]).CountAsync(c => linked.Contains(c.Id), cancellationToken);
         return all > 0 && all != await _dbContext.Citations.CountAsync(c => linked.Contains(c.Id), cancellationToken);
     }

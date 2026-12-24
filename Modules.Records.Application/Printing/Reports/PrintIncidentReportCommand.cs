@@ -11,6 +11,7 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Evidence.Items;
@@ -577,8 +578,11 @@ internal sealed class IncidentReportBuilder(
         if (await LiveIncidentLinks.Arrests(db).AnyAsync(l => l.IncidentId == incidentId && l.ReportAsArrestee, cancellationToken))
             return "Cleared by arrest";
         // An arrest a restriction hides from the printer (roadmap 1.3) may clear it: the print says neither that it is
-        // cleared nor that it is not, as CloseIncidentHandler words its refusal.
-        var arrestee = db.IncidentArrestLinks.AsNoTracking().Where(l => l.IncidentId == incidentId && l.ReportAsArrestee).Select(l => l.ArrestId);
+        // cleared nor that it is not, as CloseIncidentHandler words its refusal. A sealed one is not one of them (3.3 D25): to
+        // whoever may not open it, it does not exist, so the report is printed as one that no arrest clears.
+        var sealedRecords = SealedRecords.Ids(db);
+        var arrestee = db.IncidentArrestLinks.AsNoTracking()
+            .Where(l => l.IncidentId == incidentId && l.ReportAsArrestee && !sealedRecords.Contains(l.ArrestId)).Select(l => l.ArrestId);
         return await db.Arrests.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.Visibility]).AsNoTracking()
                 .AnyAsync(a => arrestee.Contains(a.Id), cancellationToken)
             ? "Not shown"

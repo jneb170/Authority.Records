@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
@@ -78,7 +79,10 @@ internal static class RecordRestrictionStamper
         /// </summary>
         public HashSet<Guid> Marked { get; } = [];
 
-        /// <summary>Records this save sealed, or whose seal it took off (roadmap 1.20; 3.3 D18): their photographs are no name's any more, or may be again.</summary>
+        /// <summary>
+        /// Records this save sealed, or whose seal it took off (roadmap 1.20; 3.3 D18): their photographs are no name's any more, or may be
+        /// again, and the reports they are linked to count them no more, or do again.
+        /// </summary>
         public HashSet<Guid> SealChanged { get; } = [];
 
         /// <summary>Records whose ledger changed (PR 4c): a list left with no active entry ends.</summary>
@@ -357,6 +361,7 @@ internal static class RecordRestrictionStamper
         // The names on those records that are only a juvenile subject (D15), from the same facts.
         await JuvenileOnlyNames.StampAsync(db, touched, facts, now, cancellationToken);
         await SealedPhotographs.RefreshAsync(db, touched.SealChanged, cancellationToken);
+        await SealedBesideReports.RefreshAsync(db, touched.SealChanged, cancellationToken);
 
         var grants = new GrantWriter(db, now);
         await grants.LoadAsync(touched.Records, cancellationToken);

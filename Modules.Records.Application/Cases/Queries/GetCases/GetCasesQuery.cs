@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
@@ -138,9 +139,12 @@ internal static class CaseQueueReader
             ? query.OrderBy(_ => 0)
             : query.OrderBy(c => c.IncidentNum == term ? 0 : c.IncidentNum.StartsWith(term) ? 1 : 2);
 
-        async Task<IReadOnlyList<CaseListItemDto>> MapAsync(List<CaseReadModel> rows)
+        async Task<IReadOnlyList<CaseListItemDto>> MapAsync(List<CaseReadModel> rows, CaseArrestTimes? arrests = null)
         {
-            var mapped = await CaseListMapper.MapAsync(db, users, rows, clock, screening, cancellationToken);
+            var ids = rows.Select(r => r.Id).ToList();
+            arrests ??= await CaseArrestTimes.AsSeenAsync(
+                db, db.CaseReadModels.AsNoTracking().WhereVisibleTo(access).Where(c => ids.Contains(c.Id)), cancellationToken);
+            var mapped = await CaseListMapper.MapAsync(db, users, rows, clock, screening, arrests, cancellationToken);
             return asRecorded ? mapped : await CaseListMapper.ScreenedAsync(db, currentUser, mapped, cancellationToken);
         }
 
@@ -189,6 +193,25 @@ internal static class CaseQueueReader
             return (items, total, page);
         }
 
+        // The rows hold the times of every arrest on the report. A reader who may not open one of them is shown the queue by the others
+        // alone, sorted after loading: neither the place of a case nor its being there tells of an arrest they may not see (roadmap 1.3, D17).
+        var arrestTimes = queue == CaseQueue.Filing ? await CaseArrestTimes.AsSeenAsync(db, query, cancellationToken) : null;
+        if (arrestTimes is { IsWithheld: false, AreAsStored: false })
+        {
+            var sorted = (await query.ToListAsync(cancellationToken))
+                .Where(arrestTimes.IsToFile)
+                .OrderBy(Rank)
+                .ThenBy(r => arrestTimes.InCustodySince(r) is null ? 1 : 0)
+                .ThenBy(arrestTimes.InCustodySince)
+                .ThenBy(r => arrestTimes.UnfiledArrest(r) is null ? 1 : 0)
+                .ThenBy(arrestTimes.UnfiledArrest)
+                .ThenBy(r => r.OpenedAtUtc)
+                .ThenBy(r => r.Id)
+                .ToList();
+            var (rows, total, page) = InMemoryPage(sorted, pageNumber, pageSize);
+            return (await MapAsync(rows, arrestTimes), total, page);
+        }
+
         IOrderedQueryable<CaseReadModel> ordered;
         if (queue == CaseQueue.Filing && !access.CanReadArrests)
         {
@@ -219,7 +242,7 @@ internal static class CaseQueueReader
         }
 
         var (pageRows, totalCount, pageNumberRead) = await ordered.ThenBy(c => c.Id).ReadPageAsync(pageNumber, pageSize, cancellationToken);
-        return (await MapAsync(pageRows), totalCount, pageNumberRead);
+        return (await MapAsync(pageRows, arrestTimes), totalCount, pageNumberRead);
     }
 
     /// <summary>One page of rows already in order, with the same clamping as <see cref="ListPaging.ReadPageAsync{T}"/>.</summary>
@@ -266,14 +289,17 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
         var overdue     = await CountAsync(CaseQueue.Overdue);
         var toScreen    = await CountAsync(CaseQueue.Screening);
         var approvals   = await CountAsync(CaseQueue.Approvals);
-        var toFile      = await CountAsync(CaseQueue.Filing);
+        // As the queue does, less the cases that are in it only by an arrest the reader may not open.
+        var filing      = CaseQueues.Filter(cases, CaseQueue.Filing, userId, clock, access.CanReadArrests);
+        var arrestTimes = await CaseArrestTimes.AsSeenAsync(db, filing, cancellationToken);
+        var toFile      = Math.Max(0, await filing.CountAsync(cancellationToken) - arrestTimes.OnlyHiddenToFile);
         // Time in custody is measured from the arrest, so a reader who cannot read arrests is not given it: withheld
         // (null), not zero (the rule book, after #248).
         int? custodyOverdue = !access.CanReadArrests
             ? null
             : clock.InCustodyFilingCutoffUtc is { } custodyCutoff
-                ? await CaseQueues.Filter(cases, CaseQueue.Filing, userId, clock, arrestsReadable: true)
-                    .CountAsync(c => c.FilingInCustodySinceUtc != null && c.FilingInCustodySinceUtc < custodyCutoff, cancellationToken)
+                ? Math.Max(0, await filing.CountAsync(c => c.FilingInCustodySinceUtc != null && c.FilingInCustodySinceUtc < custodyCutoff, cancellationToken)
+                              - arrestTimes.OnlyHiddenInCustodyBefore(custodyCutoff))
                 : 0;
         var myReturned  = await cases
             .CountAsync(c => c.RequestReturnedAtUtc != null && c.PrimaryInvestigatorUserId == userId, cancellationToken);

@@ -249,12 +249,12 @@ public sealed class RebuildReadModelsHandler
             .ToListAsync(cancellationToken);
 
         // Pre-compute the counts of live arrests and citations per incident: a deleted one keeps its link but is not
-        // counted (roadmap 1.3, D30), as the projection counts them.
+        // counted (roadmap 1.3, D30), nor a sealed one (3.3 D25), as the projection counts them.
         var arrestCountByIncident = await LiveIncidentLinks.CountByIncidentAsync(
-            LiveIncidentLinks.Arrests(_db).Where(l => l.JurisdictionId == jid).Select(l => l.IncidentId), cancellationToken);
+            LiveIncidentLinks.CountedArrests(_db).Where(l => l.JurisdictionId == jid).Select(l => l.IncidentId), cancellationToken);
 
         var citationCountByIncident = await LiveIncidentLinks.CountByIncidentAsync(
-            LiveIncidentLinks.Citations(_db).Where(l => l.JurisdictionId == jid).Select(l => l.IncidentId), cancellationToken);
+            LiveIncidentLinks.CountedCitations(_db).Where(l => l.JurisdictionId == jid).Select(l => l.IncidentId), cancellationToken);
 
         var incidentReadModels = incidents
             .Select(i => IncidentReadModel.From(
