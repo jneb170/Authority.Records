@@ -86,7 +86,7 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
         private readonly ExportPseudonyms _pseudonyms = new(db);
         private Dictionary<Guid, FieldContactPerson> _people = [];
         private Dictionary<Guid, Guid?> _places = [];
-        private Func<Guid?, string, PrintedPlace> _placeOf = (_, text) => new PrintedPlace(text, IsTyped: false);
+        private Func<Guid?, string, PrintedPlace> _placeOf = (_, text) => new PrintedPlace(text);
         private HashSet<Guid> _juveniles = [];
 
         public async Task LoadAsync(IReadOnlyList<FieldContactListItemDto> rows, CancellationToken cancellationToken)

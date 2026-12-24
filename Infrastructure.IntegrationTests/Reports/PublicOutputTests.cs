@@ -1698,14 +1698,21 @@ public sealed class PublicOutputTests : MasterIndexHarness
     // The hundred block stays current (spec Review, PR 3, item 12)
     // ---------------------------------------------------------------------------------------------
 
-    [Fact]
-    public async Task Relabelling_a_street_direction_queues_the_locations_that_use_it()
+    [Theory]
+    [InlineData(false, "1200 block of N Main", "1200 block of North Main")]
+    [InlineData(true, "Main & N Fifth", "Main & North Fifth")]
+    public async Task Relabelling_a_street_direction_queues_the_locations_that_use_it(bool onCrossStreet, string before, string after)
     {
         var north = await RoleAsync(PicklistTypes.Direction, "N");
         Guid locationId;
         await using (var db = CreateDb())
         {
-            var location = new LocationFactory().Create(JurisdictionId, "Main", "Austin", streetNumber: "1234", preDirectionId: north, zip: "78701");
+            var location = new LocationFactory().Create(JurisdictionId, onCrossStreet
+                ? new LocationContent
+                {
+                    Kind = LocationKinds.Intersection, StreetAddress = "Main", CrossPreDirectionId = north, CrossStreetName = "Fifth", City = "Austin", Zip = "78701",
+                }
+                : new LocationContent { StreetNumber = "1234", PreDirectionId = north, StreetAddress = "Main", City = "Austin", Zip = "78701" });
             db.Locations.Add(location);
             await db.SaveChangesAsync();
             locationId = location.Id;
@@ -1715,7 +1722,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await using (var db = CreateDb())
         {
             await db.ReportFactsQueue.IgnoreQueryFilters().ExecuteDeleteAsync();
-            Assert.Equal("1200 block of N Main", await db.IncidentFacts.Where(f => f.IncidentId == incident).Select(f => f.HundredBlock).SingleAsync());
+            Assert.Equal(before, await db.IncidentFacts.Where(f => f.IncidentId == incident).Select(f => f.HundredBlock).SingleAsync());
             var item = await db.PicklistItems.SingleAsync(p => p.Id == north);
             item.UpdateLabel("North");
             await db.SaveChangesAsync();
@@ -1726,7 +1733,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
                 q => q.RecordType == ReportFactRecordTypes.Location && q.RecordId == locationId);
         await RunFactsWorkerAsync();
         await using (var db = CreateDb())
-            Assert.Equal("1200 block of North Main", await db.IncidentFacts.Where(f => f.IncidentId == incident).Select(f => f.HundredBlock).SingleAsync());
+            Assert.Equal(after, await db.IncidentFacts.Where(f => f.IncidentId == incident).Select(f => f.HundredBlock).SingleAsync());
     }
 
     // ---------------------------------------------------------------------------------------------

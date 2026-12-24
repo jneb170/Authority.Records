@@ -725,6 +725,13 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         var copy = await WorkbenchAsync(await CopyAsync(report));
         Assert.Equal("901 Larkspur Ln, Austin", Element(copy, "incident.location").Value);
         IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Harbor House"]);
+
+        // With coordinates, a place needs no city.
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Harbor House"], StreetNumber = "901", StreetAddress = "Larkspur Ln", Coordinates = "30.2672, -97.7431",
+        }));
+        Assert.Equal("901 Larkspur Ln", Element(await WorkbenchAsync(await CopyAsync(report)), "incident.location").Value);
     }
 
     /// <summary>A protected person may be recorded as living at a place known only by a name; it is withheld as their address would be.</summary>
@@ -749,6 +756,33 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>
+    /// Roadmap 1.12: a protected person's home known by words no text is searched for ("Trailer", "Home") is still their home when the
+    /// incident is at that same record.
+    /// </summary>
+    [Theory]
+    [InlineData(LocationKinds.DescribedPlace, "Trailer behind the barn")]
+    [InlineData(LocationKinds.NamedPlace, "Home")]
+    public async Task An_incident_at_a_protected_persons_home_known_only_by_common_words_is_withheld(string kind, string words)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await PlaceAsync(new LocationContent
+        {
+            Kind = kind, Coordinates = "30.2672, -97.7431",
+            PlaceNames = kind == LocationKinds.NamedPlace ? [words] : [], PlaceDescription = kind == LocationKinds.DescribedPlace ? words : null,
+        });
+        await using (var db = CreateDb())
+        {
+            db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            await db.SaveChangesAsync();
+        }
+        await SetIncidentLocationAsync(report.IncidentId, home);
+
+        var location = Element(await WorkbenchAsync(await CopyAsync(report)), "incident.location");
+
+        Assert.Equal((nameof(ReleaseProtection.Withheld), null), (location.Protection, location.Value));
+    }
+
+    /// <summary>
     /// Roadmap 1.12: another person's address can be words somebody typed that name the child. It is then text on the copy: the name is
     /// withheld in it, and the clerk reads the rest. A street address stays a value to include or not.
     /// </summary>
@@ -763,7 +797,7 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
                     .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = address;
             await AddressAsync(0, "Shed by the creek, Austin");
             await AddressAsync(1, "2 miles south, behind Juniper Littlewren's house, Austin");
-            await AddressAsync(2, "4521 Marigold Ct, Austin, TX 78701");
+            await AddressAsync(2, "4521 Marigold Ct #4, Austin, TX 78701, USA");
             await db.SaveChangesAsync();
         }
         var copyId = await CopyAsync(report);

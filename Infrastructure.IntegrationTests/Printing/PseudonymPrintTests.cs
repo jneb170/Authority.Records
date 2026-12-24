@@ -608,6 +608,20 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         Assert.Equal("Trailer behind [A.B.]'s shop, Austin", Assert.Single(given.Incidents!).Address);
     }
 
+    /// <summary>Roadmap 1.12: in the street and the city behind a place's name, a word that is also the victim's name is the street's or the city's.</summary>
+    [Fact]
+    public async Task A_street_or_city_behind_a_places_name_keeps_a_word_that_is_also_the_victims()
+    {
+        var incidentId = await ReportAtAsync(
+            new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin" },
+            new LocationContent
+            {
+                Kind = LocationKinds.NamedPlace, PlaceNames = ["Alma's Garage"], StreetNumber = "1200", StreetAddress = "Pseudovictim St", City = "Alma",
+            });
+
+        Assert.Equal("[A.B.]'s Garage, 1200 Pseudovictim St, Alma", LocationOf(await Send(new PrintIncidentReportCommand(incidentId))));
+    }
+
     /// <summary>
     /// Roadmap 1.12: the home is an address whose street type is a picklist's, and the scene a second record of it: with the type in
     /// its street, or a named place that gives its street in its one-line address alone, which the print leaves out.
@@ -638,7 +652,10 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
     [InlineData("Behind Alma's Place, Austin", "Behind [A.B.]'s Place, Austin")]
     [InlineData("12 Alma Pseudovictim Ln, Austin", "12 [A.B.] Ln, Austin")]
     [InlineData("12 Pseudovictim Ln, Alma, TX", "12 Pseudovictim Ln, Alma, TX")]
+    [InlineData("12 Pseudovictim Ln #4, Austin, TX 78701, USA", "12 Pseudovictim Ln #4, Austin, TX 78701, USA")]
     [InlineData("4521 Larkspur Ln, Austin", "4521 Larkspur Ln, Austin")]
+    [InlineData("98-100 Larkspur Ln, Austin", "98-[Withheld], Austin")]
+    [InlineData("100 Larkspur Ln #4, Austin", PseudonymSubstitution.WithheldCell)]
     [InlineData("Shady Pines, 100 Larkspur Lane, Austin", "Shady Pines, [Withheld], Austin")]
     public async Task Another_persons_address_names_the_victim_nowhere(string written, string printed)
     {

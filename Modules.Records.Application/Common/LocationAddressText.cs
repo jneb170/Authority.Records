@@ -71,6 +71,9 @@ internal static class LocationAddressText
     private static string Join(string separator, params string?[] parts) =>
         string.Join(separator, parts.Where(value => !string.IsNullOrWhiteSpace(value)));
 
+    /// <summary>Cut between words, with the cut word dropped: part of a protected person's name would not be found and withheld.</summary>
     private static string? Cut(string? text, int length) =>
-        text is null || text.Length <= length ? text : length <= 1 ? string.Empty : text[..(length - 1)].TrimEnd() + "…";
+        text is null || text.Length <= length ? text
+        : length <= 1 ? string.Empty
+        : text[..Math.Max(0, text.LastIndexOf(' ', length - 1))].TrimEnd() + "…";
 }

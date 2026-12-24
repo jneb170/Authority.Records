@@ -320,11 +320,12 @@ public sealed class IncidentReleaseBuilder(
                     ? "A protected person is on this report, and this place has no street: confirm the location is not their residence or a shelter."
                     : "This place has no street. Read its name or description before you include it.",
                 []);
+        var address = Join(", ", street, location.City);
         return protections.HasProtectedPerson
-            ? Plain("incident.location", OffenseReport, "Location", $"{street}, {location.City}", basic: true,
+            ? Plain("incident.location", OffenseReport, "Location", address, basic: true,
                 ReleaseProtection.NeedsLocationConfirmation, protections.LocationConfirmationKey(locationId),
                 "A protected person is on this report: confirm the location is not their residence or a shelter.")
-            : Plain("incident.location", OffenseReport, "Location", $"{street}, {location.City}", basic: true);
+            : Plain("incident.location", OffenseReport, "Location", address, basic: true);
     }
 
     private async Task<ReleaseElement> OffensesAsync(Guid incidentId, ReportPrinter p, CancellationToken cancellationToken)
@@ -1037,10 +1038,12 @@ internal sealed class ReleaseProtections
             foreach (var location in name.AddressLocationIds)
                 Protect(addresses, location, under);
         }
+        // The record itself, whatever its text: a home with no words that find it ("Trailer behind the barn") has no line below.
+        foreach (var (location, under) in addresses)
+            Protect(result._protectedAddressIds, location, under);
         foreach (var address in await ReleaseDecideReads.StreetLinesAsync(db, access, addresses.Keys.ToList(), cancellationToken))
         {
             var under = addresses[address.Id];
-            Protect(result._protectedAddressIds, address.Id, under);
             Protect(result._protectedStreetLines, NormaliseStreet(address.StreetLine), under);
             result.AddTerms([address.StreetLine], null, under);
         }
