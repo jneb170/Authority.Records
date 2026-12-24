@@ -1,4 +1,4 @@
-/* The notice for every agency (InstallationNoticeScreen.tsx). Tokens only (web/src/theme/tokens.css). */
+/* Super's screens: the notice for every agency (InstallationNoticeScreen.tsx) and FormerAdministratorsScreen.tsx. Tokens only (web/src/theme/tokens.css). */
 .note {
   max-width: 48rem;
   margin: 0 0 var(--space-4);
@@ -22,6 +22,17 @@
 
 .card p {
   margin: 0;
+}
+
+.listTitle {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-500);
+}
+
+.email {
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .facts {

@@ -60,6 +60,7 @@ using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.Narratives.Templates;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
@@ -669,7 +670,12 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             }
         }
 
-        output.WriteLine($"Audit logs: {runs} queries.");
+        // What former jurisdiction administrators left (roadmap 3.11 PR 13c): the accounts, then the counts of whoever writes no
+        // reports, this Super user among them.
+        await SendAsync(SuperEmail, new GetFormerAdministratorTemplatesQuery());
+        runs++;
+
+        output.WriteLine($"Audit logs and Super's list of former administrators: {runs} queries.");
     }
 
     /// <summary>

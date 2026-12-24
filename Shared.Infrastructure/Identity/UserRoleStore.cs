@@ -63,12 +63,7 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
 
         var ids = users.Select(u => u.Id).ToList();
         var roles = await RolesOfAsync(authDb, ids, cancellationToken);
-        var memberships = (await authDb.UserAgencies.AsNoTracking()
-                .Where(m => ids.Contains(m.UserId))
-                .Select(m => new { m.UserId, m.AgencyId })
-                .ToListAsync(cancellationToken))
-            .GroupBy(m => m.UserId)
-            .ToDictionary(g => g.Key, g => g.Select(m => m.AgencyId).ToList());
+        var memberships = await MembershipsOfAsync(authDb, ids, cancellationToken);
 
         return users
             .Where(u => Guid.TryParse(u.Id, out _))
@@ -104,6 +99,30 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
             .Where(u => Guid.TryParse(u.Id, out _) && roles.GetValueOrDefault(u.Id)?.Contains(role, StringComparer.Ordinal) == true)
             // The name only, never the user name, which is the email (only admin.users reads it).
             .Select(u => new RoleHolder(Guid.Parse(u.Id), $"{u.FirstName} {u.LastName}".Trim() is { Length: > 0 } name ? name : null))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default)
+    {
+        await using var lease = AccountsContextLease.Create(scopes);
+        var authDb = lease.Context;
+        var users = await authDb.Users.AsNoTracking()
+            .Where(u => u.AgencyId == Guid.Empty)
+            .Select(u => new
+            {
+                u.Id, u.JurisdictionId, u.AgencyId, u.IsActive, u.FirstName, u.LastName, u.Email,
+                Jurisdiction = authDb.Jurisdictions.Where(j => j.Id == u.JurisdictionId).Select(j => j.Name).FirstOrDefault(),
+            })
+            .ToListAsync(cancellationToken);
+
+        var ids = users.Select(u => u.Id).ToList();
+        var roles = await RolesOfAsync(authDb, ids, cancellationToken);
+        var memberships = await MembershipsOfAsync(authDb, ids, cancellationToken);
+        return users
+            .Where(u => Guid.TryParse(u.Id, out _))
+            .Select(u => new AccountWithoutHomeAgency(
+                Account(Guid.Parse(u.Id), u.JurisdictionId, u.AgencyId, u.IsActive, roles.GetValueOrDefault(u.Id), memberships.GetValueOrDefault(u.Id) ?? []),
+                $"{u.FirstName} {u.LastName}".Trim(), u.Email ?? "", u.Jurisdiction))
             .ToList();
     }
 
@@ -144,6 +163,15 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
             .ToListAsync(cancellationToken);
         return rows.GroupBy(r => r.UserId).ToDictionary(g => g.Key, g => g.Select(r => r.Role).ToList());
     }
+
+    private static async Task<Dictionary<string, List<Guid>>> MembershipsOfAsync(
+        AuthDbContext authDb, IReadOnlyCollection<string> userIds, CancellationToken cancellationToken) =>
+        (await authDb.UserAgencies.AsNoTracking()
+            .Where(m => userIds.Contains(m.UserId))
+            .Select(m => new { m.UserId, m.AgencyId })
+            .ToListAsync(cancellationToken))
+        .GroupBy(m => m.UserId)
+        .ToDictionary(g => g.Key, g => g.Select(m => m.AgencyId).ToList());
 
     private static UserRoleAccount Account(
         Guid userId, Guid jurisdictionId, Guid homeAgencyId, bool isActive, IReadOnlyCollection<string>? roles, IEnumerable<Guid> memberships)

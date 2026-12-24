@@ -517,6 +517,9 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<UserRoleAccount>>([]);
 
+        public Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AccountWithoutHomeAgency>>([]);
+
         public Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(Guid agencyId, string role, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<RoleHolder>>(agencyId == AgencyA && Holders.TryGetValue(role, out var names)
                 ? names.Select(n => new RoleHolder(Guid.NewGuid(), n)).ToList()

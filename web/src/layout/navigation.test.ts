@@ -96,10 +96,12 @@ describe('visibleNavigation', () => {
     ]);
   });
 
-  it('shows Installation notice under System to Super only (roadmap 1.6, D32)', () => {
-    expect(labels(['super.jurisdictions'])).toEqual(['Jurisdictions', 'Installation notice']);
-    for (const other of ['jurisdiction.settings', 'admin.config', 'config.read', 'super.audit-read'])
+  it('shows Installation notice and Former administrators under System to Super only (roadmap 1.6, D32; 3.11, D32)', () => {
+    expect(labels(['super.jurisdictions'])).toEqual(['Jurisdictions', 'Installation notice', 'Former administrators']);
+    for (const other of ['jurisdiction.settings', 'admin.config', 'admin.users', 'config.read', 'super.audit-read']) {
       expect(labels([other])).not.toContain('Installation notice');
+      expect(labels([other])).not.toContain('Former administrators');
+    }
   });
 
   it('shows Interfaces in Administration to a holder of interface.read only (roadmap 1G.0)', () => {
