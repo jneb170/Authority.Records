@@ -149,6 +149,8 @@ public sealed class CopiedAddressWordsTests
     [InlineData("North St, Plano", "South St, Plano", false)]
     [InlineData("IH35E, Dallas", "IH 35 E, Dallas", true)]
     [InlineData("I-35 East, Dallas", "IH35E, Dallas", true)]
+    [InlineData("IH35E Service Rd, Dallas", "IH 35 E Service Rd, Dallas", true)]
+    [InlineData("IH 35 E Frontage Rd, Dallas", "IH35W Frontage Rd, Fort Worth", false)]
     [InlineData("IH35E, Dallas", "IH 35 W, Fort Worth", false)]
     [InlineData("IH 35, Dallas", "IH 35 E, Dallas", true)]
     public void Another_street_is_told_by_its_number_and_name(string shown, string sent, bool isCorrection) =>

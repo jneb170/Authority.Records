@@ -255,7 +255,7 @@ internal static class JuvenileCustody
                     "The names of a juvenile's relatives are recorded here and kept from you, so you cannot take the record back. Ask somebody who may see juveniles' records.")
                 : entry.Juvenile;
         if (VictimLost(screen, entry, before) is not null)
-            throw new DomainException(ArrestCustody.CodePrefix + ArrestCustodyFields.Answer,
+            throw new HiddenCustodyNameException(
                 "A name kept from you goes with this answer, so you cannot change it. Ask somebody who may see every name on this record.");
         // Whom they were released to goes with the answer that asks it, as everything asked under one answer does.
         return before.Juvenile?.Under(entry.Answer) is { } kept && HasNames(kept)
@@ -287,7 +287,7 @@ internal static class JuvenileCustody
         if (screen.IsNothing || screen.SeesTrueName || before.Juvenile is not { } recorded)
             return entry.Juvenile;
         if (VictimLost(screen, entry, before) is { } lost)
-            throw new DomainException(ArrestCustody.CodePrefix + ArrestCustodyFields.Answer, entry.Answer is null
+            throw new HiddenCustodyNameException(entry.Answer is null
                 ? "This record names a victim who has a pseudonym, so only a user who may see the victim's name can take it back."
                 : $"\"{ArrestCustodyFields.Label(lost)}\" names a victim who has a pseudonym and goes with this answer, so only a user who may see the victim's name can change it.");
         // Left out, the parts recorded stay as they are.

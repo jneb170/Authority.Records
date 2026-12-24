@@ -6,6 +6,7 @@ using Modules.Records.Application.Admin.Commands.SetAuditSettings;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
@@ -19,6 +20,7 @@ using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 
 namespace Infrastructure.IntegrationTests.Printing;
 
@@ -116,6 +118,62 @@ public sealed partial class ProtectedNameAuditLogTests
         Assert.Equal(Of(atTheirs), Of(atHers));
         Assert.All(shown.Values.Where(r => r.AggregateId == atHers && r.Category == AuditCategories.Command), r =>
             Assert.Contains("AtTimeOfName.PrimaryAddress.Address", r.Payload));
+    }
+
+    /// <summary>
+    /// The custody record of a child's arrest on the report, which names their parent, saved by a user who may not see a protected victim's name. A release before the
+    /// arrest is refused whoever the parent is. Where the parent is protected so are another text, an answer that does not ask whom the child was released to, and
+    /// to take the record back.
+    /// </summary>
+    private async Task<Guid> WorkOnChildsCustodyAsync(Guid incidentId, string parent)
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Holder);
+        var at = DateTime.UtcNow.Date.AddDays(-2).AddHours(9);
+        var number = await Send(new CreateArrestCommand(await CreateNameAsync("Marblewick", "Kit", at.Date.AddYears(-14)), at, [], NextIncidentNumber("AR-"), incidentId));
+        Guid id;
+        await using (var db = CreateDb())
+            id = await db.Arrests.Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync();
+        await SaveAsync(Released(3, parent));
+
+        ActWith(NonHolder);
+        var shown = (await ReadAsync()).Juvenile!.ParentName!;
+        var refusal = await Assert.ThrowsAsync<DomainException>(() => SaveAsync(Released(-3, shown)));
+        Assert.Equal("arrest.custody.released-at", refusal.Code);
+        if (shown != parent)
+        {
+            await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(Released(3, parent)));
+            await Assert.ThrowsAsync<HiddenCustodyNameException>(() => SaveAsync(new(id, null, ArrestCustodyAnswers.ProcessingOffice)));
+            await Assert.ThrowsAsync<HiddenCustodyNameException>(() => SaveAsync(new(id, null, null)));
+        }
+        return id;
+
+        async Task<ArrestCustodyDto> ReadAsync() => (await Send(new GetArrestCustodyQuery(id)))!;
+
+        async Task SaveAsync(SaveArrestCustodyCommand what) => await Send(what with { ExpectedVersion = (await ReadAsync()).Version });
+
+        SaveArrestCustodyCommand Released(int hours, string to) => new(id, null, ArrestCustodyAnswers.ReleasedToAdult, ReleasedAt: new(at.AddHours(hours)),
+            Juvenile: new(ParentName: to, ParentRelation: JuvenileAdults.Parent, ReleasedToName: to, ReleasedToRelation: JuvenileAdults.Parent));
+    }
+
+    [Fact]
+    public async Task No_refused_save_says_that_a_custody_record_names_a_protected_parent()
+    {
+        var (_, report, _) = await VictimAsync();
+        var hers = await WorkOnChildsCustodyAsync(report, $"Alma {Surname}");
+        var theirs = await WorkOnChildsCustodyAsync(await CreateIncidentAsync(number: NextIncidentNumber("26-PNA")), "Lee Bystanderson");
+
+        static IEnumerable<AuditLogEntryDto> Refused(IReadOnlyDictionary<Guid, AuditLogEntryDto> rows, Guid id) =>
+            rows.Values.Where(r => r.AggregateId == id && r.Outcome == AuditOutcomes.Rejected);
+        var stored = await InFullAsync();
+        Assert.Equal((4, 1), (Refused(stored, hers).Count(), Refused(stored, theirs).Count()));
+
+        AsCommand();
+        var shown = await RowsAsync();
+        var row = Assert.Single(Refused(shown, hers));
+        Assert.Contains("arrest.custody.released-at", row.Payload);
+        Assert.Equal(Assert.Single(Refused(shown, theirs)).Payload, row.Payload);
+        Assert.Equal(2, (await Send(new GetJurisdictionAuditLogsQuery(Search() with { RecordType = AuditSubjects.Arrest, Outcome = AuditOutcomes.Rejected }))).TotalCount);
     }
 
     /// <summary>

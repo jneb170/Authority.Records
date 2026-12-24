@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtectedNames;
@@ -48,7 +49,7 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// The same holds of the locations: every one's changes are withheld, whether or not a protected person is named there
 /// (<c>ProtectedNameAuditLogTests</c> puts two through the same work), and a save refused because it changed a text in which a name is hidden,
 /// or left no room for a hidden name, which only such a place refuses, is left out. So is one of an arrest or a citation whose copied address hides a
-/// name: its other rows are listed as they are. A view of a location, or a download of a file on it, says its number and nothing it holds, and
+/// name, or of a custody record that does: their other rows are listed as they are. A view of a location, or a download of a file on it, says its number and nothing it holds, and
 /// keeps its text.
 /// </para>
 /// </remarks>
@@ -122,6 +123,9 @@ internal static class AuditLogNameRows
     /// <summary>How it says that the names sent left no room for one that is hidden from whoever sent them.</summary>
     private const string RefusedForHiddenNames = "\"" + nameof(HiddenPlaceNamesException) + "\"";
 
+    /// <summary>How it says that the answer sent for a custody record would have taken a hidden name with it.</summary>
+    private const string RefusedForAHiddenCustodyName = "\"" + nameof(HiddenCustodyNameException) + "\"";
+
     /// <summary>What whoever lost a lock is told, whose row names no record but the pseudonym behind which it showed a name.</summary>
     private const string TakeoverNotice = nameof(GetLockTakeoverNoticeQuery);
 
@@ -174,7 +178,8 @@ internal static class AuditLogNameRows
     /// refused that.</item>
     /// <item>Only a location that hides a name from whoever saves it refuses the change of a text that holds one, or a list of names that would fit
     /// without it (<see cref="HiddenPlaceNamesException"/>), and only an arrest or a citation with such an address the change of that; the same save of
-    /// any other goes through.</item>
+    /// any other goes through. So does that of a juvenile's custody record that hides nobody's name, where another refuses its change, or an answer that
+    /// would take it away (<see cref="HiddenCustodyNameException"/>).</item>
     /// <item>Why a lock was taken over is asked right after a refusal that names its record, and is recorded where it showed a holder a protected
     /// name. An agency that records every read has the row of each, and all go: were only those left out, a missing one would tell.</item>
     /// </list>
@@ -188,7 +193,7 @@ internal static class AuditLogNameRows
         var clearances = ClearancesOfProtectedNames;
         var files = FilesOnNames(db);
         return query.Where(x => !(x.Category == AuditCategories.Command
-                && (x.Payload.Contains(RefusedForAHiddenText) || x.Payload.Contains(RefusedForHiddenNames)))
+                && (x.Payload.Contains(RefusedForAHiddenText) || x.Payload.Contains(RefusedForHiddenNames) || x.Payload.Contains(RefusedForAHiddenCustodyName)))
             && !(x.EventType == TakeoverNotice && x.Outcome == AuditOutcomes.Succeeded)
             && !(
             (clearances.Contains(x.EventType)

@@ -139,10 +139,14 @@ internal static partial class AddressLines
         {
             // Its number, also of "FM1460", or its letter ("Avenue K"), which stands behind the type.
             var road = words.Where((word, i) => word.Any(char.IsAsciiDigit) || (word.Length == 1 && i > 0 && words[i - 1] is "AVE" or "AV" or "AVENUE"))
-                .Select(word => word[Math.Max(0, word.AsSpan().IndexOfAnyInRange('0', '9'))..]).ToList();
-            // And "35E" of "IH 35 E", as "IH35E" has it.
-            return words is [.., var numbered, var last] && numbered.Any(char.IsAsciiDigit) && AddressWords.DirectionForms(last) is [var direction, ..]
-                ? road.Append(road[^1] + direction) : road;
+                .Select(FromItsNumber).ToList();
+            // And "35E" of "IH 35 E", as "IH35E" has it, whatever stands behind it ("IH 35 E Service Rd").
+            for (var i = number + 1; i < words.Count; i++)
+                if (words[i - 1].Any(char.IsAsciiDigit) && AddressWords.DirectionForms(words[i]) is [var direction, ..])
+                    road.Add(FromItsNumber(words[i - 1]) + direction);
+            return road;
+
+            static string FromItsNumber(string word) => word[Math.Max(0, word.AsSpan().IndexOfAnyInRange('0', '9'))..];
         }
         var all = words.Skip(number).ToList();
         var undirected = all.Where(word => AddressWords.DirectionForms(word).Count == 0).ToList();
