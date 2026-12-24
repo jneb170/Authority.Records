@@ -43,8 +43,8 @@ public static class PseudonymScreens
         "This text names a victim who has a pseudonym, so it is shown with their details replaced. Only a user who may see the victim's name can change it.";
 
     /// <summary>
-    /// The code of that refusal of a location's text, which its audit row keeps: only a place that hides something is refused so, and the log leaves
-    /// the row out for a reader who may not know which do (<c>AuditLogNameRows.WithoutThoseOnlyAProtectedNameGets</c>).
+    /// The code of that refusal of a location's text, of an address copied from one onto an arrest or a citation, or of who a juvenile was released to,
+    /// which the audit row keeps: only what hides something is refused so, and the log leaves the row out for a reader who may not know which do (<c>AuditLogNameRows.WithoutThoseOnlyAProtectedNameGets</c>).
     /// </summary>
     public const string TextWithheldCode = "pseudonym-text-withheld";
 
@@ -413,8 +413,10 @@ internal sealed partial class ScreenPseudonyms
 
     /// <summary><see cref="TextToSaveAsync"/> under a screen already loaded, for a record with several texts.</summary>
     /// <param name="refusal">Why a change is refused, where the record's readers may not be told of a pseudonym.</param>
+    /// <param name="code"><see cref="PseudonymScreens.TextWithheldCode"/> where the audit log shows the record's own rows as they are.</param>
     public static string? TextToSave(
-        ScreenSubstitution screen, string? stored, string? submitted, string field, string refusal = PseudonymScreens.TextWithheldMessage)
+        ScreenSubstitution screen, string? stored, string? submitted, string field, string refusal = PseudonymScreens.TextWithheldMessage,
+        string? code = null)
     {
         if (string.IsNullOrEmpty(stored) || screen.SeesTrueName)
             return submitted;
@@ -434,7 +436,7 @@ internal sealed partial class ScreenPseudonyms
         throw Refused(refusal);
 
         static int WithheldIn(string? text) => (text ?? "").Split(PseudonymText.Withheld).Length - 1;
-        FluentValidation.ValidationException Refused(string message) => new([new FluentValidation.Results.ValidationFailure(field, message)]);
+        FluentValidation.ValidationException Refused(string message) => new([new FluentValidation.Results.ValidationFailure(field, message) { ErrorCode = code }]);
     }
 
     /// <summary>Whether the text sent is the one shown, line endings and surrounding spaces aside, which a form can change.</summary>

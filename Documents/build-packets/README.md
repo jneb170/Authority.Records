@@ -300,9 +300,6 @@ builder takes the recommendation and notes it in the PR. These should be answere
   with the first two as recommended, unanswered (the specification's "As built: PR 3a"); the third stays open for PR 4.
 - **1.12 PR 10:** "no migration" cannot hold (unmapping a column changes the model); and the unreadable
   coordinate text needs a home before PR 11 drops the column.
-- **1.23 PR 6:** its first step finds what Save does while a subform is open and dirty; if it would drop the
-  subform's values, the fix changes every editor's Save and is the owner's call (the specification's question 4).
-  Recommended: disable the bar's Save while a subform is dirty, with the reason beside it.
 - **1.23 PR 9 (9c):** whether the classic account pages (sign-in, the second factor, change password) are measured and
   fixed (question 2). Recommended: yes, those pages only, as their own PR at Opus `xhigh`; without an answer 9c is
   not built.
@@ -508,11 +505,10 @@ PRs are built, the server and the screens).
 
 ### 1.23 Field-usable layout on tablets and phones
 
-Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../area-maps/web-layout.md). No server code, no contract, no migration. PR 2 first and PR 3 directly after it; PRs 4 to 6 one at a time; PRs 7 to 9 when their folders are quiet.
+Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../area-maps/web-layout.md). No server code, no contract, no migration. PRs 2 to 6 are built; PRs 7 to 9 when their folders are quiet.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.23-pr6](1.23-pr6.md) | the save bar and section navigation | M to L | Opus `high` | proposed | 1.23 PR 2, 3 and 4 |
 | [1.23-pr7](1.23-pr7.md) | the reports written in the field | L | Opus `high` | proposed | 1.23 PR 2 to 6 |
 | [1.23-pr8](1.23-pr8.md) | the indexes | M to L | Opus `high` |  | 1.23 PR 2 to 6 |
 | [1.23-pr9](1.23-pr9.md) | lookups, desk screens and closing | L | Opus `high` (9c, the account pages: Opus `xhigh`) | proposed | 1.23 PR 2 to 8 |

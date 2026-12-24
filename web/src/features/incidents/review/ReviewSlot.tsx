@@ -252,7 +252,7 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets }: Re
 
   return (
     <section className={styles.review} aria-labelledby="incident-review-heading">
-      <h2 id="incident-review-heading" className={styles.reviewHeading}>
+      <h2 id="incident-review-heading" tabIndex={-1} className={`${styles.reviewHeading} ${styles.anchorTarget}`}>
         Supervisor review: <span className={styles.reviewStatus}>{review.reviewStatusLabel}</span>
         {review.approvalWasSelf && review.reviewStatus === 'Approved' ? ' (self-approved)' : ''}
       </h2>

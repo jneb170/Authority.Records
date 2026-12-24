@@ -107,7 +107,8 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
             async Task<string> RefusedAsync(SaveArrestCustodyCommand what)
             {
                 var failure = Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(arrestId, what))).Errors);
-                Assert.Equal(PseudonymScreens.TextWithheldMessage, failure.ErrorMessage);
+                // By the code its row is left out of what the audit log shows a reader who may not see the name.
+                Assert.Equal((PseudonymScreens.TextWithheldMessage, PseudonymScreens.TextWithheldCode), (failure.ErrorMessage, failure.ErrorCode));
                 return failure.PropertyName;
             }
             Assert.Equal("Juvenile.ParentName", await RefusedAsync(Home(guess, "Reached [A.B.] at work.", "[A.B.]")));
@@ -116,14 +117,14 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         }
         Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
 
-        // The record is not taken back with the victim in it; a save that says nothing of a juvenile's parts leaves them.
-        Assert.Equal("arrest.custody.answer", (await Assert.ThrowsAsync<DomainException>(() => SaveAsync(arrestId, new(arrestId, null, null)))).Code);
+        // The record is not taken back with the victim in it (by the exception's type its row is left out of the audit log, as by the code above); a save that says nothing of a juvenile's parts leaves them.
+        Assert.Equal("arrest.custody.answer", (await Assert.ThrowsAsync<HiddenCustodyNameException>(() => SaveAsync(arrestId, new(arrestId, null, null)))).Code);
         await SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.ReleasedToAdult, ReleasedAt: At(ArrestedAt.AddHours(4))));
         Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
 
         // Whom the juvenile was released to goes with the answer that asks it, so another answer waits for one who may see the name.
         foreach (var parts in (JuvenileCustodyInput?[])[new(ParentName: "[A.B.]", ParentNote: "Reached [A.B.] at work."), null])
-            Assert.Equal("arrest.custody.answer", (await Assert.ThrowsAsync<DomainException>(() =>
+            Assert.Equal("arrest.custody.answer", (await Assert.ThrowsAsync<HiddenCustodyNameException>(() =>
                 SaveAsync(arrestId, new(arrestId, null, ArrestCustodyAnswers.ProcessingOffice, Juvenile: parts)))).Code);
         Assert.Equal((Mother, Note, Mother), await StoredAsync(arrestId));
         ActWith(Holder);
@@ -259,7 +260,7 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
         ActWith(NonHolder.Except([Permissions.RestrictedJuvenile]).ToHashSet());
         var shown = (await ReadAsync(arrestId)).Juvenile!;
         Assert.Equal((true, null, 0), (shown.NamesWithheld, shown.ReleasedToName, shown.VictimWithheldIn.Count));
-        var refused = await Assert.ThrowsAsync<DomainException>(() => SaveAsync(arrestId, jail));
+        var refused = await Assert.ThrowsAsync<HiddenCustodyNameException>(() => SaveAsync(arrestId, jail));
         Assert.Equal("arrest.custody.answer", refused.Code);
         Assert.DoesNotContain("pseudonym", refused.Message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("victim", refused.Message, StringComparison.OrdinalIgnoreCase);

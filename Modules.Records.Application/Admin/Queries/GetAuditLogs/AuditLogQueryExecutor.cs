@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Text.Json;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.DomainEvents;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -43,6 +44,8 @@ internal static class AuditLogQueryExecutor
         // Read first rather than joined in: there are few, and lifting a filter to find them would lift it for the whole query.
         var seals = reader.SeesEverySeal ? [] : await db.RestrictedRecords.SealsClosedTo(reader).ToListAsync(cancellationToken);
         query = WithoutTheReadersOpensOf(seals, query, reader.UserId);
+        var closed = await SealedNamesAsync(db, query, seals, reader, cancellationToken);
+        query = await WithoutTheReadersChangesOfAsync(db, query, closed, pseudonyms, cancellationToken);
 
         // Every row this reader may see, before any filter: where a change row's request is looked up (AccessOutcome), so
         // what is shown beside a row never comes from a row the reader could not list (D20).
@@ -58,7 +61,6 @@ internal static class AuditLogQueryExecutor
             .ToListAsync(cancellationToken);
 
         // A row shown as about "a sealed record" (3.3 D25) does not put its record's type, or the act on it, among those to filter by.
-        var closed = await SealedNamesAsync(db, visible, seals, reader, cancellationToken);
         var saysItsType = WithoutSealed(db, query, closed, pseudonyms, withPayload: false);
 
         var availableRecordTypes = await saysItsType
@@ -150,7 +152,7 @@ internal static class AuditLogQueryExecutor
     /// <param name="Sealed">It names a record a court sealed and the reader is no custodian of records (3.3 D25): nothing of the
     /// record is shown, not even its type or number (<see cref="AsSealed"/>). For a search, any record it found; for a list or an export, any
     /// that was sealed when it was read (<see cref="ListingSealedAsync"/>); for a read of this log, the one whose number it was filtered by
-    /// (<see cref="FilteredByOneOf"/>).</param>
+    /// (<see cref="FilteredByOneOf"/>). Never for what the reader asked for themselves (<see cref="AskedBy"/>).</param>
     /// <param name="FoundWithheld">It is a search that found, beside the record it is filed under, one a row about which would have its text
     /// withheld (<see cref="FindsAsync"/>).</param>
     private sealed record RowShown(
@@ -200,8 +202,14 @@ internal static class AuditLogQueryExecutor
         // number is withheld from it too (D30), as from the rows that link.
         var deletedNumbers = await DeletedNumbersAsync(db, rows, reader, cancellationToken);
         var named = await NamedRecordsAsync(db, rows, reader, pseudonyms, cancellationToken);
+        var sealedRecords = await SealedAmongAsync(db, named, reader, cancellationToken);
+        var sealedRows = named.Of.Where(row => row.Value.Overlaps(sealedRecords)).Select(row => row.Key).ToHashSet();
+        // What the reader asked for themselves reads as if there were no such record: neither the seal nor anything else about it (another
+        // mark, a victim's pseudonym on it, that it was deleted) says that there is one.
+        var asIfNone = rows.Where(r => sealedRows.Contains(r.Id) && IsAskedBy(reader.UserId, r)).Select(r => r.Id).ToHashSet();
+        sealedRows.ExceptWith(asIfNone);
+        named = named.Without(sealedRecords, asIfNone);
         var restrictedRows = await RestrictedRowsAsync(db, named, reader, cancellationToken);
-        var sealedRows = await SealedRowsAsync(db, named, reader, cancellationToken);
         sealedRows.UnionWith(await ListingSealedAsync(db, rows, reader, cancellationToken));
         sealedRows.UnionWith(await SayingSealedNumberAsync(db, rows, reader, cancellationToken));
         var pseudonymRows = await pseudonyms.WithheldRowsAsync(db, rows, named, cancellationToken);
@@ -209,7 +217,8 @@ internal static class AuditLogQueryExecutor
         // pseudonym (a detail taken from it, a photo), which would say it of this one. A name restricted itself (held for a
         // court order, only a juvenile subject) stays marked and unlinked, by its own record alone.
         var nameRows = pseudonyms.WithholdsNameRows ? await AuditLogNameRows.AmongAsync(db, rows, cancellationToken) : [];
-        var onlyTheirOwn = rows.Where(r => nameRows.Contains(r.Id)).ToDictionary(r => r.Id, r => new HashSet<Guid> { r.AggregateId });
+        bool FiledUnderNone(AuditLogReadModel row) => asIfNone.Contains(row.Id) && sealedRecords.Contains(row.AggregateId);
+        var onlyTheirOwn = rows.Where(r => nameRows.Contains(r.Id) && !FiledUnderNone(r)).ToDictionary(r => r.Id, r => new HashSet<Guid> { r.AggregateId });
         var restrictedNames = await RestrictedRowsAsync(db, AuditRowRecords.None with { Of = onlyTheirOwn }, reader, cancellationToken);
         var finds = await FindsAsync(db, rows, linkAccess, reader, pseudonyms, cancellationToken);
 
@@ -221,10 +230,10 @@ internal static class AuditLogQueryExecutor
             // A deleted record's number is withheld from a reader who may not see deleted records (D30), and so is the
             // row's text, which may name it (a record's free text goes with the record, D39): what was done, by whom
             // and when stay.
-            var linked = LinkFor(x, out var link);
+            var linked = LinkFor(x, out var link) && !FiledUnderNone(x);
             var withheld = linked
                 ? link!.Deleted && link.RecordNumber is null
-                : x.RecordNumber is { } number && deletedNumbers.Contains((x.RecordType, x.AgencyId ?? Guid.Empty, number));
+                : !asIfNone.Contains(x.Id) && x.RecordNumber is { } number && deletedNumbers.Contains((x.RecordType, x.AgencyId ?? Guid.Empty, number));
             var aboutName = nameRows.Contains(x.Id);
             // A restricted record the reader may not see (PR 4c): its number stays, its text, payload and link do not.
             var restricted = !withheld && (aboutName ? restrictedNames : restrictedRows).Contains(x.Id);
@@ -246,7 +255,7 @@ internal static class AuditLogQueryExecutor
     /// (<see cref="ShownAsync"/>), by the search's row. What was typed and how many it found are about all of them, so each is put to every rule
     /// of the page. A list's row and an export's are decided by their own record, and by the seals there were when it was read
     /// (<see cref="ListingSealedAsync"/>): a page of a list says little of any one restricted record on it, and most rows of lists would lose
-    /// their filters to an auditor who opens no restricted record.
+    /// their filters to an auditor who opens no restricted record. The reader's own search is theirs in this too (<see cref="AskedBy"/>).
     /// </summary>
     private static async Task<ILookup<Guid, RowShown>> FindsAsync(
         IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, RecordAccess? linkAccess, RecordAccess reader,
@@ -273,12 +282,13 @@ internal static class AuditLogQueryExecutor
         // One row for each record, whichever of the searches found it: a view of it, by the same agency.
         var views = found
             .Select(s => (Search: s.AuditEntryId, Of: new AuditSubject(s.RecordType, s.RecordId, s.RecordNumber)))
-            .GroupBy(s => (s.Of, searches[s.Search].JurisdictionId, searches[s.Search].AgencyId), s => s.Search)
+            .GroupBy(s => (s.Of, searches[s.Search].JurisdictionId, searches[s.Search].AgencyId,
+                By: IsAskedBy(reader.UserId, searches[s.Search]) ? reader.UserId : (Guid?)null), s => s.Search)
             .Select(g => (Searches: g.ToList(), Row: AuditLogReadModel.CreateAccess(new AuditAccessEntry
             {
                 Category = AuditCategories.Of(AuditKind.View), ActionType = nameof(AuditKind.View), EventType = string.Empty,
                 Outcome = AuditOutcomes.Succeeded, Severity = AuditLogSeverities.Information, OccurredOnUtc = DateTime.UtcNow,
-                JurisdictionId = g.Key.JurisdictionId, AgencyId = g.Key.AgencyId, Source = AuditSources.System, Message = string.Empty,
+                JurisdictionId = g.Key.JurisdictionId, AgencyId = g.Key.AgencyId, UserId = g.Key.By, Source = AuditSources.System, Message = string.Empty,
                 Subjects = [g.Key.Of],
             }, null)))
             .ToList();
@@ -396,12 +406,15 @@ internal static class AuditLogQueryExecutor
             var recordNumber = request.RecordNumber.Value;
             var subjectType = string.IsNullOrWhiteSpace(request.SubjectRecordType) ? null : request.SubjectRecordType;
             var records = await FindAggregateIdsByRecordNumberAsync(db, recordNumber, subjectType, access, cancellationToken);
+            // A sealed record's number is no record's to them. It finds the rows that hold it, typed or as they were answered, and none that names the record by its id alone.
+            records.RemoveAll(r => closed?.Ids.Contains(r.Id) == true);
             var aggregateIds = records.Select(r => r.Id).Distinct().ToList();
 
             // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17). A deleted
             // incident's or field contact's number finds none of its rows for a reader who may not see deleted ones (D30),
             // those that name it by number included.
             var withheldTypes = await DeletedTypesNumberedAsync(db, recordNumber, subjectType, cancellationToken);
+            withheldTypes.RemoveAll(type => closed?.Numbers[type].Contains(recordNumber) == true);
 
             // The records a search returned, an export contained or a request named are listed beside the row (D12): a row
             // listing the record is about it too (roadmap 1.4 PR 6b), so "who searched for it and got it back" is this filter.
@@ -654,7 +667,7 @@ internal static class AuditLogQueryExecutor
     /// file attached to it included, roadmap 1.8 D34), or by id in its payload (a person linked to it, a print or a release copy of it, a case task's incident), so
     /// every id in the payload is a candidate too. A row naming a record of an agency that is not the reader's by number only,
     /// or a case of one (a file on one written with no incident stamped), cannot be worked out: it is
-    /// <see cref="AuditRowRecords.Undecided"/>. Nothing is read when neither
+    /// <see cref="AuditRowRecords.Undecided"/>, but by number not what the reader asked for themselves (<see cref="AskedBy"/>). Nothing is read when neither
     /// rule can withhold anything from this reader.
     /// </summary>
     private static async Task<AuditRowRecords> NamedRecordsAsync(
@@ -726,8 +739,10 @@ internal static class AuditLogQueryExecutor
         {
             if (OfTheirs(row) && byNumberIds.TryGetValue((row.RecordType, row.RecordNumber!.Value), out var found))
                 Candidate(row.Id, found);
-            else if (row.AgencyId is not null && row.AgencyId != access.AgencyId)
-                undecided.Add(row.Id); // another agency's record by number: cannot be decided here, so closed
+            // Another agency's record by number: cannot be decided here, so closed. Not what the reader asked for, which a sealed record's
+            // number, stamped on its row, would stand out from.
+            else if (row.AgencyId is not null && row.AgencyId != access.AgencyId && !IsAskedBy(access.UserId, row))
+                undecided.Add(row.Id);
         }
 
         // Rows about a part of a record, resolved to their record, one query per kind of part, by the part's id past the
@@ -873,7 +888,8 @@ internal static class AuditLogQueryExecutor
     /// release copy of it, a victim's pseudonym on it). Such a row keeps its time, user, record type, action and record number, so audit readers
     /// always see who did what to which record; its message, payload and link are withheld. Decided past the reader's own
     /// read permissions (D36), and closed when the record cannot be worked out (a row naming a record of an agency that is
-    /// not the reader's by number only, written before rows were stamped with their record). Every record the row names
+    /// not the reader's by number only, written before rows were stamped with their record, but for what the reader asked for themselves,
+    /// <see cref="AskedBy"/>). Every record the row names
     /// counts: the one stamped on it when it was written (<see cref="AuditLogReadModel.RestrictedRecordId"/>), and those it
     /// names now. A row about a name of the index that is only a juvenile subject the reader may not see (D15), or naming
     /// one in its payload, is withheld the same way.
@@ -950,11 +966,11 @@ internal static class AuditLogQueryExecutor
     }
 
     /// <summary>
-    /// The rows on the page that name a sealed record, of any agency (roadmap 1.20; 3.3 D25), for a reader who is not the custodian of
-    /// records of that agency: a report, arrest or citation, or a part of one, as <see cref="NamedRecordsAsync"/> finds them, or its evidence:
+    /// The sealed records, of any agency, that the rows on the page name (roadmap 1.20; 3.3 D25), for a reader who is not the custodian of
+    /// records of that agency: a report, arrest or citation, or that of a part, as <see cref="NamedRecordsAsync"/> finds them, and its evidence:
     /// an item taken in from one, whose rows tell its chain, a hold on either, and a request to dispose of such an item.
     /// </summary>
-    private static async Task<HashSet<Guid>> SealedRowsAsync(
+    private static async Task<HashSet<Guid>> SealedAmongAsync(
         IApplicationDbContext db, AuditRowRecords named, RecordAccess access, CancellationToken cancellationToken)
     {
         var ids = named.Of.Values.SelectMany(v => v).Distinct().ToList();
@@ -974,7 +990,7 @@ internal static class AuditLogQueryExecutor
         ids.AddRange(evidence.Select(e => e.Report));
         var sealedRecords = await closed.Where(id => ids.Contains(id)).ToHashSetAsync(cancellationToken);
         sealedRecords.UnionWith(evidence.Where(e => sealedRecords.Contains(e.Report)).Select(e => e.Id).ToList());
-        return sealedRecords.Count == 0 ? [] : named.Of.Where(row => row.Value.Overlaps(sealedRecords)).Select(row => row.Key).ToHashSet();
+        return sealedRecords;
     }
 
     /// <summary>
@@ -982,7 +998,7 @@ internal static class AuditLogQueryExecutor
     /// (<see cref="AuditLogReadModel.MarkSealed"/>), while the seal stands and is closed to the reader: how many records it held, and by what it
     /// was narrowed, tell of that one too. So do the other rows of the same request: an export's change row says both again. A list read before
     /// the seal has no mark, and keeps its text: it was everybody's list then. Not one filed under the sealed record itself, its first: that row
-    /// has the record's number and type, and is a row about it like any other (<see cref="SealedRowsAsync"/>), whoever read the list.
+    /// has the record's number and type, and is a row about it like any other (<see cref="SealedAmongAsync"/>).
     /// <para>
     /// Not the reader's own (<see cref="NotTheReaders"/>): a file handed out before the seal, downloaded again, would say that a record in it is
     /// sealed now.
@@ -1017,22 +1033,61 @@ internal static class AuditLogQueryExecutor
     }
 
     /// <summary>
-    /// The rows somebody else than the reader wrote. A reader's own list, export or read of this log says only what they asked for and were
-    /// given: were it to read as a sealed record's, it would tell them that what they asked for is sealed. This spares them the marks and the
-    /// numbers alone: a row of theirs that is filed under a sealed record still reads as one about it (<see cref="SealedRowsAsync"/>), but for
-    /// the one that only such a record gets, which they are not given (<see cref="WithoutTheReadersOpensOf"/>).
+    /// The rows somebody else than the reader wrote: the only ones that a list's mark or a number typed can make a sealed record's
+    /// (<see cref="AskedBy"/>).
     /// </summary>
     private static Expression<Func<AuditLogReadModel, bool>> NotTheReaders(Guid reader) => r => r.UserId == null || r.UserId != reader;
 
     /// <summary>
-    /// <paramref name="query"/> without the reader's own rows of having opened a record of <paramref name="seals"/>, which are closed to them
-    /// (<see cref="IRestrictedRecordAccessLog.Opened"/>). A file they took out with one in it has such a row beside its own, and no other file has:
-    /// withheld or not, that it is there would say that a record in the file is sealed.
+    /// What <paramref name="reader"/> asked for themselves: each of their rows but a change's and those that only a restricted record gets
+    /// (<see cref="OfRestrictedAlone"/>), and the output log's of what they printed or exported, which is written as a change's. Such a row says
+    /// what they typed and were answered. Were it to read as a sealed record's, whoever is told that a number is no record's would learn from
+    /// their own row that it is a sealed one (3.3 D25), so it reads as if there were no such record. To every other reader it is a sealed
+    /// record's row. A change says what the record says, so theirs are left out (<see cref="WithoutTheReadersChangesOfAsync"/>).
+    /// </summary>
+    private static Expression<Func<AuditLogReadModel, bool>> AskedBy(Guid reader) =>
+        r => r.UserId != null && r.UserId == reader && r.UserId != Guid.Empty && !OfRestrictedAlone.Contains(r.EventType)
+             && (r.Category != AuditCategories.Change || r.EventType == OutputRecorded);
+
+    /// <summary><see cref="AskedBy"/>, of a row already read.</summary>
+    private static bool IsAskedBy(Guid reader, AuditLogReadModel row) =>
+        row.UserId is { } by && by == reader && by != Guid.Empty && !OfRestrictedAlone.Contains(row.EventType)
+        && (row.Category != AuditCategories.Change || row.EventType == OutputRecorded);
+
+    /// <summary>The rows only a restricted record gets, beside the request's own: that somebody opened it, and that they were refused it.</summary>
+    private static readonly string[] OfRestrictedAlone = [IRestrictedRecordAccessLog.Opened, IRestrictedRecordAccessLog.Refused];
+
+    /// <summary>The event type of the output log's row of a print or an export.</summary>
+    private static readonly string OutputRecorded = AuditEventTypeFormatter.FromType(typeof(RecordOutputRecordedDomainEvent));
+
+    /// <summary>
+    /// <paramref name="query"/> without the rows that only a restricted record gets, where the reader wrote them about one of
+    /// <paramref name="seals"/>, which are closed to them: that they opened it (<see cref="IRestrictedRecordAccessLog.Opened"/>), as a file they
+    /// took out with one in it has beside its own row, and that they were refused it (<see cref="IRestrictedRecordAccessLog.Refused"/>).
+    /// Withheld or not, that such a row is there would say that a record is sealed: a number that is no record's has none.
     /// </summary>
     private static IQueryable<AuditLogReadModel> WithoutTheReadersOpensOf(List<Guid> seals, IQueryable<AuditLogReadModel> query, Guid reader) =>
-        seals.Count == 0 ? query : query.Where(x => x.EventType != IRestrictedRecordAccessLog.Opened || x.UserId == null || x.UserId != reader
-            || !((x.RestrictedRecordId != null && seals.Contains(x.RestrictedRecordId.Value))
-                 || x.Subjects.Any(s => s.RecordType == AuditSubjects.SealedRecord && s.RecordId != null && seals.Contains(s.RecordId.Value))));
+        seals.Count == 0 ? query : query.Where(x => !OfRestrictedAlone.Contains(x.EventType) || x.UserId == null || x.UserId != reader
+            || !(seals.Contains(x.AggregateId) || (x.RestrictedRecordId != null && seals.Contains(x.RestrictedRecordId.Value))
+                 || x.Subjects.Any(s => (s.RecordType == AuditSubjects.SealedRecord || x.EventType == IRestrictedRecordAccessLog.Refused)
+                                        && s.RecordId != null && seals.Contains(s.RecordId.Value))));
+
+    /// <summary>
+    /// <paramref name="query"/> without the reader's own changes of a sealed record. They hold what the record says, which is closed to them, and
+    /// shown as "a sealed record" beside what they asked for in the same minute (<see cref="AskedBy"/>) they would say which one it is. Found once,
+    /// by all that <see cref="WithoutSealed"/> goes by: a page asks for its rows several times over.
+    /// </summary>
+    private static async Task<IQueryable<AuditLogReadModel>> WithoutTheReadersChangesOfAsync(
+        IApplicationDbContext db, IQueryable<AuditLogReadModel> query, SealedNames? closed, AuditLogPseudonyms pseudonyms, CancellationToken cancellationToken)
+    {
+        if (closed is null)
+            return query;
+        var reader = closed.Reader;
+        var theirs = query.Where(x => x.UserId == reader && x.Category == AuditCategories.Change);
+        var open = WithoutSealed(db, theirs, closed, pseudonyms, withPayload: true).Select(x => x.Id);
+        var ofSealed = await theirs.Where(x => !open.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken);
+        return ofSealed.Count == 0 ? query : query.Where(x => !ofSealed.Contains(x.Id));
+    }
 
     /// <summary>
     /// The rows on the page that say a sealed record's number in a way no id tells of: a read of this log filtered by it, and a row of no
@@ -1153,17 +1208,20 @@ internal static class AuditLogQueryExecutor
     /// <param name="Numbers">The numbers of those of that agency, by type.</param>
     /// <param name="SayingNumber">The rows that say one of their numbers as <see cref="SayingSealedNumberAsync"/> has it, a search of no agency
     /// that found one by number with them.</param>
-    /// <param name="Reader">The reader, whose own lists stay (<see cref="NotTheReaders"/>).</param>
+    /// <param name="Reader">The reader, whose own rows are not theirs to be told by (<see cref="AskedBy"/>).</param>
     private sealed record SealedNames(
         List<Guid> Ids, List<string> Written, Guid AgencyId, ILookup<string, long> Numbers, List<Guid> SayingNumber, Guid Reader);
 
     /// <summary>
     /// <paramref name="query"/> without the rows about a sealed record: by its id, by the record they were stamped with when written
-    /// (parts of it included), by its case, by its evidence (<see cref="SealedRowsAsync"/>), and by number for a row written before rows were stamped. A row that names it in its content
+    /// (parts of it included), by its case, by its evidence (<see cref="SealedAmongAsync"/>), and by number for a row written before rows were stamped. A row that names it in its content
     /// alone (one from before the stamp, or one stamped with another record) is left out <paramref name="withPayload"/>: for a filter that leaves few rows,
     /// since every row's content is read. Without, the page still shows it as about a sealed record. So is a search that found one, wherever
     /// it lists it, the row of a list or an export that had one on it when it was read, with every other row of that request
     /// (<see cref="ListingSealedAsync"/>), and a row that says the number of one otherwise (<see cref="SayingSealedNumberAsync"/>).
+    /// <para>
+    /// What the reader asked for themselves stays (<see cref="AskedBy"/>), as a row of a number that is no record's does.
+    /// </para>
     /// <para>
     /// A row about a name stays where the page shows every name's alike (<see cref="AuditLogPseudonyms.WithholdsNameRows"/>): it says nothing there
     /// of what the detail was learned from, and one that a filter leaves out would say which name a sealed record told of. A search does not,
@@ -1204,6 +1262,7 @@ internal static class AuditLogQueryExecutor
             && !sayingNumber.Contains(x.Id));
         if (withPayload)
             open = Expression.AndAlso(open, Test(x => !written.Any(id => x.Payload.Contains(id))));
+        open = Expression.OrElse(Test(AskedBy(closed.Reader)), open);
         if (pseudonyms.WithholdsNameRows)
         {
             var filedUnderAFind = AuditLogNameRows.FiledUnderWhatTheyFound;
