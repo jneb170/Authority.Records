@@ -48,7 +48,7 @@ public sealed class UserRolesRequestTests
         new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
 
     private static UpdateUserAccountHandler Update(UserAdministrationFakes f) =>
-        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
+        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.Days, f.AgencyNames);
 
     private static DeleteUserAccountHandler Delete(UserAdministrationFakes f) =>
         new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames, f.Templates);

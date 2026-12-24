@@ -156,6 +156,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => Set<HiddenNarrativeTemplate>();
     public DbSet<AddedField> AddedFields => Set<AddedField>();
     public DbSet<AddedFieldVersion> AddedFieldVersions => Set<AddedFieldVersion>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.AreaLayer> AreaLayers => Set<Modules.Records.Domain.Entities.Areas.AreaLayer>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.AreaLayerVersion> AreaLayerVersions
+        => Set<Modules.Records.Domain.Entities.Areas.AreaLayerVersion>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.Area> Areas => Set<Modules.Records.Domain.Entities.Areas.Area>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.AreaAddressRange> AreaAddressRanges
+        => Set<Modules.Records.Domain.Entities.Areas.AreaAddressRange>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage>();
@@ -1790,6 +1796,17 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, v => v.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<AddedFieldVersion>()
             .HasQueryFilter(QueryFilterNames.Agency, v => !IsAgencyScoped || v.AgencyId == CurrentAgencyId);
+
+        // What a boundary version holds (roadmap 1.12, D14): not AggregateRoots either, so the version's own filters by hand. An
+        // agency's beats are its own, though it shares its locations.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.Area>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, a => a.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.Area>()
+            .HasQueryFilter(QueryFilterNames.Agency, a => !IsAgencyScoped || a.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.AreaAddressRange>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, r => r.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.AreaAddressRange>()
+            .HasQueryFilter(QueryFilterNames.Agency, r => !IsAgencyScoped || r.AgencyId == CurrentAgencyId);
 
         // The report facts, their queue and their state (roadmap 1.21): not AggregateRoots, so the jurisdiction and agency
         // filters by hand, named as theirs are, so a projection switches the agency filter off as it does for the records.

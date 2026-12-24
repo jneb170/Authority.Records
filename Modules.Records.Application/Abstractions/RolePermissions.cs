@@ -113,7 +113,7 @@ public static partial class RolePermissions
     [
         Permissions.AdminCharges, Permissions.AdminCodeTables, Permissions.AdminConfig, Permissions.AdminNameIndex,
         Permissions.AdminMaintenance, Permissions.AdminUsers, Permissions.AdminAgencies, Permissions.AdminRoles,
-        Permissions.AdminOrg, Permissions.AuditRead,
+        Permissions.AdminOrg, Permissions.AdminGeofile, Permissions.AuditRead,
         // Managing the audit log (roadmap 1.4, D20): the agency administrator only, not Command, who reads the log.
         Permissions.AuditManage,
     ];

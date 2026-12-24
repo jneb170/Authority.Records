@@ -6,7 +6,6 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtectedNames;
 using Modules.Records.Application.FieldContacts.Queries;
-using Modules.Records.Application.Locations.Commands;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Queries.FindLocationMatches;
@@ -20,6 +19,7 @@ using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
@@ -28,7 +28,8 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 
 /// <summary>
 /// The audit log's rows about a name record (a person, an organization): the name, a merge, a possible duplicate or a proposed
-/// update of it, a file or a photo on it; and every search of the name index or the location index, whatever it found. To a reader who may not see
+/// update of it, a file or a photo on it; every search of the name index or the location index, whatever it found; and every change to a
+/// location, whose names and texts can say who lives there (the owner's ruling of 24 December 2026). To a reader who may not see
 /// every protected victim's true name (<see cref="AuditLogPseudonyms.WithholdsNameRows"/>), each keeps who did what and when,
 /// with its record's number where it has one, and its text is withheld (roadmap 1.27; the owner's ruling of 22 December 2026).
 /// </summary>
@@ -42,12 +43,18 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// treats one name's row differently from another's must not be added here. A row only a protected name gets is left out of
 /// what such a reader is given, its text withheld or not (<see cref="WithoutThoseOnlyAProtectedNameGets"/>).
 /// </para>
+/// <para>
+/// The same holds of the locations: every one's changes are withheld, whether or not a protected person is named there
+/// (<c>ProtectedNameAuditLogTests</c> puts two through the same work), and a save refused because it changed a text in which a name is hidden,
+/// or left no room for a hidden name, which only such a place refuses, is left out. A view of a location, or a download of a file on it, says its number and nothing it holds, and
+/// keeps its text.
+/// </para>
 /// </remarks>
 internal static class AuditLogNameRows
 {
     /// <summary>The text shown instead of such a row's own, the same for every name.</summary>
     public const string WithheldMessage =
-        "This entry is about a name record, or a search or list that could lead to one. What it says is shown only to those who may see a protected victim's name.";
+        "This entry is about a name record or a change to a location, or is a search or list that could lead to a name. What it says is shown only to those who may see a protected victim's name.";
 
     /// <summary>
     /// A name and the parts of one. A photo is always of a person, and one taken off its last name keeps nothing that says whose
@@ -104,11 +111,14 @@ internal static class AuditLogNameRows
     /// <summary>How the payload of a refused request says that its file was withheld for a protected victim.</summary>
     private const string RefusedAsWithheld = "\"" + nameof(AttachmentWithheldException) + "\"";
 
-    /// <summary>
-    /// How the payload of a refused save of a location says that it was refused for its strong matches: with the names that were typed, beside the
-    /// locations known by one, as a search of the index by a name has them.
-    /// </summary>
-    private const string RefusedForItsMatches = "\"" + nameof(PossibleDuplicateLocationException) + "\"";
+    /// <summary>How the payload of a refused save of a location says that it changed a text in which something is hidden from whoever sent it.</summary>
+    private const string RefusedForAHiddenText = "\"" + PseudonymScreens.TextWithheldCode + "\"";
+
+    /// <summary>How it says that the names sent left no room for one that is hidden from whoever sent them.</summary>
+    private const string RefusedForHiddenNames = "\"" + nameof(HiddenPlaceNamesException) + "\"";
+
+    /// <summary>A print, a download or an export handed over, typed as the record it is of: no change to one.</summary>
+    private static readonly string OutputRecorded = AuditEventTypeFormatter.FromType(typeof(RecordOutputRecordedDomainEvent));
 
     /// <summary>What is asked only of a file that a victim's pseudonym withholds: to clear it, or to take the clearance back.</summary>
     private static readonly string[] ClearancesOfProtectedNames =
@@ -120,7 +130,7 @@ internal static class AuditLogNameRows
 
     /// <summary>
     /// The record types whose own screens show the people on them by their true names (the owner's rulings of 6 and 7 December
-    /// 2026): a row of one that names a person is that record's, and those tied to a protected incident are withheld with it
+    /// 2026), and the location, whose changes are withheld by a rule of their own: a row of one that names a person is that record's, and those tied to a protected incident are withheld with it
     /// (<see cref="AuditLogPseudonyms.WithheldRowsAsync"/>).
     /// </summary>
     internal static readonly string[] OtherRecordTypes =
@@ -154,6 +164,8 @@ internal static class AuditLogNameRows
     /// goes with them. (So would a reference read's row be; none names a name, which <c>NameRowTests</c> holds.)</item>
     /// <item>Only a file a pseudonym withholds is refused as one (<see cref="AttachmentWithheldException"/>), is cleared, or is
     /// refused that.</item>
+    /// <item>Only a location that hides a name from whoever saves it refuses the change of a text that holds one, or a list of names that would fit
+    /// without it (<see cref="HiddenPlaceNamesException"/>); the same save of any other goes through.</item>
     /// </list>
     /// Every page of the log runs this over every row its filters leave, so it asks for a row's own columns and the files on
     /// names (a set PostgreSQL reads once), never for the records each row lists.
@@ -164,7 +176,9 @@ internal static class AuditLogNameRows
         var nameTypes = NameTypes;
         var clearances = ClearancesOfProtectedNames;
         var files = FilesOnNames(db);
-        return query.Where(x => !(
+        return query.Where(x => !(x.RecordType == AuditSubjects.Location && x.Category == AuditCategories.Command
+                && (x.Payload.Contains(RefusedForAHiddenText) || x.Payload.Contains(RefusedForHiddenNames)))
+            && !(
             (clearances.Contains(x.EventType)
                 || (x.Category == AuditCategories.Command && x.Outcome == AuditOutcomes.Succeeded)
                 || (x.Outcome == AuditOutcomes.Denied && x.Payload.Contains(RefusedAsWithheld)))
@@ -192,7 +206,8 @@ internal static class AuditLogNameRows
 
     /// <summary>
     /// A row about a name: typed as one or as a part of one, a photo of a person included; a lookup of the name or the location
-    /// index, its list exported, or a location refused for the ones it matches; a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>); about a file on one; saying that a name owns or is the subject of what it is about; or, for a refused
+    /// index, or its list exported; a change to a location, its lock's included, or one that was refused (for the locations it matches, too, so
+    /// the ids of those confirmed as other places are withheld with the names); a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>); about a file on one; saying that a name owns or is the subject of what it is about; or, for a refused
     /// change or a comparison, listing a name among its records. A list of other records is theirs, though it was asked for by
     /// a person's name.
     /// </summary>
@@ -202,10 +217,12 @@ internal static class AuditLogNameRows
         var lookups = NameLookups;
         var vehicleLists = VehicleLists;
         var others = OtherRecordTypes;
+        var output = OutputRecorded;
         return x => nameTypes.Contains(x.RecordType)
             || lookups.Contains(x.EventType)
             || vehicleLists.Contains(x.EventType)
-            || (x.Category == AuditCategories.Command && x.Payload.Contains(RefusedForItsMatches))
+            || (x.RecordType == AuditSubjects.Location && x.EventType != output
+                && (x.Category == AuditCategories.Change || x.Category == AuditCategories.Command))
             || (!others.Contains(x.RecordType)
                 && ((x.RecordType == AuditSubjects.Attachment && files.Contains(x.AggregateId))
                     || x.Payload.Contains(OwnedByAName)

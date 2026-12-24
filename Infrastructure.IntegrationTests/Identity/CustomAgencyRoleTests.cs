@@ -53,6 +53,7 @@ public sealed class CustomAgencyRoleTests : IDisposable
         services.AddScoped<IUserLookupService, NoUserNames>();
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddSingleton<IUserRoleStore, NoAccountsRoleStore>();
+        services.AddSingleton<IRoleAssignments, NoRoleAssignments>();
         services.AddApplication();
 
         _provider = services.BuildServiceProvider();

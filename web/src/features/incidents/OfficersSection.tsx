@@ -48,7 +48,7 @@ export function OfficersSection({
   const assisting = assistingOf(officers);
   return (
     <section className={styles.card} aria-labelledby="sec-officers">
-      <h2 id="sec-officers" className={styles.cardTitle}>
+      <h2 id="sec-officers" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
         Officers
       </h2>
       {editing ? (

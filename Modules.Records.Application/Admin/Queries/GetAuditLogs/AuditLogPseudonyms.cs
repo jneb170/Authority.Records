@@ -29,6 +29,11 @@ internal sealed record AuditRowRecords(
 {
     public static readonly AuditRowRecords None = new(
         new Dictionary<Guid, HashSet<Guid>>(), new HashSet<Guid>(), new Dictionary<Guid, (Guid IncidentId, Guid AssignedUnitId)>());
+
+    /// <summary>These, with <paramref name="records"/> named by none of <paramref name="rows"/>.</summary>
+    public AuditRowRecords Without(IReadOnlySet<Guid> records, IReadOnlySet<Guid> rows) => rows.Count == 0
+        ? this
+        : this with { Of = Of.ToDictionary(r => r.Key, r => rows.Contains(r.Key) ? r.Value.Except(records).ToHashSet() : r.Value) };
 }
 
 /// <summary>

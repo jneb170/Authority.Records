@@ -11,7 +11,8 @@ import {
 import { Dialog, Modal } from 'react-aria-components';
 import { Menu, X } from 'lucide-react';
 import { focusAfterDialog, focusWhenPresent } from '../components/focusAfterDialog';
-import { ActionSlot, ModalOverlay } from './actionSlot';
+import { ActionSlot, ModalOverlay, SectionSlot } from './actionSlot';
+import { useMenuAtCurrentEntry } from './menuPlace';
 import styles from './AppFrame.module.css';
 
 export interface AppFrameProps {
@@ -63,8 +64,11 @@ export const useCloseNavDrawer = () => useContext(NavDrawer).close;
 export function AppFrame({ nav, header, banner, children, currentPath }: AppFrameProps) {
   const narrow = useMediaQuery(DRAWER_QUERY);
   const [navOpen, setNavOpen] = useState(false);
-  // The action slot (roadmap 1.23 D14): main's last child, stuck to the bottom; StickyActions renders into it.
+  // The bar (roadmap 1.23 D14): main's last child, stuck to the bottom. SectionNav renders into its start (D18),
+  // StickyActions into the rest.
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [sectionSlot, setSectionSlot] = useState<HTMLDivElement | null>(null);
+  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
   useHeightProperty(slot, '--main-actions-height');
   const headerRef = useRef<HTMLElement>(null);
   const [headerEl, setHeaderEl] = useState<HTMLElement | null>(null);
@@ -80,6 +84,7 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
   if (navOpen && !narrow) setNavOpen(false);
   const close = () => setNavOpen(false);
   const menuRef = useRef<HTMLButtonElement>(null);
+  const sidebarRef = useMenuAtCurrentEntry(!narrow);
   // Escape, Close or the scrim: the focus goes back to Menu. React Aria gives it back to what had it when the drawer
   // opened, which is the page itself where a tap does not focus a button (Safari), so it is put on Menu after that.
   const dismiss = () => {
@@ -102,7 +107,7 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
       </a>
       {!narrow && (
         <nav aria-label="Primary" className={styles.sidebar} id="app-sidebar">
-          <div className={styles.sidebarInner}>
+          <div ref={sidebarRef} className={styles.sidebarInner}>
             {brand}
             {navLinks}
           </div>
@@ -137,8 +142,13 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
         </header>
         {banner}
         <main id="main-content" tabIndex={-1} className={styles.main}>
-          <ActionSlot.Provider value={slot}>{children}</ActionSlot.Provider>
-          <div id="main-actions" ref={setSlot} className={styles.actions} />
+          <SectionSlot.Provider value={sectionSlot}>
+            <ActionSlot.Provider value={actionSlot}>{children}</ActionSlot.Provider>
+          </SectionSlot.Provider>
+          <div id="main-actions" ref={setSlot} className={styles.bar}>
+            <div ref={setSectionSlot} className={styles.sections} />
+            <div ref={setActionSlot} className={styles.actions} />
+          </div>
         </main>
       </div>
     </div>

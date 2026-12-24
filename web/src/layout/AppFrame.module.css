@@ -299,23 +299,43 @@
   outline: none;
 }
 
-/* The action slot (roadmap 1.23 D14): stuck to the bottom of the viewport, after the form in the document. Empty, it
-   takes no height. Its tenants (the lock's bar, its notices) bring their own surfaces; the slot's canvas hides what
-   scrolls beneath the gaps between them. */
-.actions {
+/* The bar (roadmap 1.23 D14): stuck to the bottom of the viewport, after the form in the document. Empty, it takes no
+   height. Its tenants (the Sections button, the lock's bar, its notices) bring their own surfaces; the bar's canvas
+   hides what scrolls beneath the gaps between them. */
+.bar {
   position: sticky;
   bottom: 0;
   z-index: 1;
   display: flex;
-  flex-direction: column;
+  align-items: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-4);
   padding-block: var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
   background: var(--color-canvas);
 }
 
+.bar:not(:has(> * > *)) {
+  display: none;
+}
+
+.sections:empty,
 .actions:empty {
   display: none;
+}
+
+/* At the bar's start, on the line of the lock's buttons: the same distance from the edge as their row's padding
+   (LockBanner.module.css). */
+.sections {
+  flex: none;
+  padding-bottom: calc(var(--space-3) + var(--border-width));
+}
+
+.actions {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 /* Over a tenant's own margin, whatever order the stylesheets load in. */
@@ -354,7 +374,13 @@
     padding: var(--space-4) var(--space-3);
   }
 
-  .actions {
+  .bar {
     padding-block: var(--space-1) calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 40rem) {
+  .sections {
+    padding-bottom: calc(var(--space-2) + var(--border-width));
   }
 }

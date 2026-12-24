@@ -20,8 +20,10 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 3. Add the area's routes on one line in `web/src/router.tsx` (`...incidentRoutes`), hung from `signedInRoute`
    (`web/src/routes/base.tsx`), which checks the session and wraps the screen in the layout.
 4. Change the area's navigation entry in `web/src/layout/navigation.tsx` from `href` (the Blazor page) to `to`
-   (the React route), with the same `anyOf` permissions as `Modules.Records.UI/Shared/NavMenu.razor`. That line and
-   the one in `router.tsx` are the only shared lines between tracks.
+   (the React route), with the `anyOf` permissions its requests need, then run `npm run menu` in `web/`: the pages the host
+   still serves draw the same menu from the generated `Modules.Records.UI/Shared/menu.json`, and a test fails when it is
+   behind (a change to `tokens.css` needs it too). That line and the one in `router.tsx` are the only shared lines
+   between tracks.
 5. Write Vitest tests next to the code (`*.test.ts(x)`), a Playwright test in `web/e2e/`, and add the screen to the
    axe crawl (`scripts/demo-browser/a11y.js`, the `/app/` entries).
 6. Run `npm run lint`, `npm run typecheck` and `npm test` in `web/`, then the e2e specs you added or changed against
@@ -304,7 +306,8 @@ skips `[data-info-tip]`.
   at a profile the run checked; the list may only shrink, so a new screen passes the rules or names, in a new entry,
   the 1.23 PR that clears it. `node --test scripts/demo-browser/*.test.js` tests the rules. Static rules (the three
   breakpoints, no `order` or reversed flex, browser storage, the viewport meta) are `web/src/theme/layoutRules.test.ts`.
-  Playwright's `tablet` and `laptop` projects (touch) run `layout.spec.ts`; a test that depends on the drawer keys on
+  Playwright's touch projects: `phone`, `tablet` and `laptop` run `layout.spec.ts`, `phone` and `tablet` the field
+  tests (`field-*.spec.ts`), `laptop` the keyboard paths; a test that depends on the drawer keys on
   the viewport's width (52 rem and below), not on `isMobile`.
 - CI: the `Front end` job (`.github/workflows/deploy.yml`) lints, typechecks, tests, audits and builds; the
   `Accessibility` workflow (`.github/workflows/a11y.yml`) runs the crawl (desktop and phone: axe and layout; `Layout`:

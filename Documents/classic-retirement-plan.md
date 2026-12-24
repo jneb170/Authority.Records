@@ -21,7 +21,7 @@ packets: `Documents/build-packets/classic-A0.md`, `classic-A1.md` and `classic-A
 ## Inventory
 
 Permissions are the `Permissions.*` policy on the page's `[Authorize]`; "also" are `HasPermission` checks inside.
-Dependents: **A11Y** `scripts/demo-browser/a11y.js` list, **SMOKE** `smoke.js` list, **NAV** `Shared/NavMenu.razor`,
+Dependents: **A11Y** `scripts/demo-browser/a11y.js` list, **SMOKE** `smoke.js` list, **NAV** `web/src/layout/navigation.tsx` (and `npm run menu`, which writes the host's copy),
 **BASE** `PagePermissionBaselineTests` + `PageRefusalTests` (every page; see Risks), **RL** React links to the classic URL.
 Sizes S/M/L are for the port, not the removal.
 
@@ -167,14 +167,14 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 
 | Packet | Classic part today | To become React-only it needs |
 |---|---|---|
-| 1.3R PR 6 (roles screens; built) | Deletes `Roles.razor`, repoints NavMenu link | Done: `/admin/roles` redirects, and the NavMenu line stays, a link to the React list, while classic pages keep that menu |
+| 1.3R PR 6 (roles screens; built) | Deletes `Roles.razor`, repoints NavMenu link | Done: `/admin/roles` redirects, and the menu's entry opens the React list |
 | ~~1.3-pr7, 1.3R-pr8a~~ | ~~Edit `Users.razor` (`SaveUserAsync`, role toggles)~~ | Done: both target the React Users screen (`web/src/features/users/`, B1b, #703) |
 | 1.3R-pr8b | `MainLayout.razor` role label | Drop the classic header edit; the React shell shows roles |
 | 1.3R-pr9 | `Agencies.razor` calls `SetUpAgencyCommand` | Drop the page mention; the new parameters go last anyway |
 | 1.5-pr3a, 3b, 7a | `SessionLockHandler.razor`, `SessionWarning.razor`, `SignInSettingsBanner.razor`, `MainLayout.razor` | React shell parts only; the server lock page stays a Razor Page |
 | 1.5-pr6b (1.5-pr6a built; packet deleted, the hint left for 6b's page) | `ChangePassword.razor` hint; `Users.razor` typed password | Razor Page `/account/set-password` (server-kept); Users part re-aimed to React |
 | ~~1.5-pr7b, 1.5-pr8~~ | ~~Blazor dialog on Users; Users table columns~~ | Done: React `ReauthenticatePrompt` only; the React Users table (B1b, #703) |
-| 1.11-pr9 (built React only; packet deleted), 1.14-pr5, 1.17-pr8 | NavMenu links, `PrintUseReportNotice.razor`, `smoke.js` | Delete the NavMenu lines; smoke entry only for `/app/...` |
+| 1.11-pr9 (built React only; packet deleted), 1.14-pr5, 1.17-pr8 | NavMenu links, `PrintUseReportNotice.razor`, `smoke.js` | Nothing in NavMenu (it follows `navigation.tsx`); smoke entry only for `/app/...` |
 | 1.12-pr2, 1.12-pr10 | `LocationDetails.razor`, `LocationCreate.razor`, `LocationSearchModal.razor`, `CreateLocationViewModel` | Drop the Modify-link edit and the classic coordinate paths once locations are removed (A2); keep `LocationSearchModal` edits only while other classic pages use it |
 | 1.15-pr8 (built; packet deleted) | `NibrsReportStatusPanel.razor` read-only line | Dropped: React only (`LastSubmissionBlock`) |
 | 1.25-pr13 (built API-only, #698; packet deleted) | `navigationUrl` is the classic address | Done in B3: `navigationUrl` is the React `by-number` address |

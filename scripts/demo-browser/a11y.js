@@ -128,6 +128,8 @@ const DEFAULT_PAGES = [
     // The stalking report by its number, so that it stays the same one whatever the demo adds to the list.
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW], as: 'incident' },
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
+    // Roadmap 1.23 PR 6b: the Sections menu, open over the report (D18).
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")'], waitFor: '[role="menu"]', as: 'incident sections menu' },
     // Roadmap 1.8 PR 6: the attachments section and its upload dialog.
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
     // Roadmap 1.8 PR 8b: the seeded files (Demo/DemoAttachments.cs): the burglary's scene drawing, its preview, and the

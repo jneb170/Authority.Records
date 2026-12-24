@@ -99,7 +99,7 @@ export function DigitalEvidenceCard({
 
   return (
     <section className={styles.card} aria-labelledby="sec-digital-evidence">
-      <h2 id="sec-digital-evidence" tabIndex={-1} className={styles.cardTitle}>
+      <h2 id="sec-digital-evidence" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
         Digital evidence
       </h2>
       <div ref={doneRef} tabIndex={-1}>

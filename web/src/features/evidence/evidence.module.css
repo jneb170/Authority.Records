@@ -164,6 +164,12 @@
   font-size: var(--font-size-500);
 }
 
+/* A section heading the incident's Sections menu goes to: the ring after a tap too, where :focus-visible shows none. */
+.anchorTarget:focus {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));

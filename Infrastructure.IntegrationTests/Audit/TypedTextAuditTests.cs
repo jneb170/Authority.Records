@@ -322,6 +322,29 @@ public sealed class TypedTextAuditTests
         Assert.Equal($"Added field \"{Masked}\" deleted.", Message(new AddedFieldDeletedDomainEvent(id, agency, Typed)));
     }
 
+    [Fact]
+    public void The_name_an_agency_gives_a_layer_of_its_areas_and_the_file_it_loads_are_masked_in_their_rows()
+    {
+        // Roadmap 1.12, D14, D23: typed by the agency's administrator, or by whoever named the file.
+        Assert.Equal(["LayerName", "ParentLayerName", "PreviousLayerName"], AuditLogEntryFactory.TypedTextProperties(typeof(AreaLayerSavedDomainEvent)).Order(StringComparer.Ordinal));
+        Assert.Equal(["FileName", "LayerName"], AuditLogEntryFactory.TypedTextProperties(typeof(AreaVersionChangedDomainEvent)).Order(StringComparer.Ordinal));
+
+        const string Masked = "Duplicate of a report for [SSN], called back on [PHONE]";
+        var (id, agency, digest) = (Guid.NewGuid(), Guid.NewGuid(), new string('a', 64));
+        Assert.Equal($"Area layer \"{Masked}\" added (kind Beat; not used in what is published).",
+            Message(new AreaLayerSavedDomainEvent(id, agency, Typed, null, "Beat", null, false, null, true)));
+        Assert.Equal($"Area layer \"{Masked}\" changed, renamed from \"{Masked}\": name,parent,public outputs (kind Beat; may be used in what is published; within \"{Masked}\").",
+            Message(new AreaLayerSavedDomainEvent(id, agency, Typed, Typed, "Beat", Typed, true, "name,parent,public outputs", false)));
+        Assert.Equal($"Boundaries of area layer \"{Masked}\" from 2026-01-01 put in force (27 areas, 2 refused). It replaced the version of the same date. File of 2048 bytes, SHA-256 {digest}, named \"{Masked}\".",
+            Message(new AreaVersionChangedDomainEvent(id, id, agency, AreaVersionChanges.Activated, Typed, new(2026, 1, 1), "GeoJson", Typed, 2048, digest, 27, 2, Guid.NewGuid())));
+        Assert.Equal($"Boundaries of area layer \"Beats\" from 2026-01-01 loaded as a draft (27 areas). File of 2048 bytes, SHA-256 {digest}, named \"beats.csv\".",
+            Message(new AreaVersionChangedDomainEvent(id, id, agency, AreaVersionChanges.Loaded, "Beats", new(2026, 1, 1), "AddressRanges", "beats.csv", 2048, digest, 27, 0, null)));
+        // The longest names there can be push neither the counts nor the digest out of the row.
+        var longest = Message(new AreaVersionChangedDomainEvent(
+            id, id, agency, AreaVersionChanges.Deleted, new string('n', 100), new(2026, 1, 1), "GeoJson", new string('f', 255), 20_971_520, digest, 2000, 2000, null));
+        Assert.Contains($"(2000 areas, 2000 refused). File of 20971520 bytes, SHA-256 {digest}, named \"fff", longest, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(true, false, "Warning")]
     [InlineData(false, true, "Warning")]
@@ -414,7 +437,7 @@ public sealed class TypedTextAuditTests
         // Any reason the factory puts in a message goes through Scrubbed(...). A new message that interpolates one
         // directly fails here, whichever event it is for.
         var source = File.ReadAllText(Path.Combine(SolutionRoot(), "Shared.Infrastructure", "Audit", "AuditLogEntryFactory.cs"));
-        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|\\w*Description|\\w*Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|\\w*FieldName|AboutRole|\\w*PlaceName|AptSuite";
+        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|\\w*Description|\\w*Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|\\w*FieldName|\\w*LayerName|AboutRole|\\w*PlaceName|AptSuite";
 
         var direct = Regex.Matches(source, @"\{[A-Za-z_][\w.]*\.(" + names + @")\}")
             .Concat(Regex.Matches(source, @"\+\s*[A-Za-z_][\w.]*\.(" + names + @")\b"))

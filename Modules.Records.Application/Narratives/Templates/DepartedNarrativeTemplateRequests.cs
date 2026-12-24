@@ -104,29 +104,32 @@ internal static class Departed
     }
 
     /// <summary>
-    /// Their account is open, and a role of theirs lets them write records in one of their agencies: then they reach their own
-    /// templates. An account with no home agency (a jurisdiction administrator's) works in none when it is a member of none that is
+    /// Their account is open, and a role they hold today, or from a later day, lets them write records in one of their agencies: then
+    /// they reach their own templates, or will. An account with no home agency (a jurisdiction administrator's) works in none when it is a member of none that is
     /// active, and holds its roles' defaults there, whatever an agency made of them.
     /// </summary>
-    public static bool StillWrites(UserRoleAccount account, IAgencyRolePermissions roles) =>
+    public static bool StillWrites(UserRoleAccount account, IAgencyRolePermissions roles, IUserOrganization organization) =>
         account.IsActive && (account.HomeAgencyId == Guid.Empty ? account.Agencies.Append(Guid.Empty) : account.Agencies)
-            .Any(agency => roles.GrantedBy(agency, role => account.IsInRole(agency, role)).Contains(Permissions.RecordsWrite));
+            .Any(agency => account.RolesFrom(agency, organization.TodayIn(agency)) is var held
+                && roles.GrantedBy(agency, role => held.Contains(role, StringComparer.Ordinal)).Contains(Permissions.RecordsWrite));
 }
 
 public sealed class GetUserNarrativeTemplatesHandler(
-    IUserAccountAdministration users, IUserRoleStore store, IAgencyRolePermissions roles, IPeoplesOwnTemplates templates)
+    IUserAccountAdministration users, IUserRoleStore store, IAgencyRolePermissions roles, IUserOrganization organization,
+    IPeoplesOwnTemplates templates)
     : IRequestHandler<GetUserNarrativeTemplatesQuery, UserNarrativeTemplatesDto>
 {
     public async Task<UserNarrativeTemplatesDto> Handle(GetUserNarrativeTemplatesQuery request, CancellationToken cancellationToken)
     {
         var account = await Departed.FindAsync(users, store, request.UserId, cancellationToken);
         return new UserNarrativeTemplatesDto(
-            Departed.StillWrites(account, roles) ? null : await templates.CountAsync(request.UserId, cancellationToken));
+            Departed.StillWrites(account, roles, organization) ? null : await templates.CountAsync(request.UserId, cancellationToken));
     }
 }
 
 public sealed class DeleteUserNarrativeTemplatesHandler(
-    IUserAccountAdministration users, IUserRoleStore store, UserRoleAssignment assignment, IAgencyRolePermissions roles, IPeoplesOwnTemplates templates)
+    IUserAccountAdministration users, IUserRoleStore store, UserRoleAssignment assignment, IAgencyRolePermissions roles,
+    IUserOrganization organization, IPeoplesOwnTemplates templates)
     : IRequestHandler<DeleteUserNarrativeTemplatesCommand>
 {
     public async Task Handle(DeleteUserNarrativeTemplatesCommand request, CancellationToken cancellationToken)
@@ -134,7 +137,7 @@ public sealed class DeleteUserNarrativeTemplatesHandler(
         var account = await Departed.FindAsync(users, store, request.UserId, cancellationToken);
         if (await users.IsProtectedDemoAccountAsync(request.UserId))
             throw new DemoAccountRefusedException("A demo account's narrative templates can't be deleted while the demo is on.");
-        if (Departed.StillWrites(account, roles))
+        if (Departed.StillWrites(account, roles, organization))
             throw new DomainException(Departed.StillWritesCode,
                 "This person still writes reports, so their narrative templates are theirs to delete. Deactivate the account first if they have left.");
         await assignment.ThrowIfHoldsMoreAsync(account, UserRoleAssignmentRule.HoldsMoreTemplates, cancellationToken);

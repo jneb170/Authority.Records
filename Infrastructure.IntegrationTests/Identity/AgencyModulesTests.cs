@@ -55,6 +55,7 @@ public sealed class AgencyModulesTests : IDisposable
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
         services.AddSingleton<IUserRoleStore, NoAccountsRoleStore>(); // the role edit reads it (separation of duties)
+        services.AddSingleton<IRoleAssignments, NoRoleAssignments>();
 
         _provider = services.BuildServiceProvider();
 

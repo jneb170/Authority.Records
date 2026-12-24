@@ -406,6 +406,10 @@ await Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant.RunAsync(
 await Shared.Infrastructure.Persistence.EditedRoleFieldContactGrant.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleFieldContactGrant)));
+// Once (roadmap 1.12 PR 5a, D27): admin.geofile for each Admin role an agency edited, which nobody there could otherwise give.
+await Shared.Infrastructure.Persistence.EditedAdminGeofileGrant.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedAdminGeofileGrant)));
 await Shared.Infrastructure.Persistence.StrayContributorGrantCleanup.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.StrayContributorGrantCleanup)));

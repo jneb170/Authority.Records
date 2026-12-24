@@ -119,6 +119,23 @@ public sealed class BlazorCurrentUserContextTests
         Assert.Null(user.ScopeOf(Permissions.IncidentWrite));
     }
 
+    [Fact]
+    public void A_role_held_until_a_date_is_held_today_and_not_for_good()
+    {
+        // Roadmap 1.3R PR 5b (R13): what somebody puts into a role by way of a page lasts, so they must hold it for good.
+        var principal = Officer();
+        TestAuthorization.Users.GiveUntilADate(Guid.Parse(principal.FindFirst(ClaimTypes.NameIdentifier)!.Value), RoleNames.Admin);
+        var user = Context(principal, activeAgency: Primary, new TestAuthorization.DefaultRolesOnly());
+
+        Assert.True(user.IsInRole(RoleNames.Admin));
+        Assert.True(user.HoldsRoleNowOrLater(RoleNames.Admin));
+        Assert.Equal(PermissionScope.Agency, user.ScopeOf(Permissions.AdminRoles));
+        Assert.False(user.HoldsRoleForGood(RoleNames.Admin));
+        Assert.Null(user.ScopeForGood(Permissions.AdminRoles));
+        Assert.True(user.HoldsRoleForGood(RoleNames.Officer));
+        Assert.Equal(PermissionScope.Agency, user.ScopeForGood(Permissions.IncidentWrite));
+    }
+
     private static ClaimsPrincipal InRole(string role, Guid? home) => TestAuthorization.Users.SignIn(home, role);
 
     private static ClaimsPrincipal Officer() => InRole(RoleNames.Officer, Primary);
