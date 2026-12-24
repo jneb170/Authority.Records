@@ -283,6 +283,9 @@ const DEFAULT_PAGES = [
     // Settings by role (roadmap 3.11 PR 11): the values and the order of the roles, and the form for one role's.
     { route: '/app/admin/roles/settings', admin: true, waitFor: 'h2:has-text("Order of the roles")' },
     { route: '/app/admin/roles/settings', admin: true, clicks: ['button:has-text("Change"):has-text("Records clerk")'], waitFor: '[role="dialog"]', as: 'role setting dialog' },
+    // What was sent to other systems (roadmap 1G.0 PR 14), empty until the demo seeds a rule (PR 15), and its print.
+    { route: '/app/admin/interfaces/ledger', admin: true, waitFor: 'text=Nothing has been sent or held back yet' },
+    { route: '/app/admin/interfaces/ledger', admin: true, clicks: ['button:has-text("Print the list")'], waitFor: '[role="dialog"]', as: 'ledger print dialog' },
     // The interface engine (roadmap 1G.0 PRs 6 to 10), for interface.read, over the two connections the demo is seeded with
     // (Demo/DemoInterfaces.cs): the simulated dispatch system that is on, and one in test holding two messages of a type
     // nobody has matched, so the monitor has a cause and a message to open. The simulator sends their calls within seconds

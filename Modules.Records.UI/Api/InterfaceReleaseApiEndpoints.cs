@@ -1,13 +1,16 @@
 using MediatR;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
+using Modules.Records.UI.Printing;
+using QuestPDF.Fluent;
 
 namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// What leaves through the interface engine (roadmap 1G.0 PR 12a): the dry run of a message over a past period, and the ledger of
-/// what was sent and what was held back. The permissions are the requests': <c>interface.configure</c> for the dry run and
+/// what was sent and what was held back, with its print (PR 14b). The permissions are the requests': <c>interface.configure</c> for the dry run and
 /// <c>interface.audit</c> for the ledger.
 /// </summary>
 public static class InterfaceReleaseApiEndpoints
@@ -39,8 +42,27 @@ public static class InterfaceReleaseApiEndpoints
             .WithDescription("Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. "
                 + "Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or "
                 + "Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or "
-                + "that it is sealed. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court "
+                + "that it is sealed; recordVoided that it was voided and has no page. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court "
                 + "orders are not among them, because the caller does not both carry orders out and read the register: for them "
                 + "a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back.");
+
+        interfaces.MapPost("/ledger/print", async (PrintLedgerRequest? body, ISender sender, CancellationToken ct) =>
+            {
+                var report = await sender.Send(new PrintInterfaceLedgerCommand(
+                    body?.ConnectionId, body?.Outcome, body?.Reason, body?.From, body?.To, body?.SentBefore ?? false, body?.Recipient), ct);
+                return TypedResults.File(new RecordReportPdfDocument(report).GeneratePdf(), Pdf, report.FileName);
+            })
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
+            .ProducesValidationProblem()
+            .WithSummary("Print what was sent to other systems and what was held back")
+            .WithDescription("Needs interface.audit. Every line of GET /interfaces/ledger for the same choices, as the caller is shown them, with the names of the fields that left and never what "
+                + $"they said. recipient (up to {RecordOutputs.RecipientMaxLength} characters) is who the copy is for: printed and logged. The output log says that it was printed, not how many lines or which were asked for. "
+                + $"422 interface.ledger.too-many above {PrintInterfaceLedgerHandler.MaxLines} lines, or the agency's ExportMaxRows if that is fewer.");
     }
+
+    private const string Pdf = "application/pdf";
+
+    /// <summary>The body of <c>POST /interfaces/ledger/print</c>: the choices of <c>GET /interfaces/ledger</c>.</summary>
+    public sealed record PrintLedgerRequest(
+        Guid? ConnectionId, InterfaceLedgerOutcome? Outcome, InterfaceWithheldReason? Reason, DateOnly? From, DateOnly? To, bool? SentBefore, string? Recipient);
 }

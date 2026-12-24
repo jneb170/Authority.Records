@@ -22,7 +22,8 @@ public static class InterfaceDeliveryApiEndpoints
                 + "or refuses us (its records wait, and one goes out at nextTryUtc), for the agency's days in the alert after the last try, how many records wait, how many are late though nothing holds them up, and how "
                 + "many could not be sent, by cause. Counts only. waiting, and a problem's failuresInRow and nextTryUtc, are null when the caller is not told: courtOrdersLeftOut says that they do not both carry court orders out and read the "
                 + "register, and that the monitor does not tell them everything of records that an order may hold. mayListRecords says whether they may ask for the records themselves, and with interface.replay send a record or a period again. "
-                + "sendAgainRefusal says why nothing can be sent again on a connection now, and is null when it can.");
+                + "sendAgainRefusal says why nothing can be sent again on a connection now, and is null when it can. allHeldUpSinceUtc says since when nothing is sent to any system, "
+                + "because the check of the records after a restore has not ended well; null when it does not hold sending up.");
 
         connections.MapGet("/{id:guid}/deliveries/records", (
                 Guid id, InterfaceDeliveryView? view, InterfaceFailureCause? cause, string? reasonKey, int? page, int? pageSize, ISender sender, CancellationToken ct) =>

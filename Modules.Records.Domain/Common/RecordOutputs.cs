@@ -80,10 +80,16 @@ public static class RecordOutputs
     /// </summary>
     public const string CourtOrderReturnPackage = "CourtOrderReturnPackage";
 
+    /// <summary>
+    /// What was sent to other systems and what was held back (roadmap 1G.0, D33). Its subject is the agency: the log tells neither how
+    /// many lines were printed nor which were asked for, since either can say that a court order is on a record.
+    /// </summary>
+    public const string InterfaceLedger = "InterfaceLedger";
+
     public static readonly IReadOnlyList<string> PrintTypes =
     [
         IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt,
-        EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage,
+        EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage, InterfaceLedger,
     ];
 
     /// <summary>The prints of several records at once, which name each in <see cref="Entities.RecordOutputSubject"/> rows: what <see cref="Entities.RecordOutput.PrintOfSeveral"/> logs.</summary>
@@ -174,6 +180,7 @@ public static class RecordOutputs
         EvidenceDisposition => "Evidence disposition record",
         EvidenceDiscrepancies => "Evidence discrepancy report",
         CourtOrderReturnPackage => "Court order return package",
+        InterfaceLedger => "List of what was sent to other systems",
         IncidentList => "Incident list",
         ArrestList => "Arrest list",
         CitationList => "Citation list",

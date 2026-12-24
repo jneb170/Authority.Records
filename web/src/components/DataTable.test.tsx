@@ -58,3 +58,17 @@ it('still offers a hidden column to sort by, since the list may be sorted by it 
   await user.click(await screen.findByRole('option', { name: 'Created, ascending' }));
   expect(onSortChange).toHaveBeenCalledWith({ key: 'created', descending: false });
 });
+
+it('sets apart the rows it is told to, and no other', () => {
+  render(
+    <DataTable
+      label="Reports"
+      columns={columns}
+      rows={[...rows, { id: 'b', number: '26-0002', created: 'Tuesday' }]}
+      rowKey={(r) => r.id}
+      isHatched={(r) => r.id === 'b'}
+    />,
+  );
+  expect(screen.getByRole('row', { name: '26-0002' }).className).toMatch(/hatched/);
+  expect(screen.getByRole('row', { name: '26-0001' }).className).not.toMatch(/hatched/);
+});
