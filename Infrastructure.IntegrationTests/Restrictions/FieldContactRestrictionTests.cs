@@ -483,12 +483,17 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
         new("Speeding", DateTime.UtcNow.Date.AddDays(-3).AddHours(10), [], number);
 
     /// <summary>The contact PR 5's "record stop data" will make from <paramref name="citationId"/>, in one save with the copy.</summary>
-    private async Task<FieldContact> MadeFromAsync(Guid citationId, Guid author, params FieldContactPersonInput[] persons)
+    private Task<FieldContact> MadeFromAsync(Guid citationId, Guid author, params FieldContactPersonInput[] persons) =>
+        MadeFromWithAsync(citationId, author, RolePermissions.For(RoleNames.Officer), persons);
+
+    private async Task<FieldContact> MadeFromWithAsync(
+        Guid citationId, Guid author, IReadOnlySet<string> permissions, params FieldContactPersonInput[] persons)
     {
         if (persons.Length == 0)
             persons = [TestFieldContacts.Unidentified(30, 40, FieldContactPersonRole.Driver)];
         var place = await CreateLocationAsync("Elm " + Guid.NewGuid().ToString("N")[..6]);
-        As(author, RoleNames.Officer);
+        ActAs(author, AgencyA);
+        ActWith(permissions);
         var contact = TestFieldContacts.New(JurisdictionId, AgencyA, place, author, persons);
         await using var db = CreateDb();
         db.FieldContacts.Add(contact);
@@ -632,8 +637,11 @@ public sealed class FieldContactRestrictionTests : MasterIndexHarness
         await using (var db = CreateDb())
             await db.Set<RestrictedRecord>().Where(r => r.RecordId == sealedCitation)
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Restrictions, (int)(RecordRestrictions.Sensitive | RecordRestrictions.Sealed)));
-        // The author sees it still, whatever it carries short of a seal; a sealed one is not theirs to copy.
-        Assert.Equal("record.sealed", (await Assert.ThrowsAsync<DomainException>(() => MadeFromAsync(sealedCitation, UserA))).Code);
+        // The author sees it still, whatever it carries short of a seal; a sealed one is not there for them (3.3 D18), and the
+        // custodian of records, who sees it, cannot copy it either.
+        Assert.Contains("not found", (await Assert.ThrowsAsync<InvalidOperationException>(() => MadeFromAsync(sealedCitation, UserA))).Message);
+        Assert.Equal("record.sealed", (await Assert.ThrowsAsync<DomainException>(() =>
+            MadeFromWithAsync(sealedCitation, UserA, Permissions.All.ToHashSet()))).Code);
 
         // Under an order of nondisclosure it is open to every reader in the agency, and a copy of it would not be under the order.
         var nondisclosed = await CitationAsync();

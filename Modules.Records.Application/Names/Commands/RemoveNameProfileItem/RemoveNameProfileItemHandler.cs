@@ -24,7 +24,8 @@ public sealed class RemoveNameProfileItemHandler : IRequestHandler<RemoveNamePro
     public async Task Handle(RemoveNameProfileItemCommand request, CancellationToken cancellationToken)
     {
         var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, request.Kind, cancellationToken);
-        name.RemoveProfileItem(request.Kind, request.ItemId, _modificationContext);
+        var itemId = await NameProfileRules.OpenItemAsync(_dbContext, name, request.Kind, request.ItemId, cancellationToken);
+        name.RemoveProfileItem(request.Kind, itemId ?? Guid.Empty, _modificationContext);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

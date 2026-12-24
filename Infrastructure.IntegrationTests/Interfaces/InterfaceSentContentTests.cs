@@ -104,7 +104,7 @@ public sealed class InterfaceSentContentTests : InterfaceDeliveryHarness
         ActWith(All.Except([Permissions.RestrictedInternal]).ToHashSet());
         Assert.Null(await OpenAsync(line));
         await SetMarksAsync(line.RecordId, RecordRestrictions.Sealed);
-        ActWith(All.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
+        ActWith(All.Except([Permissions.RestrictedSealed]).ToHashSet());
         Assert.Null(await OpenAsync(line));
 
         // An order of nondisclosure leaves the message with its record, for who may see such records.

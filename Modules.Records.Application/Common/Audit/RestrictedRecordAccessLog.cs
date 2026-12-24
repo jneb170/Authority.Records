@@ -423,8 +423,8 @@ public sealed class RestrictedRecordAccessLog(
             var basis = new List<string>();
             if (lacking == 0)
                 basis.AddRange(QualifyingPermissions(flags, access));
-            // A record held for a court order, or kept to the nondisclosure permission's holders, is closed to them whatever part
-            // they took in it (1.20, D29; 3.3 D15).
+            // A record held for a court order, sealed, or kept to the nondisclosure permission's holders, is closed to them whatever
+            // part they took in it (1.20, D29; 3.3 D15 and D18).
             var closed = (lacking & access.HiddenWhateverTheirPart) != 0;
             var reasons = !closed && grants.TryGetValue(recordId, out var held) ? held.ToList() : [];
             // A unit's default lists the unit for its own category only (PR 4c, third part).
@@ -453,6 +453,7 @@ public sealed class RestrictedRecordAccessLog(
         if (flags.HasFlag(RecordRestrictions.Juvenile)) yield return Grant(Abstractions.Permissions.RestrictedJuvenile, RecordRestrictions.Juvenile);
         if (flags.HasFlag(RecordRestrictions.Sensitive)) yield return Grant(Abstractions.Permissions.RestrictedSensitive, RecordRestrictions.Sensitive);
         if (flags.HasFlag(RecordRestrictions.Internal)) yield return Grant(Abstractions.Permissions.RestrictedInternal, RecordRestrictions.Internal);
+        if (flags.HasFlag(RecordRestrictions.Sealed)) yield return Grant(Abstractions.Permissions.RestrictedSealed, RecordRestrictions.Sealed);
         if (flags.HasFlag(RecordRestrictions.HeldForCourtOrder))
             yield return Grant(Abstractions.Permissions.CourtOrderCarryOut, RecordRestrictions.HeldForCourtOrder);
         if (flags.HasFlag(RecordRestrictions.Nondisclosed))

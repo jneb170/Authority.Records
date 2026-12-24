@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Involvements;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -59,6 +60,17 @@ internal static class NameProfileRules
 
         return await query.FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("Name record not found.");
+    }
+
+    /// <summary>
+    /// The row of detail a request names, as the caller may know of it: an id that is on no name for a row whose source is a report closed
+    /// to them (roadmap 1.20; 3.3 D18), so that changing or removing it is refused as for a row that does not exist. Null for a new row.
+    /// </summary>
+    public static async Task<Guid?> OpenItemAsync(
+        IApplicationDbContext db, Name name, string kind, Guid? itemId, CancellationToken cancellationToken)
+    {
+        var source = itemId is { } id ? name.ProfileItems(kind).FirstOrDefault(i => i.Id == id)?.SourceOwnerId : null;
+        return (await AgencyScopeExtensions.ClosedSourcesAsync(db.Access, [source], cancellationToken)).Count == 0 ? itemId : Guid.Empty;
     }
 
     /// <summary>

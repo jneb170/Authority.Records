@@ -15,8 +15,9 @@ namespace Shared.Infrastructure.Audit;
 /// record by number only is resolved in the row's agency; a row whose payload names an owner or an incident, arrest,
 /// citation or field contact takes that; a row about a part of a record (a case, its task, activity entry or filing, a narrative, a person
 /// or item on a report, a photo, an attachment, a victim's pseudonym, a release copy) takes the part's record as it is now, so a refused
-/// command naming only the part is withheld as a refused view of the record is (roadmap 1.4, #500). A row about no
-/// record (a setting, a unit, a name in the index) stays unstamped.
+/// command naming only the part is withheld as a refused view of the record is (roadmap 1.4, #500). A row about a detail of a name in the
+/// index takes the record the detail was learned from (roadmap 1.20; 3.3 D25), as its content names it. A row about no
+/// record (a setting, a unit, a name in the index and nothing it was learned from) stays unstamped.
 /// </summary>
 /// <remarks>
 /// The audit viewer withholds a row's text from a reader who may not see the stamped record, as it does for every record it
@@ -102,16 +103,19 @@ internal static class AuditRecordStamp
 
     /// <summary>
     /// The restrictable record a row's payload names at its top level: an owner of a restrictable type (a person, narrative
-    /// or photo on a report), else an incident, arrest, citation or field contact id (a case's task, a release copy, a link).
+    /// or photo on a report), else an incident, arrest, citation or field contact id (a case's task, a release copy, a link), else the
+    /// report a name's detail or description was learned from.
     /// </summary>
-    private static Guid? Owner(Dictionary<string, JsonElement> properties)
-    {
-        if (properties.TryGetValue("OwnerType", out var ownerType) && ownerType.ValueKind == JsonValueKind.String
-            && RestrictableRecordTypes.All.Contains(ownerType.GetString()!)
-            && Id(properties, "OwnerId") is { } owner)
-            return owner;
-        return Id(properties, "IncidentId") ?? Id(properties, "ArrestId") ?? Id(properties, "CitationId") ?? Id(properties, "FieldContactId");
-    }
+    private static Guid? Owner(Dictionary<string, JsonElement> properties) =>
+        OwnerAt(properties, "OwnerType", "OwnerId")
+        ?? Id(properties, "IncidentId") ?? Id(properties, "ArrestId") ?? Id(properties, "CitationId") ?? Id(properties, "FieldContactId")
+        ?? OwnerAt(properties, "SourceOwnerType", "SourceOwnerId");
+
+    private static Guid? OwnerAt(Dictionary<string, JsonElement> properties, string type, string id) =>
+        properties.TryGetValue(type, out var ownerType) && ownerType.ValueKind == JsonValueKind.String
+        && RestrictableRecordTypes.All.Contains(ownerType.GetString()!)
+            ? Id(properties, id)
+            : null;
 
     private static Guid? Id(Dictionary<string, JsonElement> properties, string name) =>
         properties.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.String

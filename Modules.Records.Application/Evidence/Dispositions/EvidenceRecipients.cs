@@ -39,8 +39,12 @@ internal static class EvidenceRecipients
     public static async Task<EvidenceRecipient?> FindAsync(
         IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, Guid nameId, CancellationToken cancellationToken)
     {
-        if (!db.Access.CanReadNames || await ActiveNames.FindAsync(db, nameId, jurisdictionId, cancellationToken) is not { } name
-            || await IsHiddenAsync(db, user, name.Id, cancellationToken))
+        // Read past the index's filter, which hides more than this list does; who may be told is decided on the record asked for and on the
+        // one it was merged into.
+        if (!db.Access.CanReadNames || await ActiveNames.FindAsync(db, nameId, jurisdictionId, cancellationToken, keptOnRecord: true) is not { } name)
+            return null;
+        Guid[] both = [nameId, name.Id];
+        if (!(await ToldAsync(db, user, jurisdictionId, both, cancellationToken)).IsSupersetOf(both) || await IsHiddenAsync(db, user, name.Id, cancellationToken))
             return null;
         return new EvidenceRecipient(name.Id, Display(name), name.NameType == NameTypes.Business);
     }
@@ -86,17 +90,45 @@ internal static class EvidenceRecipients
             return new HashSet<Guid>();
         if (!db.Access.CanReadNames)
             return nameIds.ToHashSet();
-        var ids = nameIds.Distinct().ToList();
-        // The visibility filter alone decides here: a deleted name keeps who may see it.
-        var visible = await db.Names.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
-            .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id))
-            .Select(n => n.Id)
-            .ToListAsync(cancellationToken);
-        var unseen = ids.Except(visible).ToHashSet();
-        foreach (var id in visible)
+        var told = await ToldAsync(db, user, jurisdictionId, nameIds, cancellationToken);
+        var unseen = nameIds.Except(told).ToHashSet();
+        foreach (var id in told)
             if (await IsHiddenAsync(db, user, id, cancellationToken))
                 unseen.Add(id);
         return unseen;
+    }
+
+    /// <summary>
+    /// Which of <paramref name="nameIds"/> the caller may be told, a victim's pseudonym aside: those the name index shows them, and for a holder of
+    /// <c>evidence.custody</c> also somebody it hides because each of their records is sensitive or internal. Whoever hands an item over has to know
+    /// to whom (owner, 22 December 2026). Not somebody on a record that is a juvenile's, sealed or otherwise under a court's order and closed
+    /// to them. A deleted name keeps who may see it.
+    /// </summary>
+    private static async Task<IReadOnlySet<Guid>> ToldAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        var ids = nameIds.Distinct().ToList();
+        // The visibility filter alone decides here.
+        var told = await db.Names.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
+            .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id))
+            .Select(n => n.Id)
+            .ToHashSetAsync(cancellationToken);
+        var rest = ids.Except(told).ToList();
+        if (rest.Count == 0 || !user.HasPermission(Permissions.EvidenceCustody))
+            return told;
+
+        const RecordRestrictions kept = RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed;
+        var closing = (int)kept & db.Access.NameClosingRestrictions;
+        var closed = await db.JuvenileOnlyNameRecords
+            .Where(j => rest.Contains(j.NameId) && db.RestrictedRecords.Any(r => r.RecordId == j.RecordId && (r.Restrictions & closing) != 0))
+            .Select(j => j.NameId).Distinct().ToListAsync(cancellationToken);
+        told.UnionWith(await db.Names.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).AsNoTracking()
+            .Where(n => n.JurisdictionId == jurisdictionId && rest.Contains(n.Id) && !closed.Contains(n.Id)
+                // A record of a name can be held for an order itself.
+                && !db.RestrictedRecords.Any(r => r.RecordId == n.Id))
+            .Select(n => n.Id)
+            .ToListAsync(cancellationToken));
+        return told;
     }
 
     /// <summary>
