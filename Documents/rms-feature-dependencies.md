@@ -302,7 +302,7 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 | 3.11 Customization layers |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |
 | 4.2 Use-of-force and pursuit reports |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 4.10 Explicit cross-agency sharing |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 4.11 Agency-defined custom fields |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |
+| 4.11 Agency-defined custom fields |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B |  |  |  |
 
 ## Build order
 
@@ -328,7 +328,8 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 
 - The 1G items except 1.6I, booking (1.22), the administrative modules (1.24), and tier 4 items other
   than 4.2, 4.10 and 4.11. These depend on a pilot agency's needs. 4.11 custom fields
-  is scheduled because configurability is now a product rule (it builds on 1.26).
+  is scheduled because configurability is now a product rule (it builds on 1.26). Its page (PR 1) waits for nothing;
+  answers on a report (PR 2) are not started before 1.20 is finished.
 - 3.10 offline field reporting, which depends on the outcome of D1.
 - Tiers 5 and 6.
 
@@ -566,7 +567,7 @@ dependency on this one.
 | 4.8 | Photo lineup builder | 4 | 3 | M | New modules |  |  |  |  |
 | 4.9 | Transparency portal and open data | 4 | 3 | M | NIBRS | 1.21 | 1.3 |  |  |
 | 4.10 | Explicit cross-agency sharing | 4 | 3 | L | Security | 1.3 |  |  |  |
-| 4.11 | Agency-defined custom fields | 4 | 4 | L | Configuration | 1.26 |  |  |  |
+| 4.11 | Agency-defined custom fields | 4 | 4 | L | Configuration | 1.26 | 1.20 |  |  |
 | 5.1 | Recently viewed records | 5 | 2 | S | UX |  |  |  |  |
 | 5.2 | Agency logo on prints | 5 | 2 | S | Data |  |  | 1.7 |  |
 | 5.3 | Per-user hotkey overrides | 5 | 1 | S | UX |  |  |  |  |
