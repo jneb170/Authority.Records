@@ -105,6 +105,7 @@ Eleven more, for 1.6, were written with its specification at `1704dbd` (9 Decemb
 Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split.
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
+Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
 (`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
 attack put an amendments block in seven of the 1.17 packets and re-ordered that item (see its section below).
@@ -172,6 +173,9 @@ No unbuilt dependency at `b3c335b`:
   `AppShell.tsx` (as 1.23 PR 3 does) and put the lock screen over the whole viewport, everything else on the body made
   inert (`LockScreen.tsx`): a 1.23 PR that adds a layer (a portal, the action slot) keeps it a child of the body or of
   the frame, so the cover still hides it, and keeps the cover's `z-index` (100) the highest.
+- **4.13 before 1.23 PR 7** (owner, 24 December): 4.13 lays the incident, arrest and citation screens out again. Its PRs all
+  change `web/src/features/incidents/IncidentScreen.tsx` or another record screen, so no other React PR runs beside one in the
+  same folder. Its order against 1.12 PR 6, 1.3R PR 10, 1.17 PR 8b and 4.11 PR 2 is in its specification, "Order against other work".
 - **1.23 PRs 7 to 9** each sweep feature folders other items are building in (the packets name which): run one when
   its folders are quiet, never beside a React PR in the same folder.
 - **Classic A0 before any removal**: after A1 the deploy check's classic list step finds nothing and every deploy
@@ -503,13 +507,22 @@ PRs are built, the server and the screens).
 
 ### 1.23 Field-usable layout on tablets and phones
 
-Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../area-maps/web-layout.md). No server code, no contract, no migration. PRs 2 to 6 are built; PRs 7 to 9 when their folders are quiet.
+Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../area-maps/web-layout.md). No server code, no contract, no migration. PRs 2 to 6 are built; PR 7 follows 4.13, and PRs 8 and 9 go when their folders are quiet.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.23-pr7](1.23-pr7.md) | the reports written in the field | L | Opus `high` | proposed | 1.23 PR 2 to 6 |
+| [1.23-pr7](1.23-pr7.md) | the reports written in the field, on a tablet and a phone (rewritten 24 December) | M and M | Opus `high` | 7a, 7b | 7a: 4.13 PR 6. 7b: 4.13 PR 13 |
 | [1.23-pr8](1.23-pr8.md) | the indexes | M to L | Opus `high` |  | 1.23 PR 2 to 6 |
 | [1.23-pr9](1.23-pr9.md) | lookups, desk screens and closing | L | Opus `high` (9c, the account pages: Opus `xhigh`) | proposed | 1.23 PR 2 to 8 |
+
+### 4.13 Record screens built around common entries
+
+Spec `Documents/specs/4.13-record-screens.md`. Not a core item. Fourteen build PRs; the packet for each is written while the one before it is being built.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [4.13-pr1](4.13-pr1.md) | who, what, when and where on an incident, and empty parts folded | M | Opus `high` |  | nothing unmerged |
+| [4.13-pr2](4.13-pr2.md) | the same header on arrests, citations, field contacts and cases | M | Opus `high` |  | 4.13 PR 1 |
 
 ### 1.6I AWS platform as code, deployed to development
 
