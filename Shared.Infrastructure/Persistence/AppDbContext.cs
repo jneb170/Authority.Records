@@ -154,6 +154,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NarrativeTemplate> NarrativeTemplates => Set<NarrativeTemplate>();
     public DbSet<LayerNarrativeTemplate> LayerNarrativeTemplates => Set<LayerNarrativeTemplate>();
     public DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => Set<HiddenNarrativeTemplate>();
+    public DbSet<AddedField> AddedFields => Set<AddedField>();
+    public DbSet<AddedFieldVersion> AddedFieldVersions => Set<AddedFieldVersion>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage>();
@@ -1782,6 +1784,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, t => t.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<HiddenNarrativeTemplate>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, h => h.JurisdictionId == CurrentTenantId);
+
+        // The wordings of the fields an agency added (roadmap 4.11): not an AggregateRoot, so the field's own filters by hand.
+        modelBuilder.Entity<AddedFieldVersion>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, v => v.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<AddedFieldVersion>()
+            .HasQueryFilter(QueryFilterNames.Agency, v => !IsAgencyScoped || v.AgencyId == CurrentAgencyId);
 
         // The report facts, their queue and their state (roadmap 1.21): not AggregateRoots, so the jurisdiction and agency
         // filters by hand, named as theirs are, so a projection switches the agency filter off as it does for the records.

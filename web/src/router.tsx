@@ -14,6 +14,7 @@ import { agencyRoutes } from './features/agencies/routes';
 import { installationRoutes } from './features/installation/routes';
 import { regionRoutes } from './features/region/routes';
 import { mySettingsRoutes } from './features/mySettings/routes';
+import { addedFieldRoutes } from './features/added-fields/routes';
 import { narrativeTemplateRoutes } from './features/narrative-templates/routes';
 import { picklistRoutes } from './features/picklists/routes';
 import { chargeRoutes } from './features/charges/routes';
@@ -87,6 +88,7 @@ const routeTree = rootRoute.addChildren([
     ...mySettingsRoutes,
     ...helpRoutes,
     ...narrativeTemplateRoutes,
+    ...addedFieldRoutes,
     ...picklistRoutes,
     ...chargeRoutes,
     ...caseRoutes,

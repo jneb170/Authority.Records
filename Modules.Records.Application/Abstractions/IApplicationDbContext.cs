@@ -102,6 +102,10 @@ public interface IApplicationDbContext
     DbSet<LayerNarrativeTemplate> LayerNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
     /// <summary>Which narrative templates an agency, a role or a person hides (roadmap 3.11, D32), read the same way.</summary>
     DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
+    /// <summary>The fields an agency added to its reports (roadmap 4.11): their definitions, never an answer.</summary>
+    DbSet<AddedField> AddedFields => throw new NotSupportedException("This context has no added fields.");
+    /// <summary>Each added field's wordings, written only by the field's own methods.</summary>
+    DbSet<AddedFieldVersion> AddedFieldVersions => throw new NotSupportedException("This context has no added fields.");
     /// <summary>The interface engine's connections (roadmap 1G.0, D2). The default is for the application tests' contexts.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => throw new NotSupportedException("This context has no interface connections.");
     /// <summary>Each connection's history (D2), written only by the connection's own methods.</summary>
