@@ -3,6 +3,10 @@ using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
@@ -15,6 +19,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Areas;
 using Modules.Records.Domain.Factories;
+using Shared.Infrastructure.Geofile;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Geofile;
@@ -27,7 +32,7 @@ public sealed class LocationAreaFlowTests : MasterIndexHarness
 {
     private static readonly DateOnly Past = new(2025, 1, 1), Later = new(2025, 7, 1), Ahead = new(2099, 1, 1);
 
-    private readonly AreaWorkMemory _memory = new();
+    private AreaWorkMemory _memory = new();
 
     public LocationAreaFlowTests()
     {
@@ -137,13 +142,15 @@ public sealed class LocationAreaFlowTests : MasterIndexHarness
 
     /// <summary>There is a Plano in Illinois too, and a table of streets has no column for the state.</summary>
     [Fact]
-    public async Task A_place_in_another_state_is_in_no_address_range()
+    public async Task A_place_in_another_state_is_in_an_address_range_only_by_its_ZIP_code()
     {
         // The other agency's item for the state says the same as this one's.
         Guid texas = await StateAsync(AgencyB, "TX"), illinois = await StateAsync(AgencyB, "IL");
         Guid here = await PlaceAsync("101", null, stateId: texas), there = await PlaceAsync("103", null, zip: null, stateId: illinois),
-            unsaid = await PlaceAsync("105", null), farAway = await PlaceAsync("107", -88.5, zip: null, stateId: illinois);
-        await InForceAsync(await LayerAsync(), Past, "Main,St,1,199,Both,Plano,,101\n");
+            unsaid = await PlaceAsync("105", null), farAway = await PlaceAsync("107", -88.5, zip: null, stateId: illinois),
+            // A town on the state line, or the wrong state picked: the ZIP code is one place in the country.
+            byZip = await PlaceAsync("201", null, stateId: illinois), otherZip = await PlaceAsync("203", null, zip: "60545", stateId: illinois);
+        await InForceAsync(await LayerAsync(), Past, "Main,St,1,199,Both,Plano,,101\nMain,St,200,299,Both,Plano,75074,102\n");
 
         await RunWorkerAsync();
 
@@ -151,6 +158,8 @@ public sealed class LocationAreaFlowTests : MasterIndexHarness
         Assert.Equal((AreaAssignmentMethods.AddressRange, "101"), await AreaAsync(unsaid));
         Assert.Equal((AreaAssignmentMethods.NoCoordinates, null), await AreaAsync(there));
         Assert.Equal((AreaAssignmentMethods.OutsideAreas, null), await AreaAsync(farAway));
+        Assert.Equal((AreaAssignmentMethods.AddressRange, "102"), await AreaAsync(byZip));
+        Assert.Equal((AreaAssignmentMethods.NoCoordinates, null), await AreaAsync(otherZip));
 
         async Task<Guid> StateAsync(Guid agencyId, string code)
         {
@@ -308,11 +317,133 @@ public sealed class LocationAreaFlowTests : MasterIndexHarness
         Assert.Equal(broken, Assert.Single(pass.Failures).LayerId);
         Assert.Equal((1, 0, 1, 1), Counts(pass));
         Assert.Equal("201", Assert.Single(await StoredAsync(place)).Code);
-        Assert.Equal((0, 0, 0, 0), Counts(await RunWorkerAsync(now + AreaWorkMemory.Retry - TimeSpan.FromSeconds(1))));
+        // The wait is from the failure, not from the start of the pass, which can be long before.
+        Assert.Equal((0, 0, 0, 0), Counts(await RunWorkerAsync(now + AreaWorkMemory.Retry)));
 
         await db.Areas.Where(a => a.Code == "101").ExecuteUpdateAsync(s => s.SetProperty(a => a.GeometryJson, kept));
-        Assert.Equal((1, 0, 1, 0), Counts(await RunWorkerAsync(now + AreaWorkMemory.Retry)));
+        Assert.Equal((1, 0, 1, 0), Counts(await RunWorkerAsync(now + AreaWorkMemory.Retry + TimeSpan.FromMinutes(1))));
         Assert.Equal(["101", "201"], (await StoredAsync(place)).Select(a => a.Code).Order());
+    }
+
+    /// <summary>Its rows of the queue go with the others', so what they stood for must be placed when the layer is tried again.</summary>
+    [Fact]
+    public async Task A_layer_that_fails_on_a_saved_location_has_it_placed_when_it_is_tried_again()
+    {
+        await InForceAsync(await LayerAsync("Broken"), Past, Shapes(-96.8, "101"));
+        await InForceAsync(await LayerAsync("Whole"), Past, Shapes(-96.8, "201"));
+        Assert.Equal((2, 0, 0, 0), Counts(await RunWorkerAsync()));
+        await using var db = CreateDb();
+        var kept = (await db.Areas.AsNoTracking().SingleAsync(a => a.Code == "101")).GeometryJson;
+        await db.Areas.Where(a => a.Code == "101").ExecuteUpdateAsync(s => s.SetProperty(a => a.GeometryJson, "{}"));
+        var place = await PlaceAsync("100", -96.75);
+
+        Assert.Equal((0, 1, 1, 1), Counts(await RunWorkerAsync()));
+        Assert.Equal("201", Assert.Single(await StoredAsync(place)).Code);
+
+        await db.Areas.Where(a => a.Code == "101").ExecuteUpdateAsync(s => s.SetProperty(a => a.GeometryJson, kept));
+        Assert.Equal((1, 0, 1, 0), Counts(await RunWorkerAsync(DateTime.UtcNow + AreaWorkMemory.Retry + TimeSpan.FromMinutes(1))));
+        Assert.Equal(["101", "201"], (await StoredAsync(place)).Select(a => a.Code).Order());
+    }
+
+    [Fact]
+    public async Task More_locations_than_one_batch_are_all_placed_from_the_queue_and_with_a_whole_layer()
+    {
+        await InForceAsync(await LayerAsync(), Past, Shapes(-96.8, "101"));
+        await RunWorkerAsync();
+        const int count = AreaWork.BatchSize + 1;
+        await using var db = CreateDb();
+        // Written with no handlers, which take minutes for so many in one save, so each one's row of the queue is written here.
+        await using (var bulk = new AppDbContext(OptionsOf(db), new TestTenantProvider(JurisdictionId), new TestDomainEventDispatcher()))
+        {
+            var places = Enumerable.Range(1, count).Select(n => new LocationFactory().Create(JurisdictionId, new LocationContent
+            {
+                StreetNumber = $"{n}", StreetAddress = "Main St", City = "Plano", Latitude = 33.05, Longitude = -96.75, CoordinateSource = CoordinateSources.Gps,
+            })).ToList();
+            bulk.Locations.AddRange(places);
+            bulk.AreaWorkQueue.AddRange(places.Select(l => new AreaWorkQueueEntry(JurisdictionId, l.Id, DateTime.UtcNow)));
+            await bulk.SaveChangesAsync();
+        }
+
+        Assert.Equal((0, count, count, 0), Counts(await RunWorkerAsync()));
+        Assert.Equal(0, await db.AreaWorkQueue.CountAsync());
+
+        await db.LocationAreaAssignments.ExecuteDeleteAsync();
+        _memory = new();
+        Assert.Equal((1, 0, count, 0), Counts(await RunWorkerAsync()));
+        Assert.Equal(count, await db.LocationAreaAssignments.CountAsync(a => a.AreaCode == "101"));
+    }
+
+    /// <summary>The fills write points and match keys without an event, so a pass before them would leave what it placed wrong until the next start.</summary>
+    [Fact]
+    public async Task The_first_pass_after_a_start_waits_for_the_points_that_old_locations_get()
+    {
+        var old = await PlaceAsync("100", null);
+        await InForceAsync(await LayerAsync(), Past, Shapes(-96.8, "101"));
+        await using (var db = CreateDb())
+            await db.Locations.Where(l => l.Id == old).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, "33.05,-96.75"));
+        ActAs(Guid.Empty, Guid.Empty);
+        using var hostStarted = new CancellationTokenSource();
+        using var fills = new LocationBackfillService(Provider, new Lifetime(hostStarted.Token), NullLogger<LocationBackfillService>.Instance);
+        var host = new HostServices(Provider, fills);
+        var log = new FirstPassLog();
+        using var worker = new AreaWorker(host, new Lifetime(new(canceled: true)), Options.Create(new AreaWorkerOptions { PollInterval = TimeSpan.FromHours(1) }), log);
+
+        await fills.StartAsync(default);
+        await worker.StartAsync(default);
+        await host.AskedForFills.WaitAsync(Guard);
+        Assert.False(log.Passed.IsCompleted);
+        await hostStarted.CancelAsync();
+        await log.Passed.WaitAsync(Guard);
+        await worker.StopAsync(default);
+
+        ActAs(UserA, AgencyA);
+        Assert.Equal((AreaAssignmentMethods.Polygon, "101"), await AreaAsync(old));
+    }
+
+    private static readonly TimeSpan Guard = TimeSpan.FromMinutes(1);
+
+    private sealed class Lifetime(CancellationToken started) : IHostApplicationLifetime
+    {
+        public CancellationToken ApplicationStarted => started;
+        public CancellationToken ApplicationStopping => CancellationToken.None;
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+        public void StopApplication() { }
+    }
+
+    /// <summary>The services with the fills among the hosted ones, as in the host.</summary>
+    private sealed class HostServices(IServiceProvider services, LocationBackfillService fills) : IServiceProvider
+    {
+        private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task AskedForFills => _asked.Task;
+
+        public object? GetService(Type serviceType)
+        {
+            if (serviceType != typeof(IEnumerable<IHostedService>))
+                return services.GetService(serviceType);
+            _asked.TrySetResult();
+            return new IHostedService[] { fills };
+        }
+    }
+
+    /// <summary>Says when the worker has logged what its first pass did.</summary>
+    private sealed class FirstPassLog : ILogger<AreaWorker>
+    {
+        private readonly TaskCompletionSource _passed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Passed => _passed.Task;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error)
+                _passed.TrySetException(new InvalidOperationException(formatter(state, exception), exception));
+            else
+                _passed.TrySetResult();
+        }
     }
 
     /// <summary>The tables that are not aggregates have their filters written by hand, and every handler names the agency too: here, only the filters.</summary>

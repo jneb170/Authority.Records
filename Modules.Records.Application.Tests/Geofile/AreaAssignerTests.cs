@@ -23,6 +23,16 @@ public sealed class AreaAssignerTests
 
     private static AreaPlacement Assign(AreaPlace place, params AreaRange[] ranges) => AreaAssigner.Assign(place, ranges, [West, East]);
 
+    /// <summary>
+    /// A name of the place, its description or a comment can hold a protected person's name, so an area must not depend on one. A field
+    /// added here must be one that every reader of a location is shown.
+    /// </summary>
+    [Fact]
+    public void Nothing_a_location_is_called_says_which_area_it_is_in() =>
+        Assert.Equal(
+            ["CityKey", "Latitude", "LocationId", "Longitude", "StateId", "StreetKey", "StreetNumber", "Zip"],
+            typeof(AreaPlace).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal));
+
     [Fact]
     public void An_address_range_beats_the_shape_the_point_is_in()
     {

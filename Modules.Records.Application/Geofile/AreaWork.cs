@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
@@ -37,10 +38,10 @@ public sealed class AreaWorkMemory
 
     internal void Placed(AreaLayerVersion version) => _placedBy[version.LayerId] = version.Id;
 
-    internal void Failed(AreaLayerVersion version, DateTime nowUtc)
+    internal void Failed(AreaLayerVersion version, DateTime failedAtUtc)
     {
         _placedBy.Remove(version.LayerId);
-        _retryAt[version.LayerId] = nowUtc + Retry;
+        _retryAt[version.LayerId] = failedAtUtc + Retry;
     }
 }
 
@@ -66,6 +67,7 @@ public static class AreaWork
         IApplicationDbContext db, Guid jurisdictionId, DateTime nowUtc, AreaWorkMemory memory, CancellationToken cancellationToken)
     {
         using var system = SystemAccess.Begin();
+        var started = Stopwatch.GetTimestamp();
         var (layersPlaced, queued, written) = (0, 0, 0);
         var failures = new List<AreaWorkFailure>();
         var inForce = await InForceAsync(db, jurisdictionId, nowUtc, cancellationToken);
@@ -111,7 +113,8 @@ public static class AreaWork
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 db.DetachAllTracked();
-                memory.Failed(version, nowUtc);
+                // From when it failed: a pass over a large jurisdiction can itself take longer than the wait.
+                memory.Failed(version, nowUtc + Stopwatch.GetElapsedTime(started));
                 failures.Add(new(version.LayerId, ex));
             }
         }

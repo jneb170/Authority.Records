@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Locations;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Areas;
 
@@ -11,8 +12,8 @@ namespace Modules.Records.Application.Geofile;
 /// one of their points, each read and parsed once however many locations are placed.
 /// </summary>
 /// <remarks>
-/// A table of streets has no column for the state, and means the agency's own. So a place recorded in another state is in none of its
-/// ranges: there is a Plano in Texas and one in Illinois, and the city's name alone would match.
+/// A table of streets has no column for the state. So a place recorded in another state than the agency's is in a range only by its ZIP
+/// code: there is a Plano in Texas and one in Illinois, and the city's name alone would match.
 /// </remarks>
 /// <param name="version">
 /// A version the caller may use: this reads its areas past the agency filter, because the background job places by every agency's.
@@ -55,8 +56,17 @@ internal sealed class AreaPlacer(IApplicationDbContext db, AreaLayerVersion vers
 
         return places.Zip(around, (place, near) => AreaAssigner.Assign(
             place,
-            place.StreetKey is { } street && !elsewhere.Contains(place.LocationId) ? ranges[street] : [],
+            RangesFor(place),
             near.Select(a => new AreaWithShape(a.Code, _shapes[a.Id])))).ToList();
+
+        IEnumerable<AreaRange> RangesFor(AreaPlace place)
+        {
+            if (place.StreetKey is not { } street)
+                return [];
+            if (!elsewhere.Contains(place.LocationId))
+                return ranges[street];
+            return LocationMatchProfile.Zip5Of(place.Zip) is { } zip ? ranges[street].Where(r => r.Zip == zip) : [];
+        }
     }
 
     /// <summary>The places recorded in a state that is known and is not the agency's.</summary>
