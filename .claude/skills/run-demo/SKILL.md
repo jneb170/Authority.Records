@@ -138,6 +138,10 @@ waits for a review, `70002` an unidentified teenager (restricted), `70003` the m
 its Texas stop data. The other seeded citations are marked as not from a stop; on a seeded arrest nobody has said, so "Record stop
 data" is offered there. A visitor may review any contact, and change only their own until it is reviewed.
 
+**Family violence** (`Demo/DemoFamilyViolence.cs`, post-MVP item 7): one draft, `CFS-26-019377` (an assault at @15th Apartments yesterday
+evening, Lena and Derek Corbin), has its family violence section answered Yes and still owes the victim's written notice and the photographs, so it can't
+be submitted until the notice is answered (the Texas default). Find it with the incident list's Draft filter.
+
 **Attachments** (`Demo/DemoAttachments.cs`, roadmap 1.8 PR 8b): on a fresh database the burglary `10000` (`26-004512`)
 has a scene drawing of the forced door (a PNG, so Preview is offered), the graffiti report `26-004590`, waiting for
 review, has one of the painted wall, and the harassment case (`/app/cases/by-incident/10008`) has a one-page consent form

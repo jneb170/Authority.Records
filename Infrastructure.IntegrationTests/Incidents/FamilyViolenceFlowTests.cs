@@ -375,10 +375,20 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
         Assert.Empty(read.Points);
         Assert.DoesNotContain(IncidentReportRequirements.FamilyViolence, (await Send(new GetIncidentReadinessQuery(incidentId))).Missing);
 
-        // Off the report, it says nothing of it.
+        // Voided, or off the report, it says nothing of it.
         ActWith(null);
+        await SetStatusAsync(RecordStatus.Voided);
+        Assert.False((await ReadAsync(incidentId)).Signaled);
+        await SetStatusAsync(RecordStatus.Open);
+        Assert.True((await ReadAsync(incidentId)).Signaled);
         await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
         Assert.False((await ReadAsync(incidentId)).Signaled);
+
+        async Task SetStatusAsync(RecordStatus status)
+        {
+            await using var db = CreateDb();
+            await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, status));
+        }
     }
 
     [Fact]
