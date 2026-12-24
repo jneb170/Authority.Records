@@ -968,6 +968,41 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(EvidenceDispositionStatus.Approved, (await ApproveAsync(asked.Id, covered)).Status);
     }
 
+    [Fact]
+    public async Task An_order_to_seal_that_was_carried_out_is_named_to_a_custodian_of_records_alone()
+    {
+        var covered = await OldItemAsync(await RoomAsync());
+        var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, covered.Incident, CourtOrders.Remove);
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
+        var naming = Incinerate with { CourtOrderId = order };
+        var asked = await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, naming, [covered.Item]));
+        await Send(new ChangeDispositionRequestCommand(asked.Id, 1, naming with { Reason = "Said better now." }));
+        // The mark alone: carrying a seal out is a later slice (roadmap 1.20 PR 7b-1b).
+        async Task SetAsync(string effect, DateTime? carriedOut)
+        {
+            await using var db = CreateDb();
+            await db.CourtOrders.Where(o => o.Id == order).ExecuteUpdateAsync(s => s.SetProperty(o => o.Effect, effect).SetProperty(o => o.CarriedOutAtUtc, carriedOut));
+        }
+        async Task<(Guid? Order, Guid? Earlier, bool PartNotShown)> ShownToAsync(params string[] more)
+        {
+            As(Approver, RoleNames.Supervisor, [Permissions.CourtOrderRead, .. more]);
+            var read = await ReadAsync(asked.Id);
+            return (read.Terms.CourtOrderId, Assert.Single(read.EarlierTerms).CourtOrderId, read.PartNotShown);
+        }
+
+        // Until it is carried out, whoever reads the register sees it; and one that destroys, after it too.
+        await SetAsync(CourtOrders.Seal, null);
+        Assert.Equal((order, order, false), await ShownToAsync());
+        await SetAsync(CourtOrders.Remove, Now);
+        Assert.Equal((order, order, false), await ShownToAsync());
+
+        // From then on it says whose records are sealed: to everybody else it is an order they may not open.
+        await SetAsync(CourtOrders.Seal, Now);
+        Assert.Equal(((Guid?)null, (Guid?)null, true), await ShownToAsync());
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(new DecideEvidenceDispositionCommand(asked.Id, 2, true, [covered.Item]))));
+        Assert.Equal((order, order, false), await ShownToAsync(Permissions.RestrictedSealed));
+    }
+
     // ---- Who is shown what ----
 
     [Fact]

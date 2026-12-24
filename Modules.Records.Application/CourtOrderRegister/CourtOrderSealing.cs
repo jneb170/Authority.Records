@@ -39,9 +39,10 @@ internal static class CourtOrderSealing
     /// person's, or a filing against another person that was not discarded. Any victim makes <see cref="CourtOrderRecordFacts.ConcernsOthersAsync"/>
     /// true, which is too wide for this: a report is sealed with its victims on it.
     /// </summary>
+    /// <param name="evenSealed">Leaves nothing out, as <see cref="ClosedSealsAsync"/> says.</param>
     public static async Task<IReadOnlySet<Guid>> CarryOthersMatterAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlySet<Guid> person, IReadOnlyCollection<(string Type, Guid Id)> records,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool evenSealed = false)
     {
         var caseIds = records.Where(r => r.Type == CourtOrders.CaseRecord).Select(r => r.Id).ToList();
         var reportOf = caseIds.Count == 0
@@ -62,13 +63,13 @@ internal static class CourtOrderSealing
                 .SelectMany(i => i.Offenders, (i, o) => new { i.Id, o.NameId }).Where(o => o.NameId != null).ToListAsync(cancellationToken))
             .Where(o => !person.Contains(o.NameId!.Value)).Select(o => o.Id));
 
-        carry.UnionWith((await LinkedAsync(db, access, reports, cancellationToken))
+        carry.UnionWith((await LinkedAsync(db, access, reports, cancellationToken, evenSealed))
             .Where(l => l.NameId is not { } name || !person.Contains(name)).Select(l => l.IncidentId));
 
         var filings = (await db.CaseFilings.AsNoTracking().Where(f => reports.Contains(f.IncidentId) && f.DiscardedAtUtc == null)
                 .Select(f => new { f.IncidentId, f.DefendantNameId, f.ArrestId }).ToListAsync(cancellationToken))
             .Where(f => !person.Contains(f.DefendantNameId)).ToList();
-        var closed = await ClosedSealsAsync(db, access, filings.Select(f => f.ArrestId).OfType<Guid>().ToList(), cancellationToken);
+        var closed = await ClosedSealsAsync(db, access, filings.Select(f => f.ArrestId).OfType<Guid>().ToList(), cancellationToken, evenSealed);
         carry.UnionWith(filings.Where(f => f.ArrestId is not { } arrest || !closed.Contains(arrest)).Select(f => f.IncidentId));
 
         foreach (var (caseId, incidentId) in reportOf)
@@ -82,7 +83,7 @@ internal static class CourtOrderSealing
     /// closed to the caller.
     /// </summary>
     public static async Task<IReadOnlyList<(string RecordType, Guid RecordId, Guid IncidentId, Guid? NameId)>> LinkedAsync(
-        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> incidentIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> incidentIds, CancellationToken cancellationToken, bool evenSealed = false)
     {
         var arrestLinks = await db.IncidentArrestLinks.AsNoTracking().Where(l => incidentIds.Contains(l.IncidentId))
             .Select(l => new { l.ArrestId, l.IncidentId }).ToListAsync(cancellationToken);
@@ -96,7 +97,7 @@ internal static class CourtOrderSealing
         var citations = citationIds.Count == 0 ? [] : await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => citationIds.Contains(c.Id))
             .Select(c => new { c.Id, c.DefendantNameId }).ToListAsync(cancellationToken);
 
-        var closed = await ClosedSealsAsync(db, access, arrests.Select(a => a.Id).Concat(citationIds).ToList(), cancellationToken);
+        var closed = await ClosedSealsAsync(db, access, arrests.Select(a => a.Id).Concat(citationIds).ToList(), cancellationToken, evenSealed);
         return
         [
             .. arrests.Where(a => !closed.Contains(a.Id)).SelectMany(a => arrestLinks.Where(l => l.ArrestId == a.Id).Select(l => l.IncidentId)
@@ -108,9 +109,13 @@ internal static class CourtOrderSealing
     }
 
     /// <summary>Of the records <paramref name="ids"/>, those whose seal closes them to the caller: what is read to decide must not tell of them.</summary>
+    /// <param name="evenSealed">
+    /// Answers none: for a question about a record that is itself closed to the caller by its seal and that a custodian put on the order (B10), which is
+    /// answered as it would be of any other record closed to them.
+    /// </param>
     public static async Task<IReadOnlySet<Guid>> ClosedSealsAsync(
-        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> ids, CancellationToken cancellationToken) =>
-        ids.Count == 0
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> ids, CancellationToken cancellationToken, bool evenSealed = false) =>
+        evenSealed || ids.Count == 0
             ? new HashSet<Guid>()
             : (await db.RestrictedRecords.AsNoTracking().SealsClosedTo(access).Where(id => ids.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
 

@@ -589,21 +589,33 @@ internal static class CourtOrderRules
         var bare = order.ScopeLines.Where(l => l.Instruction is null).ToList();
         if (bare.Count == 0)
             return 0;
-        var person = await CourtOrderCandidateSearch.PersonAsync(db, access, tenant.GetJurisdictionId(), order, cancellationToken);
-        var refs = bare.Select(l => (l.RecordType, l.RecordId)).ToList();
-        var juvenile = CourtOrderKinds.FindAny(order.KindCode)?.JuvenileNote is null
-            ? new HashSet<Guid>()
-            : await CourtOrderRecordFacts.JuvenileAsync(db, access, (await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken)).AdultCriminalAge,
-                zones.GetTimeZone(agencyId), person, refs, cancellationToken);
-        var removed = bare.Where(l => l.Disposition == CourtOrders.Remove).Select(l => (l.RecordType, l.RecordId)).ToList();
-        var others = order.Effect == CourtOrders.Remove && removed.Count > 0
-            ? await CourtOrderRecordFacts.ConcernsOthersAsync(db, access, person, removed, cancellationToken)
+        // A line on a sealed record is there because a custodian put it there, and is judged with what the custodian knew, sealed records and all, as a line
+        // on any other record closed to the caller is (B10). Judged by the caller's own search, the person on it would be somebody else.
+        var closed = access.SealedRecordsHidden
+            ? await CourtOrderCandidateSearch.SealedAsync(db, access, bare.Select(l => (l.RecordType, l.RecordId)).ToList(), cancellationToken)
             : new HashSet<Guid>();
-        var sealedReports = bare.Where(l => SealsReport(l.Disposition, l.RecordType)).Select(l => (l.RecordType, l.RecordId)).ToList();
-        var othersMatter = await CourtOrderSealing.CarryOthersMatterAsync(db, access, person, sealedReports, cancellationToken);
-        return bare.Count(l => juvenile.Contains(l.RecordId) || (l.Disposition == CourtOrders.Remove && others.Contains(l.RecordId))
-                               || (SealsReport(l.Disposition, l.RecordType) && othersMatter.Contains(l.RecordId))
-                               || TakesOutSomeoneElse(l.Disposition, l.PersonNameId, person));
+        return await CountAsync(bare.Where(l => !closed.Contains(l.RecordId)).ToList(), evenSealed: false)
+               + await CountAsync(bare.Where(l => closed.Contains(l.RecordId)).ToList(), evenSealed: true);
+
+        async Task<int> CountAsync(IReadOnlyList<CourtOrderScopeLine> lines, bool evenSealed)
+        {
+            if (lines.Count == 0)
+                return 0;
+            var person = await CourtOrderCandidateSearch.PersonAsync(db, access, tenant.GetJurisdictionId(), order, cancellationToken, evenSealed);
+            var juvenile = CourtOrderKinds.FindAny(order.KindCode)?.JuvenileNote is null
+                ? new HashSet<Guid>()
+                : await CourtOrderRecordFacts.JuvenileAsync(db, access, (await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken)).AdultCriminalAge,
+                    zones.GetTimeZone(agencyId), person, lines.Select(l => (l.RecordType, l.RecordId)).ToList(), cancellationToken, evenSealed: evenSealed);
+            var removed = lines.Where(l => l.Disposition == CourtOrders.Remove).Select(l => (l.RecordType, l.RecordId)).ToList();
+            var others = order.Effect == CourtOrders.Remove && removed.Count > 0
+                ? await CourtOrderRecordFacts.ConcernsOthersAsync(db, access, person, removed, cancellationToken, evenSealed)
+                : new HashSet<Guid>();
+            var sealedReports = lines.Where(l => SealsReport(l.Disposition, l.RecordType)).Select(l => (l.RecordType, l.RecordId)).ToList();
+            var othersMatter = await CourtOrderSealing.CarryOthersMatterAsync(db, access, person, sealedReports, cancellationToken, evenSealed);
+            return lines.Count(l => juvenile.Contains(l.RecordId) || (l.Disposition == CourtOrders.Remove && others.Contains(l.RecordId))
+                                    || (SealsReport(l.Disposition, l.RecordType) && othersMatter.Contains(l.RecordId))
+                                    || TakesOutSomeoneElse(l.Disposition, l.PersonNameId, person));
+        }
     }
 
     /// <summary>Refuses a declaration or a confirmation while a line lacks the adviser's instruction it now needs.</summary>

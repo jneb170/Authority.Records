@@ -83,6 +83,13 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
     private async Task ConfirmCloseAsync(Guid order, string outcome) =>
         await Send(new ConfirmCourtOrderCloseCommand(order, outcome, Guid.Parse((await OrderAsync(order)).Version)));
 
+    private async Task CorrectSubjectAsync(Guid order, string subject, DateTime birth)
+    {
+        var read = await OrderAsync(order);
+        await Send(new UpdateCourtOrderCommand(order, null, read.Court, read.CauseNumber, read.County, read.SignedOn, read.FinalOn, subject,
+            DateOnly.FromDateTime(birth), read.Authority, read.ReturnOnly));
+    }
+
     private static async Task<DomainException> RefusedAsync(string code, Func<Task> act)
     {
         var refused = await Assert.ThrowsAsync<DomainException>(act);
@@ -333,6 +340,71 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
         Assert.True((await CandidatesAsync(order)).Candidates.Single(c => c.RecordId == report).Juvenile);
         AsCustodian();
         Assert.False((await CandidatesAsync(order)).Candidates.Single(c => c.RecordId == report).Juvenile);
+    }
+
+    [Fact]
+    public async Task An_open_record_that_a_sealed_one_nobody_decided_on_leads_to_is_not_told_beside_another()
+    {
+        Custodians.Count = 1;
+        // The order's name is this person's only by an alias their sealed arrest gave.
+        var person = await CreateNameAsync("Ottoline", "Brack");
+        var arrest = await ArrestOfAsync(person, DaysAgo(30));
+        var open = await ArrestOfAsync(person, DaysAgo(20));
+        await Send(new SaveNameAliasCommand(person, null, null, "Quillfeather", "Marlowe", null, InvolvementOwnerTypes.Arrest, arrest));
+        // A stranger's arrest on the matter's day, sealed too.
+        var strangers = await ArrestOfAsync(await CreateNameAsync("Abernathy", "Tess", new DateTime(1980, 4, 4)), new DateTime(2025, 3, 9, 14, 0, 0));
+        await SealAsync(RestrictableRecordTypes.Arrest, arrest, strangers);
+        var order = await LogAsync();
+        AsCustodian();
+        await SetAsideAsync(order, CourtOrders.ArrestRecord, strangers);
+        await SetAsideAsync(order, CourtOrders.ArrestRecord, open);
+
+        AsClerk();
+        var clerks = await CandidatesAsync(order);
+        Assert.Empty(clerks.Candidates);
+        Assert.Equal((0, 1, 0), (clerks.UndecidedCount, clerks.HiddenCount, clerks.HiddenUndecidedCount));
+
+        // Once the arrest that ties the two is decided as well, the open one is beside it.
+        AsCustodian();
+        await SetAsideAsync(order, CourtOrders.ArrestRecord, arrest);
+        AsClerk();
+        clerks = await CandidatesAsync(order);
+        Assert.Equal((open, 2), (Assert.Single(clerks.Candidates).RecordId, clerks.HiddenCount));
+    }
+
+    [Theory]
+    [InlineData(CourtOrderKinds.TexasJuvenileSealing, CourtOrders.Seal)]
+    [InlineData(CourtOrderKinds.TexasExpunction, CourtOrders.Remove)]
+    public async Task A_clerk_declares_again_a_scope_a_custodian_put_sealed_records_on_and_the_custodian_confirms_it(string kind, string disposition)
+    {
+        Custodians.Count = 1;
+        // The person is on sealed records alone, so the clerk's search knows nobody to compare whoever is on those records with.
+        var birth = kind == CourtOrderKinds.TexasExpunction ? new DateTime(1971, 1, 1) : JuvenileBirth;
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", birth);
+        var report = await CreateIncidentAsync();
+        await InvolveAsync(report, person, "Suspect");
+        var arrest = await ArrestOfAsync(person, DaysAgo(30), report);
+        await SealAsync(RestrictableRecordTypes.Incident, report);
+        await SealAsync(RestrictableRecordTypes.Arrest, arrest);
+        var order = await LogAsync(kind, birth: birth);
+        AsCustodian();
+        await AddAsync(order, CourtOrders.IncidentRecord, report, disposition);
+        await AddAsync(order, CourtOrders.ArrestRecord, arrest, disposition);
+
+        AsClerk();
+        await DeclareAsync(order);
+        AsCustodian();
+        Assert.True((await OrderAsync(order)).CanBeConfirmedByCaller);
+        await Send(new ReopenCourtOrderScopeCommand(order, null));
+
+        // The order turns out to be of somebody else: both lines now need the adviser's instruction, and the clerk is told so as of any record closed to them.
+        AsClerk();
+        await CorrectSubjectAsync(order, "Tess Marrowby", new DateTime(1980, 4, 4));
+        await RefusedAsync("court-order.instruction", () => DeclareAsync(order));
+        await CorrectSubjectAsync(order, SubjectName, birth);
+        await DeclareAsync(order);
+        AsCustodian();
+        await ConfirmAsync(order);
     }
 
     [Fact]

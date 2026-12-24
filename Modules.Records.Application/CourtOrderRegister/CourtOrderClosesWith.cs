@@ -184,7 +184,10 @@ public sealed class GetCourtOrderClosesWithHandler(
         return on.ToLookup(x => x.OwnerId, x => (x.NameId, seen.GetValueOrDefault(x.NameId)));
     }
 
-    /// <summary>The arrests and citations on each report that the order does not seal, with the number of those the caller may open.</summary>
+    /// <summary>
+    /// The arrests and citations on each report that the order does not seal, with the number of those the caller may open. A deleted one shows nobody its
+    /// report today, so it loses nothing.
+    /// </summary>
     private async Task<ILookup<Guid, (string RecordType, Guid RecordId, Guid? NameId, long? RecordNumber)>> LinkedAsync(
         IReadOnlyList<Guid> incidentIds, IReadOnlyList<CourtOrderScopeLine> sealing, CancellationToken cancellationToken)
     {
@@ -198,7 +201,12 @@ public sealed class GetCourtOrderClosesWithHandler(
         foreach (var citation in await db.Citations.AsNoTracking().WhereVisibleTo(access).Where(c => citationIds.Contains(c.Id))
                      .Select(c => new { c.Id, c.RecordNumber }).ToListAsync(cancellationToken))
             numbers[citation.Id] = citation.RecordNumber;
-        return staying.ToLookup(l => l.IncidentId,
+        var deleted = (await db.Arrests.AsNoTracking().ReadToDecide(access).Where(a => a.IsDeleted && arrestIds.Contains(a.Id)).Select(a => a.Id)
+                .ToListAsync(cancellationToken))
+            .Concat(await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => c.IsDeleted && citationIds.Contains(c.Id)).Select(c => c.Id)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+        return staying.Where(l => !deleted.Contains(l.RecordId)).ToLookup(l => l.IncidentId,
             l => (l.RecordType, l.RecordId, l.NameId, numbers.TryGetValue(l.RecordId, out var number) ? number : (long?)null));
     }
 
