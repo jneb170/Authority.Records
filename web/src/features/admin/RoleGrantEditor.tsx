@@ -173,7 +173,7 @@ function PermissionRow({
       {scope !== undefined && scopes.length > 1 && !locked && (
         <SelectField
           className={styles.scope}
-          label={`Reach of “${entry.description}”`}
+          label={`Reach of ${entry.permission}`}
           options={scopes.map((s) => ({ id: s, label: scopeName(s) }))}
           selectedKey={scope}
           isDisabled={isDisabled}

@@ -183,7 +183,7 @@ describe('a role’s permissions', () => {
     const u = userEvent.setup();
     show();
     await open(u);
-    await u.click(screen.getByRole('button', { name: /Reach of “Do incident\.write”/ }));
+    await u.click(screen.getByRole('button', { name: /Reach of incident\.write/ }));
     await u.click(await screen.findByRole('option', { name: 'The whole agency' }));
     await u.click(box(/Do incident\.read/));
     expect(screen.getByText(/2 changes not saved\./)).toBeInTheDocument();
@@ -240,7 +240,7 @@ describe('a save', () => {
     const u = userEvent.setup();
     show();
     await open(u);
-    await u.click(screen.getByRole('button', { name: /Reach of “Do incident\.write”/ }));
+    await u.click(screen.getByRole('button', { name: /Reach of incident\.write/ }));
     await u.click(await screen.findByRole('option', { name: 'Their own records' }));
     await u.click(box(/Do sealed\.read/));
     savedAs(officer({ version: 9, grants: { 'incident.read': 'agency' } }));

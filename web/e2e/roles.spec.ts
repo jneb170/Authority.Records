@@ -36,7 +36,6 @@ async function retire(page: Page) {
 }
 
 test('a role is made from a copy, changed, compared with the default, renamed and retired', async ({ page }) => {
-  test.setTimeout(120_000);
   const noErrors = watchForErrors(page, [422]);
   await signInAsAdmin(page);
   // The classic address leads here (Modules.Records.UI/Endpoints/ClassicRedirects.cs).
@@ -68,7 +67,7 @@ test('a role is made from a copy, changed, compared with the default, renamed an
   await tick(page, 'name.read');
   await tick(page, 'name.read');
   await expect(page.getByText(/not saved\./)).toHaveCount(0);
-  await tick(page, 'report.read');
+  await tick(page, 'citation.read');
   await expect(page.getByText(/1 change not saved\./)).toBeVisible();
   await expect(preview.getByText('With the changes not saved yet.')).toBeVisible();
   await expect.poll(() => preview.getByRole('listitem').count()).toBeGreaterThan(before);
@@ -80,13 +79,13 @@ test('a role is made from a copy, changed, compared with the default, renamed an
   await saved(page, `${name} is saved.`);
   await page.reload();
   await page.getByRole('button', { name: 'Open all' }).click();
-  await expect(permission(page, 'report.read')).toBeChecked();
+  await expect(permission(page, 'citation.read')).toBeChecked();
 
   const comparison = region(page, 'Compared with Dispatcher');
   await comparison.getByRole('button', { name: 'Reset to the default' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Reset', exact: true }).click();
   await saved(page, `${name} has what the default gives.`);
-  await expect(permission(page, 'report.read')).not.toBeChecked();
+  await expect(permission(page, 'citation.read')).not.toBeChecked();
 
   await page.getByRole('button', { name: 'Name and description' }).click();
   const dialog = page.getByRole('dialog', { name: `Name and description of ${name}` });
@@ -108,7 +107,7 @@ test('a standard role is changed and follows the default again', async ({ page }
   await openRole(page, 'Dispatcher');
   await expect(page.getByText('This role follows the default')).toBeVisible();
   await page.getByRole('button', { name: 'Open all' }).click();
-  await tick(page, 'report.read');
+  await tick(page, 'citation.read');
   await save(page).click();
   await saved(page, 'Dispatcher is saved.');
   try {

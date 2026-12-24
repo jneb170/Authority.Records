@@ -222,7 +222,7 @@
 .permissions {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
+  gap: var(--space-1);
   margin: 0;
   padding: 0 0 var(--space-4);
   border: 0;
@@ -245,7 +245,7 @@
   margin-left: var(--space-5);
 }
 
-.marks {
+.permission .marks {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
@@ -320,8 +320,9 @@
   background: var(--color-surface);
 }
 
+/* On its own line on a phone, so the buttons stand side by side under it. */
 .saveBar p {
-  flex: 1 1 12rem;
+  flex: 1 1 14rem;
   font-size: var(--font-size-200);
 }
 
@@ -352,7 +353,7 @@
   overflow-wrap: anywhere;
 }
 
-.indented {
+.permission .indented {
   margin-left: var(--space-5);
 }
 

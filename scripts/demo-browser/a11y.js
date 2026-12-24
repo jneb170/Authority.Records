@@ -271,7 +271,7 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/roles', admin: true, waitFor: 'a:has-text("Reserve officer")' },
     { route: '/app/admin/roles/new', admin: true, waitFor: 'button:has-text("Make the role")' },
     { route: '/app/admin/roles/Officer', admin: true, waitFor: 'section[aria-labelledby="role-preview"] li' },
-    { route: '/app/admin/roles/Officer', admin: true, clicks: ['button:text-is("Open all")', 'label:has-text("report.read")'], waitFor: 'text=not saved.', as: 'role with a change not saved' },
+    { route: '/app/admin/roles/Officer', admin: true, clicks: ['button:text-is("Open all")', 'label:has-text("name.merge")'], waitFor: 'text=not saved.', as: 'role with a change not saved' },
     { route: '/app/admin/roles/Officer', admin: true, clicks: ['button:has-text("Retire")'], waitFor: '[role="alertdialog"]', as: 'role retirement question' },
     { route: '/app/admin/roles/Officer', admin: true, clicks: ['button:has-text("Name and description")'], waitFor: '[role="dialog"]', as: 'role name dialog' },
     { route: '/app/admin/roles', admin: true, clicks: ['a:has-text("Reserve officer")', 'button:has-text("Reset to the default")'], waitFor: '[role="alertdialog"]', as: 'role reset question' },
