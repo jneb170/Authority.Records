@@ -252,6 +252,16 @@ public abstract class OrganizationHarness : IDisposable
         scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
     }
 
+    /// <summary>Drops the agency's cached roles, as the role commands do, after an arrangement that goes around them.</summary>
+    protected void ForgetRoles(Guid agencyId) => Roles(r => { r.Invalidate(agencyId); return true; });
+
+    /// <summary>Runs <paramref name="use"/> with the agencies' roles, as every permission check reads them.</summary>
+    protected T Roles<T>(Func<IAgencyRolePermissions, T> use)
+    {
+        using var scope = _provider.CreateScope();
+        return use(scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>());
+    }
+
     /// <summary>Drops the agency's cached modules, as the module commands do, after an arrangement that goes around them.</summary>
     protected void ForgetModules(Guid agencyId)
     {

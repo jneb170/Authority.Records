@@ -550,4 +550,140 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.True(paths.TryGetProperty("/api/v1/roles/{role}/retire", out _));
         Assert.True(paths.TryGetProperty("/api/v1/roles/{role}/reinstate", out _));
     }
+
+    // Roadmap 1.3R PR 4b: the preview, the comparison with the default, and accepting what the default gained.
+
+    [Fact]
+    public async Task The_preview_and_accept_routes_answer_401_403_antiforgery_and_404_for_another_agencys_key()
+    {
+        var agency = Guid.NewGuid();
+        const string preview = "/api/v1/roles/preview";
+        const string accept = $"/api/v1/roles/{RoleNames.Officer}/accept-defaults";
+        var ask = new { role = RoleNames.Officer };
+        var give = new { permissions = new[] { Permissions.NameWrite }, expectedVersion = 0 };
+        using (var anonymous = host.NewClient())
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync(preview, JsonContent.Create(ask))).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync(accept, JsonContent.Create(give))).StatusCode);
+        }
+        using (var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency)))
+        {
+            await Problem.ReadAsync(await officer.PostAsync(preview, ask), HttpStatusCode.Forbidden);
+            await Problem.ReadAsync(await officer.PostAsync(accept, give), HttpStatusCode.Forbidden);
+        }
+
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        foreach (var (url, body) in new (string, object)[] { (preview, ask), (accept, give) })
+            Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(
+                await admin.SendAsync(HttpMethod.Post, url, body, withToken: false), HttpStatusCode.BadRequest)));
+
+        // Another agency's role is not one of this agency's.
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var key = (await ApiRecords.JsonAsync(await other.PostAsync("/api/v1/roles", new { name = "Helper" }), HttpStatusCode.Created))
+            .GetProperty("role").GetString()!;
+        foreach (var response in new[]
+                 {
+                     await admin.PostAsync(preview, new { role = key }),
+                     await admin.PostAsync($"/api/v1/roles/{key}/accept-defaults", give),
+                 })
+            Assert.Equal(ApiProblems.NotFoundCode, Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.NotFound)));
+
+        // What is not a permission, a scope or a request at all is refused by its form.
+        await Problem.ReadAsync(await admin.PostAsync(preview, new { }), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await admin.PostAsync(preview, new { grants = new object?[] { null } }), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await admin.PostAsync(preview,
+            new { grants = new[] { new { permission = Permissions.AdminRoles, scope = "own" } } }), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await admin.PostAsync(accept, new { expectedVersion = 0 }), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await admin.PostAsync(accept, new { permissions = new string?[] { null }, expectedVersion = 0 }), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task A_role_is_previewed_in_plain_words_and_changes_nothing()
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+
+        var saved = await ApiRecords.JsonAsync(await admin.PostAsync("/api/v1/roles/preview", new { role = RoleNames.Officer }));
+        Assert.Equal((RoleNames.Officer, "AgencyWide"), (saved.GetProperty("role").GetString(), saved.GetProperty("organizationScope").GetString()));
+        var lines = Lines(saved);
+        Assert.Equal((await RoleAsync(admin, RoleNames.Officer)).GetProperty("grants").GetArrayLength(), lines.Count);
+        Assert.All(lines.Values, l => Assert.False(string.IsNullOrWhiteSpace(l.GetProperty("text").GetString())));
+        Assert.Equal("own", lines[Permissions.IncidentWrite].GetProperty("scope").GetString());
+
+        // A set not saved yet: what it lacks, what is restricted, and what this administrator could not give.
+        var draft = await ApiRecords.JsonAsync(await admin.PostAsync("/api/v1/roles/preview", new
+        {
+            role = RoleNames.Officer,
+            grants = new[]
+            {
+                new { permission = Permissions.ArrestWrite, scope = "own" },
+                new { permission = Permissions.RestrictedInternal, scope = "agency" },
+            },
+        }));
+        Assert.Equal(Permissions.ArrestWrite, Assert.Single(draft.GetProperty("requirementsMissing").EnumerateArray()).GetProperty("permission").GetString());
+        Assert.NotEqual(JsonValueKind.Null, Lines(draft)[Permissions.ArrestWrite].GetProperty("notHeldBecause").ValueKind);
+        Assert.Equal(Permissions.RestrictedInternal, Assert.Single(draft.GetProperty("restricted").EnumerateArray()).GetProperty("permission").GetString());
+        Assert.Equal(Permissions.RestrictedInternal, Assert.Single(draft.GetProperty("cannotGrant").EnumerateArray()).GetProperty("permission").GetString());
+
+        var officer = await RoleAsync(admin, RoleNames.Officer);
+        Assert.Equal((0, false), (officer.GetProperty("version").GetInt64(), officer.GetProperty("isCustomized").GetBoolean()));
+
+        static Dictionary<string, JsonElement> Lines(JsonElement preview) => preview.GetProperty("modules").EnumerateArray()
+            .SelectMany(m => m.GetProperty("lines").EnumerateArray()).ToDictionary(l => l.GetProperty("permission").GetString()!);
+    }
+
+    [Fact]
+    public async Task What_the_default_gained_is_listed_and_accepted_over_http_with_the_confirmation_where_it_is_restricted()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        // The agency took printing from its Records role before the default held these two.
+        string[] unseen = [Permissions.NameMerge, Permissions.ReleasePrepare];
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Records,
+            [.. RolePermissions.For(RoleNames.Records).Except([.. unseen, Permissions.RecordsPrint])], unseen: unseen);
+
+        var records = await RoleAsync(admin, RoleNames.Records);
+        var version = records.GetProperty("version").GetInt64();
+        Assert.Contains(records.GetProperty("defaultGrants").EnumerateArray(), g => g.GetProperty("permission").GetString() == Permissions.NameMerge);
+        var pending = records.GetProperty("pending").EnumerateArray().ToDictionary(p => p.GetProperty("permission").GetString()!);
+        Assert.Equal(unseen.Order(StringComparer.Ordinal), pending.Keys.Order(StringComparer.Ordinal));
+        Assert.True(pending[Permissions.NameMerge].GetProperty("canAccept").GetBoolean());
+
+        // What is not pending is refused, and so is a version that is no longer the role's.
+        var accept = $"/api/v1/roles/{RoleNames.Records}/accept-defaults";
+        Assert.Equal("refused", Problem.Code(await Problem.ReadAsync(await admin.PostAsync(accept,
+            new { permissions = new[] { Permissions.CitationDelete }, expectedVersion = version }), HttpStatusCode.UnprocessableEntity)));
+        var stale = await Problem.ReadAsync(await admin.PostAsync(accept,
+            new { permissions = new[] { Permissions.NameMerge }, expectedVersion = version + 5 }), HttpStatusCode.UnprocessableEntity);
+        Assert.Contains("Someone else changed this role", stale.GetProperty("detail").GetString());
+
+        var accepted = await ApiRecords.JsonAsync(await admin.PostAsync(accept, new { permissions = new[] { Permissions.NameMerge }, expectedVersion = version }));
+        records = await RoleAsync(admin, RoleNames.Records);
+        version = records.GetProperty("version").GetInt64();
+        Assert.Equal((RoleNames.Records, version), (accepted.GetProperty("role").GetString(), accepted.GetProperty("version").GetInt64()));
+        Assert.Equal("agency", ScopeOf(records, Permissions.NameMerge));
+        var release = Assert.Single(records.GetProperty("pending").EnumerateArray());
+        Assert.Equal((Permissions.ReleasePrepare, false), (release.GetProperty("permission").GetString(), release.GetProperty("canAccept").GetBoolean()));
+
+        // Restricted access is given only by someone who holds it (D37), and then only confirmed (R10).
+        var give = new { permissions = new[] { Permissions.ReleasePrepare }, expectedVersion = version };
+        var forbidden = await Problem.ReadAsync(await admin.PostAsync(accept, give), HttpStatusCode.Forbidden);
+        Assert.Contains(Permissions.ReleasePrepare, forbidden.GetProperty("detail").GetString());
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Admin,
+            [.. RolePermissions.For(RoleNames.Admin).Union([Permissions.ReleaseRead, Permissions.ReleasePrepare])]);
+        var unconfirmed = await Problem.ReadAsync(await admin.PostAsync(accept, give), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ApiProblems.ConfirmationRequiredCode, Problem.Code(unconfirmed));
+        Assert.Equal([Permissions.ReleasePrepare], unconfirmed.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        await ApiRecords.JsonAsync(await admin.PostAsync(accept,
+            new { give.permissions, give.expectedVersion, confirmRestrictedAccess = true }));
+        Assert.Empty((await RoleAsync(admin, RoleNames.Records)).GetProperty("pending").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task The_preview_and_accept_routes_are_in_the_openapi_document()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+        var paths = (await ApiRecords.JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
+        Assert.True(paths.GetProperty("/api/v1/roles/preview").TryGetProperty("post", out _));
+        Assert.True(paths.GetProperty("/api/v1/roles/{role}/accept-defaults").TryGetProperty("post", out _));
+    }
 }
