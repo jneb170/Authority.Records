@@ -13,6 +13,7 @@ using Modules.Records.Application.Organization.Commands;
 using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities.Organization;
 
 namespace Infrastructure.IntegrationTests.Organization;
@@ -66,16 +67,17 @@ public sealed class StructureConfirmationTests : OrganizationHarness
         await Send(new UpdateOrgUnitCommand(unitId, unit.Name, unit.Code, unit.Kind, unit.TypeLabel, parentId, unit.Version, confirm));
     }
 
+    // Temporary, so one person may be in several units on a day.
     private Task<Guid> PlaceAsync(Guid userId, Guid unitId, DateOnly from, DateOnly? to = null, bool confirm = false)
-        => Send(new AssignUserCommand(userId, unitId, AssignmentPosition.Member, AssignmentKind.Primary, null, from, to, confirm));
+        => Send(new AssignUserCommand(userId, unitId, AssignmentPosition.Member, AssignmentKind.Temporary, null, from, to, confirm));
 
     private async Task RefusedAsync(string[] opens, Func<Task> change)
         => Assert.Equal(opens, (await Assert.ThrowsAsync<ConfirmationRequiredException>(change)).Permissions);
 
-    private async Task<string> LastAuditAsync(string recordType)
+    private async Task<string> LastAuditAsync(string recordType, string? action = null)
     {
         await using var db = CreateDb();
-        return (await db.AuditLogReadModels.AsNoTracking().Where(a => a.RecordType == recordType)
+        return (await db.AuditLogReadModels.AsNoTracking().Where(a => a.RecordType == recordType && (action == null || a.ActionType == action))
             .OrderByDescending(a => a.OccurredOnUtc).ThenByDescending(a => a.Id).FirstAsync()).Message!;
     }
 
@@ -183,7 +185,7 @@ public sealed class StructureConfirmationTests : OrganizationHarness
 
         await MoveAsync(_squad, _investigations, confirm: true);
         Assert.Equal(_investigations, (await UnitAsync(_squad)).ParentId);
-        Assert.Contains($"({AuditedAs}{ArrestPermissions})", await LastAuditAsync("Unit"));
+        Assert.Contains($"({AuditedAs}{ArrestPermissions})", await LastAuditAsync("Unit", OrgUnitChanges.Moved));
     }
 
     [Fact]
