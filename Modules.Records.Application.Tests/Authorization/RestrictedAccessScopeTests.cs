@@ -239,14 +239,14 @@ public sealed class RestrictedAccessScopeTests
         // D27's Warn mode lets an administrator give a role whose restricted access they do not hold, and logs it. A grant
         // reaching further than the assigner's own, by scope alone, is given in the same sense (D37 with scopes).
         var roles = new SupervisorJuvenileAtUnit();
-        bool IsSupervisor(string role) => role == RoleNames.Supervisor;
+        var supervisor = new UserRoleAccount(Guid.NewGuid(), Guid.NewGuid(), Agency, IsActive: true, [RoleNames.Supervisor], [Agency]);
 
-        var given = UserRoleAssignmentRule.RestrictedAccessGiven(roles, IsSupervisor, [(RoleNames.Records, Agency)]);
+        var given = UserRoleAssignmentRule.RestrictedAccessGiven(roles, supervisor, [(RoleNames.Records, Agency)]);
 
         Assert.Contains($"{Permissions.RestrictedJuvenile} at agency scope (you hold it at unit)", given);
         // As before for one the assigner does not hold at all, and nothing for an officer's role, which holds none.
         Assert.Contains(Permissions.WarrantConfidential, given);
-        Assert.Empty(UserRoleAssignmentRule.RestrictedAccessGiven(roles, IsSupervisor, [(RoleNames.Officer, Agency)]));
+        Assert.Empty(UserRoleAssignmentRule.RestrictedAccessGiven(roles, supervisor, [(RoleNames.Officer, Agency)]));
     }
 
     /// <summary>The default roles, but the Supervisor holds <c>restricted.juvenile</c> at unit scope.</summary>

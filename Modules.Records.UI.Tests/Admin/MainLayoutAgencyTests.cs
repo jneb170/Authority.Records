@@ -10,6 +10,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.UI.Components;
 using Modules.Records.UI.Services;
 using Modules.Records.UI.Shared;
+using Modules.Records.UI.Tests.Authorization;
 using Modules.Records.UI.Tests.Printing;
 
 namespace Modules.Records.UI.Tests.Admin;
@@ -28,6 +29,7 @@ public sealed class MainLayoutAgencyTests : IDisposable
     private readonly BunitContext _context = new();
     private readonly FakeAgency _agency = new();
     private readonly FakeState _state = new();
+    private readonly FakeUser _user = new();
     private readonly BunitAuthorizationContext _auth;
 
     public MainLayoutAgencyTests()
@@ -40,7 +42,8 @@ public sealed class MainLayoutAgencyTests : IDisposable
         _context.ComponentFactories.AddStub<AuditAlertBanner>();
         _context.Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         _context.Services.AddSingleton<IActiveAgencyContext>(_agency);
-        _context.Services.AddSingleton<ICurrentUserContext>(new FakeUser());
+        _context.Services.AddSingleton<ICurrentUserContext>(_user);
+        _context.Services.AddSingleton<IAgencyRolePermissions>(new RenamedRecords());
         _context.Services.AddSingleton<IAgencyClock>(new AgencyClock(
             new FakeAgencyConfigurationService(new() { [ConfigurationKeys.TimeZoneId] = "America/Chicago" }),
             NullLogger<AgencyClock>.Instance, new FixedTime(Now)));
@@ -321,9 +324,36 @@ public sealed class MainLayoutAgencyTests : IDisposable
         public void Reset() => Resets++;
     }
 
+    [Fact]
+    public void The_header_shows_the_role_held_in_the_agency_by_the_agencys_name_for_it()
+    {
+        // Roadmap 1.3R, R12: not the sign-in's role claim, which says Officer here.
+        _auth.SetRoles(RoleNames.Officer);
+        _user.Roles = [RoleNames.Records];
+        Assert.All(RoleTexts(RenderLayout()), text => Assert.Equal("Front desk", text));
+
+        // Nobody's role, when none is held here.
+        _user.Roles = [];
+        Assert.Empty(RenderLayout().FindAll(".top-header-role-pill"));
+
+        static List<string> RoleTexts(IRenderedComponent<MainLayout> layout)
+        {
+            var texts = layout.FindAll(".top-header-user-role, .top-header-role-pill").Select(e => e.TextContent).ToList();
+            Assert.NotEmpty(texts);
+            return texts;
+        }
+    }
+
+    /// <summary>The default roles, one of them renamed by the agency.</summary>
+    private sealed class RenamedRecords : TestAuthorization.DefaultRolesOnly, IAgencyRolePermissions
+    {
+        public string NameOf(Guid agencyId, string role) => role == RoleNames.Records ? "Front desk" : RoleNames.DisplayName(role);
+    }
+
     private sealed class FakeUser : ICurrentUserContext
     {
-        public bool IsInRole(string roleName) => false;
+        public IReadOnlyList<string> Roles { get; set; } = [];
+        public bool IsInRole(string roleName) => Roles.Contains(roleName);
         public bool IsDemoUser => false;
     }
 

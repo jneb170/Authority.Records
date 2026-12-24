@@ -161,7 +161,11 @@ it) and reinstates it (a grant to whoever holds it), all through `AgencyRoleWrit
 `IAgencyRolePermissions` answers every check for the user's active agency from a cache that the command clears; the UI's
 `BlazorCurrentUserContext`, `HttpCurrentUserContext` and the page policies'
 `PermissionAuthorizationHandler` all ask it (`IsGrantedToUser`, which settles a jurisdiction-level permission
-from the user's home agency instead), so the screens and the server agree. Safeguards: `super.*` and
+from the user's home agency instead), so the screens and the server agree. Which roles the user holds there is
+`IUserAgencyRoles.RolesOf` (1.3R PR 5a): the account's roles as stored, in the agencies it belongs to, without the agency's
+retired ones, so a role given or taken counts at the next check of an open session; only `Super` and jurisdiction-level
+powers go by the sign-in's claims, and `RoleMembershipCoverageTests` fails for code that asks them for anything else.
+Safeguards: `super.*` and
 `jurisdiction.*` cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users`,
 `admin.roles` and the `config.read` the last needs (`RolePermissions.LockedFor`); `admin.org` and `admin.roles` require
 `config.read` (1.3R PR 4a). Each change is audited with what was added and removed, and marked when the editor holds the role
@@ -171,7 +175,8 @@ audit, into a role the editor does not hold), and `POST /api/v1/roles/preview` s
 Since 1.3 PR 5 a stored grant may carry a scope (`permission@scope`); the role's screen sets
 them through `/api/v1/roles`, and creates, copies, renames, retires and reinstates roles, accepts what a default gained, and
 warns before taking away what the editor could not give back, naming who could (1.3R PR 6). Not yet: per-agency or
-dated role assignments (a user's roles are still Identity roles, the same in every agency they belong to).
+dated role assignments (a user's roles are still Identity roles, the same in every agency they belong to; 1.3R PR 5b adds
+assignments to `UserRoleAccount.RolesIn`, which every check answers from).
 
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
 permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,
@@ -426,7 +431,7 @@ that somebody is signed in; and what an outside system sends with its connection
 every records query, their own theme, density, shortcuts, starting screen and lists aside. The record pages hide what the server would refuse, asking the same permission:
 `<AuthorizeView Policy="@Permissions.X">` in markup, and `ICurrentUserContext.HasPermission` (injected as
 `CurrentUser`) in code paths (shortcuts, `?autoModify`, the list actions column). Never ask the
-`ClaimsPrincipal` or `RolePermissions` directly in the UI: only the agency's roles give the right answer. Hiding is a convenience; `AuthorizationBehavior` remains the guard. Never branch on a
+`ClaimsPrincipal` or `RolePermissions` directly: only the roles held in the agency (`ICurrentUserContext.Roles`, `IUserAgencyRoles`) give the right answer. Hiding is a convenience; `AuthorizationBehavior` remains the guard. Never branch on a
 role name in a component or handler: case handlers ask `HasPermission(Permissions.CaseSupervise)`.
 
 Role names remain where a role, not a permission, is the subject: assigning users, the

@@ -110,7 +110,7 @@ internal static class Departed
     /// </summary>
     public static bool StillWrites(UserRoleAccount account, IAgencyRolePermissions roles) =>
         account.IsActive && (account.HomeAgencyId == Guid.Empty ? account.Agencies.Append(Guid.Empty) : account.Agencies)
-            .Any(agency => roles.GrantedBy(agency, account.IsInRole).Contains(Permissions.RecordsWrite));
+            .Any(agency => roles.GrantedBy(agency, role => account.IsInRole(agency, role)).Contains(Permissions.RecordsWrite));
 }
 
 public sealed class GetUserNarrativeTemplatesHandler(
