@@ -114,7 +114,13 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
 - **Other actions in the bar.** `StickyActions` puts anything in the slot, and renders in place outside the frame
   and inside a dialog. A modal imports `ModalOverlay` from `web/src/layout/actionSlot.tsx`, never React Aria's (a
   static test fails otherwise), so a form inside it keeps its buttons in the dialog. A create form's Create and
-  Cancel, and the Sections menu, come in later 1.23 PRs; a subform saved by itself keeps its own buttons beside it.
+  Cancel come in later 1.23 PRs; a subform saved by itself keeps its own buttons beside it.
+- **The Sections menu** (roadmap 1.23 D18, PR 6b): a record with four or more sections renders `SectionNav`
+  (`web/src/components/SectionNav.tsx`) once, with every section it can show: `{ id, label, fields }`, the id being the
+  heading's, kept in a list beside the screen (`features/incidents/incidentSections.ts`) and passed through `withErrors`
+  with the form's errors. A section not on the page is not offered and the page decides the order, so a role or a state
+  needs no condition there. Give each heading `tabIndex={-1}`. The command palette offers the same sections under
+  "On this screen" with nothing more to do. A new card on such a screen adds its line to the list.
 - Renew on the user's input (`lock.noteActivity()` from a `watch` subscription), never on a timer. The timeout is
   the agency's (`settings.lockTimeoutSeconds`).
 - Pass `onLockChanged` that invalidates the record's queries, so `isLocked` and `lockedByUserId` are re-read after
@@ -182,7 +188,7 @@ Ctrl+K (`Modules.Records.Application/Hotkeys/HotkeyRules.cs`); a new shortcut th
 
 **The command palette** (`web/src/layout/CommandPalette.tsx`, choices in `paletteItems.ts`) is the shell's: Ctrl+K, Cmd+K on a Mac,
 and the header's "Go to…" button. It offers only the entries of `visibleNavigation` and, for a typed number, the types with
-a `/by-number/{n}` route (add a type to `byNumberTypes` when its by-number route lands). An agency hotkey bound to the same key wins.
+a `/by-number/{n}` route (add a type to `byNumberTypes` when its by-number route lands), and the open record's sections (above). An agency hotkey bound to the same key wins.
 
 **Pickers** over server results are `SearchComboBox` (`web/src/components/SearchComboBox.tsx`): the screen owns the
 typed text and a query keyed on it (debounced with `components/useDebounced.ts`), the component owns the keyboard.
