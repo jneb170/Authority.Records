@@ -169,7 +169,7 @@ public sealed class SearchedRecordAuditLogTests : AuditLogOfRecordsHarness
             .. numbers.Select(n => Searched(first, AuditSubject.ByNumber(n.Key, n.Value))),
             .. numbers.Select(n => Logged(AuditKind.View, nameof(AuditKind.View), "Viewed" + n.Key, AuditSubject.ByNumber(n.Key, n.Value))),
         ];
-        // On a row of no agency, a platform administrator's, a number is the same record's: no two of a type share one in any agency. Such a row is never stamped.
+        // On a row of no agency, a platform administrator's, a number is the same record's: no two of a type share one in any agency. A row that names it by the number alone is never stamped.
         AuditLogReadModel OfNoAgency(AuditKind kind, string act, string request, params AuditSubject[] found) =>
             AuditLogReadModel.CreateAccess(Entry(kind, act, request, found) with { AgencyId = null }, "Custodian");
         AuditLogReadModel[] ofNoAgency =
@@ -186,6 +186,8 @@ public sealed class SearchedRecordAuditLogTests : AuditLogOfRecordsHarness
             var viewed = byNumber.Where(r => r.Category != AuditCategories.Search).Select(r => r.Id).ToList();
             Assert.Equal(viewed.Count, await db.AuditLogReadModels.Where(r => viewed.Contains(r.Id) && r.RestrictedRecordId != null)
                 .ExecuteUpdateAsync(u => u.SetProperty(r => r.RestrictedRecordId, (Guid?)null)));
+            var unstamped = ofNoAgency.Where(r => r.Category != AuditCategories.Search).Select(r => r.Id).ToList();
+            Assert.Equal(unstamped.Count, await db.AuditLogReadModels.IgnoreQueryFilters().CountAsync(r => unstamped.Contains(r.Id) && r.RestrictedRecordId == null));
         }
 
         AsReaderWithout(Permissions.RestrictedSealed);
