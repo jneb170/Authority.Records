@@ -406,7 +406,7 @@ internal static class AuditLogQueryExecutor
             var recordNumber = request.RecordNumber.Value;
             var subjectType = string.IsNullOrWhiteSpace(request.SubjectRecordType) ? null : request.SubjectRecordType;
             var records = await FindAggregateIdsByRecordNumberAsync(db, recordNumber, subjectType, access, cancellationToken);
-            // A sealed record's number is no record's to them. It finds the rows they typed it on, and none that names the record otherwise.
+            // A sealed record's number is no record's to them. It finds the rows that hold it, typed or as they were answered, and none that names the record by its id alone.
             records.RemoveAll(r => closed?.Ids.Contains(r.Id) == true);
             var aggregateIds = records.Select(r => r.Id).Distinct().ToList();
 

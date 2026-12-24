@@ -320,4 +320,33 @@ public sealed class OwnSealedRecordAuditLogTests : AuditLogOfRecordsHarness
         Assert.Equal(2, OfAsked(none).Count);
         Assert.Equal(OfAsked(none), OfAsked(closed));
     }
+
+    /// <summary>
+    /// That viewer links whatever record a row names, with no regard to who may open it: from before the seal, a view and a list that were
+    /// answered had a link and a number looked up, and have neither now.
+    /// </summary>
+    [Fact]
+    public async Task A_platform_administrators_own_view_from_before_the_seal_has_no_link_to_the_record()
+    {
+        AsReaderWithout(Permissions.RestrictedSealed);
+        var closed = await CreateIncidentAsync();
+        Assert.NotNull(await Send(new GetIncidentByIdQuery(closed)));
+        await Send(new GetIncidentsPageQuery());
+        async Task<List<AuditLogEntryDto>> TheirsAsync()
+        {
+            ActAs(Reader, Guid.Empty);
+            ActInRole(RoleNames.Super);
+            return (await Send(new GetSuperAuditLogsQuery(Asked(new(UserId: Reader))))).Items
+                .Where(r => r.AggregateId == closed && r.Category is nameof(AuditKind.View) or AuditCategories.List).OrderBy(r => r.Category).ToList();
+        }
+
+        var before = await TheirsAsync();
+        Assert.Equal(2, before.Count);
+        Assert.All(before, r => Assert.NotNull(r.NavigationUrl));
+        await SealAsync(AuditSubjects.Incident, closed);
+        await using var db = CreateDb();
+        var typed = await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.AggregateId == closed).ToDictionaryAsync(r => r.Id, r => r.RecordNumber);
+        Assert.Contains(before, r => r.RecordNumber != typed[r.Id]);
+        Assert.Equal(before.Select(r => r with { NavigationUrl = null, RecordNumber = typed[r.Id] }), await TheirsAsync());
+    }
 }
