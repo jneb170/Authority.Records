@@ -220,12 +220,13 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
 
     /// <summary>
     /// The try ends, true, when the other system has just this already, or refused just this: there is nothing to send. Never while a message
-    /// is unanswered, since the other system may have that one instead.
+    /// is unanswered, since the other system may have that one instead; and one that gave its place to a message they refused may be what they have still, so then
+    /// what they took before it goes again too.
     /// </summary>
     public bool EndIfNothingNew(string digest, DateTime nowUtc)
     {
         EnsureTrying();
-        if (PendingMessageId is not null || (digest != SentDigest && digest != RefusedDigest))
+        if (PendingMessageId is not null || (digest != RefusedDigest && (digest != SentDigest || UnansweredMessageId is not null)))
             return false;
         // What it refused, it still refuses: the state goes on saying so, in the other system's words unless a look or a try since then put others there.
         if (digest == RefusedDigest)

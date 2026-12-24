@@ -18,8 +18,12 @@ namespace Modules.Records.Application.Interfaces.References;
 public static class OutsideReferences
 {
     /// <summary>What <paramref name="said"/>, in <paramref name="message"/>, says of the arrest it names, when it was sent on the same connection.</summary>
+    /// <param name="again">
+    /// It came before in the same words. It may have been dropped then, of an arrest that takes it now, so it is looked at like any other; but what they said since of the same
+    /// moment is newer, whichever of the two comes last.
+    /// </param>
     public static async Task ApplyAsync(
-        IApplicationDbContext db, InterfaceMessage message, CustodyStatusSaid said, DateTime nowUtc, CancellationToken cancellationToken)
+        IApplicationDbContext db, InterfaceMessage message, CustodyStatusSaid said, bool again, DateTime nowUtc, CancellationToken cancellationToken)
     {
         var state = await db.InterfaceSendStates.IgnoreQueryFilters([QueryFilterNames.Agency])
             .SingleOrDefaultAsync(s => s.ConnectionId == message.ConnectionId && s.JurisdictionId == message.JurisdictionId && s.AgencyId == message.AgencyId
@@ -28,9 +32,9 @@ public static class OutsideReferences
         if (state is null)
             return;
         if (said.BookingNumber is { } number)
-            await SayAsync(db, state, InterfaceReferenceKind.BookingNumber, number, said.AsOfUtc, message.Id, nowUtc, cancellationToken);
+            await SayAsync(db, state, InterfaceReferenceKind.BookingNumber, number, said.AsOfUtc, message.Id, nowUtc, cancellationToken, again);
         if (said.Status is { } status)
-            await SayAsync(db, state, InterfaceReferenceKind.CustodyStatus, status, said.AsOfUtc, message.Id, nowUtc, cancellationToken);
+            await SayAsync(db, state, InterfaceReferenceKind.CustodyStatus, status, said.AsOfUtc, message.Id, nowUtc, cancellationToken, again);
     }
 
     /// <summary>
@@ -39,12 +43,13 @@ public static class OutsideReferences
     /// stays has the state forget what was sent, for the same reason: what they say is of that person until they have a message about the record as it is now.
     /// </summary>
     /// <param name="asOfUtc">
-    /// Since when it is so, by the other system; null for what comes in the answer to a message, which says no time. That is taken as now, and where it only repeats what is held, nothing
-    /// changes: a number they gave days ago is not news each time the record is corrected, and must not keep out what they said in between.
+    /// Since when it is so, by the other system; null for what comes in the answer to a message, which says no time. That is taken as now, but never where it only repeats what is held, nor in the
+    /// place of what they called in with: many a system answers each correction with the number it gave first, and that is no news.
     /// </param>
+    /// <param name="again">See <see cref="ApplyAsync"/>.</param>
     public static async Task SayAsync(
         IApplicationDbContext db, InterfaceSendState state, InterfaceReferenceKind kind, string value, DateTime? asOfUtc, Guid messageId, DateTime nowUtc,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool again = false)
     {
         // Nothing is added to a record that a court closed, nor to one that a restored backup brought back.
         const int closed = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder);
@@ -56,10 +61,19 @@ public static class OutsideReferences
                                        && r.RecordType == state.RecordType && r.RecordId == state.RecordId && r.Kind == kind, cancellationToken);
         if (held is null)
             db.InterfaceOutsideReferences.Add(InterfaceOutsideReference.Of(state, kind, value, asOfUtc ?? nowUtc, messageId, nowUtc));
-        else if ((asOfUtc is null && held.Value == value) || !held.Say(value, asOfUtc ?? nowUtc, messageId, nowUtc))
+        else if (again && asOfUtc <= held.AsOfUtc)
+            return;
+        else if (asOfUtc is null && (held.Value == value || await CalledInAsync(db, held, cancellationToken)))
+            return;
+        else if (!held.Say(value, asOfUtc ?? nowUtc, messageId, nowUtc))
             return;
         db.TouchConcurrencyToken(state);
     }
+
+    /// <summary>Whether what is held came in a message of theirs, not in the answer to one of ours.</summary>
+    private static Task<bool> CalledInAsync(IApplicationDbContext db, InterfaceOutsideReference held, CancellationToken cancellationToken) =>
+        db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .AnyAsync(m => m.Id == held.MessageId && m.ConnectionId == held.ConnectionId && m.JurisdictionId == held.JurisdictionId && m.AgencyId == held.AgencyId, cancellationToken);
 
     /// <summary>
     /// Whether the connection's jail has said that it took the person in, whatever became of them since. A booking number alone does not say so: many a jail gives one as the arrest

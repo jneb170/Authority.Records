@@ -253,6 +253,59 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
         Assert.Null(await StoredContentAsync(again.Id));
     }
 
+    /// <summary>
+    /// The words of a message that was dropped, once more: the arrest takes now what it did not then. The message ends as a repeat either way, since another outcome would say that the arrest
+    /// was closed to it.
+    /// </summary>
+    [Fact]
+    public async Task What_was_dropped_of_an_arrest_that_was_held_is_taken_when_the_jail_says_it_again()
+    {
+        var (connection, arrest) = await SentAsync("AR-26-0419");
+        Time.Advance(TimeSpan.FromSeconds(1)); // Later than the number in the jail's answer.
+        await SetMarksAsync(arrest, RecordRestrictions.HeldForCourtOrder);
+        var says = Says(arrest, number: "26-008812");
+        Assert.Equal(InterfaceMessageOutcome.Stored, (await CallsInAsync(connection, says)).Outcome);
+        Assert.StartsWith("BK-", Assert.Single(await StoredAsync()).Value);
+
+        await SetMarksAsync(arrest, RecordRestrictions.None);
+        Time.Advance(TimeSpan.FromSeconds(1));
+        var again = await CallsInAsync(connection, says);
+
+        Assert.Equal((InterfaceMessageOutcome.Duplicate, true), (again.Outcome, again.ContentClearedUtc is not null));
+        Assert.Equal(["26-008812", "in-custody"], (await StoredAsync()).Select(r => r.Value));
+    }
+
+    /// <summary>Of two of the same moment the one received later holds, and a repeat of the first is not received later: it was said before.</summary>
+    [Fact]
+    public async Task A_repeat_does_not_take_the_place_of_what_was_said_after_it_of_the_same_moment()
+    {
+        var (connection, arrest) = await SentAsync("AR-26-0420");
+        var first = Says(arrest);
+        var second = Says(arrest, "released");
+        await CallsInAsync(connection, first);
+        Time.Advance(TimeSpan.FromSeconds(1));
+        await CallsInAsync(connection, second);
+        Time.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.Equal(InterfaceMessageOutcome.Duplicate, (await CallsInAsync(connection, first)).Outcome);
+        Assert.Equal("released", Assert.Single(await StoredAsync(), r => r.Kind == InterfaceReferenceKind.CustodyStatus).Value);
+    }
+
+    /// <summary>The jail's answers give the number it made as the arrest first came; the one it called in with since is the person's, and a correction of the arrest does not bring the first back.</summary>
+    [Fact]
+    public async Task The_number_in_an_answer_does_not_take_the_place_of_one_the_jail_called_in_with()
+    {
+        var (connection, arrest) = await SentAsync("AR-26-0421");
+        Assert.StartsWith("BK-", Assert.Single(await StoredAsync()).Value);
+        await CallsInAsync(connection, Says(arrest, null, "26-008812"));
+
+        await CorrectAsync(arrest, 5);
+        await DeliverAsync();
+
+        Assert.Equal(2, Jail.Taken(connection.Id).Count);
+        Assert.Equal("26-008812", Assert.Single(await StoredAsync()).Value);
+    }
+
     // ---- The cancel message ----
 
     [Fact]
@@ -330,6 +383,42 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
         var line = (await LedgerAsync())[^1];
         Assert.Equal((InterfaceLedgerOutcome.Refused, "arrest-cancelled"), (line.Outcome, line.MessageTypeKey));
         Assert.Contains("booked the person already", (await StateAsync(connection, arrest))!.LastReason);
+
+        // Which arrest to call about is told to who may see a voided one, and to nobody else.
+        foreach (var (without, shown) in new (string[], string?)[] { ([], "AR-26-0412"), ([Permissions.ArrestDelete], null) })
+        {
+            ActWith(Permissions.Agency.Except(without).ToHashSet());
+            var told = (await Send(new GetInterfaceLedgerPageQuery())).Items.Single(l => l.Id == line.Id);
+            Assert.Equal((shown, shown is null), (told.RecordNumber, told.RecordNotShown));
+            var failed = await Send(new GetInterfaceDeliveryRecordsPageQuery(connection.Id));
+            Assert.Equal(shown is null ? [] : [shown], failed.Items.Select(r => r.RecordNumber));
+            Assert.Equal(shown is null, await Send(new GetInterfaceSentContentQuery((await LedgerAsync())[0].Id, RestrictableRecordTypes.Arrest, arrest)) is null);
+        }
+    }
+
+    /// <summary>
+    /// Cancelled once, put back, and the answer to that lost; then the jail refused a correction. It may have the arrest, so a second void is told to it, though the words are those of the
+    /// first.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_that_is_voided_again_is_cancelled_again_when_the_jail_may_have_it()
+    {
+        var (connection, arrest) = await SentAsync("AR-26-0422");
+        await Send(new SoftDeleteArrestCommand(arrest));
+        await DeliverAsync();
+        await Send(new RestoreArrestCommand(arrest));
+        Jail.AnswerNext(connection.Id, () => new HttpResponseMessage(System.Net.HttpStatusCode.RequestTimeout), takes: true);
+        await DeliverAsync();
+        Assert.False(Assert.Single(Jail.Arrests(connection.Id)).IsCancelled);
+        await CorrectAsync(arrest, 5);
+        Jail.AnswerNext(connection.Id, () => new HttpResponseMessage(System.Net.HttpStatusCode.UnprocessableEntity));
+        await DeliverAsync(TimeSpan.FromMinutes(30));
+
+        await Send(new SoftDeleteArrestCommand(arrest));
+        await DeliverAsync();
+
+        Assert.True(Assert.Single(Jail.Arrests(connection.Id)).IsCancelled);
+        Assert.Equal(InterfaceSendOutcome.Sent, (await StateAsync(connection, arrest))!.Outcome);
     }
 
     /// <summary>To tell a system that the order does not name that the arrest existed is itself a release (D23). And no other reason to hold an arrest back is told by a cancel message.</summary>
@@ -337,7 +426,11 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
     [InlineData("sealed", false)]
     [InlineData("held after a restore", false)]
     [InlineData("under an order", false)]
+    [InlineData("under a nondisclosure order", false)]
+    [InlineData("marked as under nondisclosure", false)]
     [InlineData("sensitive", false)]
+    [InlineData("a child's", false)]
+    [InlineData("of an age nobody knows", false)]
     [InlineData("nothing", true)]
     public async Task An_arrest_that_anything_else_holds_back_is_never_cancelled(string mark, bool cancelled)
     {
@@ -359,6 +452,20 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
                 await LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, arrest);
                 ActWith(null);
                 break;
+            case "under a nondisclosure order":
+                await LogOrderAsync(CourtOrderKinds.TexasNondisclosure, CourtOrders.Restrict, arrest);
+                ActWith(null);
+                break;
+            case "marked as under nondisclosure":
+                await MarkAsync(arrest, RecordRestrictions.Nondisclosed);
+                break;
+            // Sent as an adult's; what the arrest says of the person's age was put right since.
+            case "a child's":
+                await BornAsync(arrest, new DateTime(2011, 6, 1));
+                break;
+            case "of an age nobody knows":
+                await BornAsync(arrest, null);
+                break;
         }
         await using (var db = CreateDb())
         {
@@ -372,6 +479,29 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
         Assert.Equal(cancelled, Assert.Single(Jail.Arrests(connection.Id)).IsCancelled);
         Assert.Equal(cancelled ? 2 : 1, Jail.Taken(connection.Id).Count);
         Assert.Equal(cancelled ? 0 : 1, (await LedgerAsync()).Count(l => l is { Outcome: InterfaceLedgerOutcome.Withheld, SentBefore: true }));
+    }
+
+    private async Task BornAsync(Guid arrest, DateTime? on)
+    {
+        await using var db = CreateDb();
+        Assert.Equal(1, await db.ArrestNameSnapshots.IgnoreQueryFilters().Where(s => s.ArrestId == arrest).ExecuteUpdateAsync(s => s.SetProperty(x => x.DateOfBirth, on)));
+    }
+
+    /// <summary>The jail books the person while the cancel message is being made: the void is looked at again, and nobody tells the jail that nobody is coming.</summary>
+    [Fact]
+    public async Task A_custody_status_that_comes_just_before_the_cancel_goes_stops_it()
+    {
+        var (connection, arrest) = await SentAsync("AR-26-0418");
+        await Send(new SoftDeleteArrestCommand(arrest));
+        AfterDeciding = () => CallsInAsync(connection, Says(arrest));
+        await DeliverAsync();
+        await DeliverAsync();
+
+        Assert.Null(AfterDeciding);
+        Assert.Equal("in-custody", Assert.Single(await StoredAsync(), r => r.Kind == InterfaceReferenceKind.CustodyStatus).Value);
+        Assert.False(Assert.Single(Jail.Arrests(connection.Id)).IsCancelled);
+        Assert.Single(Jail.Taken(connection.Id));
+        Assert.DoesNotContain(await LedgerAsync(), l => l.MessageTypeKey == "arrest-cancelled");
     }
 
     [Fact]

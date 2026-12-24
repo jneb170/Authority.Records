@@ -329,14 +329,7 @@ public sealed class InboundMessageWorker(
                                            && m.AgencyId == connection.AgencyId && m.MessageTypeKey == type.Key
                                            && m.MessageTypeVersion == type.Version && m.Status == InterfaceMappingStatus.Live, cancellationToken);
 
-        // A custody status with the same time and the same words says nothing new, whatever was held or came since.
-        if (earlier is { Outcome: InterfaceMessageOutcome.Stored } && type.Key == CustodyStatusMessage.Key)
-        {
-            message.MarkDuplicateOf(earlier.Id, Now);
-            return true;
-        }
-
-        if (earlier is { Outcome: InterfaceMessageOutcome.Stored or InterfaceMessageOutcome.Suggested } && earlier.MappingVersion == mapping?.Number
+        if (type.Key != CustodyStatusMessage.Key && earlier is { Outcome: InterfaceMessageOutcome.Stored or InterfaceMessageOutcome.Suggested } && earlier.MappingVersion == mapping?.Number
             && !await AnsweredSinceAsync(db, connection, earlier.ProcessedUtc, cancellationToken)
             && await CallForServiceWriter.StandsAsLeftByAsync(db, message, earlier.Id, cancellationToken))
         {
@@ -392,9 +385,12 @@ public sealed class InboundMessageWorker(
             }
             else
             {
-                await OutsideReferences.ApplyAsync(db, message, said, Now, cancellationToken);
+                // The same words again are looked at too: the arrest may take now what it did not then. Told as a repeat all the same, since another outcome would say that it was so.
+                var again = earlier is { Outcome: InterfaceMessageOutcome.Stored };
+                await OutsideReferences.ApplyAsync(db, message, said, again, Now, cancellationToken);
                 // Stored, whether or not the arrest is one we hold and whether or not it was newer: any other outcome would tell which (OutsideReferences).
-                message.Complete(InterfaceMessageOutcome.Stored, reading.Summary(), null, Now);
+                if (!SameAsEarlier(InterfaceMessageOutcome.Stored, InterfaceHeldCause.None, null))
+                    message.Complete(InterfaceMessageOutcome.Stored, reading.Summary(), null, Now);
             }
             return true;
         }

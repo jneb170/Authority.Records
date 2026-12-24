@@ -142,6 +142,30 @@ public class InterfaceSendStateTests
         Assert.Equal((true, 3L), (back.IsNew, back.Sequence));
     }
 
+    /// <summary>They took the first, never answered the second and refused the third: they may have the second still, so the first goes again (1G.0 PR 13b).</summary>
+    [Fact]
+    public void What_was_sent_before_an_unanswered_message_is_sent_again_also_when_one_after_it_was_refused()
+    {
+        Try("a", Start.AddMinutes(1));
+        _state.Delivered(1, null, Start.AddMinutes(1));
+        _state.Raise(Start.AddMinutes(2));
+        Try("b", Start.AddMinutes(3));
+        _state.TryFailed(InterfaceFailureCause.TimedOut, "Too late.", Tries, TimeSpan.Zero, Start.AddMinutes(3));
+        _state.Raise(Start.AddMinutes(4));
+        Try("c", Start.AddMinutes(5));
+        _state.Refused("It wants a date of birth.", Start.AddMinutes(5));
+
+        _state.Raise(Start.AddMinutes(6));
+        var back = Try("a", Start.AddMinutes(7));
+        Assert.Equal((true, 4L), (back.IsNew, back.Sequence));
+        _state.Delivered(1, null, Start.AddMinutes(7));
+
+        // Answered, so that is what they have, and it goes no more.
+        _state.Raise(Start.AddMinutes(8));
+        Assert.True(_state.Claim(Tries, Start.AddMinutes(9)));
+        Assert.True(_state.EndIfNothingNew("a", Start.AddMinutes(9)));
+    }
+
     [Fact]
     public void The_tries_run_out_and_a_change_of_the_record_starts_them_again()
     {
