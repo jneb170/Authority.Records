@@ -61,7 +61,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 | `Persistence/LocationMatchKeysBackfill.cs` | | `RunAsync`, `ReadAsync`, `WriteBatchAsync`, `WriteAsync` | Once per start, after the coordinates: every location's keys worked out again, and only what differs written, the first place name's row and the read model with it (by the keys of what each read-model row says). |
 | `Api/LocationApiEndpoints.cs` | 30-202 | `MapLocationApi` (30), `ListAsync` (101), `CreateAsync` (128), `SaveAsync` (143), `Locked` (177), `LocationListParameters` (193) | Routes to 80 (`GET /locations/{id}/organizations`, roadmap 1.13 D16, among them); then thin handlers, writes under the lock. |
 | `Api/ApiContracts.cs` | 474-671 | `LocationSearchRequest` (474), `LocationRequest` (535), `UpdateLocationRequest` (609), `ToSaveCommand` (651), `HasFieldsOfAWholeSave` (665) | The bodies. |
-| `Demo/DemoDataset.cs` | 499-679 | `Places` (510), `RelocateLegacyPlacesAsync` (580) | Seeded places, with source `Geocoder`; old rows found by their point. `CreateLocationAsync` (1074). |
+| `Demo/DemoDataset.cs` | 503-683 | `Places` (514), `RelocateLegacyPlacesAsync` (584) | Seeded places, with source `Geocoder`; old rows found by their point. `CreateLocationAsync` (1078). |
 
 The server makes no call to Google (the Places client went with the test-data page, classic retirement A3).
 

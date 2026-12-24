@@ -150,7 +150,7 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
         foreach (var key in (await KeysAsync(admin, live)).Where(k => k.CanRevoke))
             await host.SendAsAsync(admin, new RevokeInterfaceKeyCommand(live, key.Id));
         Assert.Equal(0, await SimulateAsync());
-        Assert.Null(host.Services.GetRequiredService<NorthlineCadKeys>().For(live, InterfaceKeyMode.Live));
+        Assert.Null(host.Services.GetRequiredService<SimulatedSystemKeys>().For(live, InterfaceKeyMode.Live));
         await StartAgainAsync();
         Assert.Equal(0, await SimulateAsync());
         Assert.DoesNotContain(await KeysAsync(admin, live), k => k.Works);
@@ -161,7 +161,7 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
         // Another connector's key is never the simulator's to hold.
         var bench = await host.SendAsAsync(admin, new CreateInterfaceConnectionCommand("loopback", "Test bench"));
         await host.SendAsAsync(admin, new MakeInterfaceKeyCommand(bench, InterfaceKeyMode.Test));
-        Assert.Null(host.Services.GetRequiredService<NorthlineCadKeys>().For(bench, InterfaceKeyMode.Test));
+        Assert.Null(host.Services.GetRequiredService<SimulatedSystemKeys>().For(bench, InterfaceKeyMode.Test));
 
         // With the module off nothing is sent, however little waits.
         await AnswerAllAsync(live);
@@ -181,7 +181,7 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
         await ForgetAsync(agencyId);
         await StartWithModuleOffAsync();
         Assert.Contains(Permissions.InterfaceRead, await SupervisorPermissionsAsync(agencyId));
-        Assert.Empty(await InScopeAsync(db => db.InterfaceConnections.IgnoreQueryFilters().Where(c => c.AgencyId == agencyId).ToListAsync()));
+        Assert.Empty(await InScopeAsync(db => db.InterfaceConnections.IgnoreQueryFilters().Where(c => c.AgencyId == agencyId && c.ConnectorKey == NorthlineCadConnector.ConnectorKey).ToListAsync()));
         Assert.Contains(host.Logs.Warnings, w => w.Contains("interfaces module is switched off", StringComparison.Ordinal));
         await DeactivateAsync(DemoOfficers.Ramirez);
         await StartAgainAsync();
@@ -195,14 +195,16 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
         // An answer that takes longer than the simulator waits is a cancelled call to it: it goes on to the next connection, and its
         // pass ends as any other, so it looks again. Last, for what it logs is a warning about the dispatch system.
         var slow = new Slow();
-        using var line = new NorthlineCadLine(slow, () => new Uri("https://localhost"));
+        using var line = new SimulatedSystemLine(slow, () => new Uri("https://localhost"));
         Assert.Equal(0, await ActivatorUtilities.CreateInstance<NorthlineCadSimulator>(host.Services, line).RunOnceAsync(CancellationToken.None));
         Assert.Equal(2, slow.Calls);
     }
 
     private async Task AssertSetUpAsync(TestAccount admin, Guid agencyId)
     {
-        var connections = await host.SendAsAsync(admin, new GetInterfaceConnectionsQuery(IncludeRetired: true));
+        // The jail's is DemoCountyJailTests'.
+        var connections = (await host.SendAsAsync(admin, new GetInterfaceConnectionsQuery(IncludeRetired: true)))
+            .Where(c => c.ConnectorKey != CountyJailConnector.ConnectorKey).ToList();
         Assert.Equal([(DemoInterfaces.LiveName, InterfaceConnectionStatus.Live), (DemoInterfaces.TrialName, InterfaceConnectionStatus.Test)],
             connections.OrderBy(c => c.Name, StringComparer.Ordinal).Select(c => (c.Name, c.Status)));
         foreach (var connection in connections)
@@ -235,7 +237,7 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
 
     private void ForgetKeys(params Guid[] connections)
     {
-        var held = host.Services.GetRequiredService<NorthlineCadKeys>();
+        var held = host.Services.GetRequiredService<SimulatedSystemKeys>();
         foreach (var connection in connections)
             foreach (var mode in Enum.GetValues<InterfaceKeyMode>())
                 if (held.For(connection, mode) is { } key)
@@ -272,14 +274,14 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
     private async Task<long> VersionAsync(TestAccount admin, Guid connectionId) =>
         (await host.SendAsAsync(admin, new GetInterfaceConnectionQuery(connectionId))).Version;
 
-    /// <summary>Makes the database as one seeded before this: no connection (what they received stays, naming nothing), no permission.</summary>
+    /// <summary>Makes the database as one seeded before this: no connection to it (what they received stays, naming nothing), no permission.</summary>
     private async Task ForgetAsync(Guid agencyId)
     {
         await InScopeAsync(async db =>
         {
             await db.Database.OpenConnectionAsync(); // the pragma is the open connection's
             await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF");
-            await db.InterfaceConnections.IgnoreQueryFilters().Where(c => c.AgencyId == agencyId).ExecuteDeleteAsync();
+            await db.InterfaceConnections.IgnoreQueryFilters().Where(c => c.AgencyId == agencyId && c.ConnectorKey != CountyJailConnector.ConnectorKey).ExecuteDeleteAsync();
             await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = ON");
             var without = string.Join(AgencyRole.Separator, (await SupervisorPermissionsAsync(agencyId))
                 .Where(p => p != Permissions.InterfaceRead && p != Permissions.InterfaceReview && p != Permissions.InterfaceAudit).Order(StringComparer.Ordinal));
@@ -358,7 +360,7 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
             builder.ConfigureTestServices(services =>
             {
                 services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Time));
-                services.Replace(ServiceDescriptor.Singleton(_ => new NorthlineCadLine(
+                services.Replace(ServiceDescriptor.Singleton(_ => new SimulatedSystemLine(
                     Server.CreateHandler(http => http.Connection.RemoteIpAddress = IPAddress.Loopback), () => new Uri("https://localhost"))));
             });
         }
