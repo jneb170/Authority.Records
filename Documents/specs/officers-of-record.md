@@ -127,7 +127,8 @@ As built:
   officer must hold `arrest.write` and, on a restricted arrest, already qualify for it (`officers.arresting.cannot-act`,
   D21). An arrest's juvenile flag follows its date, its arrestee (and the birth date in its snapshot) and its linked
   reports, so a save that changes any of those names no other user the arresting officer
-  (`officers.arresting.date-changed`), whoever they are. A first copy of the same arrestee (an older arrest with none)
+  (`officers.arresting.date-changed`), whoever they are; nor does one that chooses another primary incident, linked already
+  or not, so that the answer does not tell of a hidden one it keeps the arrest on (the 1.27 follow-up of 24 December). A first copy of the same arrestee (an older arrest with none)
   is no change when its birth date is the name's, which the rule reads already; that is asked only for a user who may
   read the name, so for anyone else a first copy with a birth date counts as a change. `GET /api/v1/arrests/officer-choices`
   (`GetArrestOfficerChoicesQuery`, `arrest.write`) lists the agency's people with `canReport` meaning "may be the

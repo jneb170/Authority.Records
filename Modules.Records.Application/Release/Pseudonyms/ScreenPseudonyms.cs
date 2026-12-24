@@ -363,6 +363,11 @@ internal sealed partial class ScreenPseudonyms
             : titles.ToDictionary(t => t.Key, t => screens.For(incidentsOf.GetValueOrDefault(t.Key, [])).Text(t.Value) ?? t.Value);
     }
 
+    /// <summary><see cref="TitlesAsync"/> for one narrative, whose title a refusal quotes.</summary>
+    public static async Task<string> TitleAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid narrativeId, string title, CancellationToken cancellationToken) =>
+        (await TitlesAsync(db, user, new Dictionary<Guid, string> { [narrativeId] = title }, cancellationToken))[narrativeId];
+
     /// <summary>
     /// <see cref="IncidentsOfNarrativeAsync"/> for several narratives at once, so a list screens each by every record it
     /// is on, as its save does.

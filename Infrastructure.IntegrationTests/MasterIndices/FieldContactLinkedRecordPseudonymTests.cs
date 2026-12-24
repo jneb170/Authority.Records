@@ -23,6 +23,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -543,6 +544,28 @@ public sealed class FieldContactLinkedRecordPseudonymTests : FieldContactHarness
         await SavePageAsync();
         AsReader();
         Assert.Equal((Guid?)held.Victim, (await ViewAsync(held.Contact)).Persons[0].NameId);
+    }
+
+    /// <summary>
+    /// A refusal would tell one who cannot see that primary incident that there is one and that it protects a victim. The arrest stays on it by
+    /// a link instead (roadmap 1.27), so the contact goes on hiding them.
+    /// </summary>
+    [Fact]
+    public async Task A_hidden_primary_incident_put_aside_goes_on_hiding_the_victim()
+    {
+        var held = await CaseAsync(Arrest, primary: true);
+        // Only a draft can be deleted.
+        await using (var draft = CreateDb())
+            await draft.Incidents.Where(i => i.Id == held.Incident).ExecuteUpdateAsync(i => i.SetProperty(x => x.Status, RecordStatus.Draft));
+        await Send(new SoftDeleteIncidentCommand(held.Incident));
+        var another = await CreateIncidentAsync();
+
+        AsReader(Permissions.IncidentDelete);
+        await TakeOffByPageAsync(Arrest, held.Record, held.Incident, another);
+        Assert.True(await IsOnAsync(held.Record, held.Incident));
+        var shown = await ViewAsync(held.Contact);
+        Assert.True(shown.Persons[0].NameWithheld);
+        TellsOfNobody(held, shown);
     }
 
     [Theory]
