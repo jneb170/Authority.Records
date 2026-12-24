@@ -22,9 +22,10 @@ export async function setUp(page: Page, connector: string, name: string) {
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 }
 
-export async function answer(page: Page, press: string, question: string) {
+/** Presses a button and says yes to its question, whose own button has the same words unless `confirm` gives others. */
+export async function answer(page: Page, press: string, question: string, confirm = press) {
   await page.getByRole('button', { name: press, exact: true }).click();
-  await page.getByRole('alertdialog', { name: question }).getByRole('button', { name: press, exact: true }).click();
+  await page.getByRole('alertdialog', { name: question }).getByRole('button', { name: confirm, exact: true }).click();
 }
 
 export async function retire(page: Page, name: string) {

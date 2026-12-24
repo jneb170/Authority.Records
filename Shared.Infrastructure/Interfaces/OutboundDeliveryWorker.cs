@@ -147,6 +147,7 @@ public sealed class OutboundDeliveryWorker(
             watch.AllHeldUp(Now);
             return 0;
         }
+        watch.NoLongerAllHeldUp();
         List<Served> connections;
         try
         {

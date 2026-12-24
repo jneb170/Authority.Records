@@ -20,7 +20,8 @@ namespace Modules.Records.Application.Interfaces.Connections;
 // every change as administration, always recorded (CJIS AC-2(4)).
 
 /// <summary>A message type a connector reads or writes (D1).</summary>
-public sealed record InterfaceMessageTypeDto(string Key, int Version, InterfaceDirection Direction, string Name, string Description);
+/// <param name="SentByRule">A rule of the agency's says whether and when it is sent (PR 12b).</param>
+public sealed record InterfaceMessageTypeDto(string Key, int Version, InterfaceDirection Direction, string Name, string Description, bool SentByRule);
 
 /// <summary>
 /// A connector the agency may set up (D1, D6), as the catalog shows it. <paramref name="CanGoLive"/> is false for a
@@ -310,7 +311,7 @@ internal static class InterfaceConnectionRules
     {
         var d = connector.Descriptor;
         return new InterfaceConnectorDto(d.Key, d.Name, d.Description, d.SystemKind, d.Direction,
-            d.MessageTypes.Select(t => new InterfaceMessageTypeDto(t.Key, t.Version, t.Direction, t.Name, t.Description)).ToList(),
+            d.MessageTypes.Select(t => new InterfaceMessageTypeDto(t.Key, t.Version, t.Direction, t.Name, t.Description, t.SentByRule)).ToList(),
             d.Transport, d.DestinationKind, InterfaceKindLabels.Of(d.DestinationKind), d.State, d.ReachesRealSystem, d.NeedsAgreement,
             CanGoLive: !d.ReachesRealSystem || liveTraffic, d.Maximum.Description, d.Mapped, d.TakesKeys, d.NeedsKey, d.SignsRequests);
     }

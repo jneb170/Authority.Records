@@ -24,6 +24,7 @@ using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
 using Modules.Records.Application.Arrests.Review;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Tracking;
+using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
@@ -178,6 +179,13 @@ public static class ArrestApiEndpoints
             .WithDescription("labels holds the agency's state's names for them. chargeNumbers is null without charge.read. sameNumber lists other "
                 + "arrests you may see with the same state tracking number: one arrest has one, so it is worth a look. saidByOthers is what connected systems, "
                 + "such as the jail's, say of the arrest, each with its source: it is never copied into the arrest's own numbers.");
+        arrests.MapGet("/{id:guid}/sending", GetSendingAsync).Produces<ArrestSendingDto>()
+            .WithSummary("Where the agency's live rules send the arrest, and what stands in the way")
+            .WithDescription("One entry for each connected system, such as a jail's, that a live rule sends arrests such as this one to: it Goes (and goes again when "
+                + "it changes), Waits for what needs lists, or is HeldBack for reasons. Empty when no rule is for it: nothing is connected, or the person was not "
+                + "taken to a jail. It states the rules, never what became of this arrest: whether it was sent, waits or failed is not told here. "
+                + "courtOrdersLeftOut is true, on every arrest, for a reader to whom an order can hold one back without this saying so. stopped: nothing goes to that "
+                + "system now, whatever the record.");
         arrests.MapPut("/{id:guid}/tracking", SaveTrackingAsync).Produces<ArrestTrackingDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record the arrest's booking and state numbers (needs no lock, and changes no approval)")
             .WithDescription("The numbers come from the jail or the Livescan station, often after the report is approved or closed, so they are not "
@@ -424,6 +432,12 @@ public static class ArrestApiEndpoints
         await sender.Send(new GetArrestByIdQuery(id), ct) is null || await sender.Send(new GetArrestTrackingQuery(id), ct) is not { } numbers
             ? ApiProblems.NotFound("arrest")
             : TypedResults.Ok(numbers);
+
+    private static async Task<IResult> GetSendingAsync(Guid id, ISender sender, CancellationToken ct) =>
+        // The arrest first, as for its numbers.
+        await sender.Send(new GetArrestByIdQuery(id), ct) is null || await sender.Send(new GetArrestSendingQuery(id), ct) is not { } sending
+            ? ApiProblems.NotFound("arrest")
+            : TypedResults.Ok(sending);
 
     private static Task<IResult> SaveTrackingAsync(Guid id, ArrestTrackingRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.ChangeAsync(request.ToCommand(id), Locked(id, sender), c => sender.Send(new GetArrestTrackingQuery(id), c), sender, users, user, ct);

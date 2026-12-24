@@ -1,12 +1,23 @@
 // What every interface screen shows the same way (the owner's note "Status, test mode and withheld data"): a connection's
 // status as a word, a shape and a colour, in that order of importance; which way data goes and with whom; and the
 // test-mode banner, which sits above the page's heading and cannot be closed. Violet is test mode's alone: the banner's and the Testing mark's.
-import { Archive, ArrowDownRight, ArrowUpDown, ArrowUpRight, Circle, CircleDashed, Diamond, Pause } from 'lucide-react';
+import {
+  Archive,
+  ArrowDownRight,
+  ArrowUpDown,
+  ArrowUpRight,
+  Circle,
+  CircleDashed,
+  Diamond,
+  Pause,
+  PowerOff,
+} from 'lucide-react';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import type { Connection, ConnectionStatus, Direction } from './api';
 import { directionLabels, directionText, inTestMode, statusLabels } from './labels';
 import type { MappingStatus } from './mappingApi';
+import type { RuleStatus } from './rules';
 import styles from './interfaces.module.css';
 
 const statusIcons = { Setup: CircleDashed, Test: Diamond, Live: Circle, Paused: Pause, Retired: Archive } as const;
@@ -29,15 +40,19 @@ export function ConnectionStatusMark({ status }: { status: ConnectionStatus }) {
   );
 }
 
-const versionMarks: Record<MappingStatus, [label: string, style: string | undefined, icon: typeof Circle]> = {
+const versionMarks: Record<
+  MappingStatus | RuleStatus,
+  [label: string, style: string | undefined, icon: typeof Circle]
+> = {
   Draft: ['Draft', styles.setup, CircleDashed],
   Live: ['Live', styles.live, Circle],
   Earlier: ['Earlier', styles.retired, Archive],
   Discarded: ['Discarded', styles.retired, Archive],
+  TurnedOff: ['Turned off', styles.retired, PowerOff],
 };
 
-/** Where a version of a mapping stands, shown as a connection's status is. */
-export function VersionMark({ status }: { status: MappingStatus }) {
+/** Where a version of a mapping or a rule stands, shown as a connection's status is. */
+export function VersionMark({ status }: { status: MappingStatus | RuleStatus }) {
   const [label, style, Icon] = versionMarks[status];
   return (
     <span className={`${styles.mark} ${style}`}>
