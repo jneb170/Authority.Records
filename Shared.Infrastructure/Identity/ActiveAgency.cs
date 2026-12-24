@@ -66,6 +66,26 @@ public static class ActiveAgencyPermissions
     public static IReadOnlyList<string> RolesOf(IUserAgencyRoles userRoles, ClaimsPrincipal? user, Guid activeAgencyId) =>
         user?.Identity?.IsAuthenticated == true ? userRoles.RolesOf(activeAgencyId, UserIdOf(user)) : [];
 
+    /// <summary>As <see cref="RolesOf"/>, the roles they hold on every day from today on (<see cref="IUserAgencyRoles.RolesForGood"/>).</summary>
+    public static IReadOnlyList<string> RolesForGood(IUserAgencyRoles userRoles, ClaimsPrincipal? user, Guid activeAgencyId) =>
+        user?.Identity?.IsAuthenticated == true ? userRoles.RolesForGood(activeAgencyId, UserIdOf(user)) : [];
+
+    /// <summary>As <see cref="RolesOf"/>, the roles they hold today or later (<see cref="IUserAgencyRoles.RolesNowOrLater"/>).</summary>
+    public static IReadOnlyList<string> RolesNowOrLater(IUserAgencyRoles userRoles, ClaimsPrincipal? user, Guid activeAgencyId) =>
+        user?.Identity?.IsAuthenticated == true ? userRoles.RolesNowOrLater(activeAgencyId, UserIdOf(user)) : [];
+
+    /// <summary>
+    /// As <see cref="ScopeOf"/>, by the roles they hold for good. A jurisdiction-level permission has no dates: it stays with the
+    /// sign-in's own roles.
+    /// </summary>
+    public static PermissionScope? ScopeForGood(
+        IAgencyRolePermissions roles, IUserAgencyRoles userRoles, ClaimsPrincipal user, Guid activeAgencyId, string permission) =>
+        MayHold(activeAgencyId, HomeAgencyOf(user), permission)
+            ? roles.ScopeOfForUser(
+                activeAgencyId, HomeAgencyOf(user), UserIdOf(user), permission,
+                Permissions.IsJurisdictionLevel(permission) ? user.IsInRole : RolesForGood(userRoles, user, activeAgencyId).Contains)
+            : null;
+
     /// <summary>
     /// The user's own agency (their <c>agency</c> claim); <see cref="Guid.Empty"/> when they have none. It decides a
     /// jurisdiction-level permission, and whether a session in no agency may hold an agency-level one (D10).

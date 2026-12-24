@@ -86,8 +86,8 @@ public static class UserApiEndpoints
             .WithDescription("In your jurisdiction, with a primaryAgencyId and agencyIds of your own agencies and at least one role. "
                 + "The application generates the password: temporaryPassword is in this answer only, never in a later read, so show "
                 + "it to the administrator now. The user replaces it at the first sign-in, within 7 days. 403 forbidden for an agency "
-                + "that is not yours, or a role whose permissions you do not hold in each of the user's agencies (the message says "
-                + "which); 400 for a missing field, an unknown role (roles) or an e-mail address already in use (email); 503 "
+                + "that is not yours, or a role whose permissions you do not hold for good, not until a date, in each of the user's "
+                + "agencies (the message says which); 400 for a missing field, an unknown role (roles) or an e-mail address already in use (email); 503 "
                 + "audit-unavailable when restricted access given could not be recorded first.");
 
         users.MapPut("/{id:guid}", UpdateAsync)
@@ -98,10 +98,13 @@ public static class UserApiEndpoints
                 + "a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more "
                 + "than you hold, or 403 DemoAccount for deactivating a demo account or changing its e-mail address or its roles while "
                 + "the demo runs. Deactivating is refused (403 forbidden) for your own account and for a user whose roles grant more "
-                + "than you hold in their agencies, and so is reactivating such a user. The roles are given and taken away as "
+                + "than you hold in their agencies, and so is reactivating such a user; reactivating somebody whose roles hold admin.users or "
+                + "admin.roles, or changing their e-mail, also needs what they grant held for good, not until a date. Taking an agency away is refused "
+                + "(403 forbidden) when the user's roles there, one that starts on a later day included, grant more than you hold there; "
+                + "the roles given to them there for dates end with it, and joining again gives none back. The roles are given and taken away as "
                 + "PUT /users/{id}/roles does, checked with the rest before anything "
-                + "is saved: 409 last-administrator when taking a role away or deactivating would leave one of the user's agencies "
-                + "with no administrator. A change of roles, agencies or active ends "
+                + "is saved: 409 last-administrator when taking a role or an agency away or deactivating would leave one of the "
+                + "user's agencies with no administrator who holds the role for good. A change of roles, agencies or active ends "
                 + "the user's sessions. 404 as for GET.");
 
         users.MapPut("/{id:guid}/roles", SetRolesAsync)
@@ -109,8 +112,8 @@ public static class UserApiEndpoints
             .WithSummary("Set a user's roles")
             .WithDescription("Every role replaced: send the whole list (at least one). A role is global to the user while what it "
                 + "grants is each agency's, so a role added is a grant in each of the user's agencies: refused (403 forbidden, the "
-                + "message says which) unless you hold admin.users and every permission it grants, at a scope as wide, in each of "
-                + "them; and for your own roles. Restricted access you do not hold may be given: it is recorded first, as a warning "
+                + "message says which) unless you hold admin.users and, for good and not until a date, every permission it grants, "
+                + "at a scope as wide, in each of them; and for your own roles. Restricted access you do not hold may be given: it is recorded first, as a warning "
                 + "(503 audit-unavailable when it could not be, and nothing changes). Taking a role away is refused (403 forbidden) "
                 + "from a user whose roles grant, in any of their agencies, a permission you do not hold there or who belongs to an "
                 + "agency where you do not hold admin.users (restricted access aside), and when it would leave one of the user's "
@@ -124,7 +127,8 @@ public static class UserApiEndpoints
             .WithDescription("The user is signed out everywhere and sets their own password at the next sign-in, within 7 days. "
                 + "temporaryPassword is in this answer only. 403 own-password-reset for your own account (change it on "
                 + "setPasswordPath, /account/set-password, which checks your current password); 403 DemoAccount for a demo account "
-                + "while the demo runs; 403 forbidden for a user whose roles grant more than you hold. 404 as for GET.");
+                + "while the demo runs; 403 forbidden for a user whose roles grant more than you hold (for good, not until a date, when "
+                + "they hold admin.users or admin.roles). 404 as for GET.");
 
         users.MapPost("/{id:guid}/unlock", async (Guid id, ISender sender, CancellationToken ct) =>
             {
@@ -142,7 +146,8 @@ public static class UserApiEndpoints
             .WithSummary("Turn off a user's authenticator app, for a lost or replaced phone")
             .WithDescription("Its key and recovery codes stop working and the user's sessions end; at the next sign-in they choose a "
                 + "new password and set up a new app. 403 own-authenticator-reset for your own account (reset it on mfaPath, "
-                + "/account/mfa, which checks your second factor); 403 forbidden for a user whose roles grant more than you hold, or "
+                + "/account/mfa, which checks your second factor); 403 forbidden for a user whose roles grant more than you hold (as "
+                + "for the password), or "
                 + "403 DemoAccount for a demo account while the demo runs. 404 as for GET.");
 
         users.MapGet("/{id:guid}/narrative-templates", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetUserNarrativeTemplatesQuery(id), ct))

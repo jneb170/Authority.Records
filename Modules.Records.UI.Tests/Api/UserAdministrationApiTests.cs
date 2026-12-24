@@ -928,6 +928,7 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
         // with, and a visitor's are what the visit was given.
         var agency = Guid.NewGuid();
         await host.EnsureAgencyAsync(agency, name: "Demo Roles Police", code: "DRP");
+        var today = await host.AgencyTodayAsync(agency);
         var administrator = await host.CreateUserAsync(RoleNames.Admin, agency);
         using var admin = await host.SignedInAsync(administrator);
         var visitor = await host.CreateUserAsync(RoleNames.Officer, agency, demoVisitor: true);
@@ -949,6 +950,9 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
             {
                 () => admin.PutAsync($"/api/v1/users/{id}/roles", new { roles = given }),
                 () => admin.PutAsync($"/api/v1/users/{id}", Body(current, agency, isActive: true, roles: given)),
+                // Nor given one for dates (roadmap 1.3R PR 5b).
+                () => admin.PostAsync($"/api/v1/personnel/{id}/roles",
+                    new { role = given[^1], startsOn = today, endsOn = today, confirmRestrictedAccess = true }),
             };
             if (held.Length > 1)
             {
@@ -964,7 +968,7 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
 
             // Each refusal is recorded as one, naming the account, and changed nothing, the update's other fields included.
             var refusals = (await host.AuditRowsOfAsync(administrator.UserId))
-                .Where(r => r.AggregateId == id && r.RequestName is "SetUserRolesCommand" or "UpdateUserAccountCommand")
+                .Where(r => r.AggregateId == id && r.RequestName is "SetUserRolesCommand" or "UpdateUserAccountCommand" or "AssignRoleCommand")
                 .ToList();
             Assert.Equal(changes.Count, refusals.Count);
             Assert.All(refusals, r => Assert.Equal(AuditOutcomes.Denied, r.Outcome));

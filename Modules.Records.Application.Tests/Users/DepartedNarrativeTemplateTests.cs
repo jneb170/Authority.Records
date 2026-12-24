@@ -29,10 +29,10 @@ public sealed class DepartedNarrativeTemplateTests
     }
 
     private static Task<UserNarrativeTemplatesDto> Read(UserAdministrationFakes f) =>
-        new GetUserNarrativeTemplatesHandler(f.Users, f.Roles, f.Permissions, f.Templates).Handle(new GetUserNarrativeTemplatesQuery(Target), default);
+        new GetUserNarrativeTemplatesHandler(f.Users, f.Roles, f.Permissions, f.Days, f.Templates).Handle(new GetUserNarrativeTemplatesQuery(Target), default);
 
     private static Task Delete(UserAdministrationFakes f) =>
-        new DeleteUserNarrativeTemplatesHandler(f.Users, f.Roles, f.Assignment(), f.Permissions, f.Templates)
+        new DeleteUserNarrativeTemplatesHandler(f.Users, f.Roles, f.Assignment(), f.Permissions, f.Days, f.Templates)
             .Handle(new DeleteUserNarrativeTemplatesCommand(Target), default);
 
     [Theory]

@@ -10,6 +10,7 @@ using Modules.Records.Application.Roles.Commands.RetireAgencyRole;
 using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
 using Modules.Records.Application.Roles.Commands.UpdateAgencyRole;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
+using Modules.Records.Application.Roles.Queries.GetRoleHolders;
 using Modules.Records.Application.Roles.Queries.PreviewRoleGrants;
 
 namespace Modules.Records.UI.Api;
@@ -90,11 +91,20 @@ public static class RoleApiEndpoints
                 + "the create's rules (another role's name: 422). Answers the role's new version; a change based on an old version is "
                 + "refused (422, refused). 404 for a key the agency does not have.");
 
+        roles.MapGet("/{role}/holders", (string role, DateOnly? on, ISender sender, CancellationToken ct) =>
+                sender.Send(new GetRoleHoldersQuery(role, on), ct))
+            .WithSummary("Who holds a role in the agency on a day")
+            .WithDescription("on is today in the agency when left out, and never an earlier day (400): the roles people hold for good keep no "
+                + "history. Each entry is one way somebody holds the role: for good (assignmentId null), or by a role given for dates, "
+                + "with its days (endsOn null for good); somebody with both is there twice. isActive false is a deactivated account, which "
+                + "signs in to nothing. A retired role lists who would hold it again once reinstated. By name; no email. 404 for a key the "
+                + "agency does not have.");
+
         roles.MapPost("/{role}/retire", async (string role, RetireAgencyRoleRequest request, ISender sender, CancellationToken ct) =>
                 new AgencyRoleVersionResponse(role, await sender.Send(new RetireAgencyRoleCommand(role, request.ExpectedVersion), ct)))
             .WithSummary("Retire a role")
             .WithDescription("A retired role grants nothing, is offered nowhere, and keeps its grants and history until reinstated. "
-                + "Refused for Admin (422, refused), for a role already retired (422, role-retired), and while anyone holds it or a "
+                + "Refused for Admin (422, refused), for a role already retired (422, role-retired), and while anyone holds it, from a later day too, or a "
                 + "setting names it, the setting's default included (422, role-in-use, with holders and holderCount, or settings). "
                 + "Answers the role's new version. 404 for a key the agency does not have.");
 

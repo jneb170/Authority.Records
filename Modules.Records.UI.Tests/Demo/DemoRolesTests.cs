@@ -33,7 +33,7 @@ public sealed class DemoRolesTests(DemoDatasetSeedTests.SeededHost host) : IClas
         Assert.Contains($"{Permissions.IncidentWrite}@own", held);
         Assert.Null(PermissionCatalog.MissingRequirements(held.Select(AgencyRole.PermissionOf)));
 
-        // The demo administrator sees it; a role nobody can hold yet (custom roles are given from 1.3R PR 5b).
+        // The demo administrator sees it; a role nobody holds until somebody gives it to them (1.3R PR 5b).
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agencyId, jurisdictionId: jurisdictionId));
         var listed = (await JsonAsync(await admin.GetAsync("/api/v1/roles"))).GetProperty("roles").EnumerateArray()
             .Single(r => r.GetProperty("name").GetString() == row.RoleName);

@@ -214,7 +214,7 @@ public sealed class UserAdministrationRequestTests
         new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames, f.Templates);
 
     private static UpdateUserAccountHandler Update(UserAdministrationFakes f) =>
-        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
+        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.Days, f.AgencyNames);
 
     private static ManagedUserDto User(Guid id, bool isActive = true, string last = "Tester") =>
         new(id, $"{id:N}@agency.example", "First", last, $"First {last}", isActive, Agency, [RoleNames.Officer], [], false, true);
