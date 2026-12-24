@@ -1,8 +1,8 @@
-// The primary navigation: the same entries, order and permissions as the Blazor NavMenu
-// (Modules.Records.UI/Shared/NavMenu.razor). An entry with `to` is a screen in this app; one with `href` is still a
-// Blazor page, opened with a full page load (same cookie); the menu marks it with the external-link icon and a
-// visually hidden "(classic view)" (AppShell). When a module's React screen lands, its entry changes
-// from `href` to `to` — the only shared line a track edits here.
+// The primary navigation, of this app and of the pages the host still serves: the host's menu
+// (Modules.Records.UI/Shared/NavMenu.razor) is drawn from Shared/menu.json, which hostFrame.test.tsx writes from this list
+// (`npm run menu` in web/ after a change here). An entry with `to` is a screen in this app; one with `href` is still a
+// Blazor page, opened with a full page load (same cookie). When a module's React screen lands, its entry changes
+// from `href` to `to`.
 import type { ReactNode } from 'react';
 import {
   Archive,
@@ -71,7 +71,7 @@ export interface NavEntry {
   andAnyOf?: string[];
   /** A route in this app. */
   to?: string;
-  /** A Blazor page, until it moves here. */
+  /** A Blazor page, until it moves here. It shows this same menu. */
   href?: string;
   /** Shown only where the server offers the demo (the Test Data page refuses otherwise). */
   demoOnly?: boolean;

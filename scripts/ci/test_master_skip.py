@@ -47,6 +47,8 @@ class NeededChecks(unittest.TestCase):
             ("Documents/specs/x.md",): set(),
             ("web/src/a.ts",): {"Accessibility crawl", "Front end"},
             ("web/openapi/v1.json",): {"Accessibility crawl", "Build & Test", "Front end"},
+            ("Modules.Records.UI/Shared/menu.json",): {"Accessibility crawl", "Build & Test", "Front end", "PostgreSQL smoke"},
+            ("Modules.Records.UI/wwwroot/js/theme.js",): {"Accessibility crawl", "Build & Test", "Front end", "PostgreSQL smoke"},
             ("Modules.Records.UI/x.cs",): {"Accessibility crawl", "Build & Test", "PostgreSQL smoke"},
             (".github/workflows/a11y.yml",): {"Accessibility crawl", "PostgreSQL smoke"},
             (".github/workflows/deploy.yml",): {"Accessibility crawl", "Build & Test", "Front end", "PostgreSQL smoke"},

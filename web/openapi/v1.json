@@ -215,6 +215,18 @@
         ],
         "type": "object"
       },
+      "ActivateAreaVersionRequest": {
+        "properties": {
+          "replacesVersionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ActiveAgencyRequest": {
         "properties": {
           "agencyId": {
@@ -1730,6 +1742,357 @@
         "required": [
           "headerName",
           "requestToken"
+        ],
+        "type": "object"
+      },
+      "AreaBox": {
+        "properties": {
+          "east": {
+            "format": "double",
+            "type": "number"
+          },
+          "north": {
+            "format": "double",
+            "type": "number"
+          },
+          "south": {
+            "format": "double",
+            "type": "number"
+          },
+          "west": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "south",
+          "west",
+          "north",
+          "east"
+        ],
+        "type": "object"
+      },
+      "AreaDto": {
+        "properties": {
+          "addressRanges": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "box": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AreaBox"
+              }
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "geometry": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AreaGeometryDto"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "parentCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "parentCode",
+          "box",
+          "addressRanges",
+          "geometry"
+        ],
+        "type": "object"
+      },
+      "AreaFileProblem": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "message"
+        ],
+        "type": "object"
+      },
+      "AreaGeometryDto": {
+        "properties": {
+          "coordinates": {
+            "items": {
+              "items": {
+                "items": {
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "type": "object"
+      },
+      "AreaImportDto": {
+        "properties": {
+          "refused": {
+            "items": {
+              "$ref": "#/components/schemas/AreaFileProblem"
+            },
+            "type": "array"
+          },
+          "version": {
+            "$ref": "#/components/schemas/AreaVersionDto"
+          }
+        },
+        "required": [
+          "version",
+          "refused"
+        ],
+        "type": "object"
+      },
+      "AreaLayerDto": {
+        "properties": {
+          "drafts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "inForceVersionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parentLayerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "usableInPublicOutputs": {
+            "type": "boolean"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "versions": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "parentLayerId",
+          "usableInPublicOutputs",
+          "inForceVersionId",
+          "versions",
+          "drafts",
+          "version"
+        ],
+        "type": "object"
+      },
+      "AreaVersionDto": {
+        "properties": {
+          "activatedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "activatedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "addressRangeCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "areaCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "box": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AreaBox"
+              }
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "farFromAgency": {
+            "type": "boolean"
+          },
+          "fileBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "fileSha256": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "inForceThrough": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "inForceToday": {
+            "type": "boolean"
+          },
+          "layerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "loadedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "loadedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refusedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "replacedByVersionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "layerId",
+          "effectiveOn",
+          "status",
+          "format",
+          "fileName",
+          "fileBytes",
+          "fileSha256",
+          "areaCount",
+          "addressRangeCount",
+          "refusedCount",
+          "box",
+          "farFromAgency",
+          "inForceToday",
+          "inForceThrough",
+          "replacedByVersionId",
+          "loadedAtUtc",
+          "loadedBy",
+          "activatedAtUtc",
+          "activatedBy"
+        ],
+        "type": "object"
+      },
+      "AreaVersionUploadForm": {
+        "properties": {
+          "codeProperty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "file": {
+            "$ref": "#/components/schemas/IFormFile"
+          },
+          "format": {
+            "type": "string"
+          },
+          "nameProperty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentCodeProperty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "file",
+          "format",
+          "effectiveOn"
         ],
         "type": "object"
       },
@@ -46478,6 +46841,39 @@
         ],
         "type": "object"
       },
+      "SaveAreaLayerRequest": {
+        "properties": {
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentLayerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "usableInPublicOutputs": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "parentLayerId"
+        ],
+        "type": "object"
+      },
       "SaveCodeGroupRequest": {
         "properties": {
           "codes": {
@@ -50540,6 +50936,47 @@
         },
         "required": [
           "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "UpdateAreaLayerRequest": {
+        "properties": {
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentLayerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "usableInPublicOutputs": {
+            "type": "boolean"
+          },
+          "version": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "parentLayerId",
+          "usableInPublicOutputs",
+          "version"
         ],
         "type": "object"
       },
@@ -57466,6 +57903,398 @@
         "summary": "The analytics page's tiles, with comparisons",
         "tags": [
           "Reports"
+        ]
+      }
+    },
+    "/api/v1/area-layers": {
+      "get": {
+        "description": "Needs location.read. inForceVersionId is the version in force on the agency's today; null when none is. versions counts those put in force, drafts those that are not. version goes back with a change.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AreaLayerDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's area layers, such as its beats and its districts, by name",
+        "tags": [
+          "Area layers"
+        ]
+      },
+      "post": {
+        "description": "Needs admin.geofile. kind is one of Beat, Sector, District, ReportingArea, Zone, CouncilDistrict, CensusTract, County, Other. name is 1 to 100 characters on one line; one the agency has already, case and spacing ignored, is a 422 area-layer.name-taken. parentLayerId is the layer whose areas hold this one's (beats within districts), never this one or one within it (422 area-layer.parent). usableInPublicOutputs says whether statistics the agency publishes may be broken down by it. At most 50 (422 area-layer.too-many). A layer is not deleted. Audited.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAreaLayerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AreaLayerDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a layer, with no boundaries yet",
+        "tags": [
+          "Area layers"
+        ]
+      }
+    },
+    "/api/v1/area-layers/{id}": {
+      "put": {
+        "description": "Needs admin.geofile. Another agency's layer is a 404. kind is one of Beat, Sector, District, ReportingArea, Zone, CouncilDistrict, CensusTract, County, Other. name is 1 to 100 characters on one line; one the agency has already, case and spacing ignored, is a 422 area-layer.name-taken. parentLayerId is the layer whose areas hold this one's (beats within districts), never this one or one within it (422 area-layer.parent). usableInPublicOutputs says whether statistics the agency publishes may be broken down by it. Its boundaries stay as they are. version is the one the change was made from: 400 without it, 409 concurrency when somebody else changed any of these in between. Putting boundaries in force changes none of them. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAreaLayerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AreaLayerDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Change a layer's kind, name, place among the others and use in what is published",
+        "tags": [
+          "Area layers"
+        ]
+      }
+    },
+    "/api/v1/area-layers/{id}/versions": {
+      "get": {
+        "description": "Needs location.read. Another agency's layer is a 404. The version in force on a day is the latest one put in force whose effectiveOn is not after that day. status is Draft, Active (the one put in force with the latest date) or Superseded; one replaced by another of the same date (replacedByVersionId) is in force on no day. farFromAgency says that its areas lie more than 100 km from the map start the agency has set; false when it has set none.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AreaVersionDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A layer's boundary versions, the latest date first, drafts among them",
+        "tags": [
+          "Area layers"
+        ]
+      },
+      "post": {
+        "description": "Needs admin.geofile. Another agency's layer is a 404. multipart/form-data: file, format (GeoJson or AddressRanges), effectiveOn (the first day it applies, as 2026-01-31) and, for GeoJson, codeProperty, nameProperty and parentCodeProperty, the names of the properties that hold an area's code, its name and the code of the area above it. GeoJson is a FeatureCollection of polygons in longitude and latitude (WGS 84). AddressRanges is CSV with the columns StreetName, FromNumber, ToNumber, Side (Odd, Even or Both), AreaCode and City or Zip, and optionally PreDirection, StreetType, PostDirection, AreaName and ParentCode; a column of another name is refused. At most 20 MB, 2,000 areas, 100,000 points and 50,000 address ranges. 200 with the draft and what was left out of it, by feature or line (the first 200); 422 area.import-refused, with problems, when nothing of the file could be loaded; 413 for a file over the limit. Nothing is in force until the draft is activated. The demo takes no file (422 area.import-demo). A layer keeps at most 10 drafts (422 area.version-too-many-drafts). Audited: a loaded file's name, size and SHA-256, and that one was refused, not why; never what it holds.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/AreaVersionUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AreaImportDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Payload Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Load a boundary file as a draft version of the layer",
+        "tags": [
+          "Area layers"
+        ]
+      }
+    },
+    "/api/v1/area-layers/{id}/versions/{versionId}": {
+      "delete": {
+        "description": "Needs admin.geofile. Another agency's layer is a 404. One put in force is never deleted (409 area.version-not-draft, or 409 concurrency when that happened at the same moment): load another and put that in force. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Delete a draft",
+        "tags": [
+          "Area layers"
+        ]
+      }
+    },
+    "/api/v1/area-layers/{id}/versions/{versionId}/activate": {
+      "post": {
+        "description": "Needs admin.geofile. Another agency's layer is a 404. Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, 409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft, and 409 concurrency means that somebody else changed the layer or its versions at the same moment. Reports already written keep the areas they have. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ActivateAreaVersionRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AreaVersionDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Put a draft in force from its date",
+        "tags": [
+          "Area layers"
+        ]
+      }
+    },
+    "/api/v1/area-layers/{id}/versions/{versionId}/areas": {
+      "get": {
+        "description": "Needs location.read. Another agency's layer is a 404. geometry=true adds each area's shape, a GeoJSON MultiPolygon, which for a city can be megabytes; it is null for a version loaded from address ranges. box is the smallest rectangle around the shape.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "geometry",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AreaDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The areas of a version, by code",
+        "tags": [
+          "Area layers"
         ]
       }
     },
@@ -90233,6 +91062,9 @@
     },
     {
       "name": "Attachments"
+    },
+    {
+      "name": "Area layers"
     },
     {
       "name": "Property"

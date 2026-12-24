@@ -154,18 +154,25 @@ public static class LocationAddressFormatter
         var words = await wordsOf(locations.Select(l => PlaceTyped.Of(l) with { HasOtherNames = names[l.Id].Any() }));
 
         return locations
-            .Select(l =>
+            .Select(l => Shown(l.ToDto() with
             {
-                var streets = Streets(l, labelOf);
-                var shown = words.Shown(l.ToDto() with { PlaceNames = LocationPlaceName.List(l.CommonPlaceName, names[l.Id]) });
-                return shown with
-                {
-                    StreetLine = JoinComma(
-                        PlaceTextShown(shown.Kind, shown.CommonPlaceName, shown.PlaceDescription, shown.Coordinates) ?? string.Empty, streets),
-                    Streets = streets,
-                };
-            })
+                PlaceNames = LocationPlaceName.List(l.CommonPlaceName, names[l.Id]),
+                Streets = Streets(l, labelOf),
+            }, words))
             .ToList();
+    }
+
+    /// <summary>A location as <paramref name="words"/> shows it, its <see cref="LocationDto.StreetLine"/> included.</summary>
+    /// <param name="recorded">The location as recorded, with its names and its <see cref="LocationDto.Streets"/>.</param>
+    internal static LocationDto Shown(LocationDto recorded, PlaceWords words)
+    {
+        var shown = words.Shown(recorded);
+        return shown with
+        {
+            StreetLine = JoinComma(
+                PlaceTextShown(shown.Kind, shown.CommonPlaceName, shown.PlaceDescription, shown.Coordinates) ?? string.Empty,
+                shown.Streets ?? string.Empty),
+        };
     }
 
     /// <summary>The labels of the direction and street type picklist items among <paramref name="itemIds"/>, read in one query.</summary>

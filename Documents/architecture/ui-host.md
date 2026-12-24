@@ -48,7 +48,7 @@ The case queues and the case file are React screens (`/app/cases`, `/app/cases/$
 | Component | Responsibility |
 |---|---|
 | `ConfirmDialog` | Modal confirmation dialog with `OnConfirm` / `OnCancel` callbacks |
-| `NavMenu` (in `Shared/`) | Sidebar navigation in collapsible sections; each section and link is shown only if the user holds the permission it needs |
+| `NavMenu` (in `Shared/`) | The React app's menu, drawn by the host around the pages it still serves: the entries, icons and permissions come from `Shared/menu.json` (`HostMenu`), written from `web/src/layout/navigation.tsx` by `npm run menu`; an entry is shown only if the user holds a permission it needs. The header (`MainLayout`), colours and fonts are the React app's too (`wwwroot/css/frame.css` over `tokens.css`, a copy of the app's) |
 | `RedirectToLogin` | Renders nothing; navigates to `/account/login` when the user is not authenticated |
 
 The folder holds the administration pages' other components (the audit viewer and integrity panel, the configuration transfer and print logo panels and others); the record pages' went with them (B4 to B11).

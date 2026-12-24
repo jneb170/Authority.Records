@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { AgencySettings } from '../../api/agency';
 import { heightError, heightInches, heightText } from '../../components/typedHeight';
 import { resolveLocal, toLocalInput } from '../../time/zonedTime';
+import { lengthShown } from '../locations/sections/rules';
 import type { Arrest, NameSnapshot, NameSnapshotRequest, UpdateArrestRequest } from './api';
 import type { ReconciledLinks } from './links';
 import { AmbiguousChoice, whichTimeOptions } from '../../time/enteredTime';
@@ -78,6 +79,10 @@ const snapshotWidths: Partial<Record<keyof typeof snapshotShape, number>> = {
   sPrimaryAddress: 500,
   sSecondaryAddress: 500,
 };
+
+/** An address is shown without the name of a protected person who lives there, and is sent back as it was shown. */
+const lengthOf = (field: SnapshotField, value: string) =>
+  field === 'sPrimaryAddress' || field === 'sSecondaryAddress' ? lengthShown(value) : value.length;
 
 export type SnapshotField = keyof typeof snapshotShape;
 /** The snapshot's values in a form (the arrest's, and the citation's defendant: citationForm.ts). */
@@ -214,7 +219,7 @@ export function snapshotRules(v: SnapshotValues, ctx: z.RefinementCtx) {
   // "At Time Of last or business name is required".
   if (!v.sLastOrBusinessName.trim()) issue('sLastOrBusinessName', 'Enter the last or business name.');
   for (const [field, width] of Object.entries(snapshotWidths) as [SnapshotField, number][])
-    if (String(v[field]).length > width) issue(field, `Must be ${width} characters or fewer.`);
+    if (lengthOf(field, String(v[field])) > width) issue(field, `Must be ${width} characters or fewer.`);
   // InclusiveBetween(1, 120) and (1, 1000); the height typed as 510, 5-10, 5'10" or 70 (components/typedHeight.ts).
   const height = heightError(v.sHeight);
   if (height) issue('sHeight', height);

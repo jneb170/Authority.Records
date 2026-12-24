@@ -6,6 +6,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Common;
 
@@ -13,10 +15,14 @@ namespace Modules.Records.Application.Arrests.Queries;
 
 internal static class ArrestDtoMapper
 {
+    /// <param name="user">Who is shown them: the addresses copied with the person are without what names a protected person they may not know (<see cref="CopiedAddressWords"/>).</param>
+    /// <param name="asRecorded">For an output that has its own rule for a protected person's name (a print, a release copy), never for a screen.</param>
     public static async Task<IReadOnlyList<ArrestDto>> ToDtosAsync(
         IReadOnlyList<ArrestReadModel> arrests,
         IApplicationDbContext dbContext,
-        CancellationToken cancellationToken)
+        ICurrentUserContext user,
+        CancellationToken cancellationToken,
+        bool asRecorded = false)
     {
         if (arrests.Count == 0)
             return [];
@@ -70,6 +76,10 @@ internal static class ArrestDtoMapper
                 .Where(snapshot => arrestIds.Contains(snapshot.ArrestId))
                 .ToDictionaryAsync(snapshot => snapshot.ArrestId, cancellationToken)
             : new Dictionary<Guid, ArrestNameSnapshot>();
+        var copies = snapshots.ToDictionary(s => s.Key, s => ArrestNameSnapshotBuilder.ToDto(s.Value));
+        var addresses = asRecorded
+            ? CopiedAddressWords.AsRecorded
+            : await ScreenPseudonyms.ForCopiedAddressesAsync(dbContext, user, copies.Values, cancellationToken);
 
         var finalized = (await dbContext.Arrests
                 .AsNoTracking()
@@ -90,7 +100,7 @@ internal static class ArrestDtoMapper
                 incidents.TryGetValue(a.PrimaryIncidentId ?? Guid.Empty, out var incident);
                 snapshots.TryGetValue(a.Id, out var snapshot);
 
-                var atTimeOfName = snapshot is null ? null : ArrestNameSnapshotBuilder.ToDto(snapshot);
+                var (atTimeOfName, addressesShown) = addresses.Shown(copies.GetValueOrDefault(a.Id));
                 if (!canReadNames && atTimeOfName is not null)
                     atTimeOfName = atTimeOfName with { SourceNameRecordNumber = null };
                 var dto = a.ToDto(
@@ -105,7 +115,10 @@ internal static class ArrestDtoMapper
                         FromMotorVehicleStop = stops.GetValueOrDefault(a.Id)?.FromMotorVehicleStop,
                         StopDataMissing = stops.GetValueOrDefault(a.Id)?.DataMissing == true,
                         TrackingMissing = lacking.Contains(a.Id),
+                        AddressesShown = addressesShown,
                     };
+                if (addressesShown is not null && dto.Version != Guid.Empty)
+                    dto = dto with { Version = PlaceWords.VersionShown(dto.Version, addressesShown) };
                 // Nor that there is one: the saves keep the arrest's primary incident for such a reader. The same for a
                 // primary incident this reader may not see, restricted (D17) or deleted (D30): its id would say that there
                 // is one and which, so it is withheld with the number, and a save that sends none keeps it.
