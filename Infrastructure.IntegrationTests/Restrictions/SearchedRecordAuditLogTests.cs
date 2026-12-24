@@ -1,4 +1,5 @@
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -83,9 +84,11 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
     /// <summary>The row of a search of the box that found <paramref name="found"/>, in this order.</summary>
     private AuditLogReadModel Searched(params AuditSubject[] found) => SearchedBy(nameof(SearchAllQuery), found);
 
-    private AuditLogReadModel SearchedBy(string request, params AuditSubject[] found) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+    private AuditLogReadModel SearchedBy(string request, params AuditSubject[] found) => Logged(AuditKind.Search, nameof(AuditKind.Search), request, found);
+
+    private AuditLogReadModel Logged(AuditKind kind, string act, string request, params AuditSubject[] found) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
     {
-        Category = AuditCategories.Search, ActionType = nameof(AuditKind.Search), EventType = request, RequestName = request,
+        Category = AuditCategories.Of(kind), ActionType = act, EventType = request, RequestName = request,
         Outcome = AuditOutcomes.Succeeded, Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = JurisdictionId,
         AgencyId = AgencyA, UserId = Custodian, Source = "Web", Message = "Searched.", Payload = "{\"Term\":\"typed\"}", Subjects = found,
     }, "Custodian");
@@ -135,7 +138,7 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
             Assert.DoesNotContain(await RowsAsync(asked), r => r.Id == full.Id);
     }
 
-    /// <summary>A search of one kind that found a sealed record alone; the lists the page filters by do not offer its type.</summary>
+    /// <summary>A search of one kind that found a sealed record alone; the lists the page filters by offer neither its type nor an act only it has.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -147,8 +150,15 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
         await SealAsync(AuditSubjects.Arrest, records[AuditSubjects.Arrest].Id);
         var (full, found) = await SearchedAsync(kind: SearchKinds.Arrest);
         Assert.Equal([AuditSubjects.Arrest], found);
+        await using (var db = CreateDb())
+        {
+            db.AuditLogReadModels.Add(Logged(AuditKind.Search, "OnlyOfTheSealed", nameof(SearchAllQuery), AuditSubject.ById(AuditSubjects.Arrest, records[AuditSubjects.Arrest].Id)));
+            await db.SaveChangesAsync();
+        }
         var searches = Asked(new(Category: AuditCategories.Of(AuditKind.Search)));
-        Assert.Contains(AuditSubjects.Arrest, (await Send(new GetJurisdictionAuditLogsQuery(searches))).AvailableRecordTypes);
+        var all = await Send(new GetJurisdictionAuditLogsQuery(searches));
+        Assert.Contains(AuditSubjects.Arrest, all.AvailableRecordTypes);
+        Assert.Contains("OnlyOfTheSealed", all.AvailableActionTypes);
 
         AsReaderWithout(seesNames ? [Permissions.RestrictedSealed] : [Permissions.RestrictedSealed, Permissions.RecordsPseudonym]);
         var shown = await Send(new GetJurisdictionAuditLogsQuery(searches));
@@ -156,6 +166,7 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
         Assert.Contains(shown.Items, r => r.Id == open.Id && r.RecordType == AuditSubjects.Incident);
         Assert.Contains(AuditSubjects.Incident, shown.AvailableRecordTypes);
         Assert.DoesNotContain(AuditSubjects.Arrest, shown.AvailableRecordTypes);
+        Assert.Equal([nameof(AuditKind.Search)], shown.AvailableActionTypes);
     }
 
     /// <summary>
@@ -207,6 +218,7 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
             caseId = opened.Id;
         }
         await SealAsync(AuditSubjects.Incident, closed.Id);
+        var contact = await SealedContactAsync();
         var marked = new Dictionary<string, Guid>();
         foreach (var type in RestrictableRecordTypes.All)
             await SealAsync(type, marked[type] = Guid.NewGuid());
@@ -214,23 +226,89 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
 
         var first = new AuditSubject(AuditSubjects.Incident, open.Id, open.Number);
         var sealedRows = marked.ToDictionary(m => m.Key, m => Searched(first, AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid()), AuditSubject.ById(m.Key, m.Value)));
-        var byNumber = Searched(first, AuditSubject.ByNumber(AuditSubjects.Incident, closed.Number));
+        // By number alone, as a search lists it and as a row from before rows were stamped names its own.
+        AuditLogReadModel[] byNumber =
+        [
+            Searched(first, AuditSubject.ByNumber(AuditSubjects.Incident, closed.Number)), Searched(first, AuditSubject.ByNumber(AuditSubjects.FieldContact, contact)),
+            Logged(AuditKind.View, nameof(AuditKind.View), "Viewed", AuditSubject.ByNumber(AuditSubjects.FieldContact, contact)),
+        ];
         var plain = Searched(first, AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid()));
         await using (var db = CreateDb())
         {
-            db.AuditLogReadModels.AddRange([.. sealedRows.Values, byNumber, plain]);
+            db.AuditLogReadModels.AddRange([.. sealedRows.Values, .. byNumber, plain]);
             await db.SaveChangesAsync();
         }
 
         AsReaderWithout(Permissions.RestrictedSealed);
         var shown = (await RowsAsync(new(UserId: Custodian))).ToDictionary(r => r.Id);
         Assert.All(sealedRows, r => Assert.Equal((r.Key, AuditLogQueryExecutor.SealedRecordType), (r.Key, shown[r.Value.Id].RecordType)));
-        Assert.Equal(AuditLogQueryExecutor.SealedRecordType, shown[byNumber.Id].RecordType);
+        Assert.All(byNumber, r => Assert.Equal((r.EventType, AuditLogQueryExecutor.SealedRecordType), (r.EventType, shown[r.Id].RecordType)));
         Assert.Equal((AuditSubjects.Incident, "Searched.", false), (shown[plain.Id].RecordType, shown[plain.Id].Message, shown[plain.Id].RecordRestricted));
         var ofReports = (await RowsAsync(new(RecordType: AuditSubjects.Incident, UserId: Custodian))).Select(r => r.Id).ToList();
         Assert.Contains(plain.Id, ofReports);
-        Assert.DoesNotContain(ofReports, sealedRows.Values.Select(r => r.Id).Append(byNumber.Id).Contains);
+        Assert.DoesNotContain(ofReports, sealedRows.Values.Concat(byNumber).Select(r => r.Id).Contains);
+        Assert.DoesNotContain(await RowsAsync(new(RecordType: AuditSubjects.FieldContact, UserId: Custodian)), r => byNumber.Any(n => n.Id == r.Id));
     }
+
+    /// <summary>A sealed field contact, by its number.</summary>
+    private async Task<long> SealedContactAsync()
+    {
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, await CreateLocationAsync(), UserA, TestFieldContacts.Unidentified(30, 40));
+        await using (var db = CreateDb())
+        {
+            db.FieldContacts.Add(contact);
+            await db.SaveChangesAsync();
+        }
+        await SealAsync(AuditSubjects.FieldContact, contact.Id);
+        return contact.RecordNumber;
+    }
+
+    /// <summary>
+    /// In the super-user's viewer, which has no agency: a sealed record a search found is that there too. A case is not read past its agency, so a
+    /// search that found one is withheld whichever report the case is on, as a row about a case is there, and does not say that one is sealed.
+    /// </summary>
+    [Fact]
+    public async Task The_super_users_viewer_withholds_a_search_that_found_a_sealed_record_or_any_case()
+    {
+        var open = (await OfOneNumberAsync())[AuditSubjects.Incident];
+        var closed = (await OfOneNumberAsync("26-FND08"))[AuditSubjects.Incident];
+        var cases = new List<Guid>();
+        await using (var db = CreateDb())
+        {
+            foreach (var report in new[] { open.Id, closed.Id })
+            {
+                var opened = CaseFactory.Open(await db.Incidents.SingleAsync(i => i.Id == report), UserA, DateTime.UtcNow);
+                db.Add(opened);
+                cases.Add(opened.Id);
+            }
+            await db.SaveChangesAsync();
+        }
+        await SealAsync(AuditSubjects.Incident, closed.Id);
+
+        var first = new AuditSubject(AuditSubjects.Incident, open.Id, open.Number);
+        var ofSealed = Searched(first, AuditSubject.ById(AuditSubjects.Incident, closed.Id));
+        var ofCases = cases.Select(id => Searched(first, AuditSubject.ById(AuditSubjects.Case, id))).ToList();
+        var plain = Searched(first, AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid()));
+        await using (var db = CreateDb())
+        {
+            db.AuditLogReadModels.AddRange([ofSealed, .. ofCases, plain]);
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(Reader, Guid.Empty);
+        ActInRole(RoleNames.Super);
+        async Task<Dictionary<Guid, AuditLogEntryDto>> ReadAsync(string? type = null) =>
+            (await Send(new GetSuperAuditLogsQuery(Asked(new(RecordType: type, UserId: Custodian))))).Items.ToDictionary(r => r.Id);
+        var shown = await ReadAsync();
+        Assert.Equal((AuditLogQueryExecutor.SealedRecordType, AuditLogQueryExecutor.SealedMessage), (shown[ofSealed.Id].RecordType, shown[ofSealed.Id].Message));
+        Assert.All(ofCases, r => Assert.Equal((AuditSubjects.Incident, AuditLogQueryExecutor.FoundWithheldMessage, string.Empty, true),
+            (shown[r.Id].RecordType, shown[r.Id].Message, shown[r.Id].Payload, shown[r.Id].RecordRestricted)));
+        Assert.Equal(("Searched.", false), (shown[plain.Id].Message, shown[plain.Id].RecordRestricted));
+        var ofReports = await ReadAsync(AuditSubjects.Incident);
+        Assert.DoesNotContain(ofSealed.Id, ofReports.Keys);
+        Assert.All(ofCases.Append(plain), r => Assert.Contains(r.Id, ofReports.Keys));
+    }
+
     /// <summary>
     /// Every reason for which the page withholds the text of a row about a record counts for a search that found the record behind another:
     /// a restriction on its report, a deletion, a name that closed records alone show, a victim's pseudonym.
@@ -277,6 +355,7 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
         Assert.Equal(full[plain.Id], shown[plain.Id]);
         Assert.Equal([plain.Id], (await RowsAsync(new(SearchText: "Searched.", UserId: Custodian))).Select(r => r.Id));
     }
+
     /// <summary>
     /// A search that showed a protected victim's true name notes the pseudonym on its row, whichever report that is on. The report was not found,
     /// and the searcher may not know of it, so its mark changes nothing of the row: it would say that the person looked up is on such a report.
