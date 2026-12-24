@@ -53,9 +53,10 @@ public sealed class AcceptDefaultPermissionsHandler(
     IAgencyRolePermissions roles,
     IAgencyModules modules,
     ICurrentUserContext currentUser,
-    ISeparationOfDuties separation) : IRequestHandler<AcceptDefaultPermissionsCommand, long>
+    ISeparationOfDuties separation,
+    LastAdministratorRule administrators) : IRequestHandler<AcceptDefaultPermissionsCommand, long>
 {
     public Task<long> Handle(AcceptDefaultPermissionsCommand request, CancellationToken cancellationToken)
-        => AgencyRoleWriter.AcceptDefaultsAsync(db, tenant, roles, modules, currentUser, separation, request.RoleName,
+        => AgencyRoleWriter.AcceptDefaultsAsync(db, tenant, roles, modules, currentUser, separation, administrators, request.RoleName,
             request.Permissions, request.ExpectedVersion, request.ConfirmRestrictedAccess, cancellationToken);
 }

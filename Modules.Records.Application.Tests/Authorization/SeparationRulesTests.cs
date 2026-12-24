@@ -15,6 +15,7 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// </summary>
 public sealed class SeparationRulesTests
 {
+    private static readonly DateOnly Today = new(2026, 12, 14);
     private static readonly Guid North = Guid.Parse("40000000-0000-0000-0000-000000000001");
     private static readonly Guid Caller = Guid.Parse("50000000-0000-0000-0000-000000000001");
     private static readonly Guid Holder = Guid.Parse("50000000-0000-0000-0000-000000000002");
@@ -220,8 +221,30 @@ public sealed class SeparationRulesTests
         // And the review of who is in conflict lists them.
         var user = new AgencyUserDto(Holder, "Holder", null, true, [RoleNames.Admin, custom]);
         var listed = Assert.Single(SeparationConflictReading.Users(
-            SeparationRules.UserAdminRestrictedIn(SeparationModes.Enforce), North, f.Permissions, [user]));
+            SeparationRules.UserAdminRestrictedIn(SeparationModes.Enforce), North, f.Permissions, [user], Today));
         Assert.Equal([Permissions.RestrictedJuvenile], listed.B);
+        Assert.Equal(Today, listed.From);
+    }
+
+    [Fact]
+    public void The_review_lists_a_conflict_that_begins_with_a_role_still_to_start_from_its_first_day()
+    {
+        const string custom = "custom-abc123def456";
+        var f = Fakes();
+        f.Permissions.Set(North, custom, Permissions.RestrictedJuvenile);
+        AgencyUserDto Person(params HeldRole[] holdings) => new(Guid.NewGuid(), "Person", null, true,
+            holdings.Where(h => h.Covers(Today)).Select(h => h.Role).ToList(), Holdings: holdings);
+        IReadOnlyList<SeparationUserConflict> Listed(AgencyUserDto person) => SeparationConflictReading.Users(
+            SeparationRules.UserAdminRestrictedIn(SeparationModes.Warn), North, f.Permissions, [person], Today);
+
+        var admin = HeldRole.Standing(RoleNames.Admin);
+        var later = Assert.Single(Listed(Person(admin, new HeldRole(custom, Today.AddDays(4), Today.AddDays(8)))));
+        Assert.Equal(Today.AddDays(4), later.From);
+        Assert.Equal([RoleNames.Admin, custom], later.Roles);
+        Assert.Equal([Permissions.RestrictedJuvenile], later.B);
+
+        // Two roles that never hold on one day are no conflict.
+        Assert.Empty(Listed(Person(new HeldRole(RoleNames.Admin, Today, Today.AddDays(3)), new HeldRole(custom, Today.AddDays(4), null))));
     }
 
     [Fact]

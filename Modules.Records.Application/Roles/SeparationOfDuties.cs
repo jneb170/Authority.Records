@@ -130,30 +130,18 @@ public sealed class SeparationOfDuties : ISeparationOfDuties
         }
     }
 
-    /// <summary>
-    /// What <paramref name="account"/> holds in <paramref name="agencyId"/> on <paramref name="day"/> as stored, by role: every
-    /// role they hold there, standing or assigned for the day, default or the agency's own, as the agency holds it now (a retired
-    /// one, or a key it does not have, holds nothing). Not Super's: the rules are about an agency's permissions.
-    /// </summary>
+    /// <summary>What <paramref name="account"/> holds in <paramref name="agencyId"/> on <paramref name="day"/> as stored (<see cref="HeldPermissions.On"/>).</summary>
     private IReadOnlySet<string> Held(Guid agencyId, UserRoleAccount account, DateOnly day) =>
-        Held(agencyId, account, day, NoChanges, after: false);
+        Held(agencyId, account, day, HeldPermissions.NoChanges, after: false);
 
-    /// <summary>
-    /// As <see cref="Held(Guid, UserRoleAccount, DateOnly)"/>, with <paramref name="changes"/> taken before or after: a changed role as the
-    /// change says (one reinstated is retired until then), every other as the agency holds it now.
-    /// </summary>
     private IReadOnlySet<string> Held(
         Guid agencyId, UserRoleAccount account, DateOnly day, IReadOnlyDictionary<string, RolePermissionChange> changes, bool after) =>
-        account.RolesIn(agencyId, day).Where(r => r != RoleNames.Super)
-            .SelectMany(r => changes.TryGetValue(r, out var change) ? (after ? change.After : change.Before) : roles.For(agencyId, r))
-            .ToHashSet(StringComparer.Ordinal);
+        HeldPermissions.On(roles, agencyId, account, day, changes, after);
 
     private static string Users(int count) => count == 1 ? "1 user" : $"{count} users";
 
     private static IReadOnlyList<string> Merged(IEnumerable<string> permissions) =>
         permissions.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-
-    private static readonly IReadOnlyDictionary<string, RolePermissionChange> NoChanges = new Dictionary<string, RolePermissionChange>();
 
     private static readonly IReadOnlySet<string> Empty = new HashSet<string>(StringComparer.Ordinal);
 }

@@ -179,6 +179,25 @@ public sealed class SeparationApiTests(ApiTestHost host) : IClassFixture<ApiTest
     }
 
     [Fact]
+    public async Task Somebody_whose_roles_conflict_from_a_later_day_is_listed_from_that_day()
+    {
+        // Roadmap 1.3R PR 5b: a role given for dates to come.
+        var agency = await AgencyAsync("Later Separation Police");
+        var today = await host.AgencyTodayAsync(agency);
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var second = await host.CreateUserAsync(RoleNames.Admin, agency);
+        await JsonOfAsync(await admin.PostAsync($"/api/v1/personnel/{second.UserId}/roles",
+            new { role = RoleNames.Records, startsOn = today.AddDays(9), endsOn = today.AddDays(12), confirmRestrictedAccess = true }), HttpStatusCode.Created);
+
+        Assert.Equal(1, (await RuleAsync(admin, SeparationRules.UserAdminRestricted)).GetProperty("usersInConflict").GetInt32());
+        var user = Assert.Single((await JsonOfAsync(await admin.GetAsync($"/api/v1/separation-rules/{SeparationRules.UserAdminRestricted}/users")))
+            .GetProperty("items").EnumerateArray());
+        Assert.Equal((second.UserId, today.AddDays(9).ToString("yyyy-MM-dd")), (user.GetProperty("userId").GetGuid(), user.GetProperty("from").GetString()));
+        Assert.Equal([RoleNames.Admin, RoleNames.Records], user.GetProperty("roles").EnumerateArray().Select(r => r.GetString()).Order());
+        Assert.Contains(Permissions.RestrictedJuvenile, user.GetProperty("sideB").EnumerateArray().Select(p => p.GetString()));
+    }
+
+    [Fact]
     public async Task An_on_off_rule_is_set_through_its_setting_with_that_settings_permission_as_well()
     {
         var agency = await AgencyAsync("Setting Separation Police");

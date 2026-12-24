@@ -28,13 +28,12 @@ public sealed class DeleteUserAccountHandler(
     IUserAccountAdministration users,
     IUserRoleStore store,
     UserRoleAssignment assignment,
-    IAgencyRolePermissions roles,
-    IAgencyDirectory agencies,
+    LastAdministratorRule administrators,
     IPeoplesOwnTemplates templates) : IRequestHandler<DeleteUserAccountCommand, Unit>
 {
     public async Task<Unit> Handle(DeleteUserAccountCommand request, CancellationToken cancellationToken)
     {
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        await using var serialized = await administrators.EnterForUserAsync(request.UserId, [], cancellationToken);
 
         _ = await users.FindManageableAsync(request.UserId) ?? throw UserAccountRefusals.NotFound();
         if (await users.IsProtectedDemoAccountAsync(request.UserId))
@@ -43,7 +42,7 @@ public sealed class DeleteUserAccountHandler(
         assignment.ThrowIfOwnAccount(request.UserId, UserAccountRefusals.OwnDeletion);
         var account = await store.FindAsync(request.UserId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
         await assignment.ThrowIfHoldsMoreAsync(account, UserRoleAssignmentRule.HoldsMore, cancellationToken);
-        await LastAdministratorRule.ThrowIfLeftWithoutAsync(store, roles, agencies, account, after: null, cancellationToken);
+        await administrators.ThrowIfLeftWithoutAsync(account, after: null, cancellationToken);
 
         // Before the account, which is in another database: were it the other way round, a failure between the two would leave
         // templates that name nobody, and no one could reach them. This way the administrator deletes the account again.

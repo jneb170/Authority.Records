@@ -99,7 +99,7 @@ public sealed class ShiftCommandsTests : OrganizationHarness
         Assert.Equal("shift.assigned", (await Assert.ThrowsAsync<DomainException>(() => Send(new DeactivateShiftCommand(days)))).Code);
         Assert.Equal("shift.assigned", (await Assert.ThrowsAsync<DomainException>(() => Send(new DeactivateShiftCommand(nights)))).Code);
 
-        await Send(new EndAssignmentCommand(current, Today.AddDays(-1)));
+        await EndAssignmentAsync(current, Today.AddDays(-1));
         await Send(new DeactivateShiftCommand(days));
 
         // An inactive shift cannot be assigned.

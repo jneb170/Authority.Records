@@ -108,7 +108,10 @@ export function checkEnd(v: EndValues, assignment: Pick<UnitAssignment, 'startsO
   return {};
 }
 
-export const toEndAssignment = (v: EndValues): Unconfirmed<EndAssignmentRequest> => ({ endsOn: v.endsOn });
+export const toEndAssignment = (
+  v: EndValues,
+  a: Pick<UnitAssignment, 'version'>,
+): Unconfirmed<EndAssignmentRequest> => ({ endsOn: v.endsOn, expectedVersion: a.version });
 
 /** The route's and the validator's names for the end date. */
 export const endServerFields: Record<string, keyof EndValues> = { endsOn: 'endsOn' };
