@@ -216,7 +216,8 @@ SELECT a."Id", a."Name" FROM auth."Agencies" a WHERE NOT EXISTS (
 The rows are kept. Somebody who left an agency while the older image ran still has open rows there; joining it again under the newer image withdraws them.
 Somebody who left **and** joined again while the older image ran holds the old roles by date once the newer one runs, with no check
 and no line in the log. So after going forward again, compare the open rows with the changes of agencies made meanwhile (the audit
-log's account entries), and revoke what should have ended.
+log's account entries), and revoke what should have ended. An image from before the agency or non-agency marker (roadmap 1.3R PR 5c)
+does the same with a person's marker: check it for the same people, and set it again where it is no longer so.
 
 ## Reset the demo data
 

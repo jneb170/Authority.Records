@@ -107,6 +107,7 @@ namespace Modules.Records.Application
             services.TryAddScoped<IAccessChangeLock, NoAccessChangeLock>();
             services.TryAddScoped<IUserRoleStore, NoAccounts>();
             services.TryAddScoped<IAgencyDirectory, NoAccounts>();
+            services.TryAddScoped<IUserAffiliations, NoAccounts>();
 
             // Nobody calls in with a key but on the UI host's systems routes, which replace this (roadmap 1G.0 PR 3, D25).
             services.TryAddScoped<Interfaces.Systems.IInterfaceCaller>(_ => Interfaces.Systems.NoInterfaceCaller.Instance);

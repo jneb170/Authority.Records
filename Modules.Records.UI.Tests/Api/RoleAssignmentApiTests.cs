@@ -5,17 +5,20 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Roles;
 using Modules.Records.Application.Users;
 using Modules.Records.Domain.Common;
 using Shared.Infrastructure.Identity;
+using Shared.Infrastructure.Persistence;
 
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
 /// Roadmap 1.3R PR 5b against the real host: a role given in one agency for dates (R11), who may give, end, revoke and cancel one
 /// (R13, D27, D37 over its days, R10, the separation rules), that it counts at once (R12), who holds a role, and that
-/// whoever leaves an agency holds nothing there (R29). What the dates themselves allow is <c>RoleAssignmentTests</c>'.
+/// whoever leaves an agency holds nothing there (R29). What the dates themselves allow is <c>RoleAssignmentTests</c>'. And PR 5c: who
+/// marks a person agency or non-agency personnel, and where it is read (R27).
 /// </summary>
 public sealed class RoleAssignmentApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -442,7 +445,149 @@ public sealed class RoleAssignmentApiTests(ApiTestHost host) : IClassFixture<Api
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync("/api/v1/roles/custom-aaaaaaaaaaaa/holders")).StatusCode);
     }
 
+    // ---- Agency or non-agency personnel (PR 5c) ----
+
+    [Fact]
+    public async Task A_person_is_marked_by_whoever_manages_them_and_by_nobody_else()
+    {
+        var agency = await AgencyAsync("Marker Gate Police");
+        var target = await host.CreateUserAsync(RoleNames.Officer, agency);
+        var url = AffiliationUrl(target.UserId);
+
+        using (var anonymous = host.NewClient())
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PutAsync(url, Mark("Agency"))).StatusCode);
+        // Reading who has access is not changing it: Command holds audit.read alone.
+        foreach (var role in new[] { RoleNames.Officer, RoleNames.Command })
+        {
+            using var other = await host.SignedInAsync(await host.CreateUserAsync(role, agency));
+            Assert.Equal("forbidden", await RefusedAsync(await other.PutAsync(url, Mark("Agency")), HttpStatusCode.Forbidden));
+        }
+
+        var adminAccount = await host.CreateUserAsync(RoleNames.Admin, agency);
+        using var admin = await host.SignedInAsync(adminAccount);
+        Assert.Equal("antiforgery", await RefusedAsync(
+            await admin.SendAsync(HttpMethod.Put, url, Mark("Agency"), withToken: false), HttpStatusCode.BadRequest));
+
+        // Another agency's officer, a jurisdiction admin (Super's to manage) and nobody: one 404, as for their roles.
+        var elsewhere = await host.CreateUserAsync(RoleNames.Officer, await AgencyAsync("Marker Far Police"));
+        var jurisdictionAdmin = await host.CreateUserAsync(RoleNames.Admin, Guid.Empty);
+        await host.AddMembershipAsync(jurisdictionAdmin.UserId, agency);
+        foreach (var id in new[] { elsewhere.UserId, jurisdictionAdmin.UserId, Guid.NewGuid() })
+            Assert.Equal("not-found", await RefusedAsync(await admin.PutAsync(AffiliationUrl(id), Mark("Agency")), HttpStatusCode.NotFound));
+
+        // Nobody says it of themselves.
+        Assert.Equal(UserAccountRefusals.OwnAffiliation, await DetailAsync(
+            await admin.PutAsync(AffiliationUrl(adminAccount.UserId), Mark("Agency")), HttpStatusCode.Forbidden));
+
+        // Only what the marker can be, and nothing left out: an empty body would have taken it away.
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync(url, Mark("NonAgency"))).StatusCode);
+        foreach (var body in new object[] { Mark("Sworn"), Mark("Agency, NonAgency"), Mark("1"), new { affiliation = 1 }, new { affiliation = 7 }, new { } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsync(url, body)).StatusCode);
+        Assert.Equal("NonAgency", await AffiliationAsync(admin, RolesUrl(target)));
+        Assert.Null(await AffiliationAsync(admin, RolesUrl(adminAccount)));
+    }
+
+    [Fact]
+    public async Task What_an_agency_says_of_a_person_is_read_with_their_access_and_changes_none_of_it()
+    {
+        var agency = await AgencyAsync("Marker Read Police");
+        var beside = await AgencyAsync("Marker Beside Police");
+        var adminAccount = await host.CreateUserAsync(RoleNames.Admin, agency);
+        await host.AddMembershipAsync(adminAccount.UserId, beside);
+        using var admin = await host.SignedInAsync(adminAccount);
+        using var command = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Command, agency));
+        var target = await host.CreateUserAsync(RoleNames.Officer, agency);
+        await host.AddMembershipAsync(target.UserId, beside);
+        var access = $"/api/v1/users/{target.UserId}/access";
+        admin.StateAgency(agency);
+        var (before, stamp) = (await JsonOfAsync(await admin.GetAsync(access)), await StampAsync(target));
+        Assert.Equal(JsonValueKind.Null, before.GetProperty("affiliation").ValueKind);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync(AffiliationUrl(target.UserId), Mark("Agency"))).StatusCode);
+
+        foreach (var (client, url) in new[]
+                 {
+                     (admin, access), (admin, RolesUrl(target)),
+                     (command, $"/api/v1/access-review/people/{target.UserId}/access"), (command, $"/api/v1/access-review/people/{target.UserId}/roles"),
+                 })
+            Assert.Equal("Agency", await AffiliationAsync(client, url));
+        // It identifies them, and opens and closes nothing: the same access, and the same sessions.
+        var after = await JsonOfAsync(await admin.GetAsync(access));
+        Assert.Equal(before.GetProperty("permissions").GetRawText(), after.GetProperty("permissions").GetRawText());
+        Assert.Equal(stamp, await StampAsync(target));
+
+        // The other agency they work in says for itself.
+        await WorkInAsync(admin, beside);
+        Assert.Null(await AffiliationAsync(admin, RolesUrl(target)));
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync(AffiliationUrl(target.UserId), Mark("NonAgency"))).StatusCode);
+        await WorkInAsync(admin, agency);
+        Assert.Equal("Agency", await AffiliationAsync(admin, RolesUrl(target)));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync(AffiliationUrl(target.UserId), Mark(null))).StatusCode);
+        Assert.Null(await AffiliationAsync(admin, access));
+        Assert.Equal([(agency, "Marked as agency personnel"), (beside, "Marked as non-agency personnel"), (agency, "No longer marked as agency or non-agency personnel")],
+            (await MarkerRowsAsync(adminAccount)).Select(r => (r.AgencyId!.Value, r.Message[..r.Message.IndexOf(" in agency", StringComparison.Ordinal)])));
+    }
+
+    [Fact]
+    public async Task Whoever_leaves_an_agency_is_not_marked_there_when_they_come_back()
+    {
+        var agency = await AgencyAsync("Marker Leaving Police");
+        var home = await AgencyAsync("Marker Home Police");
+        var adminAccount = await host.CreateUserAsync(RoleNames.Admin, agency);
+        await host.AddMembershipAsync(adminAccount.UserId, home);
+        using var admin = await host.SignedInAsync(adminAccount);
+        var target = await host.CreateUserAsync(RoleNames.Officer, home);
+        await host.AddMembershipAsync(target.UserId, agency);
+        foreach (var at in new[] { agency, home })
+        {
+            await WorkInAsync(admin, at);
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync(AffiliationUrl(target.UserId), Mark("Agency"))).StatusCode);
+        }
+
+        // Any other save of the account keeps both.
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{target.UserId}", Save(target, home, [agency]))).StatusCode);
+        Assert.Equal((UserAffiliation.Agency, UserAffiliation.Agency), (await SaidAsync(agency), await SaidAsync(home)));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{target.UserId}", Save(target, home, []))).StatusCode);
+        Assert.Equal((null, UserAffiliation.Agency), (await SaidAsync(agency), await SaidAsync(home)));
+        // Nor is a marker still there taken up again: an earlier image, which knows of none, leaves one behind.
+        using (var earlier = host.Services.CreateScope())
+            await earlier.ServiceProvider.GetRequiredService<IUserAffiliations>().SetAsync(agency, target.UserId, UserAffiliation.NonAgency);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{target.UserId}", Save(target, home, [agency]))).StatusCode);
+        Assert.Equal((null, UserAffiliation.Agency), (await SaidAsync(agency), await SaidAsync(home)));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/users/{target.UserId}")).StatusCode);
+        Assert.Null(await SaidAsync(home));
+        // The log keeps what was said, each agency its own.
+        Assert.Equal([agency, agency, home], (await MarkerRowsAsync(adminAccount)).Where(r => r.Message.StartsWith("No longer marked", StringComparison.Ordinal))
+            .Select(r => r.AgencyId!.Value));
+
+        async Task<UserAffiliation?> SaidAsync(Guid at)
+        {
+            using var scope = host.Services.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<IUserAffiliations>().GetAsync(at, target.UserId);
+        }
+    }
+
     // ---- Set-up ----
+
+    private static string AffiliationUrl(Guid userId) => $"/api/v1/personnel/{userId}/affiliation";
+
+    private static object Mark(string? affiliation) => new { affiliation };
+
+    /// <summary>Switches the session to another of the person's agencies, as the header's choice does.</summary>
+    private static async Task WorkInAsync(ApiClient client, Guid agency)
+    {
+        await JsonOfAsync(await client.PutAsync("/api/v1/auth/active-agency", new { agencyId = agency }));
+        client.StateAgency(agency);
+    }
+
+    private static async Task<string?> AffiliationAsync(ApiClient client, string url) =>
+        (await JsonOfAsync(await client.GetAsync(url))).GetProperty("affiliation").GetString();
+
+    private async Task<List<AuditLogReadModel>> MarkerRowsAsync(TestAccount by) =>
+        [.. (await host.AuditRowsOfAsync(by.UserId)).Where(r => r.ActionType == AccountActions.AffiliationChanged).OrderBy(r => r.OccurredOnUtc)];
 
     private static string RolesUrl(TestAccount account) => $"/api/v1/personnel/{account.UserId}/roles";
 
