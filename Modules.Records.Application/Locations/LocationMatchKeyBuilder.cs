@@ -109,6 +109,9 @@ public static class LocationMatchKeyBuilder
     /// <summary>A city's or a place name's words: "H.E.B. & Joe's" is "HEB AND JOES". Null when it has no letter or digit.</summary>
     public static string? Text(string? text) => Joined(Words(text));
 
+    /// <summary><see cref="Text"/> of a text of any length, whole: a key is cut to what its column holds.</summary>
+    internal static string? WholeText(string? text) => Words(text) is { Count: > 0 } words ? string.Join(' ', words) : null;
+
     /// <summary>
     /// A unit's number without the words for what it is: "Apt 4", "#4" and "4" are "4"; "Bldg 2 Apt 4" is "2 4". A unit that is only
     /// such a word ("Trailer") keeps it.

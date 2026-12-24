@@ -320,7 +320,7 @@ public sealed class ReadToDecideCoverageTests
                 + "vehicle without its numbers and the terms replaced in text (the owner's ruling of 23 December 2026, 1.17); and the plates and VINs of any "
                 + "vehicle on a report, which its release copies withhold (the ruling of 24 December 2026, 1.19); none is shown."),
             ["Printing/Reports/PrintCaseReportCommand.cs"] = (1, "A case found by its incident's number; the printed number comes from the case's own query."),
-            ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (5,
+            ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (6,
                 "An arrestee's name and birth date, to tell a protected victim from a namesake: the pseudonym replaces the name. An "
                 + "incident's location id, to tell a victim's home, which is withheld."),
             ["Reports/Outputs/ExportJuveniles.cs"] = (6, "NIBRS ages, birth dates and victims' ages: the juvenile and child ids whose rows are withheld or marked."),

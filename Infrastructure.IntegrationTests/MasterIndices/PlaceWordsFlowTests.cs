@@ -192,6 +192,7 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
             ["report persons"] = Json(await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, report))),
             ["contact"] = Json(await Send(new GetFieldContactByIdQuery(contact.Id))),
             ["contacts"] = Json(await Send(new GetFieldContactsPageQuery())),
+            ["contacts file"] = System.Text.Encoding.UTF8.GetString((await Send(new ExportFieldContactListCommand(new GetFieldContactsPageQuery()))).Content),
             ["pins"] = Json(await Send(new GetMyPinsQuery())),
             ["locks"] = Json(await Send(new GetMyLocksQuery())),
         };
@@ -292,7 +293,9 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         var full = await OpenAsync();
         // The versions differ, and neither says which is which.
         Assert.NotEqual(full.Version, opened.Version);
-        Assert.Equal((full.Version.Version, full.Version.Variant), (opened.Version.Version, opened.Version.Variant));
+        Assert.Equal(full.Version.Version, opened.Version.Version);
+        // The two high bits; the others of that digit are random.
+        Assert.Equal(full.Version.Variant & 0xC, opened.Version.Variant & 0xC);
 
         // The pseudonym is withdrawn while the form is open: what it never held is not taken away.
         await Send(new WithdrawVictimPseudonymCommand(_pseudonym, await PseudonymVersionAsync(), "Entered by mistake"));
@@ -302,6 +305,52 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         Assert.StartsWith("Quellinger residence | ", (await RecordedAsync()).Names);
         Assert.Equal(full.PlaceNames, (await OpenAsync()).PlaceNames);
         await Send(Back(await OpenAsync()));
+    }
+
+    [Fact]
+    public async Task A_form_opened_before_a_name_was_hidden_is_refused_as_stale_and_takes_no_other_name_away()
+    {
+        await ProtectedHomeAsync();
+        ActWith(Holder);
+        // What anybody was shown before the pseudonym was recorded: the location's own version, and her name first.
+        var opened = await OpenAsync();
+        ActWith(NonHolder);
+        var before = await RecordedAsync();
+
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(FormOf(opened) with { Zip = "75075" }));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(Back(opened) with { Zip = "75075" }));
+        Assert.Equal(before, await RecordedAsync());
+        await Send(FormOf(await OpenAsync()) with { Zip = "75075" });
+        Assert.Equal(before, await RecordedAsync());
+    }
+
+    [Fact]
+    public async Task Her_name_is_replaced_at_the_end_of_a_long_text_and_in_coordinates_that_nobody_could_read()
+    {
+        await ProtectedHomeAsync();
+        var notes = string.Concat(Enumerable.Repeat("Gate code at the desk. ", 16));
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.Comments, notes + "Alma Quellinger lives here.").SetProperty(l => l.PlaceDescription, notes + "Quellinger.")
+                .SetProperty(l => l.Coordinates, "Quellinger driveway"));
+            await db.LocationReadModels.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.Comments, notes + "Alma Quellinger lives here.").SetProperty(l => l.PlaceDescription, notes + "Quellinger.")
+                .SetProperty(l => l.Coordinates, "Quellinger driveway"));
+        }
+
+        var shown = await OpenAsync();
+        Assert.Equal((notes + "[Withheld] lives here.", notes + "[Withheld].", "[Withheld] driveway"), (shown.Comments, shown.PlaceDescription, shown.Coordinates));
+        // The older form sends the text back; a point takes its place.
+        await Send(FormOf(shown));
+        async Task<string?> CoordinatesAsync()
+        {
+            await using var db = CreateDb();
+            return await db.Locations.Where(l => l.Id == _home).Select(l => l.Coordinates).SingleAsync();
+        }
+        Assert.Equal("Quellinger driveway", await CoordinatesAsync());
+        await Send(FormOf(await OpenAsync()) with { Coordinates = "33.0198, -96.6989" });
+        Assert.StartsWith("33.0198", await CoordinatesAsync());
     }
 
     private async Task<Guid> PseudonymVersionAsync()

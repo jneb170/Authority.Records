@@ -50,7 +50,7 @@ public sealed class UpdateLocationDetailsHandler : IRequestHandler<UpdateLocatio
             request.CountryId,
             request.Zip,
             request.AptSuite,
-            request.Coordinates,
+            kept.Coordinates(request.Coordinates),
             request.CommonPlaceName,
             kept.Comments(request.Comments),
             kept.Address(request.Address),

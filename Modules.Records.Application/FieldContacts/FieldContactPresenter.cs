@@ -141,10 +141,8 @@ public sealed class FieldContactPresenter(
         var description = screen.Text(person.DescriptionAtTime);
         var copy = person.Snapshot is { } s
             // The copy is the contact's own, for whoever reads the contact; the index's record number only where the record is shown.
-            ? GetReportPersonsHandler.ToDto(s, i => Label(labels, i), nameId is not null, hiddenRecordNumber: null)
+            ? GetReportPersonsHandler.Screen(GetReportPersonsHandler.ToDto(s, i => Label(labels, i), nameId is not null, hiddenRecordNumber: null), screen, shown)
             : null;
-        if (copy is not null && person.NameId is { } whose)
-            copy = copy with { Address = address(whose, copy.Address) };
         var vehicle = person.InVehicleLineId is { } line ? contact.Vehicles.FirstOrDefault(v => v.Id == line)?.Sequence : null;
         return new FieldContactPersonDto
         {
@@ -152,7 +150,7 @@ public sealed class FieldContactPresenter(
             Role = person.Role,
             NameId = nameId,
             NameHidden = person.NameId is not null && nameId is null,
-            Snapshot = GetReportPersonsHandler.Screen(copy, screen, shown),
+            Snapshot = person.NameId is { } whose && copy is not null ? copy with { Address = address(whose, copy.Address) } : copy,
             Age = PersonAge.On(person.Snapshot?.DateOfBirth, on.ToDateTime(TimeOnly.MinValue)),
             EstimatedAgeLow = person.EstimatedAgeLow,
             EstimatedAgeHigh = person.EstimatedAgeHigh,

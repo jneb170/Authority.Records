@@ -16,15 +16,19 @@ namespace Modules.Records.Application.Release.Pseudonyms;
 /// <summary>What somebody typed about a location, which can name a person: its names, its description, its comments and its one-line address.</summary>
 /// <param name="FirstName">The location's <c>CommonPlaceName</c>.</param>
 /// <param name="HasOtherNames">The location has names behind the first. Only a caller that has read them says so; a location has none without a first.</param>
+/// <param name="HasUnreadPoint">The text of its coordinates is not a point (recorded before 1.12): it can say anything.</param>
 internal readonly record struct PlaceTyped(
-    Guid Id, string? FirstName, string? Description, string? Comments, string? Address, bool HasOtherNames = false)
+    Guid Id, string? FirstName, string? Description, string? Comments, string? Address, bool HasOtherNames = false,
+    bool HasUnreadPoint = false)
 {
-    public static PlaceTyped Of(LocationReadModel l) => new(l.Id, l.CommonPlaceName, l.PlaceDescription, l.Comments, l.Address);
+    public static PlaceTyped Of(LocationReadModel l) =>
+        new(l.Id, l.CommonPlaceName, l.PlaceDescription, l.Comments, l.Address, HasUnreadPoint: l.Latitude is null && !string.IsNullOrWhiteSpace(l.Coordinates));
 
-    public static PlaceTyped Of(Location l) => new(l.Id, l.CommonPlaceName, l.PlaceDescription, l.Comments, l.Address);
+    public static PlaceTyped Of(Location l) =>
+        new(l.Id, l.CommonPlaceName, l.PlaceDescription, l.Comments, l.Address, HasUnreadPoint: l.Latitude is null && !string.IsNullOrWhiteSpace(l.Coordinates));
 
     /// <summary>False for a plain address, which needs no look at who is protected there.</summary>
-    public bool MayNameSomebody => HasOtherNames || !string.IsNullOrWhiteSpace(FirstName) || !string.IsNullOrWhiteSpace(Description)
+    public bool MayNameSomebody => HasOtherNames || HasUnreadPoint || !string.IsNullOrWhiteSpace(FirstName) || !string.IsNullOrWhiteSpace(Description)
         || !string.IsNullOrWhiteSpace(Comments) || AddressLines.MayHoldTypedText(Address);
 }
 
@@ -153,9 +157,11 @@ internal sealed partial class PlaceWords
             PlaceDescription = Text(location.Id, location.PlaceDescription),
             Comments = Text(location.Id, location.Comments),
             Address = Address(location.Id, location.Address),
+            Coordinates = Text(location.Id, location.Coordinates),
         };
         if (names.Count == location.PlaceNames.Count
-            && (shown.PlaceDescription, shown.Comments, shown.Address) == (location.PlaceDescription, location.Comments, location.Address))
+            && (shown.PlaceDescription, shown.Comments, shown.Address, shown.Coordinates)
+                == (location.PlaceDescription, location.Comments, location.Address, location.Coordinates))
             return location;
         shown = shown with { HidesWords = true };
         return shown with { Version = location.Version == Guid.Empty ? Guid.Empty : VersionShown(location.Version, shown) };
@@ -167,12 +173,12 @@ internal sealed partial class PlaceWords
     /// does not take away what its form never held.
     /// </summary>
     public static Guid VersionShown(Guid contentVersion, LocationDto shown) =>
-        VersionShown(contentVersion, shown.PlaceNames, shown.PlaceDescription, shown.Comments, shown.Address);
+        VersionShown(contentVersion, shown.PlaceNames, shown.PlaceDescription, shown.Comments, shown.Address, shown.Coordinates);
 
     private static Guid VersionShown(
-        Guid contentVersion, IReadOnlyList<string> names, string? description, string? comments, string? address)
+        Guid contentVersion, IReadOnlyList<string> names, string? description, string? comments, string? address, string? coordinates)
     {
-        var text = string.Join('\u001f', new[] { contentVersion.ToString("N"), description, comments, address }.Concat(names));
+        var text = string.Join('\u001f', new[] { contentVersion.ToString("N"), description, comments, address, coordinates }.Concat(names));
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 16);
         // A random version's own marks (RFC 9562, version 4), so that the version does not tell that something is hidden.
         bytes[6] = (byte)((bytes[6] & 0x0F) | 0x40);
@@ -234,12 +240,27 @@ internal sealed partial class PlaceWords
             return Text(location.Address, shown, sent, nameof(LocationContent.Address));
         }
 
-        /// <summary>The version to check the location at: its own, where <paramref name="sent"/> stands for it and for what this caller is shown now.</summary>
-        public Guid? Version(Guid? sent) => sent == VersionShown(
-                location.ContentVersion, _namesShown, words.TextShown(location.Id, location.PlaceDescription),
-                words.TextShown(location.Id, location.Comments), words.AddressShown(location.Id, location.Address).Shown)
-            ? location.ContentVersion
-            : sent;
+        /// <summary>The text of its coordinates: kept when it comes back as shown. Another one can be a point that takes its place, or is refused as unreadable.</summary>
+        public string? Coordinates(string? sent) =>
+            ScreenPseudonyms.IsSentBack(words.TextShown(location.Id, location.Coordinates), sent) ? location.Coordinates : sent;
+
+        /// <summary>
+        /// The version to check the location at. Where something is hidden from this caller only the one of a copy that hid it is the location's
+        /// (<see cref="VersionShown(Guid, LocationDto)"/>): a form opened before the pseudonym was recorded holds the location's own, and its
+        /// names are not those this save would put the hidden ones back among.
+        /// </summary>
+        public Guid? Version(Guid? sent)
+        {
+            var (description, comments, address, coordinates) = (
+                words.TextShown(location.Id, location.PlaceDescription), words.TextShown(location.Id, location.Comments),
+                words.AddressShown(location.Id, location.Address).Shown, words.TextShown(location.Id, location.Coordinates));
+            if (sent is null || (_namesShown.Count == location.AllPlaceNames.Count
+                    && (description, comments, address, coordinates) == (location.PlaceDescription, location.Comments, location.Address, location.Coordinates)))
+                return sent;
+            return sent == VersionShown(location.ContentVersion, _namesShown, description, comments, address, coordinates) ? location.ContentVersion
+                // One that is no version of the location.
+                : Guid.NewGuid();
+        }
 
         /// <summary>Refuses the save for each text that was changed and could not be. After the lock and the version were checked.</summary>
         public void EnsureNoneRefused()

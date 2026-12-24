@@ -97,12 +97,32 @@ internal sealed partial class ScreenPseudonyms
         ForPlacesAsync(db, user, places.Select(PlaceTyped.Of), cancellationToken);
 
     /// <summary>
+    /// The places a file's rows give. The file has replaced the names that each row's own record protects (<see cref="PseudonymSubstitution.PlaceCell"/>);
+    /// a place can also name somebody protected by another record, whom the file then shows this caller no more than the screen does.
+    /// </summary>
+    /// <returns>For a location, its text as recorded and that text as the row's own record leaves it: what the file says.</returns>
+    public static async Task<Func<Guid?, string, string?, string?>> ForPlaceCellsAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<Guid?> locationIds, CancellationToken cancellationToken)
+    {
+        var ids = locationIds.OfType<Guid>().Distinct().ToList();
+        var places = ids.Count == 0
+            ? []
+            : await db.Locations.AsNoTracking().Where(l => ids.Contains(l.Id)).ToDictionaryAsync(l => l.Id, cancellationToken);
+        var words = await ForPlacesAsync(db, user, places.Values, cancellationToken);
+        return (at, recorded, cell) => at is not { } id || cell is null ? cell
+            // Hidden from the caller since the row was read.
+            : !places.TryGetValue(id, out var place) ? PseudonymSubstitution.WithheldCell
+            : cell == recorded ? LocationAddressText.Format(place, words)
+            : words.Address(id, cell);
+    }
+
+    /// <summary>
     /// The addresses a report's or a field contact's copies of people hold, as this caller is shown them. A copy begins with the name of the
     /// place, and somebody else can live in the home of a person protected on another report: whoever's copy it is, that person's name is
     /// left out as the place's own screen leaves it out. Decided by the places the person's name record has as an address, now or before.
     /// </summary>
     /// <param name="copies">Each copy's person and the address it holds.</param>
-    /// <returns>What a copy of the person's address shows.</returns>
+    /// <returns>What a copy of the person's address shows, or any other text of it.</returns>
     public static async Task<Func<Guid, string?, string?>> ForCopiedAddressesAsync(
         IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(Guid NameId, string? Address)> copies, CancellationToken cancellationToken)
     {
@@ -305,7 +325,8 @@ internal sealed partial class ScreenPseudonyms
     /// <summary><see cref="IsNamedFor"/> for a text of any kind.</summary>
     internal static bool Holds(string? text, IReadOnlyList<string> names)
     {
-        if (LocationMatchKeyBuilder.Text(text) is not { } place)
+        // Not the match key, which is cut: a comment can name the person at its end.
+        if (LocationMatchKeyBuilder.WholeText(text) is not { } place)
             return false;
         var (words, run) = ($" {place} ", place.Replace(" ", "", StringComparison.Ordinal));
         return names.Any(name => name.Replace(" ", "", StringComparison.Ordinal) is { Length: >= 4 } spelled
