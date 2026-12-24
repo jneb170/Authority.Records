@@ -117,7 +117,7 @@ no members by default, and no other role can hold `restricted.sealed` (`RolePerm
 role, dropped from a stored one). An agency that had data before PR 6 keeps each of
 its eight older roles it had not changed on the legacy basis (`AgencyRole.Basis` = `Legacy`, D26, set by the one-time
 start-up step `LegacyRoleBasis`): the role holds what it held by default then (`RolePermissions.Legacy`, frozen,
-agency-wide) together with its current default, and the Roles page shows it as changed until it is reset. A permission is
+agency-wide) together with its current default, and the role's screen shows it as changed until it is reset. A permission is
 held only with what it requires (`PermissionCatalog.Requires`, D34): every write, delete and act on a record needs its
 area's read, and the roles requests and the import refuse a role without. Before PR 6: for the six roles that predate
 permissions it reproduced exactly the access the old role lists gave (migration step 2); `Command` (the reads and
@@ -144,8 +144,8 @@ section the viewer may not see. `RequestPermissionBaselineTests` checks every re
 is a visible edit to that file.
 
 **Per-agency roles (migration step 4).** Each agency can change which permissions any of its roles
-holds on Administration > Roles (`Pages/Admin/Roles.razor`, `admin.roles`, Admin by default). A changed
-role is one `AgencyRole` row in the records database (`GetAgencyRolesQuery`, `SetAgencyRolePermissionsCommand`);
+holds on Administration > Roles (`/app/admin/roles`, React since 1.3R PR 6; `admin.roles`, Admin by default). A changed
+role is one `AgencyRole` row in the records database (`GetAgencyRolesQuery`, `SetAgencyRoleGrantsCommand`);
 a role never changed has no row, and a row whose `Permissions` is null (the agency chose the default
 again) follows the default, including permissions later added to it. Since 1.3R PR 3a's first part roles are data:
 a row has a `Kind` (`Default`, or `Custom` for a role the agency made, keyed `custom-` and twelve letters and digits,
@@ -154,8 +154,7 @@ default, `RetiredAtUtc` (a retired role grants nothing) and `DefaultsSeen`; the 
 (`IAgencyRolePermissions.ActiveRoles`), not `RoleNames.All`, and nobody holds a custom role until 1.3R PR 5b gives
 roles by assignment. The order of the roles (`RoleOrder`) and what an agency gives a role of the settings of how the product
 starts (`AgencyRoleSettings`, roadmap 3.11 PR 10) decide nothing about access: `SettingsTableAccessTests` lists who may read them. The grants and reset requests over the API take custom roles and refuse a change that gives
-restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess` (R10; the Blazor
-page asks none). Since its second part an administrator creates a role (empty, or a copy, which is a grant held to D37,
+restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess` (R10). Since its second part an administrator creates a role (empty, or a copy, which is a grant held to D37,
 the separation rules and R10), names and describes any role (R4: no default's key or code name nor `Super`, unique in
 the agency, no quote nor control character), retires one (never `Admin`, nor while anyone holds it or a setting names
 it) and reinstates it (a grant to whoever holds it), all through `AgencyRoleWriter`; the demo seeds "Reserve officer".
@@ -169,8 +168,9 @@ from the user's home agency instead), so the screens and the server agree. Safeg
 (1.3R PR 4b). Since 1.3R PR 4b a permission a release adds to a default shows as pending on a role the agency edited, and is
 accepted at the default's scope (`PendingDefaults`; the one exception to D37: outside restricted access, administration and
 audit, into a role the editor does not hold), and `POST /api/v1/roles/preview` says in plain words what a role can see and do.
-Since 1.3 PR 5 a stored grant may carry a scope (`permission@scope`); the Roles page keeps each scope when it saves and
-shows it beside the permission, and `/api/v1/roles` sets them. Not yet: creating, renaming or retiring roles, per-agency or
+Since 1.3 PR 5 a stored grant may carry a scope (`permission@scope`); the role's screen sets
+them through `/api/v1/roles`, and creates, copies, renames, retires and reinstates roles, accepts what a default gained, and
+warns before taking away what the editor could not give back, naming who could (1.3R PR 6). Not yet: per-agency or
 dated role assignments (a user's roles are still Identity roles, the same in every agency they belong to).
 
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
