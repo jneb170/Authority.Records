@@ -71,9 +71,9 @@ public sealed class ArrestOfficerOfRecordTests : MasterIndexHarness
     private Task SaveAsync(
         Arrest arrest, IReadOnlyList<OfficerChoice>? officers, DateTime? arrestedAt = null, Guid? nameId = null,
         IReadOnlyCollection<Guid>? linkIncidents = null, NameSnapshotInput? atTimeOfName = null,
-        IReadOnlyCollection<Guid>? unlinkIncidents = null, IReadOnlyList<ArrestChargeInput>? charges = null) =>
+        IReadOnlyCollection<Guid>? unlinkIncidents = null, IReadOnlyList<ArrestChargeInput>? charges = null, Guid? primaryIncidentId = null) =>
         Send(Versioned(new SaveArrestPageCommand(arrest.Id, nameId ?? arrest.NameId!.Value, arrestedAt ?? arrest.ArrestedAt,
-            arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty, IncidentIdsToAdd: linkIncidents, IncidentIdsToRemove: unlinkIncidents,
+            arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty, PrimaryIncidentId: primaryIncidentId, IncidentIdsToAdd: linkIncidents, IncidentIdsToRemove: unlinkIncidents,
             AtTimeOfName: atTimeOfName, Officers: officers, Charges: charges)));
 
     private async Task<List<(Guid UserId, RecordAccessReason Reason)>> GrantsAsync(Guid arrestId)
@@ -239,6 +239,26 @@ public sealed class ArrestOfficerOfRecordTests : MasterIndexHarness
             SaveAsync(arrest, [Arresting(Patrol)], unlinkIncidents: [report]));
         Assert.Equal("officers.arresting.date-changed", refused.Code);
         Assert.DoesNotContain(await GrantsAsync(arrest.Id), g => g.UserId == Patrol);
+    }
+
+    /// <summary>
+    /// Whether or not the save changes a link: it may keep the arrest on a primary incident hidden from the user by a new one (roadmap 1.27),
+    /// and an answer for that alone would tell them of it.
+    /// </summary>
+    [Fact]
+    public async Task Choosing_another_primary_report_names_no_other_arresting_officer_in_the_same_save()
+    {
+        var arrest = await ArrestAsync(await CreateNameAsync("ADULT", "IVES", YearsAgo(30)));
+        var report = await CreateIncidentAsync();
+        await SaveAsync(arrest, null, linkIncidents: [report]);
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => SaveAsync(arrest, [Arresting(Patrol)], primaryIncidentId: report));
+        Assert.Equal("officers.arresting.date-changed", refused.Code);
+        Assert.DoesNotContain(await GrantsAsync(arrest.Id), g => g.UserId == Patrol);
+
+        await SaveAsync(arrest, null, primaryIncidentId: report);
+        await SaveAsync(arrest, [Arresting(Patrol)], primaryIncidentId: report);
+        Assert.Contains((Patrol, RecordAccessReason.OfficerOfRecord), await GrantsAsync(arrest.Id));
     }
 
     [Fact]

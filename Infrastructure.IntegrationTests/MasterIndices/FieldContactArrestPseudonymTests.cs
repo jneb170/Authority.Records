@@ -16,6 +16,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -426,21 +427,45 @@ public sealed class FieldContactArrestPseudonymTests : FieldContactHarness
     {
         var held = await CaseAsync(primary);
         var another = await CreateIncidentAsync();
-        async Task SavePageAsync()
-        {
-            await using var db = CreateDb();
-            var arrest = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == held.Arrest);
-            await Send(new SaveArrestPageCommand(held.Arrest, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty,
-                PrimaryIncidentId: primary ? another : null, IncidentIdsToRemove: primary ? [] : [held.Incident], ExpectedVersion: arrest.ContentVersion));
-        }
+        Task SaveAsync() => primary ? SavePageAsync(held.Arrest, another) : SavePageAsync(held.Arrest, null, held.Incident);
 
         AsReader();
-        Assert.Equal(ArrestPseudonyms.ContactHeldMessage, (await RefusedAsync(ArrestPseudonyms.HeldCode, SavePageAsync)).Message);
+        Assert.Equal(ArrestPseudonyms.ContactHeldMessage, (await RefusedAsync(ArrestPseudonyms.HeldCode, SaveAsync)).Message);
         Assert.True((await ViewAsync(held.Contact)).Persons[0].NameWithheld);
         AsHolder();
-        await SavePageAsync();
+        await SaveAsync();
         AsReader();
         Assert.Equal((Guid?)held.Victim, (await ViewAsync(held.Contact)).Persons[0].NameId);
+    }
+
+    private async Task SavePageAsync(Guid arrestId, Guid? primary, params Guid[] left)
+    {
+        await using var db = CreateDb();
+        var arrest = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrestId);
+        await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty,
+            PrimaryIncidentId: primary, IncidentIdsToRemove: left, ExpectedVersion: arrest.ContentVersion));
+    }
+
+    /// <summary>
+    /// A refusal would tell one who cannot see that primary incident that there is one and that it protects a victim. The arrest stays on it by
+    /// a link instead (roadmap 1.27), so the contact goes on hiding them.
+    /// </summary>
+    [Fact]
+    public async Task A_hidden_primary_incident_put_aside_goes_on_hiding_the_victim()
+    {
+        var held = await CaseAsync(primary: true);
+        // Only a draft can be deleted.
+        await using (var draft = CreateDb())
+            await draft.Incidents.Where(i => i.Id == held.Incident).ExecuteUpdateAsync(i => i.SetProperty(x => x.Status, RecordStatus.Draft));
+        await Send(new SoftDeleteIncidentCommand(held.Incident));
+        var another = await CreateIncidentAsync();
+
+        AsReader(Permissions.IncidentDelete);
+        await SavePageAsync(held.Arrest, another);
+        Assert.True(await IsOnAsync(held.Arrest, held.Incident));
+        var shown = await ViewAsync(held.Contact);
+        Assert.True(shown.Persons[0].NameWithheld);
+        TellsOfNobody(held, shown);
     }
 
     [Fact]

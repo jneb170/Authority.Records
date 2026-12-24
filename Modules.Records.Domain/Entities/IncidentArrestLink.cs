@@ -19,6 +19,12 @@ public sealed class IncidentArrestLink : AggregateRoot, IMultiTenant
     /// </summary>
     public bool ReportAsArrestee { get; private set; } = true;
 
+    /// <summary>
+    /// The link keeps the arrest on an incident hidden from the user whose save adds it (<see cref="KeptOnHiddenIncident"/>), who so takes no
+    /// part in that incident. Only of the save that adds it: not stored.
+    /// </summary>
+    public bool KeepsHiddenIncident { get; }
+
     private IncidentArrestLink() { } // EF
 
     public IncidentArrestLink(Guid jurisdictionId, Guid incidentId, Guid arrestId, Guid linkedByUserId)
@@ -31,6 +37,20 @@ public sealed class IncidentArrestLink : AggregateRoot, IMultiTenant
         LinkedByUserId = linkedByUserId;
 
         AddDomainEvent(new ArrestLinkedToIncidentDomainEvent(Id, ArrestId, IncidentId, JurisdictionId, LinkedByUserId));
+    }
+
+    private IncidentArrestLink(Guid jurisdictionId, Guid incidentId, Guid arrestId, Guid linkedByUserId, bool keepsHiddenIncident)
+        : this(jurisdictionId, incidentId, arrestId, linkedByUserId) => KeepsHiddenIncident = keepsHiddenIncident;
+
+    /// <summary>
+    /// The link that keeps an arrest on its primary incident when a user from whom that incident is hidden puts another in its place (roadmap
+    /// 1.27). For context only: without a link the arrest was not reported as the incident's arrestee, and it is not from here either.
+    /// </summary>
+    public static IncidentArrestLink KeptOnHiddenIncident(Guid jurisdictionId, Guid incidentId, Guid arrestId, Guid userId)
+    {
+        var link = new IncidentArrestLink(jurisdictionId, incidentId, arrestId, userId, keepsHiddenIncident: true);
+        link.SetReportAsArrestee(false, userId);
+        return link;
     }
 
     /// <summary>Sets whether the arrest is reported as this incident's arrestee.</summary>
