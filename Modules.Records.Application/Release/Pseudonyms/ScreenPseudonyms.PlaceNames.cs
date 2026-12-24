@@ -77,12 +77,13 @@ internal sealed partial class ScreenPseudonyms
             : await db.LocationPlaceNames.AsNoTracking()
                 .Where(n => named.Contains(n.LocationId))
                 .Select(n => new { n.LocationId, n.SortOrder, n.Name }).ToListAsync(cancellationToken);
-        var firstNames = typed.DistinctBy(p => p.Id).ToDictionary(p => p.Id, p => p.FirstName);
+        var typedAt = typed.DistinctBy(p => p.Id).ToDictionary(p => p.Id);
         return new PlaceWords(hidden.Select(g => g.Key).Union(shown.Select(g => g.Key)).ToDictionary(id => id, id => new PlaceWords.Place(
-            LocationPlaceName.List(firstNames[id], others.Where(o => o.LocationId == id).Select(o => (o.SortOrder, o.Name))),
+            LocationPlaceName.List(typedAt[id].FirstName, others.Where(o => o.LocationId == id).Select(o => (o.SortOrder, o.Name))),
             hidden[id].Select(p => NamesOf(p.Facts)).ToList(),
             shown[id].Select(p => (NamesOf(p.Facts),
-                (IReadOnlyList<Guid>)pseudonyms.GetValueOrDefault(p.NameId, []).Select(x => x.PseudonymId).ToList())).ToList())));
+                (IReadOnlyList<Guid>)pseudonyms.GetValueOrDefault(p.NameId, []).Select(x => x.PseudonymId).ToList())).ToList(),
+            typedAt[id].Street, typedAt[id].City)));
     }
 
     /// <inheritdoc cref="ForPlacesAsync(IApplicationDbContext, ICurrentUserContext, IEnumerable{PlaceTyped}, CancellationToken, NameSearchScreen?)"/>
@@ -126,7 +127,7 @@ internal sealed partial class ScreenPseudonyms
     public static async Task<Func<Guid, string?, string?>> ForCopiedAddressesAsync(
         IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(Guid NameId, string? Address)> copies, CancellationToken cancellationToken)
     {
-        var typed = copies.Where(c => AddressLines.MayHoldTypedText(c.Address)).ToList();
+        var typed = copies.Where(c => AddressLines.MayHoldAPlaceName(c.Address)).ToList();
         if (typed.Count == 0)
             return (_, address) => address;
         // Read to decide: whether the caller can open the person's record or their place's changes nothing about whose home it is.
@@ -141,10 +142,11 @@ internal sealed partial class ScreenPseudonyms
             select new { NameId = n.Id, a.LocationId }).ToListAsync(cancellationToken);
         var homes = primary.Concat(addresses).Distinct().ToLookup(h => h.NameId, h => h.LocationId);
         var ids = homes.SelectMany(h => h).Distinct().ToList();
-        var firstNames = await db.Locations.AsNoTracking().ReadToDecide(db.Access).Where(l => ids.Contains(l.Id))
-            .Select(l => new { l.Id, l.CommonPlaceName }).ToDictionaryAsync(l => l.Id, l => l.CommonPlaceName, cancellationToken);
+        var places = await db.Locations.AsNoTracking().ReadToDecide(db.Access).Where(l => ids.Contains(l.Id))
+            .Select(l => new { l.Id, l.CommonPlaceName, l.StreetAddress, l.City }).ToDictionaryAsync(l => l.Id, cancellationToken);
         var words = await ForPlacesAsync(db, user,
-            typed.SelectMany(c => homes[c.NameId].Select(l => new PlaceTyped(l, firstNames.GetValueOrDefault(l), null, null, c.Address))), cancellationToken);
+            typed.SelectMany(c => homes[c.NameId].Select(places.GetValueOrDefault).Where(l => l is not null)
+                .Select(l => new PlaceTyped(l!.Id, l.CommonPlaceName, null, null, c.Address, l.StreetAddress, l.City))), cancellationToken);
         return (nameId, address) => homes[nameId].Aggregate(address, (shown, home) => words.Address(home, shown));
     }
 

@@ -94,7 +94,7 @@ internal static class LocationContents
                 labelOf(content.CrossStreetTypeId), labelOf(content.CrossPostDirectionId)));
         var line = string.Join(", ", new[] { streets, content.City, string.Join(' ', new[] { state, content.Zip }.OfType<string>()) }
             .Where(p => !string.IsNullOrWhiteSpace(p)));
-        return line.Length <= LocationFieldRules.AddressMaxLength ? line : line[..LocationFieldRules.AddressMaxLength];
+        return line.Length <= LocationFieldRules.TextMaxLength ? line : line[..LocationFieldRules.TextMaxLength];
     }
 
     /// <summary>

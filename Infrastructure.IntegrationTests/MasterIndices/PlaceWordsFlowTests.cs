@@ -207,6 +207,71 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         });
     }
 
+    /// <summary>A home called what a street is called, whose one-line address begins with that name, and somebody else who lives there.</summary>
+    [Fact]
+    public async Task A_home_named_as_a_street_is_shown_by_its_own_street_alone()
+    {
+        await ProtectedHomeAsync(LocationKinds.Address, "Quellinger Place");
+        ActWith(Holder);
+        await Send(FormOf(await OpenAsync()) with { Address = "Quellinger Place, 4512 Harborview Ln, Plano, TX 75074" });
+        var lodger = await CreateNameAsync("Marblewick", "Rhea", new DateTime(1990, 6, 1));
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == lodger).ExecuteUpdateAsync(s => s.SetProperty(n => n.PrimaryLocationId, _home));
+        var report = await CreateIncidentAsync(open: true, NextIncidentNumber("26-PWH"));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report, lodger, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        async Task<ReportPersonDto> LodgerAsync() => Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, report))).People);
+        Assert.StartsWith("Quellinger Place, ", (await LodgerAsync()).Snapshot!.Address);
+        ActWith(NonHolder);
+
+        Assert.Equal("4512 Harborview Ln, Plano, TX 75074", (await OpenAsync()).Address);
+        Assert.Equal("4512 Harborview Ln, Plano, TX 75074", (await LodgerAsync()).Snapshot!.Address);
+        // It comes back with the name in front of it.
+        await Send(FormOf(await OpenAsync()));
+        Assert.StartsWith("Quellinger Place, 4512", (await RecordedAsync()).Address);
+
+        // The address no longer begins with it: the copy on the report differs now, in what this caller is not shown and is not told of.
+        ActWith(Holder);
+        await Send(FormOf(await OpenAsync()) with { Address = "4512 Harborview Ln, Plano, TX 75074" });
+        Assert.True((await LodgerAsync()).NameRecordDiffers);
+        ActWith(NonHolder);
+        Assert.False((await LodgerAsync()).NameRecordDiffers);
+    }
+
+    [Fact]
+    public async Task The_place_of_an_arrest_a_citation_or_a_contact_on_her_report_is_hers_too()
+    {
+        await ProtectedHomeAsync();
+        ActWith(Holder);
+        // Of other people, linked to the report that protects her.
+        var other = await CreateNameAsync("Marblewick", "Rhea", new DateTime(1990, 6, 1));
+        Task<Guid> PlaceAsync(string number) => CreateAsync(new CreateLocationCommand("Oak St", "Plano", number, Kind: LocationKinds.Address, PlaceNames: ["Quellinger house"]));
+        var (atArrest, atCitation, atContact, nobodys) = (await PlaceAsync("1"), await PlaceAsync("2"), await PlaceAsync("3"), await PlaceAsync("4"));
+        await using (var db = CreateDb())
+        {
+            var arrest = new Arrest(JurisdictionId, AgencyA, other, DateTime.UtcNow.AddDays(-2), NextIncidentNumber("AR-"), null);
+            var citation = new Citation(JurisdictionId, AgencyA, "Speeding", new DateTime(2026, 6, 2), NextIncidentNumber("CT-"));
+            db.AddRange(arrest, citation,
+                new IncidentArrestLink(JurisdictionId, _incident, arrest.Id, UserA), new IncidentCitationLink(JurisdictionId, _incident, citation.Id, UserA));
+            await db.SaveChangesAsync();
+            await db.Arrests.Where(x => x.Id == arrest.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.LocationId, atArrest));
+            await db.Citations.Where(x => x.Id == citation.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.LocationId, atCitation));
+        }
+        var contact = await Send(new CreateFieldContactCommand(new FieldContactEntry
+        {
+            Kind = FieldContactKind.Consensual, ReasonId = (await Send(new GetFieldContactOptionsQuery())).Reasons[0].Id,
+            ContactedAt = DateTimeOffset.UtcNow.AddDays(-5), LocationId = atContact,
+            Persons = [new() { Role = FieldContactPersonRole.Contacted, NameId = other }],
+        }));
+        await Send(new AcquireFieldContactLockCommand(contact.Id));
+        await Send(new LinkFieldContactCommand(contact.Id, InvolvementOwnerTypes.Incident, _incident));
+        async Task<IEnumerable<Guid>> ShownAsync() => (await Send(new GetLocationsPageQuery(AddressContains: "oak"))).Items
+            .Where(l => l.CommonPlaceName is not null).Select(l => l.Id).Order();
+
+        Assert.Equal(new[] { atArrest, atCitation, atContact, nobodys }.Order(), await ShownAsync());
+        ActWith(NonHolder);
+        Assert.Equal([nobodys], await ShownAsync());
+    }
+
     [Fact]
     public async Task A_list_in_the_order_of_the_places_names_does_not_tell_where_hers_stands()
     {
@@ -284,6 +349,30 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         Assert.Equal("Dog in yard.", (await RecordedAsync()).Comments);
     }
 
+    /// <summary>The mark is longer than the name it stands for, so the text shown can be longer than what a location holds.</summary>
+    [Fact]
+    public async Task A_place_whose_comments_have_no_room_for_the_mark_can_still_be_saved()
+    {
+        await ProtectedHomeAsync();
+        ActWith(Holder);
+        // "Alma" is hers too, and shorter than the mark.
+        var full = "Alma " + new string('m', 495);
+        await Send(Back(await OpenAsync()) with { Comments = full, PlaceDescription = full });
+        ActWith(NonHolder);
+
+        var shown = await OpenAsync();
+        Assert.Equal(("[Withheld] " + new string('m', 495), 506), (shown.Comments, shown.Comments!.Length));
+        await Send(FormOf(shown) with { Zip = "75075" });
+        await Send(Back(await OpenAsync()) with { Zip = "75076" });
+        Assert.Equal((full, full), ((await RecordedAsync()).Comments, (await RecordedAsync()).Description));
+
+        // Where nothing is withheld, a mark somebody types makes no room.
+        var elsewhere = await CreateAsync(new CreateLocationCommand("Oak St", "Plano", "12", Kind: LocationKinds.Address));
+        await Send(new AcquireLocationLockCommand(elsewhere));
+        var form = FormOf((await Send(new GetLocationByIdQuery(elsewhere)))!) with { Comments = shown.Comments };
+        Assert.Equal("Comments", Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => Send(form))).Errors).PropertyName);
+    }
+
     [Fact]
     public async Task A_form_opened_before_more_was_shown_is_refused_as_stale()
     {
@@ -348,6 +437,12 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
             await using var db = CreateDb();
             return await db.Locations.Where(l => l.Id == _home).Select(l => l.Coordinates).SingleAsync();
         }
+        Assert.Equal("Quellinger driveway", await CoordinatesAsync());
+        // Nor is it cleared by who was not shown all of it. A full save that gives no text keeps it, as anybody's does.
+        Assert.Equal("Coordinates", Assert.Single(
+            (await Assert.ThrowsAsync<ValidationException>(async () => await Send(FormOf(await OpenAsync()) with { Coordinates = " " }))).Errors).PropertyName);
+        await Send(Back(await OpenAsync()));
+        await Send(Back(await OpenAsync()) with { Coordinates = "[Withheld] driveway" });
         Assert.Equal("Quellinger driveway", await CoordinatesAsync());
         await Send(FormOf(await OpenAsync()) with { Coordinates = "33.0198, -96.6989" });
         Assert.StartsWith("33.0198", await CoordinatesAsync());

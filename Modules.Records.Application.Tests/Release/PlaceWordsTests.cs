@@ -40,6 +40,37 @@ public sealed class PlaceWordsTests
     [InlineData(null, null)]
     public void An_address_keeps_its_street_and_city(string? address, string? shown) => Assert.Equal(shown, Words.Address(Home, address));
 
+    /// <summary>A home can be called what a street is called: "Quellinger Place". Its own street is the one that is recorded for it.</summary>
+    [Theory]
+    [InlineData("Harborview Ln", "Plano", "Quellinger Place, 4512 Harborview Ln, Plano, TX 75074", "4512 Harborview Ln, Plano, TX 75074")]
+    [InlineData("Harborview Ln", "Plano", "4512 Harborview Lane, Quellinger Place, Plano, TX", "4512 Harborview Lane, [Withheld] Place, Plano, TX")]
+    [InlineData("Harborview Ln", "Plano", "Quellinger Court Apt 2, 4512 Harborview Ln, Plano", "[Withheld] Court Apt 2, 4512 Harborview Ln, Plano")]
+    [InlineData("Harborview Ln", "Plano", "Quellinger Place, 4512 Harbourview, Plano", "4512 Harbourview, Plano")]
+    [InlineData("", "Plano", "Quellinger Place, Plano, TX", "Plano, TX")]
+    [InlineData("", "Plano", "Rhea's Farm, Quellinger Trail, Plano, TX", "Rhea's Farm, [Withheld] Trail, Plano, TX")]
+    // Of a place with no street recorded, a street that is none of its names stays.
+    [InlineData("", "Plano", "Quellinger Rd, Plano, TX", "Quellinger Rd, Plano, TX")]
+    // On a street and in a city of the same name, only the name goes.
+    [InlineData("Quellinger", "Quellinger", "Quellinger Place, 12 Quellinger Pl, Quellinger, TX", "12 Quellinger Pl, Quellinger, TX")]
+    [InlineData("Quellinger", "Plano", "12 Quellinger Ln, Quellinger Place, Plano, TX", "12 Quellinger Ln, [Withheld] Place, Plano, TX")]
+    [InlineData("Quellinger Pl", "Quellinger", "Quellinger Place, Quellinger, TX", "Quellinger Place, Quellinger, TX")]
+    [InlineData("Oak St", "Quellinger Cove", "12 Oak St, Quellinger Cove, TX 76522", "12 Oak St, Quellinger Cove, TX 76522")]
+    [InlineData("15th St", "Plano", "15th St & Quellinger Ave, Plano, TX", "15th St & Quellinger Ave, Plano, TX")]
+    public void A_name_that_reads_as_a_street_is_no_street_of_the_place(string street, string city, string address, string shown)
+    {
+        var words = new PlaceWords(new Dictionary<Guid, PlaceWords.Place>
+        {
+            [Home] = new(["Quellinger Place", "Rhea's Farm, Quellinger Trail", "Blue house"], [["QUELLINGER", "ALMA"]], [], street, city),
+        });
+        Assert.Equal(shown, words.Address(Home, address));
+    }
+
+    [Theory]
+    [InlineData("Quellinger Place, 4512 Harborview Ln, Plano, TX 75074", "[Withheld], 4512 Harborview Ln, Plano, TX 75074")]
+    [InlineData("12 Oak St, Copperas Cove, TX 76522", "12 Oak St, Copperas Cove, TX 76522")]
+    public void Whoever_is_shown_nothing_typed_is_shown_no_name_that_reads_as_a_street(string address, string shown) =>
+        Assert.Equal(shown, PlaceWords.NoneShown.Address(Home, address));
+
     [Fact]
     public void The_first_name_shown_is_the_first_that_is_not_hers()
     {

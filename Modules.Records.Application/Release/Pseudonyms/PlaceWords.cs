@@ -15,21 +15,24 @@ namespace Modules.Records.Application.Release.Pseudonyms;
 
 /// <summary>What somebody typed about a location, which can name a person: its names, its description, its comments and its one-line address.</summary>
 /// <param name="FirstName">The location's <c>CommonPlaceName</c>.</param>
+/// <param name="Street">Its street's name and <paramref name="City"/> its city, to tell them from what was typed in the one-line address.</param>
 /// <param name="HasOtherNames">The location has names behind the first. Only a caller that has read them says so; a location has none without a first.</param>
 /// <param name="HasUnreadPoint">The text of its coordinates is not a point (recorded before 1.12): it can say anything.</param>
 internal readonly record struct PlaceTyped(
-    Guid Id, string? FirstName, string? Description, string? Comments, string? Address, bool HasOtherNames = false,
-    bool HasUnreadPoint = false)
+    Guid Id, string? FirstName, string? Description, string? Comments, string? Address, string? Street, string? City,
+    bool HasOtherNames = false, bool HasUnreadPoint = false)
 {
     public static PlaceTyped Of(LocationReadModel l) =>
-        new(l.Id, l.CommonPlaceName, l.PlaceDescription, l.Comments, l.Address, HasUnreadPoint: l.Latitude is null && !string.IsNullOrWhiteSpace(l.Coordinates));
+        new(l.Id, l.CommonPlaceName, l.PlaceDescription, l.Comments, l.Address, l.StreetAddress, l.City,
+            HasUnreadPoint: l.Latitude is null && !string.IsNullOrWhiteSpace(l.Coordinates));
 
     public static PlaceTyped Of(Location l) =>
-        new(l.Id, l.CommonPlaceName, l.PlaceDescription, l.Comments, l.Address, HasUnreadPoint: l.Latitude is null && !string.IsNullOrWhiteSpace(l.Coordinates));
+        new(l.Id, l.CommonPlaceName, l.PlaceDescription, l.Comments, l.Address, l.StreetAddress, l.City,
+            HasUnreadPoint: l.Latitude is null && !string.IsNullOrWhiteSpace(l.Coordinates));
 
     /// <summary>False for a plain address, which needs no look at who is protected there.</summary>
     public bool MayNameSomebody => HasOtherNames || HasUnreadPoint || !string.IsNullOrWhiteSpace(FirstName) || !string.IsNullOrWhiteSpace(Description)
-        || !string.IsNullOrWhiteSpace(Comments) || AddressLines.MayHoldTypedText(Address);
+        || !string.IsNullOrWhiteSpace(Comments) || AddressLines.MayHoldAPlaceName(Address);
 }
 
 /// <summary>
@@ -63,9 +66,11 @@ internal sealed partial class PlaceWords
     /// <param name="Names">Every name of the place, as recorded; read where somebody is hidden.</param>
     /// <param name="Hidden">The names of each protected person of the place whom the caller may not know (<see cref="ScreenPseudonyms.NamesOf"/>).</param>
     /// <param name="ShownToHolder">Those of each whom they may, with the pseudonyms that protect them.</param>
+    /// <param name="Street">Its street's name, which is always shown, as <paramref name="City"/> is.</param>
     internal sealed record Place(
         IReadOnlyList<string> Names, IReadOnlyList<IReadOnlyList<string>> Hidden,
-        IReadOnlyList<(IReadOnlyList<string> Names, IReadOnlyList<Guid> PseudonymIds)> ShownToHolder)
+        IReadOnlyList<(IReadOnlyList<string> Names, IReadOnlyList<Guid> PseudonymIds)> ShownToHolder,
+        string? Street = null, string? City = null)
     {
         public bool Hides(string? text) => Hidden.Any(person => ScreenPseudonyms.Holds(text, person));
     }
@@ -111,9 +116,9 @@ internal sealed partial class PlaceWords
     public string? Address(Guid id, string? address)
     {
         var shown = AddressShown(id, address).Shown;
-        if (shown is not null && _places.ContainsKey(id))
-            foreach (var (from, to) in AddressLines.TypedStretches(shown))
-                Recorded(id, shown[from..to]);
+        if (shown is not null && _places.TryGetValue(id, out var place))
+            foreach (var part in TypedIn(shown, place))
+                Recorded(id, shown[part.Start..part.End]);
         return shown;
     }
 
@@ -122,28 +127,51 @@ internal sealed partial class PlaceWords
     {
         if (string.IsNullOrWhiteSpace(address) || (!_showsNone && !_places.ContainsKey(id)))
             return (address, "");
-        var typed = AddressLines.TypedStretches(address);
         var place = _places.GetValueOrDefault(id);
+        var typed = TypedIn(address, place);
         if (place is not null && !typed.Any(t => place.Hides(address[t.Start..t.End])))
             return (address, "");
 
-        var hiddenNames = place?.Names.Where(place.Hides).Select(LocationMatchKeyBuilder.Text).ToHashSet() ?? [];
+        var hiddenNames = place?.Names.Where(place.Hides).Select(LocationMatchKeyBuilder.WholeText).ToHashSet() ?? [];
         var shown = new StringBuilder();
         int start = 0, at = 0;
-        foreach (var (from, to) in typed)
+        foreach (var part in typed)
         {
-            var part = address[from..to];
-            if (address[start..from].Trim() is "" && hiddenNames.Contains(LocationMatchKeyBuilder.Text(part)))
+            var text = address[part.Start..part.End];
+            if (address[start..part.Start].Trim() is "" && hiddenNames.Contains(LocationMatchKeyBuilder.WholeText(text)))
             {
-                var next = address.IndexOf(',', to);
+                var next = address.IndexOf(',', part.End);
                 start = at = next < 0 ? address.Length : next + 1;
                 continue;
             }
-            shown.Append(address, at, from - at).Append(place is null ? PseudonymText.Withheld : Without(part, place));
-            at = to;
+            shown.Append(address, at, part.Start - at).Append(place is null ? PseudonymText.Withheld : Without(text, place));
+            at = part.End;
         }
-        var text = shown.Append(address, at, address.Length - at).ToString().Trim();
-        return (text.Length == 0 ? null : text, address[..start]);
+        var result = shown.Append(address, at, address.Length - at).ToString().Trim();
+        return (result.Length == 0 ? null : result, address[..start]);
+    }
+
+    /// <summary>
+    /// The parts of a one-line address that can name somebody: what was typed, and each part that reads as a street and is not the place's own,
+    /// since a home can be called "Rhea Place" as well as "Rhea's place". The place's own street and city are always shown.
+    /// </summary>
+    /// <param name="place">Null for a caller who is shown nothing that was typed: then a street before one with a house number is a name.</param>
+    private static List<AddressLines.Part> TypedIn(string address, Place? place)
+    {
+        var parts = AddressLines.Parts(address);
+        string? KeyOf(AddressLines.Part part) => LocationMatchKeyBuilder.WholeText(address[part.Start..part.End]);
+
+        var streetKey = LocationMatchKeyBuilder.Street(null, place?.Street, null, null);
+        bool IsOnIt(AddressLines.Part part) => part.IsStreet && streetKey is not null
+            && $" {LocationMatchKeyBuilder.Street(null, address[part.Start..part.End], null, null)} ".Contains($" {streetKey} ", StringComparison.Ordinal);
+        var street = parts.FirstOrDefault(p => p.HasHouseNumber && IsOnIt(p)) ?? parts.LastOrDefault(IsOnIt)
+            ?? parts.FirstOrDefault(p => p.IsStreet && p.HasHouseNumber);
+        var city = LocationMatchKeyBuilder.WholeText(place?.City) is { } cityKey ? parts.LastOrDefault(p => p != street && KeyOf(p) == cityKey) : null;
+
+        // With no street of its own to tell it from, a part is a name only where the place has that name.
+        var names = place?.Names.SelectMany(name => name.Split(',')).Select(LocationMatchKeyBuilder.WholeText).ToHashSet() ?? [];
+        return parts.Where(p => p != street && p != city
+            && (p.IsTyped || (p.IsStreet && (place is null ? p.Start < street?.Start : street is not null || names.Contains(KeyOf(p)))))).ToList();
     }
 
     /// <summary>The location as this caller is shown it.</summary>
@@ -235,14 +263,24 @@ internal sealed partial class PlaceWords
             // Only names of the place were left out, before it: a changed address begins with them again.
             if (leftOut.Length > 0 && location.Address![leftOut.Length..].Trim() == (shown ?? "") && !ScreenPseudonyms.IsSentBack(shown, sent))
                 return string.IsNullOrWhiteSpace(sent) ? sent
-                    : $"{leftOut.Trim().TrimEnd(',')}, {sent.Trim()}" is { Length: <= LocationFieldRules.AddressMaxLength } whole ? whole
-                    : sent;
+                    : $"{leftOut.Trim().TrimEnd(',')}, {sent.Trim()}" is { Length: <= LocationFieldRules.TextMaxLength } whole ? whole
+                    : AsSent(sent, nameof(LocationContent.Address));
             return Text(location.Address, shown, sent, nameof(LocationContent.Address));
         }
 
-        /// <summary>The text of its coordinates: kept when it comes back as shown. Another one can be a point that takes its place, or is refused as unreadable.</summary>
-        public string? Coordinates(string? sent) =>
-            ScreenPseudonyms.IsSentBack(words.TextShown(location.Id, location.Coordinates), sent) ? location.Coordinates : sent;
+        /// <summary>
+        /// The text of its coordinates that nobody could read: kept when it comes back as shown. A point can take its place, any other text is
+        /// refused as unreadable, and it is not cleared by who was not shown all of it.
+        /// </summary>
+        public string? Coordinates(string? sent)
+        {
+            var shown = words.TextShown(location.Id, location.Coordinates);
+            if (string.Equals(location.Coordinates, shown, StringComparison.Ordinal))
+                return sent;
+            if (string.IsNullOrWhiteSpace(sent))
+                return Text(location.Coordinates, shown, sent, nameof(LocationContent.Coordinates));
+            return ScreenPseudonyms.IsSentBack(shown, sent) ? location.Coordinates : sent;
+        }
 
         /// <summary>
         /// The version to check the location at. Where something is hidden from this caller only the one of a copy that hid it is the location's
@@ -272,10 +310,18 @@ internal sealed partial class PlaceWords
         private string? Text(string? stored, string? shown, string? sent, string field)
         {
             if (string.Equals(stored, shown, StringComparison.Ordinal))
-                return sent;
+                return AsSent(sent, field);
             if (!ScreenPseudonyms.IsSentBack(shown, sent))
                 _refused.Add(new ValidationFailure(field, PseudonymScreens.TextWithheldMessage));
             return stored;
+        }
+
+        /// <summary>A text with nothing replaced, stored as it was sent: one that the validator let pass for the marks in it (<see cref="LocationFieldRules"/>) is too long.</summary>
+        private string? AsSent(string? sent, string field)
+        {
+            if (sent?.Length > LocationFieldRules.TextMaxLength)
+                _refused.Add(new ValidationFailure(field, $"The text must not exceed {LocationFieldRules.TextMaxLength} characters."));
+            return sent;
         }
     }
 

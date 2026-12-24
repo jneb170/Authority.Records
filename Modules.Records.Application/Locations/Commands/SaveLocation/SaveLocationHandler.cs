@@ -36,7 +36,8 @@ public sealed class SaveLocationHandler(
             Comments = kept.Comments(content.Comments),
             // An intersection's line is the server's (LocationContents.OfAsync), whatever stood there.
             Address = content.Kind == LocationKinds.Intersection ? content.Address : kept.Address(content.Address),
-            Coordinates = content.Latitude is null ? kept.Coordinates(content.Coordinates) : content.Coordinates,
+            // With neither a point nor a text, a full save keeps the text that nobody could read as it is.
+            Coordinates = content is { Latitude: null, Coordinates: { } sent } ? kept.Coordinates(sent)?.Trim() : content.Coordinates,
         };
         var addressChanges = location.ChangesAddress(content);
         var pointChanges = (location.Latitude, location.Longitude) != (content.Latitude, content.Longitude);

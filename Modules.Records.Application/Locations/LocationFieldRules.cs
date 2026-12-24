@@ -1,5 +1,6 @@
 using FluentValidation;
 using Modules.Records.Application.Locations.Commands;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -12,11 +13,21 @@ namespace Modules.Records.Application.Locations;
 /// </summary>
 internal static class LocationFieldRules
 {
-    public const int AddressMaxLength = 500;
+    /// <summary>The longest one-line address, comments or description.</summary>
+    public const int TextMaxLength = LocationRules.PlaceDescriptionMaxLength;
+
+    /// <summary>
+    /// The length of a text that a save sends, without the marks that stand for a protected person's name in it (<see cref="PseudonymText.Withheld"/>):
+    /// the recorded text can have room for the name and not for the mark. It comes back as it was shown and is kept
+    /// (<see cref="PlaceWords.Save"/>), which refuses one that is too long all the same.
+    /// </summary>
+    private static int LengthSent(string? text) => text?.Replace(PseudonymText.Withheld, "", StringComparison.Ordinal).Length ?? 0;
 
     /// <summary>No value longer than its column.</summary>
-    public static void AddLengths<T>(AbstractValidator<T> validator) where T : ILocationFields
+    /// <param name="isSave">A location is saved, whose texts were shown before: <see cref="LengthSent"/>.</param>
+    public static void AddLengths<T>(AbstractValidator<T> validator, bool isSave = false) where T : ILocationFields
     {
+        bool Fits(string? text, int max) => (isSave ? LengthSent(text) : text?.Length ?? 0) <= max;
         validator.RuleFor(x => x.StreetAddress)
             .MaximumLength(200).WithMessage("Street address must not exceed 200 characters.");
         validator.RuleFor(x => x.City)
@@ -28,25 +39,27 @@ internal static class LocationFieldRules
         validator.RuleFor(x => x.AptSuite)
             .MaximumLength(50).WithMessage("Apt/Suite must not exceed 50 characters.");
         validator.RuleFor(x => x.Coordinates)
-            .MaximumLength(100).WithMessage("Coordinates must not exceed 100 characters.");
+            .Must(text => Fits(text, 100)).WithMessage("Coordinates must not exceed 100 characters.");
         validator.RuleFor(x => x.CommonPlaceName)
             .MaximumLength(LocationPlaceName.NameMaxLength).WithMessage("Common place name must not exceed 250 characters.");
         validator.RuleFor(x => x.Comments)
-            .MaximumLength(500).WithMessage("Comments must not exceed 500 characters.");
+            .Must(text => Fits(text, TextMaxLength)).WithMessage("Comments must not exceed 500 characters.");
         validator.RuleFor(x => x.Address)
-            .MaximumLength(AddressMaxLength).WithMessage("Address must not exceed 500 characters.");
+            .Must(text => Fits(text, TextMaxLength)).WithMessage("Address must not exceed 500 characters.");
     }
 
     /// <summary>What the location's kind needs and refuses, and the new fields' own limits.</summary>
-    /// <param name="asksForName">False for a save whose handler asks a named place for its name itself, since whoever is shown none of a
-    /// place's names (<see cref="Release.Pseudonyms.PlaceWords"/>) can send none.</param>
-    public static void AddKindRules<T>(AbstractValidator<T> validator, bool asksForName = true) where T : ILocationContentFields =>
+    /// <param name="isSave">A location is saved: whoever was shown none of a place's names (<see cref="PlaceWords"/>) can send none, so the
+    /// handler asks a named place for its name itself; and a description's length is <see cref="LengthSent"/>.</param>
+    public static void AddKindRules<T>(AbstractValidator<T> validator, bool isSave = false) where T : ILocationContentFields =>
         validator.RuleFor(x => x).Custom((command, context) =>
         {
             var content = LocationContents.Of(command);
             foreach (var problem in LocationRules.Check(content))
             {
-                if (!asksForName && LocationContents.LacksName(content, problem))
+                if (isSave && (LocationContents.LacksName(content, problem)
+                    || (problem.Field == nameof(content.PlaceDescription) && content.PlaceDescription?.Length > TextMaxLength
+                        && LengthSent(content.PlaceDescription) <= TextMaxLength)))
                     continue;
                 // One name sent as the common place name is that field's to refuse, and its length already is.
                 var isCommonName = problem.Field == nameof(command.PlaceNames) && command.PlaceNames is null;

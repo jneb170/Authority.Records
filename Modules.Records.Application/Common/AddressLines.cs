@@ -59,11 +59,25 @@ internal static partial class AddressLines
     /// </summary>
     public static bool MayHoldTypedText(string? address) => PlainStretches(address).Count < Split(address).Parts.Count;
 
-    /// <summary>Those parts of the address: what stands between two commas and is not plain.</summary>
-    public static IReadOnlyList<(int Start, int End)> TypedStretches(string? address)
+    /// <summary>
+    /// The address may hold a name of the place: typed text (<see cref="MayHoldTypedText"/>), or a street that need not be the address's own,
+    /// since a place can be named as a street is ("Rhea Place, 12 Oak St").
+    /// </summary>
+    public static bool MayHoldAPlaceName(string? address) =>
+        MayHoldTypedText(address) || Parts(address).Where(p => p.IsStreet).ToList() is { Count: > 1 } or [{ HasHouseNumber: false }];
+
+    /// <summary>What stands between two commas.</summary>
+    /// <param name="IsTyped">Not plainly a street, a unit, a point, the city or what follows it (<see cref="PlainStretches"/>).</param>
+    /// <param name="IsStreet">Reads as a street and nothing more. So does a home called "Rhea Place" or a city called "High Point".</param>
+    /// <param name="HasHouseNumber">It begins with a house's number.</param>
+    public sealed record Part(int Start, int End, bool IsTyped, bool IsStreet, bool HasHouseNumber);
+
+    /// <summary>The parts of the address in order.</summary>
+    public static IReadOnlyList<Part> Parts(string? address)
     {
         var plain = PlainStretches(address);
-        return Split(address).Parts.Select(p => (p.Start, p.End)).Where(p => !plain.Contains(p)).ToList();
+        return Split(address).Parts
+            .Select(p => new Part(p.Start, p.End, !plain.Contains((p.Start, p.End)), IsPlainlyStreet(p.Text), HouseNumber().IsMatch(p.Text))).ToList();
     }
 
     /// <summary>
