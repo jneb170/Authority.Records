@@ -152,6 +152,9 @@ internal sealed class IncidentReportBuilder(
             .FirstOrDefaultAsync(cancellationToken);
         var names = await p.NamesAsync(
             standing?.ApprovedByUserId is { } approver ? [incident.CreatedBy, approver] : [incident.CreatedBy], cancellationToken);
+        // A draft the interface engine started (roadmap 1G.0, D17) was entered by nobody.
+        var startedFromCall = incident.CreatedBy == Guid.Empty && await db.InterfaceRecordSources.AsNoTracking()
+            .AnyAsync(s => s.RecordId == incident.Id && s.MadeRecord && s.DraftedForUserId != null, cancellationToken);
         var reportingOfficer = incident.Officers.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting);
         var assisting = incident.Officers.Where(o => o.Role == OfficerOfRecordRoles.Assisting)
             .Select(o => OfficerOfRecord.Describe(o.Name, o.BadgeNumber, o.OtherAgency)).ToList();
@@ -183,7 +186,7 @@ internal sealed class IncidentReportBuilder(
                 .. assisting.Count > 0 ? [new ReportField("Assisting officers", string.Join("; ", assisting))] : Array.Empty<ReportField>(),
                 .. approval is not null ? [approval] : Array.Empty<ReportField>(),
                 new("Clearance", clearance),
-                new("Entered by", names.GetValueOrDefault(incident.CreatedBy, "Unknown")),
+                new("Entered by", startedFromCall ? "Started automatically from a dispatch call" : names.GetValueOrDefault(incident.CreatedBy, "Unknown")),
                 new("Report created", p.Time(incident.CreatedAtUtc)),
                 new("CFS number", incident.Details.CFSNum),
                 new("Local number", incident.Details.LocalNum),

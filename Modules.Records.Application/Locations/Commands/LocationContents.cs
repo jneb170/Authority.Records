@@ -11,8 +11,17 @@ namespace Modules.Records.Application.Locations.Commands;
 /// <summary>What a create and a full save of a location share: the command as the domain's <see cref="LocationContent"/>, and the agency's own requirements.</summary>
 internal static class LocationContents
 {
-    /// <summary>The command's fields as content, as they were sent.</summary>
-    public static LocationContent Of(ILocationContentFields command) => new()
+    /// <summary>
+    /// The command's fields as content, as they were sent; for one that takes the point as text too
+    /// (<see cref="ICreatesLocationFromText"/>), with that text read.
+    /// </summary>
+    public static LocationContent Of(ILocationContentFields command)
+    {
+        var content = Sent(command);
+        return command is ICreatesLocationFromText ? content.WithPointRead() : content;
+    }
+
+    private static LocationContent Sent(ILocationContentFields command) => new()
     {
         Kind = command.Kind ?? LocationKinds.Address,
         StreetNumber = command.StreetNumber,
@@ -31,6 +40,11 @@ internal static class LocationContents
         StateId = command.StateId,
         CountryId = command.CountryId,
         Zip = command.Zip,
+        Latitude = command.Latitude,
+        Longitude = command.Longitude,
+        CoordinateSource = command.CoordinateSource,
+        CoordinateAccuracyMeters = command.CoordinateAccuracyMeters,
+        GeocodeQuality = command.GeocodeQuality,
         Coordinates = command.Coordinates,
         PlaceDescription = command.PlaceDescription,
         PlaceNames = command.PlaceNames ?? (command.CommonPlaceName is { } name ? [name] : []),
@@ -99,8 +113,7 @@ internal static class LocationContents
             {
                 LocationRequiredFields.Zip => new ValidationFailure(nameof(ILocationFields.Zip), "This agency requires a location's ZIP code."),
                 LocationRequiredFields.County => new ValidationFailure(nameof(ILocationContentFields.County), "This agency requires a location's county."),
-                _ => new ValidationFailure(nameof(ILocationFields.Coordinates),
-                    "This agency requires a location's coordinates, as latitude, longitude."),
+                _ => new ValidationFailure(LocationRules.PointField(content), "This agency requires a location's latitude and longitude."),
             })
             .ToList();
         if (failures.Count > 0)

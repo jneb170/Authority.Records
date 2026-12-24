@@ -1304,6 +1304,9 @@ internal static partial class AuditLogEntryFactory
             // A suggestion accepted or undone (roadmap 1G.0, D15, D16): the report's own row, beside those of the save that did it.
             // The payload names the connection and the message, by id, and the fields; never a value.
             case InterfaceSuggestionAppliedDomainEvent applied:
+                if (applied.DraftedForUserId is not null) // Nobody accepted it (D17): the row names no person, and the payload names the officer, by id.
+                    return new AuditLogMetadata("Information", "Incident", "DraftMadeFromCall",
+                        "Draft report made automatically from a call dispatch marked as needing one, for the call's first officer to finish.");
                 return new AuditLogMetadata("Information", "Incident", "SuggestionAccepted", applied.MadeReport
                     ? "Report made by accepting a suggestion from an interface connection."
                     : $"Suggestion from an interface connection accepted: {SuggestedFields(applied.Fields)}.");

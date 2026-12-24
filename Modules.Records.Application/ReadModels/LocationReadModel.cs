@@ -19,7 +19,18 @@ public sealed class LocationReadModel
     public Guid? CountryId { get; private set; }
     public string? Zip { get; private set; }
     public string? AptSuite { get; private set; }
+
+    /// <summary>The point as text, or the text nobody could read as one (<see cref="CoordinatesUnreadable"/>).</summary>
     public string? Coordinates { get; private set; }
+
+    // Roadmap 1.12 PR 3: the point as numbers, which maps, radius searches and duplicate matching read.
+    public double? Latitude { get; private set; }
+    public double? Longitude { get; private set; }
+    public string? CoordinateSource { get; private set; }
+    public int? CoordinateAccuracyMeters { get; private set; }
+    public string? GeocodeQuality { get; private set; }
+    public bool CoordinatesUnreadable { get; private set; }
+
     public string? CommonPlaceName { get; private set; }
     public string? Comments { get; private set; }
     public string? Address { get; private set; }
@@ -88,6 +99,12 @@ public sealed class LocationReadModel
         Zip             = location.Zip;
         AptSuite        = location.AptSuite;
         Coordinates     = location.Coordinates;
+        Latitude                 = location.Latitude;
+        Longitude                = location.Longitude;
+        CoordinateSource         = location.CoordinateSource;
+        CoordinateAccuracyMeters = location.CoordinateAccuracyMeters;
+        GeocodeQuality           = location.GeocodeQuality;
+        CoordinatesUnreadable    = location.CoordinatesUnreadable;
         CommonPlaceName = location.CommonPlaceName;
         Comments        = location.Comments;
         Address         = location.Address;
@@ -132,5 +149,11 @@ public sealed class LocationReadModel
         PremiseTypeCode = PremiseTypeCode,
         Floors = Floors,
         VerificationStatus = VerificationStatus,
+        Latitude = Latitude,
+        Longitude = Longitude,
+        CoordinateSource = CoordinateSource,
+        CoordinateAccuracyMeters = CoordinateAccuracyMeters,
+        GeocodeQuality = GeocodeQuality,
+        CoordinatesUnreadable = CoordinatesUnreadable,
     };
 }

@@ -783,6 +783,77 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>
+    /// Roadmap 1.12 PR 3: a home known only by its point is found however the point is written, in the form copied from its record
+    /// before the numbers too.
+    /// </summary>
+    [Fact]
+    public async Task A_protected_persons_home_known_by_its_point_is_withheld_however_the_point_is_written()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "Witness"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2671531, -97.7430608" });
+        await using (var db = CreateDb())
+        {
+            db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[0])).Snapshot!)
+                .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = "Tent by the creek at 30.2671531, -97.7430608 with the family, Austin";
+            await db.SaveChangesAsync();
+        }
+        // The same place, recorded a second time, whose text the fill has not reached.
+        const string old = "30.26715300, -97.74306100";
+        var again = await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = old });
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == again).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, old)
+                .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
+            await db.LocationReadModels.Where(l => l.Id == again).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, old)
+                .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
+        }
+        await SetIncidentLocationAsync(report.IncidentId, again);
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        var location = Element(copy, "incident.location");
+        Assert.Equal((nameof(ReleaseProtection.Withheld), null), (location.Protection, location.Value));
+        var words = Element(copy, $"person.{report.People[0]}.contact");
+        var span = Assert.Single(words.MandatorySpans);
+        Assert.Equal("30.2671531, -97.7430608", words.Value!.Substring(span.Start, span.Length));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12 PR 3: a home with no street is found by its point whatever else says where it is, and by both places where a version of
+    /// the program from before the numbers left its text and its numbers saying two.
+    /// </summary>
+    [Theory]
+    [InlineData(LocationKinds.CoordinatesOnly, "30.2672, -97.7431")]
+    [InlineData(LocationKinds.CoordinatesOnly, "30.5012, -97.8123")]
+    [InlineData(LocationKinds.DescribedPlace, "30.2672, -97.7431")]
+    [InlineData(LocationKinds.DescribedPlace, "30.5012, -97.8123")]
+    [InlineData(LocationKinds.NamedPlace, "30.2672, -97.7431")]
+    [InlineData(LocationKinds.NamedPlace, "30.5012, -97.8123")]
+    public async Task A_protected_persons_home_with_no_street_is_found_by_its_text_and_by_its_numbers(string kind, string written)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "Witness"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await PlaceAsync(new LocationContent
+        {
+            Kind = kind, Coordinates = "30.5012, -97.8123",
+            PlaceNames = kind == LocationKinds.NamedPlace ? ["Home"] : [], PlaceDescription = kind == LocationKinds.DescribedPlace ? "Trailer behind the barn" : null,
+        });
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == home).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, "30.2672, -97.7431"));
+            db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[0])).Snapshot!)
+                .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = $"Tent by the creek at {written} with the family, Austin";
+            await db.SaveChangesAsync();
+        }
+
+        var words = Element(await WorkbenchAsync(await CopyAsync(report)), $"person.{report.People[0]}.contact");
+
+        var span = Assert.Single(words.MandatorySpans);
+        Assert.Equal(written, words.Value!.Substring(span.Start, span.Length));
+    }
+
+    /// <summary>
     /// Roadmap 1.12: another person's address can be words somebody typed that name the child. It is then text on the copy: the name is
     /// withheld in it, and the clerk reads the rest. A street address stays a value to include or not.
     /// </summary>

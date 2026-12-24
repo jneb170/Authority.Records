@@ -26,7 +26,7 @@ public sealed record InterfaceFieldChange(InterfaceReportField Field, string? Be
 /// Which message a report, or a change to one, came from (roadmap 1G.0, D15): the connection and the message, beside the person
 /// who accepted it, written in the same save as the report's own change. The report's history shows it. It is not part of what
 /// the report says: it is only ever saved with a change to the report, so the review freeze refuses or allows the two together.
-/// No engine worker writes one (D24).
+/// An engine worker writes one only with the draft it makes for an officer (D17, D24).
 /// </summary>
 /// <remarks>
 /// For a change it keeps what the fields held before and what the accept wrote, which is what undoing it puts back, and only
@@ -52,10 +52,14 @@ public sealed class InterfaceRecordSource : AggregateRoot, IMultiTenant, IAgency
     /// <summary>What a change wrote, as JSON (<see cref="Changes"/>); empty for a report it made.</summary>
     public string ChangesJson { get; private set; } = "[]";
 
+    /// <summary>Who accepted it; <see cref="Guid.Empty"/> when the engine made the draft and nobody did (<see cref="DraftedForUserId"/>).</summary>
     public Guid AcceptedByUserId { get; private set; }
     public DateTime AcceptedUtc { get; private set; }
     public Guid? UndoneByUserId { get; private set; }
     public DateTime? UndoneUtc { get; private set; }
+
+    /// <summary>The officer the engine made the draft for (D17); null for what a person accepted.</summary>
+    public Guid? DraftedForUserId { get; private set; }
 
     private InterfaceRecordSource() { } // EF Core materialization.
 
@@ -66,9 +70,11 @@ public sealed class InterfaceRecordSource : AggregateRoot, IMultiTenant, IAgency
     public static InterfaceRecordSource Of(InterfaceSuggestion suggestion, IReadOnlyList<InterfaceFieldChange> changes)
     {
         ArgumentNullException.ThrowIfNull(suggestion);
-        if (suggestion is not { Status: InterfaceSuggestionStatus.Accepted, RecordType: { } type, RecordId: { } recordId, AnsweredByUserId: { } by, AnsweredUtc: { } at })
+        if (suggestion is not { Status: InterfaceSuggestionStatus.Accepted, RecordType: { } type, RecordId: { } recordId, AnsweredUtc: { } at }
+            || (suggestion.AnsweredByUserId is null && suggestion.DraftedForUserId is null))
             throw new ArgumentException("A record comes from an accepted suggestion.", nameof(suggestion));
         var made = suggestion.Kind == InterfaceSuggestionKind.NewReport;
+        var by = suggestion.AnsweredByUserId ?? Guid.Empty;
         var source = new InterfaceRecordSource
         {
             Id = Guid.NewGuid(),
@@ -83,10 +89,11 @@ public sealed class InterfaceRecordSource : AggregateRoot, IMultiTenant, IAgency
             ChangesJson = JsonSerializer.Serialize(changes, Json),
             AcceptedByUserId = by,
             AcceptedUtc = at,
+            DraftedForUserId = suggestion.DraftedForUserId,
         };
         source.AddDomainEvent(new InterfaceSuggestionAppliedDomainEvent(
             source.Id, recordId, suggestion.Id, suggestion.ConnectionId, suggestion.MessageId, suggestion.JurisdictionId, suggestion.AgencyId, by,
-            made, [.. changes.Select(c => c.Field.ToString())]));
+            made, [.. changes.Select(c => c.Field.ToString())], suggestion.DraftedForUserId));
         return source;
     }
 

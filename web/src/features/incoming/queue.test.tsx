@@ -549,6 +549,39 @@ describe('one accepted already', () => {
     expect(undo).toHaveBeenCalledExactlyOnceWith('s1');
   });
 
+  it('says why no draft was started by itself, in the list and with what to do on the open one', async () => {
+    holds(aNewReport({}, { noDraft: 'OfficerNotMatched' }));
+    mount({ item: 's1' });
+    expect(await screen.findByText('No draft started: no officer we know')).toBeInTheDocument();
+    expect(await screen.findByText('No draft was started automatically')).toBeInTheDocument();
+    expect(screen.getByText(/^Dispatch names no officer who is matched to a person here\./)).toBeInTheDocument();
+  });
+
+  it('says a draft was started by itself, for whom, and that it can be undone', async () => {
+    holds(
+      aNewReport(
+        {},
+        {
+          status: 'Accepted',
+          canAnswer: false,
+          answeredUtc: '2026-12-20T21:00:00Z',
+          draftedFor: 'Olive Ortiz',
+          incidentId: 'i9',
+          recordNumber: 90,
+        },
+      ),
+    );
+    mount({ view: 'Accepted', item: 's1' });
+    expect(
+      await screen.findByText(
+        /^The draft was started automatically for Olive Ortiz, .*15:00 CST\. Nobody accepted it\.$/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Draft started automatically for Olive Ortiz')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Undo the draft…' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Undo the draft?' })).toHaveTextContent('is deleted');
+  });
+
   it('offers no undo to a role that may not delete the report it made', async () => {
     permissions = reviewer.filter((p) => p !== 'incident.delete');
     details = { s1: { ...aNewReport(), suggestion: anItem({ status: 'Accepted', canAnswer: false }) } };

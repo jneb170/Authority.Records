@@ -1,15 +1,17 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
 /// The review queue over HTTP (roadmap 1G.0 PR 5b) against the real host: a dispatch file's calls suggest reports, a supervisor reads,
-/// accepts, rejects and undoes them, the refusals and their codes, and an existing report linked to its call.
+/// accepts, rejects and undoes them, the refusals and their codes, an existing report linked to its call, and the drafts started by themselves (D17).
 /// </summary>
 public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -29,8 +31,8 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
         new { to = "remarks", change = "Copy", from = new[] { "remarks" } },
     ];
 
-    /// <summary>An agency with a live dispatch connection, and its administrator.</summary>
-    private async Task<(Guid Agency, ApiClient Admin, Guid Connection)> DispatchAsync()
+    /// <summary>An agency with a live dispatch connection, and its administrator. The connection reads <paramref name="officerFrom"/> as our officer, when given.</summary>
+    private async Task<(Guid Agency, ApiClient Admin, Guid Connection)> DispatchAsync(string? officerFrom = null)
     {
         var agency = Guid.NewGuid();
         var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
@@ -40,7 +42,8 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
             HttpStatusCode.Created);
         var mapping = $"{Connections}/{id}/mappings/{draft.GetProperty("version").GetProperty("id").GetGuid()}";
         static long Revision(JsonElement m) => m.GetProperty("version").GetProperty("revision").GetInt64();
-        var saved = await JsonAsync(await admin.PutAsync($"{mapping}/lines", new { lines = Lines, expectedRevision = Revision(draft) }));
+        object[] lines = officerFrom is null ? Lines : [.. Lines, new { to = "officer", change = "Crosswalk", from = new[] { officerFrom } }];
+        var saved = await JsonAsync(await admin.PutAsync($"{mapping}/lines", new { lines, expectedRevision = Revision(draft) }));
         await JsonAsync(await admin.PostAsync($"{mapping}/put-live", new { expectedRevision = Revision(saved) }));
         foreach (var (list, theirs, ours) in new[] { ("call-type", "THEFT", "general"), ("call-disposition", "RPT", "report-needed") })
             await JsonAsync(await admin.PutAsync($"{Connections}/{id}/crosswalks/{list}/entries", new { theirValue = theirs, disposition = "MapTo", ourValue = ours }));
@@ -56,11 +59,15 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.True((await client.PostAsync($"{Connections}/{id}/{to}", new { expectedVersion = version })).IsSuccessStatusCode);
     }
 
-    private async Task ImportAsync(ApiClient admin, Guid connection, params string[] rows)
+    private const string Header = "no,seq,received,type,address,dispo,caller,remarks";
+
+    private Task ImportAsync(ApiClient admin, Guid connection, params string[] rows) => ImportFileAsync(admin, connection, [Header, .. rows]);
+
+    private async Task ImportFileAsync(ApiClient admin, Guid connection, params string[] rows)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{Connections}/{connection}/files")
         {
-            Content = new ByteArrayContent(Encoding.UTF8.GetBytes("no,seq,received,type,address,dispo,caller,remarks\n" + string.Join("\n", rows) + "\n")),
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(string.Join("\n", rows) + "\n")),
         };
         request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse("text/csv");
         request.Headers.Add("RequestVerificationToken", admin.AntiforgeryToken);
@@ -126,6 +133,43 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var rows = await host.AuditRowsForAsync(account.UserId);
         Assert.Contains(rows, r => r.RequestName == "GetSuggestionQuery" && r.RecordType == "InterfaceSuggestion");
         Assert.Contains(rows, r => r.ActionType == "SuggestionAccepted" && r.Payload.Contains(incident.ToString(), StringComparison.OrdinalIgnoreCase));
+        foreach (var secret in new[] { "Quillfeather", "Zanzibarred", "Vellichor" })
+            Assert.Equal(0, await host.AuditRowsContainingAsync(secret));
+    }
+
+    [Fact]
+    public async Task With_the_agencys_choice_on_a_draft_waits_for_the_officer_and_the_rest_says_why_not()
+    {
+        var (agency, admin, connection) = await DispatchAsync(officerFrom: "badge");
+        using var _ = admin;
+        var account = await host.CreateUserAsync(RoleNames.Officer, agency);
+        await JsonAsync(await admin.PutAsync($"{Connections}/{connection}/crosswalks/agency-officer/entries",
+            new { theirValue = "412", disposition = "MapTo", ourValue = account.UserId.ToString("D") }));
+        Assert.True((await admin.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.InterfaceCallDrafts}", new { value = "On" })).IsSuccessStatusCode);
+        // A day old: a call of last winter gets none.
+        string Call(string number, string badge) =>
+            string.Create(CultureInfo.InvariantCulture, $"{number},1,{DateTime.UtcNow.AddDays(-1):yyyy-MM-dd'T'HH:mm},THEFT,77 Vellichor Ave,RPT,{Caller},{Remark},{badge}");
+        await ImportFileAsync(admin, connection, Header + ",badge", Call("26-0001", "412"), Call("26-0002", ""));
+
+        Assert.Equal(2, await host.MakeCallDraftsAsync());
+
+        // The officer finds it on their Home, and it is theirs to write.
+        using var officer = await host.SignedInAsync(account);
+        var draft = (await JsonAsync(await officer.GetAsync("/api/v1/me/recent-work"))).GetProperty("drafts").EnumerateArray().Single();
+        var incident = draft.GetProperty("recordId").GetGuid();
+        Assert.Equal("FromCall", draft.GetProperty("activity").GetString());
+        var report = await JsonAsync(await officer.GetAsync($"{Incidents}/{incident}"));
+        Assert.Equal(("26-0001", Guid.Empty), (report.GetProperty("details").GetProperty("cfsNum").GetString(), report.GetProperty("createdBy").GetGuid()));
+        Assert.True((await officer.PostAsync($"{Incidents}/{incident}/lock", new { })).IsSuccessStatusCode);
+
+        // Its supervisor reads whose it is, that nobody accepted it, and why the other call has none.
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var accepted = (await ItemsAsync(supervisor, "?view=Accepted")).Single();
+        Assert.Equal((account.DisplayName, JsonValueKind.Null), (accepted.GetProperty("draftedFor").GetString(), accepted.GetProperty("answeredBy").ValueKind));
+        var source = (await JsonAsync(await supervisor.GetAsync($"{Incidents}/{incident}/sources"))).EnumerateArray().Single();
+        Assert.Equal((account.DisplayName, JsonValueKind.Null), (source.GetProperty("draftedFor").GetString(), source.GetProperty("acceptedBy").ValueKind));
+        var waiting = (await ItemsAsync(supervisor)).Single();
+        Assert.Equal(("26-0002", "OfficerNotMatched"), (waiting.GetProperty("callNumber").GetString(), waiting.GetProperty("noDraft").GetString()));
         foreach (var secret in new[] { "Quillfeather", "Zanzibarred", "Vellichor" })
             Assert.Equal(0, await host.AuditRowsContainingAsync(secret));
     }

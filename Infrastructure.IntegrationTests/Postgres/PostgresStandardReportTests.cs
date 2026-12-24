@@ -151,7 +151,8 @@ public sealed class PostgresStandardReportTests : IDisposable
         {
             var location = new LocationFactory().Create(Database.TenantId, "Congress", "Austin", streetNumber: "1234", zip: "78701");
             app.Locations.Add(location);
-            app.Entry(location).Property(l => l.Coordinates).CurrentValue = "30.27,-97.74";
+            app.Entry(location).Property(l => l.Latitude).CurrentValue = 30.27;
+            app.Entry(location).Property(l => l.Longitude).CurrentValue = -97.74;
 
             var incident = new IncidentFactory().Create(new CreateIncidentRequest
             {

@@ -9,7 +9,7 @@ import { LocationPicklists, picklistQuery } from './api';
 import { LocationMapSection } from './map/LocationMap';
 import { placeFields } from './map/placeFields';
 import { PicklistField } from './PicklistField';
-import { parseCoordinates, type LocationFormValues } from './locationForm';
+import { coordinatesHint, type LocationFormValues } from './locationForm';
 import { citySection } from './sections/city';
 import { placeSection } from './sections/place';
 import { streetSection } from './sections/street';
@@ -53,10 +53,7 @@ export function LocationFields({
   const city = citySection.labels;
   const place = placeSection.labels;
   const coordinates = useWatch({ control, name: 'coordinates' });
-  const coordinatesWarning =
-    !isReadOnly && coordinates.trim() && !parseCoordinates(coordinates)
-      ? 'This does not read as latitude, longitude (for example 33.0198, -96.6989). It can still be saved.'
-      : undefined;
+  const coordinatesWarning = isReadOnly ? undefined : coordinatesHint(coordinates);
 
   return (
     <>

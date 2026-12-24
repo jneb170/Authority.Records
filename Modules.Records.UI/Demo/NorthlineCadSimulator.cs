@@ -30,7 +30,8 @@ namespace Modules.Records.UI.Demo;
 /// <remarks>
 /// The newest messages count as waiting while they are held, for <see cref="HeldCounts"/>: a matching somebody broke is sent five calls
 /// an hour and no more, and once it is mended the calls come again by themselves. Older held ones do not count, so the queue is never
-/// left empty for good. A matching that makes every call "no report needed" would be sent calls for ever, so
+/// left empty for good. So do the calls whose draft report was started by itself (D17, off in the demo until an administrator chooses it),
+/// which leave nothing waiting. A matching that makes every call "no report needed" would be sent calls for ever, so
 /// <see cref="MostInADay"/> bounds each connection.
 /// </remarks>
 public sealed class NorthlineCadSimulator(
@@ -42,7 +43,7 @@ public sealed class NorthlineCadSimulator(
     /// <summary>The number the agency's first simulated call takes; each one after it takes the next.</summary>
     internal const int FirstNumber = 104_401;
 
-    /// <summary>How long a held message keeps others from being sent.</summary>
+    /// <summary>How long a held message, or a draft started by itself, keeps others from being sent.</summary>
     internal static readonly TimeSpan HeldCounts = TimeSpan.FromHours(1);
 
     /// <summary>How often it looks at its connections.</summary>
@@ -166,7 +167,9 @@ public sealed class NorthlineCadSimulator(
         var today = await messages.CountAsync(m => m.ReceivedUtc >= since, cancellationToken);
         var held = (await messages.Where(m => m.ReceivedUtc >= lately).OrderByDescending(m => m.ReceivedUtc).ThenByDescending(m => m.SourceMessageId).Take(KeptWaiting)
             .Select(m => m.Outcome).ToListAsync(cancellationToken)).Count(o => o is InterfaceMessageOutcome.Held or InterfaceMessageOutcome.Failed);
-        var waiting = held + await WaitingAsync(db, connection, cancellationToken);
+        var drafted = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .CountAsync(s => s.ConnectionId == connection.Id && s.DraftedForUserId != null && s.AnsweredUtc >= lately, cancellationToken);
+        var waiting = held + drafted + await WaitingAsync(db, connection, cancellationToken);
         if (waiting >= TopUpBelow)
             return [];
         var pool = DemoDispatchCalls.ForReport;
