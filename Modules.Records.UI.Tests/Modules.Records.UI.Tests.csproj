@@ -35,6 +35,7 @@
     <!-- The integration tests' leak check, as the domain tests link it: one helper for asserting an identifier is absent. -->
     <Compile Include="..\Infrastructure.IntegrationTests\TestInfrastructure\IdentifierLeakAssert.cs" Link="TestInfrastructure\IdentifierLeakAssert.cs" />
     <Compile Include="..\Infrastructure.IntegrationTests\TestInfrastructure\TestFieldContacts.cs" Link="TestInfrastructure\TestFieldContacts.cs" />
+    <Compile Include="..\Infrastructure.IntegrationTests\TestInfrastructure\GivenUserAgencyRoles.cs" Link="TestInfrastructure\GivenUserAgencyRoles.cs" />
   </ItemGroup>
 
   <ItemGroup>

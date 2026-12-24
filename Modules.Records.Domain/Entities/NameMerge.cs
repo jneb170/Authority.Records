@@ -129,6 +129,12 @@ public sealed class NameMerge : AggregateRoot, IMultiTenant
                 Id, JurisdictionId, agencyId, SurvivorNameId, RetiredNameId, moved, MergedByUserId));
     }
 
+    /// <summary>
+    /// A court order removed a detail from one of the names (roadmap 1.20). What the two were matched on may have been that detail, and it is
+    /// not kept which it was, so the merge no longer says. Its reason and everything needed to undo it stay.
+    /// </summary>
+    public void ForgetEvidence() => EvidenceCodes = string.Empty;
+
     internal void MarkUndone(string reason, Guid userId, DateTime nowUtc)
     {
         if (IsUndone)

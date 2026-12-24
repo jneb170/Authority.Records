@@ -138,6 +138,13 @@ public static class AuditSubjects
     /// <summary>An entry of the audit trail itself: what a <see cref="IntegrityActions.Redaction"/> row is about.</summary>
     public const string AuditEntry = "AuditEntry";
 
+    /// <summary>
+    /// What a list's or an export's row says beside the records it names (roadmap 1.20): a court had sealed this record, or the one that a record
+    /// on the list is a part of, when the list was read (<see cref="ReadModels.AuditLogReadModel.MarkSealed"/>). A mark for the audit viewer and
+    /// no record of its own, so it is not in <see cref="All"/>: no request names one, and nothing is found by it.
+    /// </summary>
+    public const string SealedRecord = "SealedRecord";
+
     /// <summary>A suggestion an outside system's message made (roadmap 1G.0, D14), by its id.</summary>
     public const string InterfaceSuggestion = "InterfaceSuggestion";
 

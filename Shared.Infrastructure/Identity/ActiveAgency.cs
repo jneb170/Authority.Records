@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Shared.Infrastructure.Persistence;
@@ -36,7 +37,9 @@ public static class ActiveAgency
 
 /// <summary>
 /// What a signed-in user may do in the agency their session works in (classic B0, D10): the active agency's version of
-/// their roles, and a jurisdiction-level permission by their own roles and home agency. A session of an account that has
+/// the roles they hold there (<see cref="IUserAgencyRoles"/>, roadmap 1.3R, R12), and a jurisdiction-level permission by the
+/// roles and home agency their sign-in carries (<see cref="RolePermissions.IsGrantedInJurisdiction"/>), the one power that is
+/// still asked of the claims. A session of an account that has
 /// a home agency but may work in none now (its agencies deactivated or left, before the stamp check ends the session)
 /// works in no agency, and holds no agency-level permission there: <see cref="Guid.Empty"/> has no stored roles, so the
 /// default role set would otherwise answer for it, with nothing the agency took away. A jurisdiction administrator (no
@@ -44,18 +47,40 @@ public static class ActiveAgency
 /// </summary>
 public static class ActiveAgencyPermissions
 {
-    /// <summary>Whether the user holds <paramref name="permission"/> working in <paramref name="activeAgencyId"/>.</summary>
+    /// <summary>Whether <paramref name="user"/>, signed in, holds <paramref name="permission"/> working in <paramref name="activeAgencyId"/>.</summary>
     public static bool IsGranted(
-        IAgencyRolePermissions roles, Guid activeAgencyId, Guid homeAgencyId, Guid userId, string permission, Func<string, bool> isInRole) =>
-        MayHold(activeAgencyId, homeAgencyId, permission)
-        && roles.IsGrantedToUser(activeAgencyId, homeAgencyId, userId, permission, isInRole);
+        IAgencyRolePermissions roles, IUserAgencyRoles userRoles, ClaimsPrincipal user, Guid activeAgencyId, string permission) =>
+        MayHold(activeAgencyId, HomeAgencyOf(user), permission)
+        && roles.IsGrantedToUser(
+            activeAgencyId, HomeAgencyOf(user), UserIdOf(user), permission, IsInRole(userRoles, user, activeAgencyId, permission));
 
     /// <summary>The scope at which the user holds <paramref name="permission"/> there, as <see cref="IsGranted"/> decides.</summary>
     public static PermissionScope? ScopeOf(
-        IAgencyRolePermissions roles, Guid activeAgencyId, Guid homeAgencyId, Guid userId, string permission, Func<string, bool> isInRole) =>
-        MayHold(activeAgencyId, homeAgencyId, permission)
-            ? roles.ScopeOfForUser(activeAgencyId, homeAgencyId, userId, permission, isInRole)
+        IAgencyRolePermissions roles, IUserAgencyRoles userRoles, ClaimsPrincipal user, Guid activeAgencyId, string permission) =>
+        MayHold(activeAgencyId, HomeAgencyOf(user), permission)
+            ? roles.ScopeOfForUser(
+                activeAgencyId, HomeAgencyOf(user), UserIdOf(user), permission, IsInRole(userRoles, user, activeAgencyId, permission))
             : null;
+
+    /// <summary>The roles <paramref name="user"/> holds in the agency they work in; none when they are not signed in.</summary>
+    public static IReadOnlyList<string> RolesOf(IUserAgencyRoles userRoles, ClaimsPrincipal? user, Guid activeAgencyId) =>
+        user?.Identity?.IsAuthenticated == true ? userRoles.RolesOf(activeAgencyId, UserIdOf(user)) : [];
+
+    /// <summary>
+    /// The user's own agency (their <c>agency</c> claim); <see cref="Guid.Empty"/> when they have none. It decides a
+    /// jurisdiction-level permission, and whether a session in no agency may hold an agency-level one (D10).
+    /// </summary>
+    public static Guid HomeAgencyOf(ClaimsPrincipal user) => GuidOf(user.FindFirst("agency"));
+
+    /// <summary>The signed-in user's id; <see cref="Guid.Empty"/>, who holds no role, for a principal that names none.</summary>
+    private static Guid UserIdOf(ClaimsPrincipal user) => GuidOf(user.FindFirst(ClaimTypes.NameIdentifier));
+
+    private static Guid GuidOf(Claim? claim) => Guid.TryParse(claim?.Value, out var id) ? id : Guid.Empty;
+
+    // Whom to ask whether the user is in a role: the claims for a jurisdiction-level power, the roles they hold in the agency
+    // for everything else.
+    private static Func<string, bool> IsInRole(IUserAgencyRoles userRoles, ClaimsPrincipal user, Guid activeAgencyId, string permission) =>
+        Permissions.IsJurisdictionLevel(permission) ? user.IsInRole : userRoles.RolesOf(activeAgencyId, UserIdOf(user)).Contains;
 
     /// <summary>
     /// Whether a session holds no agency-level permission at all: it works in no agency, and its account has a home agency.

@@ -7,6 +7,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.CourtOrderRegister;
@@ -67,6 +68,29 @@ public sealed class CourtOrderExecutorTests : CourtOrderExecutorHarness
         Assert.Single(StoredFiles.Files);
         Assert.Contains(r.KeptPhotoId.ToString("N"), Assert.Single(StoredFiles.Files.Keys), StringComparison.OrdinalIgnoreCase);
         Assert.Empty(RecordFiles.Files);
+    }
+
+    /// <summary>
+    /// The duplicate queue and the merges say on what two names were matched, and nothing says any more that it was a detail of the arrest
+    /// (3.3 D18). A pair that only such a detail made goes with it, also one of the name that a merge had moved it to; the others stay, by what is left.
+    /// </summary>
+    [Fact]
+    public async Task What_the_names_were_matched_on_goes_with_the_detail_the_order_removed()
+    {
+        var r = await ArrestWithEverythingAsync();
+        var matched = await MatchedByTheArrestAsync(r);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId); // why the names were merged
+
+        await CarryOutAsync(orderId);
+
+        await AssertMatchedOnWhatIsLeftAsync(matched);
+        // The next scan finds nothing else, and the merge can still be undone.
+        await RunNameDuplicateScanAsync();
+        await AssertMatchedOnWhatIsLeftAsync(matched);
+        await Send(new UnmergeNameCommand(matched.Merge, "Two people after all."));
+        await RunNameDuplicateScanAsync();
+        await AssertMatchedOnWhatIsLeftAsync(matched);
     }
 
     [Fact]

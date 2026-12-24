@@ -16,7 +16,10 @@ public interface IUserDirectory
     Task<bool> BelongsToAgencyAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default);
 }
 
-/// <summary>One user of the agency. <see cref="Roles"/> are their Identity roles, in <see cref="RoleNames.All"/> order.</summary>
+/// <summary>
+/// One user of the agency. <see cref="Roles"/> are the roles they hold in it, as <see cref="IUserAgencyRoles.RolesOf(Guid, Guid)"/>
+/// answers: none the agency retired, in the agency's order.
+/// </summary>
 /// <param name="DisplayName">Their first and last name; without one, their email, sign-in name or id instead.</param>
 /// <param name="HasName">False when <paramref name="DisplayName"/> is not a name but that fallback, which may be an email.</param>
 /// <param name="HasHomeAgency">
