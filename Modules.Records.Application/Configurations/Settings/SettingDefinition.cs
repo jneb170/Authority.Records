@@ -214,8 +214,9 @@ public sealed record SettingDefinition
     internal string? Shown(string? value) => AllowedValues.FirstOrDefault(a => a.Code == value)?.Label ?? value;
 
     /// <summary>As <see cref="Shown(string?)"/>, with an agency's roles by the names it gave them where the setting <see cref="NamesRoles"/>.</summary>
-    internal string? Shown(string? value, SettingContext context) =>
-        NamesRoles && value is not null ? NamedRoles.Shown(value, context.Roles, context.AgencyId) : Shown(value);
+    /// <param name="namesElsewhere">What the roles the agency does not have are called where the value comes from, by key.</param>
+    internal string? Shown(string? value, SettingContext context, IReadOnlyDictionary<string, string>? namesElsewhere = null) =>
+        NamesRoles && value is not null ? NamedRoles.Shown(value, context.Roles, context.AgencyId, namesElsewhere) : Shown(value);
 
     /// <summary>Whether somebody who holds what <paramref name="holds"/> answers can open the screen <paramref name="value"/> names; true where it names none.</summary>
     internal bool CanOpen(string value, Func<string, bool> holds) => !OpenedBy.TryGetValue(value, out var permissions) || permissions.Any(holds);

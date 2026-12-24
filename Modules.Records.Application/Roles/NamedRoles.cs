@@ -83,9 +83,13 @@ public static class NamedRoles
         || char.GetUnicodeCategory(c) is UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter or UnicodeCategory.TitlecaseLetter
             or UnicodeCategory.OtherLetter or UnicodeCategory.DecimalDigitNumber;
 
-    /// <summary><paramref name="value"/> as people read it: each role by its name. What is no role of the agency reads as it is.</summary>
-    public static string Shown(string value, IAgencyRolePermissions roles, Guid agencyId) =>
-        string.Join(", ", Parts(value).Select(p => roles.HasRole(agencyId, p) ? InAList(roles.NameOf(agencyId, p)) : p));
+    /// <summary>
+    /// <paramref name="value"/> as people read it: each role by its name. What is no role of the agency reads as
+    /// <paramref name="namesElsewhere"/> has it, by key and ready to list, or as it is.
+    /// </summary>
+    public static string Shown(string value, IAgencyRolePermissions roles, Guid agencyId, IReadOnlyDictionary<string, string>? namesElsewhere = null) =>
+        string.Join(", ", Parts(value).Select(p =>
+            roles.HasRole(agencyId, p) ? InAList(roles.NameOf(agencyId, p)) : namesElsewhere?.GetValueOrDefault(p) ?? p));
 
     /// <summary>
     /// Why the agency cannot name one of <paramref name="keys"/> in a setting, or null when it can name them all: a role it does not

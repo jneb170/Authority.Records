@@ -320,7 +320,7 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
         var stale = await Assert.ThrowsAsync<DomainException>(() => Send(new ImportAgencyConfigurationCommand(file, file.Sections, open.BaseFingerprint)));
         Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
         var preview = await Send(new PreviewAgencyConfigurationImportQuery(file));
-        Assert.StartsWith($"Importing it confirms restricted access this role is given: {PermissionCatalog.Describe(Permissions.CitationRead).Description}.",
+        Assert.StartsWith($"Importing it confirms restricted access, or access to a module limited to some units, that this role is given: {PermissionCatalog.Describe(Permissions.CitationRead).Description}.",
             preview.Rows.Single(r => r.Title == "Traffic desk").Reason);
         await Send(new ImportAgencyConfigurationCommand(file, file.Sections, preview.BaseFingerprint));
 

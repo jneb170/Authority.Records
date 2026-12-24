@@ -374,7 +374,10 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
                 IsScopeChange(r) && opened.Scope.Count > 0
                     ? Saying(r, "Importing it confirms restricted access: roles that hold these for a unit or division will hold them for the whole agency", opened.Scope)
                 : IsRoleChange(r) && opened.Roles.TryGetValue(r.Key, out var given)
-                    ? Saying(r, "Importing it confirms restricted access this role is given", given)
+                    // As the Roles page words what it asks (RestrictedAccessConfirmation): a module's units need not make it restricted access.
+                    ? Saying(r, given.All(RolePermissions.RestrictedAccess.Contains)
+                        ? "Importing it confirms restricted access this role is given"
+                        : "Importing it confirms restricted access, or access to a module limited to some units, that this role is given", given)
                 : r).ToList(),
         };
 

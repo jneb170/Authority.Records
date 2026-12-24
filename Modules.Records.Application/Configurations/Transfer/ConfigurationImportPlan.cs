@@ -128,6 +128,7 @@ internal static partial class ConfigurationImportPlan
         // roles that edit records), and name the file's own roles by the keys they have here (roadmap 1.3R, R17).
         var plannedRoles = new Dictionary<string, RoleChange>(StringComparer.Ordinal);
         var roleKeys = KeysHere(document.Roles, configuration);
+        var namesInFile = NamesInFile(document.Roles);
         if (chosen.Contains(ConfigurationSections.Roles))
             rows.AddRange(MaySection(ConfigurationSections.Roles, currentUser)
                 ?? PlanRoles(document.Roles ?? [], configuration, agencyId, currentUser, plannedRoles, roleKeys));
@@ -155,7 +156,6 @@ internal static partial class ConfigurationImportPlan
             // The settings whose loosening waits (roadmap 1.11, D27), one the file leaves out going back to its default.
             var delayed = SettingWaits.PlanTogether(
                 target, SettingWaits.Delayed.ToDictionary(d => d.Key, d => Incoming(d.Key) is { } v ? d.Canonical(v) : null, StringComparer.Ordinal), state);
-            var namesInFile = NamesInFile(document.Roles);
             foreach (var setting in fileSettings)
                 rows.Add(PlanIncoming(setting, target, layers, context, changeStateAndTimeZone, currentUser, delayed, namesInFile,
                     convertedFrom.GetValueOrDefault(setting.Key), configuration.HoldsEvidence));
@@ -199,7 +199,7 @@ internal static partial class ConfigurationImportPlan
         var contextNow = context with { Roles = roles };
         for (var i = 0; i < rows.Count; i++)
             if (rows[i].Section == ConfigurationSections.Settings && SettingsCatalog.Find(rows[i].Key) is { NamesRoles: true } naming)
-                rows[i] = rows[i] with { CurrentNames = naming.Shown(rows[i].CurrentValue, contextNow), IncomingNames = naming.Shown(rows[i].IncomingValue, context) };
+                rows[i] = rows[i] with { CurrentNames = naming.Shown(rows[i].CurrentValue, contextNow), IncomingNames = naming.Shown(rows[i].IncomingValue, context, namesInFile) };
 
         var picklistChanges = (Items: new List<PicklistChange>(), Required: new List<PicklistRequiredChange>());
         if (chosen.Contains(ConfigurationSections.Picklists))
@@ -351,8 +351,8 @@ internal static partial class ConfigurationImportPlan
                 ? string.Join(", ", Roles.NamedRoles.NotHere(value, context.Roles, context.AgencyId).Select(k => namesInFile.GetValueOrDefault(k, k)))
                 : "";
             if (definition.PartUsableHere(value, context) is not { } part)
-                return Row(ImportRowKind.Skipped, value, $"It names only roles your agency doesn't have: {missing}.");
-            leftOut = part == value ? null : $"Left out, as your agency has no such role: {missing}.";
+                return Row(ImportRowKind.Skipped, value, $"It names only roles your agency has not made: {missing}.");
+            leftOut = part == value ? null : $"Left out, as your agency has made no such role: {missing}.";
             value = part;
         }
         // The set command measures the stored form against the column; so does the import.

@@ -552,6 +552,41 @@ public sealed class ConfigurationImportPlanTests
     }
 
     [Fact]
+    public void Takeover_roles_the_file_narrows_still_edit_records()
+    {
+        // The takeover rule asks whether the role edits records, not how widely, as the settings page does.
+        var grants = Perms(RoleNames.Supervisor, "-records.write").Append("records.write@unit").ToList();
+        var preview = Plan(WithSections(roles: [new ExportedRole("Supervisor", grants)]), Target(Stored((ConfigurationKeys.LockTakeoverRoles, "Supervisor,Admin"))));
+
+        Assert.Equal(ImportRowKind.Change, Row(preview, "Supervisor").Kind);
+        Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.LockTakeoverRoles);
+        Assert.True(preview.CanImport);
+    }
+
+    [Fact]
+    public void Who_may_prepare_public_outputs_is_checked_by_what_the_file_gives_each_role_and_how_widely()
+    {
+        string[] prepares = [Permissions.IncidentRead, Permissions.ReportsPublic, Permissions.RestrictedSensitive];
+        ImportRow Preparers(string juvenile) => Row(
+            ConfigurationImportPlan.Build(
+                WithSections(roles: [new ExportedRole(FileKey, [.. prepares, juvenile], "Press officer")]) with
+                {
+                    Sections = [ConfigurationSections.Settings, ConfigurationSections.Roles],
+                    Settings = [new ExportedSetting(ConfigurationKeys.PublicOutputPreparerRoles, $"Command,{FileKey}")],
+                },
+                null, false, Target(Stored()), AgencyId, new DefaultRoles(),
+                new Holding([.. prepares, Permissions.RestrictedJuvenile, Permissions.AdminConfig, Permissions.AdminRoles])),
+            ConfigurationKeys.PublicOutputPreparerRoles);
+
+        var agencyWide = Preparers(Permissions.RestrictedJuvenile);
+        Assert.Equal((ImportRowKind.Add, "Command staff, Press officer"), (agencyWide.Kind, agencyWide.IncomingNames));
+        // A preparer reads all of what leaves the agency, so one the file holds to a unit is refused, by its name.
+        var narrower = Preparers($"{Permissions.RestrictedJuvenile}@unit");
+        Assert.Equal(ImportRowKind.Refused, narrower.Kind);
+        Assert.Contains($"Press officer does not hold {Permissions.RestrictedJuvenile} at agency scope", narrower.Reason);
+    }
+
+    [Fact]
     public void Takeover_roles_the_agency_keeps_are_checked_too_when_none_of_the_files_is_a_role_here()
     {
         // The file's value names only a role this agency will not have, so the agency keeps its own, which names the Supervisor.
@@ -863,16 +898,16 @@ public sealed class ConfigurationImportPlanTests
         Assert.True(preview.CanImport);
         Assert.Equal((ImportRowKind.Add, $"Supervisor,{made.Key}", "Patrol supervisor, Night sergeant"), (setting.Kind, setting.IncomingValue, setting.IncomingNames));
         // Which one, by what the file calls it, since the other role of its own is not left out.
-        Assert.Equal("Left out, as your agency has no such role: Old sergeant.", setting.Reason);
+        Assert.Equal("Left out, as your agency has made no such role: Old sergeant.", setting.Reason);
 
         // Without the roles, none of the file's own is a role here; what is left still applies.
         var settingsOnly = Row(ConfigurationImportPlan.Build(file, [ConfigurationSections.Settings], false, Target(Stored()), AgencyId, new DefaultRoles(),
             new User(RoleNames.Admin)), ConfigurationKeys.LockTakeoverRoles);
         Assert.Equal("Supervisor", settingsOnly.IncomingValue);
-        Assert.Equal("Left out, as your agency has no such role: Night sergeant, Old sergeant.", settingsOnly.Reason);
+        Assert.Equal("Left out, as your agency has made no such role: Night sergeant, Old sergeant.", settingsOnly.Reason);
         // A name no role could have is not repeated: the key is.
         var crafted = Row(Plan(file with { Roles = [new ExportedRole(FileKey, [], "Supervisor\u200B", Retired: true)] }, Target(Stored())), ConfigurationKeys.LockTakeoverRoles);
-        Assert.Equal($"Left out, as your agency has no such role: {FileKey}, custom-abcdef123457.", crafted.Reason);
+        Assert.Equal($"Left out, as your agency has made no such role: {FileKey}, custom-abcdef123457.", crafted.Reason);
         // And one that edits no records is refused by the setting's rule, by its name.
         var reader = Row(Plan(file with { Roles = [new ExportedRole(FileKey, [Permissions.RecordsRead], "Night sergeant")] }, Target(Stored())),
             ConfigurationKeys.LockTakeoverRoles);

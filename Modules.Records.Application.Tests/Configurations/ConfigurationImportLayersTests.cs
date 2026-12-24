@@ -408,11 +408,11 @@ public sealed class ConfigurationImportLayersTests
 
         var part = Row(Plan(File((key, $"{theirs},Records,Officer")), Agency([], (key, "Officer,Records"))), key);
         Assert.Equal((ImportRowKind.Change, "Records,Officer"), (part.Kind, part.IncomingValue));
-        Assert.Equal($"Left out, as your agency has no such role: {theirs}.", part.Reason);
+        Assert.Equal($"Left out, as your agency has made no such role: {theirs}.", part.Reason);
         Assert.Equal(ImportRowKind.Unchanged, Row(Plan(File((key, "Records,Officer")), Agency([], (key, "Records,Officer"))), key).Kind);
 
         var none = Row(Plan(File((key, theirs)), Agency([])), key);
-        Assert.Equal((ImportRowKind.Skipped, $"It names only roles your agency doesn't have: {theirs}."), (none.Kind, none.Reason));
+        Assert.Equal((ImportRowKind.Skipped, $"It names only roles your agency has not made: {theirs}."), (none.Kind, none.Reason));
 
         // It is changed with the permission to manage roles, in a file too.
         var without = Row(Plan(File((key, "Records,Officer")), Agency([]), user: new Holding(Permissions.AdminConfig)), key);

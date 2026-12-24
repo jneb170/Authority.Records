@@ -128,7 +128,7 @@ internal static partial class ConfigurationImportPlan
         // A role that is not here and won't be made reads by the file's key: the one it would have had is no role's.
         ImportRow Row(ImportRowKind kind, string? incoming, string? reason = null, string? current = null) =>
             new(ConfigurationSections.Roles, own is null && kind != ImportRowKind.Add ? fileKey : key, name.Length == 0 ? fileKey : name, kind,
-                current ?? (own is null ? NoSuchRole : null), incoming, reason);
+                current ?? (own is null ? NoSuchRole : OwnPermissions), incoming, reason);
 
         if (called.Length == 0)
             return Row(ImportRowKind.Refused, null, "The file doesn't name this role. A role an agency made for itself is brought over by its name.");
@@ -173,7 +173,10 @@ internal static partial class ConfigurationImportPlan
             role.Description?.Trim() is { Length: > 0 } described ? $"Its description: \"{described}\"" : null);
     }
 
-    private const string NoSuchRole = "Your agency has no role of this name";
+    // Of its own: a default role may be called it, which a row that refuses the name says.
+    private const string NoSuchRole = "Your agency has made no role of this name";
+
+    private const string OwnPermissions = "The agency's own permissions";
 
     /// <summary>
     /// The file's own roles' keys, each with the key of this agency's own role of the same name (roadmap 1.3R, R17): what a setting of
@@ -242,7 +245,7 @@ internal static partial class ConfigurationImportPlan
     {
         var current = target.PermissionsOf(key);
         var now = target.CustomizedRoles.ContainsKey(key) || !Roles.AgencyRoleNames.IsDefaultKey(key)
-            ? "The agency's own permissions" : "The default permissions";
+            ? OwnPermissions : "The default permissions";
         var added = chosen.Except(current, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         var removed = current.Except(chosen, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         if (added.Count == 0 && removed.Count == 0)

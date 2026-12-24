@@ -9,6 +9,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 using Modules.Records.Application.Configurations.Transfer;
+using Modules.Records.Application.Reports;
+using Modules.Records.Application.Reports.Public;
 using Modules.Records.Application.Roles;
 using Modules.Records.Application.Roles.Commands.AddPermissionConflict;
 using Modules.Records.Application.Roles.Commands.RetireAgencyRole;
@@ -313,14 +315,14 @@ public sealed class CustomRoleTransferTests : IDisposable
         ActIn(AgencyB);
         var preview = await Send(new PreviewAgencyConfigurationImportQuery(file));
         var notMade = preview.Rows.Single(r => r.Title == "Night sergeant");
-        Assert.Equal((ImportRowKind.Skipped, Sergeant, "Your agency has no role of this name"), (notMade.Kind, notMade.Key, notMade.CurrentValue));
+        Assert.Equal((ImportRowKind.Skipped, Sergeant, "Your agency has made no role of this name"), (notMade.Kind, notMade.Key, notMade.CurrentValue));
         Assert.Equal(ImportRowKind.Add, preview.Rows.Single(r => r.Title == "Day sergeant").Kind);
 
         var day = NightSergeant(AgencyB, "custom-day000000001", "Day sergeant", [Permissions.IncidentRead]);
         day.Retire(at);
         await StoreAsync(AgencyB, day, NightSergeant(AgencyB, "custom-night0000001", grants: [Permissions.IncidentRead]));
         preview = await Send(new PreviewAgencyConfigurationImportQuery(file));
-        Assert.All(preview.Rows, r => Assert.Equal(ImportRowKind.Skipped, r.Kind));
+        Assert.All(preview.Rows, r => Assert.Equal((ImportRowKind.Skipped, "The agency's own permissions"), (r.Kind, r.CurrentValue)));
         await Send(new ImportAgencyConfigurationCommand(file, file.Sections, preview.BaseFingerprint));
         var roles = await RolesOfAsync(AgencyB);
         Assert.Equal([true, false], roles.OrderBy(r => r.DisplayName, StringComparer.Ordinal).Select(r => r.IsRetired));
@@ -430,6 +432,14 @@ public sealed class CustomRoleTransferTests : IDisposable
 
         await SetAsync("command staff, press officer");
         Assert.Equal($"Command,{Sergeant}", await StoredAsync(AgencyB, ConfigurationKeys.PublicOutputPreparerRoles));
+
+        // Somebody outside them is told who may, by name.
+        await using (var db = CreateDb())
+        {
+            var outside = await Assert.ThrowsAsync<UnauthorizedAccessException>(async () => await PublicOutputAccess.RequirePreparerRoleAsync(
+                db, new AgencyRoleUser(_actor, Roles()), AgencyB, await ReportSettings.ReadAsync(db, AgencyB, CancellationToken.None), CancellationToken.None));
+            Assert.StartsWith("Only Command staff, Press officer may prepare", outside.Message);
+        }
 
         Assert.Contains("Old press officer is retired in this agency", (await Assert.ThrowsAsync<ValidationException>(() => SetAsync(Volunteer))).Message);
         Assert.Contains("Reader does not hold", (await Assert.ThrowsAsync<ValidationException>(() => SetAsync("Reader"))).Message);
