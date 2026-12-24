@@ -16,7 +16,8 @@ namespace Modules.Records.Application.Roles;
 /// <remarks>
 /// A change is checked (<see cref="CheckAsync"/>) before anything is written and then applied (<see cref="ApplyAsync"/>):
 /// the warning row of restricted access given first (D27's Warn mode; refused when it cannot be written), then the roles,
-/// removals first. The last-administrator rule is the caller's to apply between the two, with the account as it will be
+/// removals first. These are the standing roles, held for good in every agency of the user's: one given for dates in one agency is
+/// <c>RoleAssignmentRequests</c>' (roadmap 1.3R PR 5b), which checks it by the same rules. The last-administrator rule is the caller's to apply between the two, with the account as it will be
 /// after the whole save (<see cref="LastAdministratorRule"/>). Every request that writes a user's roles checks through
 /// <see cref="CheckAsync"/>, so its refusals of a demo account's roles and of a role taken away from a user who holds more
 /// (the owner's ruling of 13 December, about 14:29, #705) hold on each of them, and so do the agency's separation rules
@@ -28,6 +29,7 @@ public sealed class UserRoleAssignment(
     IUserRoleStore store,
     IUserAccountAdministration users,
     IAgencyRolePermissions roles,
+    IUserOrganization organization,
     ITenantProvider tenant,
     IAuditWriter auditWriter,
     IAuditOrigin origin,
@@ -41,7 +43,7 @@ public sealed class UserRoleAssignment(
     public async Task<(UserRoleAccount? Caller, IReadOnlySet<Guid> Reach)> CallerAsync(CancellationToken cancellationToken)
     {
         var caller = await store.FindAsync(tenant.GetUserId(), cancellationToken);
-        return (caller, UserRoleAssignmentRule.Reach(roles, caller));
+        return (caller, UserRoleAssignmentRule.Reach(roles, organization, caller));
     }
 
     /// <summary>
@@ -76,13 +78,13 @@ public sealed class UserRoleAssignment(
         var (caller, reach) = await CallerAsync(cancellationToken);
         var agencies = agenciesAfter.Where(a => a != Guid.Empty).Distinct().ToList();
         var grants = add.SelectMany(role => agencies.Select(agency => (role, agency))).ToList();
-        if (UserRoleAssignmentRule.Refusal(roles, caller, reach, grants) is { } refusal)
+        if (UserRoleAssignmentRule.Refusal(roles, organization, caller, reach, grants, RoleDays.ForGood(organization)) is { } refusal)
             Refuse(UserRoleAssignmentRule.RoleNotHeldCode, refusal);
 
         // A role taken away is held to Q2's comparison over every role the user holds now, in every agency they belong to now
         // (a role is global, so it stops acting in each): one the caller does not reach, or where the user's roles grant what
         // the caller's do not, refuses it, restricted access aside (D27) as for a deactivation.
-        if (remove.Count > 0 && UserRoleAssignmentRule.RefusesAccountTakeover(roles, caller, reach, user))
+        if (remove.Count > 0 && UserRoleAssignmentRule.HoldsMoreThanCaller(roles, organization, caller, reach, user))
             Refuse(UserRoleAssignmentRule.HoldsMoreCode, UserRoleAssignmentRule.HoldsMoreRoleTakenAway);
 
         // The agency's separation rules (PR 7c): restricted access the caller does not hold is refused where the agency
@@ -111,17 +113,36 @@ public sealed class UserRoleAssignment(
     }
 
     /// <summary>
-    /// Refuses deactivating, deleting or reactivating <paramref name="user"/> with <paramref name="message"/> when their roles
-    /// grant more than the caller holds in their agencies (the owner's ruling of 13 December, Q2, #702, and for a reactivation
-    /// the ruling of about 14:29, #705): the comparison of the account-takeover rule, restricted access aside as there (D27),
-    /// so an administrator who does not hold restricted access can still end a records clerk's account.
+    /// Refuses deactivating or deleting <paramref name="user"/> with <paramref name="message"/> when their roles grant more than
+    /// the caller holds in their agencies (the owner's ruling of 13 December, Q2, #702), restricted access aside as in the
+    /// account-takeover rule (D27), so an administrator who does not hold restricted access can still end a records clerk's account.
     /// </summary>
     public async Task ThrowIfHoldsMoreAsync(UserRoleAccount user, string message, CancellationToken cancellationToken)
     {
         var (caller, reach) = await CallerAsync(cancellationToken);
-        if (UserRoleAssignmentRule.RefusesAccountTakeover(roles, caller, reach, user))
+        if (UserRoleAssignmentRule.HoldsMoreThanCaller(roles, organization, caller, reach, user))
             Refuse(UserRoleAssignmentRule.HoldsMoreCode, message);
     }
+
+    /// <summary>
+    /// Refuses reactivating <paramref name="user"/> as resetting their sign-in is (the owner's ruling of 13 December, about 14:29,
+    /// #705): it gives back everything their roles grant, so somebody who holds that only until a date does not give it back
+    /// to an administrator.
+    /// </summary>
+    public async Task ThrowIfReactivatesMoreAsync(UserRoleAccount user, CancellationToken cancellationToken)
+    {
+        var (caller, reach) = await CallerAsync(cancellationToken);
+        if (UserRoleAssignmentRule.RefusesAccountTakeover(roles, organization, caller, reach, user))
+            Refuse(UserRoleAssignmentRule.HoldsMoreCode, UserRoleAssignmentRule.HoldsMoreReactivated);
+    }
+
+    /// <summary>
+    /// As <see cref="ThrowIfHoldsMoreAsync"/>, comparing what they hold in <paramref name="agencies"/> alone: taking a user out of
+    /// one, or ending a role assigned to them there (the owner's ruling of 13 December, about 16:09, Q1 and Q2, #706).
+    /// </summary>
+    public Task ThrowIfHoldsMoreInAsync(
+        UserRoleAccount user, IReadOnlyCollection<Guid> agencies, string message, CancellationToken cancellationToken) =>
+        ThrowIfHoldsMoreAsync(user with { Agencies = user.Agencies.Where(agencies.Contains).ToList() }, message, cancellationToken);
 
     /// <summary>
     /// Refuses <paramref name="grants"/> (each a role and an agency where it would take effect) where the agency enforces
@@ -129,11 +150,13 @@ public sealed class UserRoleAssignment(
     /// <see cref="SeparationOfDutiesRefusedException"/>). Writes nothing. <paramref name="caller"/> is the caller as stored
     /// (<see cref="CallerAsync"/>).
     /// </summary>
+    /// <param name="days">The days a role is assigned for; null, for good, for a standing role, a reset or a reactivation.</param>
     public async Task ThrowIfRestrictedAccessEnforcedAsync(
         UserRoleAccount? caller, IReadOnlyCollection<(string Role, Guid AgencyId)> grants, RestrictedAccessGrant kind,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Func<Guid, RoleDays>? days = null)
     {
-        if (await RestrictedAccessGivenAudit.EnforcedRefusalAsync(roles, separation, caller, grants, kind, cancellationToken)
+        if (await RestrictedAccessGivenAudit.EnforcedRefusalAsync(
+                roles, separation, caller, grants, kind, days ?? RoleDays.ForGood(organization), cancellationToken)
             is { } refused)
             throw refused;
     }
@@ -143,13 +166,14 @@ public sealed class UserRoleAssignment(
     /// agency's mode is Warn (<see cref="RestrictedAccessGivenAudit"/>), before anything is saved; refused where it enforces
     /// the rule (403) or when a row cannot be written (503 <c>audit-unavailable</c>), and then nothing may be saved.
     /// </summary>
+    /// <param name="days">The days a role is assigned for; null, for good, for a standing role, a reset or a reactivation.</param>
     public async Task RecordRestrictedAccessGivenAsync(
         UserRoleAccount? caller, Guid userId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants, RestrictedAccessGrant kind,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Func<Guid, RoleDays>? days = null)
     {
         if (await RestrictedAccessGivenAudit.WriteAsync(
                 auditWriter, roles, separation, caller, (tenant.GetJurisdictionId(), tenant.GetUserId()), origin,
-                userId.ToString("D"), grants, kind, logger, cancellationToken) is { } refused)
+                userId.ToString("D"), grants, kind, days ?? RoleDays.ForGood(organization), logger, cancellationToken) is { } refused)
             throw refused;
     }
 

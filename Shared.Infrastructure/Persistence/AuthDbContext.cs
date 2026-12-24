@@ -17,6 +17,9 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
     public DbSet<AgencyEntity> Agencies => Set<AgencyEntity>();
     public DbSet<UserAgencyEntity> UserAgencies => Set<UserAgencyEntity>();
 
+    /// <summary>The roles people hold in an agency for dates (roadmap 1.3R, R11), beside their standing roles.</summary>
+    public DbSet<Identity.RoleAssignment> RoleAssignments => Set<Identity.RoleAssignment>();
+
     // Roadmap 1.4 PR 5 (D7): the audit trail's keys and chain heads, kept apart from the records database it protects.
     public DbSet<AuditKey> AuditKeys => Set<AuditKey>();
     public DbSet<AuditEpoch> AuditEpochs => Set<AuditEpoch>();
@@ -71,6 +74,21 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
         {
             e.ToTable("UserAgencies");
             e.HasKey(ua => new { ua.UserId, ua.AgencyId });
+        });
+
+        builder.Entity<Identity.RoleAssignment>(e =>
+        {
+            e.ToTable("RoleAssignments");
+            e.HasKey(a => a.Id);
+            e.Property(a => a.Id).ValueGeneratedNever();
+            e.Property(a => a.UserId).IsRequired();
+            e.Property(a => a.RoleKey).IsRequired().HasMaxLength(Modules.Records.Domain.Entities.AgencyRole.KeyMaxLength);
+            e.Property(a => a.Version).IsConcurrencyToken();
+            e.Ignore(a => a.Note);
+            e.Ignore(a => a.IsWithdrawn);
+            // No foreign key to the account: the history stays when it is deleted (R29 ends what was open), and the audit log names it.
+            e.HasIndex(a => new { a.UserId, a.AgencyId });
+            e.HasIndex(a => new { a.AgencyId, a.RoleKey });
         });
 
         builder.Entity<CourtOrderRegister.CourtOrderJournalEntry>(e =>

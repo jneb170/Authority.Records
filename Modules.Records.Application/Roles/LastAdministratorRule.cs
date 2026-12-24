@@ -6,22 +6,29 @@ namespace Modules.Records.Application.Roles;
 /// The last-administrator rule (roadmap 1.3 PR 7b, with 1.3R's R14 definition, so that 1.3R PR 5b extends this file and does
 /// not write a second rule): an agency keeps at least one administrator. An administrator of an agency is an active member
 /// of it with a home agency (so not a jurisdiction admin, whom only Super manages, and who would otherwise let the agency
-/// lose all its own administrators) who holds both <c>admin.users</c> and <c>admin.roles</c> there by their roles, as
+/// lose all its own administrators) who holds both <c>admin.users</c> and <c>admin.roles</c> there by their standing roles, as
 /// stored and before module switches and unit limits (D37's "holds", <see cref="IAgencyRolePermissions.GrantedBy"/>).
 /// </summary>
 /// <remarks>
 /// <para>
 /// Checked today only, on the paths 1.3 PR 7b builds (the owner's ruling of 13 December, #702): taking a role away
 /// (<c>SetUserRolesCommand</c>, and the update request through it), deactivating and deleting a user, and a Super user's role
-/// removal or deactivation through the user service (the classic Super pages). A standing role is
+/// removal or deactivation through the user service (the classic Super pages); and, since 1.3R PR 5b-1, taking a user out of an
+/// agency by the update request. A standing role is
 /// global and an account is active or deleted for every agency at once, so each agency the user belongs to is checked, not
-/// only the one the caller works in. Removing a user from an agency, a change of their home agency, a change of a role's
-/// grants, a reset (Super's included), dates, and an advisory lock in the accounts database are 1.3R PR 5b's.
+/// only the one the caller works in. A change of a user's agencies by a Super user, a change of a role's
+/// grants, a reset (Super's included), dates, and an advisory lock in the accounts database are 1.3R PR 5b-2's.
 /// </para>
 /// <para>
 /// Until then the checks and writes the rule covers run one at a time in this process (<see cref="SerializeAsync"/>), so two
-/// administrators cannot take each other's access away at once on the one instance the demo runs; 1.3R PR 5b's lock
+/// administrators cannot take each other's access away at once on the one instance the demo runs; 1.3R PR 5b-2's lock
 /// serialises them across instances.
+/// </para>
+/// <para>
+/// <b>Standing roles alone make an administrator here</b> until 1.3R PR 5b-2 brings the dates (the owner's ruling of 9 December):
+/// one who holds the roles by an assignment does not count. So the last standing administrator is never removed on the strength of
+/// somebody whose own access ends on a date, and any assignment can end, be revoked or be cancelled at once without a check here,
+/// since an agency that had an administrator still has a standing one.
 /// </para>
 /// </remarks>
 public static class LastAdministratorRule
@@ -39,7 +46,7 @@ public static class LastAdministratorRule
     {
         if (account is not { IsActive: true } || account.HomeAgencyId == Guid.Empty || !account.Agencies.Contains(agencyId))
             return false;
-        var held = roles.GrantedBy(agencyId, role => account.IsInRole(agencyId, role));
+        var held = roles.GrantedBy(agencyId, role => account.IsInStandingRole(agencyId, role));
         return held.Contains(Permissions.AdminUsers) && held.Contains(Permissions.AdminRoles);
     }
 
@@ -87,7 +94,7 @@ public static class LastAdministratorRule
         + "who holds admin.users and admin.roles there), so nothing was changed. Make another user an administrator there first.";
 
     /// <summary>
-    /// Runs the checks and writes the rule covers one at a time in this process, until 1.3R PR 5b's lock in the accounts
+    /// Runs the checks and writes the rule covers one at a time in this process, until 1.3R PR 5b-2's lock in the accounts
     /// database: dispose the result when the write is done. The separation checks of roadmap 1.3 PR 7c share it: every role
     /// save (<c>AgencyRoleWriter</c>, the configuration import) and every user save that gives roles (the create, update and
     /// role requests), so a role change and a user's roles never pass the check on each other's old state; and the module
