@@ -402,6 +402,14 @@ public static class DependencyInjection
     /// </summary>
     public static IServiceCollection AddRecordsIdentity(this IServiceCollection services)
     {
+        // Roadmap 1.3R, R12 and R15: who holds a role in an agency, read once per account. The interceptor that drops what was
+        // read goes on the accounts context here, beside the cache, so no host can have the one without the other.
+        services.TryAddSingleton<UserAgencyRoleCache>();
+        services.TryAddSingleton<UserAgencyRoleCacheInterceptor>();
+        services.ConfigureDbContext<AuthDbContext>((sp, options) =>
+            options.AddInterceptors(sp.GetRequiredService<UserAgencyRoleCacheInterceptor>()));
+        services.Replace(ServiceDescriptor.Scoped<IUserAgencyRoles, UserAgencyRoles>());
+
         services.AddIdentityCore<ApplicationUser>(options =>
             {
                 // Roadmap 1.5 PR 6a (D13; CJIS IA-5(1)(a)): no composition rules. RecordsPasswordValidator, which replaces

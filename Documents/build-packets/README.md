@@ -236,7 +236,7 @@ Counts are packets whose "Files" list names the file.
 | Records migration snapshot (`Shared.Infrastructure/Persistence/Migrations/Postgres`) | 30 | every PR with a records migration: 1.11 PR 3a, 4, 5a, 5b, 6, 8; 1.12 PR 2 to 7, 10, 11; 1.13 PR 2, 3a, 3b, 4; 1.14 PR 2; 1.15 PR 5 (5a); 1.17 PR 2, 5, 6; 1.20 PR 6, 7, 10; 1.3R PR 3a; 1.8 PR 3; 1.9 PR 7; #134 step 5. Also #619, in flight; 1.6 PR 3 (3a, and the later column drop) |
 | Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 6 | 1.5 PR 5, 6b, 8; 1.3R PR 5b, 5c, 8b; 1.20 PR 4 (4b, the journal); 1.6 PR 3 (the field key ring, if it needs a table) |
 | `web/openapi/v1.json` | 47 | every PR that adds or changes a route or contract. Also #619, in flight. 1.6 PR 4 (4b) |
-| `Modules.Records.UI/Api/ApiContracts.cs` | 27 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25, and 1.3R PR 5a; 1.5 PR 4, 7a |
+| `Modules.Records.UI/Api/ApiContracts.cs` | 27 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25; 1.5 PR 4, 7a |
 | `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 27 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 6, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 7; 1.5 PR 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
 | `RequestRolesBaseline.tsv` | 26 | every PR that adds a MediatR request (a line per request; git usually merges it). 1.6 PR 4 (4b) |
 | `CourtOrderStoreCatalog.cs` | 22 | every PR that adds a table, and 1.20 PR 4 to 10, which also change the catalog itself: 1.20 PR 4 adds the key column each row is reached by, so a table PR that lands after it names that key too |
@@ -244,7 +244,7 @@ Counts are packets whose "Files" list names the file.
 | `RecordAccess.cs` | 4 | 1.20 PR 4, 6, 7; 1.8 PR 4a |
 | `AgencyScopeExtensions.cs` | 5 | 1.11 PR 3c; 1.14 PR 3a; 1.17 PR 6; 1.20 PR 6, 7 |
 | `AppDbContext.cs` | 14 | the PRs that add an aggregate or a save rule: 1.11 PR 3a, 5a, 6, 8; 1.12 PR 2, 5, 6, 7; 1.14 PR 2; 1.15 PR 5; 1.8 PR 3; 1.9 PR 7 |
-| Demo seed (`Modules.Records.UI/Demo/`) | 14 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a |
+| Demo seed (`Modules.Records.UI/Demo/`) | 14 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 8a; 1.5 PR 6a, 7a |
 | `deploy/aws/` | 3 | 1.5 PR 4, 6a, 7a |
 | `Dockerfile` | 3 | 1.6I PR 4 (a new project in both `COPY` lists) and PR 6 (6b, the RDS certificate bundle); 1.6 PR 11 (base images by digest). No 1.6I or 1.6 PR edits `deploy/aws/` |
 | `Modules.Records.UI/Endpoints/HealthEndpoints.cs`, the hosted services' loops | 3 | 1.6I PR 3 (the worker status), PR 8 (8a, leadership); 1.6 PR 6 (a scanner check, and a daily re-scan service); any item's PR that changes a worker's loop or adds a hosted service (1.8 PR 3b, 1.9 PR 7, 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5) |
@@ -328,7 +328,7 @@ Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PRs 5a, 5b and 6 are mer
 ### 1.3 Permissions model
 
 Spec `Documents/specs/1.3-permissions-remaining.md`. Built: PR 7 (7a #704, 7b #705, 7b-2 #706, 7c #708) was the last, and 7c
-deleted its packet. No 1.3 packet is left; 1.3R PR 5a no longer waits on 1.3.
+deleted its packet. No 1.3 packet is left.
 
 ### 1.25 HTTP API
 
@@ -363,13 +363,12 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 
 ### 1.3R Role editor and unit setup
 
-Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 3a (3a-1 #710, 3a-2 #714), 3b, 4 (4a #921, then 4b) and 6 are built, which deleted their packets; 5a, 9 and 10 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
+Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 3a (3a-1 #710, 3a-2 #714), 3b, 4 (4a #921, then 4b), 5a and 6 are built, which deleted their packets; 5b, 9 and 10 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.3R-pr5a](1.3R-pr5a.md) | one answer to "which roles here today" | L | Opus `xhigh` |  | nothing unmerged |
-| [1.3R-pr5b](1.3R-pr5b.md) | role assignments with dates | L | Opus `xhigh` | proposed | 1.3R PR 5a; 1.3 PR 7 |
-| [1.3R-pr5c](1.3R-pr5c.md) | the agency or non-agency marker | S | Opus `xhigh` |  | 1.3R PR 5a (in practice after 5b) |
+| [1.3R-pr5b](1.3R-pr5b.md) | role assignments with dates | L | Opus `xhigh` | proposed | nothing unmerged |
+| [1.3R-pr5c](1.3R-pr5c.md) | the agency or non-agency marker | S | Opus `xhigh` |  | in practice after 1.3R PR 5b |
 | [1.3R-pr7](1.3R-pr7.md) | the person screen | M | Opus `xhigh` |  | 1.3R PR 2, 5b, 5c and 6 |
 | [1.3R-pr8a](1.3R-pr8a.md) | one source for role membership | M | Opus `xhigh` |  | 1.3R PR 7 |
 | [1.3R-pr8b](1.3R-pr8b.md) | delete the kept standing roles | S | Opus `xhigh` |  | 1.3R PR 8a **deployed** in an earlier release |

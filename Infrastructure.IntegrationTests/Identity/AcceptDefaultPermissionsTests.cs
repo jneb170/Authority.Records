@@ -1,6 +1,7 @@
 using FluentValidation;
 using Infrastructure.IntegrationTests.Organization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Roles;
@@ -471,9 +472,41 @@ public sealed class AcceptDefaultPermissionsTests : OrganizationHarness
         var retired = Edited(RoleNames.Dispatcher, without: [], unseen: []);
         retired.Retire(DateTime.UnixEpoch);
         await StoreAsync(retired);
-        ActAs(AdminB, AgencyB, RoleNames.Admin, RoleNames.Dispatcher);
+        ActAs(AdminB, AgencyB, RoleNames.Admin);
         await Send(new ReinstateAgencyRoleCommand(RoleNames.Dispatcher, (await RowAsync(RoleNames.Dispatcher)).Version, true));
-        Assert.Equal("Role Dispatcher reinstated (changes the editor's own access).", Assert.Single(await RoleMessagesAsync("Reinstated")));
+        Assert.Equal("Role Dispatcher reinstated.", Assert.Single(await RoleMessagesAsync("Reinstated")));
+
+        // Who holds a retired role is asked of the accounts, since nobody is "in" it while it is retired (R12).
+        var own = EditorRole();
+        own.Retire(DateTime.UnixEpoch);
+        await StoreAsync(own);
+        _holders[Editor] = AdminB;
+        await Send(new ReinstateAgencyRoleCommand(Editor, (await RowAsync(Editor)).Version, true));
+        Assert.EndsWith("reinstated (changes the editor's own access).",
+            Assert.Single(await RoleMessagesAsync("Reinstated"), m => m != "Role Dispatcher reinstated."));
+    }
+
+    /// <summary>One holder a role, where a test names one; the harness has no accounts database.</summary>
+    private readonly Dictionary<string, Guid> _holders = new(StringComparer.Ordinal);
+
+    protected override void ConfigureServices(IServiceCollection services) => services.AddSingleton<IUserRoleStore>(new OneHolderRoleStore(this));
+
+    private sealed class OneHolderRoleStore(AcceptDefaultPermissionsTests test) : IUserRoleStore
+    {
+        public Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<UserRoleAccount?>(null);
+
+        public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<UserRoleAccount>>([]);
+
+        public Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(Guid agencyId, string role, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<RoleHolder>>(agencyId == test.AgencyB && test._holders.TryGetValue(role, out var holder) ? [new(holder, null)] : []);
+
+        public Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AccountWithoutHomeAgency>>([]);
+
+        public Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
+            Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("This harness gives no roles.");
     }
 
     private const string HolderKey = "custom-holder000001";

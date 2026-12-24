@@ -95,6 +95,11 @@ public sealed record SignInOptionsResponse(bool DemoSignIn);
 /// one a page sends back in <c>X-Active-Agency</c>. Null when the session works in no agency: a Super user's, or an
 /// account none of whose agencies is active and in its jurisdiction now.
 /// </param>
+/// <param name="Roles">
+/// The keys of the roles the user holds in <paramref name="AgencyId"/> now, less any the agency retired; with no agency, those
+/// their account holds.
+/// </param>
+/// <param name="RoleNames">What people read for each of <paramref name="Roles"/>, in the same order: the name the agency gave it, or its usual one.</param>
 /// <param name="Permissions">What the user may do in <paramref name="AgencyId"/>, by that agency's version of their roles.</param>
 /// <param name="SwitchedOffModules">
 /// The agency's modules it does not use (roadmap 1.3), so a screen can say "Arrests is switched off for this agency"
@@ -114,6 +119,7 @@ public sealed record CurrentUserResponse(
     Guid? AgencyId,
     Guid? JurisdictionId,
     IReadOnlyList<string> Roles,
+    IReadOnlyList<string> RoleNames,
     IReadOnlyList<string> Permissions,
     bool IsDemoUser,
     IReadOnlyList<SwitchedOffModuleResponse> SwitchedOffModules,
