@@ -53,7 +53,7 @@ internal static class CaseFilingClock
             .Select(f => new FilingRow(f.Id, f.CaseId, f.Number, f.Status, f.DefendantNameId, f.ArrestId, f.CustodyStatus, f.RefilesFilingId))
             .ToListAsync(cancellationToken);
 
-        var arrests = await ArrestsAsync(db, db.IncidentArrestLinks.AsNoTracking().Where(l => l.IncidentId == source.IncidentId), cancellationToken);
+        var arrests = await ArrestsAsync(db, db.IncidentArrestLinks.AsNoTracking().Where(l => l.IncidentId == source.IncidentId), anyJurisdiction: false, cancellationToken);
 
         // Arrest times are UTC instants (#134 step 4). The agency's zone is read only for a row not yet backfilled.
         var zone = arrests.All(a => a.ArrestedAtUtc is not null)
@@ -67,15 +67,16 @@ internal static class CaseFilingClock
     public static Task<IReadOnlyDictionary<Guid, CaseFilingState>> ReadAsync(
         IApplicationDbContext db, IReadOnlyCollection<Case> cases, Guid jurisdictionId, CancellationToken cancellationToken) =>
         ReadAsync(db, cases.Select(c => new CaseKey(c.Id, c.IncidentId, c.AgencyId)).ToList(), f => f.JurisdictionId == jurisdictionId,
-            l => l.JurisdictionId == jurisdictionId, cancellationToken);
+            l => l.JurisdictionId == jurisdictionId, anyJurisdiction: false, cancellationToken);
 
     /// <summary>Filing state for some cases, as whoever reads may see it (<see cref="CaseArrestTimes"/>).</summary>
+    /// <param name="anyJurisdiction">For the save that marks a record, which asks for no jurisdiction (<c>SealedBesideReports</c>).</param>
     public static Task<IReadOnlyDictionary<Guid, CaseFilingState>> ReadAsync(
-        IApplicationDbContext db, IReadOnlyCollection<CaseKey> cases, CancellationToken cancellationToken)
+        IApplicationDbContext db, IReadOnlyCollection<CaseKey> cases, bool anyJurisdiction, CancellationToken cancellationToken)
     {
         var ids = cases.Select(c => c.Id).ToList();
         var incidents = cases.Select(c => c.IncidentId).Distinct().ToList();
-        return ReadAsync(db, cases, f => ids.Contains(f.CaseId), l => incidents.Contains(l.IncidentId), cancellationToken);
+        return ReadAsync(db, cases, f => ids.Contains(f.CaseId), l => incidents.Contains(l.IncidentId), anyJurisdiction, cancellationToken);
     }
 
     /// <summary>What the clock needs to know of a case.</summary>
@@ -83,23 +84,26 @@ internal static class CaseFilingClock
 
     private static async Task<IReadOnlyDictionary<Guid, CaseFilingState>> ReadAsync(
         IApplicationDbContext db, IReadOnlyCollection<CaseKey> cases, Expression<Func<CaseFiling, bool>> filingsOf,
-        Expression<Func<IncidentArrestLink, bool>> linksOf, CancellationToken cancellationToken)
+        Expression<Func<IncidentArrestLink, bool>> linksOf, bool anyJurisdiction, CancellationToken cancellationToken)
     {
         var filings = (await db.CaseFilings.AsNoTracking()
-                .IgnoreQueryFilters([QueryFilterNames.Agency])
+                .IgnoreQueryFilters(Lifted(anyJurisdiction))
                 .Where(filingsOf)
                 .Select(f => new FilingRow(f.Id, f.CaseId, f.Number, f.Status, f.DefendantNameId, f.ArrestId, f.CustodyStatus, f.RefilesFilingId))
                 .ToListAsync(cancellationToken))
             .ToLookup(f => f.CaseId);
 
         var incidentIds = cases.Select(c => c.IncidentId).ToHashSet();
-        var arrests = (await ArrestsAsync(db, db.IncidentArrestLinks.AsNoTracking().Where(linksOf), cancellationToken))
+        var links = db.IncidentArrestLinks.AsNoTracking();
+        if (anyJurisdiction)
+            links = links.IgnoreQueryFilters([QueryFilterNames.Jurisdiction]);
+        var arrests = (await ArrestsAsync(db, links.Where(linksOf), anyJurisdiction, cancellationToken))
             .Where(a => incidentIds.Contains(a.IncidentId))
             .ToLookup(a => a.IncidentId);
 
         // Arrest times are UTC instants (#134 step 4). Agency zones are read only for rows not yet backfilled.
         var zones = arrests.SelectMany(g => g).Any(a => a.ArrestedAtUtc is null)
-            ? await ZonesAsync(db, cases.Select(c => c.AgencyId).ToHashSet(), cancellationToken)
+            ? await ZonesAsync(db, cases.Select(c => c.AgencyId).ToHashSet(), anyJurisdiction, cancellationToken)
             : null;
 
         return cases.ToDictionary(
@@ -107,10 +111,13 @@ internal static class CaseFilingClock
             c => Compute(filings[c.Id].ToList(), arrests[c.IncidentId].ToList(), zones is null ? TimeZoneInfo.Utc : zones[c.AgencyId]));
     }
 
+    private static string[] Lifted(bool anyJurisdiction) =>
+        anyJurisdiction ? [QueryFilterNames.Agency, QueryFilterNames.Jurisdiction] : [QueryFilterNames.Agency];
+
     private static async Task<IReadOnlyDictionary<Guid, TimeZoneInfo>> ZonesAsync(
-        IApplicationDbContext db, IReadOnlySet<Guid> agencyIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, IReadOnlySet<Guid> agencyIds, bool anyJurisdiction, CancellationToken cancellationToken)
     {
-        var settings = await AgencySettings.ReadAgenciesAsync(db, agencyIds, [ConfigurationKeys.TimeZoneId], anyJurisdiction: false, cancellationToken);
+        var settings = await AgencySettings.ReadAgenciesAsync(db, agencyIds, [ConfigurationKeys.TimeZoneId], anyJurisdiction, cancellationToken);
         return agencyIds.ToDictionary(a => a, a => AgencyTimeZone.FromConfigValue(settings.For(a).Effective(ConfigurationKeys.TimeZoneId)));
     }
 
@@ -119,7 +126,7 @@ internal static class CaseFilingClock
     /// agency still needs filing), but no sealed one.
     /// </summary>
     private static async Task<List<ArrestRow>> ArrestsAsync(
-        IApplicationDbContext db, IQueryable<IncidentArrestLink> links, CancellationToken cancellationToken)
+        IApplicationDbContext db, IQueryable<IncidentArrestLink> links, bool anyJurisdiction, CancellationToken cancellationToken)
     {
         var pairs = await links.Select(l => new { l.IncidentId, l.ArrestId }).ToListAsync(cancellationToken);
         if (pairs.Count == 0)
@@ -128,7 +135,7 @@ internal static class CaseFilingClock
         var ids = pairs.Select(p => p.ArrestId).Distinct().ToList();
         var sealedRecords = SealedRecords.Ids(db);
         var arrests = await db.Arrests.AsNoTracking()
-            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .IgnoreQueryFilters(Lifted(anyJurisdiction))
             .Where(a => ids.Contains(a.Id) && !sealedRecords.Contains(a.Id))
             .Select(a => new { a.Id, a.NameId, a.ArrestedAtUtc, a.ArrestedAt })
             .ToDictionaryAsync(a => a.Id, cancellationToken);

@@ -57,7 +57,7 @@ internal sealed class CaseArrestTimes
             return AsStored;
 
         var seen = await CaseFilingClock.ReadAsync(
-            db, behind.Select(c => new CaseFilingClock.CaseKey(c.Id, c.IncidentId, c.AgencyId)).ToList(), cancellationToken);
+            db, behind.Select(c => new CaseFilingClock.CaseKey(c.Id, c.IncidentId, c.AgencyId)).ToList(), anyJurisdiction: false, cancellationToken);
         return new CaseArrestTimes(seen, behind);
     }
 
