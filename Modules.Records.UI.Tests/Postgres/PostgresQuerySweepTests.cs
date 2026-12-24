@@ -1446,7 +1446,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             const string contacts = "/api/v1/field-contacts";
             var max = $"pageSize={ListPaging.MaxPageSize}";
             var all = PageItems(await GetOkAsync(client, $"{contacts}?{max}"));
-            Assert.Equal(4, all.Count);
+            Assert.Equal(5, all.Count);
             AssertOrdered(all.Select(i => (IComparable?)i.GetProperty("contactedAt").GetDateTimeOffset().UtcDateTime), descending: true, "field contacts");
 
             foreach (var kind in Enum.GetNames<FieldContactKind>())
@@ -1456,7 +1456,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             Assert.Empty(PageItems(await GetOkAsync(client, $"{contacts}?hasStopData=false&{max}")));
             Assert.Empty(PageItems(await GetOkAsync(client, $"/api/v1/citations?stopDataMissing=true&{max}")));
             Assert.Empty(PageItems(await GetOkAsync(client, $"/api/v1/arrests?stopDataMissing=true&{max}")));
-            Assert.Equal(4, PageItems(await GetOkAsync(client, $"{contacts}?status=Submitted&{max}")).Count);
+            Assert.Equal(5, PageItems(await GetOkAsync(client, $"{contacts}?status=Submitted&{max}")).Count);
             Assert.Empty(PageItems(await GetOkAsync(client, $"{contacts}?status=Draft&{max}")));
             Assert.Empty(PageItems(await GetOkAsync(client, $"{contacts}?deleted=true&{max}")));
             var waiting = Assert.Single(PageItems(await GetOkAsync(client, $"{contacts}?awaitingReview=true&{max}"))).GetProperty("id").GetGuid();
@@ -1482,6 +1482,15 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                     Assert.Equal(id, Assert.Single(Elements(await GetOkAsync(client,
                         $"/api/v1/{link.GetProperty("recordType").GetString()!.ToLowerInvariant()}s/{link.GetProperty("recordId").GetGuid()}/field-contacts"))).GetProperty("id").GetGuid());
             }
+
+            // The retention queue (PR 6a): the sixth contact is expired, so only the queue has it, and the fifth is there for its hold.
+            var expired = Assert.Single((await SendAsync(AdminEmail, new GetFieldContactRetentionQueueQuery(FieldContactRetentionView.Expired))).Contacts.Items);
+            var held = Assert.Single((await SendAsync(AdminEmail, new GetFieldContactRetentionQueueQuery(FieldContactRetentionView.Held))).Contacts.Items);
+            Assert.Equal((null, true), (expired.Hold, held.Hold!.IsInForce));
+            var listed = all.Select(i => i.GetProperty("id").GetGuid()).ToList();
+            Assert.DoesNotContain(expired.Contact.Id, listed);
+            Assert.Contains(held.Contact.Id, listed);
+            Assert.True((await SendAsync(AdminEmail, new GetExpiredFieldContactQuery(expired.Contact.Id)))!.Retention!.IsExpired);
 
             // A person's links, and the count a merge shows.
             var stop = all.Single(i => i.GetProperty("kind").GetString() == nameof(FieldContactKind.MotorVehicleStop)).GetProperty("id").GetGuid();
