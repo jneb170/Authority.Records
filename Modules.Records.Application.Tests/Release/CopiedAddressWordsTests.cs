@@ -1,6 +1,12 @@
 using FluentValidation;
+using FluentValidation.Results;
+using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
+using Modules.Records.Application.Arrests.Validators;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Locations;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Tests.Common;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Tests.Release;
 
@@ -136,6 +142,24 @@ public sealed class CopiedAddressWordsTests
     [InlineData("14 N Bend Dr, Plano", "22 Bend Dr, Plano", true)]
     [InlineData("14 N Loop, Plano", "22 N Cove, Plano", false)]
     [InlineData("14 North St, Plano", "22 N Street, Plano", true)]
+    // With no house number, and its type or the space before its direction written in one of the two alone.
+    [InlineData("N Loop, Plano", "N Loop Rd, Plano", true)]
+    [InlineData("N Bend Dr, Plano", "N Bend, Plano", true)]
+    [InlineData("N Loop, Plano", "S Loop Rd, Plano", false)]
+    [InlineData("North St, Plano", "South St, Plano", false)]
+    [InlineData("IH35E, Dallas", "IH 35 E, Dallas", true)]
+    [InlineData("I-35 East, Dallas", "IH35E, Dallas", true)]
+    [InlineData("IH35E Service Rd, Dallas", "IH 35 E Service Rd, Dallas", true)]
+    [InlineData("IH 35 E Frontage Rd, Dallas", "IH35W Frontage Rd, Fort Worth", false)]
+    [InlineData("IH35E, Dallas", "IH 35 W, Fort Worth", false)]
+    [InlineData("IH 35, Dallas", "IH 35 E, Dallas", true)]
+    [InlineData("IH 35, Dallas", "IH35E, Dallas", false)]
+    // Called by a word that many places have, which is no street without its type.
+    [InlineData("N Church, Plano", "N Church St, Plano", true)]
+    [InlineData("N Church, Plano", "12 N Church St, Plano", true)]
+    [InlineData("E Park, Plano", "E Park Blvd, Plano", true)]
+    [InlineData("N Church, Plano", "N Park Blvd, Plano", false)]
+    [InlineData("N Lake, Plano", "12 N Oak Dr, Plano", false)]
     public void Another_street_is_told_by_its_number_and_name(string shown, string sent, bool isCorrection) =>
         Assert.Equal(isCorrection ? $"Quellinger residence, {sent}" : sent,
             Kept(Copy($"Quellinger residence, {shown}", Home), Sent(sent, Home)).PrimaryAddress!.Address);
@@ -177,9 +201,30 @@ public sealed class CopiedAddressWordsTests
             Assert.Equal("AtTimeOfName.PrimaryAddress.Address",
                 Assert.Single(Assert.Throws<ValidationException>(() => Kept(stored, Sent(sent, Home))).Errors).PropertyName);
         // With no street in it, by its other words, however common they are.
-        // With no code of its own: the audit log lists an arrest's refused save to those who may not know that a name is hidden in it.
-        Assert.Null(Assert.Single(Assert.Throws<ValidationException>(
+        // Its code tells the audit log to leave the row out for those who may not know that a name is hidden there.
+        Assert.Equal(PseudonymScreens.TextWithheldCode, Assert.Single(Assert.Throws<ValidationException>(
             () => Kept(Copy("Quellinger's trailer, Plano", Home), Sent("Trailer, Plano", Home))).Errors).ErrorCode);
+    }
+
+    /// <summary>
+    /// The marks do not count toward a text's length, so one that is too long only with them passes the validator and is refused by the save, with the field and the
+    /// code that the audit log keeps of any other address that is too long.
+    /// </summary>
+    [Fact]
+    public async Task An_address_too_long_with_its_marks_is_refused_as_any_other_that_is_too_long()
+    {
+        static NameSnapshotInput With(string text) => new("Person", "Marblewick", "Rhea", PrimaryAddress: new(null, null, text));
+        var validator = new SaveArrestPageCommandValidator(TestAgencyClocks.Utc());
+        var marked = With(string.Join(' ', Enumerable.Repeat(PseudonymText.Withheld, 60)));
+        Assert.Empty(await RefusedAsync(marked));
+
+        var error = Assert.Single(Assert.Throws<ValidationException>(() => Kept(Copy("12 Harborview Ln, Plano"), marked)).Errors);
+        var ordinary = Assert.Single(await RefusedAsync(With(new string('x', LocationFieldRules.TextMaxLength + 1))));
+        Assert.Equal((ordinary.PropertyName, ordinary.ErrorCode), (error.PropertyName, error.ErrorCode));
+
+        async Task<IEnumerable<ValidationFailure>> RefusedAsync(NameSnapshotInput input) =>
+            (await validator.ValidateAsync(new SaveArrestPageCommand(Guid.NewGuid(), Person, new DateTime(2026, 12, 1), null, "AR-1", AtTimeOfName: input)))
+                .Errors.Where(e => e.PropertyName.EndsWith("Address.Address", StringComparison.Ordinal));
     }
 
     [Fact]
