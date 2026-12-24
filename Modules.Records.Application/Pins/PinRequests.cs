@@ -88,7 +88,7 @@ internal static class PinValidation
     }
 }
 
-public sealed class GetMyPinsHandler(IApplicationDbContext db, ITenantProvider tenant) : IRequestHandler<GetMyPinsQuery, MyPinsDto>
+public sealed class GetMyPinsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext user) : IRequestHandler<GetMyPinsQuery, MyPinsDto>
 {
     public async Task<MyPinsDto> Handle(GetMyPinsQuery request, CancellationToken cancellationToken)
     {
@@ -108,7 +108,7 @@ public sealed class GetMyPinsHandler(IApplicationDbContext db, ITenantProvider t
         var visible = new Dictionary<(string, Guid), PinnableRecords.Visible>();
         foreach (var group in pins.GroupBy(p => p.RecordType))
         {
-            var found = await PinnableRecords.VisibleAsync(db, tenant, group.Key, group.Select(p => p.RecordId).ToList(), cancellationToken);
+            var found = await PinnableRecords.VisibleAsync(db, tenant, user, group.Key, group.Select(p => p.RecordId).ToList(), cancellationToken);
             foreach (var (id, row) in found)
                 visible[(group.Key, id)] = row;
         }
@@ -120,7 +120,7 @@ public sealed class GetMyPinsHandler(IApplicationDbContext db, ITenantProvider t
     }
 }
 
-public sealed class IsRecordPinnedHandler(IApplicationDbContext db, ITenantProvider tenant) : IRequestHandler<IsRecordPinnedQuery, RecordPinStatusDto>
+public sealed class IsRecordPinnedHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext user) : IRequestHandler<IsRecordPinnedQuery, RecordPinStatusDto>
 {
     public async Task<RecordPinStatusDto> Handle(IsRecordPinnedQuery request, CancellationToken cancellationToken)
     {
@@ -128,7 +128,7 @@ public sealed class IsRecordPinnedHandler(IApplicationDbContext db, ITenantProvi
         var agencyId = tenant.GetAgencyId();
         // Asked on a record's own page: a record the user cannot see (or that is not there) is refused as opening it is, so the
         // audit row says "not found" and not a successful view.
-        var found = await PinnableRecords.VisibleAsync(db, tenant, request.RecordType, [request.RecordId], cancellationToken);
+        var found = await PinnableRecords.VisibleAsync(db, tenant, user, request.RecordType, [request.RecordId], cancellationToken);
         if (me == Guid.Empty || !found.ContainsKey(request.RecordId))
             throw new InvalidOperationException(PinnableRecords.NotFoundMessage(request.RecordType));
         var pinned = await db.PinnedRecords.AsNoTracking().AnyAsync(
@@ -138,7 +138,7 @@ public sealed class IsRecordPinnedHandler(IApplicationDbContext db, ITenantProvi
     }
 }
 
-public sealed class PinRecordHandler(IApplicationDbContext db, ITenantProvider tenant) : IRequestHandler<PinRecordCommand>
+public sealed class PinRecordHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext user) : IRequestHandler<PinRecordCommand>
 {
     // A fresh read: the context that failed to save still holds the row it tried to add.
     private Task<bool> AlreadyPinnedAsync(Guid me, Guid agencyId, Guid recordId, CancellationToken cancellationToken) =>
@@ -148,7 +148,7 @@ public sealed class PinRecordHandler(IApplicationDbContext db, ITenantProvider t
     {
         var me = tenant.GetUserId();
         var agencyId = tenant.GetAgencyId();
-        var found = await PinnableRecords.VisibleAsync(db, tenant, request.RecordType, [request.RecordId], cancellationToken);
+        var found = await PinnableRecords.VisibleAsync(db, tenant, user, request.RecordType, [request.RecordId], cancellationToken);
         if (me == Guid.Empty || !found.ContainsKey(request.RecordId))
             throw new InvalidOperationException(PinnableRecords.NotFoundMessage(request.RecordType));
 
@@ -162,7 +162,7 @@ public sealed class PinRecordHandler(IApplicationDbContext db, ITenantProvider t
             // user cannot see them to remove them. Dropping them says nothing about any record.
             foreach (var group in mine.GroupBy(p => p.RecordType))
             {
-                var stillVisible = await PinnableRecords.VisibleAsync(db, tenant, group.Key, group.Select(p => p.RecordId).ToList(), cancellationToken);
+                var stillVisible = await PinnableRecords.VisibleAsync(db, tenant, user, group.Key, group.Select(p => p.RecordId).ToList(), cancellationToken);
                 foreach (var gone in group.Where(p => !stillVisible.ContainsKey(p.RecordId)))
                 {
                     db.PinnedRecords.Remove(gone);

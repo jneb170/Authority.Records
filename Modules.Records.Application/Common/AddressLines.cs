@@ -59,6 +59,13 @@ internal static partial class AddressLines
     /// </summary>
     public static bool MayHoldTypedText(string? address) => PlainStretches(address).Count < Split(address).Parts.Count;
 
+    /// <summary>Those parts of the address: what stands between two commas and is not plain.</summary>
+    public static IReadOnlyList<(int Start, int End)> TypedStretches(string? address)
+    {
+        var plain = PlainStretches(address);
+        return Split(address).Parts.Select(p => (p.Start, p.End)).Where(p => !plain.Contains(p)).ToList();
+    }
+
     /// <summary>
     /// Where the address is plainly a street, a unit, a point, its city or what follows the city: a word there that is also a
     /// word of a person's name is the street's or the city's. A city is known by its place: last, and before a state or a ZIP code or

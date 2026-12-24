@@ -241,6 +241,8 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
     /// <para>It gives the point as text (D10). Text it changed is read into the numbers, and refused when it is not a point; text it
     /// sends back as it is stored, or as another way to write the same point, changes nothing (<see cref="WithPointFrom"/>).</para>
     /// </summary>
+    /// <param name="placeNames">All the names the location is to have, where the caller was not shown every one; the common place name is then
+    /// not read. Null for a caller who was.</param>
     public void UpdateDetails(
         string streetAddress,
         string city,
@@ -257,7 +259,8 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
         string? comments,
         string? address,
         IModificationContext context,
-        Guid? expectedVersion = null)
+        Guid? expectedVersion = null,
+        IReadOnlyList<string>? placeNames = null)
     {
         EnsureCanModify(context);
         if (Kind != LocationKinds.Address)
@@ -287,12 +290,18 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
             ClearVerification();
         Apply(next);
 
-        var others = _placeNames.Where(n => n.SortOrder > 0).OrderBy(n => n.SortOrder).Select(n => n.Name);
-        var names = string.IsNullOrWhiteSpace(commonPlaceName) ? others : others.Prepend(commonPlaceName.Trim());
-        SetPlaceNames([.. names.Distinct(StringComparer.OrdinalIgnoreCase)]);
+        var names = AllPlaceNames;
+        SetPlaceNames(placeNames ?? WithFirstName(
+            commonPlaceName, _placeNames.Where(n => n.SortOrder > 0).OrderBy(n => n.SortOrder).Select(n => n.Name)));
+        if (!names.SequenceEqual(AllPlaceNames))
+            MarkContentChanged();
 
         AddDetailsUpdated();
     }
+
+    /// <summary>The names with this one before them. A blank one takes the first away, so that the next becomes it.</summary>
+    public static IReadOnlyList<string> WithFirstName(string? first, IEnumerable<string> others) =>
+        [.. (string.IsNullOrWhiteSpace(first) ? others : others.Prepend(first.Trim())).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>The location as a save would send it back.</summary>
     private LocationContent Content() => new()

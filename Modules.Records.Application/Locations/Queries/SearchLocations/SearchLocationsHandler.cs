@@ -64,6 +64,6 @@ public sealed class SearchLocationsHandler
         screen.Shown(results.Select(l => l.Id));
 
         return await LocationAddressFormatter.ToDtosAsync(
-            _dbContext, _tenantProvider.GetJurisdictionId(), results, cancellationToken);
+            _dbContext, _currentUser, _tenantProvider.GetJurisdictionId(), results, cancellationToken, screen.People);
     }
 }

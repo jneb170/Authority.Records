@@ -11,6 +11,7 @@ using Modules.Records.Application.Mugshots;
 using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Names.Profile;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -216,10 +217,12 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
             .OfType<Guid>()
             .Distinct()
             .ToList();
-        var addresses = await _db.LocationReadModels
+        var locations = await _db.LocationReadModels
             .AsNoTracking()
             .Where(l => locationIds.Contains(l.Id))
-            .ToDictionaryAsync(l => l.Id, l => LocationAddressText.Format(l) ?? $"#{l.RecordNumber}", cancellationToken);
+            .ToListAsync(cancellationToken);
+        var words = await ScreenPseudonyms.ForPlacesAsync(_db, _currentUser, locations, cancellationToken);
+        var addresses = locations.ToDictionary(l => l.Id, l => LocationAddressText.Format(l, words) ?? $"#{l.RecordNumber}");
 
         return differing.Select(x => new NameMergeFieldDto(
                 x.Field.Key,

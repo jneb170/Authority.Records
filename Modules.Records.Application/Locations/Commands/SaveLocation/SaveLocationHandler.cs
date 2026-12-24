@@ -3,13 +3,16 @@ using FluentValidation.Results;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Locations.Commands.SaveLocation;
 
 public sealed class SaveLocationHandler(
     IApplicationDbContext dbContext,
     ITenantProvider tenantProvider,
+    ICurrentUserContext currentUser,
     IModificationContext modificationContext) : IRequestHandler<SaveLocationCommand>
 {
     public async Task Handle(SaveLocationCommand request, CancellationToken cancellationToken)
@@ -21,14 +24,27 @@ public sealed class SaveLocationHandler(
             ?? throw new InvalidOperationException("Location record not found.");
 
         var content = await LocationContents.OfAsync(dbContext, jurisdictionId, request, cancellationToken);
+        // What this user was not shown of the location's words, because it names a protected person, is kept (roadmap 1.12).
+        var kept = (await ScreenPseudonyms.ForPlacesAsync(dbContext, currentUser, [location], cancellationToken)).SaveOf(location);
+        if (LocationRules.Check(content).FirstOrDefault(problem => LocationContents.LacksName(content, problem)) is { } nameless
+            && !(location.Kind == LocationKinds.NamedPlace && kept.ShowsNoName))
+            throw new ValidationException([new ValidationFailure(nameless.Field, nameless.Message)]);
+        content = content with
+        {
+            PlaceNames = kept.Names(content.PlaceNames),
+            PlaceDescription = kept.Description(content.PlaceDescription),
+            Comments = kept.Comments(content.Comments),
+            // An intersection's line is the server's (LocationContents.OfAsync), whatever stood there.
+            Address = content.Kind == LocationKinds.Intersection ? content.Address : kept.Address(content.Address),
+        };
         var addressChanges = location.ChangesAddress(content);
         var pointChanges = (location.Latitude, location.Longitude) != (content.Latitude, content.Longitude);
         // Text that nobody has read as a point is kept by a save that gives none, so sending it back says nothing.
         var unreadText = location.Latitude is null ? location.Coordinates?.Trim() : null;
 
         // The lock and the version first, so a caller who does not hold the location is told that and nothing else.
-        location.Save(content, modificationContext, request.ExpectedVersion);
-
+        location.Save(content, modificationContext, kept.Version(request.ExpectedVersion));
+        kept.EnsureNoneRefused();
         if (content is { Latitude: null, Coordinates: { } text } && text != unreadText)
             throw new ValidationException([new ValidationFailure(nameof(request.Coordinates),
                 "With the location's kind, send its point as latitude and longitude. The coordinate text is not read.")]);

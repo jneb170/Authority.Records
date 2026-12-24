@@ -33,7 +33,7 @@ namespace Infrastructure.IntegrationTests.MasterIndices;
 
 /// <summary>
 /// Roadmap 1.12 PR 4 through the real pipeline on SQLite: every way a location is saved gives it its match keys (D31), what each filter
-/// of the Locations list finds (D13), and that a protected person's own place is found by no name of its own for a caller who may not
+/// of the Locations list finds (D13), and that a protected person's own place is found by no name it has for them by a caller who may not
 /// see theirs, in the list, its export, the older search and the search box (the field contact search's part is
 /// <c>FieldContactSearchTests</c>'). PostgreSQL's translation is <c>PostgresQuerySweepTests</c>' and its plans <c>PostgresSearchAllTests</c>'.
 /// </summary>
@@ -281,8 +281,19 @@ public sealed class LocationSearchFlowTests : MasterIndexHarness
         Assert.Equal([elsewhere], await FoundByNameAsync("quellinger"));
         Assert.Empty(await FoundByNameAsync("Pseudovictim"));
         Assert.Empty(await FoundByNameAsync("Quellinger residence"));
-        // Not by another of the names either, which the page then shows beside hers.
-        Assert.Empty(await FoundByNameAsync("blue house"));
+        // By another of its names, which is nobody's, as the page shows it (PlaceWordsFlowTests), but not by the two together.
+        Assert.Equal([home.HomeId], await FoundByNameAsync("blue house"));
+        Assert.Empty(await BoxAsync("blue Quellinger"));
+        // The filter on the first name alone finds the one shown first in place of hers.
+        ActWith(Holder);
+        await Send(Versioned(new SaveLocationCommand(home.HomeId, LocationKinds.Address, "Harborview Ln", "Plano", "4512",
+            PlaceNames: ["Quellinger residence", "The blue house", "Dock 9"])));
+        ActWith(NonHolder);
+        Assert.Equal([home.HomeId], await FoundAsync(new(CommonPlaceName: "blue")));
+        Assert.Empty(await FoundAsync(new(CommonPlaceName: "residence")));
+        Assert.Empty(await FoundAsync(new(CommonPlaceName: "dock")));
+        Assert.Equal([home.HomeId], await FoundByNameAsync("blue house"));
+        Assert.Equal([elsewhere], await FoundByNameAsync("quellinger"));
         // The index stays open: its street finds it.
         Assert.Equal([home.HomeId], await FoundAsync(new(AddressContains: "harborview")));
         Assert.Equal([home.HomeId], await FoundAsync(new(AddressContains: "harborview", StreetNumberFrom: 4512, StreetNumberTo: 4512)));

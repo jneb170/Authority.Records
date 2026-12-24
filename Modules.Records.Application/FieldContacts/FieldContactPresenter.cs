@@ -36,6 +36,9 @@ public sealed class FieldContactPresenter(
         var names = await FieldContactRules.ShownNamesAsync(db, contact, cancellationToken);
         var vehicles = await FieldContactRules.ShownVehiclesAsync(db, contact, cancellationToken);
         var place = await FieldContactRules.ShownPlaceAsync(db, contact.LocationId, cancellationToken);
+        var placeWords = await ScreenPseudonyms.ForPlacesAsync(db, currentUser, place is null ? [] : new[] { place }, cancellationToken);
+        var address = await ScreenPseudonyms.ForCopiedAddressesAsync(db, currentUser,
+            contact.Persons.Where(p => p.NameId is not null).Select(p => (p.NameId!.Value, p.Snapshot?.Address)), cancellationToken);
         var officers = await OfficersOfRecordReader.ForFieldContactsAsync(db, [contact.Id], cancellationToken);
         var labels = await LabelsAsync(contact.Persons.Where(p => p.Snapshot is not null)
             .SelectMany(p => GetReportPersonsHandler.SnapshotPicklistIds(p.Snapshot!))
@@ -66,9 +69,9 @@ public sealed class FieldContactPresenter(
             TimeZoneId = contact.TimeZoneId,
             LocationId = place?.Id,
             LocationHidden = contact.LocationId is not null && place is null,
-            // Shown even where it is a hidden victim's home, as an incident's own location is (ScreenPseudonyms): it is where the
-            // contact happened. Their address in a text or on someone else's copy is withheld.
-            Place = LocationAddressText.Format(place),
+            // Shown even where it is a hidden victim's home, as an incident's own location is (ScreenPseudonyms), but for their name in
+            // it (PlaceWords): it is where the contact happened. Their address in a text or on someone else's copy is withheld.
+            Place = LocationAddressText.Format(place, placeWords),
             LocationDetail = detail,
             LegalBasis = basis,
             Narrative = narrative,
@@ -78,7 +81,7 @@ public sealed class FieldContactPresenter(
                 ? await FieldContactRules.MissingAsync(db, contact, settings, cancellationToken)
                 : [],
             Persons = contact.Persons.OrderBy(p => p.Sequence)
-                .Select(p => PersonOf(p, contact, names, labels, screen, DateOnly.FromDateTime(contactedAt.DateTime))).ToList(),
+                .Select(p => PersonOf(p, contact, names, labels, screen, address, DateOnly.FromDateTime(contactedAt.DateTime))).ToList(),
             Vehicles = await VehiclesOfAsync(contact, vehicles, screen, cancellationToken),
             Actions = contact.Actions.OrderBy(a => a.Sequence).Select(a =>
             {
@@ -130,7 +133,7 @@ public sealed class FieldContactPresenter(
 
     private FieldContactPersonDto PersonOf(
         FieldContactPerson person, FieldContact contact, HashSet<Guid> shownNames,
-        Dictionary<Guid, (string? Value, string? Label)> labels, ScreenSubstitution screen, DateOnly on)
+        Dictionary<Guid, (string? Value, string? Label)> labels, ScreenSubstitution screen, Func<Guid, string?, string?> address, DateOnly on)
     {
         var shown = FieldContactPseudonyms.ShownAs(screen, person);
         var hide = shown is { Hide: true };
@@ -140,6 +143,8 @@ public sealed class FieldContactPresenter(
             // The copy is the contact's own, for whoever reads the contact; the index's record number only where the record is shown.
             ? GetReportPersonsHandler.ToDto(s, i => Label(labels, i), nameId is not null, hiddenRecordNumber: null)
             : null;
+        if (copy is not null && person.NameId is { } whose)
+            copy = copy with { Address = address(whose, copy.Address) };
         var vehicle = person.InVehicleLineId is { } line ? contact.Vehicles.FirstOrDefault(v => v.Id == line)?.Sequence : null;
         return new FieldContactPersonDto
         {
@@ -278,6 +283,7 @@ public sealed class FieldContactPresenter(
         var places = placeIds.Count == 0 || !access.CanReadLocations
             ? []
             : await db.Locations.AsNoTracking().Where(l => placeIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, cancellationToken);
+        var placeWords = asRecorded ? PlaceWords.AsRecorded : await ScreenPseudonyms.ForPlacesAsync(db, currentUser, places.Values, cancellationToken);
 
         return rows.Select(r => new FieldContactListItemDto
         {
@@ -291,7 +297,7 @@ public sealed class FieldContactPresenter(
             IsReviewed = r.ReviewedAtUtc is not null,
             AwaitsReview = FieldContactRules.AwaitsReview(r, reviewMode),
             ContactedAt = ContactedAt(r.ContactedAtUtc, r.ContactedAtOffsetMinutes),
-            Place = r.LocationId is { } place ? LocationAddressText.Format(places.GetValueOrDefault(place)) : null,
+            Place = r.LocationId is { } place ? LocationAddressText.Format(places.GetValueOrDefault(place), placeWords) : null,
             Person = named.TryGetValue(r.Id, out var person) ? RowPerson(person, screens.For(incidents.GetValueOrDefault(r.Id, []).Cast<Guid?>())) : null,
             Officer = officers.GetValueOrDefault(r.Id)?.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting)?.Name,
             SubmittedAtUtc = r.SubmittedAtUtc,

@@ -19,7 +19,7 @@ namespace Modules.Records.Application.Search.Sources;
 /// name as typed ("East" does not find a street name stored as "E 14th St" without the ids). Any other word matches the street name, city or place name,
 /// lower-cased: contained, or for one or two characters the start of a word (A5). A term of digits alone is also the
 /// record number. A word is looked for in an intersection's second street and in the place's other names too, by their match
-/// keys (roadmap 1.12 PR 4); a protected person's own place is not found by a name of theirs (<see cref="PlaceNameScreen"/>).
+/// keys (roadmap 1.12 PR 4); a protected person's own place is not found by a name it has for them (<see cref="PlaceNameScreen"/>).
 /// Through the read model's <c>WhereVisibleTo</c> and the jurisdiction. Ranked: the record number, the
 /// street name typed, a street name beginning with it, then by street.
 /// </summary>
@@ -82,7 +82,8 @@ internal sealed class LocationSearchSource : ISearchSource
         var rows = await context.Db.LocationReadModels.AsNoTracking().WhereVisibleTo(context.Access)
             .Where(l => ids.Contains(l.Id))
             .ToListAsync(cancellationToken);
-        var dtos = (await LocationAddressFormatter.ToDtosAsync(context.Db, context.JurisdictionId, rows, cancellationToken))
+        var dtos = (await LocationAddressFormatter.ToDtosAsync(
+                context.Db, context.User, context.JurisdictionId, rows, cancellationToken, context.PlaceNames.People))
             .ToDictionary(l => l.Id);
         context.PlaceNames.Shown(dtos.Keys);
         var textWords = context.Term.Words.Where(w => !w.All(char.IsAsciiDigit)).Select(LocationMatchKeyBuilder.Text).OfType<string>().ToList();
@@ -154,10 +155,10 @@ internal sealed class LocationSearchSource : ISearchSource
             // Hills", "St Paul" and "Highway 75" are found by the words they hold, whatever ids the location has.
             var wholeWord = directions.Count > 0 || streetTypes.Count > 0;
             branches.AddRange(wholeWord ? WholeWordBranches(word) : TextBranches(word));
-            branches.Add(placeNames.ByName(wholeWord ? WholeWordOfPlaceName(word) : TextOfPlaceName(word)));
+            branches.Add(placeNames.ByFirstName(wholeWord ? WholeWordOfPlaceName(word) : TextOfPlaceName(word)));
             branches.AddRange(CrossStreetBranches(word, wholeWord));
-            if (await OtherNamesAsync(db, jurisdictionId, word, wholeWord, cancellationToken) is { Count: > 0 } known)
-                branches.Add(placeNames.ByName(l => known.Contains(l.Id)));
+            if (await OtherNamesAsync(placeNames.Names(db), jurisdictionId, word, wholeWord, cancellationToken) is { Count: > 0 } known)
+                branches.Add(l => known.Contains(l.Id));
             tests.Add(SearchPredicates.Any(branches));
         }
 
@@ -222,12 +223,12 @@ internal sealed class LocationSearchSource : ISearchSource
     /// own index serves; few places have more than one name.
     /// </summary>
     private static async Task<IReadOnlyCollection<Guid>> OtherNamesAsync(
-        IApplicationDbContext db, Guid jurisdictionId, string word, bool wholeWord, CancellationToken cancellationToken)
+        IQueryable<LocationPlaceName> names, Guid jurisdictionId, string word, bool wholeWord, CancellationToken cancellationToken)
     {
         var tests = KeyPatterns(word, wholeWord)
             .Select(pattern => (Expression<Func<LocationPlaceName, bool>>)(n => n.NameKey != null && EF.Functions.Like(n.NameKey, pattern, SearchText.Escape)))
             .ToList();
-        return tests.Count == 0 ? [] : await db.LocationPlaceNames.AsNoTracking()
+        return tests.Count == 0 ? [] : await names
             .Where(n => n.JurisdictionId == jurisdictionId && n.SortOrder > 0)
             .Where(SearchPredicates.Any(tests))
             .Select(n => n.LocationId).Distinct()

@@ -223,7 +223,7 @@ internal static class CourtOrderSourcedRows
         var locations = locationIds.Count == 0
             ? []
             : await db.LocationReadModels.AsNoTracking().WhereVisibleTo(access).Where(l => locationIds.Contains(l.Id))
-                .ToDictionaryAsync(l => l.Id, l => LocationAddressText.Format(l) ?? string.Empty, cancellationToken);
+                .ToDictionaryAsync(l => l.Id, l => LocationAddressText.Format(l, PlaceWords.AsRecorded) ?? string.Empty, cancellationToken);
         var vehicleIds = rows.Select(r => r.Value.VehicleId).OfType<Guid>().Distinct().ToList();
         var vehicles = vehicleIds.Count == 0
             ? []

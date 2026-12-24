@@ -39,7 +39,6 @@ public sealed class SaveLocationCommandValidatorTests
         { "address with a cross street", Valid with { CrossStreetName = "15th" }, ["CrossStreetName"] },
         { "intersection", Valid with { Kind = LocationKinds.Intersection }, ["CrossStreetName"] },
         { "intersection with a number", Valid with { Kind = LocationKinds.Intersection, CrossStreetName = "15th", StreetNumber = "1" }, ["StreetNumber"] },
-        { "named place", Valid with { Kind = LocationKinds.NamedPlace, StreetAddress = "" }, ["PlaceNames"] },
         { "described place", Valid with { Kind = LocationKinds.DescribedPlace, StreetAddress = "", City = "" }, ["City", "PlaceDescription"] },
         { "point", Valid with { Kind = LocationKinds.CoordinatesOnly, StreetAddress = "", Coordinates = "95,10" }, ["Coordinates"] },
         { "point as numbers", Valid with { Kind = LocationKinds.CoordinatesOnly, StreetAddress = "", Latitude = 95, Longitude = 10 }, ["Latitude"] },
@@ -62,6 +61,20 @@ public sealed class SaveLocationCommandValidatorTests
     {
         Assert.Equal(fields, Fields(command));
         Assert.Equal(fields, CreateFields(command));
+    }
+
+    /// <summary>
+    /// A save names no name where its caller was shown none (a victim's pseudonym, roadmap 1.12): whether that is so, only the
+    /// handler can tell, so it refuses the others.
+    /// </summary>
+    [Fact]
+    public void A_named_place_without_a_name_is_refused_here_for_a_create_only()
+    {
+        var unnamed = Valid with { Kind = LocationKinds.NamedPlace, StreetAddress = "" };
+
+        Assert.Equal(["PlaceNames"], CreateFields(unnamed));
+        Assert.Empty(Fields(unnamed));
+        Assert.Equal(["City"], Fields(unnamed with { City = "" }));
     }
 
     /// <summary>A new location's point may come as text; a full save's may not, so it is asked for the numbers (D10).</summary>

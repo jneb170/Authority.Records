@@ -67,6 +67,10 @@ internal static class LocationContents
             : content;
     }
 
+    /// <summary>The problem is that a named place comes with no name.</summary>
+    public static bool LacksName(LocationContent content, LocationProblem problem) =>
+        problem.Field == nameof(LocationContent.PlaceNames) && content.Kind == LocationKinds.NamedPlace && content.Normalized().PlaceNames.Count == 0;
+
     /// <summary>"15th St &amp; K Ave, Plano, TX 75074".</summary>
     private static async Task<string> IntersectionLineAsync(
         IApplicationDbContext db, Guid jurisdictionId, LocationContent content, CancellationToken cancellationToken)

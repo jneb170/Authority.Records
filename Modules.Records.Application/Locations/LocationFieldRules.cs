@@ -38,11 +38,16 @@ internal static class LocationFieldRules
     }
 
     /// <summary>What the location's kind needs and refuses, and the new fields' own limits.</summary>
-    public static void AddKindRules<T>(AbstractValidator<T> validator) where T : ILocationContentFields =>
+    /// <param name="asksForName">False for a save whose handler asks a named place for its name itself, since whoever is shown none of a
+    /// place's names (<see cref="Release.Pseudonyms.PlaceWords"/>) can send none.</param>
+    public static void AddKindRules<T>(AbstractValidator<T> validator, bool asksForName = true) where T : ILocationContentFields =>
         validator.RuleFor(x => x).Custom((command, context) =>
         {
-            foreach (var problem in LocationRules.Check(LocationContents.Of(command)))
+            var content = LocationContents.Of(command);
+            foreach (var problem in LocationRules.Check(content))
             {
+                if (!asksForName && LocationContents.LacksName(content, problem))
+                    continue;
                 // One name sent as the common place name is that field's to refuse, and its length already is.
                 var isCommonName = problem.Field == nameof(command.PlaceNames) && command.PlaceNames is null;
                 if (isCommonName && !string.IsNullOrWhiteSpace(command.CommonPlaceName))

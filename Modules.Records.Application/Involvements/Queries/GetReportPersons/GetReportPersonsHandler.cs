@@ -57,7 +57,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(n => nameIds.Contains(n.Id))
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
-        var addresses = await PrimaryAddressesAsync(names.Values.Where(n => !n.IsDeleted), cancellationToken);
+        var homes = await PrimaryLocationsAsync(names.Values.Where(n => !n.IsDeleted), cancellationToken);
         var reportDate = await ReportPersonRules.ReportLocalDateAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 
         var arrestees = request.OwnerType == InvolvementOwnerTypes.Incident
@@ -88,7 +88,8 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
                 // A deleted record is not compared: there is nothing to refresh the copy from.
                 var differs = canReadNames && !name.IsDeleted
                     && (x.Snapshot is null
-                        || !x.Snapshot.HasSameValuesAs(ReportPersonSnapshot.Of(name, addresses.GetValueOrDefault(name.Id), Guid.Empty)));
+                        || !x.Snapshot.HasSameValuesAs(ReportPersonSnapshot.Of(
+                            name, LocationAddressText.Format(homes.GetValueOrDefault(name.Id), PlaceWords.AsRecorded), Guid.Empty)));
                 var hidden = name.IsDeleted && !canSeeDeletedNames;
                 return new ReportPersonDto(
                     x.Id,
@@ -136,8 +137,12 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         // citation is linked to) is shown by it, unless the caller may see the true name, which is audited.
         var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
         var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        var address = await ScreenPseudonyms.ForCopiedAddressesAsync(
+            _dbContext, _currentUser, people.Select(p => (p.NameId, p.Snapshot?.Address)), cancellationToken);
         return new ReportPersonsDto(
-            people.Select(p => Screen(p, screen)).ToList(),
+            people.Select(p => Screen(
+                p.Snapshot is { } copy ? p with { Snapshot = copy with { Address = address(p.NameId, copy.Address) } } : p,
+                screen)).ToList(),
             arresteeDtos.Select(a => Screen(a, screen)).ToList());
     }
 
@@ -214,7 +219,8 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
     private static string? PrintedName(string? first, string? middle, string? last) =>
         string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim())) is { Length: > 0 } name ? name : null;
 
-    private async Task<Dictionary<Guid, string?>> PrimaryAddressesAsync(IEnumerable<Name> names, CancellationToken cancellationToken)
+    /// <summary>Each person's current address in the name index, by their name's id.</summary>
+    private async Task<Dictionary<Guid, Location>> PrimaryLocationsAsync(IEnumerable<Name> names, CancellationToken cancellationToken)
     {
         var byLocation = names.Where(n => n.PrimaryLocationId.HasValue).ToList();
         var locationIds = byLocation.Select(n => n.PrimaryLocationId!.Value).Distinct().ToList();
@@ -225,9 +231,8 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
             .Where(l => locationIds.Contains(l.Id))
             .ToDictionaryAsync(l => l.Id, cancellationToken);
 
-        return byLocation.ToDictionary(
-            n => n.Id,
-            n => LocationAddressText.Format(locations.GetValueOrDefault(n.PrimaryLocationId!.Value)));
+        return byLocation.Where(n => locations.ContainsKey(n.PrimaryLocationId!.Value))
+            .ToDictionary(n => n.Id, n => locations[n.PrimaryLocationId!.Value]);
     }
 
     /// <summary>
