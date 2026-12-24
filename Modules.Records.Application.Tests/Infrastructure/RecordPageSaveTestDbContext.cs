@@ -30,6 +30,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<Charge> Charges { get; set; } = null!;
     public DbSet<Name> Names { get; set; } = null!;
     public DbSet<Location> Locations { get; set; } = null!;
+    public DbSet<LocationPlaceName> LocationPlaceNames { get; set; } = null!;
     public DbSet<Mugshot> Mugshots => throw new NotImplementedException();
     public DbSet<MugshotLink> MugshotLinks => throw new NotImplementedException();
     // Read with the narratives when an arrest is taken off an incident (roadmap 1.27): none is recorded here.
@@ -42,7 +43,9 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<IncidentCitationLink> IncidentCitationLinks { get; set; } = null!;
     public DbSet<ArrestChargeLink> ArrestChargeLinks { get; set; } = null!;
     public DbSet<ArrestTracking> ArrestTrackings => throw new NotImplementedException();
-    // Read when an arrest is taken off an incident (post-MVP item 6): none is recorded here.
+    // Read when an arrest is taken off an incident (roadmap 1.17): none is recorded here.
+    public DbSet<FieldContact> FieldContacts { get; set; } = null!;
+    // As well (post-MVP item 6): none is recorded here.
     public DbSet<ArrestCustody> ArrestCustodies { get; set; } = null!;
     public DbSet<CitationChargeLink> CitationChargeLinks { get; set; } = null!;
     public DbSet<IncidentChargeLink> IncidentChargeLinks { get; set; } = null!;
@@ -164,6 +167,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         ConfigureEntity<Charge>(modelBuilder);
         ConfigureEntity<Name>(modelBuilder);
         ConfigureEntity<Location>(modelBuilder);
+        modelBuilder.Entity<Location>().Ignore(l => l.AllPlaceNames);
         ConfigureEntity<IncidentArrestLink>(modelBuilder);
         ConfigureEntity<IncidentCitationLink>(modelBuilder);
         ConfigureEntity<IncidentChargeLink>(modelBuilder);
@@ -175,6 +179,12 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         ConfigureEntity<VictimPseudonym>(modelBuilder);
         ConfigureEntity<Attachment>(modelBuilder);
         ConfigureEntity<NarrativeLink>(modelBuilder);
+        ConfigureEntity<FieldContact>(modelBuilder);
+        modelBuilder.Entity<FieldContact>(contact =>
+        {
+            contact.OwnsMany(x => x.Links);
+            contact.Ignore(x => x.Persons).Ignore(x => x.Vehicles).Ignore(x => x.Actions).Ignore(x => x.StopData);
+        });
     }
 
     private static void ConfigureEntity<TEntity>(ModelBuilder modelBuilder)

@@ -1,4 +1,5 @@
 using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.ReadModels;
@@ -22,6 +23,23 @@ public sealed class LocationReadModel
     public string? CommonPlaceName { get; private set; }
     public string? Comments { get; private set; }
     public string? Address { get; private set; }
+
+    // Roadmap 1.12. The names after the first are in LocationPlaceNames, which the queries read with the rows
+    // (LocationAddressFormatter.ToDtosAsync).
+    public string Kind { get; private set; } = LocationKinds.Address;
+    public Guid? CrossPreDirectionId { get; private set; }
+    public string? CrossStreetName { get; private set; }
+    public Guid? CrossStreetTypeId { get; private set; }
+    public Guid? CrossPostDirectionId { get; private set; }
+    public string? UnitType { get; private set; }
+    public string? County { get; private set; }
+    public string? PlaceDescription { get; private set; }
+    public string? PremiseTypeCode { get; private set; }
+    public int? Floors { get; private set; }
+    public string VerificationStatus { get; private set; } = LocationVerificationStatuses.Unverified;
+    public DateTime? VerifiedAtUtc { get; private set; }
+    public Guid? VerifiedByUserId { get; private set; }
+
     public bool IsLocked { get; private set; }
     public Guid? LockedByUserId { get; private set; }
     public Guid CreatedBy { get; private set; }
@@ -73,6 +91,19 @@ public sealed class LocationReadModel
         CommonPlaceName = location.CommonPlaceName;
         Comments        = location.Comments;
         Address         = location.Address;
+        Kind                 = location.Kind;
+        CrossPreDirectionId  = location.CrossPreDirectionId;
+        CrossStreetName      = location.CrossStreetName;
+        CrossStreetTypeId    = location.CrossStreetTypeId;
+        CrossPostDirectionId = location.CrossPostDirectionId;
+        UnitType             = location.UnitType;
+        County               = location.County;
+        PlaceDescription     = location.PlaceDescription;
+        PremiseTypeCode      = location.PremiseTypeCode;
+        Floors               = location.Floors;
+        VerificationStatus   = location.VerificationStatus;
+        VerifiedAtUtc        = location.VerifiedAtUtc;
+        VerifiedByUserId     = location.VerifiedByUserId;
         IsLocked        = location.IsLocked;
         LockedByUserId  = location.IsLocked ? location.LockedByUserId : null;
         CreatedBy       = location.CreatedBy;
@@ -86,5 +117,20 @@ public sealed class LocationReadModel
         Id, RecordNumber, JurisdictionId,
         StreetNumber, PreDirectionId, StreetAddress, StreetTypeId, PostDirectionId,
         City, StateId, CountryId, Zip, AptSuite, Coordinates, CommonPlaceName, Comments,
-        Address, IsLocked, LockedByUserId, CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc) { Version = ContentVersion };
+        Address, IsLocked, LockedByUserId, CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc)
+    {
+        Version = ContentVersion,
+        Kind = Kind,
+        CrossPreDirectionId = CrossPreDirectionId,
+        CrossStreetName = CrossStreetName,
+        CrossStreetTypeId = CrossStreetTypeId,
+        CrossPostDirectionId = CrossPostDirectionId,
+        UnitType = UnitType,
+        County = County,
+        PlaceDescription = PlaceDescription,
+        PlaceNames = LocationPlaceName.List(CommonPlaceName, []),
+        PremiseTypeCode = PremiseTypeCode,
+        Floors = Floors,
+        VerificationStatus = VerificationStatus,
+    };
 }

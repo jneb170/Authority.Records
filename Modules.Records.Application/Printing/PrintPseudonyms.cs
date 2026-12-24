@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Locations;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Domain.Common;
 
@@ -62,7 +65,7 @@ internal sealed class PrintPseudonyms
     /// <summary>No incident in the set has a pseudonym in force.</summary>
     public bool IsEmpty => _byIncident.Count == 0;
 
-    /// <summary>A person on an incident or on a field contact linked to it, with the copy it keeps of them.</summary>
+    /// <summary>A person on an incident or on a field contact shown under it, with the copy it keeps of them.</summary>
     /// <param name="Live">The tie stands: neither unlinked nor deleted.</param>
     private sealed record PersonCopy(
         Guid IncidentId, Guid? NameId, bool Live, string? Last, string? First, string? Middle, string? Address, string? Phone, DateTime? Born);
@@ -106,15 +109,30 @@ internal sealed class PrintPseudonyms
             })
             .ToListAsync(cancellationToken);
 
-        // Everyone on the field contacts linked to the incidents (roadmap 1.17), with the copy each contact keeps, whatever the
-        // caller can see: a contact may still name a victim as its officer copied them, and anyone else's name words there are
-        // kept out of the victim's single-word terms, as on the incident itself (below).
+        // The arrests on the incidents, by a link or as their primary one.
+        var arrestLinks = await db.IncidentArrestLinks.AsNoTracking()
+            .Where(l => withPseudonyms.Contains(l.IncidentId))
+            .Select(l => new { l.IncidentId, l.ArrestId })
+            .ToListAsync(cancellationToken);
+        var linkedArrestIds = arrestLinks.Select(l => l.ArrestId).Distinct().ToList();
+        var arrests = await db.Arrests.AsNoTracking().ReadToDecide(access)
+            .Where(a => linkedArrestIds.Contains(a.Id) || (a.PrimaryIncidentId != null && withPseudonyms.Contains(a.PrimaryIncidentId.Value)))
+            .Select(a => new { a.Id, a.NameId, a.PrimaryIncidentId, a.IsDeleted })
+            .ToListAsync(cancellationToken);
+        var arrestIds = arrests.Select(a => a.Id).ToList();
+        var incidentsOfArrest = arrests.ToDictionary(a => a.Id, a => arrestLinks.Where(l => l.ArrestId == a.Id).Select(l => l.IncidentId)
+            .Concat(a.PrimaryIncidentId is { } primary && withPseudonyms.Contains(primary) ? [primary] : []).Distinct().ToList());
+
+        // Everyone on the field contacts linked to the incidents or to those arrests (roadmap 1.17; IncidentsOfContactsAsync), with the
+        // copy each contact keeps, whatever the caller can see: a contact may still name a victim as its officer copied them, and anyone
+        // else's name words there are kept out of the victim's single-word terms, as on the incident itself (below).
         var onContacts = await db.FieldContacts.AsNoTracking().ReadToDecide(access)
-            .Where(c => c.Links.Any(l => l.RecordType == InvolvementOwnerTypes.Incident && withPseudonyms.Contains(l.RecordId)))
+            .Where(c => c.Links.Any(l => (l.RecordType == InvolvementOwnerTypes.Incident && withPseudonyms.Contains(l.RecordId))
+                || (l.RecordType == InvolvementOwnerTypes.Arrest && arrestIds.Contains(l.RecordId))))
             .Select(c => new
             {
                 Live = !c.IsDeleted,
-                Incidents = c.Links.Where(l => l.RecordType == InvolvementOwnerTypes.Incident).Select(l => l.RecordId).ToList(),
+                Links = c.Links.Select(l => new { l.RecordType, l.RecordId }).ToList(),
                 People = c.Persons.Select(p => new
                 {
                     p.NameId,
@@ -127,24 +145,20 @@ internal sealed class PrintPseudonyms
                 }).ToList(),
             })
             .ToListAsync(cancellationToken);
-        // Each incident's people as it, or a contact linked to it, copied them.
+        // Each incident's people as it, or a contact linked to it or to an arrest on it, copied them.
         var copies = involvements
             .Select(x => new PersonCopy(x.OwnerId, x.NameId, x.Live, x.Last, x.First, x.Middle, x.Address, x.Phone, x.Born))
-            .Concat(onContacts.SelectMany(c => c.Incidents.Where(withPseudonyms.Contains).SelectMany(incident => c.People
+            .Concat(onContacts.SelectMany(c => c.Links.SelectMany(l => l.RecordType switch
+                {
+                    InvolvementOwnerTypes.Incident => [l.RecordId],
+                    InvolvementOwnerTypes.Arrest => incidentsOfArrest.GetValueOrDefault(l.RecordId, []),
+                    _ => (IReadOnlyList<Guid>)[],
+                }).Where(withPseudonyms.Contains).Distinct().SelectMany(incident => c.People
                 .Select(p => new PersonCopy(incident, p.NameId, c.Live, p.Last, p.First, p.Middle, p.Address, p.Phone, p.Born)))))
             .ToList();
 
         // The people on the incidents' linked arrests and citations, whatever the caller can see: a victim may be one of
         // them, and anyone else's name words are kept out of the victim's single-word terms (below).
-        var arrestLinks = await db.IncidentArrestLinks.AsNoTracking()
-            .Where(l => withPseudonyms.Contains(l.IncidentId))
-            .Select(l => new { l.IncidentId, l.ArrestId })
-            .ToListAsync(cancellationToken);
-        var linkedArrestIds = arrestLinks.Select(l => l.ArrestId).Distinct().ToList();
-        var arrests = await db.Arrests.AsNoTracking().ReadToDecide(access)
-            .Where(a => linkedArrestIds.Contains(a.Id) || (a.PrimaryIncidentId != null && withPseudonyms.Contains(a.PrimaryIncidentId.Value)))
-            .Select(a => new { a.Id, a.NameId, a.PrimaryIncidentId, a.IsDeleted })
-            .ToListAsync(cancellationToken);
         var citationLinks = await db.IncidentCitationLinks.AsNoTracking()
             .Where(l => withPseudonyms.Contains(l.IncidentId))
             .Select(l => new { l.IncidentId, l.CitationId })
@@ -159,8 +173,7 @@ internal sealed class PrintPseudonyms
         // Each incident's linked records' people: (name, the record's own copy of the person).
         var onRecords = withPseudonyms.ToDictionary(id => id, _ => new List<(Guid? NameId, ReleaseDecideReads.SnapshotFacts? Copy, bool Live)>());
         foreach (var arrest in arrests)
-            foreach (var incidentId in arrestLinks.Where(l => l.ArrestId == arrest.Id).Select(l => l.IncidentId)
-                         .Concat(arrest.PrimaryIncidentId is { } primary && onRecords.ContainsKey(primary) ? [primary] : []).Distinct())
+            foreach (var incidentId in incidentsOfArrest[arrest.Id])
                 onRecords[incidentId].Add((arrest.NameId, arrestSnapshots.GetValueOrDefault(arrest.Id), !arrest.IsDeleted));
         foreach (var link in citationLinks)
             if (citations.FirstOrDefault(c => c.Id == link.CitationId) is { } citation)
@@ -199,7 +212,7 @@ internal sealed class PrintPseudonyms
         var victimLocations = victimPeople.Select(p => names.GetValueOrDefault(p)).OfType<ReleaseDecideReads.NameFacts>()
             .SelectMany(n => n.AddressLocationIds).Distinct().ToList();
         var streetOf = (await ReleaseDecideReads.StreetLinesAsync(db, access, victimLocations, cancellationToken))
-            .ToDictionary(x => x.Id, x => x.StreetLine);
+            .ToLookup(x => x.Id, x => x.StreetLine);
 
         // The vehicles that would say who they are: under every name record that stands for each of them, a duplicate nobody has merged too.
         var recordsOf = survivorOf.Where(x => victimPeople.Contains(x.Value)).Select(x => (x.Key, x.Value))
@@ -336,16 +349,17 @@ internal sealed class PrintPseudonyms
                     foreach (var location in name.AddressLocationIds)
                     {
                         locations.Add(location);
-                        if (streetOf.TryGetValue(location, out var street))
+                        foreach (var street in streetOf[location])
                             Street(street);
                     }
                 }
                 foreach (var copy in copies.Where(x => x.IncidentId == incident.Key && x.NameId is { } id && Person(id) == person))
                 {
                     Phone(copy.Phone);
-                    // The street part of the address the report or contact copied ("4418 Larkspur Ln, Austin, TX" → "4418 Larkspur Ln").
-                    if (StreetPart(copy.Address) is { } street)
-                        Street(street);
+                    // The street of the address the report or contact copied ("4418 Larkspur Ln, Austin, TX" → "4418 Larkspur Ln"), and
+                    // the name or description it leads with where it has one.
+                    foreach (var line in AddressLines.Of(copy.Address))
+                        Street(line);
                 }
                 foreach (var (_, copy, _) in onRecords[incident.Key].Where(r => r.NameId is { } id && Person(id) == person))
                     foreach (var phone in copy?.Phones ?? [])
@@ -388,6 +402,32 @@ internal sealed class PrintPseudonyms
             .ToListAsync(cancellationToken);
         foreach (var link in primaries.Concat(links))
             result[link.Id].Add(link.IncidentId);
+        return result;
+    }
+
+    /// <summary>
+    /// The incidents each field contact is shown under, whatever the caller can see: those it is linked to, and those of each arrest it is
+    /// linked to (<see cref="IncidentsOfArrestsAsync"/>; the owner's ruling of 23 December 2026), so one linked only to the arrest does not name
+    /// the victim the incident protects. Not those of a citation, whose own screen keeps the true name (the ruling of 6 December 2026).
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, List<Guid>>> IncidentsOfContactsAsync(
+        IApplicationDbContext db, IEnumerable<Guid> contactIds, CancellationToken cancellationToken)
+    {
+        var ids = contactIds.Distinct().ToList();
+        var result = ids.ToDictionary(id => id, _ => new List<Guid>());
+        if (ids.Count == 0)
+            return result;
+        // A two-argument SelectMany keeps the query free of APPLY, which SQLite can't run.
+        var links = await db.FieldContacts.AsNoTracking().ReadToDecide(db.Access)
+            .Where(c => ids.Contains(c.Id))
+            .SelectMany(c => c.Links, (c, l) => l)
+            .Where(l => l.RecordType == InvolvementOwnerTypes.Incident || l.RecordType == InvolvementOwnerTypes.Arrest)
+            .Select(l => new { l.FieldContactId, l.RecordType, l.RecordId })
+            .ToListAsync(cancellationToken);
+        var ofArrest = await IncidentsOfArrestsAsync(
+            db, links.Where(l => l.RecordType == InvolvementOwnerTypes.Arrest).Select(l => l.RecordId), cancellationToken);
+        foreach (var link in links)
+            result[link.FieldContactId].AddRange(link.RecordType == InvolvementOwnerTypes.Arrest ? ofArrest[link.RecordId] : [link.RecordId]);
         return result;
     }
 
@@ -519,10 +559,6 @@ internal sealed class PrintPseudonyms
             ? null
             : $"{last.Trim()}, {string.Join(' ', new[] { first, middle }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()))}";
 
-    /// <summary>The street part of an address as a report copied it ("4418 Larkspur Ln, Austin, TX" → "4418 Larkspur Ln").</summary>
-    internal static string? StreetPart(string? address) =>
-        address?.Split(',')[0].Trim() is { Length: > 0 } street ? street : null;
-
     /// <summary>A street line in one form for comparing: upper case, single spaces, no full stops or commas.</summary>
     internal static string NormaliseStreet(string street) =>
         string.Join(' ', street.ToUpperInvariant().Split([' ', '\t', '.', ','], StringSplitOptions.RemoveEmptyEntries));
@@ -551,6 +587,40 @@ internal sealed class PrintPseudonyms
         string.IsNullOrWhiteSpace(last) || string.IsNullOrWhiteSpace(first)
             ? null
             : string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
+}
+
+/// <summary>A record's location as an output prints it.</summary>
+/// <param name="Typed">The place's name or description it leads with, which somebody typed and which can name a person (roadmap 1.12).</param>
+/// <param name="OneLine">
+/// The one-line address of a place that is not found by its street. The text leaves it out, but it can be the only part of the
+/// record that gives the street, and so says whose home the place is.
+/// </param>
+internal readonly record struct PrintedPlace(string Text, string? Typed = null, string? OneLine = null)
+{
+    public static PrintedPlace Of(LocationDto location) =>
+        new(LocationAddressFormatter.ShortAddress(location), TypedOf(location.Kind, location.CommonPlaceName, location.PlaceDescription),
+            OneLineOf(location.Kind, location.Address));
+
+    private static string? TypedOf(string kind, string? placeName, string? description) =>
+        LocationAddressFormatter.PlaceText(kind, placeName, description, coordinates: null);
+
+    private static string? OneLineOf(string kind, string? address) => kind == LocationKinds.Address ? null : address;
+
+    /// <summary>How to print the locations whose text an output's rows hold without saying what kind of place each is.</summary>
+    public static async Task<Func<Guid?, string, PrintedPlace>> ReaderAsync(
+        IApplicationDbContext db, IEnumerable<Guid?> locationIds, CancellationToken cancellationToken)
+    {
+        var ids = locationIds.OfType<Guid>().Distinct().ToList();
+        var places = ids.Count == 0
+            ? []
+            : await db.Locations.AsNoTracking().ReadToDecide(db.Access)
+                .Where(l => ids.Contains(l.Id) && l.Kind != LocationKinds.Address)
+                .Select(l => new { l.Id, l.Kind, l.Address, l.CommonPlaceName, l.PlaceDescription })
+                .ToDictionaryAsync(l => l.Id, l => (Typed: TypedOf(l.Kind, l.CommonPlaceName, l.PlaceDescription), l.Address), cancellationToken);
+        return (id, text) => id is { } known && places.TryGetValue(known, out var place)
+            ? new PrintedPlace(text, place.Typed, place.Address)
+            : new PrintedPlace(text);
+    }
 }
 
 /// <summary>
@@ -621,14 +691,56 @@ internal sealed class PseudonymSubstitution
     public IEnumerable<PrintPseudonyms.Victim> Victims => _victims.Values;
 
     /// <summary>
-    /// The location or address is one recorded for a victim here (by location record, or by its street line): a print
-    /// withholds it, even as the incident's or the arrest's location or as someone else's address.
+    /// The location or address is one recorded for a victim here (by location record, or by its street line or the name or
+    /// description it leads with): a print withholds it, even as the incident's or the arrest's location or as someone
+    /// else's address.
     /// </summary>
-    public bool IsVictimAddress(Guid? locationId, string? address) =>
-        _victims.Count > 0
-        && ((locationId is { } id && _victims.Values.Any(v => v.LocationIds.Contains(id)))
-            || (PrintPseudonyms.StreetPart(address) is { } street
-                && _victims.Values.Any(v => v.Streets.Contains(PrintPseudonyms.NormaliseStreet(street)))));
+    public bool IsVictimAddress(Guid? locationId, string? address) => VictimsAtAddress(locationId, address).Count > 0;
+
+    /// <summary>
+    /// A record's location as an output prints it: withheld at a victim's address, and with the victims' names replaced in what
+    /// somebody typed about the place (roadmap 1.12: "Trailer behind Rhea Complainanta's house"). In the street and the city behind
+    /// that, a word of the name is theirs, as in <see cref="Address"/>. Null stays null.
+    /// </summary>
+    public string? PlaceCell(Guid? locationId, PrintedPlace? place) =>
+        IsVictimAddress(locationId, place?.Text) || IsVictimAddress(null, place?.OneLine)
+            ? WithheldCell
+            : place is { Typed: { } typed, Text: var text } && _terms.Count > 0 ? TypedPlace(text, typed) : place?.Text;
+
+    private string? TypedPlace(string text, string typed) => text.StartsWith(typed, StringComparison.Ordinal)
+        ? Text(typed) + AddressWithout(text[typed.Length..], _terms, _kept, FullNames(), plain: [(0, text.Length - typed.Length)])
+        : Text(text);
+
+    /// <summary>
+    /// As <see cref="PlaceCell"/>, for an address a report copied, which does not say what kind of place it was
+    /// (<see cref="Address"/>).
+    /// </summary>
+    public string? AddressCell(Guid? locationId, string? address) => IsVictimAddress(locationId, address) ? WithheldCell : Address(address);
+
+    /// <summary>
+    /// An address that is not a victim's, with what it tells of one replaced: their full name wherever it is, and as
+    /// <see cref="Text"/> except where the address is plainly a street, a unit or the city
+    /// (<see cref="AddressLines.PlainStretches"/>). There a word of the name is the street's ("12 Oak St"), and a pseudonym in its
+    /// place would say that the victim is called Oak.
+    /// </summary>
+    public string? Address(string? address) =>
+        address is null || _terms.Count == 0 ? address : AddressWithout(address, _terms, _kept, FullNames(), AddressLines.PlainStretches(address));
+
+    /// <summary>As <see cref="Address"/>, for the terms of one victim.</summary>
+    internal static string AddressWithout(PrintPseudonyms.Victim victim, string address) =>
+        AddressWithout(address, victim.Terms, victim.Kept, victim.FullNames, AddressLines.PlainStretches(address));
+
+    private static string AddressWithout(string address, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlyCollection<string> kept,
+        IReadOnlySet<string> fullNames, IReadOnlyList<(int Start, int End)> plain) =>
+        PseudonymText.Substitute(address, terms, kept, (term, start, end) =>
+            plain.FirstOrDefault(p => p.Start <= start && end <= p.End) is { End: > 0 } stretch
+            // A name, or the victim's own street without the number: "Larkspur Ln" in somebody else's "4521 Larkspur Ln". With its
+            // number it is the victim's wherever it stands ("4416-4418 Larkspur Ln").
+            && (term.IsExact
+                ? !fullNames.Contains(PrintPseudonyms.NameKey(term.Text))
+                : start != stretch.Start && !char.IsAsciiDigit(term.Text.TrimStart().FirstOrDefault())));
+
+    private HashSet<string> FullNames() => _victims.Values.SelectMany(v => v.FullNames).ToHashSet();
 
     /// <summary>The phone number is one recorded for a victim here (by its last seven digits).</summary>
     public bool IsVictimPhone(string? phone) => VictimsWithPhone(phone).Count > 0;
@@ -637,12 +749,14 @@ internal sealed class PseudonymSubstitution
     public IReadOnlyList<PrintPseudonyms.Victim> VictimsWithPhone(string? phone) =>
         _victims.Count == 0 || PrintPseudonyms.PhoneKey(phone) is not { } key ? [] : _victims.Values.Where(v => v.Phones.Contains(key)).ToList();
 
-    /// <summary>The victims here whose recorded address the location or street line is.</summary>
-    public IReadOnlyList<PrintPseudonyms.Victim> VictimsAtAddress(Guid? locationId, string? address) =>
-        _victims.Count == 0
-            ? []
-            : _victims.Values.Where(v => (locationId is { } id && v.LocationIds.Contains(id))
-                || (PrintPseudonyms.StreetPart(address) is { } street && v.Streets.Contains(PrintPseudonyms.NormaliseStreet(street)))).ToList();
+    /// <summary>The victims here whose recorded address the location or address is (<see cref="IsVictimAddress"/>).</summary>
+    public IReadOnlyList<PrintPseudonyms.Victim> VictimsAtAddress(Guid? locationId, string? address)
+    {
+        if (_victims.Count == 0)
+            return [];
+        var lines = AddressLines.Leads(address).Select(PrintPseudonyms.NormaliseStreet).ToHashSet(StringComparer.Ordinal);
+        return _victims.Values.Where(v => (locationId is { } id && v.LocationIds.Contains(id)) || v.Streets.Overlaps(lines)).ToList();
+    }
 
     /// <summary>
     /// The victims here whose vehicle it is, by its record or else by its plate or VIN (<see cref="VictimVehicles"/>): its record and

@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Scopes;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Printing;
@@ -253,7 +254,8 @@ internal sealed partial class ScreenPseudonyms
 
     /// <summary>
     /// The incidents whose pseudonyms a record's people and text are shown under: an incident itself, or the incidents an
-    /// arrest or a field contact is linked to, whatever the caller can see (the prints read them the same way). A citation's own screens keep
+    /// arrest or a field contact is linked to (a field contact's linked arrests' too), whatever the caller can see (the prints read
+    /// them the same way). A citation's own screens keep
     /// the true name (the owner's ruling of 6 December 2026), so a citation gives none.
     /// </summary>
     public static async Task<IReadOnlyList<Guid?>> IncidentsOfAsync(
@@ -261,10 +263,8 @@ internal sealed partial class ScreenPseudonyms
     {
         InvolvementOwnerTypes.Incident => [ownerId],
         InvolvementOwnerTypes.Arrest => (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [ownerId], cancellationToken))[ownerId].Cast<Guid?>().ToList(),
-        // The incidents a field contact is linked to (roadmap 1.17 PR 4b; FieldContactPseudonyms).
-        FieldContact.RecordType => await db.FieldContacts.AsNoTracking().ReadToDecide(db.Access).Where(c => c.Id == ownerId)
-            .SelectMany(c => c.Links, (c, l) => l).Where(l => l.RecordType == InvolvementOwnerTypes.Incident)
-            .Select(l => (Guid?)l.RecordId).ToListAsync(cancellationToken),
+        // Those a field contact is linked to, and those of the arrests it is linked to (roadmap 1.17; FieldContactPseudonyms).
+        FieldContact.RecordType => (await PrintPseudonyms.IncidentsOfContactsAsync(db, [ownerId], cancellationToken))[ownerId].Cast<Guid?>().ToList(),
         _ => [],
     };
 
@@ -401,7 +401,9 @@ internal sealed partial class ScreenPseudonyms
     }
 
     /// <summary><see cref="TextToSaveAsync"/> under a screen already loaded, for a record with several texts.</summary>
-    public static string? TextToSave(ScreenSubstitution screen, string? stored, string? submitted, string field)
+    /// <param name="refusal">Why a change is refused, where the record's readers may not be told of a pseudonym.</param>
+    public static string? TextToSave(
+        ScreenSubstitution screen, string? stored, string? submitted, string field, string refusal = PseudonymScreens.TextWithheldMessage)
     {
         if (string.IsNullOrEmpty(stored) || screen.SeesTrueName)
             return submitted;
@@ -420,7 +422,7 @@ internal sealed partial class ScreenPseudonyms
         static string Plain(string? text) => (text ?? "").Replace("\r\n", "\n").Trim();
         if (Plain(shown) == Plain(submitted))
             return stored;
-        throw Refused(PseudonymScreens.TextWithheldMessage);
+        throw Refused(refusal);
 
         static int WithheldIn(string? text) => (text ?? "").Split(PseudonymText.Withheld).Length - 1;
         FluentValidation.ValidationException Refused(string message) => new([new FluentValidation.Results.ValidationFailure(field, message)]);
@@ -437,20 +439,14 @@ internal sealed partial class ScreenPseudonyms
     /// report) carry the incident's, which this moves too (<see cref="IncidentEntryVersions"/>, the owner's ruling of
     /// 7 December 2026 on #579, question 1): without it such a form could send back the screened text, which would then be
     /// saved, or no name id for the hidden person, which would then unlink them (<see cref="HidesPersonAsync"/> no longer
-    /// hides anyone). The field contacts linked to the incident are shown under its pseudonyms too and are moved for the same
-    /// reason (roadmap 1.17 PR 4b), and so are the custody records of its arrests that name a juvenile's relatives. A save that sends no version is not checked; the incident's details command, which no screen sends,
+    /// hides anyone). The field contacts linked to the incident, or to an arrest on it, are shown under its pseudonyms too and are
+    /// moved for the same reason (roadmap 1.17 PR 4b), and so are the custody records of its arrests that name a juvenile's relatives. A save that sends no version is not checked; the incident's details command, which no screen sends,
     /// carries none.
     /// </summary>
     public static async Task MoveScreenedVersionsAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
     {
         var incident = await db.Incidents.FirstOrDefaultAsync(i => i.Id == incidentId, cancellationToken);
         incident?.MarkContentChanged();
-
-        // Whatever this caller can read, as the narratives below: a form someone else loaded may be on a contact they cannot.
-        foreach (var contact in await db.FieldContacts.ReadToDecide(db.Access)
-                     .Where(c => c.Links.Any(l => l.RecordType == InvolvementOwnerTypes.Incident && l.RecordId == incidentId))
-                     .ToListAsync(cancellationToken))
-            contact.MarkContentChanged();
 
         // The arrests linked to the incident, read to decide, so a narrative on one the caller cannot read is moved too.
         var access = db.Access;
@@ -460,6 +456,13 @@ internal sealed partial class ScreenPseudonyms
                 .Where(l => l.IncidentId == incidentId).Select(l => l.ArrestId).ToListAsync(cancellationToken))
             .Distinct()
             .ToList();
+        // The contacts linked to the incident or to one of them. Whatever this caller can read, as the narratives below: a form someone
+        // else loaded may be on a contact they cannot.
+        foreach (var contact in await db.FieldContacts.ReadToDecide(access)
+                     .Where(c => c.Links.Any(l => (l.RecordType == InvolvementOwnerTypes.Incident && l.RecordId == incidentId)
+                         || (l.RecordType == InvolvementOwnerTypes.Arrest && arrests.Contains(l.RecordId))))
+                     .ToListAsync(cancellationToken))
+            contact.MarkContentChanged();
         // A juvenile's custody record names their parent, who can be the victim (post-MVP item 6).
         await MoveCustodyVersionsAsync(db, arrests, cancellationToken);
         var narrativeIds = await db.NarrativeLinks.AsNoTracking()
@@ -663,6 +666,25 @@ internal sealed class ScreenSubstitution
 
     /// <summary>The address is a victim's here (by its street line), and the caller may not see it; recorded when they may.</summary>
     public bool HidesAddress(Guid? locationId, string? address) => Withholds(_substitution.VictimsAtAddress(locationId, address));
+
+    /// <summary>
+    /// Someone else's address as the screen shows it: null when it is a victim's here (<see cref="HidesAddress"/>), and otherwise with
+    /// what it tells of one replaced (<see cref="PseudonymSubstitution.Address"/>; roadmap 1.12), or, for a user who sees the true
+    /// name, as written, each victim it tells of recorded.
+    /// </summary>
+    public string? Address(string? address)
+    {
+        if (address is null || _substitution.IsNothing)
+            return address;
+        if (HidesAddress(null, address))
+            return null;
+        if (!SeesTrueName)
+            return _substitution.Address(address);
+        foreach (var victim in _substitution.Victims)
+            if (!string.Equals(PseudonymSubstitution.AddressWithout(victim, address), address, StringComparison.Ordinal))
+                Record(victim);
+        return address;
+    }
 
     /// <summary>The phone is a victim's here (by its last seven digits), and the caller may not see it; recorded when they may.</summary>
     public bool HidesPhone(string? phone) => Withholds(_substitution.VictimsWithPhone(phone));

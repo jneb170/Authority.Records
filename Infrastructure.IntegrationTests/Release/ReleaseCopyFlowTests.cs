@@ -64,9 +64,9 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>Gives the incident a location (the incident query reads its projection, so the read models are rebuilt).</summary>
-    private async Task SetIncidentLocationAsync(Guid incidentId)
+    private async Task SetIncidentLocationAsync(Guid incidentId, Guid? location = null)
     {
-        var locationId = await CreateLocationAsync("Marigold Ct", "Austin");
+        var locationId = location ?? await CreateLocationAsync("Marigold Ct", "Austin");
         await using (var db = CreateDb())
         {
             var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
@@ -690,6 +690,205 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         Assert.False(again.Confirmed);
         await DecideAsync(copyId, []);
         Assert.Null(Element(await WorkbenchAsync(copyId), "incident.location").Decision);
+    }
+
+    private async Task<Guid> PlaceAsync(LocationContent content)
+    {
+        var location = new Modules.Records.Domain.Factories.LocationFactory().Create(JurisdictionId, content);
+        await using var db = CreateDb();
+        db.Locations.Add(location);
+        await db.SaveChangesAsync();
+        return location.Id;
+    }
+
+    /// <summary>
+    /// Roadmap 1.12, D24: a place's name or description is text somebody typed, so where it is all that says where the incident was,
+    /// the clerk reads and decides it, on a basic copy too; where there is a street, only the street and city are offered.
+    /// </summary>
+    [Fact]
+    public async Task A_place_with_no_street_is_decided_as_typed_text_and_a_name_beside_a_street_is_left_out()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Haggard Park"], City = "Austin",
+        }));
+        var basic = await CopyAsync(report, ReleaseCopies.BasicInformation);
+        var place = Element(await WorkbenchAsync(basic), "incident.location");
+        Assert.Equal(("Haggard Park, Austin", null, true), (place.Value, place.Decision, place.IsFreeText));
+        Assert.Equal("release.review", (await Assert.ThrowsAsync<DomainException>(() => DecideAsync(basic, [Include("incident.location")]))).Code);
+
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Harbor House"], StreetNumber = "901", StreetAddress = "Larkspur Ln", City = "Austin",
+        }));
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+        Assert.Equal("901 Larkspur Ln, Austin", Element(copy, "incident.location").Value);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Harbor House"]);
+
+        // With coordinates, a place needs no city.
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Harbor House"], StreetNumber = "901", StreetAddress = "Larkspur Ln", Coordinates = "30.2672, -97.7431",
+        }));
+        Assert.Equal("901 Larkspur Ln", Element(await WorkbenchAsync(await CopyAsync(report)), "incident.location").Value);
+    }
+
+    /// <summary>A protected person may be recorded as living at a place known only by a name; it is withheld as their address would be.</summary>
+    [Fact]
+    public async Task An_incident_at_the_place_a_protected_person_lives_is_withheld()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var content = new LocationContent { Kind = LocationKinds.NamedPlace, PlaceNames = ["Shady Pines trailer park", "Lot by the creek"], City = "Austin" };
+        var home = await PlaceAsync(content);
+        await using (var db = CreateDb())
+        {
+            var child = await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren");
+            db.Entry(child).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            await db.SaveChangesAsync();
+        }
+
+        // The same place, recorded a second time.
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(content));
+
+        var location = Element(await WorkbenchAsync(await CopyAsync(report)), "incident.location");
+        Assert.Equal((nameof(ReleaseProtection.Withheld), null), (location.Protection, location.Value));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: a protected person's home known by words no text is searched for ("Trailer", "Home") is still their home when the
+    /// incident is at that same record.
+    /// </summary>
+    [Theory]
+    [InlineData(LocationKinds.DescribedPlace, "Trailer behind the barn")]
+    [InlineData(LocationKinds.NamedPlace, "Home")]
+    public async Task An_incident_at_a_protected_persons_home_known_only_by_common_words_is_withheld(string kind, string words)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await PlaceAsync(new LocationContent
+        {
+            Kind = kind, Coordinates = "30.2672, -97.7431",
+            PlaceNames = kind == LocationKinds.NamedPlace ? [words] : [], PlaceDescription = kind == LocationKinds.DescribedPlace ? words : null,
+        });
+        await using (var db = CreateDb())
+        {
+            db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            await db.SaveChangesAsync();
+        }
+        await SetIncidentLocationAsync(report.IncidentId, home);
+
+        var location = Element(await WorkbenchAsync(await CopyAsync(report)), "incident.location");
+
+        Assert.Equal((nameof(ReleaseProtection.Withheld), null), (location.Protection, location.Value));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: another person's address can be words somebody typed that name the child. It is then text on the copy: the name is
+    /// withheld in it, and the clerk reads the rest. A street address stays a value to include or not.
+    /// </summary>
+    [Fact]
+    public async Task An_address_in_words_is_text_whose_names_the_copy_withholds()
+    {
+        var report = await ReportAsync(("Littlewren", "Juniper", YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"), ("Bystandersen", "Odd", Adult, "Witness"));
+        await using (var db = CreateDb())
+        {
+            async Task AddressAsync(int person, string address) =>
+                db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[person])).Snapshot!)
+                    .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = address;
+            await AddressAsync(0, "Shed by the creek, Austin");
+            await AddressAsync(1, "2 miles south, behind Juniper Littlewren's house, Austin");
+            await AddressAsync(2, "4521 Marigold Ct #4, Austin, TX 78701, USA");
+            await db.SaveChangesAsync();
+        }
+        var copyId = await CopyAsync(report);
+        var copy = await WorkbenchAsync(copyId);
+
+        var words = Element(copy, $"person.{report.People[1]}.contact");
+        Assert.True(words.IsFreeText);
+        var span = Assert.Single(words.MandatorySpans);
+        Assert.StartsWith("Juniper Littlewren", words.Value![span.Start..]);
+        Assert.InRange(span.Length, "Juniper Littlewren".Length, "Juniper Littlewren's".Length);
+        Assert.Equal("release.review", (await Assert.ThrowsAsync<DomainException>(() => DecideAsync(copyId, [Include(words.Key)]))).Code);
+        Assert.False(Element(copy, $"person.{report.People[2]}.contact").IsFreeText);
+        var theirs = Element(copy, $"person.{report.People[0]}.contact");
+        Assert.Equal((nameof(ReleaseProtection.Withheld), null, false), (theirs.Protection, theirs.Value, theirs.IsFreeText));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: a street or a city in another person's address, or behind a place's name, that only shares a word with a protected
+    /// person's name stays: withheld, or a pseudonym in its place, it would tell the requester the word. Their whole name, their name in
+    /// the words around it and their own street are withheld all the same.
+    /// </summary>
+    [Fact]
+    public async Task A_street_or_city_in_an_address_in_words_keeps_a_word_that_is_also_a_protected_persons_name()
+    {
+        var report = await ReportAsync(("Littlewren", "Austin", YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"),
+            ("Bystandersen", "Odd", Adult, "Witness"), ("Neighborsen", "Bea", Adult, "Witness"));
+        await using (var db = CreateDb())
+        {
+            async Task AddressAsync(int person, string address) =>
+                db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[person])).Snapshot!)
+                    .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = address;
+            await AddressAsync(0, "901 Larkspur Ln, Austin, TX 78701");
+            await AddressAsync(1, "Behind Austin's shop, 12 Littlewren Ln, Austin, TX 78701");
+            await AddressAsync(2, "4521 Ranch Road 620 N, Austin, TX 78732");
+            await AddressAsync(3, "Barn behind 901 Larkspur Ln, 14 Austin Littlewren Ln, Austin, TX 78701");
+            await db.SaveChangesAsync();
+        }
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Littlewren Park"], City = "Austin",
+        }));
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        string[] WithheldIn(string key)
+        {
+            var element = Element(copy, key);
+            Assert.True(element.IsFreeText);
+            return element.MandatorySpans.Select(s => element.Value!.Substring(s.Start, s.Length)).ToArray();
+        }
+        Assert.StartsWith("Austin", Assert.Single(WithheldIn($"person.{report.People[1]}.contact")));
+        Assert.False(Element(copy, $"person.{report.People[2]}.contact").IsFreeText);
+        Assert.Equal(["901 Larkspur Ln", "Austin Littlewren"], WithheldIn($"person.{report.People[3]}.contact"));
+        Assert.Equal(["Littlewren"], WithheldIn("incident.location"));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: the street of a child's home is withheld from the text of a copy though their address leads with the place's
+    /// name, in the copy the report took (they have moved since) and where the record gives the street in its one-line address alone.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_street_behind_a_childs_named_home_is_withheld_from_free_text(bool moved)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Harbor House"], City = "Austin", Address = "901 Larkspur Ln, Austin, TX 78701",
+        });
+        await using (var db = CreateDb())
+        {
+            var child = await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren");
+            if (moved)
+            {
+                var involvement = await db.NameInvolvements.SingleAsync(x => x.NameId == child.Id);
+                db.Entry(involvement.Snapshot!).Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = "Harbor House, 901 Larkspur Ln, Austin, TX 78701";
+            }
+            else
+            {
+                db.Entry(child).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            }
+            await db.SaveChangesAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Second", "Officers went to 901 Larkspur Ln in Austin."));
+
+        var workbench = await WorkbenchAsync(await CopyAsync(report));
+
+        var narrative = workbench.Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements
+            .Single(e => e.Value?.Contains("Officers went", StringComparison.Ordinal) == true);
+        var span = Assert.Single(narrative.MandatorySpans);
+        Assert.Equal("901 Larkspur Ln", narrative.Value!.Substring(span.Start, span.Length));
     }
 
     [Fact]

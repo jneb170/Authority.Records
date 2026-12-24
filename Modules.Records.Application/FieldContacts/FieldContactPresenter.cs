@@ -6,6 +6,7 @@ using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Vehicles;
@@ -19,7 +20,7 @@ namespace Modules.Records.Application.FieldContacts;
 /// <summary>
 /// Turns contacts the caller may see into what they are shown (roadmap 1.17): everyone on a contact only in its own view, one
 /// person in every row (D9), records of the other indices and the linked reports only as the caller may see those, and a
-/// pseudonym victim of a linked incident by the pseudonym (<see cref="FieldContactPseudonyms"/>).
+/// pseudonym victim of a linked incident, or of a linked arrest's, by the pseudonym (<see cref="FieldContactPseudonyms"/>).
 /// </summary>
 public sealed class FieldContactPresenter(
     IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IUserLookupService users)
@@ -29,7 +30,7 @@ public sealed class FieldContactPresenter(
     internal async Task<FieldContactDto> ViewAsync(FieldContact contact, CancellationToken cancellationToken)
     {
         var settings = await AgencySettings.ReadAsync(db, contact.AgencyId, cancellationToken);
-        var incidents = FieldContactPseudonyms.IncidentsOf(contact);
+        var incidents = await FieldContactPseudonyms.IncidentsOfAsync(db, contact, cancellationToken);
         var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents, cancellationToken);
         var screen = pseudonyms.For(incidents);
         var names = await FieldContactRules.ShownNamesAsync(db, contact, cancellationToken);
@@ -223,6 +224,7 @@ public sealed class FieldContactPresenter(
                          .Select(c => new { c.Id, c.RecordNumber, c.CitationNum, c.IsDeleted }).ToListAsync(cancellationToken))
                 found[(InvolvementOwnerTypes.Citation, r.Id)] = (r.RecordNumber, r.CitationNum, r.IsDeleted);
 
+        var held = await FieldContactPseudonyms.HeldTiesAsync(db, pseudonyms, contact, cancellationToken);
         bool Numbered(FieldContactLink l) => !found[(l.RecordType, l.RecordId)].IsDeleted || db.Access.CanSeeDeletedOwner(l.RecordType);
         bool MayTakeAway(FieldContactLink l) =>
             (l.RecordType == InvolvementOwnerTypes.Incident ? steps.LinkIncident : steps.LinkCitationOrArrest).Allowed;
@@ -232,7 +234,7 @@ public sealed class FieldContactPresenter(
             var numbered = Numbered(l);
             return new FieldContactLinkDto(l.RecordType, l.RecordId, numbered ? record.RecordNumber : null, numbered ? record.Number : null,
                 record.IsDeleted, l.LinkedAtUtc,
-                l.RecordType == InvolvementOwnerTypes.Incident && FieldContactPseudonyms.HoldsTie(pseudonyms, l.RecordId));
+                held.Contains((l.RecordType, l.RecordId)));
         }).ToList();
     }
 
@@ -268,12 +270,9 @@ public sealed class FieldContactPresenter(
         var lines = about?.Values.ToList();
         var named = await (lines is null ? people.Where(p => p.Sequence == 1) : people.Where(p => lines.Contains(p.Id)))
             .ToDictionaryAsync(p => p.FieldContactId, cancellationToken);
-        var incidents = (await contacts.SelectMany(c => c.Links, (c, l) => new { l.FieldContactId, l.RecordType, l.RecordId })
-                .Where(l => l.RecordType == InvolvementOwnerTypes.Incident).ToListAsync(cancellationToken))
-            .ToLookup(l => l.FieldContactId, l => (Guid?)l.RecordId);
-        var screens = asRecorded
-            ? ScreenPseudonyms.None
-            : await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.SelectMany(i => i), cancellationToken);
+        // Under the incidents its own view is shown under (FieldContactPseudonyms.IncidentsOfAsync).
+        var incidents = await PrintPseudonyms.IncidentsOfContactsAsync(db, asRecorded ? [] : ids, cancellationToken);
+        var screens = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(i => i).Cast<Guid?>(), cancellationToken);
 
         var placeIds = rows.Select(r => r.LocationId).OfType<Guid>().Distinct().ToList();
         var places = placeIds.Count == 0 || !access.CanReadLocations
@@ -293,7 +292,7 @@ public sealed class FieldContactPresenter(
             AwaitsReview = FieldContactRules.AwaitsReview(r, reviewMode),
             ContactedAt = ContactedAt(r.ContactedAtUtc, r.ContactedAtOffsetMinutes),
             Place = r.LocationId is { } place ? LocationAddressText.Format(places.GetValueOrDefault(place)) : null,
-            Person = named.TryGetValue(r.Id, out var person) ? RowPerson(person, screens.For(incidents[r.Id])) : null,
+            Person = named.TryGetValue(r.Id, out var person) ? RowPerson(person, screens.For(incidents.GetValueOrDefault(r.Id, []).Cast<Guid?>())) : null,
             Officer = officers.GetValueOrDefault(r.Id)?.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting)?.Name,
             SubmittedAtUtc = r.SubmittedAtUtc,
             IsDeleted = r.IsDeleted,
