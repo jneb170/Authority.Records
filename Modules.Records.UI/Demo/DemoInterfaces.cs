@@ -23,7 +23,7 @@ namespace Modules.Records.UI.Demo;
 /// message monitor and test mode have something to show and no live connection is ever in trouble by design. The visitor's
 /// Supervisor role is given <c>interface.read</c>, to look at the interface screens, and <c>interface.review</c>, to work the
 /// review queue (its default, which a role edited before the permission existed does not hold, as on a database kept over a
-/// deploy); not <c>interface.replay</c> or <c>interface.content</c>.
+/// deploy), and <c>interface.audit</c>, for the page of what was sent (PR 14b); not <c>interface.replay</c> or <c>interface.content</c>.
 /// </summary>
 /// <remarks>
 /// Runs on every start until one of the agency's Northline connections has been turned on, the last step of the set-up: what an
@@ -34,7 +34,7 @@ internal static class DemoInterfaces
 {
     internal const string LiveName = "Northline CAD", TrialName = "Northline CAD upgrade";
 
-    internal static readonly string[] SupervisorGains = [Permissions.InterfaceRead, Permissions.InterfaceReview];
+    internal static readonly string[] SupervisorGains = [Permissions.InterfaceRead, Permissions.InterfaceReview, Permissions.InterfaceAudit];
 
     /// <summary>The matching an administrator would make of the simulator's fields.</summary>
     internal static readonly IReadOnlyList<InterfaceMappingLineDto> Lines =

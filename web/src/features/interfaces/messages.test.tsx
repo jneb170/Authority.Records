@@ -192,7 +192,7 @@ beforeEach(() => {
   groups = [[group()]];
   items = [item()];
   opened = message();
-  deliveries = { connections: [], courtOrdersLeftOut: false, mayListRecords: true };
+  deliveries = { connections: [], courtOrdersLeftOut: false, mayListRecords: true, allHeldUpSinceUtc: null };
   vi.clearAllMocks();
 });
 afterEach(() => vi.useRealTimers());
@@ -770,7 +770,12 @@ it('tells who may not know of court orders of a system that is not answering, an
     failuresInRow: null,
     nextTryUtc: null,
   } as const;
-  deliveries = { connections: [delivery({ problem, waiting: null })], courtOrdersLeftOut: true, mayListRecords: false };
+  deliveries = {
+    connections: [delivery({ problem, waiting: null })],
+    courtOrdersLeftOut: true,
+    mayListRecords: false,
+    allHeldUpSinceUtc: null,
+  };
   const first = monitor();
   expect(await sendingSection()).toHaveTextContent(
     'since Dec 21, 2026, 09:00 CST. Its records wait, and one is sent from time to time to see whether it takes them again.',
@@ -784,6 +789,7 @@ it('tells who may not know of court orders of a system that is not answering, an
     ],
     courtOrdersLeftOut: false,
     mayListRecords: true,
+    allHeldUpSinceUtc: null,
   };
   monitor();
   const section = await sendingSection();
@@ -807,7 +813,12 @@ it('does not mark a paused connection as trouble for what its other system did l
 });
 
 it('tells who may not know of court orders that it is not everything, and nothing of how many wait', async () => {
-  deliveries = { connections: [delivery({ waiting: null })], courtOrdersLeftOut: true, mayListRecords: false };
+  deliveries = {
+    connections: [delivery({ waiting: null })],
+    courtOrdersLeftOut: true,
+    mayListRecords: false,
+    allHeldUpSinceUtc: null,
+  };
   monitor();
   const section = await sendingSection();
   expect(section).toHaveTextContent(
@@ -815,6 +826,66 @@ it('tells who may not know of court orders that it is not everything, and nothin
   );
   expect(section).not.toHaveTextContent('wait');
   expect(section).not.toHaveTextContent(/\b\d+ records?\b/);
+});
+
+it('says that nothing goes to anyone while the check after a restore has not ended well', async () => {
+  deliveries = { ...deliveries, connections: [delivery({ waiting: 2 })], allHeldUpSinceUtc: '2026-12-21T15:00:00' };
+  monitor();
+  const section = await sendingSection();
+  expect(section).toHaveTextContent('Nothing is sent to any system now, since Dec 21, 2026, 09:00 CST');
+  expect(section).toHaveTextContent('goes by itself once it has');
+  // Every start of the server holds sending until the check has ended, so it is not said that a backup was restored.
+  expect(section).toHaveTextContent('Each time the server starts, it checks');
+});
+
+it('leads who may be told of court orders to the records, and sends some days again', async () => {
+  deliveries.connections = [delivery({ waiting: 1, failures: [refused] })];
+  post.mockResolvedValue({ records: 4, left: 0 });
+  monitor();
+  const section = await sendingSection();
+  expect(within(section).getByRole('link', { name: 'Which records wait for County jail' })).toHaveAttribute(
+    'href',
+    `/app/admin/interfaces/connections/${connection.id}/records?view=Waiting`,
+  );
+  expect(within(section).getByRole('link', { name: /Which records could not be sent/ })).toHaveAttribute(
+    'href',
+    `/app/admin/interfaces/connections/${connection.id}/records?cause=RecordRefused&reason=aaaaaaaaaaaaaaaa`,
+  );
+
+  await userEvent.click(within(section).getByRole('button', { name: 'Send a period again to County jail' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Send a period again' });
+  const send = within(dialog).getByRole('button', { name: 'Send again' });
+  await userEvent.click(send);
+  expect(dialog).toHaveTextContent('Enter the first day.');
+  await waitFor(() => expect(within(dialog).getByLabelText(/^From/)).toHaveFocus());
+  fireEvent.change(within(dialog).getByLabelText(/^From/), { target: { value: '2026-11-01' } });
+  fireEvent.change(within(dialog).getByLabelText(/^To/), { target: { value: '2026-12-02' } });
+  expect(dialog).toHaveTextContent('Choose 31 days at most.');
+  await userEvent.click(send);
+  expect(post).not.toHaveBeenCalled();
+  fireEvent.change(within(dialog).getByLabelText(/^To/), { target: { value: '2026-12-01' } });
+  await userEvent.click(within(dialog).getByText('Also the ones they already have'));
+  await userEvent.click(send);
+  expect(await within(section).findByText('4 records of these days are looked at again.')).toBeInTheDocument();
+  expect(post).toHaveBeenCalledWith('/api/v1/interfaces/connections/{id}/send-again/period', {
+    from: '2026-11-01',
+    to: '2026-12-01',
+    alsoWhatTheyHave: true,
+  });
+});
+
+it('offers neither the records nor a period to who may not know of court orders', async () => {
+  deliveries = {
+    ...deliveries,
+    connections: [delivery({ waiting: null, failures: [refused] })],
+    courtOrdersLeftOut: true,
+    mayListRecords: false,
+  };
+  monitor();
+  const section = await sendingSection();
+  expect(within(section).getByRole('button', { name: /^Send 2 again/ })).toBeInTheDocument();
+  expect(within(section).queryByRole('link', { name: /Which records/ })).toBeNull();
+  expect(within(section).queryByRole('button', { name: /period/ })).toBeNull();
 });
 
 it('says that nothing can be sent on a connection that lacks its secret, unless it is paused', async () => {

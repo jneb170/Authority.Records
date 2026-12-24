@@ -12,7 +12,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable, type DataColumn } from '../../components/DataTable';
-import { SelectField, TextField } from '../../components/fields';
+import { SelectField } from '../../components/fields';
 import { focusAfterDialog, focusIfLost } from '../../components/focusAfterDialog';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
@@ -22,6 +22,7 @@ import { Tabs } from '../../components/Tabs';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { formatDate } from '../admin/dates';
 import { connectionsQuery } from './api';
+import { DayField } from './DayField';
 import { DeliveriesSection } from './DeliveriesSection';
 import { batchPollMs, batchPolls } from './fileImportQueries';
 import { TestModeBanner } from './InterfaceParts';
@@ -285,16 +286,27 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
         title="Messages"
         meta={`What ${chosen ? chosen.name : 'other systems'} sent, what goes there, and what became of it`}
         actions={
-          chosen && (
-            <Link
-              className={shared.secondaryLink}
-              to="/admin/interfaces/connections/$connectionId/traffic"
-              params={{ connectionId: chosen.id }}
-              search={{}}
-            >
-              Messages by day
-            </Link>
-          )
+          <>
+            {hasPermission(user, Permissions.interfaceAudit) && (
+              <Link
+                className={shared.secondaryLink}
+                to="/admin/interfaces/ledger"
+                search={chosen ? { connection: chosen.id } : {}}
+              >
+                What was sent
+              </Link>
+            )}
+            {chosen && (
+              <Link
+                className={shared.secondaryLink}
+                to="/admin/interfaces/connections/$connectionId/traffic"
+                params={{ connectionId: chosen.id }}
+                search={{}}
+              >
+                Messages by day
+              </Link>
+            )}
+          </>
         }
       />
       {settingsError && <ProblemMessage error={settingsError} action="Could not load your agency's settings" />}
@@ -405,7 +417,7 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
           tabs={views.map((v) => ({ key: v, label: viewLabels[v] }))}
         >
           <div className={styles.filters}>
-            <DayField day={search.day} onDay={(day) => go({ day, page: undefined })} />
+            <DayField label="Received on" day={search.day} onDay={(day) => go({ day, page: undefined })} />
           </div>
           {narrowed.length > 0 && (
             <div className={styles.narrowed}>
@@ -589,30 +601,5 @@ function GroupCard({
         </div>
       </div>
     </li>
-  );
-}
-
-/**
- * The day in the address, typed or picked. What is typed stays the field's own until it is a day: a year half typed is one too
- * (0002), and written into the address and back it would empty the field under the typist.
- */
-function DayField({ day, onDay }: { day: string | undefined; onDay: (day: string | undefined) => void }) {
-  const [shown, setShown] = useState(day);
-  const [typed, setTyped] = useState(day ?? '');
-  // Changed from elsewhere: a link, Back, "Show them all".
-  if (shown !== day) {
-    setShown(day);
-    setTyped(day ?? '');
-  }
-  return (
-    <TextField
-      label="Received on"
-      type="date"
-      value={typed}
-      onChange={(value) => {
-        setTyped(value);
-        if (value === '' || value >= '1900-01-01') onDay(value || undefined);
-      }}
-    />
   );
 }

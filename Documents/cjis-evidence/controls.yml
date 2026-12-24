@@ -820,13 +820,14 @@ controls:
     stops_at: >-
       Released copies and public outputs are logged with who asked and what left. The interface engine writes the
       recipient with its ORI, the record and the fields in its ledger and in the audit trail before a message leaves, and
-      what was held back. What was sent is kept encrypted for the agency's period and opened under a permission of its own,
-      with an audit row. A connector to a jail's system is built, and the server allows it no traffic yet. The application
+      what was held back; who holds the permission for it reads and prints both. What was sent is kept encrypted for the
+      agency's period and opened under a permission of its own, with an audit row. A connector to a jail's system is built, and the server allows it no traffic yet. The application
       is connected to no state system, and validating the requestor is the agency's.
     closed_by: [1G.1, O15]
     evidence:
       - test: ReleaseApiTests.A_request_is_logged_a_copy_prepared_by_one_clerk_issued_by_another_and_downloaded_as_issued
       - test: InterfaceLedgerAndDryRunTests.The_ledger_lists_what_left_and_what_was_held_back_the_latest_first
+      - test: InterfaceLedgerPrintTests.It_prints_the_lines_that_were_asked_for_the_latest_first_and_nothing_that_a_record_said
       - test: OutboundDeliveryWorkerTests.An_arrest_is_sent_once_it_is_quiet_with_a_line_in_the_ledger_and_an_audit_row_and_nothing_of_it_in_a_log
       - test: InterfaceSentContentTests.Who_may_open_content_still_opens_only_what_they_may_see_now
 

@@ -91,9 +91,9 @@ public sealed class ReportSettingsTests
         // Records holds neither restricted.sensitive nor reports.public by default, so naming it is refused until it does.
         var refusal = definition.Validate("Command,Records", context);
         Assert.NotNull(refusal);
-        Assert.Contains("Records does not hold", refusal);
+        Assert.Contains("Records clerk does not hold", refusal);
         Assert.Contains(Permissions.RestrictedSensitive, refusal);
-        Assert.DoesNotContain("Command does not hold", refusal);
+        Assert.DoesNotContain("Command staff does not hold", refusal);
         Assert.Null(definition.Validate("None", context));
         Assert.NotNull(definition.Validate("Command,Janitor"));
     }
@@ -109,7 +109,7 @@ public sealed class ReportSettingsTests
         var refusal = definition.Validate("Command", context);
 
         Assert.NotNull(refusal);
-        Assert.Contains($"Command does not hold {Permissions.RestrictedSensitive} at agency scope", refusal);
+        Assert.Contains($"Command staff does not hold {Permissions.RestrictedSensitive} at agency scope", refusal);
         Assert.DoesNotContain(Permissions.RestrictedJuvenile, refusal);
     }
 

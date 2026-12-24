@@ -5,7 +5,10 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Picklists.Ncic;
 using Modules.Records.Application.Picklists.Region;
+using Modules.Records.Application.Roles;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Configurations.Transfer;
 
@@ -14,7 +17,7 @@ internal sealed record StoredPicklistItem(string Type, string Value, string Labe
 
 /// <summary>
 /// Everything of an agency's configuration an import compares and may change (roadmap 1.26): its settings, its picklist
-/// items and required flags, and the roles it changed from their defaults. Read once, so the preview and the import see
+/// items and required flags, the default roles it changed and the roles it made for itself. Read once, so the preview and the import see
 /// the same thing, and hashed into the fingerprint that tells the import whether anything moved since the preview.
 /// </summary>
 internal sealed record ConfigurationTarget(
@@ -25,8 +28,28 @@ internal sealed record ConfigurationTarget(
     bool NibrsCargoTheftLocked = false,
     IReadOnlySet<string>? RetiredRoles = null,
     bool HoldsEvidence = false,
-    IReadOnlySet<string>? RegionLockedPicklists = null)
+    IReadOnlySet<string>? RegionLockedPicklists = null,
+    IReadOnlyList<AgencyRole>? StoredRoles = null,
+    IReadOnlySet<string>? UsedRoleKeys = null)
 {
+    /// <summary>The agency's stored roles, default and its own, retired ones included: what a role's name is checked against (roadmap 1.3R, R4).</summary>
+    public IReadOnlyList<AgencyRole> RoleRows { get; } = StoredRoles ?? [];
+
+    /// <summary>The roles the agency made for itself (roadmap 1.3R, R17), retired ones included, by name.</summary>
+    public IReadOnlyList<AgencyRole> CustomRoles { get; } =
+        (StoredRoles ?? []).Where(r => r.IsCustom && AgencyRoleNames.Counts(r))
+            .OrderBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.RoleName, StringComparer.Ordinal).ToList();
+
+    /// <summary>The agency's own role called <paramref name="name"/>, case ignored (R17); null when it has none.</summary>
+    public AgencyRole? CustomRoleCalled(string? name) =>
+        CustomRoles.FirstOrDefault(r => string.Equals(r.DisplayName, name?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>What the agency calls the role.</summary>
+    public string NameOf(string role) => AgencyRoleNames.NameShown(role, RoleRows.FirstOrDefault(r => r.RoleName == role));
+
+    /// <summary>Whether the agency has used the key, for a role deleted since included: a key is never used again (R1).</summary>
+    public bool HasUsedKey(string key) => UsedRoleKeys?.Contains(key) == true || RoleRows.Any(r => r.RoleName == key);
+
     /// <summary>The picklists the agency's region has locked (roadmap 3.11, D31): an import changes none of their items.</summary>
     public IReadOnlySet<string> LockedPicklists { get; } = RegionLockedPicklists ?? new HashSet<string>(StringComparer.Ordinal);
 
@@ -45,16 +68,18 @@ internal sealed record ConfigurationTarget(
         var required = await db.PicklistSettings.AsNoTracking()
             .Where(s => s.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
-        // A role with a list of its own, and one kept on its legacy basis (1.3 PR 6, D26), which holds more than its default
-        // and so counts as changed: exported with what it holds, and reset by an import that leaves it out.
-        var rows = await db.AgencyRoles.AsNoTracking()
-            .Where(r => r.AgencyId == agencyId && (r.Permissions != null || r.Basis != null || r.RetiredAtUtc != null))
+        // Every row, a deleted role's too, whose key is never used again (1.3R, R1).
+        var stored = await db.AgencyRoles.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
+            .Where(r => r.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
-        // Only the roles an agency can configure; a stored row for any other name (a custom role's among them, until 1.3R
-        // PR 3b carries them in the file) means nothing to the import.
-        rows = rows.Where(r => RoleNames.Agency.Contains(r.RoleName)).ToList();
-        var roles = rows.Where(r => r.IsCustomized || r.IsLegacy).ToList();
-        var retired = rows.Where(r => r.IsRetired).Select(r => r.RoleName).ToHashSet(StringComparer.Ordinal);
+        // Only the agency's roles: a stored row for any other name means nothing to the import.
+        var rows = stored.Where(r => !r.IsDeleted && AgencyRoleNames.Counts(r)).ToList();
+        // A default role with a list of its own, and one kept on its legacy basis (1.3 PR 6, D26), which holds more than its
+        // default and so counts as changed: exported with what it holds, and reset by an import that leaves it out. A role the
+        // agency made always has a list of its own and is never reset (1.3R, R17): CustomRoles.
+        var defaults = rows.Where(r => AgencyRoleNames.IsDefaultKey(r.RoleName)).ToList();
+        var roles = defaults.Where(r => r.IsCustomized || r.IsLegacy).ToList();
+        var retired = defaults.Where(r => r.IsRetired).Select(r => r.RoleName).ToHashSet(StringComparer.Ordinal);
 
         return new ConfigurationTarget(
             settings,
@@ -64,21 +89,26 @@ internal sealed record ConfigurationTarget(
             required.GroupBy(s => s.PicklistType, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().IsRequired, StringComparer.Ordinal),
             // As the role cache reads them (RoleGrants.Held): agency permissions only, and the ones the role can never lose, each
             // as stored with its scope (roadmap 1.3, PR 5: a permission alone at agency scope, permission@scope otherwise).
-            roles.ToDictionary(r => r.RoleName, r => Roles.RoleGrants.Stored(Roles.RoleGrants.Held(r)), StringComparer.Ordinal),
+            roles.ToDictionary(r => r.RoleName, r => RoleGrants.Stored(RoleGrants.Held(r)), StringComparer.Ordinal),
             // Roadmap 1.15, D8: NibrsReportsCargoTheft can no longer be set to No once a sent file reported cargo theft.
             await Nibrs.Submissions.NibrsSubmissionFacts.CargoTheftLockedAsync(db, agencyId, cancellationToken),
             retired,
             // Roadmap 1.11, D27: changing the state then needs evidence.manage.
             await Evidence.EvidenceStateChange.HoldsEvidenceAsync(db, agencyId, cancellationToken),
-            await RegionPicklists.LockedTypesAsync(db, cancellationToken));
+            await RegionPicklists.LockedTypesAsync(db, cancellationToken),
+            rows,
+            stored.Select(r => r.RoleName).ToHashSet(StringComparer.Ordinal));
     }
 
     /// <summary>
     /// The role's grants now, as stored (a permission alone at agency scope, <c>permission@scope</c> otherwise): the agency's
-    /// own list, the default with the legacy set on the legacy basis, or the default.
+    /// own list, the default with the legacy set on the legacy basis, or the default. For a role the agency made, what it holds;
+    /// nothing for one it does not have.
     /// </summary>
     public IReadOnlySet<string> PermissionsOf(string role) =>
-        CustomizedRoles.TryGetValue(role, out var permissions) ? permissions : Roles.RoleGrants.StoredDefaults(role);
+        CustomizedRoles.TryGetValue(role, out var permissions) ? permissions
+        : CustomRoles.FirstOrDefault(r => r.RoleName == role) is { } custom ? RoleGrants.Stored(RoleGrants.Held(custom))
+        : RoleGrants.StoredDefaults(role);
 
     /// <summary>
     /// A hash of the agency's configuration (System settings aside, which the application changes on its own), of the region's
@@ -121,6 +151,13 @@ internal sealed record ConfigurationTarget(
             Part("role", role, string.Join(' ', permissions.Order(StringComparer.Ordinal)));
         foreach (var role in Retired.Order(StringComparer.Ordinal))
             Part("retired", role);
+        // The agency's own roles, which the file's are matched with by name, and the names it gave the defaults, which no other role
+        // may have (roadmap 1.3R, R4 and R17).
+        foreach (var role in RoleRows.Where(r => !r.IsCustom && r.DisplayName is not null).OrderBy(r => r.RoleName, StringComparer.Ordinal))
+            Part("role-name", role.RoleName, role.DisplayName);
+        foreach (var role in CustomRoles.OrderBy(r => r.RoleName, StringComparer.Ordinal))
+            Part("own-role", role.RoleName, role.DisplayName, role.Description, role.IsRetired,
+                string.Join(' ', PermissionsOf(role.RoleName).Order(StringComparer.Ordinal)));
 
         Part("file");
         foreach (var section in sections.Order(StringComparer.Ordinal))
@@ -139,7 +176,8 @@ internal sealed record ConfigurationTarget(
                 Part("item", item.Value, item.Label, item.SortOrder, item.IsActive);
         }
         foreach (var role in (document?.Roles ?? []).OrderBy(r => r.Role, StringComparer.Ordinal))
-            Part("role", role.Role, string.Join(' ', (role.Permissions ?? []).Order(StringComparer.Ordinal)));
+            Part("role", role.Role, string.Join(' ', (role.Permissions ?? []).Order(StringComparer.Ordinal)),
+                role.Name, role.Description, role.BasedOn, role.Retired);
         Part(changeStateAndTimeZone ? "state:take" : "state:keep");
         Part("importer", importer);
 

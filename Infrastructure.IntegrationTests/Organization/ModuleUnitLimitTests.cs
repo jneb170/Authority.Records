@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModuleUnits;
@@ -296,6 +297,36 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
         // Naming units while lifting the limit is a mistake the validator catches.
         await Assert.ThrowsAsync<ValidationException>(() => Send(new SetAgencyModuleUnitsCommand(ModuleCatalog.Arrests, false, [_patrol], 0)));
         Assert.True(Holds(OfficerA3, RoleNames.Officer, Permissions.ArrestRead));
+    }
+
+    [Fact]
+    public async Task An_import_that_gives_a_role_a_permission_of_a_limited_module_says_so_and_confirms_it()
+    {
+        // Roadmap 1.3R, R10 and R17: citations are no restricted access by themselves. The importer is in the unit that has them.
+        await ArrangeAsync();
+        ActAs(Guid.NewGuid(), AgencyA, RoleNames.Admin);
+        await Send(new AssignUserCommand(AdminA, _squad, AssignmentPosition.Member, AssignmentKind.Primary, null, Today.AddDays(-1), null));
+        AsAdminA();
+        var file = new AgencyConfigurationDocument(AgencyConfigurationDocument.FormatName, AgencyConfigurationDocument.CurrentVersion,
+            new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc), new ConfigurationSource("Source PD", "TX"), [ConfigurationSections.Roles], null,
+            Roles: [new ExportedRole("custom-abcdef123456", [Permissions.CitationRead], "Traffic desk")]);
+        var open = await Send(new PreviewAgencyConfigurationImportQuery(file));
+        Assert.Equal("A new role of your agency. Nobody holds it until somebody is given it.", open.Rows.Single(r => r.Title == "Traffic desk").Reason);
+
+        await LimitAsync(ModuleCatalog.Citations, _squad);
+
+        // The module was limited after that preview, which said nothing of it, so it no longer stands for what the import does.
+        AsAdminA();
+        var stale = await Assert.ThrowsAsync<DomainException>(() => Send(new ImportAgencyConfigurationCommand(file, file.Sections, open.BaseFingerprint)));
+        Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
+        var preview = await Send(new PreviewAgencyConfigurationImportQuery(file));
+        Assert.StartsWith($"Importing it confirms restricted access, or access to a module limited to some units, that this role is given: {PermissionCatalog.Describe(Permissions.CitationRead).Description}.",
+            preview.Rows.Single(r => r.Title == "Traffic desk").Reason);
+        await Send(new ImportAgencyConfigurationCommand(file, file.Sections, preview.BaseFingerprint));
+
+        await using var db = CreateDb();
+        Assert.Contains(await db.AuditLogReadModels.AsNoTracking().Where(a => a.RecordType == "Role").Select(a => a.Message).ToListAsync(),
+            m => m.Contains("Traffic desk") && m.Contains($"confirmed as restricted access or limited to units: {Permissions.CitationRead}"));
     }
 
     [Fact]

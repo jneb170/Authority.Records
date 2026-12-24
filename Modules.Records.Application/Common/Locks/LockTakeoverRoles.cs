@@ -9,17 +9,15 @@ namespace Modules.Records.Application.Common.Locks;
 /// take over a live record lock another user holds (issue #127). Which roles is the agency's choice;
 /// the recommended default is <see cref="RoleNames.Supervisor"/> and <see cref="RoleNames.Admin"/>.
 /// </summary>
+/// <remarks>
+/// The setting may name any active role of the agency, its own roles included (roadmap 1.3R, R16; <see cref="Roles.NamedRoles"/>),
+/// by key. A takeover puts the record in modify mode, so a role that does not edit records in the agency is refused when the setting
+/// is saved (<see cref="NotEditingRecords"/>), since each agency decides what its roles hold.
+/// </remarks>
 public static class LockTakeoverRoles
 {
     /// <summary>The setting value that turns takeover off for every role.</summary>
     public const string None = "None";
-
-    /// <summary>
-    /// Roles the setting may name: the agency's roles. A takeover puts the record in modify mode, so a role that
-    /// does not edit records in the agency (does not hold <see cref="Permissions.RecordsWrite"/> there) is refused
-    /// when the setting is saved (<see cref="NotEditingRecords"/>), since each agency decides what its roles hold.
-    /// </summary>
-    public static readonly IReadOnlyList<string> Eligible = RoleNames.Agency;
 
     /// <summary>
     /// The roles among <paramref name="roles"/> that do not edit records in the agency, or do not see who holds a lock
@@ -37,8 +35,9 @@ public static class LockTakeoverRoles
     public static string DefaultValue => string.Join(",", Default);
 
     /// <summary>
-    /// Parses a setting value into canonical role names. Accepts <see cref="None"/> (an empty list)
-    /// or role names from <see cref="Eligible"/>, separated by commas or semicolons, in any letter case.
+    /// Parses a setting value into role keys. Accepts <see cref="None"/> (an empty list) or keys separated by commas or semicolons: a
+    /// default role's in any letter case, or a custom role's. Whether the agency has the role, and has not retired it, is
+    /// <see cref="Roles.NamedRoles.Refusal"/>'s, asked when the setting is saved; a role given by name was put as its key before.
     /// </summary>
     public static bool TryParse(string? value, out IReadOnlyList<string> roles, out string? error)
     {
@@ -46,22 +45,15 @@ public static class LockTakeoverRoles
         error = null;
 
         var trimmed = value?.Trim();
-        if (string.IsNullOrEmpty(trimmed))
-        {
-            error = $"list one or more of {string.Join(", ", Eligible)}, or {None}.";
-            return false;
-        }
-
         if (string.Equals(trimmed, None, StringComparison.OrdinalIgnoreCase))
             return true;
 
         var parsed = new List<string>();
-        foreach (var part in trimmed.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var part in (trimmed ?? "").Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var role = Eligible.FirstOrDefault(r => string.Equals(r, part, StringComparison.OrdinalIgnoreCase));
-            if (role is null)
+            if (Roles.NamedRoles.KeyOf(part) is not { } role)
             {
-                error = $"\"{part}\" is not one of the agency's roles. Use {string.Join(", ", Eligible)}, or {None}.";
+                error = $"\"{part}\" is not one of the agency's roles. Name one or more of the agency's roles, or {None}.";
                 return false;
             }
 
@@ -71,7 +63,7 @@ public static class LockTakeoverRoles
 
         if (parsed.Count == 0)
         {
-            error = $"list one or more of {string.Join(", ", Eligible)}, or {None}.";
+            error = $"name one or more of the agency's roles, or {None}.";
             return false;
         }
 
