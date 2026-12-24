@@ -67,6 +67,25 @@ public sealed class PostgresPlaceWordsTests : IDisposable
         Assert.Equal(copied, address(lodger, copied));
     }
 
+    /// <summary>An arrest's or a citation's copy says where it was taken, and a filing packet asks by the case's incident.</summary>
+    [PostgresFact]
+    public async Task A_copy_that_says_its_location_and_a_filing_packet_leave_her_name_out()
+    {
+        const string copied = "Quellinger residence, 4512 Harborview, Plano";
+        var home = await LocationAsync("4512", "Quellinger residence", "The blue house");
+        await VictimAndLodgerAsync(home);
+
+        await using var db = Context(false);
+        var copy = new CopiedAddress(null, home, copied);
+        Assert.Equal("4512 Harborview, Plano", (await ScreenPseudonyms.ForCopiedAddressesAsync(db, new Reader(false), [copy], CancellationToken.None)).Address(copy));
+        Assert.Equal(copied, (await ScreenPseudonyms.ForCopiedAddressesAsync(db, new Reader(true), [copy], CancellationToken.None)).Address(copy));
+
+        var place = await db.Locations.SingleAsync(l => l.Id == home);
+        var hers = await db.VictimPseudonyms.Select(p => p.OwnerId).SingleAsync();
+        Assert.Equal(copied, (await ScreenPseudonyms.ForFilingAsync(db, hers, [place], CancellationToken.None)).Address(home, copied));
+        Assert.Equal("4512 Harborview, Plano", (await ScreenPseudonyms.ForFilingAsync(db, Guid.NewGuid(), [place], CancellationToken.None)).Address(home, copied));
+    }
+
     private Listing ListAsync(bool holder, params string[] shown) => new(this, holder, shown);
 
     /// <summary>The list as a holder of <see cref="Permissions.RecordsPseudonym"/> or another reader gets it, whose rows show these names first.</summary>

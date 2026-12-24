@@ -60,6 +60,12 @@ public sealed record CitationDto(
     public Guid Version { get; init; }
 
     /// <summary>
+    /// The addresses on the citation's copy of the person as they were shown, where a name of the place that names a protected person was left out of one
+    /// (roadmap 1.12, 1.27), so <see cref="Version"/> is <c>PlaceWords.VersionShown</c>'s; null where nothing was. Never part of an answer.
+    /// </summary>
+    internal string? AddressesShown { get; init; }
+
+    /// <summary>
     /// True for an issued citation that fails the legal minimum, the citation elements the law requires
     /// (<c>CitationIssueRequirements.Legal</c>): it stays issued, prints "DRAFT - NOT VALID" and is in the list's
     /// "needs correction" queue (#196). Always false for a draft, whose issue check says what it lacks.

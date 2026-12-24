@@ -1,0 +1,119 @@
+using FluentValidation;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Release.Pseudonyms;
+
+namespace Modules.Records.Application.Tests.Release;
+
+/// <summary>
+/// What is shown of the addresses on an arrest's or a citation's copy of its person, and what a save by who was shown them stores (roadmap 1.12, 1.27).
+/// How a name is taken out of an address is <see cref="PlaceWordsTests"/>'; who is hidden from whom, <c>CopiedAddressFlowTests</c>'.
+/// </summary>
+public sealed class CopiedAddressWordsTests
+{
+    private static readonly Guid Person = Guid.NewGuid(), Home = Guid.NewGuid(), Farm = Guid.NewGuid(), Other = Guid.NewGuid(), Version = Guid.NewGuid();
+
+    private static PlaceWords.Place Place(string name, string hers, string street) =>
+        new([name], [new ScreenPseudonyms.NamesAtPlace([hers], IsAddress: true)], [], street, "Plano");
+
+    /// <summary>Somebody who lives at the home of one protected person, and lived on the farm of another.</summary>
+    private static readonly CopiedAddressWords Words = new(
+        new PlaceWords(new Dictionary<Guid, PlaceWords.Place>
+        {
+            [Home] = Place("Quellinger residence", "QUELLINGER", "Harborview"),
+            [Farm] = Place("Zephyrine farm", "ZEPHYRINE", "Mill"),
+        }),
+        new[] { Home, Farm }.ToLookup(_ => Person));
+
+    private static NameSnapshotDto Copy(string? primary, Guid? at = null, string? secondary = null) => new(Person, 10001, "Person", "Marblewick",
+        PrimaryAddress: primary is null ? null : new(at, null, primary), SecondaryAddress: secondary is null ? null : new(at, null, secondary));
+
+    private static NameSnapshotInput Sent(string? primary, Guid? at = null) =>
+        new("Person", "Marblewick", PrimaryAddress: primary is null && at is null ? null : new(at, null, primary));
+
+    [Theory]
+    // The location it was copied from decides; without one, every place of the person's.
+    [InlineData(true, "Quellinger residence, 12 Harborview Ln, Plano", "12 Harborview Ln, Plano")]
+    [InlineData(true, "Zephyrine farm, 12 Harborview Ln, Plano", "Zephyrine farm, 12 Harborview Ln, Plano")]
+    [InlineData(false, "Quellinger residence, 12 Harborview Ln, Plano", "12 Harborview Ln, Plano")]
+    [InlineData(false, "Zephyrine farm, 9 Mill Rd, Plano", "9 Mill Rd, Plano")]
+    [InlineData(false, "The blue house, 12 Harborview Ln, Plano", "The blue house, 12 Harborview Ln, Plano")]
+    public void A_copy_is_shown_without_the_names_of_the_place_it_is_of(bool saysWhere, string recorded, string shown)
+    {
+        var copy = Copy(recorded, saysWhere ? Home : null);
+        var (answer, addresses) = Words.Shown(copy);
+        Assert.Equal(shown, answer!.PrimaryAddress!.Address);
+        Assert.Equal(copy with { PrimaryAddress = answer.PrimaryAddress }, answer);
+        // Only a copy that hides something has another version than the record's.
+        Assert.Equal(shown != recorded, addresses is not null);
+        Assert.Same(copy, CopiedAddressWords.AsRecorded.Shown(copy).Copy);
+    }
+
+    [Fact]
+    public void Nothing_is_left_of_an_address_that_was_only_her_name()
+    {
+        Assert.Null(Words.Shown(Copy("Quellinger residence")).Copy!.PrimaryAddress);
+        // It still says where it was copied from.
+        Assert.Equal(new NameSnapshotAddressDto(Home, null, null), Words.Shown(Copy("Quellinger residence", Home)).Copy!.PrimaryAddress);
+        Assert.Equal((null, null), Words.Shown(null));
+        // And a save by who was shown nothing keeps it.
+        Assert.Equal("Quellinger residence", Kept(Copy("Quellinger residence"), Sent(null)).PrimaryAddress!.Address);
+        Assert.Equal("Quellinger residence", Kept(Copy("Quellinger residence", Home), Sent(null, Home)).PrimaryAddress!.Address);
+    }
+
+    private static NameSnapshotInput Kept(NameSnapshotDto stored, NameSnapshotInput sent)
+    {
+        var save = Words.SaveOf(stored);
+        var kept = save.Kept(sent);
+        save.EnsureNoneRefused();
+        return kept;
+    }
+
+    [Theory]
+    [InlineData("12 Harborview Ln, Plano", "Quellinger residence, 12 Harborview Ln, Plano")]
+    [InlineData("14 Harborview Ln, Plano", "Quellinger residence, 14 Harborview Ln, Plano")]
+    [InlineData("12 Harbor View, Plano", "Quellinger residence, 12 Harbor View, Plano")]
+    [InlineData("Quellinger residence, 14 Harborview Ln, Plano", "Quellinger residence, 14 Harborview Ln, Plano")]
+    // Another number on another street is no correction of hers.
+    [InlineData("9 Mill Rd, Plano", "9 Mill Rd, Plano")]
+    public void An_address_that_comes_back_keeps_the_name_it_was_shown_without(string sent, string kept)
+    {
+        var stored = Copy("Quellinger residence, 12 Harborview Ln, Plano", Home);
+        Assert.Equal(new NameSnapshotAddressDto(Home, null, kept), Kept(stored, Sent(sent, Home)).PrimaryAddress);
+        // Of another location it is another address, whatever it says.
+        Assert.Equal(new NameSnapshotAddressDto(Other, null, sent), Kept(stored, Sent(sent, Other)).PrimaryAddress);
+    }
+
+    [Fact]
+    public void The_two_addresses_are_kept_each_by_itself()
+    {
+        var stored = Copy("Quellinger residence, 12 Harborview Ln, Plano", null, "Zephyrine farm, 9 Mill Rd, Plano");
+        var kept = Kept(stored, new("Person", "Marblewick", PrimaryAddress: new(null, null, "12 Harborview Ln, Plano"), SecondaryAddress: new(null, null, "9 Mill Rd, Allen")));
+        Assert.Equal(("Quellinger residence, 12 Harborview Ln, Plano", "Zephyrine farm, 9 Mill Rd, Allen"), (kept.PrimaryAddress!.Address, kept.SecondaryAddress!.Address));
+    }
+
+    [Fact]
+    public void A_text_with_a_mark_in_it_is_kept_as_recorded_or_refused()
+    {
+        var stored = Copy("12 Harborview Ln, behind the Quellinger barn, Plano", Home);
+        const string shown = "12 Harborview Ln, behind the [Withheld] barn, Plano";
+        Assert.Equal(shown, Words.Shown(stored).Copy!.PrimaryAddress!.Address);
+        Assert.Equal(stored.PrimaryAddress, Kept(stored, Sent(shown, Home)).PrimaryAddress);
+        foreach (var sent in new[] { "14 Harborview Ln, behind the [Withheld] barn, Plano", "77 Oak St, [Withheld], Allen", "12 Harborview Ln, Plano" })
+            Assert.Equal("AtTimeOfName.PrimaryAddress.Address",
+                Assert.Single(Assert.Throws<ValidationException>(() => Kept(stored, Sent(sent, Home))).Errors).PropertyName);
+    }
+
+    [Fact]
+    public void Only_the_version_of_a_copy_that_hid_the_name_is_the_records()
+    {
+        var stored = Copy("Quellinger residence, 12 Harborview Ln, Plano", Home);
+        var save = Words.SaveOf(stored);
+        var shown = PlaceWords.VersionShown(Version, Words.Shown(stored).AddressesShown!);
+        Assert.Equal(Version, save.Version(Version, shown));
+        Assert.NotEqual(Version, save.Version(Version, Version));
+        Assert.Null(save.Version(Version, null));
+        // Where nothing is hidden, the record's own.
+        var open = Words.SaveOf(Copy("12 Harborview Ln, Plano", Home));
+        Assert.Equal((Version, shown), (open.Version(Version, Version), open.Version(Version, shown)));
+    }
+}

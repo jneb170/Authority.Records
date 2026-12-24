@@ -108,6 +108,18 @@ describe('the arrest form', () => {
     expect(arrestFormSchema(ctx).safeParse(v).success).toBe(false);
   });
 
+  it('takes back an address shown with a name withheld, whose mark is longer than the name', () => {
+    const shown = { ...values, sPrimaryAddress: `[Withheld]${'x'.repeat(500)}`, sSecondaryAddress: 'x'.repeat(500) };
+    expect(arrestFormSchema(ctx).safeParse(shown).success).toBe(true);
+    const over = { ...shown, sPrimaryAddress: `${shown.sPrimaryAddress}x`, sSecondaryAddress: 'x'.repeat(501) };
+    expect(arrestFormSchema(ctx).safeParse(over).error?.issues.map((i) => i.path[0])).toEqual([
+      'sPrimaryAddress',
+      'sSecondaryAddress',
+    ]);
+    // In any other field the word is text like any other.
+    expect(arrestFormSchema(ctx).safeParse({ ...values, sFbiNumber: '[Withheld]'.repeat(3) }).success).toBe(false);
+  });
+
   it('mirrors the validator: lengths, ranges, dates, the SSN shape', () => {
     const r = arrestFormSchema(ctx).safeParse({
       ...values,
