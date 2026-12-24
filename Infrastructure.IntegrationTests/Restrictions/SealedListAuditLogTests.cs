@@ -206,8 +206,8 @@ public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
     }
 
     /// <summary>
-    /// A blotter issued before the seal is handed out as issued: who downloads it again reads their own row as they would any, and is not told by
-    /// it that a record in the file is sealed. Somebody else, who reads the log, is told that and not which file.
+    /// A NIBRS file is handed out as it was made (D24): who downloads one again reads their own row as they would any, and is not told by it that
+    /// a report in the file was sealed since. Somebody else, who reads the log, is told that and not which file.
     /// </summary>
     [Fact]
     public async Task What_the_reader_listed_or_downloaded_themselves_does_not_tell_them_that_a_record_in_it_is_sealed()
@@ -408,8 +408,8 @@ public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
     }
 
     /// <summary>
-    /// A platform administrator's row is of no agency, and names a record by its number alone. It is stamped with the record when it is saved;
-    /// one from before that is decided by the number, in the agency's log and in the super-user's.
+    /// A platform administrator's row is of no agency, and names a record by its number alone. It is decided by that number and never stamped with the
+    /// record, in the agency's log and in the super-user's. The reader's own stay as they are: masked, they would tell which of the numbers they typed are sealed.
     /// </summary>
     [Fact]
     public async Task A_row_of_no_agency_that_names_a_sealed_records_number_reads_as_a_sealed_records()

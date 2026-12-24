@@ -39,7 +39,7 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
         await CarryOutAsync(orderId);
         await RestoreAsync();
         await using (var db = CreateDb())
-            Assert.Equal(3, await db.NameDuplicateCandidates.CountAsync());
+            Assert.Equal(4, await db.NameDuplicateCandidates.CountAsync());
 
         Assert.Equal(1, (await CheckAsync()).RemovedAgain);
 
