@@ -37,8 +37,12 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Garcia\u00B2 ran.", "[A.B.]\u00B2 ran.")]
     [InlineData("Ng2 and 26Ng ran.", "[A.B.]2 and 26[A.B.] ran.")]
     [InlineData("Garcias2 and 2Garcias ran.", "Garcias2 and 2Garcias ran.")]
+    // An accent written as a character of its own.
+    [InlineData("Jose\u0301 2 and Jose\u03012 ran, then 2Jose\u0301 Garcia2.", "[A.B.] 2 and [A.B.]2 ran, then 2[A.B.]2.")]
+    [InlineData("Jose\u03012 Garcia ran.", "[A.B.] ran.")]
     public void A_name_with_a_figure_typed_onto_it_is_found(string text, string printed) =>
-        Assert.Equal(printed, Redact(text, [new("Garcia", false, "A.B."), new("Luis", false, "A.B."), new("Luis Garcia", false, "A.B."), new("Ng", false, "A.B.")]));
+        Assert.Equal(printed, Redact(text, [new("Garcia", false, "A.B."), new("Luis", false, "A.B."), new("Luis Garcia", false, "A.B."), new("Ng", false, "A.B."),
+            new("Jose\u0301", false, "A.B."), new("Jose\u0301 Garcia", false, "A.B.")]));
 
     /// <summary>
     /// What is written with a figure and only reads like a name: the month of a date, and what a figure counts. A pseudonym there would also say what
@@ -49,10 +53,19 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("June", "On 01June2026 it was quiet.", 0)]
     [InlineData("May", "12/01/26May ran.", 1)]
     [InlineData("May", "At 0200May ran.", 1)]
+    [InlineData("May", "At 14:00May ran.", 1)]
+    [InlineData("May", "Date:12May. It was quiet.", 0)]
+    [InlineData("June", "Court date June5th or JUNE21ST.", 0)]
+    [InlineData("June", "June1stabbed him.", 1)]
     [InlineData("May", "May2 ran.", 1)]
     [InlineData("Min", "For 15min or 15MIN it was quiet.", 0)]
     [InlineData("Min", "12/01/26Min ran.", 1)]
+    [InlineData("Min", "12/01/26MIN RAN, 12-01-2026min ran.", 2)]
+    [InlineData("Min", "It took 10-15min or 1.5MIN.", 0)]
     [InlineData("Min", "Min2 ran.", 1)]
+    [InlineData("Lane", "A 4lane road.", 0)]
+    [InlineData("Block", "In the 4400block of Main and the 100BLOCK of Elm.", 0)]
+    [InlineData("Block", "Block2 ran, then 2Block.", 2)]
     [InlineData("Wheeler", "An 18wheeler passed.", 0)]
     [InlineData("Wheeler", "Wheeler2 ran, then 2Wheeler.", 2)]
     [InlineData("St-Pierre", "On the 1st and the 21ST it was quiet.", 0)]
@@ -551,14 +564,17 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Then Austin Garcia ran.", true)]
     [InlineData("AUSTIN GARCIA RAN.", true)]
     [InlineData("austin garcia ran.", true)]
-    // With a figure typed onto it, the end of a date or a time, or what the figure counts.
+    // With a figure typed onto it: a month or a measure is then never his name.
     [InlineData("In 2026Austin Garcia was struck.", false)]
     [InlineData("12/01/26Austin Garcia ran.", true)]
     [InlineData("On 12May Garcia was struck.", false)]
-    [InlineData("12/01/26May Garcia ran.", true)]
+    [InlineData("On 10-12May Garcia was struck.", false)]
+    [InlineData("On 5/12May Garcia was struck.", false)]
+    [InlineData("12/01/26May Garcia ran.", false)]
     [InlineData("He waited 15min Garcia left.", false)]
     [InlineData("HE WAITED 15MIN GARCIA LEFT.", false)]
-    [InlineData("12/01/26Min Garcia ran.", true)]
+    [InlineData("He waited 15Min Garcia left.", false)]
+    [InlineData("12/01/26Will Garcia ran.", true)]
     public void A_first_name_that_is_an_ordinary_word_is_told_from_one(string text, bool isName)
     {
         var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["Chase Garcia", "Will Garcia", "May Garcia", "Austin Garcia", "Van Garcia", "Min Garcia"], IsMarias).Settled();

@@ -98,7 +98,10 @@ public sealed class PseudonymTextTests
     [InlineData("I spoke to John1 Smith then fell.", "I spoke to John1 [Withheld] then fell.")]
     [InlineData("Ms. Smith, 2John ran.", "Ms. [Withheld], 2John ran.")]
     [InlineData("I met Smith, May2026.", "I met [Withheld], May2026.")]
+    [InlineData("I met Smith, May2.", "I met [Withheld], May2.")]
     [InlineData("On 12May Smith ran.", "On 12May [Withheld] ran.")]
+    [InlineData("On 10-12May Smith ran.", "On 10-12May [Withheld] ran.")]
+    [InlineData("May Smith2 ran.", "May Smith2 ran.")]
     public void A_figure_typed_onto_a_name_is_no_part_of_it(string text, string printed)
     {
         var terms = new ProtectedTerm[]

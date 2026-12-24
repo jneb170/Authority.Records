@@ -59,8 +59,8 @@ internal static class ReleaseWholeNames
     {
         var parts = ReleaseSpanFinder.FoldApostrophes(name).Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
         var words = parts.Select(word => word.TrimEnd('.') is var bare && (bare.Length == 1 || bare.Length < word.Length) ? Regex.Escape(bare) + @"\.?" : Regex.Escape(word));
-        return new Regex($@"(?<![\p{{L}}\p{{M}}]|\p{{L}}-){ReleaseSpanFinder.NoFigureBefore(parts[0])}{string.Join(@"\p{Zs}{1,3}", words)}"
-            + $@"{ReleaseSpanFinder.NoFigureBehind(parts[^1])}(?![\p{{L}}\p{{M}}]|-\p{{L}})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+        return new Regex($@"(?<![\p{{L}}\p{{M}}]|\p{{L}}-){ReleaseSpanFinder.NoFigureBefore(parts[0], isKept: true)}{string.Join(@"\p{Zs}{1,3}", words)}"
+            + $@"{ReleaseSpanFinder.NoFigureBehind(parts[^1], isKept: true)}(?![\p{{L}}\p{{M}}]|-\p{{L}})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     }
 
     // A preposition before a place or a month, in which "Austin Garcia" can be the city and somebody else ("in 2026Austin Garcia was struck").
