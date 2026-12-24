@@ -510,10 +510,12 @@ public sealed partial class EvidenceHoldFlowTests
         // A print's row has the type of what was printed.
         Assert.Equal(new[] { AuditSubjects.EvidenceDisposition, AuditSubjects.EvidenceHold, AuditSubjects.EvidenceItem }.Order(), types.Order());
         // A search that found it behind another item is filed under that one, and so is a list that had it, or a hold on it, or its request.
+        // Somebody else's than the reader's: a reader's own lists stay as they are.
+        var somebody = Guid.NewGuid();
         AuditLogReadModel Behind(AuditKind kind, string type, Guid id) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
         {
             Category = AuditCategories.Of(kind), ActionType = kind.ToString(), EventType = nameof(FindEvidenceByTagQuery), Outcome = AuditOutcomes.Succeeded,
-            Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = JurisdictionId, AgencyId = AgencyA, UserId = Commander, Source = "Web",
+            Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = JurisdictionId, AgencyId = AgencyA, UserId = somebody, Source = "Web",
             Message = "Searched.", Subjects = [AuditSubject.ById(AuditSubjects.EvidenceItem, knife.Item), AuditSubject.ById(type, id)],
         }, null);
         List<AuditLogReadModel> behind =
