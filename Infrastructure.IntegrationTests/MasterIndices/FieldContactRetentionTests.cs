@@ -182,6 +182,26 @@ public sealed class FieldContactRetentionTests : FieldContactHarness
         await NotFoundAsync(() => Send(new RestoreFieldContactCommand(contact.Id)));
     }
 
+    /// <summary>A refusal by scope says that the record is there, so one who may write only their own contacts is told "not found" as well.</summary>
+    [Fact]
+    public async Task Who_writes_only_their_own_contacts_is_not_told_that_an_expired_one_exists()
+    {
+        As(Officer);
+        var stop = await StoredAsync(await DraftStopAsync());
+        As(Colleague);
+        var citation = await CitationAsync();
+        ActWith(With(RoleNames.Officer), new Dictionary<string, PermissionScope> { [Permissions.FieldContactWrite] = PermissionScope.Own });
+        Task ById(Guid id) => Send(new AcquireFieldContactLockCommand(id));
+        Task ByNumber(long number) => Send(new LinkStopContactCommand(InvolvementOwnerTypes.Citation, citation, number));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ById(stop.Id));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ByNumber(stop.RecordNumber));
+
+        ItIs(LastDay.AddDays(1));
+        async Task<string> RefusalAsync(Func<Task> act) => (await Assert.ThrowsAsync<InvalidOperationException>(act)).Message;
+        Assert.Equal(await RefusalAsync(() => ById(Guid.NewGuid())), await RefusalAsync(() => ById(stop.Id)));
+        Assert.Equal(await RefusalAsync(() => ByNumber(987_654)), await RefusalAsync(() => ByNumber(stop.RecordNumber)));
+    }
+
     [Fact]
     public async Task The_queue_lists_the_oldest_first_with_when_each_period_ended_deleted_ones_among_them()
     {
@@ -280,6 +300,26 @@ public sealed class FieldContactRetentionTests : FieldContactHarness
         await Send(new RestoreIncidentCommand(incident));
         Assert.True(await IsShownAsync(contact.Id));
         Assert.Empty(await QueuedAsync());
+    }
+
+    /// <summary>A mark that closes the contact to whoever has it open takes the lock from them; one they still see it past, as a report keeps it, does not.</summary>
+    [Fact]
+    public async Task A_mark_on_a_kept_contact_leaves_the_lock_with_a_holder_who_still_sees_it()
+    {
+        As(Officer);
+        var contact = await CreateAsync();
+        await LinkAsync(contact.Id, InvolvementOwnerTypes.Incident, await CreateIncidentAsync());
+        ItIs(LastDay.AddDays(1));
+        As(SecondSupervisor);
+        await Send(new AcquireFieldContactLockCommand(contact.Id));
+
+        As(Supervisor);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.FieldContact, contact.Id, RestrictionCategories.Sensitive, "Informant."));
+
+        Assert.Equal(SecondSupervisor, (await StoredAsync(contact.Id)).LockedByUserId);
+        Assert.DoesNotContain(await ChangeRowsAsync(contact.Id), r => r.EventType == "RecordLockReleased");
+        As(SecondSupervisor);
+        Assert.True(await IsShownAsync(contact.Id));
     }
 
     [Theory]

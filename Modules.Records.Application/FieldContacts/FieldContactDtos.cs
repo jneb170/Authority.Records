@@ -408,8 +408,8 @@ public sealed record FieldContactRetentionDto
     public required bool IsExpired { get; init; }
 
     /// <summary>
-    /// Its period is past and no hold is in force, and something else keeps it: a report it is tied to, which the reader may not be able to
-    /// see, or a court order.
+    /// Its period is past and no hold is in force, and something else keeps it: a report it is tied to, which may be closed to the reader and
+    /// is then not named, or a court order. Its date and the period say as much without this.
     /// </summary>
     public bool KeptOtherwise { get; init; }
 
