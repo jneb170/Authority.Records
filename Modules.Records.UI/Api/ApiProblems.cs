@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Interfaces.Messages;
@@ -28,6 +29,7 @@ using Modules.Records.Application.Users;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Areas;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.UI.Api;
@@ -449,6 +451,14 @@ public static class ApiProblems
         // the id sent, for an item not found) with its rule's code, so a scan station marks the bags to set aside.
         Modules.Records.Application.Evidence.Items.EvidenceBatchRefusedException batch => Problem(StatusCodes.Status422UnprocessableEntity, batch.Code, "Refused", batch.Message,
             new Dictionary<string, object?> { ["refusals"] = batch.Refusals }),
+
+        // A boundary file nothing was loaded from (roadmap 1.12, D16): what was wrong, by feature or line, for whoever sent it.
+        AreaImportRefusedException boundaries => Problem(StatusCodes.Status422UnprocessableEntity, boundaries.Code, "File refused", boundaries.Message,
+            new Dictionary<string, object?> { ["problems"] = boundaries.Problems }),
+
+        // A boundary version somebody put in force meanwhile, and one whose date is another's (roadmap 1.12, D14): read them again.
+        DomainException { Code: AreaLayerVersion.NotDraftCode or AreaLayerVersion.DateTakenCode or AreaLayerVersion.ReplacesCode } version =>
+            Problem(StatusCodes.Status409Conflict, version.Code, "Boundaries not changed", version.Message),
 
         // The Texas DPS NIBRS addendum for an agency outside Texas (roadmap 1.2): no such segment exists for it, as the
         // specification's API table says. The domain's code, so a client can tell it from an incident that is not there.

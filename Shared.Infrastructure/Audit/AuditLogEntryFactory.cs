@@ -144,9 +144,10 @@ internal static partial class AuditLogEntryFactory
     /// chose (a mugshot's), a location's place names, apartment, county and place description. A custom report's or a code group's name (1.28, D25) is <c>ReportName</c> or <c>GroupName</c>, a
     /// narrative template's (2.4) <c>TemplateName</c>, the name an agency gives a role (1.3R, R4) <c>RoleDisplayName</c>,
     /// the name it gives an interface connection (1G.0, D2) <c>ConnectionName</c>, and the name of a field it adds to its
-    /// reports (4.11, D12) <c>FieldName</c>, with the code of the role that field is about, <c>AboutRole</c>.
+    /// reports (4.11, D12) <c>FieldName</c>, with the code of the role that field is about, <c>AboutRole</c>, and the name of a layer of
+    /// its areas (1.12, D14) <c>LayerName</c>.
     /// </summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|Description|Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|FieldName|AboutRole|PlaceNames?|AptSuite|County)$",
+    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|Description|Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|FieldName|LayerName|AboutRole|PlaceNames?|AptSuite|County)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex TypedTextName();
 
@@ -734,6 +735,14 @@ internal static partial class AuditLogEntryFactory
             case AddedFieldDeletedDomainEvent fieldDeleted:
                 return new AuditLogMetadata("Warning", AddedFieldRecordType, "Deleted", Truncate(
                     $"Added field \"{Scrubbed(fieldDeleted.FieldName, tokenizer)}\" deleted.", AuditMessageMaxLength));
+            case AreaLayerSavedDomainEvent layer:
+                return new AuditLogMetadata("Information", AreaLayerRecordType, layer.Created ? "Created" : "Updated",
+                    Truncate(DescribeAreaLayer(layer, tokenizer), AuditMessageMaxLength));
+            case AreaVersionChangedDomainEvent areas:
+                // Every report's area follows from the version in force (1.12, D13): putting one in force stands out.
+                return new AuditLogMetadata(
+                    areas.Change == AreaVersionChanges.Activated ? "Warning" : "Information", AreaLayerRecordType, "Version" + areas.Change,
+                    Truncate(DescribeAreaVersion(areas, tokenizer), AuditMessageMaxLength));
         }
 
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
@@ -1821,6 +1830,34 @@ internal static partial class AuditLogEntryFactory
 
     /// <summary>The audit record type of a field an agency added to its reports (roadmap 4.11).</summary>
     private const string AddedFieldRecordType = "AddedField";
+
+    /// <summary>The audit record type of a layer of an agency's areas and of its boundary versions (roadmap 1.12).</summary>
+    private const string AreaLayerRecordType = "AreaLayer";
+
+    private static string DescribeAreaLayer(AreaLayerSavedDomainEvent layer, IAuditIdentifierTokenizer tokenizer)
+    {
+        var shown = layer.UsableInPublicOutputs ? "may be used in what is published" : "not used in what is published";
+        if (layer.Created)
+            return $"Area layer \"{Scrubbed(layer.LayerName, tokenizer)}\" added (kind {layer.LayerKind}; {shown}).";
+        var renamed = layer.PreviousLayerName is { } name ? $", renamed from \"{Scrubbed(name, tokenizer)}\"" : null;
+        return $"Area layer \"{Scrubbed(layer.LayerName, tokenizer)}\" changed{renamed}: {layer.ChangedFields} (kind {layer.LayerKind}; {shown}).";
+    }
+
+    /// <summary>The file by its name, counts and digest, by which it can be told from another; never what it holds (1.12, D23).</summary>
+    private static string DescribeAreaVersion(AreaVersionChangedDomainEvent areas, IAuditIdentifierTokenizer tokenizer)
+    {
+        var done = areas.Change switch
+        {
+            AreaVersionChanges.Loaded => "loaded as a draft",
+            AreaVersionChanges.Activated => "put in force",
+            _ => "deleted while it was a draft"
+        };
+        var refused = areas.RefusedCount > 0 ? $", {areas.RefusedCount.ToString(CultureInfo.InvariantCulture)} refused" : null;
+        var replaced = areas.ReplacedVersionId is null ? null : " It replaced the version of the same date.";
+        return $"Boundaries of area layer \"{Scrubbed(areas.LayerName, tokenizer)}\" from {areas.EffectiveOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} "
+            + $"{done} ({areas.AreaCount.ToString(CultureInfo.InvariantCulture)} areas{refused}).{replaced} "
+            + $"File \"{Scrubbed(areas.FileName, tokenizer)}\", SHA-256 {areas.FileSha256}.";
+    }
 
     /// <summary>Whether a change moved who can change or see the field's answers.</summary>
     private static bool ChangesAccess(AddedFieldSavedDomainEvent field) =>

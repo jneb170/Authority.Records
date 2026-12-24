@@ -27,7 +27,8 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// <item><see cref="StrayContributorGrantCleanup"/> ends the contributor grants nothing recorded explains (#512, #513);</item>
 /// <item>and, of the same kind, <see cref="EditedRoleEvidenceGrant"/> (roadmap 1.11 PR 2) and <see cref="EditedRoleInterfaceGrant"/>
 /// (roadmap 1G.0 PR 1) give edited roles the evidence and interface permissions nobody could otherwise give them, and
-/// <see cref="EditedRoleFieldContactGrant"/> (roadmap 1.17 PR 2) the field contact ones as their defaults hold them.</item>
+/// <see cref="EditedRoleFieldContactGrant"/> (roadmap 1.17 PR 2) the field contact ones as their defaults hold them; <see cref="EditedAdminGeofileGrant"/> (roadmap 1.12 PR 5a)
+/// gives edited Admin roles the geofile one.</item>
 /// </list>
 /// Each writes its change rows through the application, MAC'd and sealed without a break, and runs once.
 /// </summary>
@@ -561,6 +562,55 @@ public sealed class DefaultRoleSetStepsTests
         await RunAsync(h, EditedRoleFieldContactGrant.RunAsync);
         Assert.Equal(rowsNow, (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count);
         Assert.Equal("incident.read incident.write@own", (await RolesAsync(h)).Single(r => r.Id == officer).Permissions);
+    }
+
+    // ---- The geofile permission ----
+
+    [Fact]
+    public async Task On_SQLite_edited_admin_roles_gain_the_geofile_permission_once()
+    {
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        await GrantsTheGeofileToEditedAdminsAsync(h);
+    }
+
+    [PostgresFact]
+    public async Task On_PostgreSQL_edited_admin_roles_gain_the_geofile_permission_once()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        await GrantsTheGeofileToEditedAdminsAsync(h);
+    }
+
+    private static async Task GrantsTheGeofileToEditedAdminsAsync(AuditIntegrityHarness h)
+    {
+        var jurisdiction = AuditIntegrityHarness.Jurisdiction;
+        await h.StartAllAsync();
+        var agency = Guid.NewGuid();
+        var admin = await EditAsync(h, jurisdiction, agency, RoleNames.Admin, ["admin.roles", "location.read"], Before);
+        // One that reads no locations could not open the page the permission is for; and no other role's default has it.
+        var blind = await EditAsync(h, OtherJurisdiction, Guid.NewGuid(), RoleNames.Admin, ["admin.roles"], Before);
+        var records = await EditAsync(h, jurisdiction, agency, RoleNames.Records, ["location.read", "records.read"], Before);
+        var rowsBefore = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count;
+
+        await RunAsync(h, EditedAdminGeofileGrant.RunAsync);
+
+        var after = (await RolesAsync(h)).ToDictionary(r => r.Id, r => r.Permissions);
+        Assert.Equal(
+            ("admin.geofile admin.roles location.read", "admin.roles", "location.read records.read"), (after[admin], after[blind], after[records]));
+        var row = Assert.Single((await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Skip(rowsBefore));
+        Assert.Equal((admin, true), (row.AggregateId, row.UserId is null && row.RowMac is not null));
+        Assert.Contains("added ", row.Message);
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+
+        // Once: taken away afterwards, it stays away.
+        await EditAsync(h, jurisdiction, agency, RoleNames.Admin, ["admin.roles", "location.read"]);
+        await RunAsync(h, EditedAdminGeofileGrant.RunAsync);
+        Assert.Equal("admin.roles location.read", (await RolesAsync(h)).Single(r => r.Id == admin).Permissions);
+        // Never more than the default holds.
+        Assert.All(EditedAdminGeofileGrant.Grants, g => Assert.Contains(g.Permission, RolePermissions.For(g.Role)));
     }
 
     // ---- Stray contributor grants ----

@@ -329,6 +329,11 @@ public static class Permissions
     public const string AdminRoles = "admin.roles";
     /// <summary>Manage the agency's units, shifts and personnel assignments (roadmap 1.3).</summary>
     public const string AdminOrg = "admin.org";
+    /// <summary>
+    /// Load the agency's beats, districts and other area layers, and choose from which day each version of them applies (roadmap 1.12, D27).
+    /// Every report's area follows from it. Reading them takes <see cref="LocationRead"/> alone.
+    /// </summary>
+    public const string AdminGeofile = "admin.geofile";
 
     public const string AuditRead = "audit.read";
 
@@ -395,7 +400,7 @@ public static class Permissions
         RestrictedJuvenile, RestrictedSensitive, RestrictedInternal, RestrictedNondisclosure, RestrictedSealed, RecordRestrict,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
-        AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,
+        AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg, AdminGeofile,
         AuditRead, AuditManage,
         SuperAuditRead, SuperAuditManage, SuperJurisdictions, AgencySetUp, JurisdictionSettings,
     ];

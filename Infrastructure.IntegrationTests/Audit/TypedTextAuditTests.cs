@@ -322,6 +322,25 @@ public sealed class TypedTextAuditTests
         Assert.Equal($"Added field \"{Masked}\" deleted.", Message(new AddedFieldDeletedDomainEvent(id, agency, Typed)));
     }
 
+    [Fact]
+    public void The_name_an_agency_gives_a_layer_of_its_areas_and_the_file_it_loads_are_masked_in_their_rows()
+    {
+        // Roadmap 1.12, D14, D23: typed by the agency's administrator, or by whoever named the file.
+        Assert.Equal(["LayerName", "PreviousLayerName"], AuditLogEntryFactory.TypedTextProperties(typeof(AreaLayerSavedDomainEvent)).Order(StringComparer.Ordinal));
+        Assert.Equal(["FileName", "LayerName"], AuditLogEntryFactory.TypedTextProperties(typeof(AreaVersionChangedDomainEvent)).Order(StringComparer.Ordinal));
+
+        const string Masked = "Duplicate of a report for [SSN], called back on [PHONE]";
+        var (id, agency, digest) = (Guid.NewGuid(), Guid.NewGuid(), new string('a', 64));
+        Assert.Equal($"Area layer \"{Masked}\" added (kind Beat; not used in what is published).",
+            Message(new AreaLayerSavedDomainEvent(id, agency, Typed, null, "Beat", false, null, true)));
+        Assert.Equal($"Area layer \"{Masked}\" changed, renamed from \"{Masked}\": name,public outputs (kind Beat; may be used in what is published).",
+            Message(new AreaLayerSavedDomainEvent(id, agency, Typed, Typed, "Beat", true, "name,public outputs", false)));
+        Assert.Equal($"Boundaries of area layer \"{Masked}\" from 2026-01-01 put in force (27 areas, 2 refused). It replaced the version of the same date. File \"{Masked}\", SHA-256 {digest}.",
+            Message(new AreaVersionChangedDomainEvent(id, id, agency, AreaVersionChanges.Activated, Typed, new(2026, 1, 1), "GeoJson", Typed, digest, 27, 2, Guid.NewGuid())));
+        Assert.Equal($"Boundaries of area layer \"Beats\" from 2026-01-01 loaded as a draft (27 areas). File \"beats.csv\", SHA-256 {digest}.",
+            Message(new AreaVersionChangedDomainEvent(id, id, agency, AreaVersionChanges.Loaded, "Beats", new(2026, 1, 1), "AddressRanges", "beats.csv", digest, 27, 0, null)));
+    }
+
     [Theory]
     [InlineData(true, false, "Warning")]
     [InlineData(false, true, "Warning")]
@@ -414,7 +433,7 @@ public sealed class TypedTextAuditTests
         // Any reason the factory puts in a message goes through Scrubbed(...). A new message that interpolates one
         // directly fails here, whichever event it is for.
         var source = File.ReadAllText(Path.Combine(SolutionRoot(), "Shared.Infrastructure", "Audit", "AuditLogEntryFactory.cs"));
-        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|\\w*Description|\\w*Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|\\w*FieldName|AboutRole|\\w*PlaceName|AptSuite";
+        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|\\w*Description|\\w*Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|\\w*FieldName|\\w*LayerName|AboutRole|\\w*PlaceName|AptSuite";
 
         var direct = Regex.Matches(source, @"\{[A-Za-z_][\w.]*\.(" + names + @")\}")
             .Concat(Regex.Matches(source, @"\+\s*[A-Za-z_][\w.]*\.(" + names + @")\b"))
