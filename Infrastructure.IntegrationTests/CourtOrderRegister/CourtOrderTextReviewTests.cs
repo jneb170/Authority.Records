@@ -218,6 +218,23 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         Assert.Equal(["Reyes-000000000005"], Marked(Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content")));
     }
 
+    /// <summary>
+    /// A run of digits that passes for a card's number is nobody's, unless the person's own number is in it: a wider look for cards takes no mark
+    /// off a number of theirs that stands beside another.
+    /// </summary>
+    [Fact]
+    public async Task A_run_that_looks_like_a_card_is_marked_only_with_the_persons_number_in_it()
+    {
+        var r = await WithoutTextArrestAsync();
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == r.NameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.DriversLicenseNumber, "44179902"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report",
+            "Licence and call 44179902 \u2013 26000124, card 4111\u20131111\u20131111\u20131111."));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        Assert.Equal(["44179902 \u2013 26000124"], Marked(Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content")));
+    }
+
     /// <summary>What only a record the clerk cannot open says of the person is not given away by a mark on a report they can.</summary>
     [Fact]
     public async Task A_mark_says_nothing_of_a_record_the_clerk_may_not_open()
