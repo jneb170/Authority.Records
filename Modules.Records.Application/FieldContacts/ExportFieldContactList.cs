@@ -97,9 +97,7 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
             _people = await contacts.SelectMany(c => c.Persons, (c, p) => p).Where(p => p.Sequence == 1)
                 .ToDictionaryAsync(p => p.FieldContactId, cancellationToken);
             _places = await contacts.Select(c => new { c.Id, c.LocationId }).ToDictionaryAsync(c => c.Id, c => c.LocationId, cancellationToken);
-            var incidents = await contacts.SelectMany(c => c.Links, (c, l) => new { l.FieldContactId, l.RecordType, l.RecordId })
-                .Where(l => l.RecordType == InvolvementOwnerTypes.Incident).ToListAsync(cancellationToken);
-            await _pseudonyms.LoadAsync(incidents.Select(l => (l.FieldContactId, l.RecordId)), cancellationToken);
+            await _pseudonyms.LoadForContactsAsync(ids, cancellationToken);
             await _names.LoadAsync(_people.Values.Select(p => p.NameId), [], cancellationToken);
             _juveniles = (await db.RestrictedRecords
                 .Where(r => r.RecordType == RestrictableRecordTypes.FieldContact && (r.Restrictions & (int)RecordRestrictions.Juvenile) != 0

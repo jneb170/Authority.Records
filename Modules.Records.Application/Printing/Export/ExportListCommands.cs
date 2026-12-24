@@ -302,7 +302,7 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
 
 /// <summary>
 /// The victims with a pseudonym in force on the incidents an export's rows tie to (roadmap 1.19 PR 6, D26), loaded before
-/// the file is written: a row's own incident, or the incidents its arrest or citation is linked to. A cell naming such a
+/// the file is written: a row's own incident, or the incidents its arrest, citation or field contact is linked to. A cell naming such a
 /// victim prints the pseudonym, and a free-text cell has their names replaced (<see cref="PrintPseudonyms"/>), whatever
 /// the exporter can read.
 /// </summary>
@@ -335,6 +335,9 @@ internal sealed class ExportPseudonyms(IApplicationDbContext db)
 
     public async Task LoadForArrestsAsync(IEnumerable<Guid> arrestIds, CancellationToken cancellationToken) =>
         await LoadAsync(await PrintPseudonyms.IncidentsOfArrestsAsync(db, arrestIds, cancellationToken), cancellationToken);
+
+    public async Task LoadForContactsAsync(IEnumerable<Guid> contactIds, CancellationToken cancellationToken) =>
+        await LoadAsync(await PrintPseudonyms.IncidentsOfContactsAsync(db, contactIds, cancellationToken), cancellationToken);
 
     public async Task LoadForCitationsAsync(IEnumerable<Guid> citationIds, CancellationToken cancellationToken) =>
         await LoadAsync(await PrintPseudonyms.IncidentsOfCitationsAsync(db, citationIds, cancellationToken), cancellationToken);
