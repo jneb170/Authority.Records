@@ -29,11 +29,13 @@ public sealed record GetFamilyViolenceQuery(Guid IncidentId) : IRequest<FamilyVi
 /// <param name="FosterHomeReportedAt">When the department that places the children was told.</param>
 /// <param name="SuspectMilitary">Whether the suspect is in the state's military forces or on active duty.</param>
 /// <param name="Victims">The victims listed, by the role they have on the report and its number.</param>
-/// <param name="People">The people of the report who can be listed as a victim, those listed among them.</param>
+/// <param name="People">The people of the report who can be listed as a victim, those listed among them. Those listed alone for a reader who
+/// may neither read the report's people nor save the section.</param>
 /// <param name="Version">Names this section in a save; null while the incident has none.</param>
 /// <param name="TimeZoneId">The zone the times are shown in, the incident's own: send it back as the save's entry zone.</param>
 /// <param name="AsksByStateLaw">The foster home and the military are asked: the state's law asks them, or one is answered.</param>
-/// <param name="AsksLethality">The agency records lethality assessments (setting FamilyViolenceLethality), or one is recorded.</param>
+/// <param name="AsksLethality">The agency records lethality assessments (setting FamilyViolenceLethality). One recorded before it was
+/// switched off can be kept or cleared, and no other given.</param>
 /// <param name="Points">What is still owed, and what follows from what is recorded. Nothing is refused for one.</param>
 /// <param name="Law">The state's law beside each question, by the number it had on the day of the report; null where none is on file.</param>
 public sealed record FamilyViolenceDto(

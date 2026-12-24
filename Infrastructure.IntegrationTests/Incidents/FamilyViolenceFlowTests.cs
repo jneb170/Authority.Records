@@ -277,11 +277,14 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
         Assert.Equal(["lethality"], CodesOf(await SaveAsync(incidentId, new("Yes", Victims: [Assessed(null)]))));
         Assert.Empty((await SaveAsync(incidentId, new("Yes", Victims: [Assessed("HighDanger")]))).Points);
 
-        // Switched off again, one already recorded is shown and stays.
+        // Switched off again, one already recorded is shown and stays, or is cleared; no other is taken.
         await SettingAsync(ConfigurationKeys.FamilyViolenceLethality, "Off");
         var read = await ReadAsync(incidentId);
-        Assert.True(read.AsksLethality);
+        Assert.False(read.AsksLethality);
         Assert.Equal("HighDanger", (await SaveAsync(incidentId, Input(read) with { ChildrenPresent = false })).Victims[0].Lethality);
+        Assert.Equal([("Victims[0].Lethality", "incident.family-violence.lethality")],
+            Failures(await RefusedAsync(incidentId, new("Yes", Victims: [Assessed("NotDone")]))));
+        Assert.Null((await SaveAsync(incidentId, new("Yes", Victims: [Assessed(null)]))).Victims[0].Lethality);
     }
 
     [Theory]
@@ -403,6 +406,16 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
         Assert.Equal(
             [new(victim, "Victim", 1, true), new(witness, "Witness", 1, false)],
             (await ReadAsync(incidentId)).People);
+
+        // Who else is on the report is for whoever may read its people, or save the section; the victims listed are in the read itself.
+        ActWith(new HashSet<string> { Permissions.IncidentRead });
+        Assert.Empty((await ReadAsync(incidentId)).People);
+        ActWith(new HashSet<string> { Permissions.IncidentRead, Permissions.RecordsRead });
+        Assert.Equal(2, (await ReadAsync(incidentId)).People.Count);
+        ActWith(null);
+        await SaveAsync(incidentId, new("Yes", Victims: [new(victim)]));
+        ActWith(new HashSet<string> { Permissions.IncidentRead });
+        Assert.Equal([new(victim, "Victim", 1, true)], (await ReadAsync(incidentId)).People);
     }
 
     private async Task<Guid> ArrestAsync(Guid incidentId, bool? familyViolence)

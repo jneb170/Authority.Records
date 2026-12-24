@@ -20,6 +20,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { focusAfterDialog, focusWhenPresent } from '../../components/focusAfterDialog';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { useContainHotkeys } from '../../layout/containHotkeys';
+import { useNow } from '../../time/useNow';
 import {
   ArrestPicklists,
   arrestCustodyQuery,
@@ -195,15 +196,7 @@ function Clocks({
   readAt: number;
   timeDisplayFormat: string;
 }) {
-  const [ticked, setNow] = useState(() => Date.now());
-  // No tick comes while nothing runs, so a clock that a save starts counts from its read, not from when the page opened.
-  const now = Math.max(ticked, readAt);
-  const runs = anyRuns(clocks);
-  useEffect(() => {
-    if (!runs) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 20_000);
-    return () => window.clearInterval(timer);
-  }, [runs]);
+  const now = useNow(readAt, anyRuns(clocks));
   const lines = clockLines(clocks, now, timeDisplayFormat, context);
   if (lines.length === 0) return null;
   return (

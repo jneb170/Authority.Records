@@ -183,9 +183,9 @@ export function typedFrom(record: FamilyViolence): TypedSection {
   };
 }
 
-/** The answer chosen. A section begun with a yes or a "may be" starts with the report's victims listed. */
+/** The answer chosen. A yes or a "may be" where there was none lists the report's victims, unless somebody is listed already. */
 export function withAnswer(record: FamilyViolence, typed: TypedSection, answer: string): TypedSection {
-  const begins = isConcern(answer) && !typed.answer && typed.listed.length === 0;
+  const begins = isConcern(answer) && !isConcern(typed.answer) && typed.listed.length === 0;
   return {
     ...typed,
     answer,
@@ -205,6 +205,15 @@ export const withVictim = (typed: TypedSection, id: string, change: Partial<Type
   ...typed,
   victims: { ...typed.victims, [id]: { ...victimOf(typed, id), ...change } },
 });
+
+/**
+ * The lethality results a victim can be given: all where the agency makes the assessments; elsewhere only the one recorded before they were
+ * switched off, to keep or clear; and none where nothing is asked.
+ */
+export const lethalityChoices = (record: FamilyViolence, id: string) => {
+  const kept = record.victims.find((v) => v.involvementId === id)?.lethality;
+  return record.choices.lethalityResults.filter((c) => record.asksLethality || c.code === kept);
+};
 
 /** The two questions that only one state's law asks can be answered; where no such law is on file, what is left is cleared. */
 export const asksStateLaw = (record: FamilyViolence) => record.law !== null;

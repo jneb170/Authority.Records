@@ -1,7 +1,7 @@
 // The family violence section with its API replaced: what it says of a report that owes it, what the form asks after each
 // answer, the whole section a save sends, and what happens to a save that is refused.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -235,6 +235,30 @@ describe('answering the section', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Clear the section' }));
     expect(await screen.findByText('The family violence section is cleared.')).toBeInTheDocument();
     expect(sent[0]).toMatchObject({ expectedVersion: 'v1', answer: null, victims: [] });
+  });
+});
+
+describe('a deadline that passes while the page is open', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('is past without another read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-06-15T06:09:50Z') });
+    stored = answeredSection({
+      points: [
+        {
+          code: 'foster-home',
+          state: 'due',
+          text: 'Tell the department.',
+          law: null,
+          involvementId: null,
+          dueAt: at('2026-06-15T01:10:00', '2026-06-15T06:10:00Z'),
+        },
+      ],
+    });
+    mount({ editing: false });
+    expect(await screen.findByText(/Due by/)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(40_000));
+    expect(screen.getByText(/Was due by/)).toBeInTheDocument();
   });
 });
 

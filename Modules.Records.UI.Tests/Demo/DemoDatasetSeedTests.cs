@@ -147,7 +147,16 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
             await (from link in db.IncidentChargeLinks.IgnoreQueryFilters() where link.IncidentId == report.Id
                    join charge in db.Charges.IgnoreQueryFilters() on link.ChargeId equals charge.Id
                    select charge.StatuteCitation).SingleAsync());
+        // No other has a sign of any kind (FamilyViolenceCall.IsSignaled): a relationship, a charge by its own statute, or an arrest's mark.
         Assert.All(incidents.Where(i => i.Id != report.Id), i => Assert.False(FamilyViolenceCall.IsSignaled(i, [], arrestMarked: false, StateProfile.Texas)));
+        var charges = await (from link in db.IncidentChargeLinks.IgnoreQueryFilters() where link.IncidentId != report.Id
+                             join charge in db.Charges.IgnoreQueryFilters() on link.ChargeId equals charge.Id
+                             select new { charge.State, charge.StatuteCode, charge.StatuteCitation }).ToListAsync();
+        Assert.NotEmpty(charges);
+        Assert.DoesNotContain(charges, c => FamilyViolenceCall.IsFamilyViolence(new StatuteSection(c.State, c.StatuteCode, c.StatuteCitation)));
+        Assert.False(await (from link in db.IncidentArrestLinks.IgnoreQueryFilters()
+                            join line in db.ArrestChargeLinks.IgnoreQueryFilters() on link.ArrestId equals line.ArrestId
+                            select line).AnyAsync(l => l.FamilyViolence == true));
     }
 
     [Fact]

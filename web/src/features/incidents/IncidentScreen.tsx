@@ -475,13 +475,12 @@ function IncidentEditor({
   // (roadmap 1.23, the owner's ruling on question 4): a NIBRS editor saves under the report's lock, which Save lets
   // go, and on an approved report Save ends the amendment, which closes a person's row being edited and stops the
   // Add form. The subform is saved or cancelled first.
-  const saveBlocked = nibrsDraft
-    ? 'Save or cancel the NIBRS entry first: saving the report ends your edit.'
-    : violenceDraft
-      ? 'Save or cancel the family violence section first: saving the report ends your edit.'
-      : incident.reviewStatus === 'Approved' && (personDraft || personEditDraft)
-        ? 'Save or cancel the person first: saving the report ends the amendment.'
-        : undefined;
+  const heldBy = nibrsDraft ? 'the NIBRS entry' : violenceDraft ? 'the family violence section' : undefined;
+  const saveBlocked = heldBy
+    ? `Save or cancel ${heldBy} first: saving the report ends your edit.`
+    : incident.reviewStatus === 'Approved' && (personDraft || personEditDraft)
+      ? 'Save or cancel the person first: saving the report ends the amendment.'
+      : undefined;
 
   const bindings = useShortcuts({
     // New starts a report on the React screen; leaving with unsaved changes asks first (the blocker below).
@@ -639,6 +638,7 @@ function IncidentEditor({
         incident={incident}
         actions={actions}
         pending={pending}
+        heldBy={heldBy}
         isSaving={sending}
         save={saveForTransition}
         onEditingEnded={async (a) => {

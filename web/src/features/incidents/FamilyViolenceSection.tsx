@@ -23,6 +23,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useContainHotkeys } from '../../layout/containHotkeys';
 import { asksWhich, happenedTwice, whichTimeOptions, type WhichTime } from '../../time/enteredTime';
+import { useNow } from '../../time/useNow';
 import { formatWallClock } from '../../time/wallClock';
 import { incidentKeys, type Incident } from './api';
 import {
@@ -36,6 +37,7 @@ import {
   familyViolenceQuery,
   isConcern,
   isInjury,
+  lethalityChoices,
   noTakesAway,
   personLabel,
   pointLabel,
@@ -221,11 +223,15 @@ function Points({
   readAt: number;
   clock: string;
 }) {
+  const now = useNow(
+    readAt,
+    record.points.some((p) => p.state === 'due' && p.dueAt !== null),
+  );
   if (record.points.length === 0) return null;
   return (
     <ul className={styles.points} aria-label="What is still owed, and what to know">
       {record.points.map((point) => {
-        const state = pointState(point, readAt, (t) => formatWallClock(t.at, t.zone, clock));
+        const state = pointState(point, now, (t) => formatWallClock(t.at, t.zone, clock));
         const person = record.people.find((p) => p.involvementId === point.involvementId);
         return (
           <li
@@ -313,7 +319,7 @@ function Facts({
                 {isInjury(v.injury ?? '') && (
                   <Fact label={victimLabels.injuriesPhotographed} value={answerText(v.injuriesPhotographed)} />
                 )}
-                {record.asksLethality && (
+                {(record.asksLethality || v.lethality) && (
                   <Fact label={victimLabels.lethality} value={choiceLabel(c.lethalityResults, v.lethality)} />
                 )}
               </>
@@ -594,11 +600,11 @@ function SectionForm({
               isReadOnly={conflict}
               error={errors[key('breathingImpeded')]}
             />
-            {base.asksLethality && (
+            {lethalityChoices(base, id).length > 0 && (
               <SelectField
                 id={fieldId(formId, key('lethality'))}
                 label={victimLabels.lethality}
-                options={[notRecorded, ...optionsOf(base.choices.lethalityResults)]}
+                options={[notRecorded, ...optionsOf(lethalityChoices(base, id))]}
                 selectedKey={v.lethality}
                 onSelectionChange={(value) => setVictim(id, 'lethality', value)}
                 error={errors[key('lethality')]}

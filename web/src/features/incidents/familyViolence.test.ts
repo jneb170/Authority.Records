@@ -15,6 +15,7 @@ import {
   withAnswer,
   withListed,
   withVictim,
+  lethalityChoices,
   type FamilyViolencePoint,
 } from './familyViolence';
 import { answeredSection, at, child, emptySection, harlow, witness } from './familyViolenceFixtures';
@@ -117,7 +118,10 @@ describe('who is listed', () => {
     expect(begun.listed).toEqual([harlow, child]);
     const without = withListed(record, begun, child, false);
     expect(withAnswer(record, without, 'Yes').listed).toEqual([harlow]);
-    expect(withAnswer(record, typedFrom(record), 'No').listed).toEqual([]);
+    const no = withAnswer(record, typedFrom(record), 'No');
+    expect(no.listed).toEqual([]);
+    // A "no" pressed or saved by mistake is no start: the yes after it lists them.
+    expect(withAnswer(record, no, 'Yes').listed).toEqual([harlow, child]);
   });
 
   it('keeps what was typed of a person taken off and put back, in the order of the report', () => {
@@ -127,6 +131,20 @@ describe('who is listed', () => {
     expect(typed.listed).toEqual([harlow, child, witness]);
     expect(toRequest(record, typed).victims?.[0]).toMatchObject({ breathingImpeded: true, injury: 'Visible' });
   });
+});
+
+it('offers a lethality result where the agency makes the assessments, and elsewhere only the one already recorded', () => {
+  const codes = (record: ReturnType<typeof answeredSection>, id: string) =>
+    lethalityChoices(record, id).map((c) => c.code);
+  expect(codes(answeredSection({ asksLethality: true }), child)).toEqual(['HighDanger', 'NotDone']);
+  const off = answeredSection();
+  expect(codes(off, harlow)).toEqual([]);
+  const kept = {
+    ...off,
+    victims: off.victims.map((v) => (v.involvementId === harlow ? { ...v, lethality: 'NotDone' } : v)),
+  };
+  expect(codes(kept, harlow)).toEqual(['NotDone']);
+  expect(codes(kept, child)).toEqual([]);
 });
 
 it('leaves out a victim taken off the report while the form is open, and takes that for no input', () => {
