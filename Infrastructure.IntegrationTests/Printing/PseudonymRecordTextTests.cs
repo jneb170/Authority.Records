@@ -448,6 +448,32 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         Assert.Contains(Rows(nameof(GetReleaseCopyQuery)), r => NamesPseudonym(r, report.PseudonymId));
     }
 
+    /// <summary>The incident's own street stays as it is on every screen, though a VIN in it makes it text on a release copy.</summary>
+    [Fact]
+    public async Task The_incidents_street_is_shown_whole_on_the_workbench_though_a_vin_in_it_makes_it_text()
+    {
+        var report = await ReportAsync();
+        var place = new LocationFactory().Create(JurisdictionId, "Pseudovictim St 1HGCM82633A004352", "Austin", streetNumber: "100");
+        await using (var db = CreateDb())
+        {
+            db.Locations.Add(place);
+            db.Entry(await db.Incidents.SingleAsync(i => i.Id == report.IncidentId)).Property(nameof(Incident.LocationId)).CurrentValue = place.Id;
+            await db.SaveChangesAsync();
+        }
+        await Send(new RebuildReadModelsCommand());
+        var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", null, null, ReleaseRequests.Media,
+            ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [report.IncidentId]));
+        var copyId = await Send(new CreateReleaseCopyCommand(request.Id, report.IncidentId, ReleaseCopies.Report));
+
+        ActWith(NonHolder);
+        var location = (await Send(new GetReleaseCopyQuery(copyId)))!.Sections.SelectMany(s => s.Elements).Single(e => e.Key == "incident.location");
+
+        Assert.True(location.IsFreeText);
+        Assert.Contains("Pseudovictim St", location.Value);
+        var span = Assert.Single(location.MandatorySpans);
+        Assert.Equal("1HGCM82633A004352", location.Value!.Substring(span.Start, span.Length));
+    }
+
     /// <summary>Roadmap 1.12: a place with no street is words somebody typed, which can name the victim, on the workbench and in another person's address.</summary>
     [Fact]
     public async Task A_place_described_by_the_victims_name_is_masked_for_a_preparer_without_the_permission()

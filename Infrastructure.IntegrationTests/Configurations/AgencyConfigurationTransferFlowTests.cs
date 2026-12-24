@@ -533,6 +533,86 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_an_import_takes_from_a_role_is_not_offered_back_as_gained_by_its_default(bool editedBefore)
+    {
+        // Roadmap 1.3R, R9: agency B never changed Officer, or changed it before its default gained anything and was given what
+        // it gained since by a change no editor saw the defaults for, so the role holds it.
+        var gained = RolePermissions.For(RoleNames.Officer)
+            .Except(RolePermissions.AsOfRoleEditor(RoleNames.Officer).Select(AgencyRole.PermissionOf)).ToList();
+        Assert.Contains(Permissions.FieldContactRead, gained);
+        _tenant.AgencyId = AgencyA;
+        var file = await ExportAsync(new AdminUser()) with
+        {
+            Roles = [new ExportedRole(RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Except(gained)])],
+        };
+        _tenant.AgencyId = AgencyB;
+        if (editedBefore)
+            await StoreEditedRoleAsync(RoleNames.Officer, without: Permissions.CitationWrite);
+
+        await ImportAsync(file, (await PreviewAsync(file, false)).BaseFingerprint, false);
+
+        await using var read = CreateContext();
+        var officer = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Officer);
+        Assert.DoesNotContain(Permissions.FieldContactRead, Modules.Records.Application.Roles.RoleGrants.Held(officer).Keys);
+        Assert.Empty(Modules.Records.Application.Roles.PendingDefaults.Of(RoleNames.Officer, officer));
+    }
+
+    /// <summary>A role of agency B with a row of its own: its default now less <paramref name="without"/>, last saved against no default.</summary>
+    private async Task StoreEditedRoleAsync(string role, string without)
+    {
+        await using var db = CreateContext();
+        var row = AgencyRole.Create(JurisdictionId, AgencyB, role);
+        var defaults = Modules.Records.Application.Roles.RoleGrants.StoredDefaults(role);
+        row.SetPermissions([.. defaults.Where(g => AgencyRole.PermissionOf(g) != without)], defaults);
+        Assert.Null(row.DefaultsSeen);
+        db.AgencyRoles.Add(row);
+        await db.SaveChangesAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_import_that_changes_a_role_the_importer_holds_says_so_on_its_row(bool editedBefore)
+    {
+        // Roadmap 1.3R, R24, as a save on the Roles screen does.
+        _tenant.AgencyId = AgencyA;
+        var own = await ExportAsync(new AdminUser()) with
+        {
+            Roles = [new ExportedRole(RoleNames.Admin, [.. RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.NameMerge)])],
+        };
+        _tenant.AgencyId = AgencyB;
+        if (editedBefore)
+            await StoreEditedRoleAsync(RoleNames.Admin, without: Permissions.NameWrite);
+
+        await ImportAsync(own, (await PreviewAsync(own, false)).BaseFingerprint, false);
+
+        await using var read = CreateContext();
+        Assert.Contains(await read.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AgencyId == AgencyB && a.RecordType == "Role").Select(a => a.Message).ToListAsync(),
+            m => m.StartsWith("Role Admin changed (changes the editor's own access)") && m.Contains("removed name.merge"));
+    }
+
+    [Fact]
+    public async Task An_import_does_not_switch_on_what_a_role_keeps_and_the_importer_does_not_hold()
+    {
+        // Agency B's role keeps evidence.custody without evidence.read, which grants nothing (1.3, D34); the file adds the read.
+        _tenant.AgencyId = AgencyA;
+        var file = await ExportAsync(new AdminUser()) with
+        {
+            Roles = [new ExportedRole(RoleNames.EvidenceTechnician, [.. RolePermissions.For(RoleNames.EvidenceTechnician)])],
+        };
+        _tenant.AgencyId = AgencyB;
+        await StoreEditedRoleAsync(RoleNames.EvidenceTechnician, without: Permissions.EvidenceRead);
+
+        var row = (await PreviewAsync(file, false)).Rows.Single(r => r.Section == ConfigurationSections.Roles && r.Key == RoleNames.EvidenceTechnician);
+
+        Assert.Equal(ImportRowKind.Refused, row.Kind);
+        Assert.Contains("evidence.custody", row.Reason);
+    }
+
     [Fact]
     public async Task A_grant_travels_with_its_scope_and_an_import_gives_no_scope_the_importer_cannot()
     {
@@ -562,6 +642,10 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         {
             var stored = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Officer);
             Assert.Contains("incident.read@unit", stored.EffectiveGrants(RolePermissions.For(RoleNames.Officer)));
+            // The importer holds Admin, not Officer: nothing of their own changed (1.3R, R24).
+            Assert.DoesNotContain(await read.AuditLogReadModels.IgnoreQueryFilters()
+                .Where(a => a.AgencyId == AgencyB && a.RecordType == "Role").Select(a => a.Message).ToListAsync(),
+                m => m.Contains("own access"));
         }
 
         // A scope a permission does not take, or one that cannot be read, is refused by name.

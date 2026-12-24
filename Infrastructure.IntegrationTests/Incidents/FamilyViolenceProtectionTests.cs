@@ -176,6 +176,7 @@ public sealed class FamilyViolenceProtectionTests : FamilyViolenceHarness
 
         var shown = await ReadAsync(incidentId);
         Assert.Empty(shown.Victims);
+        Assert.Equal([other], shown.People.Select(p => p.InvolvementId));
         Assert.DoesNotContain(shown.Points, p => p.InvolvementId == victim);
         // Nor told that a victim with a family relationship is missing here, which would say that there is one.
         Assert.DoesNotContain(FamilyViolencePoints.Unlisted, CodesOf(shown));

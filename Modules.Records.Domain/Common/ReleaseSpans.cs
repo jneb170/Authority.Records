@@ -46,8 +46,9 @@ public sealed record ProtectedTerm(
 /// <summary>
 /// Finds what a release copy must withhold from a free text whatever the clerk decides (D15): every whole-word,
 /// case-insensitive occurrence of a protected person's recorded names, aliases, full name, street line and phone; every
-/// recorded licence, ID, plate and social security number of anyone on the record; and the patterns of social security
-/// numbers, e-mail addresses (Texas: Gov't Code 552.137) and card numbers passing the Luhn check (552.136). It errs
+/// recorded licence, ID and social security number of anyone on the record, and every plate and VIN of a vehicle on it (Texas:
+/// Gov't Code 552.130); and the patterns of social security numbers, e-mail addresses (552.137), card numbers passing the Luhn
+/// check (552.136) and VINs passing their check digit. It errs
 /// toward withholding: a suspect who shares a victim's first name is withheld too. It cannot find nicknames,
 /// misspellings, relatives or a description that identifies a child; the clerk's review confirmation says so.
 /// </summary>
@@ -57,13 +58,17 @@ public static class ReleaseSpanFinder
 
     private static readonly Regex SocialSecurityPattern = new(@"(?<!\d)\d{3}[- .]{0,2}\d{2}[- .]{0,2}\d{4}(?!\d)", RegexOptions.CultureInvariant, Timeout);
     private static readonly Regex EmailPattern = new(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}", RegexOptions.CultureInvariant, Timeout);
+    // 17 characters without I, O or Q, run together or with hyphens, also right behind "VIN"; some barcodes put an I before them.
+    // NormalizeVin and the check digit decide.
+    private static readonly Regex VinPattern = new(@"(?<=(?<![A-Za-z0-9])(?:VIN)?)I?[A-HJ-NPR-Z0-9](?:[\p{Pd}\p{Cf}]?[A-HJ-NPR-Z0-9]){16}(?![A-Za-z0-9])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     // A run of digits with up to two spaces, hyphens or dots between them; card numbers are looked for inside it (CardSpans).
     private static readonly Regex DigitRun = new(@"(?<!\d)\d(?:[ .\-]{0,2}\d)*(?!\d)", RegexOptions.CultureInvariant, Timeout);
 
     /// <param name="identifiers">
-    /// Recorded licence, state ID, plate and social security numbers of anyone on the record, each with its kind
-    /// (<see cref="ReleaseSpanKind.LicenceOrPlate"/> or <see cref="ReleaseSpanKind.SocialSecurity"/>), so the copy cites
-    /// the right section for each.
+    /// Recorded licence, state ID and social security numbers of anyone on the record, and the plates and VINs of its vehicles, each with
+    /// its kind (<see cref="ReleaseSpanKind.LicenceOrId"/>, <see cref="ReleaseSpanKind.SocialSecurity"/> or
+    /// <see cref="ReleaseSpanKind.VehicleNumber"/>), so it is looked for as it is written and the copy cites the right section for it.
     /// </param>
     public static IReadOnlyList<ReleaseSpan> Find(
         string text, StateProfile state, IEnumerable<ProtectedTerm> protectedTerms, IEnumerable<(string Value, ReleaseSpanKind Kind)> identifiers)
@@ -84,11 +89,10 @@ public static class ReleaseSpanFinder
         foreach (var (identifier, kind) in identifiers.Where(i => !string.IsNullOrWhiteSpace(i.Value))
                      .DistinctBy(i => (i.Value.Trim().ToUpperInvariant(), i.Kind)))
         {
-            if (CharactersPattern(identifier) is not { } pattern)
-                continue;
-            var code = ReleaseReasons.IdentifierFor(state, kind is ReleaseSpanKind.SocialSecurity ? kind : ReleaseSpanKind.LicenceOrPlate).Code;
-            foreach (Match m in pattern.Matches(search))
-                found.Add(new ReleaseSpan(m.Index, m.Length, code, null, Mandatory: true));
+            var code = ReleaseReasons.IdentifierFor(state, kind is ReleaseSpanKind.SocialSecurity or ReleaseSpanKind.VehicleNumber ? kind : ReleaseSpanKind.LicenceOrId).Code;
+            foreach (var pattern in IdentifierPatterns(identifier, kind))
+                foreach (Match m in pattern.Matches(search))
+                    found.Add(new ReleaseSpan(m.Index, m.Length, code, null, Mandatory: true));
         }
 
         var ssnCode = ReleaseReasons.IdentifierFor(state, ReleaseSpanKind.SocialSecurity).Code;
@@ -99,6 +103,9 @@ public static class ReleaseSpanFinder
         foreach (Match m in EmailPattern.Matches(text))
             found.Add(new ReleaseSpan(m.Index, m.Length, emailCode, null, Mandatory: true));
 
+        var vinCode = ReleaseReasons.IdentifierFor(state, ReleaseSpanKind.VehicleNumber).Code;
+        found.AddRange(Vins(text).Select(vin => new ReleaseSpan(vin.Index, vin.Length, vinCode, null, Mandatory: true)));
+
         var cardCode = ReleaseReasons.IdentifierFor(state, ReleaseSpanKind.Card).Code;
         foreach (Match m in DigitRun.Matches(text))
             foreach (var (start, length) in CardSpans(m))
@@ -106,6 +113,21 @@ public static class ReleaseSpanFinder
 
         return Merge(found);
     }
+
+    /// <summary>
+    /// The text has one of the recorded numbers in it, or a VIN: it is no plain value then, whatever it reads as. The other patterns do not
+    /// count, since a ZIP code of nine digits looks like a social security number.
+    /// </summary>
+    public static bool HoldsNumber(string text, IEnumerable<(string Value, ReleaseSpanKind Kind)> identifiers) =>
+        Vins(text).Any() || identifiers.Where(i => !string.IsNullOrWhiteSpace(i.Value)).Any(i => IdentifierPatterns(i.Value, i.Kind).Any(p => p.IsMatch(text)));
+
+    private static IEnumerable<Regex> IdentifierPatterns(string identifier, ReleaseSpanKind kind) =>
+        kind is ReleaseSpanKind.VehicleNumber ? VehicleNumberPatterns(identifier).Concat(NamedPlatePatterns(identifier))
+        : CharactersPattern(identifier) is { } characters ? [characters] : [];
+
+    /// <summary>The VINs in the text that pass their check digit, with a letter in them, as nearly every VIN has and another long number has not.</summary>
+    private static IEnumerable<Match> Vins(string text) =>
+        VinPattern.Matches(text).Where(run => VehicleNumbers.NormalizeVin(run.Value) is { } vin && vin.Any(char.IsAsciiLetter) && VehicleNumbers.IsConforming(vin));
 
     /// <summary>
     /// Spans in order with no overlaps: overlapping or touching spans become one, which keeps a mandatory span's reason
@@ -351,29 +373,64 @@ public static class ReleaseSpanFinder
         }
     }
 
-    /// <summary>A licence, ID, plate or social security number by its letters and digits, any case, with spaces, hyphens, dots or slashes between them.</summary>
-    private static Regex? CharactersPattern(string value)
+    /// <summary>
+    /// What may stand between two characters of a number: a space, a hyphen, dash or minus of any kind (a word processor's among them), a
+    /// character nobody sees (\p{Cf}), a dot, a slash, an underscore, or the star or bullet typed for the emblem on a plate.
+    /// </summary>
+    private const string Separator = @"[\s\p{Pd}\p{Cf}\u2212./_*\u00B7\u2022]";
+
+    private static readonly string AnyState = string.Join('|', UsStates.All.Select(s => s.Code));
+
+    /// <summary>What a vehicle's number may be run into: "VIN1HG...", "LPABC1234", or the state in front of a plate ("TXABC1234").</summary>
+    private static readonly string VehicleLead = $"VIN|LP|LIC|TAG|PLATE|{AnyState}";
+
+    /// <summary>
+    /// A licence, ID or social security number, or a vehicle's, by its letters and digits, any case, with what <see cref="Separator"/> says
+    /// between them and no other letter or digit before or after; a vehicle's can also be run into its <see cref="VehicleLead"/> or state.
+    /// </summary>
+    private static Regex? CharactersPattern(string value, bool ofVehicle = false)
     {
         var chars = value.Where(char.IsAsciiLetterOrDigit).ToArray();
         if (chars.Length < 4)
             return null;
-        var body = string.Join(@"[\s\-\./]*", chars.Select(c => Regex.Escape(c.ToString())));
-        return new Regex($@"(?<![A-Za-z0-9]){body}(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+        var body = string.Join($"{Separator}*", chars);
+        const string Before = "(?<![A-Za-z0-9])";
+        const string After = "(?![A-Za-z0-9])";
+        // The lead is looked for once the number is found: in front of it, it would be tried at every character of the text.
+        return new Regex(ofVehicle ? $"{body}(?=(?:{AnyState})?{After})(?<={Before}(?:{VehicleLead})?{body})" : Before + body + After,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     }
 
     /// <summary>
-    /// A vehicle's number as <see cref="CharactersPattern"/> finds it ("ABC-1234", "abc 1234"). One of letters alone (a personal plate,
+    /// A vehicle's number as <see cref="CharactersPattern"/> finds it ("ABC-1234", "abc 1234", "TXABC1234", "ABC1234TX"). One of letters alone (a personal plate,
     /// HOPE) is also a word, so it is found only as a plate is written: in capitals, with nothing between them. Nothing for a number of
     /// fewer than four characters, which would match too much else.
     /// </summary>
     public static IEnumerable<Regex> VehicleNumberPatterns(string value)
     {
-        if (CharactersPattern(value) is not { } pattern)
+        if (CharactersPattern(value, ofVehicle: true) is not { } pattern)
             yield break;
         yield return value.Any(char.IsAsciiDigit)
             ? pattern
             : new Regex($@"(?<![A-Za-z0-9]){new string(value.Where(char.IsAsciiLetter).ToArray()).ToUpperInvariant()}(?![A-Za-z0-9])",
                 RegexOptions.CultureInvariant, Timeout);
+    }
+
+    /// <summary>
+    /// A plate that <see cref="VehicleNumberPatterns"/> cannot look for everywhere, since it is also a word (HOPE) or too short ("4U2"): in
+    /// any case, where the text says that it is a plate ("plate number hope", "TX L/P 4U2", "TXLP 4U2"), within three words before it. One of letters
+    /// alone also in capitals with a space or a hyphen in it ("BIG DOG"). Nothing for a plate of fewer than
+    /// <see cref="VehicleNumbers.MinimumPlateMatchLength"/> characters, or for any other number.
+    /// </summary>
+    private static IEnumerable<Regex> NamedPlatePatterns(string value)
+    {
+        var chars = value.Where(char.IsAsciiLetterOrDigit).Select(char.ToUpperInvariant).ToArray();
+        if (chars.Length < VehicleNumbers.MinimumPlateMatchLength || (chars.Length >= 4 && chars.Any(char.IsAsciiDigit)))
+            yield break;
+        var said = $@"(?<=(?<![\p{{L}}\p{{N}}])(?:plates?|tags?|licen[sc]e|lic|(?:{AnyState})?l[./]?pn?|registration|reg)(?:[^\p{{L}}\p{{N}}]+[\p{{L}}\p{{N}}]+){{0,3}}[^\p{{L}}\p{{N}}]+)";
+        yield return new Regex($@"{said}{string.Join($"{Separator}*", chars)}(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+        if (chars.Length >= 4)
+            yield return new Regex($@"(?<![A-Za-z0-9]){string.Join($"{Separator}?", chars)}(?![A-Za-z0-9])", RegexOptions.CultureInvariant, Timeout);
     }
 
     /// <summary>
