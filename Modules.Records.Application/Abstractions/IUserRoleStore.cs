@@ -107,6 +107,25 @@ public sealed record UserRoleAccount(
     }
 
     /// <summary>
+    /// Every way the account holds a role in <paramref name="agencyId"/> on <paramref name="from"/> or any later day, with its days:
+    /// its standing roles, then what is assigned to it there, by role and then day. A role held both ways is there twice. None in an
+    /// agency it does not belong to; for a list of who holds what, for how long (1.3 PR 7's reviews).
+    /// </summary>
+    public IReadOnlyList<HeldRole> HoldingsFrom(Guid agencyId, DateOnly from)
+    {
+        if (agencyId == Guid.Empty)
+            return [.. Roles.Select(HeldRole.Standing)];
+        return !Agencies.Contains(agencyId)
+            ? []
+            : [
+                .. Roles.Select(HeldRole.Standing),
+                .. Assignments.Where(a => a.AgencyId == agencyId && a.LastsUntil(from))
+                    .OrderBy(a => a.Role, StringComparer.Ordinal).ThenBy(a => a.StartsOn)
+                    .Select(a => new HeldRole(a.Role, a.StartsOn, a.EndsOn)),
+            ];
+    }
+
+    /// <summary>
     /// <paramref name="from"/>, and each later day up to <paramref name="to"/> (for good when null) on which the roles the account
     /// holds in <paramref name="agencyId"/> may change: an assignment there starts, or ended the day before. A rule that holds on
     /// each of these holds on every day between them.
@@ -122,13 +141,6 @@ public sealed record UserRoleAccount(
 
     /// <summary>Whether <paramref name="role"/>, spelled exactly, is among <see cref="RolesIn"/> <paramref name="agencyId"/> on <paramref name="on"/>.</summary>
     public bool IsInRole(Guid agencyId, string role, DateOnly on) => RolesIn(agencyId, on).Contains(role, StringComparer.Ordinal);
-
-    /// <summary>
-    /// Whether <paramref name="role"/> is a standing role of the account in <paramref name="agencyId"/>, whatever is assigned to
-    /// it: what the last-administrator rule counts until it follows dates (<c>LastAdministratorRule</c>).
-    /// </summary>
-    public bool IsInStandingRole(Guid agencyId, string role) =>
-        (agencyId == Guid.Empty || Agencies.Contains(agencyId)) && Roles.Contains(role, StringComparer.Ordinal);
 
     private IReadOnlyList<string> Held(Guid agencyId, Func<AssignedRole, bool> counts)
     {
@@ -154,4 +166,20 @@ public sealed record AssignedRole(Guid AgencyId, string Role, DateOnly StartsOn,
 
     /// <summary>Whether it has not ended before <paramref name="day"/>: that day or a later one is one of its days.</summary>
     public bool LastsUntil(DateOnly day) => EndsOn is null || EndsOn >= day;
+}
+
+/// <summary>
+/// One way somebody holds a role in an agency: as a standing role, with no <paramref name="StartsOn"/>, on every day; or assigned from
+/// <paramref name="StartsOn"/> to <paramref name="EndsOn"/>, its last day, for good when null. Agency-local days.
+/// </summary>
+public sealed record HeldRole(string Role, DateOnly? StartsOn, DateOnly? EndsOn)
+{
+    /// <summary>Held as a standing role.</summary>
+    public static HeldRole Standing(string role) => new(role, null, null);
+
+    /// <summary>Whether <paramref name="day"/> is one of its days.</summary>
+    public bool Covers(DateOnly day) => (StartsOn is null || StartsOn <= day) && (EndsOn is null || day <= EndsOn);
+
+    /// <summary>Whether it starts after <paramref name="day"/>.</summary>
+    public bool StartsAfter(DateOnly day) => StartsOn > day;
 }

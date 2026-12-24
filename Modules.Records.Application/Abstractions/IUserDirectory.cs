@@ -30,6 +30,14 @@ public interface IUserDirectory
 /// The account's jurisdiction; null when the source does not say. A session works only in agencies of the account's own
 /// jurisdiction, so a member from another one (a membership only a Super user can give) cannot work in the agency.
 /// </param>
+/// <param name="Holdings">
+/// Every way they hold an active role of the agency today or on a later day (<see cref="IUserAgencyRoles.HoldingsNowOrLater"/>): those of
+/// today are <paramref name="Roles"/>. Null when the source does not say, for <see cref="HeldFromToday"/>.
+/// </param>
 public sealed record AgencyUserDto(
     Guid UserId, string DisplayName, string? Email, bool IsActive, IReadOnlyList<string> Roles, bool HasName = true, bool HasHomeAgency = true,
-    Guid? JurisdictionId = null);
+    Guid? JurisdictionId = null, IReadOnlyList<HeldRole>? Holdings = null)
+{
+    /// <summary>The ways they hold a role today or on a later day, with the days of each: <see cref="Roles"/>, standing, when the source gives no days.</summary>
+    public IReadOnlyList<HeldRole> HeldFromToday => Holdings ?? [.. Roles.Select(HeldRole.Standing)];
+}

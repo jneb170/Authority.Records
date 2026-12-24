@@ -1,6 +1,7 @@
 using Infrastructure.IntegrationTests.Identity;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 using FluentValidation;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Organization.Commands;
@@ -66,9 +67,9 @@ public sealed class AssignmentCommandsTests : OrganizationHarness
 
         var assignment = await AssignAsync(OfficerA, patrol, Today.AddDays(-5));
         Assert.Equal("assignment.dates", (await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new EndAssignmentCommand(assignment, Today.AddDays(-6))))).Code);
+            EndAssignmentAsync(assignment, Today.AddDays(-6)))).Code);
 
-        await Send(new EndAssignmentCommand(assignment, Today.AddDays(2)));
+        await EndAssignmentAsync(assignment, Today.AddDays(2));
         Assert.Equal(Today.AddDays(2), Assert.Single(await Send(new GetUserAssignmentsQuery(OfficerA))).EndsOn);
     }
 
@@ -79,7 +80,7 @@ public sealed class AssignmentCommandsTests : OrganizationHarness
         var past = await AssignAsync(OfficerA, patrol, Today.AddDays(-30), Today.AddDays(-10));
 
         Assert.Equal("assignment.ended", (await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new EndAssignmentCommand(past, Today.AddDays(5))))).Code);
+            EndAssignmentAsync(past, Today.AddDays(5)))).Code);
         Assert.Equal(Today.AddDays(-10), Assert.Single(await Send(new GetUserAssignmentsQuery(OfficerA))).EndsOn);
     }
 
@@ -90,9 +91,9 @@ public sealed class AssignmentCommandsTests : OrganizationHarness
         var started = await AssignAsync(OfficerA, patrol, Today.AddDays(-1));
         var future = await AssignAsync(OfficerA, patrol, Today.AddDays(3), kind: AssignmentKind.Temporary);
 
-        Assert.Equal("assignment.started", (await Assert.ThrowsAsync<DomainException>(() => Send(new CancelAssignmentCommand(started)))).Code);
+        Assert.Equal("assignment.started", (await Assert.ThrowsAsync<DomainException>(() => CancelAssignmentAsync(started))).Code);
 
-        await Send(new CancelAssignmentCommand(future));
+        await CancelAssignmentAsync(future);
 
         var history = await Send(new GetUserAssignmentsQuery(OfficerA));
         Assert.Equal(2, history.Count);
@@ -113,7 +114,7 @@ public sealed class AssignmentCommandsTests : OrganizationHarness
         var mistaken = await AssignAsync(OfficerA, internalAffairs, Today, kind: AssignmentKind.Temporary);
 
         AsAdminA();
-        await Send(new CancelAssignmentCommand(mistaken));
+        await CancelAssignmentAsync(mistaken);
 
         var stored = Assert.Single(await Send(new GetUserAssignmentsQuery(OfficerA)));
         Assert.Equal((true, false), (stored.IsCancelled, stored.IsCurrent));
@@ -126,7 +127,7 @@ public sealed class AssignmentCommandsTests : OrganizationHarness
         var traffic = await CreateUnitAsync("Traffic");
         var first = await AssignAsync(OfficerA, patrol, Today.AddDays(-100));
 
-        await Send(new EndAssignmentCommand(first, Today));
+        await EndAssignmentAsync(first, Today);
         var second = await AssignAsync(OfficerA, traffic, Today.AddDays(1));
 
         var history = await Send(new GetUserAssignmentsQuery(OfficerA));
@@ -161,8 +162,8 @@ public sealed class AssignmentCommandsTests : OrganizationHarness
         var future = await Send(new AssignUserCommand(AdminA, patrol, AssignmentPosition.Supervisor, AssignmentKind.Temporary, null, Today.AddDays(5), null));
 
         AsAdminA();
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new EndAssignmentCommand(current, Today)));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new CancelAssignmentCommand(future)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => EndAssignmentAsync(current, Today));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CancelAssignmentAsync(future));
         Assert.All(await Send(new GetUserAssignmentsQuery(AdminA)), a => Assert.False(a.IsCancelled));
         Assert.All(await Send(new GetUserAssignmentsQuery(AdminA)), a => Assert.Null(a.EndsOn));
     }
@@ -206,12 +207,72 @@ public sealed class AssignmentCommandsTests : OrganizationHarness
 
         ActAs(AdminB, AgencyB, RoleNames.Admin);
         Assert.Equal("Assignment record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new EndAssignmentCommand(assignment, Today.AddDays(6))))).Message);
+            EndAssignmentAsync(assignment, Today.AddDays(6)))).Message);
         Assert.Equal("Assignment record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new CancelAssignmentCommand(assignment)))).Message);
+            CancelAssignmentAsync(assignment))).Message);
         Assert.Empty(await Send(new GetUserAssignmentsQuery(OfficerA)));
         Assert.Equal("Assignment record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new CancelAssignmentCommand(Guid.NewGuid())))).Message);
+            CancelAssignmentAsync(Guid.NewGuid()))).Message);
+    }
+
+    [Fact]
+    public async Task An_assignment_changed_since_it_was_read_is_neither_ended_nor_cancelled()
+    {
+        // The owner's ruling of 13 December (1.3R): two administrators with the same person open don't undo each other.
+        var patrol = await CreateUnitAsync("Patrol");
+        var current = await AssignAsync(OfficerA, patrol, Today.AddDays(-3));
+        var coming = await AssignAsync(OfficerA, patrol, Today.AddDays(5), kind: AssignmentKind.Temporary);
+        var read = await Send(new GetUserAssignmentsQuery(OfficerA));
+        var version = Assert.Single(read.Select(a => a.Version).Distinct());
+
+        await Send(new EndAssignmentCommand(current, Today.AddDays(10), version));
+
+        async Task RefusedAsync(IRequest change)
+        {
+            var refused = await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(change));
+            Assert.StartsWith("Someone else changed this person's assignments since you read them.", refused.Message);
+        }
+        await RefusedAsync(new EndAssignmentCommand(current, Today.AddDays(2), version));
+        await RefusedAsync(new CancelAssignmentCommand(coming, version));
+
+        var now = await Send(new GetUserAssignmentsQuery(OfficerA));
+        Assert.Equal(Today.AddDays(10), now.Single(a => a.Id == current).EndsOn);
+        Assert.False(now.Single(a => a.Id == coming).IsCancelled);
+
+        // Read again, it is changed; another person's changes in between are no matter.
+        await AssignAsync(OfficerA2, patrol, Today);
+        await Send(new CancelAssignmentCommand(coming, now[0].Version));
+        Assert.True((await Send(new GetUserAssignmentsQuery(OfficerA))).Single(a => a.Id == coming).IsCancelled);
+    }
+
+    [Fact]
+    public async Task Personnel_gives_the_nearest_end_of_a_unit_assignment_and_of_a_role()
+    {
+        // The owner's ruling of 9 December (1.3R): what is about to end is seen on the list.
+        var patrol = await CreateUnitAsync("Patrol");
+        await AssignAsync(OfficerA, patrol, Today.AddDays(-30), Today.AddDays(-1)); // over
+        await AssignAsync(OfficerA, patrol, Today, Today.AddDays(20));
+        await AssignAsync(OfficerA, patrol, Today.AddDays(2), Today.AddDays(9), AssignmentKind.Temporary); // still to start, ends first
+        var cancelled = await AssignAsync(OfficerA, patrol, Today.AddDays(1), Today.AddDays(3), AssignmentKind.Temporary);
+        await CancelAssignmentAsync(cancelled);
+        await AssignAsync(OfficerA2, patrol, Today); // for good
+        Directory.Hold(OfficerA2, Today, HeldRole.Standing(RoleNames.Officer),
+            new HeldRole(RoleNames.Supervisor, Today, Today.AddDays(6)), new HeldRole(RoleNames.Records, Today.AddDays(1), Today.AddDays(4)));
+
+        var people = (await Send(new GetPersonnelQuery())).ToDictionary(p => p.UserId);
+
+        Assert.Equal((Today.AddDays(9), (DateOnly?)null), (people[OfficerA].UnitEndsOn, people[OfficerA].RoleEndsOn));
+        Assert.Equal(((DateOnly?)null, Today.AddDays(4)), (people[OfficerA2].UnitEndsOn, people[OfficerA2].RoleEndsOn));
+        Assert.Equal(((DateOnly?)null, (DateOnly?)null), (people[OfficerA3].UnitEndsOn, people[OfficerA3].RoleEndsOn));
+
+        // Who holds what, and until when, is for a holder of admin.users alone, as their roles are.
+        var supervisor = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Supervisor);
+        await Send(RoleSaves.Of(RoleNames.Supervisor, [.. supervisor.Permissions, Permissions.AdminOrg], supervisor.Version));
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        people = (await Send(new GetPersonnelQuery())).ToDictionary(p => p.UserId);
+        Assert.Equal(Today.AddDays(9), people[OfficerA].UnitEndsOn);
+        Assert.Null(people[OfficerA2].RoleEndsOn);
+        Assert.Empty(people[OfficerA2].Roles);
     }
 
     [Fact]
@@ -305,8 +366,8 @@ public sealed class AssignmentCommandsTests : OrganizationHarness
         ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new AssignUserCommand(OfficerA2, patrol, AssignmentPosition.Member, AssignmentKind.Primary, null, Today, null)));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new EndAssignmentCommand(assignment, Today.AddDays(4))));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new CancelAssignmentCommand(assignment)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => EndAssignmentAsync(assignment, Today.AddDays(4)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CancelAssignmentAsync(assignment));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetPersonnelQuery()));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetUserAssignmentsQuery(OfficerA)));
         Assert.False(CurrentUserHas(Permissions.AdminOrg));

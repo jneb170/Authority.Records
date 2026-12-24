@@ -3,6 +3,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Validators;
@@ -55,16 +56,18 @@ public sealed class ResetAgencySettingHandler : IRequestHandler<ResetAgencySetti
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
     private readonly IAgencyModules? _modules;
+    private readonly LastAdministratorRule? _administrators;
 
     public ResetAgencySettingHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
+        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null, LastAdministratorRule? administrators = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
         _currentUser = currentUser;
         _modules = modules;
+        _administrators = administrators;
     }
 
     public async Task Handle(ResetAgencySettingCommand request, CancellationToken cancellationToken)
@@ -72,7 +75,8 @@ public sealed class ResetAgencySettingHandler : IRequestHandler<ResetAgencySetti
         SetAgencyConfigurationHandler.EnsureMayChange(SettingsCatalog.Get(request.Key), _currentUser);
 
         var agencyId = _tenantProvider.GetAgencyId();
-        using var serialized = await SetAgencyConfigurationHandler.SerializeMoveAsync(SettingsCatalog.Get(request.Key), cancellationToken);
+        await using var serialized = await SetAgencyConfigurationHandler.SerializeMoveAsync(
+            SettingsCatalog.Get(request.Key), _administrators, agencyId, cancellationToken);
         var confirmed = await SetAgencyConfigurationHandler.EnsureMayResetAsync(
             _dbContext, SettingsCatalog.Get(request.Key), _currentUser, _agencyRoles, _modules, agencyId, request.ConfirmRestrictedAccess, cancellationToken);
         // Roadmap 1.11, D27: going back to a looser default waits like any other loosening.

@@ -196,7 +196,7 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
 
         AsAdminA();
         var assignment = (await Send(new Modules.Records.Application.Organization.Queries.GetUserAssignmentsQuery(OfficerA2))).Single().Id;
-        await Send(new EndAssignmentCommand(assignment, Today.AddDays(-1)));
+        await EndAssignmentAsync(assignment, Today.AddDays(-1));
 
         Assert.False(Holds(OfficerA2, RoleNames.Officer, Permissions.ArrestRead));
     }
