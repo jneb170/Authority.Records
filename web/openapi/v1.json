@@ -58293,7 +58293,7 @@
     },
     "/api/v1/agencies/{agencyId}/roles/{role}/reset": {
       "post": {
-        "description": "For a permission no role of the agency still holds, which nobody in the agency can give back (D37). The role then follows the default, scopes included, and gets permissions later added to it. No body: whatever the role holds now is replaced. Needs super.jurisdictions (the Super role), which no agency role holds. 404 for an agency that is not there; 400 for a role that is not one of the agency roles; 422, role-retired, for a role the agency retired (it grants nothing; the agency reinstates it). Answers the role's new version.",
+        "description": "For a permission no role of the agency still holds, which nobody in the agency can give back (D37). The role then follows the default, scopes included, and gets permissions later added to it. No body: whatever the role holds now is replaced, unless that would leave the agency with no administrator on a day (409, last-administrator, with date, the first such day). Needs super.jurisdictions (the Super role), which no agency role holds. 404 for an agency that is not there; 400 for a role that is not one of the agency roles; 422, role-retired, for a role the agency retired (it grants nothing; the agency reinstates it). Answers the role's new version.",
         "parameters": [
           {
             "in": "path",
@@ -87369,7 +87369,7 @@
     },
     "/api/v1/role-assignments/{id}": {
       "delete": {
-        "description": "It stays in the history as cancelled. Cancelled on the day it starts, the person signs in again. 422 for a role that started before today (revoke it or end it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
+        "description": "It stays in the history as cancelled. Cancelled on the day it starts, the person signs in again. 422 for a role that started before today (revoke it or end it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again; 409, last-administrator, when it would leave the agency with no administrator on a day, today or later, on which it has one: date is the first such day. 404 for an assignment that is not of this agency, or of a person you don't manage.",
         "parameters": [
           {
             "in": "path",
@@ -87403,7 +87403,7 @@
     },
     "/api/v1/role-assignments/{id}/end": {
       "post": {
-        "description": "endsOn is today or later and no later than its last day now: to give a role for longer, give it again from the day after, which is checked again. 422 for a day it can't end on, and for a role that is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
+        "description": "endsOn is today or later and no later than its last day now: to give a role for longer, give it again from the day after, which is checked again. 422 for a day it can't end on, and for a role that is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again; 409, last-administrator, when it would leave the agency with no administrator on a day, today or later, on which it has one: date is the first such day. 404 for an assignment that is not of this agency, or of a person you don't manage.",
         "parameters": [
           {
             "in": "path",
@@ -87445,7 +87445,7 @@
     },
     "/api/v1/role-assignments/{id}/revoke": {
       "post": {
-        "description": "It grants nothing from then on, and the person signs in again. 422 for a role that has not started (cancel it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
+        "description": "It grants nothing from then on, and the person signs in again. 422 for a role that has not started (cancel it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again; 409, last-administrator, when it would leave the agency with no administrator on a day, today or later, on which it has one: date is the first such day. 404 for an assignment that is not of this agency, or of a person you don't manage.",
         "parameters": [
           {
             "in": "path",
@@ -87716,7 +87716,7 @@
     },
     "/api/v1/roles/{role}/grants": {
       "put": {
-        "description": "Each grant is a permission and a scope. You may give a role only permissions you hold, at a scope no wider than you hold them (403, forbidden, naming them); removing a permission or narrowing its scope is always allowed. A scope a permission does not take is refused (400). On a default role, grants equal to the default reset it (a custom role always keeps its own list). Answers the role's new version; a change based on an old version is refused (422, refused): reload and try again. Giving or widening a restricted-access permission, or one of a module limited to units, needs confirmRestrictedAccess: true (otherwise 422, confirmation-required, naming them in permissions). 404 for a key the agency does not have; 422, role-retired, for a retired role.",
+        "description": "Each grant is a permission and a scope. You may give a role only permissions you hold, at a scope no wider than you hold them (403, forbidden, naming them); removing a permission or narrowing its scope is always allowed, except when it would leave the agency with no administrator on a day (409, last-administrator, with date, the first such day). A scope a permission does not take is refused (400). On a default role, grants equal to the default reset it (a custom role always keeps its own list). Answers the role's new version; a change based on an old version is refused (422, refused): reload and try again. Giving or widening a restricted-access permission, or one of a module limited to units, needs confirmRestrictedAccess: true (otherwise 422, confirmation-required, naming them in permissions). 404 for a key the agency does not have; 422, role-retired, for a retired role.",
         "parameters": [
           {
             "in": "path",
@@ -87837,7 +87837,7 @@
     },
     "/api/v1/roles/{role}/reset": {
       "post": {
-        "description": "A default role then follows the default, scopes included, and gets permissions later added to it; a custom role is given its basedOn default's grants as they are now, and still does not follow it. A reset grants whatever it adds or widens, so you must hold that yourself (403, forbidden), and restricted access it gives needs confirmRestrictedAccess: true (422, confirmation-required). 404 for a key the agency does not have; 422, role-retired, for a retired role. Answers the role's new version.",
+        "description": "A default role then follows the default, scopes included, and gets permissions later added to it; a custom role is given its basedOn default's grants as they are now, and still does not follow it. A reset grants whatever it adds or widens, so you must hold that yourself (403, forbidden), and restricted access it gives needs confirmRestrictedAccess: true (422, confirmation-required). Refused when it would leave the agency with no administrator on a day (409, last-administrator, with date, the first such day). 404 for a key the agency does not have; 422, role-retired, for a retired role. Answers the role's new version.",
         "parameters": [
           {
             "in": "path",
@@ -88963,7 +88963,7 @@
     },
     "/api/v1/users/{id}": {
       "delete": {
-        "description": "403 DemoAccount for a demo account while the demo runs; 403 forbidden for your own account and for a user whose roles grant more than you hold in their agencies; 409 last-administrator for the last administrator of one of their agencies. The narrative templates the person kept for themselves are deleted with it. 404 as for GET.",
+        "description": "403 DemoAccount for a demo account while the demo runs; 403 forbidden for your own account and for a user whose roles grant more than you hold in their agencies; 409 last-administrator, with date, for the last administrator of one of their agencies on a day, today or later. The narrative templates the person kept for themselves are deleted with it. 404 as for GET.",
         "parameters": [
           {
             "in": "path",
@@ -89016,7 +89016,7 @@
         ]
       },
       "put": {
-        "description": "Every field is replaced, as the Users screen's Save does: send back what you read, changed. Agencies that are not yours are kept as they are (sent back or left out alike), and so is a home agency outside them. 403 forbidden (the message says which) for a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more than you hold, or 403 DemoAccount for deactivating a demo account or changing its e-mail address or its roles while the demo runs. Deactivating is refused (403 forbidden) for your own account and for a user whose roles grant more than you hold in their agencies, and so is reactivating such a user; reactivating somebody whose roles hold admin.users or admin.roles, or changing their e-mail, also needs what they grant held for good, not until a date. Taking an agency away is refused (403 forbidden) when the user's roles there, one that starts on a later day included, grant more than you hold there; the roles given to them there for dates end with it, and joining again gives none back. The roles are given and taken away as PUT /users/{id}/roles does, checked with the rest before anything is saved: 409 last-administrator when taking a role or an agency away or deactivating would leave one of the user's agencies with no administrator who holds the role for good. A change of roles, agencies or active ends the user's sessions. 404 as for GET.",
+        "description": "Every field is replaced, as the Users screen's Save does: send back what you read, changed. Agencies that are not yours are kept as they are (sent back or left out alike), and so is a home agency outside them. 403 forbidden (the message says which) for a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more than you hold, or 403 DemoAccount for deactivating a demo account or changing its e-mail address or its roles while the demo runs. Deactivating is refused (403 forbidden) for your own account and for a user whose roles grant more than you hold in their agencies, and so is reactivating such a user; reactivating somebody whose roles hold admin.users or admin.roles, or changing their e-mail, also needs what they grant held for good, not until a date. Taking an agency away is refused (403 forbidden) when the user's roles there, one that starts on a later day included, grant more than you hold there; the roles given to them there for dates end with it, and joining again gives none back. The roles are given and taken away as PUT /users/{id}/roles does, checked with the rest before anything is saved: 409 last-administrator when taking a role or an agency away or deactivating would leave one of the user's agencies with no administrator on a day, today or later, on which it has one; date is the first such day. A change of roles, agencies or active ends the user's sessions. 404 as for GET.",
         "parameters": [
           {
             "in": "path",
@@ -89195,7 +89195,7 @@
     },
     "/api/v1/users/{id}/roles": {
       "put": {
-        "description": "Every role replaced: send the whole list (at least one). A role is global to the user while what it grants is each agency's, so a role added is a grant in each of the user's agencies: refused (403 forbidden, the message says which) unless you hold admin.users and, for good and not until a date, every permission it grants, at a scope as wide, in each of them; and for your own roles. Restricted access you do not hold may be given: it is recorded first, as a warning (503 audit-unavailable when it could not be, and nothing changes). Taking a role away is refused (403 forbidden) from a user whose roles grant, in any of their agencies, a permission you do not hold there or who belongs to an agency where you do not hold admin.users (restricted access aside), and when it would leave one of the user's agencies with no administrator (an active user with a home agency who holds admin.users and admin.roles there): 409 last-administrator. 403 DemoAccount for any change of a demo account's roles while the demo runs. 400 for an empty list or a role that is not one of the agency roles, spelled exactly (roles). A change ends the user's sessions. 404 as for GET.",
+        "description": "Every role replaced: send the whole list (at least one). A role is global to the user while what it grants is each agency's, so a role added is a grant in each of the user's agencies: refused (403 forbidden, the message says which) unless you hold admin.users and, for good and not until a date, every permission it grants, at a scope as wide, in each of them; and for your own roles. Restricted access you do not hold may be given: it is recorded first, as a warning (503 audit-unavailable when it could not be, and nothing changes). Taking a role away is refused (403 forbidden) from a user whose roles grant, in any of their agencies, a permission you do not hold there or who belongs to an agency where you do not hold admin.users (restricted access aside), and when it would leave one of the user's agencies with no administrator (an active user with a home agency who holds admin.users and admin.roles there) on a day, today or later, on which it has one: 409 last-administrator, with date, the first such day. 403 DemoAccount for any change of a demo account's roles while the demo runs. 400 for an empty list or a role that is not one of the agency roles, spelled exactly (roles). A change ends the user's sessions. 404 as for GET.",
         "parameters": [
           {
             "in": "path",

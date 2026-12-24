@@ -8,18 +8,24 @@ namespace Modules.Records.Application.Abstractions;
 /// </summary>
 public interface IAccessChangeLock
 {
-    /// <summary>The refusal of a turn not had in time; nothing was changed.</summary>
-    const string Busy =
-        "Someone else is changing roles or people in this agency, and it is taking too long. Nothing was changed. Try again in a moment.";
-
     /// <summary>
     /// Waits for, and holds until the result is disposed, the turn of each of <paramref name="agencies"/>, taken together and always in
-    /// the same order, so two changes that share agencies never wait on each other. Refused with
-    /// <see cref="InvalidOperationException"/> (<see cref="Busy"/>) when another instance keeps one too long. Null, with nothing held, for a store one
-    /// process has to itself (the tests' SQLite).
+    /// the same order, so two changes that share agencies never wait on each other. Null, with nothing held, for a store one process has
+    /// to itself (the tests' SQLite).
     /// </summary>
+    /// <exception cref="TimeoutException">Another instance keeps one too long; nothing is held. <c>LastAdministratorRule</c> refuses the
+    /// change for it (<see cref="AccessChangeBusyException"/>).</exception>
     Task<IAsyncDisposable?> TakeAsync(IReadOnlyCollection<Guid> agencies, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// A change of who holds what whose turn was not had in time, in this process or in the database; nothing was changed. A rule of the
+/// store's state, so it is refused with its message (422 <c>refused</c> on <c>/api/v1</c>), and thrown by the Application, whose
+/// messages are the ones shown.
+/// </summary>
+public sealed class AccessChangeBusyException(Exception? innerException = null) : InvalidOperationException(
+    "Someone else is changing roles or people in this agency, and it is taking too long. Nothing was changed. Try again in a moment.",
+    innerException);
 
 /// <summary>For a host with no accounts, where nobody holds anything.</summary>
 internal sealed class NoAccessChangeLock : IAccessChangeLock

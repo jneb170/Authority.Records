@@ -52,7 +52,7 @@ public sealed class AccessChangeLock(IServiceScopeFactory scopes) : IAccessChang
                 await transaction.DisposeAsync();
             await lease.DisposeAsync();
             if (failed is PostgresException { SqlState: PostgresErrorCodes.QueryCanceled })
-                throw new InvalidOperationException(IAccessChangeLock.Busy, failed);
+                throw new TimeoutException("The turn to change who holds what was not had in time.", failed);
             throw;
         }
     }

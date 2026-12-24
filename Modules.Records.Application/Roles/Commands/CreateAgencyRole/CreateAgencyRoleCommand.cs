@@ -18,7 +18,7 @@ namespace Modules.Records.Application.Roles.Commands.CreateAgencyRole;
 /// access, or a permission of a module limited to units, needs <paramref name="ConfirmRestrictedAccess"/> (R10). The name is
 /// 2 to 60 characters, unique among the agency's roles (retired ones included, case ignored), never a default role's key or
 /// code name nor <c>Super</c>, and holds no double quote nor control character (R4); at most 50 custom roles (R18). Nobody
-/// holds the new role until 1.3R PR 5b gives roles by assignment.
+/// holds the new role until it is given to somebody, for dates (PR 5b).
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
 [Audited(AuditKind.Admin)]

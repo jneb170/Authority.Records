@@ -87,10 +87,9 @@ public sealed class PostgresAccessChangeLockTests
         {
         }
 
-        // Nor does whoever waited too long, who is told so.
+        // Nor does whoever waited too long, whose change the rule then refuses (LastAdministratorRuleTests).
         var hurried = new AccessChangeLock(there.GetRequiredService<IServiceScopeFactory>()) { Longest = TimeSpan.FromMilliseconds(200) };
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => hurried.TakeAsync([south, north]).WaitAsync(Guard));
-        Assert.Equal(IAccessChangeLock.Busy, refused.Message);
+        await Assert.ThrowsAsync<TimeoutException>(() => hurried.TakeAsync([south, north]).WaitAsync(Guard));
         await using (await ours.TakeAsync([south]).WaitAsync(Guard))
         {
         }

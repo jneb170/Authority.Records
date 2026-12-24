@@ -1,4 +1,6 @@
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Roles;
 using Modules.Records.Application.Tests.Users;
 
@@ -203,5 +205,20 @@ public sealed class LastAdministratorRuleTests
         turns.Before = null;
         await (await _f.Administrators().EnterAsync(North, default)).DisposeAsync();
         Assert.Equal(0, turns.Held);
+    }
+
+    [Fact]
+    public async Task A_turn_not_had_in_time_is_a_refusal_whose_message_is_shown()
+    {
+        _f.Turns.Before = () => throw new TimeoutException("Of the store.");
+
+        var refused = await Assert.ThrowsAsync<AccessChangeBusyException>(() => _f.Administrators().EnterAsync(North, default));
+
+        Assert.Contains("Nothing was changed. Try again in a moment.", refused.Message);
+        // What the API answers with the message, and the audit log keeps as a refusal, is what the application's own code throws.
+        Assert.True(RequestExceptionClassifier.IsOurs(refused));
+        Assert.Equal(AuditOutcomes.Rejected, RequestExceptionClassifier.Classify(refused));
+        _f.Turns.Before = null;
+        await (await _f.Administrators().EnterAsync(North, default)).DisposeAsync();
     }
 }

@@ -39,6 +39,9 @@ public sealed class UserRoleAssignmentTests : IDisposable
     /// <summary>Each agency's <c>user-admin-restricted</c> mode (Warn unless a test sets one), which the real checks read.</summary>
     private readonly Dictionary<Guid, string> _restrictedModes = [];
 
+    /// <summary>Whether another instance keeps every turn to change who holds what, longer than one is waited for.</summary>
+    private bool _turnTakenElsewhere;
+
     public UserRoleAssignmentTests()
     {
         _host = new IdentityTestHost(configure: services =>
@@ -53,7 +56,9 @@ public sealed class UserRoleAssignmentTests : IDisposable
                     [SeparationRules.UserAdminRestrictedIn(_restrictedModes.GetValueOrDefault(agency, SeparationModes.Warn))]))));
             // The last-administrator rule (1.3R, R14), whose turns this process has to itself on SQLite.
             services.AddSingleton<IUserOrganization>(new AgencyDays());
-            services.AddScoped<IAccessChangeLock, AccessChangeLock>();
+            services.AddScoped<IAccessChangeLock>(sp => _turnTakenElsewhere
+                ? new KeptElsewhere()
+                : new AccessChangeLock(sp.GetRequiredService<IServiceScopeFactory>()));
             services.AddTransient<LastAdministratorRule>();
         });
     }
@@ -324,6 +329,26 @@ public sealed class UserRoleAssignmentTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Super_users_save_or_delete_whose_turn_is_not_had_in_time_is_refused_with_nothing_changed()
+    {
+        // A refusal the Super pages show; an exception would end the page.
+        var super = await HomelessUserAsync("super@platform.test", RoleNames.Super);
+        var officer = await UserAsync("officer@a.test", [RoleNames.Officer], AgencyA);
+
+        _turnTakenElsewhere = true;
+        foreach (var refused in new[]
+                 {
+                     await UpdateAsync(super, officer, [RoleNames.Supervisor]),
+                     await Service(super).DeleteAsync(officer.Id),
+                 })
+            Assert.EndsWith("Nothing was changed. Try again in a moment.", Assert.Single(refused.Errors).Description);
+        Assert.Equal([RoleNames.Officer], await RolesOfAsync(officer));
+
+        _turnTakenElsewhere = false;
+        Assert.True((await UpdateAsync(super, officer, [RoleNames.Supervisor])).Succeeded);
+    }
+
+    [Fact]
     public async Task A_Super_user_does_not_change_a_demo_accounts_roles_while_the_demo_is_on()
     {
         // The owner's ruling of 13 December, about 14:29 (#705): as the role writer refuses an agency administrator's change, the
@@ -532,6 +557,12 @@ public sealed class UserRoleAssignmentTests : IDisposable
 
     /// <summary>The administrator's circuit, as <c>UiAuditOrigin</c> reports it.</summary>
     private static readonly FixedAuditOrigin WebOrigin = new(AuditSources.Web, "203.0.113.7", "session-of-the-admin");
+
+    private sealed class KeptElsewhere : IAccessChangeLock
+    {
+        public Task<IAsyncDisposable?> TakeAsync(IReadOnlyCollection<Guid> agencies, CancellationToken cancellationToken = default) =>
+            throw new TimeoutException();
+    }
 
     private sealed record FixedAuditOrigin(string Source, string? ClientAddress, string? SessionId) : IAuditOrigin;
 

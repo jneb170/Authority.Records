@@ -24,6 +24,9 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 public static class RoleApiEndpoints
 {
+    /// <summary>How a route refuses a change that takes an agency's last administrator on a day (1.3R, R14).</summary>
+    private const string LastAdministrator = "409, last-administrator, with date, the first such day";
+
     public static RouteGroupBuilder MapRoleApi(this RouteGroupBuilder api)
     {
         var roles = api.MapGroup("/roles").WithTags("Roles");
@@ -124,7 +127,8 @@ public static class RoleApiEndpoints
                     request.ExpectedVersion, request.ConfirmRestrictedAccess), ct)))
             .WithSummary("Give a role exactly these grants")
             .WithDescription("Each grant is a permission and a scope. You may give a role only permissions you hold, at a scope no "
-                + "wider than you hold them (403, forbidden, naming them); removing a permission or narrowing its scope is always allowed. "
+                + "wider than you hold them (403, forbidden, naming them); removing a permission or narrowing its scope is always allowed, "
+                + "except when it would leave the agency with no administrator on a day (" + LastAdministrator + "). "
                 + "A scope a permission does not take is refused (400). On a default role, grants equal to the default reset it (a custom "
                 + "role always keeps its own list). Answers the role's new "
                 + "version; a change based on an old version is refused (422, refused): reload and try again. Giving or widening a "
@@ -153,7 +157,8 @@ public static class RoleApiEndpoints
             .WithDescription("A default role then follows the default, scopes included, and gets permissions later added to it; a "
                 + "custom role is given its basedOn default's grants as they are now, and still does not follow it. A reset "
                 + "grants whatever it adds or widens, so you must hold that yourself (403, forbidden), and restricted access it "
-                + "gives needs confirmRestrictedAccess: true (422, confirmation-required). 404 for a key the agency does not "
+                + "gives needs confirmRestrictedAccess: true (422, confirmation-required). Refused when it would leave the agency "
+                + "with no administrator on a day (" + LastAdministrator + "). 404 for a key the agency does not "
                 + "have; 422, role-retired, for a retired role. Answers the role's new version.");
 
         roles.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetRoleSettingsQuery(), ct))
@@ -215,7 +220,8 @@ public static class RoleApiEndpoints
             .WithSummary("Super: put one of an agency's roles back to its recommended default")
             .WithDescription("For a permission no role of the agency still holds, which nobody in the agency can give back (D37). "
                 + "The role then follows the default, scopes included, and gets permissions later added to it. No body: whatever "
-                + "the role holds now is replaced. Needs super.jurisdictions (the Super role), which no agency role holds. 404 for an "
+                + "the role holds now is replaced, unless that would leave the agency with no administrator on a day ("
+                + LastAdministrator + "). Needs super.jurisdictions (the Super role), which no agency role holds. 404 for an "
                 + "agency that is not there; 400 for a role that is not one of the agency roles; 422, role-retired, for a role the "
                 + "agency retired (it grants nothing; the agency reinstates it). Answers the role's new version.");
 

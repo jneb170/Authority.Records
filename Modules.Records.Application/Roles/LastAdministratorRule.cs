@@ -56,7 +56,7 @@ public sealed class LastAdministratorRule(
     /// PR 7c read (each role save, the configuration import, and each save of a user that gives roles), so a role change and a
     /// user's roles never pass a check on each other's old state; and by the module changes and the changes of a setting whose move is
     /// checked (1.3R PR 4a), so two modules switched on at once don't each miss what the other opens. Never taken twice on one path:
-    /// it is not re-entrant. A turn not had in time is refused (<see cref="IAccessChangeLock.Busy"/>), with nothing changed.
+    /// it is not re-entrant. A turn not had in time is refused (<see cref="AccessChangeBusyException"/>), with nothing changed.
     /// </summary>
     public Task<IAsyncDisposable> EnterAsync(Guid agencyId, CancellationToken cancellationToken) =>
         EnterAsync(() => Task.FromResult<IReadOnlyCollection<Guid>>([agencyId]), cancellationToken);
@@ -80,7 +80,7 @@ public sealed class LastAdministratorRule(
             var asked = await agenciesNow();
             while (true)
             {
-                var held = await locks.TakeAsync(asked, cancellationToken);
+                var held = await TakeAsync(asked, cancellationToken);
                 if (held is null)
                     return new Turn(null, process);
                 try
@@ -111,6 +111,18 @@ public sealed class LastAdministratorRule(
         }
     }
 
+    private async Task<IAsyncDisposable?> TakeAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await locks.TakeAsync(agencyIds, cancellationToken);
+        }
+        catch (TimeoutException late)
+        {
+            throw new AccessChangeBusyException(late);
+        }
+    }
+
     /// <summary>
     /// The part of a turn within this process (<see cref="EnterAsync(Guid, CancellationToken)"/>), which is all of it where one process has
     /// the store to itself. A save takes the whole turn; this is for a test that keeps one waiting.
@@ -118,7 +130,7 @@ public sealed class LastAdministratorRule(
     public static async Task<IDisposable> SerializeAsync(CancellationToken cancellationToken)
     {
         if (!await Gate.WaitAsync(Longest, cancellationToken))
-            throw new InvalidOperationException(IAccessChangeLock.Busy);
+            throw new AccessChangeBusyException();
         return new Release();
     }
 

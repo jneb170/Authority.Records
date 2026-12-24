@@ -106,8 +106,8 @@ public static class UserApiEndpoints
                 + "the roles given to them there for dates end with it, and joining again gives none back. The roles are given and taken away as "
                 + "PUT /users/{id}/roles does, checked with the rest before anything "
                 + "is saved: 409 last-administrator when taking a role or an agency away or deactivating would leave one of the "
-                + "user's agencies with no administrator who holds the role for good. A change of roles, agencies or active ends "
-                + "the user's sessions. 404 as for GET.");
+                + "user's agencies with no administrator on a day, today or later, on which it has one; date is the first such day. "
+                + "A change of roles, agencies or active ends the user's sessions. 404 as for GET.");
 
         users.MapPut("/{id:guid}/roles", SetRolesAsync)
             .Produces(StatusCodes.Status204NoContent)
@@ -119,8 +119,8 @@ public static class UserApiEndpoints
                 + "(503 audit-unavailable when it could not be, and nothing changes). Taking a role away is refused (403 forbidden) "
                 + "from a user whose roles grant, in any of their agencies, a permission you do not hold there or who belongs to an "
                 + "agency where you do not hold admin.users (restricted access aside), and when it would leave one of the user's "
-                + "agencies with no administrator (an active user with a home agency who holds admin.users and admin.roles there): "
-                + "409 last-administrator. 403 DemoAccount for any change of a demo account's roles while the demo runs. 400 for an "
+                + "agencies with no administrator (an active user with a home agency who holds admin.users and admin.roles there) on a "
+                + "day, today or later, on which it has one: 409 last-administrator, with date, the first such day. 403 DemoAccount for any change of a demo account's roles while the demo runs. 400 for an "
                 + "empty list or a role that is not one of the agency roles, spelled exactly (roles). A change ends the user's "
                 + "sessions. 404 as for GET.");
 
@@ -175,8 +175,8 @@ public static class UserApiEndpoints
             })
             .WithSummary("Delete a user's account")
             .WithDescription("403 DemoAccount for a demo account while the demo runs; 403 forbidden for your own account and for a "
-                + "user whose roles grant more than you hold in their agencies; 409 last-administrator for the last administrator "
-                + "of one of their agencies. The narrative templates the person kept for themselves are deleted with it. 404 as for GET.");
+                + "user whose roles grant more than you hold in their agencies; 409 last-administrator, with date, for the last "
+                + "administrator of one of their agencies on a day, today or later. The narrative templates the person kept for themselves are deleted with it. 404 as for GET.");
 
         return users;
     }

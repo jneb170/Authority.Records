@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Roles.Commands.ResetAgencyRoleAsSuper;
 /// agency role holds. Not held to D37, since Super holds no agency role to compare with; the role then follows its default,
 /// including permissions later added to it. Returns the role's new version (0 for a role that was never changed and still
 /// follows the default). Its audit row names the agency (Super works in none); the role's change row, under the same
-/// correlation, names the role. The last-administrator rule over a reset is 1.3R PR 5b's. A retired role is refused (422
+/// correlation, names the role. Refused when it would leave the agency with no administrator on a day (<see cref="LastAdministratorRule"/>, 1.3R R14). A retired role is refused (422
 /// <c>role-retired</c>, roadmap 1.3R PR 3a): it grants nothing, so its reset would give nobody anything, and reinstating it is
 /// the agency's own decision under D37 and R10; <c>Admin</c>, the role this reset exists to repair, can never be retired.
 /// </summary>
