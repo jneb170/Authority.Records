@@ -230,6 +230,23 @@ public sealed class PermissionScopeTests
     }
 
     [Fact]
+    public void A_change_that_adds_what_a_kept_permission_needs_gives_that_one_as_well()
+    {
+        // Kept without its need, evidence.custody grants nothing (D34); name.write keeps lacking its own.
+        var before = new Dictionary<string, PermissionScope>
+        {
+            [Permissions.EvidenceCustody] = PermissionScope.Agency,
+            [Permissions.NameWrite] = PermissionScope.Agency,
+        };
+        var after = new Dictionary<string, PermissionScope>(before) { [Permissions.EvidenceRead] = PermissionScope.Own };
+
+        Assert.Equal([Permissions.EvidenceCustody, Permissions.EvidenceRead], RoleGrants.Widened(before, after).Select(g => g.Key));
+        // Held with its need already, it is given by nothing.
+        Assert.Empty(RoleGrants.Widened(after, after));
+        Assert.Empty(RoleGrants.Widened(after, before));
+    }
+
+    [Fact]
     public void Nobody_grants_wider_than_they_hold()
     {
         var widened = new[]

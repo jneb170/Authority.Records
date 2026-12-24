@@ -25,7 +25,8 @@ internal sealed record CallAsHeld(
 /// <list type="bullet">
 /// <item><b>New report</b>: the call's disposition says a report is needed and no report is linked to it, deleted and voided ones aside.
 /// Made once for each time dispatch comes to say so: a call whose suggestion was answered makes no other until dispatch has said
-/// otherwise in between.</item>
+/// otherwise in between. In an agency that has draft reports made from its calls (<c>InterfaceCallDrafts</c>, D17) the engine is asked
+/// to make one of it, by each message that says a report is needed (<see cref="CallDraftMaker"/>).</item>
 /// <item><b>Change to a report</b>: a value the report took from the call and still holds has changed: the call number, when the
 /// call was received (the report's "reported on"), or, for a report with a place, the address. Nothing else of the call makes one,
 /// and the caller and the remarks are neither compared nor mentioned (D11).</item>
@@ -63,16 +64,22 @@ internal static class CallSuggestionWriter
                 .ToListAsync(cancellationToken);
         }
 
-        var suggested = ApplyNewReport(db, message, call, before, reports, made, nowUtc);
+        var suggested = ApplyNewReport(db, message, call, before, reports, made, nowUtc, out var unanswered);
+        // Asked again by each message, whatever it changed: the officer dispatch names is no part of what is proposed, and a message
+        // that comes while a draft is being made ends that try, so no draft is of what dispatch no longer says.
+        if (unanswered is not null && (await InterfaceSettings.ReadAsync(db, call.AgencyId, cancellationToken)).CallDrafts)
+            unanswered.AskForDraft(nowUtc);
         foreach (var report in reports)
             suggested |= ApplyChange(db, message, call, before!, report, made, nowUtc);
         return suggested;
     }
 
+    /// <param name="unanswered">The suggestion of a new report that waits after this message, made by it or before; null when none does.</param>
     private static bool ApplyNewReport(
         IApplicationDbContext db, InterfaceMessage message, CallForService call, CallAsHeld? before, List<LinkedReport> reports,
-        List<InterfaceSuggestion> made, DateTime nowUtc)
+        List<InterfaceSuggestion> made, DateTime nowUtc, out InterfaceSuggestion? unanswered)
     {
+        unanswered = null;
         var mine = made.Where(s => s.Kind == InterfaceSuggestionKind.NewReport).ToList();
         var waiting = mine.FirstOrDefault(s => s.IsOpen);
         if (call.ReportNeed != CallReportNeed.Needed)
@@ -84,13 +91,17 @@ internal static class CallSuggestionWriter
         var settled = reports.Any(r => !r.Deleted && r.Status != RecordStatus.Voided);
         var proposed = NewReportValues(call);
         if (waiting is not null)
+        {
+            unanswered = settled ? null : waiting;
             return waiting.Refresh(message, proposed, nowUtc) && !settled;
+        }
         if (settled)
             return false;
         // Answered (or undone) already, and dispatch says nothing new about it. One withdrawn was answered by nobody.
         if (mine.Any(s => s.Status != InterfaceSuggestionStatus.Withdrawn) && before?.ReportNeed == CallReportNeed.Needed)
             return false;
-        db.InterfaceSuggestions.Add(InterfaceSuggestion.NewReport(message, call, proposed, nowUtc));
+        unanswered = InterfaceSuggestion.NewReport(message, call, proposed, nowUtc);
+        db.InterfaceSuggestions.Add(unanswered);
         return true;
     }
 

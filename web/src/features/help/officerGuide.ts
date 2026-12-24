@@ -49,7 +49,10 @@ export const officerGuide: Guide = {
         'Choose **Create report**. The report opens as a draft, ready for you to keep working.',
         'Choose **Save**. To change it again, open the report and choose **Modify**.',
       ],
-      notes: ['The list at the top of the report shows what it still needs. Choose an item to go to it.'],
+      notes: [
+        'The list at the top of the report shows what it still needs. Choose an item to go to it.',
+        'Your agency may have drafts started for you from dispatch calls that need a report. Look under **My drafts** on **Home** before you start one yourself.',
+      ],
     },
     {
       id: 'add-people',
@@ -78,6 +81,20 @@ export const officerGuide: Guide = {
         'Choose **Add narrative**. The narrative is saved by itself, so do this before you leave the screen.',
       ],
       notes: ['Write what you saw and did, and say who told you the rest. Do not put facts only in coded fields.'],
+    },
+    {
+      id: 'family-violence',
+      title: 'Answer the family violence section',
+      steps: [
+        'Add the victims and the suspect under **People** first. If you have saved the report, choose **Modify**.',
+        'In **Family violence**, choose **Answer the family violence section**.',
+        'Answer **Is this family violence?** Then answer what is asked about each victim, the written notice first.',
+        'Choose **Save the family violence section**. It is saved by itself.',
+      ],
+      notes: [
+        'A Texas agency asks for this section on a report that shows signs of family violence before you can submit it, unless it has changed that setting.',
+        'The section then lists what is still owed, such as a notice or photographs.',
+      ],
     },
     {
       id: 'submit-for-review',

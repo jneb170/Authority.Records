@@ -101,7 +101,9 @@ function CallPage({ call, settings }: { call: Call; settings: AgencyTimes }) {
                     </Link>{' '}
                     <StatusBadge status={r.status} />
                     <span className={styles.muted}>
-                      Linked {when(r.linkedUtc)} by {r.linkedBy}
+                      {r.linkedBy
+                        ? `Linked ${when(r.linkedUtc)} by ${r.linkedBy}`
+                        : `Draft started automatically ${when(r.linkedUtc)}`}
                     </span>
                   </li>
                 ))}

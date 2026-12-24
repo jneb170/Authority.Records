@@ -22,6 +22,9 @@ public sealed class InterfaceSuggestionConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.LastRefusal).HasConversion<string>().HasMaxLength(InterfaceSuggestion.RefusalMaxLength);
         builder.Property(x => x.RecordType).HasMaxLength(InterfaceSuggestion.RecordTypeMaxLength);
         builder.Property(x => x.ProposedJson).IsRequired();
+        // The default is for the version before, which writes the row without it.
+        builder.Property(x => x.DraftTries).HasDefaultValue(0);
+        builder.Property(x => x.NoDraftReason).HasConversion<string>().HasMaxLength(InterfaceSuggestion.NoDraftReasonMaxLength);
         builder.Ignore(x => x.Proposed);
         builder.Ignore(x => x.IsOpen);
 
@@ -37,6 +40,8 @@ public sealed class InterfaceSuggestionConfiguration : IEntityTypeConfiguration<
         // The queue, oldest first; and the suggestions of a call.
         builder.HasIndex(x => new { x.AgencyId, x.Status, x.MadeUtc });
         builder.HasIndex(x => x.CallId);
+        // The drafts the engine is to make (D17): a few rows at a time, asked for every few seconds.
+        builder.HasIndex(x => x.DraftDueUtc).HasFilter("\"DraftDueUtc\" IS NOT NULL");
 
         builder.Property(x => x.RowVersion)
                .IsConcurrencyToken()

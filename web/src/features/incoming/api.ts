@@ -15,6 +15,7 @@ export type SuggestionKind = components['schemas']['InterfaceSuggestionKind'];
 export type SuggestionStatus = components['schemas']['InterfaceSuggestionStatus'];
 export type Rejection = NonNullable<components['schemas']['InterfaceSuggestionRejection']>;
 export type Refusal = NonNullable<components['schemas']['InterfaceSuggestionRefusal']>;
+export type NoDraft = NonNullable<components['schemas']['InterfaceNoDraftReason']>;
 export type AcceptRequest = components['schemas']['AcceptSuggestionRequest'];
 export type AcceptValues = components['schemas']['AcceptSuggestionValues'];
 export type Accepted = components['schemas']['AcceptedSuggestionDto'];

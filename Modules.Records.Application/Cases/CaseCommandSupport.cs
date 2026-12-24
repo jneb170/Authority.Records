@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents;
+using Modules.Records.Application.Officers;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
@@ -174,11 +175,7 @@ internal static class CaseCommandSupport
         if (caseRecord.PrimaryInvestigatorUserId == userId || await SupervisesAsync(db, currentUser, caseRecord, cancellationToken))
             return;
 
-        var reportedBy = await db.Incidents.AsNoTracking()
-            .Where(i => i.Id == caseRecord.IncidentId)
-            .Select(i => (Guid?)i.CreatedBy)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (reportedBy == userId)
+        if (userId != Guid.Empty && await ReportWriters.OfAsync(db, caseRecord.IncidentId, cancellationToken) == userId)
             return;
 
         throw new UnauthorizedAccessException(

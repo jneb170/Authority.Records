@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Calls;
 using Modules.Records.Domain.Common;
@@ -60,6 +61,17 @@ internal static class CallScopeExtensions
             || links.Any(l => l.CallId == c.Id && grants.Any(g =>
                 g.RecordId == l.IncidentId && g.UserId == userId && g.Reason != RecordAccessReason.Contributor)));
     }
+
+    /// <summary>
+    /// Whether <paramref name="access"/>, another user's, sees <paramref name="call"/>, a call no report is linked to: what
+    /// <see cref="WhereVisibleTo"/> answers them for one, asked where the work itself sees every call (the interface engine, system mode).
+    /// Of their part in a report there is nothing to ask, since the call has none.
+    /// </summary>
+    public static async Task<bool> SeesUnlinkedCallAsync(this RecordAccess access, IApplicationDbContext db, CallForService call, CancellationToken cancellationToken) =>
+        access.CanReadCalls && access.AgencyId == call.AgencyId
+        && (access.QualifiesForUnownedJuvenile
+            || await db.CallsForService.Where(c => c.Id == call.Id && c.AgencyId == call.AgencyId).WhereTypeIsGeneral(db.GeneralCallTypes(call.AgencyId))
+                .AnyAsync(cancellationToken));
 
     /// <summary>
     /// The calls whose types, as received and as closed, the agency's crosswalk answers "general" today. A type with any other

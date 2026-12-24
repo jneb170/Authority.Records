@@ -138,6 +138,7 @@ public static class SuggestionApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<InterfaceSuggestionKind>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceSuggestionStatus>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceSuggestionRejection>());
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceNoDraftReason>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceSuggestionRefusal>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceReportField>());
         options.Converters.Add(new JsonStringEnumConverter<SuggestionQueueView>());

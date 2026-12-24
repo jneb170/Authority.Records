@@ -31,6 +31,7 @@ import {
   changedText,
   emptyViews,
   kindLabels,
+  noDraftLabels,
   rejectionLabels,
   reportName,
   titleOf,
@@ -315,9 +316,15 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
 function ItemText({ item: s, view, now }: { item: SuggestionItem; view: View; now: number }) {
   const waited = waitedFor(utcInstant(s.madeUtc), now);
   let last: ReactNode;
-  if (view === 'Open') last = s.lastRefusal ? 'Tried before, not accepted' : undefined;
+  if (view === 'Open')
+    last = s.lastRefusal ? 'Tried before, not accepted' : s.noDraft ? noDraftLabels[s.noDraft] : undefined;
   else if (view === 'Rejected') last = s.rejection ? rejectionLabels[s.rejection] : undefined;
-  else if (view === 'Accepted') last = s.answeredBy ? `By ${s.answeredBy}` : undefined;
+  else if (view === 'Accepted')
+    last = s.answeredBy
+      ? `By ${s.answeredBy}`
+      : s.draftedFor
+        ? `Draft started automatically for ${s.draftedFor}`
+        : undefined;
   else if (view === 'Undone') last = s.undoneBy ? `By ${s.undoneBy}` : undefined;
   return (
     <>

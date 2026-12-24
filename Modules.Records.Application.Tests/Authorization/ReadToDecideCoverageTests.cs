@@ -116,8 +116,8 @@ public sealed class ReadToDecideCoverageTests
             ["FieldContacts/FieldContactPseudonyms.cs"] = (["whole rows: ToList"],
                 "The field contacts linked to an arrest or a citation that leaves an incident with pseudonyms (the owner's rulings of 23 and 24 December 2026, 1.17): "
                 + "whether one keeps something from the caller refuses the save, which says at most that there is one, and otherwise only their versions are written."),
-            ["Printing/VictimVehicles.cs"] = (["whole rows: ToList", Open, "whole rows: ToList"],
-                "Reduced in the join's own result to a name's id and a vehicle's, and in SelectMany's to a vehicle's id and a plate; and the pseudonyms in "
+            ["Printing/VictimVehicles.cs"] = (["whole rows: ToList", Open],
+                "Reduced in the join's own result to a name's id and a vehicle's; and the pseudonyms in "
                 + "force, kept as a query that VictimOnAsync reduces to Any and to a report's id and a name's: which vehicles lead back "
                 + "to a victim with a pseudonym (the owner's ruling of 23 December 2026, 1.17); nothing of them is shown."),
             ["Common/Scopes/RecordScopeCheck.cs"] = ([Open],

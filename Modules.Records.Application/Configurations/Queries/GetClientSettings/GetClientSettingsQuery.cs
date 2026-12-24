@@ -135,7 +135,7 @@ public sealed class GetClientSettingsHandler(
             NonexistentLocalTime: settings.Effective(ConfigurationKeys.NonexistentLocalTime)!,
             LockTimeoutSeconds: settings.EffectiveInt(ConfigurationKeys.LockTimeoutSeconds),
             NarrativeLockTimeoutSeconds: settings.EffectiveInt(ConfigurationKeys.NarrativeLockTimeoutSeconds),
-            IncidentRequiredFields: IncidentReportRequirements.FromSetting(settings.Effective(ConfigurationKeys.IncidentRequiredFields)),
+            IncidentRequiredFields: IncidentReportRequirements.FromSetting(settings.Effective(ConfigurationKeys.IncidentRequiredFields), settings.State),
             // The ones that apply to the caller: the agency's, each replaced by the caller's own where they set one (roadmap 5.3).
             // The screen that changes them reads the two apart (GET /api/v1/me/settings).
             Hotkeys: await MyHotkeys.InUseAsync(db, tenantProvider, currentUser, roles, settings, cancellationToken),

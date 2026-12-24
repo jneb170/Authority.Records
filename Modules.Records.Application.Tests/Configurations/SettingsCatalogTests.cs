@@ -348,6 +348,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.InterfaceAlertDays, "0" }, { ConfigurationKeys.InterfaceAlertDays, "31" },
         { ConfigurationKeys.InterfaceQueueFlagMinutes, null }, { ConfigurationKeys.InterfaceQueueFlagMinutes, "1440" },
         { ConfigurationKeys.InterfaceQueueFlagMinutes, "4" }, { ConfigurationKeys.InterfaceQueueFlagMinutes, "1441" },
+        { ConfigurationKeys.InterfaceCallDrafts, null }, { ConfigurationKeys.InterfaceCallDrafts, " on " }, { ConfigurationKeys.InterfaceCallDrafts, "Sometimes" },
+        { ConfigurationKeys.InterfaceCallDraftDays, null }, { ConfigurationKeys.InterfaceCallDraftDays, "30" },
+        { ConfigurationKeys.InterfaceCallDraftDays, "0" }, { ConfigurationKeys.InterfaceCallDraftDays, "31" },
         { ConfigurationKeys.InterfaceSecondPersonActivates, null }, { ConfigurationKeys.InterfaceSecondPersonActivates, " on " },
         { ConfigurationKeys.InterfaceSecondPersonActivates, "Off" }, { ConfigurationKeys.InterfaceSecondPersonActivates, "Sometimes" },
         { ConfigurationKeys.CourtOrderTargetDays, null }, { ConfigurationKeys.CourtOrderTargetDays, " 014 " }, { ConfigurationKeys.CourtOrderTargetDays, "0" }, { ConfigurationKeys.CourtOrderTargetDays, "366" },
@@ -520,7 +523,8 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.CaseFilingInCustodyDays, "31", "TX", "0")]
     [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, " 090 ", "TX", "90")]
     [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "1441", "TX", "60")]
-    [InlineData(ConfigurationKeys.IncidentRequiredFields, "Weather", "TX", "OccurredOn,Location,Narrative")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, "Weather", "TX", "OccurredOn,Location,Narrative,FamilyViolence")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, "Weather", "OK", "OccurredOn,Location,Narrative")]
     [InlineData(ConfigurationKeys.IncidentRequiredFields, ",", "TX", "None")]
     [InlineData(ConfigurationKeys.TimeZoneId, "Mountain Standard Time", "TX", "America/Denver")]
     [InlineData(ConfigurationKeys.TimeZoneId, "Mars/Olympus", "TX", "America/Chicago")]
@@ -822,6 +826,9 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.InterfaceNoAnswerAlertMinutes: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).NoAnswerAlertMinutes.ToString();
             case ConfigurationKeys.InterfaceAlertDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).AlertDays.ToString();
             case ConfigurationKeys.InterfaceQueueFlagMinutes: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).QueueFlagMinutes.ToString();
+            case ConfigurationKeys.InterfaceCallDrafts:
+                return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).CallDrafts ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
+            case ConfigurationKeys.InterfaceCallDraftDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).CallDraftDays.ToString();
             case ConfigurationKeys.InterfaceSecondPersonActivates:
                 return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).SecondPersonActivates ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
             case ConfigurationKeys.OrganizationContactReviewMonths:
@@ -1288,7 +1295,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "060")]
     [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "+60")]
     [InlineData(ConfigurationKeys.LockTakeoverRoles, "admin, supervisor")]
-    [InlineData(ConfigurationKeys.IncidentRequiredFields, "narrative,occurredon,location")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, "narrative,familyviolence,occurredon,location")]
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "officeridentifier;violationstatute")]
     [InlineData(ConfigurationKeys.OrganizationRequiredFields, " type ")]
     [InlineData(ConfigurationKeys.LocationRequiredFields, " none ")]
@@ -1305,7 +1312,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.LockTakeoverRoles, "Admin")]
     [InlineData(ConfigurationKeys.LockTakeoverRoles, "Supervisor,Admin,Records")]
     [InlineData(ConfigurationKeys.LockTakeoverRoles, "None")]
-    [InlineData(ConfigurationKeys.IncidentRequiredFields, "OccurredOn,Location")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, "OccurredOn,Location,Narrative")]
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,VehiclePlate")]
     [InlineData(ConfigurationKeys.OrganizationRequiredFields, "None")]
     [InlineData(ConfigurationKeys.OrganizationRequiredFields, "Type,Phone")]

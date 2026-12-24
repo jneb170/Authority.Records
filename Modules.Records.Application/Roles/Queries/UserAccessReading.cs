@@ -117,7 +117,7 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
     /// both). Null for every other module. A case permission held without it passes the request's check and then reaches no
     /// case, so the reads count it as not in effect.
     /// </summary>
-    private static string? ReadOnlyWith(ModuleInfo? module)
+    internal static string? ReadOnlyWith(ModuleInfo? module)
         => module?.Key == ModuleCatalog.Cases ? Permissions.IncidentRead : null;
 
     /// <summary>
@@ -125,6 +125,10 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
     /// and those of every module it needs, each with the module that set it. A user must be in a listed unit of each.
     /// </summary>
     public IReadOnlyList<(ModuleInfo Module, IReadOnlySet<Guid> Units)> LimitsOf(Guid agencyId, ModuleInfo module)
+        => LimitsOf(modules, agencyId, module);
+
+    /// <summary>As <see cref="LimitsOf(Guid, ModuleInfo)"/>, for a reading of a role rather than a user (1.3R, R7).</summary>
+    internal static IReadOnlyList<(ModuleInfo Module, IReadOnlySet<Guid> Units)> LimitsOf(IAgencyModules modules, Guid agencyId, ModuleInfo module)
         => new[] { module.Key }.Concat(ModuleCatalog.DependenciesOf(module.Key))
             .Select(key => (Module: ModuleCatalog.Find(key), Units: modules.LimitedTo(agencyId, key)))
             .Where(l => l.Module is not null && l.Units is not null)

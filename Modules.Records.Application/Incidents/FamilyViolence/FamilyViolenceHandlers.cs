@@ -14,7 +14,8 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Incidents.FamilyViolence;
 
-public sealed class GetFamilyViolenceHandler(IApplicationDbContext db, TimeProvider? clock = null) : IRequestHandler<GetFamilyViolenceQuery, FamilyViolenceDto?>
+public sealed class GetFamilyViolenceHandler(IApplicationDbContext db, ICurrentUserContext? currentUser = null, TimeProvider? clock = null)
+    : IRequestHandler<GetFamilyViolenceQuery, FamilyViolenceDto?>
 {
     private static readonly FamilyViolenceChoicesDto Choices = new(
         Of(FamilyViolenceAnswers.All), Of(FamilyViolenceNoticeReasons.All), Of(FamilyViolenceInjuries.All), Of(FamilyViolenceHistory.All),
@@ -38,7 +39,11 @@ public sealed class GetFamilyViolenceHandler(IApplicationDbContext db, TimeProvi
         var people = (await FamilyViolenceSections.PeopleAsync(db, incident.Id, cancellationToken)).Where(p => p.IsShown).ToDictionary(p => p.InvolvementId);
         var section = FamilyViolenceSections.On(
             stored?.Entry(incident.FamilyViolenceAnswer) ?? FamilyViolenceEntry.Empty with { Answer = incident.FamilyViolenceAnswer }, people.Keys.ToHashSet());
-        var roleIds = section.VictimList.Select(v => people[v.InvolvementId].RoleId).Distinct().ToList();
+        // Who a save takes as a victim: a person listed already, or any other the report shows as a person and not as a suspect.
+        // The report's other people are for whoever may read them on the report (GetReportPersonsQuery) or save the section.
+        var offersOthers = currentUser is null || currentUser.HasPermission(Permissions.RecordsRead) || currentUser.HasPermission(Permissions.IncidentWrite);
+        var listable = people.Values.Where(p => (offersOthers && p.IsPerson) || section.VictimList.Any(v => v.InvolvementId == p.InvolvementId)).ToList();
+        var roleIds = listable.Select(p => p.RoleId).Distinct().ToList();
         var roles = roleIds.Count == 0 ? [] : await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(p => roleIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Label, cancellationToken);
 
@@ -61,9 +66,12 @@ public sealed class GetFamilyViolenceHandler(IApplicationDbContext db, TimeProvi
                 .Select(v => new FamilyViolenceVictimDto(
                     v.Victim.InvolvementId, roles.GetValueOrDefault(v.Person.RoleId), v.Person.SequenceNumber, Time(v.Victim.NoticeGivenAtUtc),
                     v.Victim.NoticeNotGiven, v.Victim.BreathingImpeded, v.Victim.Injury, v.Victim.InjuriesPhotographed, v.Victim.Lethality))],
+            [.. listable
+                .OrderBy(p => roles.GetValueOrDefault(p.RoleId) ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.SequenceNumber)
+                .Select(p => new FamilyViolencePersonDto(p.InvolvementId, roles.GetValueOrDefault(p.RoleId), p.SequenceNumber, p.IsVictim))],
             stored?.SectionVersion, AgencyTimeZone.IanaId(zone),
             questions.ByStateLaw || section.FosterHome is not null || section.SuspectMilitary is not null,
-            questions.Lethality || section.VictimList.Any(v => v.Lethality is not null),
+            questions.Lethality,
             Choices,
             [.. FamilyViolencePoints.Of(section, facts, questions, law, nowUtc)
                 .Select(p => new FamilyViolencePointDto(p.Code, p.State, p.Text, p.Law, p.InvolvementId, Time(p.DueAtUtc)))],

@@ -169,16 +169,21 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             if (role?.IsRetired == true || changed != target.CustomizedRoles.ContainsKey(change.Role)
                 || (changed && !target.PermissionsOf(change.Role).SetEquals(Roles.RoleGrants.Stored(Roles.RoleGrants.Held(role!)))))
                 throw Changed();
+            // A change to a role the importer holds says so on its audit row, as the Roles screen's does (1.3R, R24).
+            // What the import takes away is the agency's decision, so it is not offered back as pending (defaultsSeen, R9).
+            var ownAccess = _currentUser?.IsInRole(change.Role) == true;
             if (role is null)
             {
                 role = AgencyRole.Create(jurisdictionId, agencyId, change.Role);
-                role.SetPermissions(change.Permissions, defaults);
+                role.SetPermissions(change.Permissions, defaults, changesEditorsOwnAccess: ownAccess,
+                    defaultsSeen: Roles.RoleGrants.DefaultsSeen(role));
                 if (role.IsCustomized)
                     _dbContext.AgencyRoles.Add(role);
             }
             else
             {
-                role.SetPermissions(change.Permissions, defaults, Roles.RoleGrants.StoredFallback(role));
+                role.SetPermissions(change.Permissions, defaults, Roles.RoleGrants.StoredFallback(role), changesEditorsOwnAccess: ownAccess,
+                    defaultsSeen: Roles.RoleGrants.DefaultsSeen(role));
             }
         }
     }

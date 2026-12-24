@@ -52,7 +52,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 | `Persistence/LocationCoordinatesBackfill.cs` | | `RunAsync`, `ReadTextOnceAsync`, `CopyToReadModelsAsync`, `CountDisagreeingAsync` | Once per start, in the background (`LocationBackfillService.cs`): old coordinate text into numbers (source `Legacy`) or marked unreadable, record and read model together, with a new version; never over a number. A mark whose text is gone is taken off. |
 | `Api/LocationApiEndpoints.cs` | 29-185 | `MapLocationApi` (29), `ListAsync` (84), `CreateAsync` (111), `SaveAsync` (126), `Locked` (160), `LocationListParameters` (176) | Routes to 80 (`GET /locations/{id}/organizations`, roadmap 1.13 D16, among them); then thin handlers, writes under the lock. |
 | `Api/ApiContracts.cs` | 471-598 | `LocationRequest` (471), `UpdateLocationRequest` (539), `ToSaveCommand` (579), `HasFieldsOfAWholeSave` (592) | The bodies. |
-| `Demo/DemoDataset.cs` | 491-671 | `Places` (502), `RelocateLegacyPlacesAsync` (572) | Seeded places, with source `Geocoder`; old rows found by their point. `CreateLocationAsync` (1066). |
+| `Demo/DemoDataset.cs` | 495-675 | `Places` (506), `RelocateLegacyPlacesAsync` (576) | Seeded places, with source `Geocoder`; old rows found by their point. `CreateLocationAsync` (1070). |
 
 The server makes no call to Google (the Places client went with the test-data page, classic retirement A3).
 

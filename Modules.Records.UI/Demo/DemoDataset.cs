@@ -213,6 +213,8 @@ internal static partial class DemoDataset
             await DemoFieldContacts.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // A juvenile at the processing office (post-MVP item 6), after the weeks' arrests, which keep their record numbers.
             await DemoJuvenileCustody.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // A family violence report with its section begun (post-MVP item 7), after the weeks' records for the same reason.
+            await DemoFamilyViolence.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // The simulated dispatch system's connections (roadmap 1G.0 PR 10); its calls come once the host runs.
             await DemoInterfaces.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrsReports.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
@@ -275,6 +277,8 @@ internal static partial class DemoDataset
             await DemoFieldContacts.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // A juvenile at the processing office (post-MVP item 6), after the weeks' arrests, which keep their record numbers.
             await DemoJuvenileCustody.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // A family violence report with its section begun (post-MVP item 7), after the weeks' records for the same reason.
+            await DemoFamilyViolence.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // The simulated dispatch system's connections (roadmap 1G.0 PR 10); its calls come once the host runs.
             await DemoInterfaces.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // Last: the state accepts only opened reports, and a case closed as cleared would change one.

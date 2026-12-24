@@ -239,6 +239,32 @@ public sealed class OfficersOfRecordWriter(
             recordUnits: new RecordUnitSources(db.IncidentReadModels, db.ArrestReadModels, db.CitationReadModels, db.FieldContactReadModels));
 
     /// <summary>
+    /// The officer a draft report is started for by the interface engine (roadmap 1G.0, D17), with their name and badge as they are now;
+    /// null when they may not write reports in the agency: not an active user of it with a name, or without <c>incident.write</c>.
+    /// Whether they could see what the report is made from is the caller's to ask.
+    /// </summary>
+    public async Task<OfficerIdentity?> MayWriteReportsAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
+    {
+        if (directory is null || roles is null)
+            throw new InvalidOperationException("Starting a report for a user needs the user directory and roles.");
+        var user = (await directory.GetAgencyUsersAsync(agencyId, cancellationToken))
+            .FirstOrDefault(u => u.UserId == userId && u.JurisdictionId == jurisdictionId);
+        if (user is not { IsActive: true, HasName: true }
+            || !roles.IsGranted(agencyId, userId, Permissions.IncidentWrite, role => user.Roles.Contains(role, StringComparer.Ordinal)))
+            return null;
+        return new OfficerIdentity(user.DisplayName, (await BadgesAsync(db, agencyId, [userId], cancellationToken)).GetValueOrDefault(userId));
+    }
+
+    /// <summary>
+    /// Names <paramref name="officerUserId"/> the reporting officer of <paramref name="incident"/>, a draft no person creates, in the save that
+    /// creates it (roadmap 1G.0, D17). Nobody named them, and the row says so. Only for who <see cref="MayWriteReportsAsync"/> answered.
+    /// </summary>
+    public void NameForEngine(IApplicationDbContext db, Incident incident, Guid officerUserId, OfficerIdentity officer) =>
+        db.OfficersOfRecord.Add(OfficerOfRecord.ForUser(incident, OfficerOfRecordRoles.Answering(RestrictableRecordTypes.Incident), officerUserId,
+            officer.Name, officer.BadgeNumber, position: 0, namedByUserId: Guid.Empty, _time.GetUtcNow().UtcDateTime));
+
+    /// <summary>
     /// The user creating a citation as its issuing officer (post-MVP item 1, PR 2; the Patrol review's P23): their account's
     /// first and last name and their badge in <paramref name="agencyId"/>, or null when the account has no name (the
     /// citation is not given "Unnamed user" to print) or no user is signed in.

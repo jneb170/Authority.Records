@@ -90,6 +90,28 @@ public enum InterfaceSuggestionRefusal
 }
 
 /// <summary>
+/// Why the engine made no draft of a call that needs a report, though the agency has drafts made (<c>InterfaceCallDrafts</c>): the
+/// suggestion waits for a person. A fixed list, stored by name; a new name is appended.
+/// </summary>
+public enum InterfaceNoDraftReason
+{
+    /// <summary>Dispatch named no officer the agency's codes match to an account.</summary>
+    OfficerNotMatched = 1,
+
+    /// <summary>The officer could not have started this report themselves: their account is off, or may not write reports or see the call.</summary>
+    OfficerCannotStart,
+
+    /// <summary>A report of the call may be written already, or was, and was deleted or voided.</summary>
+    ReportMayExist,
+
+    /// <summary>The call is older than the agency has drafts made for (<c>InterfaceCallDraftDays</c>).</summary>
+    CallTooOld,
+
+    /// <summary>An error on our side, tried more than once.</summary>
+    NotMade,
+}
+
+/// <summary>
 /// One value a suggestion proposes, in the message type's own field (<c>call-number</c>, <c>received-at</c>, <c>address</c>), as text
 /// in the form a mapping makes it (a time is <c>yyyy-MM-ddTHH:mm:ssZ</c>).
 /// </summary>
@@ -100,7 +122,8 @@ public sealed record InterfaceProposedValue(string Field, string? Value, string?
 /// <summary>
 /// A suggestion (roadmap 1G.0 PR 5b, D13 to D17; <c>Documents/specs/1G.0-interface-engine.md</c>, "As built: PR 5b"): what a
 /// message proposes for the agency's own records, and nothing else until a person accepts it as themselves. Made by the inbound
-/// worker in the message's own save; it changes no record.
+/// worker in the message's own save; it changes no record. One for a new report is answered by the engine itself in an agency that
+/// has draft reports made from its calls (<see cref="AcceptAsDraft"/>, D17).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -121,6 +144,16 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public const int RejectionMaxLength = 24;
     public const int RefusalMaxLength = 24;
     public const int RecordTypeMaxLength = 32;
+    public const int NoDraftReasonMaxLength = 24;
+
+    /// <summary>How often the engine tries to make a draft before it leaves the suggestion to a person.</summary>
+    public const int MaxDraftTries = 3;
+
+    /// <summary>
+    /// How long a try to make a draft has before the next: a try that ended without an answer, its process stopped or an error on our
+    /// side, is made again then.
+    /// </summary>
+    public static readonly TimeSpan DraftTryWait = TimeSpan.FromMinutes(1);
 
     /// <summary>The record type of <see cref="RecordId"/>: a report. An arrest or a citation comes with the messages about them.</summary>
     public const string IncidentRecordType = "Incident";
@@ -170,7 +203,10 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public Guid? ClaimedByUserId { get; private set; }
     public DateTime? ClaimedUtc { get; private set; }
 
-    /// <summary>Who accepted or rejected it, and when; null for one withdrawn.</summary>
+    /// <summary>
+    /// Who accepted or rejected it, and when; null for one withdrawn. Nobody accepted one the engine made a draft of
+    /// (<see cref="DraftedForUserId"/>).
+    /// </summary>
     public Guid? AnsweredByUserId { get; private set; }
     public DateTime? AnsweredUtc { get; private set; }
 
@@ -183,6 +219,18 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public InterfaceSuggestionRefusal? LastRefusal { get; private set; }
     public Guid? LastRefusedByUserId { get; private set; }
     public DateTime? LastRefusedUtc { get; private set; }
+
+    /// <summary>When the engine is to make a draft of it, or try again (D17); null when it is not to.</summary>
+    public DateTime? DraftDueUtc { get; private set; }
+
+    /// <summary>How many times the engine has begun to, since it was last asked.</summary>
+    public int DraftTries { get; private set; }
+
+    /// <summary>Why it made none and left this to a person.</summary>
+    public InterfaceNoDraftReason? NoDraftReason { get; private set; }
+
+    /// <summary>The officer whose draft the engine made of it, their report from the start; null when a person accepted it.</summary>
+    public Guid? DraftedForUserId { get; private set; }
 
     private InterfaceSuggestion() { } // EF Core materialization.
 
@@ -266,6 +314,77 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         Status = InterfaceSuggestionStatus.Withdrawn;
         RefreshedUtc = nowUtc;
         ClearClaim();
+        DraftDueUtc = null;
+    }
+
+    /// <summary>
+    /// The engine is to make a draft of it (D17): asked by each applied message of the call that says a report is needed, in an agency
+    /// that has drafts made, so one left to a person is looked at again once dispatch says something new. Nothing changes while a person's
+    /// accept of it runs, which a write here would end: that accept answers it, and if it is refused, what was asked before still stands.
+    /// </summary>
+    public void AskForDraft(DateTime nowUtc)
+    {
+        EnsureOpen();
+        if (Kind != InterfaceSuggestionKind.NewReport)
+            throw new InvalidOperationException("Only a new report is made as a draft.");
+        if (Status == InterfaceSuggestionStatus.BeingAccepted && !ClaimIsOver(nowUtc))
+            return;
+        DraftDueUtc = nowUtc;
+        DraftTries = 0;
+        NoDraftReason = null;
+    }
+
+    /// <summary>True when the engine may make a draft of it now: it is to, and no person's accept of it is running.</summary>
+    public bool DraftIsDue(DateTime nowUtc) =>
+        DraftDueUtc is { } due && due <= nowUtc
+        && (Status == InterfaceSuggestionStatus.Waiting
+            || (Status == InterfaceSuggestionStatus.BeingAccepted && ClaimIsOver(nowUtc)));
+
+    /// <summary>True when the accept that claimed it never ended, and so gives way.</summary>
+    private bool ClaimIsOver(DateTime nowUtc) => ClaimedUtc is { } since && nowUtc - since >= AcceptTimeout;
+
+    /// <summary>
+    /// A try to make a draft begins: counted and saved before anything else, so of two workers one goes on, and a try that never
+    /// ends is made again after <see cref="DraftTryWait"/>. False, and left to a person, once <see cref="MaxDraftTries"/> have.
+    /// </summary>
+    public bool BeginDraftTry(DateTime nowUtc)
+    {
+        if (!DraftIsDue(nowUtc))
+            throw new InvalidOperationException("No draft of this suggestion is due.");
+        if (DraftTries >= MaxDraftTries)
+        {
+            LeaveToPerson(InterfaceNoDraftReason.NotMade);
+            return false;
+        }
+        DraftTries++;
+        DraftDueUtc = nowUtc + DraftTryWait;
+        return true;
+    }
+
+    /// <summary>
+    /// The engine makes no draft of it. With a <paramref name="reason"/> the queue says why; without one there is nothing to say, since
+    /// the call has its report, or the agency has no drafts made any more.
+    /// </summary>
+    public void LeaveToPerson(InterfaceNoDraftReason? reason)
+    {
+        EnsureOpen();
+        DraftDueUtc = null;
+        NoDraftReason = reason;
+    }
+
+    /// <summary>
+    /// Accepted by the engine, in the save that makes the draft <paramref name="incidentId"/> (D17): the report is
+    /// <paramref name="officerUserId"/>'s to finish, and nobody accepted it. Only in a try that began (<see cref="BeginDraftTry"/>).
+    /// </summary>
+    public void AcceptAsDraft(Guid incidentId, Guid officerUserId, DateTime nowUtc)
+    {
+        EnsureOpen();
+        if (Kind != InterfaceSuggestionKind.NewReport || DraftDueUtc is null || DraftTries == 0)
+            throw new InvalidOperationException("The engine makes a draft of a new report it was asked for, in a try that began.");
+        if (incidentId == Guid.Empty || officerUserId == Guid.Empty)
+            throw new ArgumentException("A draft is a report, and an officer's.");
+        SetAccepted(incidentId, null, nowUtc);
+        DraftedForUserId = officerUserId;
     }
 
     /// <summary>
@@ -305,12 +424,19 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         EnsureMarkedBy(userId);
         if (Kind == InterfaceSuggestionKind.ReportChange && RecordId != incidentId)
             throw new ArgumentException("The change is for another report.", nameof(incidentId));
+        SetAccepted(incidentId, userId, nowUtc);
+    }
+
+    private void SetAccepted(Guid incidentId, Guid? userId, DateTime nowUtc)
+    {
         Status = InterfaceSuggestionStatus.Accepted;
         RecordType = IncidentRecordType;
         RecordId = incidentId;
         AnsweredByUserId = userId;
         AnsweredUtc = nowUtc;
         ClearClaim();
+        DraftDueUtc = null;
+        NoDraftReason = null;
         LastRefusal = null;
         LastRefusedByUserId = null;
         LastRefusedUtc = null;
@@ -336,6 +462,7 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         AnsweredByUserId = userId;
         AnsweredUtc = nowUtc;
         ClearClaim();
+        DraftDueUtc = null;
     }
 
     /// <summary>Its accept was undone (D16).</summary>
