@@ -152,6 +152,14 @@ public sealed class LocationSearchFlowTests : MasterIndexHarness
         Assert.Equal([ids["1198"], ids["1200"]], await FoundAsync(new(AddressContains: "main", StreetNumberTo: 1200)));
         Assert.Equal([ids["1251"]], await FoundAsync(new(AddressContains: "main", StreetNumberFrom: 1251)));
         Assert.Contains(ids["elsewhere"], await FoundAsync(new(StreetNumberFrom: 1210, StreetNumberTo: 1210)));
+        // A street named as a direction and a street type, which has a type of its own.
+        var boulevard = await RoleAsync(PicklistTypes.StreetType, "Blvd");
+        ids["loop"] = await CreateAsync(new CreateLocationCommand("North Loop", "Plano", "1305", StreetTypeId: boulevard, Kind: LocationKinds.Address));
+        foreach (var typed in new[] { "North Loop", "n loop", "North Loop Blvd", "north loop boulevard" })
+            Assert.Equal([ids["loop"]], await FoundAsync(new(AddressContains: typed, StreetNumberFrom: 1300, StreetNumberTo: 1310)));
+        var ramp = await CreateAsync(new CreateLocationCommand("Lamar", "Plano", Kind: LocationKinds.Intersection, CrossStreetName: "North Loop", CrossStreetTypeId: boulevard));
+        Assert.Equal([ramp], await FoundAsync(new(CrossStreetContains: "North Loop")));
+        Assert.Equal([ramp], await FoundAsync(new(AddressContains: "North Loop & Lamar")));
         // Without a range the box also reads the place's names.
         Assert.Contains(ids["elsewhere"], await FoundAsync(new(AddressContains: "main st")));
     }

@@ -112,13 +112,16 @@ public static class LocationMatchKeyBuilder
 
     /// <summary>
     /// The forms of a street typed as one text that a key can hold: as <see cref="Street"/> makes one, and as typed, for a text that
-    /// is only part of a street ("North"). A street type alone ("Highway") is also looked for before a road's number or letter, by the
-    /// space after its abbreviation ("HWY 75"). None when the text has no letter or digit.
+    /// is only part of a street ("North"). A direction before a name that ends as a type does is also looked for as that ("N LOOP" of
+    /// "North Loop"): a street of that name has a type of its own after it ("N LOOP BLVD"). A street type alone ("Highway") is also looked
+    /// for before a road's number or letter, by the space after its abbreviation ("HWY 75"). None when the text has no letter or digit.
     /// </summary>
     public static IReadOnlyList<string> TypedStreet(string? text)
     {
         var typed = Text(text);
-        return new[] { Street(null, text, null, null), typed, typed is not null && IsType(typed) ? Type(typed) + " " : null }
+        var words = Words(text);
+        var directed = words.Count > 1 && IsDirection(words[0]) ? Joined([Direction(words[0]), .. words.Skip(1)]) : null;
+        return new[] { Street(null, text, null, null), typed, directed, typed is not null && IsType(typed) ? Type(typed) + " " : null }
             .OfType<string>().Distinct().ToList();
     }
 

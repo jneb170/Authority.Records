@@ -77,7 +77,10 @@ public sealed class LocationMatchKeyBuilderTests
         Assert.Equal(expected, LocationMatchKeyBuilder.Street(pre, name, type, post));
 
     [Theory]
-    [InlineData("north main street", new[] { "N MAIN ST", "NORTH MAIN STREET" })]
+    [InlineData("north main street", new[] { "N MAIN ST", "NORTH MAIN STREET", "N MAIN STREET" })]
+    [InlineData("North Loop", new[] { "NORTH LOOP", "N LOOP" })]
+    [InlineData("West Bend", new[] { "WEST BND", "WEST BEND", "W BEND" })]
+    [InlineData("north main", new[] { "N MAIN", "NORTH MAIN" })]
     [InlineData("main", new[] { "MAIN" })]
     [InlineData("North", new[] { "NORTH" })]
     [InlineData("highway", new[] { "HIGHWAY", "HWY " })]
