@@ -359,8 +359,8 @@ public sealed class CourtOrderOtherRecordTests : MasterIndexHarness
 
         // Never a scope line, and the scope waits until each is decided.
         ActWith(Clerk);
-        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
-            Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.FieldContactRecord, contacted.Id, CourtOrders.Remove)));
+        Assert.Equal("court-order.disposition", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.FieldContactRecord, contacted.Id, CourtOrders.Remove)))).Code);
         const string byHand = "The records supervisor takes the person off each contact.";
         await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null,
             [new(CourtOrders.FieldContactRecord, contacted.Id), new(CourtOrders.FieldContactRecord, byCopy.Id)], CourtOrders.HandledByHand, byHand));
@@ -393,14 +393,17 @@ public sealed class CourtOrderOtherRecordTests : MasterIndexHarness
             Assert.Equal("Record not found.", refused.Message);
         }
 
-        // A sealed contact is neither listed nor counted (D25).
+        // A sealed contact is neither listed nor counted for anyone but a custodian of records (D25).
         await using (var db = CreateDb())
             await db.Set<RestrictedRecord>().Where(r => r.RecordId == contact.Id)
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Restrictions, (int)RecordRestrictions.Sealed));
-        ActWith(Clerk);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSealed])));
         var none = await CandidatesAsync(logged.Id);
         Assert.Empty(none.OtherRecords);
         Assert.Equal((0, 0), (none.UndecidedCount, none.HiddenCount));
+        ActWith(Clerk);
+        var shown = Assert.Single((await CandidatesAsync(logged.Id)).OtherRecords);
+        Assert.Equal((contact.Id, true), (shown.RecordId, shown.IsSealed));
     }
 
     [Fact]

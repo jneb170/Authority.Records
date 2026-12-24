@@ -304,6 +304,7 @@ function RoleEditor({
         {mine && !role.isRetired && (
           <StatusMessage kind="info">You hold this role, so a change here changes what you can do yourself.</StatusMessage>
         )}
+        {latest.notice && <StatusMessage kind="warning">{latest.notice}</StatusMessage>}
         <UnopenedSettings role={role} />
         {changedMeanwhile && (
           <StatusMessage
