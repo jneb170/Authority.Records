@@ -43,7 +43,7 @@ public static class FieldContactApiEndpoints
         contacts.MapGet("/", ListAsync).Produces<PagedResult<FieldContactListItemDto>>()
             .WithSummary("The agency's field contacts you can see, a page at a time, newest first")
             .WithDescription("Needs fieldcontact.read. person is the first person on the contact and says nothing of others; its name is null for "
-                + "someone not identified, and a pseudonym (nameWithheld) for a victim on a linked incident whose name you may not see. "
+                + "someone not identified, and a pseudonym (nameWithheld) for a victim on a linked incident, or on one a linked arrest is on, whose name you may not see. "
                 + "awaitingReview takes the contacts waiting for a reviewer, deleted the deleted ones for those who may see them. A stop with "
                 + "stop data is shown with the reason for the stop, whose code is stopReason; hasStopData=false takes the stops that hold none.");
         contacts.MapGet("/review-queue", ReviewQueueAsync).Produces<PagedResult<FieldContactListItemDto>>()
@@ -68,7 +68,7 @@ public static class FieldContactApiEndpoints
             .Produces(StatusCodes.Status200OK, typeof(IFormFile), CsvExport.ContentType)
             .WithSummary("Export the field contact list as CSV (records.export and fieldcontact.read)")
             .WithDescription("Optional body: the filters of GET /field-contacts; pageNumber and pageSize are ignored, since every matching contact you may "
-                + "see is exported, in the list's columns and with one person on each row. A victim with a pseudonym on a linked incident is written by "
+                + "see is exported, in the list's columns and with one person on each row. A victim with a pseudonym on a linked incident, or on one a linked arrest is on, is written by "
                 + "it, and their address withheld, whoever exports. The row of a contact restricted as a juvenile's, or whose person was under the "
                 + "agency's adult criminal age then, is withheld and counted in a note. A filter matching more contacts than the agency's "
                 + "ExportMaxRows is a 422 refused, and the refusal is "
@@ -143,7 +143,7 @@ public static class FieldContactApiEndpoints
             .WithSummary("Take away a tie to an incident, arrest or citation (requires the lock)")
             .WithDescription("recordType is Incident, Arrest or Citation. By whoever may make the tie, with a reason where making it takes one. "
                 + "Refused where a submitted stop has the citation for its legal basis, and from an incident where a victim has a pseudonym "
-                + "and you may not see the name (field-contact.pseudonym). A tie to a record you cannot read is a 404, as none is.");
+                + "and you may not see the name, or from an arrest on one that is why something on the contact is withheld from you (field-contact.pseudonym). A tie to a record you cannot read is a 404, as none is.");
 
         contacts.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete a field contact entered in error, with the reason (it can be restored)")

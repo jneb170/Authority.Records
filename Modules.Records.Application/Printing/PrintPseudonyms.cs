@@ -65,7 +65,7 @@ internal sealed class PrintPseudonyms
     /// <summary>No incident in the set has a pseudonym in force.</summary>
     public bool IsEmpty => _byIncident.Count == 0;
 
-    /// <summary>A person on an incident or on a field contact linked to it, with the copy it keeps of them.</summary>
+    /// <summary>A person on an incident or on a field contact shown under it, with the copy it keeps of them.</summary>
     /// <param name="Live">The tie stands: neither unlinked nor deleted.</param>
     private sealed record PersonCopy(
         Guid IncidentId, Guid? NameId, bool Live, string? Last, string? First, string? Middle, string? Address, string? Phone, DateTime? Born);
@@ -109,15 +109,30 @@ internal sealed class PrintPseudonyms
             })
             .ToListAsync(cancellationToken);
 
-        // Everyone on the field contacts linked to the incidents (roadmap 1.17), with the copy each contact keeps, whatever the
-        // caller can see: a contact may still name a victim as its officer copied them, and anyone else's name words there are
-        // kept out of the victim's single-word terms, as on the incident itself (below).
+        // The arrests on the incidents, by a link or as their primary one.
+        var arrestLinks = await db.IncidentArrestLinks.AsNoTracking()
+            .Where(l => withPseudonyms.Contains(l.IncidentId))
+            .Select(l => new { l.IncidentId, l.ArrestId })
+            .ToListAsync(cancellationToken);
+        var linkedArrestIds = arrestLinks.Select(l => l.ArrestId).Distinct().ToList();
+        var arrests = await db.Arrests.AsNoTracking().ReadToDecide(access)
+            .Where(a => linkedArrestIds.Contains(a.Id) || (a.PrimaryIncidentId != null && withPseudonyms.Contains(a.PrimaryIncidentId.Value)))
+            .Select(a => new { a.Id, a.NameId, a.PrimaryIncidentId, a.IsDeleted })
+            .ToListAsync(cancellationToken);
+        var arrestIds = arrests.Select(a => a.Id).ToList();
+        var incidentsOfArrest = arrests.ToDictionary(a => a.Id, a => arrestLinks.Where(l => l.ArrestId == a.Id).Select(l => l.IncidentId)
+            .Concat(a.PrimaryIncidentId is { } primary && withPseudonyms.Contains(primary) ? [primary] : []).Distinct().ToList());
+
+        // Everyone on the field contacts linked to the incidents or to those arrests (roadmap 1.17; IncidentsOfContactsAsync), with the
+        // copy each contact keeps, whatever the caller can see: a contact may still name a victim as its officer copied them, and anyone
+        // else's name words there are kept out of the victim's single-word terms, as on the incident itself (below).
         var onContacts = await db.FieldContacts.AsNoTracking().ReadToDecide(access)
-            .Where(c => c.Links.Any(l => l.RecordType == InvolvementOwnerTypes.Incident && withPseudonyms.Contains(l.RecordId)))
+            .Where(c => c.Links.Any(l => (l.RecordType == InvolvementOwnerTypes.Incident && withPseudonyms.Contains(l.RecordId))
+                || (l.RecordType == InvolvementOwnerTypes.Arrest && arrestIds.Contains(l.RecordId))))
             .Select(c => new
             {
                 Live = !c.IsDeleted,
-                Incidents = c.Links.Where(l => l.RecordType == InvolvementOwnerTypes.Incident).Select(l => l.RecordId).ToList(),
+                Links = c.Links.Select(l => new { l.RecordType, l.RecordId }).ToList(),
                 People = c.Persons.Select(p => new
                 {
                     p.NameId,
@@ -130,24 +145,20 @@ internal sealed class PrintPseudonyms
                 }).ToList(),
             })
             .ToListAsync(cancellationToken);
-        // Each incident's people as it, or a contact linked to it, copied them.
+        // Each incident's people as it, or a contact linked to it or to an arrest on it, copied them.
         var copies = involvements
             .Select(x => new PersonCopy(x.OwnerId, x.NameId, x.Live, x.Last, x.First, x.Middle, x.Address, x.Phone, x.Born))
-            .Concat(onContacts.SelectMany(c => c.Incidents.Where(withPseudonyms.Contains).SelectMany(incident => c.People
+            .Concat(onContacts.SelectMany(c => c.Links.SelectMany(l => l.RecordType switch
+                {
+                    InvolvementOwnerTypes.Incident => [l.RecordId],
+                    InvolvementOwnerTypes.Arrest => incidentsOfArrest.GetValueOrDefault(l.RecordId, []),
+                    _ => (IReadOnlyList<Guid>)[],
+                }).Where(withPseudonyms.Contains).Distinct().SelectMany(incident => c.People
                 .Select(p => new PersonCopy(incident, p.NameId, c.Live, p.Last, p.First, p.Middle, p.Address, p.Phone, p.Born)))))
             .ToList();
 
         // The people on the incidents' linked arrests and citations, whatever the caller can see: a victim may be one of
         // them, and anyone else's name words are kept out of the victim's single-word terms (below).
-        var arrestLinks = await db.IncidentArrestLinks.AsNoTracking()
-            .Where(l => withPseudonyms.Contains(l.IncidentId))
-            .Select(l => new { l.IncidentId, l.ArrestId })
-            .ToListAsync(cancellationToken);
-        var linkedArrestIds = arrestLinks.Select(l => l.ArrestId).Distinct().ToList();
-        var arrests = await db.Arrests.AsNoTracking().ReadToDecide(access)
-            .Where(a => linkedArrestIds.Contains(a.Id) || (a.PrimaryIncidentId != null && withPseudonyms.Contains(a.PrimaryIncidentId.Value)))
-            .Select(a => new { a.Id, a.NameId, a.PrimaryIncidentId, a.IsDeleted })
-            .ToListAsync(cancellationToken);
         var citationLinks = await db.IncidentCitationLinks.AsNoTracking()
             .Where(l => withPseudonyms.Contains(l.IncidentId))
             .Select(l => new { l.IncidentId, l.CitationId })
@@ -162,8 +173,7 @@ internal sealed class PrintPseudonyms
         // Each incident's linked records' people: (name, the record's own copy of the person).
         var onRecords = withPseudonyms.ToDictionary(id => id, _ => new List<(Guid? NameId, ReleaseDecideReads.SnapshotFacts? Copy, bool Live)>());
         foreach (var arrest in arrests)
-            foreach (var incidentId in arrestLinks.Where(l => l.ArrestId == arrest.Id).Select(l => l.IncidentId)
-                         .Concat(arrest.PrimaryIncidentId is { } primary && onRecords.ContainsKey(primary) ? [primary] : []).Distinct())
+            foreach (var incidentId in incidentsOfArrest[arrest.Id])
                 onRecords[incidentId].Add((arrest.NameId, arrestSnapshots.GetValueOrDefault(arrest.Id), !arrest.IsDeleted));
         foreach (var link in citationLinks)
             if (citations.FirstOrDefault(c => c.Id == link.CitationId) is { } citation)
@@ -392,6 +402,32 @@ internal sealed class PrintPseudonyms
             .ToListAsync(cancellationToken);
         foreach (var link in primaries.Concat(links))
             result[link.Id].Add(link.IncidentId);
+        return result;
+    }
+
+    /// <summary>
+    /// The incidents each field contact is shown under, whatever the caller can see: those it is linked to, and those of each arrest it is
+    /// linked to (<see cref="IncidentsOfArrestsAsync"/>; the owner's ruling of 23 December 2026), so one linked only to the arrest does not name
+    /// the victim the incident protects. Not those of a citation, whose own screen keeps the true name (the ruling of 6 December 2026).
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, List<Guid>>> IncidentsOfContactsAsync(
+        IApplicationDbContext db, IEnumerable<Guid> contactIds, CancellationToken cancellationToken)
+    {
+        var ids = contactIds.Distinct().ToList();
+        var result = ids.ToDictionary(id => id, _ => new List<Guid>());
+        if (ids.Count == 0)
+            return result;
+        // A two-argument SelectMany keeps the query free of APPLY, which SQLite can't run.
+        var links = await db.FieldContacts.AsNoTracking().ReadToDecide(db.Access)
+            .Where(c => ids.Contains(c.Id))
+            .SelectMany(c => c.Links, (c, l) => l)
+            .Where(l => l.RecordType == InvolvementOwnerTypes.Incident || l.RecordType == InvolvementOwnerTypes.Arrest)
+            .Select(l => new { l.FieldContactId, l.RecordType, l.RecordId })
+            .ToListAsync(cancellationToken);
+        var ofArrest = await IncidentsOfArrestsAsync(
+            db, links.Where(l => l.RecordType == InvolvementOwnerTypes.Arrest).Select(l => l.RecordId), cancellationToken);
+        foreach (var link in links)
+            result[link.FieldContactId].AddRange(link.RecordType == InvolvementOwnerTypes.Arrest ? ofArrest[link.RecordId] : [link.RecordId]);
         return result;
     }
 

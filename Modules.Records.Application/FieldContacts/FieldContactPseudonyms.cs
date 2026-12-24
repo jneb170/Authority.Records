@@ -2,7 +2,9 @@ using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -13,12 +15,17 @@ namespace Modules.Records.Application.FieldContacts;
 
 /// <summary>
 /// Victim pseudonyms on field contacts (roadmap 1.27; 1.17, D18). A contact has no victim of its own, but it says which
-/// incidents it is linked to, so someone on it who is a victim with a pseudonym in force on one of them is shown by the
+/// incidents and arrests it is linked to, so someone on it who is a victim with a pseudonym in force on one of those incidents, or on
+/// an incident one of those arrests is on (the owner's ruling of 23 December 2026), is shown by the
 /// pseudonym wherever the contact is shown: its own view, a list row, a report's section and a name's links. The same answer
 /// everywhere, or one screen would give the name another replaces. A vehicle that leads back to them (the owner's ruling of 23
 /// December 2026) is shown without its record, plate or VIN, and no search by them finds the contact. As on every screen, a holder of
 /// <see cref="Permissions.RecordsPseudonym"/> whose scope covers those incidents sees the true name, which is audited.
 /// </summary>
+/// <remarks>
+/// Whoever may change a contact may be unable to open the incident, and is then told of no pseudonym (1.27, D26). So what refuses a save of the
+/// contact speaks, as its screen does, of someone who is not shown, and never of a victim or a pseudonym.
+/// </remarks>
 internal static class FieldContactPseudonyms
 {
     /// <summary>
@@ -26,18 +33,22 @@ internal static class FieldContactPseudonyms
     /// answer whoever is named, so a guess at the hidden person is never confirmed.
     /// </summary>
     public const string PeopleWithheldMessage =
-        "Someone on this contact is a victim who has a pseudonym. Only a user who may see the victim's name can change which name records its people are linked to.";
+        "Someone on this contact is not shown to you. Only a user who may see their name can change which name records its people are linked to.";
 
     /// <summary>
     /// Why a change of which vehicle records are on the contact, or of a hidden vehicle's plate, is refused while a vehicle on it is
     /// hidden from the caller: the same answer whichever is sent.
     /// </summary>
     public const string VehiclesWithheldMessage =
-        "A vehicle on this contact leads back to a victim who has a pseudonym. Only a user who may see the victim's name can change the vehicle records on it, or that vehicle's plate.";
+        "A vehicle on this contact leads back to someone who is not shown to you. Only a user who may see their name can change the vehicle records on it, or that vehicle's plate.";
 
     /// <summary>Why a save is refused that leaves out a line holding what was hidden from the caller, or does not say which line is it.</summary>
     public const string LineHeldMessage =
-        "A victim on this contact has a pseudonym, and what is left out here holds details of theirs that you were not shown. Only a user who may see the victim's name can remove it.";
+        "What is left out here holds details of someone who is not shown to you. Only a user who may see their name can remove it.";
+
+    /// <summary>Why a change to a text shown with a victim's details replaced is refused.</summary>
+    public const string TextWithheldMessage =
+        "This text names someone who is not shown to you, so it is shown in part. Only a user who may see their name can change it.";
 
     /// <summary>The code of a refusal that a pseudonym is the reason for (<see cref="TieHeldMessage"/>, and a move of anyone on the contact).</summary>
     public const string HeldCode = "field-contact.pseudonym";
@@ -46,17 +57,23 @@ internal static class FieldContactPseudonyms
         "A victim on this incident has a pseudonym, which the contact shows because it is linked to it. Only a user who may see the victim's name can take the link away.";
 
     /// <summary>
-    /// The incidents whose pseudonyms the contact is shown under: those it is linked to, whatever the caller can see. Not those
-    /// of an arrest it is linked to: an arrest's own screen shows its arrestee's name beside its incidents (the ruling of 6
-    /// December 2026), and the contact names the arrest only.
+    /// As <see cref="TieHeldMessage"/>, for an arrest. The caller may read the arrest and not the incident, so it speaks of what the
+    /// contact already says is kept from them, whether a person, a vehicle or a detail in a text, and never of a report.
     /// </summary>
-    public static IReadOnlyList<Guid?> IncidentsOf(FieldContact contact) => contact.Links
-        .Where(l => l.RecordType == InvolvementOwnerTypes.Incident).Select(l => (Guid?)l.RecordId).ToList();
+    public const string ArrestTieHeldMessage =
+        "Something on this contact is kept from you, and this link is what keeps it so. Only a user who may see it can take the link away.";
+
+    /// <summary>
+    /// The incidents whose pseudonyms the contact is shown under, whatever the caller can see: those it is linked to and those of the
+    /// arrests it is linked to (<see cref="PrintPseudonyms.IncidentsOfContactsAsync"/>).
+    /// </summary>
+    public static Task<IReadOnlyList<Guid?>> IncidentsOfAsync(IApplicationDbContext db, FieldContact contact, CancellationToken cancellationToken) =>
+        ScreenPseudonyms.IncidentsOfAsync(db, FieldContact.RecordType, contact.Id, cancellationToken);
 
     public static async Task<ScreenSubstitution> ForAsync(
         IApplicationDbContext db, ICurrentUserContext user, FieldContact contact, CancellationToken cancellationToken)
     {
-        var incidents = IncidentsOf(contact);
+        var incidents = await IncidentsOfAsync(db, contact, cancellationToken);
         return (await ScreenPseudonyms.LoadAsync(db, user, incidents, cancellationToken)).For(incidents);
     }
 
@@ -88,24 +105,27 @@ internal static class FieldContactPseudonyms
         IApplicationDbContext db, ICurrentUserContext user, IQueryable<FieldContact> contacts, CancellationToken cancellationToken)
     {
         var hidden = new Dictionary<Guid, HiddenLines>();
-        // Few contacts are tied to an incident that hides anyone from the caller, so only those are read.
+        // Few contacts are tied to an incident that hides anyone from the caller, or to an arrest on one, so only those are read.
         if (await ScreenPseudonyms.IncidentsHidingTextAsync(db, user, cancellationToken) is not { } hiding)
             return hidden;
-        var held = contacts.Where(c => c.Links.Any(l => l.RecordType == InvolvementOwnerTypes.Incident && hiding.Contains(l.RecordId)));
+        var arrests = (await db.IncidentArrestLinks.AsNoTracking().Where(l => hiding.Contains(l.IncidentId))
+                .Select(l => l.ArrestId).ToListAsync(cancellationToken))
+            .Union(await db.Arrests.AsNoTracking().ReadToDecide(db.Access)
+                .Where(a => a.PrimaryIncidentId != null && hiding.Contains(a.PrimaryIncidentId.Value)).Select(a => a.Id).ToListAsync(cancellationToken))
+            .ToList();
+        var held = contacts.Where(c => c.Links.Any(l => (l.RecordType == InvolvementOwnerTypes.Incident && hiding.Contains(l.RecordId))
+            || (l.RecordType == InvolvementOwnerTypes.Arrest && arrests.Contains(l.RecordId))));
         var people = (await held.SelectMany(c => c.Persons, (c, p) => p).ToListAsync(cancellationToken)).ToLookup(p => p.FieldContactId);
         var vehicles = (await held.SelectMany(c => c.Vehicles, (c, v) => v).ToListAsync(cancellationToken)).ToLookup(v => v.FieldContactId);
         var ids = people.Select(p => p.Key).Union(vehicles.Select(v => v.Key)).ToList();
         if (ids.Count == 0)
             return hidden;
-        // With every incident it is linked to, as its own view and its row are shown (IncidentsOf).
-        var incidents = (await contacts.Where(c => ids.Contains(c.Id))
-                .SelectMany(c => c.Links, (c, l) => new { l.FieldContactId, l.RecordType, l.RecordId })
-                .Where(l => l.RecordType == InvolvementOwnerTypes.Incident).ToListAsync(cancellationToken))
-            .ToLookup(l => l.FieldContactId, l => (Guid?)l.RecordId);
-        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidents.SelectMany(i => i), cancellationToken);
+        // Under every incident its own view and its row are shown under.
+        var incidents = await PrintPseudonyms.IncidentsOfContactsAsync(db, ids, cancellationToken);
+        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidents.Values.SelectMany(i => i).Cast<Guid?>(), cancellationToken);
         foreach (var contact in ids)
         {
-            var screen = screens.For(incidents[contact]);
+            var screen = screens.For(incidents[contact].Cast<Guid?>());
             // A caller who sees the true names here hides nobody, and nothing is recorded as shown until a row shows it.
             if (screen.IsNothing || screen.SeesTrueName)
                 continue;
@@ -119,18 +139,95 @@ internal static class FieldContactPseudonyms
     }
 
     /// <summary>
-    /// Whether an incident's pseudonyms hold the contact's tie to it for the caller: they may not see the true names there, so
-    /// they may not take away what hides them here either (<see cref="TieHeldMessage"/>). Asked of the incident alone, so the
-    /// answer says nothing of who is on the contact.
+    /// The contact's ties that a pseudonym holds for the caller: they may not see the true names on an incident, so they may not take away
+    /// what hides them here either (<see cref="TieHeldMessage"/>). A tie to an incident is held whoever is on the contact. One to an arrest
+    /// is held only while it is what keeps something on the contact from the caller: nothing else ties the contact to that incident, and
+    /// <see cref="Withholds"/>. The caller may be unable to open the incident, and a hold on a contact that keeps nothing from them would say
+    /// that the arrest is on one with a victim to protect (1.27, D26).
     /// </summary>
-    public static bool HoldsTie(ScreenPseudonyms pseudonyms, Guid incidentId) => !pseudonyms.For(incidentId).SeesTrueName;
-
-    /// <summary>Refuses to take away a tie to an incident that <see cref="HoldsTie"/>.</summary>
-    public static async Task EnsureMayUnlinkAsync(
-        IApplicationDbContext db, ICurrentUserContext user, Guid incidentId, CancellationToken cancellationToken)
+    /// <param name="pseudonyms">Loaded for every incident the contact is shown under (<see cref="IncidentsOfAsync"/>).</param>
+    public static async Task<IReadOnlySet<(string RecordType, Guid RecordId)>> HeldTiesAsync(
+        IApplicationDbContext db, ScreenPseudonyms pseudonyms, FieldContact contact, CancellationToken cancellationToken)
     {
-        if (HoldsTie(await ScreenPseudonyms.LoadAsync(db, user, [incidentId], cancellationToken), incidentId))
-            throw new DomainException(HeldCode, TieHeldMessage);
+        if (pseudonyms.IsEmpty)
+            return new HashSet<(string, Guid)>();
+        var under = await UnderAsync(db, [contact], cancellationToken);
+        bool Holds(FieldContactLink tie) => under(tie).Any(incident => tie.RecordType == InvolvementOwnerTypes.Incident
+            ? !pseudonyms.For(incident).SeesTrueName
+            : Withholds(pseudonyms.For(incident), contact) && !contact.Links.Any(other => other != tie && under(other).Contains(incident)));
+        return contact.Links.Where(Holds).Select(l => (l.RecordType, l.RecordId)).ToHashSet();
+    }
+
+    /// <summary>The incidents each tie of <paramref name="contacts"/> puts its contact under: the incident itself, or those of the arrest.</summary>
+    private static async Task<Func<FieldContactLink, IReadOnlyList<Guid>>> UnderAsync(
+        IApplicationDbContext db, IReadOnlyCollection<FieldContact> contacts, CancellationToken cancellationToken)
+    {
+        var arrests = await PrintPseudonyms.IncidentsOfArrestsAsync(db,
+            contacts.SelectMany(c => c.Links).Where(l => l.RecordType == InvolvementOwnerTypes.Arrest).Select(l => l.RecordId), cancellationToken);
+        return tie => tie.RecordType switch
+        {
+            InvolvementOwnerTypes.Incident => [tie.RecordId],
+            InvolvementOwnerTypes.Arrest => arrests[tie.RecordId],
+            _ => [],
+        };
+    }
+
+    /// <summary>Refuses to take away a tie that a pseudonym holds (<see cref="HeldTiesAsync"/>).</summary>
+    public static async Task EnsureMayUnlinkAsync(
+        IApplicationDbContext db, ICurrentUserContext user, FieldContact contact, string recordType, Guid recordId, CancellationToken cancellationToken)
+    {
+        var pseudonyms = await ScreenPseudonyms.LoadAsync(db, user, await IncidentsOfAsync(db, contact, cancellationToken), cancellationToken);
+        if ((await HeldTiesAsync(db, pseudonyms, contact, cancellationToken)).Contains((recordType, recordId)))
+            throw new DomainException(HeldCode, recordType == InvolvementOwnerTypes.Incident ? TieHeldMessage : ArrestTieHeldMessage);
+    }
+
+    /// <summary>
+    /// What taking the arrest off <paramref name="incidentIds"/> asks of the contacts linked to it, before the caller saves
+    /// (<c>ArrestPseudonyms.LeaveIncidentsAsync</c>): those that keep something from the caller under one of those incidents, and that
+    /// nothing else ties to it, would then show it, so they are answered and the caller is to be refused. With none, a form loaded from a contact that leaves an incident
+    /// with it is stale from here on; a contact something else ties to all of them is only held as it was read, so that a save at the same moment which takes that other tie away conflicts with this one.
+    /// </summary>
+    /// <param name="pseudonyms">Loaded for the incidents left.</param>
+    /// <returns>The contacts that hold the arrest where it is.</returns>
+    public static async Task<IReadOnlyList<Guid>> LeaveIncidentsAsync(
+        IApplicationDbContext db, ScreenPseudonyms pseudonyms, Guid arrestId, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        // Whatever the caller can read, a deleted one too: whoever may delete it may restore it.
+        var contacts = await db.FieldContacts.ReadToDecide(db.Access)
+            .Where(c => c.Links.Any(l => l.RecordType == InvolvementOwnerTypes.Arrest && l.RecordId == arrestId)).ToListAsync(cancellationToken);
+        if (contacts.Count == 0)
+            return [];
+        var under = await UnderAsync(db, contacts, cancellationToken);
+        var leaves = contacts.ToDictionary(c => c, c => incidentIds
+            .Where(id => !c.Links.Any(l => l.RecordId != arrestId && under(l).Contains(id))).ToList());
+        var holding = contacts.Where(c => leaves[c].Any(id => Withholds(pseudonyms.For(id), c))).Select(c => c.Id).ToList();
+        if (holding.Count > 0)
+            return holding;
+        foreach (var contact in contacts)
+            if (leaves[contact].Any(id => !pseudonyms.For(id).IsNothing))
+                contact.MarkContentChanged();
+            else
+                db.TouchConcurrencyToken(contact);
+        return [];
+    }
+
+    /// <summary>Whether the contact, shown under <paramref name="screen"/>, keeps anything from the caller: a person, a vehicle, or a victim's details in a text or on someone else's copy.</summary>
+    private static bool Withholds(ScreenSubstitution screen, FieldContact contact)
+    {
+        if (screen.IsNothing || screen.SeesTrueName)
+            return false;
+        string?[] texts =
+        [
+            contact.LocationDetail, contact.LegalBasis, contact.Narrative, contact.ReturnReason, contact.DeleteReason,
+            contact.StopData?.ContrabandDescription, contact.StopData?.OffenseText,
+            .. contact.Persons.Select(p => p.DescriptionAtTime), .. contact.Actions.Select(a => a.Basis),
+            .. contact.Vehicles.SelectMany(v => new[] { v.Description, v.Snapshot?.Features }),
+        ];
+        return texts.Any(screen.MatchesText)
+            || contact.Persons.Any(p => ShownAs(screen, p) is { Hide: true }
+                // As the copy is shown (GetReportPersonsHandler.Screen): an address that is not the victim's may be shown in part.
+                || !string.Equals(screen.Address(p.Snapshot?.Address), p.Snapshot?.Address, StringComparison.Ordinal) || screen.HidesPhone(p.Snapshot?.Phone))
+            || contact.Vehicles.Any(v => HidesVehicle(screen, contact.Persons, v));
     }
 
     /// <summary>
@@ -157,7 +254,7 @@ internal static class FieldContactPseudonyms
         /// <summary>The text to save for <paramref name="submitted"/>, where <paramref name="stored"/> is what the same line holds.</summary>
         /// <param name="field">Its path in the entry, for a refusal.</param>
         public string? Text(string? stored, string? submitted, string field) =>
-            ScreenPseudonyms.TextToSave(screen, stored, submitted, $"{nameof(UpdateFieldContactCommand.Details)}.{field}");
+            ScreenPseudonyms.TextToSave(screen, stored, submitted, $"{nameof(UpdateFieldContactCommand.Details)}.{field}", TextWithheldMessage);
 
         /// <summary>
         /// Refuses a save that would lose what the caller was not shown: a hidden person or vehicle, or a person, vehicle or action
@@ -215,9 +312,9 @@ internal static class FieldContactPseudonyms
         return screen.IsNothing || screen.SeesTrueName ? sent : sent with
         {
             ContrabandDescription = ScreenPseudonyms.TextToSave(screen, contact.StopData?.ContrabandDescription, sent.ContrabandDescription,
-                $"{FieldContactStopData.Part}.{nameof(sent.ContrabandDescription)}"),
+                $"{FieldContactStopData.Part}.{nameof(sent.ContrabandDescription)}", TextWithheldMessage),
             OffenseText = ScreenPseudonyms.TextToSave(screen, contact.StopData?.OffenseText, sent.OffenseText,
-                $"{FieldContactStopData.Part}.{nameof(sent.OffenseText)}"),
+                $"{FieldContactStopData.Part}.{nameof(sent.OffenseText)}", TextWithheldMessage),
         };
     }
 
