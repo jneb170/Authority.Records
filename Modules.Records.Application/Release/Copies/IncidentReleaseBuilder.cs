@@ -89,7 +89,7 @@ public sealed record ReleaseElement(
 /// that record, so nobody can confirm the age until it is switched on again, and the copy cannot be issued (fails closed).
 /// </param>
 /// <param name="IsHidden">
-/// The record the person is on is under an order of nondisclosure and the caller may not see such records (roadmap 1.20; 3.3 D25):
+/// The record the person is on is under an order of nondisclosure, or sealed, and the caller may not see such records (roadmap 1.20; 3.3 D25):
 /// they are told that somebody they cannot read about needs it, not of a record that has it.
 /// </param>
 public sealed record ReleaseAgeConfirmation(string Key, string Label, ModuleInfo? SwitchedOffModule = null, bool IsHidden = false);
@@ -584,16 +584,19 @@ internal sealed class ReleaseProtections
     /// <summary>How many people are on the report, whatever the preparer can read.</summary>
     public int PersonCount { get; private set; }
 
-    /// <summary>The linked arrests that are not deleted, whatever the preparer can read.</summary>
+    /// <summary>The linked arrests that are not deleted, whatever the preparer can read, but for those whose seal is closed to them (3.3 D25).</summary>
     public List<Guid> ArrestIds { get; } = [];
 
     /// <summary>
-    /// Those withheld whole under an order of nondisclosure, whatever the preparer can read: only the ones linked to the report, since a copy
-    /// has no part for one that was made on it and taken off since.
+    /// Those withheld whole under an order of nondisclosure, whatever the preparer can read, but for those whose seal is closed to them (3.3
+    /// D25): only the ones linked to the report, since a copy has no part for one that was made on it and taken off since.
     /// </summary>
     public List<Guid> ArrestsUnderOrder { get; } = [];
 
-    /// <summary>The arrests on the report now, whatever the caller can open, but for those that are held for a court order.</summary>
+    /// <summary>
+    /// The arrests on the report now, whatever the caller can open, but for those that are held for a court order and those whose seal is closed
+    /// to the caller (3.3 D25).
+    /// </summary>
     public List<Guid> ArrestsOnReport { get; } = [];
     public List<ProtectedTerm> Terms { get; } = [];
 
@@ -660,11 +663,16 @@ internal sealed class ReleaseProtections
     /// </summary>
     public IReadOnlyList<ReleaseAgeConfirmation> UnknownAges => [.. RequiredConfirmations, .. _unknownAgeOthers];
 
-    private void NoteGuards(IReadOnlyDictionary<Guid, Guard> guardOf)
+    /// <param name="mayBeTold">
+    /// Of the people with no known age, those the caller may be told of. The others have none only on a record that is sealed, or under an order of
+    /// nondisclosure, and closed to the caller: they are told that somebody they cannot read about needs it, not who (3.3 D25).
+    /// </param>
+    private void NoteGuards(IReadOnlyDictionary<Guid, Guard> guardOf, IReadOnlySet<Guid> mayBeTold)
     {
         HasChildOrPseudonym = guardOf.Values.Any(g => g is Guard.Child or Guard.Pseudonym);
         foreach (var person in guardOf.Where(g => g.Value == Guard.AgeUnknown).Select(g => g.Key).Order())
-            _unknownAgeOthers.Add(new ReleaseAgeConfirmation($"name.{person:N}.child", "A victim, witness or other person who is not an offender"));
+            _unknownAgeOthers.Add(new ReleaseAgeConfirmation($"name.{person:N}.child", "A victim, witness or other person who is not an offender",
+                IsHidden: !mayBeTold.Contains(person)));
     }
 
     /// <summary>
@@ -904,7 +912,11 @@ internal sealed class ReleaseProtections
         // Which of them the caller can open: another mark, their scope or their permissions can close one that the order's own mark does not.
         reportsUnderOrder.UnionWith(nondisclosedRecords);
         var openable = await OpenableAsync(db, access, reportsUnderOrder, cancellationToken);
-        bool IsHidden(Guid recordId) => nondisclosedRecords.Contains(recordId) && !openable.Contains(recordId);
+        // And the sealed ones, for everybody but the custodian of records: no copy can be made then (D26), and no question or part of it may
+        // say which record is why.
+        HashSet<Guid> closedBySeal = marks.Values.All(m => (m & (int)RecordRestrictions.Sealed) == 0) ? []
+            : await db.RestrictedRecords.SealsClosedTo(access).Where(id => recordIds.Contains(id)).ToHashSetAsync(cancellationToken);
+        bool IsHidden(Guid recordId) => closedBySeal.Contains(recordId) || (nondisclosedRecords.Contains(recordId) && !openable.Contains(recordId));
         result.NamesOrders = access.Qualifies.HasFlag(RecordRestrictions.Nondisclosed) && reportsUnderOrder.All(openable.Contains);
 
         // ---- Each person's protection, decided from every involvement that is not an offender's ----
@@ -921,6 +933,7 @@ internal sealed class ReleaseProtections
             if (guard > guardOf.GetValueOrDefault(person))
                 guardOf[person] = guard;
         }
+        var mayBeTold = new HashSet<Guid>();
         foreach (var person in pseudonymOf.Keys)
             Raise(person, Guard.Pseudonym);
         // A person whose name record is held for a court order (roadmap 1.20, D29) is named to nobody outside, whatever part they
@@ -967,6 +980,7 @@ internal sealed class ReleaseProtections
                     break;
                 case Age.Unknown:
                     Raise(person, Guard.AgeUnknown);
+                    mayBeTold.Add(person);
                     break;
             }
         }
@@ -1005,12 +1019,14 @@ internal sealed class ReleaseProtections
                     break;
                 case Age.Unknown:
                     Raise(Person(x.NameId), Guard.AgeUnknown);
+                    if (!IsHidden(x.OwnerId))
+                        mayBeTold.Add(Person(x.NameId));
                     break;
             }
         }
 
         // Before the next guard, which would hide from the blotter that the person is a child or has a pseudonym.
-        result.NoteGuards(guardOf);
+        result.NoteGuards(guardOf, mayBeTold);
 
         // ---- An order of nondisclosure (3.3 D15): whom the order names on the report, and whose arrest or citation is under one ----
         // The order's words are for who can open every record under one here; anybody else is told only that the law protects the person (D25).
@@ -1185,16 +1201,17 @@ internal sealed class ReleaseProtections
             var snapshot = arrestSnapshots.GetValueOrDefault(arrest.Id);
             var births = BirthsOf(arrest.NameId, snapshot?.DateOfBirth);
             result._readArrests.Add(arrest.Id);
-            if (!arrest.IsDeleted)
+            var isTold = !arrest.IsDeleted && !closedBySeal.Contains(arrest.Id);
+            if (isTold)
                 result.ArrestIds.Add(arrest.Id);
-            if (!arrest.IsDeleted && arrestIds.Contains(arrest.Id))
+            if (isTold && arrestIds.Contains(arrest.Id))
                 result.ArrestsOnReport.Add(arrest.Id);
             var guard = arrest.NameId is { } id ? guardOf.GetValueOrDefault(Person(id)) : Guard.None;
             // Whatever the arrest is of, a business's too.
             if (guard == Guard.Nondisclosed || nondisclosedRecords.Contains(arrest.Id) || unnamedNondisclosed.Contains(arrest.Id))
             {
                 result._byArrest[arrest.Id] = whole;
-                if (!arrest.IsDeleted && arrestIds.Contains(arrest.Id))
+                if (isTold && arrestIds.Contains(arrest.Id))
                     result.ArrestsUnderOrder.Add(arrest.Id);
             }
             if (IsBusiness(snapshot?.NameType, name))
@@ -1364,7 +1381,8 @@ internal sealed class ReleaseProtections
             }
         }
         result.ArrestIds.Add(arrest.Id);
-        result.NoteGuards(guardOf);
+        // Everybody is on this one arrest, which has a row of its own only for whoever may open it.
+        result.NoteGuards(guardOf, guardOf.Keys.ToHashSet());
         return result;
     }
 
