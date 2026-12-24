@@ -145,7 +145,8 @@ public sealed class CourtOrderHiddenContactTests : FieldContactHarness
             (hidden.Readable, hidden.RecordType, hidden.RecordNumber, hidden.Reason, hidden.Note, hidden.SetAsideByName));
         var found = await CandidatesAsync(orderId);
         TellsNothingOf(contact, found);
-        Assert.Equal((1, 0), (found.HiddenCount, found.HiddenUndecidedCount));
+        // Hidden: the contact, and the victim's own report, which was set aside as well.
+        Assert.Equal((2, 0), (found.HiddenCount, found.HiddenUndecidedCount));
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RemoveCourtOrderSetAsideCommand(orderId, null, aside.Id)));
         Assert.Equal("Record not found.", refused.Message);
         // The scope has no line and rests on the set-aside, so it is declared, and confirmed by the second person, only by who can read it.
