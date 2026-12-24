@@ -93,7 +93,7 @@ public sealed record ReleaseElement(
             return this;
         bool IsWhole(ReleaseWholeName name)
         {
-            // "[Withheld]2 John Garcia": the figure was typed onto either.
+            // Over a figure too, typed onto either or by itself: "[Withheld]2 John Garcia".
             static bool IsBetween(char c) => char.IsWhiteSpace(c) || char.IsNumber(c);
             var (start, end) = (name.Start, name.End);
             while (start > 0 && IsBetween(text[start - 1]))

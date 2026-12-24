@@ -119,6 +119,11 @@ public sealed class PseudonymTextTests
     }
 
     [Fact]
+    public void A_kept_name_that_ends_in_a_month_has_no_figure_typed_onto_it() =>
+        Assert.Equal("Ann [Withheld]2 left, then Ann June.",
+            PseudonymText.Substitute("Ann June2 left, then Ann June.", [new("June", IsPhone: false, null, IsExact: true, IsShared: true)], ["Ann June"]));
+
+    [Fact]
     public void A_shared_word_with_no_kept_names_is_withheld_everywhere_and_never_given_the_pseudonym()
     {
         var terms = new ProtectedTerm[]

@@ -58,6 +58,7 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("May", "V1May, W2May and #3May ran.", 3)]
     [InlineData("June", "June15, 2026 and JUNE3 2026.", 0)]
     [InlineData("June", "June15, 20 Main St.", 1)]
+    [InlineData("June", "June2015hrs, then June2 2015hrs.", 2)]
     [InlineData("June", "Court date June5th or JUNE21ST.", 0)]
     [InlineData("June", "June1stabbed him.", 1)]
     [InlineData("May", "May2 ran.", 1)]
@@ -70,6 +71,7 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Ng", "Delta-9-THC 5.2ng/mL.", 0)]
     [InlineData("Ng", "26Ng ran from Ng2.", 2)]
     [InlineData("Ball", "He had an 8ball of cocaine.", 0)]
+    [InlineData("Gage", "A 12gage shotgun.", 0)]
     [InlineData("Block", "In the 4400block of Main and the 100BLOCK of Elm.", 0)]
     [InlineData("Block", "Block2 ran, then 2Block.", 2)]
     [InlineData("Wheeler", "An 18wheeler passed.", 0)]
@@ -586,6 +588,16 @@ public sealed class ReleaseSpanFinderTests
         var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["Chase Garcia", "Will Garcia", "May Garcia", "Austin Garcia", "Van Garcia", "Min Garcia"], IsMarias).Settled();
 
         Assert.Equal(isName ? (1, 0) : (0, 1), (finds.InOthersNames.Count, finds.Shared.Count));
+    }
+
+    /// <summary>A figure behind a name that ends in a month can be a day or a year.</summary>
+    [Fact]
+    public void A_whole_name_that_ends_in_a_month_has_no_figure_typed_onto_it()
+    {
+        var finds = ReleaseSpanFinder.FindNames("I met Ann June2, then Ann June.", Texas, [new("June", false, null, IsShared: true)], ["Ann June"], word => word == "June").Settled();
+
+        Assert.Equal((1, 1), (finds.InOthersNames.Count, finds.Shared.Count));
+        Assert.Equal("I met Ann ".Length, finds.Shared[0].Start);
     }
 
     /// <summary>"Michael Garcia" in "John Michael Garcia" is the father, not his son.</summary>

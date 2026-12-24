@@ -93,8 +93,8 @@ public sealed record ReleaseNameFinds(
 }
 
 /// <summary>
-/// Finds what a release copy must withhold from a free text whatever the clerk decides (D15): every whole-word (a figure
-/// typed onto it or not), case-insensitive occurrence of a protected person's recorded names, aliases, full name, street line and phone; every
+/// Finds what a release copy must withhold from a free text whatever the clerk decides (D15): every whole-word,
+/// case-insensitive occurrence of a protected person's recorded names, aliases and full name (a figure typed onto it or not), street line and phone; every
 /// recorded licence, ID and social security number of anyone on the record, and every plate and VIN of a vehicle on it (Texas:
 /// Gov't Code 552.130); and the patterns of social security numbers, e-mail addresses (552.137), card numbers passing the Luhn
 /// check (552.136) and VINs passing their check digit. It errs
@@ -586,7 +586,7 @@ public static class ReleaseSpanFinder
     /// The figure that may not stand right before a word, since the two are something else than the word: any before one that begins with a figure itself
     /// ("4418" in "14418"); the day before a month ("12MAY2026"), but not the end of a date or a time ("12/01/26May", "0200May", "14:00May") or a label
     /// ("V1May"); and any before what a figure counts (<see cref="Counted"/>: "5miles", "15MIN"), unless that is written as a name ("26Miles") or stands
-    /// behind a whole date ("12/01/26MIN").
+    /// behind a whole date in figures ("12/01/26MIN").
     /// </summary>
     private static string NoFigureBefore(string word) =>
         char.IsNumber(word[0]) ? @"(?<!\p{N})"
@@ -596,11 +596,11 @@ public static class ReleaseSpanFinder
 
     /// <summary>
     /// The same right behind a word: any behind one that ends with a figure ("FM 544" in "FM 5441"); and behind a month the year, a counted day or a day with
-    /// its year ("May2026", "May5th", "May5, 2026").
+    /// its year ("May2026", "May5th", "May5, 2026"), but not a time ("May2015hrs").
     /// </summary>
     private static string NoFigureBehind(string word) =>
         char.IsNumber(word[^1]) ? @"(?!\p{N})"
-        : IsMonth(word) ? @"(?!(?:19|20)\d\d(?!\p{N})|\d{1,2}(?:(?:st|nd|rd|th)(?!\p{L})|(?:\s*,\s*|\s+)(?:19|20)\d\d(?!\p{N})))"
+        : IsMonth(word) ? @"(?!(?:19|20)\d\d(?![\p{L}\p{N}])|\d{1,2}(?:(?:st|nd|rd|th)(?!\p{L})|(?:\s*,\s*|\s+)(?:19|20)\d\d(?![\p{L}\p{N}])))"
         : "";
 
     internal static bool IsMonth(string word) => MonthNames.Any(names => names.Contains(word, StringComparer.OrdinalIgnoreCase));
@@ -608,7 +608,7 @@ public static class ReleaseSpanFinder
     /// <summary>What is written right behind a figure and is also a name, or a part of one with a hyphen ("St-Pierre"): "1st", "8oz", "5.2ng", "18wheeler".</summary>
     private static readonly HashSet<string> Counted = new((
         "st nd rd th am pm min mins sec secs hr hrs mo mos yr yrs yo day days week weeks in ft foot yd yard yards mi mile miles mm cm km oz lb lbs pound pounds " +
-        "gal cal ga gr mg kg ml pack packs round rounds door way story lane lanes block blocks page pages man ton tons gauge ball ng wheeler wheelers").Split(' '), StringComparer.OrdinalIgnoreCase);
+        "gal cal ga gr mg kg ml pack packs round rounds door way story lane lanes block blocks page pages man ton tons gauge gage ball ng wheeler wheelers").Split(' '), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// A phone number by its digits, with any spaces, hyphens, dots, slashes or brackets between them: as recorded, without
