@@ -4,10 +4,13 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Geofile;
 using Modules.Records.UI.Api;
+using Shared.Infrastructure.Geofile;
+using Shared.Infrastructure.Persistence;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -179,6 +182,14 @@ public sealed class AreaApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var area = Assert.Single((await JsonAsync(await officer.GetAsync(url))).EnumerateArray(), OfLayer);
         Assert.Equal(("Beat", "2026-01-01", "Polygon", false, "101", "101"), (area.GetProperty("layerKind").GetString(), area.GetProperty("effectiveOn").GetString(),
             area.GetProperty("method").GetString(), area.GetProperty("addressMatched").GetBoolean(), area.GetProperty("areaCode").GetString(), area.GetProperty("areaName").GetString()));
+
+        // And stored by the job's own pass over the host's services, which finds the jurisdiction by itself and works in its scope.
+        await ActivatorUtilities.CreateInstance<AreaWorker>(host.Services).RunOnceAsync(CancellationToken.None);
+        using (var scope = host.Services.CreateScope())
+        {
+            var stored = await scope.ServiceProvider.GetRequiredService<AppDbContext>().LocationAreaAssignments.IgnoreQueryFilters().SingleAsync(a => a.LayerId == layer && a.LocationId == Id(made));
+            Assert.Equal((ApiTestHost.JurisdictionId, ApiTestHost.AgencyA, "Polygon", "101"), (stored.JurisdictionId, stored.AgencyId, stored.Method, stored.AreaCode));
+        }
 
         using var other = await AsAsync(RoleNames.Admin, ApiTestHost.AgencyB);
         Assert.DoesNotContain((await JsonAsync(await other.GetAsync(url))).EnumerateArray(), OfLayer);

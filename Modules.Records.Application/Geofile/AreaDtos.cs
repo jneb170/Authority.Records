@@ -52,7 +52,7 @@ public sealed record AreaImportDto(AreaVersionDto Version, IReadOnlyList<AreaFil
 /// AddressRange (the layer's table has the address), Polygon (its point is in the area's shape), NoCoordinates (it is in none that is known,
 /// for want of a point) or OutsideAreas.
 /// </param>
-/// <param name="AddressMatched">The agency's own table of streets has the address.</param>
+/// <param name="AddressMatched">The agency's own table of streets has the address, and in one area.</param>
 /// <param name="AreaCode">Null, as the two after it, when the location is in none of the layer's areas.</param>
 /// <param name="ParentCode">The code of the area above it, as a beat's district, where the file gave one.</param>
 public sealed record LocationAreaDto(

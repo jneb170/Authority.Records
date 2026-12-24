@@ -67,8 +67,9 @@ public static class LocationApiEndpoints
             .WithSummary("Which beat, district and other area of your agency's layers the location is in today")
             .WithDescription("Roadmap 1.12. One entry for each of the agency's area layers with a version in force today, by the layer's name; none when it has "
                 + "no such layer. method says how it is known: AddressRange (the layer's table of streets has the address, and addressMatched is true), "
-                + "Polygon (the location's point is in the area), NoCoordinates (not known: no table has the address, and the location has no point) or "
-                + "OutsideAreas; with the last two there is no area. Another agency that shares the location has areas of its own, which are not told here.");
+                + "Polygon (the location's point is in the area), NoCoordinates (not known: the location has no point) or "
+                + "OutsideAreas (its point is in none). With the last two there is no area, and the table does not have the address, or has it in two areas "
+                + "and the location does not say which. Another agency that shares the location has areas of its own, which are not told here.");
         locations.MapGet("/map-settings", (ISender sender, CancellationToken ct) => sender.Send(new GetLocationMapSettingsQuery(), ct))
             .WithSummary("What a location map needs: the jurisdiction's Google Maps browser key (null: no map), and where the map starts")
             .WithDescription("For users who may read locations, as the location pages give it. The start point is the agency's MapStartCoordinates, else the center of the United States.");

@@ -88,10 +88,10 @@ public static class AreaAssignmentMethods
     /// <summary>The point is inside the area's shape.</summary>
     public const string Polygon = "Polygon";
 
-    /// <summary>In none that is known: no address range has it, and it has no coordinates.</summary>
+    /// <summary>In none that is known: no address range says which (none has the address, or two put it in different areas), and it has no coordinates.</summary>
     public const string NoCoordinates = "NoCoordinates";
 
-    /// <summary>In none: no address range has it, and its point is outside every shape.</summary>
+    /// <summary>In none: no address range says which, as above, and its point is outside every shape.</summary>
     public const string OutsideAreas = "OutsideAreas";
 
     public static readonly IReadOnlyList<string> All = [AddressRange, Polygon, NoCoordinates, OutsideAreas];
