@@ -39,8 +39,8 @@ Under `Modules.Records.Application/`:
 | `ReadModels/LocationReadModel.cs` | 6-136 | `ContentVersion` (57), `From` (65), `Refresh` (76), `ToDto` (116) | The one mapping, to `LocationDto.cs`. The read-model rebuild skips locations. |
 | `Names/DriversLicenseScan/AddLicenseAddressToNameHandler.cs` | 33-122 | `Handle` (33), `FindExistingAsync` (99) | **The only server-side match** (number, street, directions, type, unit, city, 5-digit ZIP; case ignored; street addresses only); else creates a `Location` through `LocationFactory` (66). |
 | `Common/Queries/GetMapMarkers/MarkerCoordinates.cs` | 9-25 | `TryParse` (11) | Splits the text on its first comma, **no range check**. |
-| `Reports/Facts/ReportFactBuilder.cs` | 784-830 | `FactPlace` (784), `ReadAsync` (788) | A report's ZIP, city, hundred block; `Version` (49) is 5. |
-| `Reports/Public/MediaBlotter.cs` | 741-746 | `Area` (741), `Masked` (744) | Public place: hundred block or ZIP, by `PublicLocationPrecision`. |
+| `Reports/Facts/ReportFactBuilder.cs` | 790-836 | `FactPlace` (790), `ReadAsync` (794) | A report's ZIP, city, hundred block; `Version` (49) is 5. |
+| `Reports/Public/MediaBlotter.cs` | 752-757 | `Area` (752), `Masked` (755) | Public place: hundred block or ZIP, by `PublicLocationPrecision`. |
 
 Also there: coordinate text parsed per request in `Reports/Queries/GetAnalyticsMapQuery.cs:126-134` and `Reports/Queries/GetAnalyticsHotSpotsQuery.cs:135-148`; fact columns `Reports/Facts/ReportFacts.cs:78-88` (`AreaZip`, `AreaCity`, `HundredBlock`); `Abstractions/Permissions.cs:65-67` (`LocationRead`, `LocationWrite`, `LocationDelete`); `Common/Extensions/AgencyScopeExtensions.cs:143-144` and `:245-249` (`WhereVisibleTo`): deleted ones need the delete permission. Locations are not restrictable. For that file, `RecordAccess` and `AppDbContext`: `Documents/core-files-digest.md`.
 

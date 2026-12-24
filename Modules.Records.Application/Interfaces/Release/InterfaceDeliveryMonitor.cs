@@ -340,7 +340,8 @@ public sealed class GetInterfaceDeliveryRecordsPageHandler(IApplicationDbContext
             states = states.Where(s => s.LastReason == reason);
         }
 
-        var visible = db.Arrests.AsNoTracking().WhereVisibleTo(access);
+        // A voided one too, for who may see those: a cancel message that the jail refused is about one, and a person must call about it (PR 13b).
+        var visible = db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().WhereVisibleTo(access);
         var (rows, total, page) = await states.Join(visible, s => s.RecordId, a => a.Id, (s, a) => new { State = s, a.ArrestNum })
             .OrderBy(r => r.State.DueSinceUtc ?? r.State.OutcomeUtc).ThenBy(r => r.State.Id)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);

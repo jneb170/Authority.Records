@@ -2,11 +2,13 @@ using System.Net;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Interfaces.Connectors;
 using Shared.Infrastructure.Interfaces.Https;
+using Shared.Infrastructure.Interfaces.Mapping;
 using Shared.Infrastructure.Interfaces.Simulators;
 
 namespace Infrastructure.IntegrationTests.Interfaces;
@@ -69,12 +71,90 @@ public abstract class JailContractTests : InterfaceConnectorContract
         Assert.Equal((second.MessageId, newest.OtherSystemReference), (Assert.Single(Jail.Arrests(connection)).MessageId, Jail.Arrests(connection)[0].Reference));
     }
 
+    /// <summary>A cancel message as the engine hands it over (PR 13b): the same record, a higher number.</summary>
+    private static InterfaceDelivery Cancels(InterfaceDelivery arrest, long sequence) =>
+        arrest with { MessageId = Guid.NewGuid(), MessageType = InterfaceMessageTypes.ArrestCancelled, Sequence = sequence, Content = "{}"u8.ToArray() };
+
     [Fact]
-    public void It_is_a_jail_in_law_that_signs_and_passes_on_no_mark()
+    public async Task The_jail_gives_an_arrest_one_booking_number_however_often_it_is_corrected_and_tells_it_again_when_asked_twice()
+    {
+        var connection = Guid.NewGuid();
+        var (first, second) = (Delivery(sequence: 1), Delivery(sequence: 2));
+
+        var given = await Sender.SendAsync(first, Context(connection), CancellationToken.None);
+        var again = await Sender.SendAsync(first, Context(connection), CancellationToken.None);
+        var corrected = await Sender.SendAsync(second, Context(connection), CancellationToken.None);
+
+        Assert.NotNull(given.BookingNumber);
+        Assert.NotEqual(given.OtherSystemReference, given.BookingNumber);
+        Assert.Equal((given.BookingNumber, given.BookingNumber), (again.BookingNumber, corrected.BookingNumber));
+    }
+
+    [Fact]
+    public async Task A_cancelled_arrest_stays_cancelled_when_an_older_message_of_it_comes_late()
+    {
+        var connection = Guid.NewGuid();
+        var arrest = Delivery(sequence: 1);
+        await Sender.SendAsync(arrest, Context(connection), CancellationToken.None);
+
+        var cancelled = await Sender.SendAsync(Cancels(arrest, 3), Context(connection), CancellationToken.None);
+        var late = await Sender.SendAsync(arrest with { MessageId = Guid.NewGuid(), Sequence = 2 }, Context(connection), CancellationToken.None);
+
+        Assert.Equal((InterfaceOutcomeKind.Delivered, null), (cancelled.Kind, cancelled.BookingNumber));
+        Assert.True(late.AlreadyHad);
+        Assert.True(Assert.Single(Jail.Arrests(connection)).IsCancelled);
+    }
+
+    [Fact]
+    public async Task A_jail_that_booked_the_person_says_so_in_our_words_and_keeps_the_arrest()
+    {
+        var connection = Guid.NewGuid();
+        var arrest = Delivery(sequence: 1);
+        await Sender.SendAsync(arrest, Context(connection), CancellationToken.None);
+        Jail.Book(connection, arrest.RecordKey);
+
+        var refused = await Sender.SendAsync(Cancels(arrest, 2), Context(connection), CancellationToken.None);
+
+        Assert.Equal((InterfaceOutcomeKind.NeedsPerson, InterfaceFailureCause.RecordRefused), (refused.Kind, refused.Cause));
+        Assert.Contains("booked the person already", refused.Reason);
+        Assert.False(Assert.Single(Jail.Arrests(connection)).IsCancelled);
+    }
+
+    /// <summary>What a jail calls in with is one message, read by our contract's names, in JSON or XML.</summary>
+    [Theory]
+    [InlineData("""{"record":"Arrest:1","status":"in-custody"}""")]
+    [InlineData("<custody-status><record>Arrest:1</record><status>in-custody</status></custody-status>")]
+    public async Task What_the_jail_calls_in_with_is_read_alike_in_json_and_xml(string content)
+    {
+        var reading = await ReadAsync(content);
+
+        Assert.Null(reading.UnreadableReason);
+        Assert.Equal([("record", "Arrest:1"), ("status", "in-custody")], Assert.Single(reading.Items).Fields.Select(f => (f.Key, f.Value)));
+    }
+
+    [Theory]
+    [InlineData("""[{"record":"SECRET"},{"record":"Arrest:2"}]""")]
+    [InlineData("SECRET")]
+    [InlineData("")]
+    public async Task What_is_not_one_message_is_unreadable_and_repeated_nowhere(string content)
+    {
+        var reading = await ReadAsync(content);
+
+        Assert.NotNull(reading.UnreadableReason);
+        Assert.DoesNotContain("SECRET", reading.UnreadableReason, StringComparison.Ordinal);
+    }
+
+    private Task<InterfaceReading> ReadAsync(string content) => ((IInterfaceReceiver)Sender).ReadAsync(
+        new InterfaceReceived(Guid.NewGuid(), InterfaceMessageTypes.CustodyStatus, Encoding.UTF8.GetBytes(content)),
+        new InterfaceReadContext(Guid.NewGuid(), Guid.NewGuid(), TestMode: false), CancellationToken.None);
+
+    [Fact]
+    public void It_is_a_jail_in_law_that_signs_passes_on_no_mark_and_may_call_back_with_a_key()
     {
         var declared = Sender.Descriptor;
 
-        Assert.Equal((InterfaceDestinationKind.Jail, InterfaceSystemKind.Jail, InterfaceDirection.Outbound), (declared.DestinationKind, declared.SystemKind, declared.Direction));
+        Assert.Equal((InterfaceDestinationKind.Jail, InterfaceSystemKind.Jail, InterfaceDirection.Both), (declared.DestinationKind, declared.SystemKind, declared.Direction));
+        Assert.Equal((true, false, false), (declared.TakesKeys, declared.NeedsKey, declared.Mapped));
         Assert.Equal((true, false, false), (declared.SignsRequests, declared.CarriesOrderMark, declared.KeepsChildrensRecordsApart));
         Assert.Equal([RestrictableRecordTypes.Arrest], declared.Maximum.RecordKinds);
         Assert.Null(declared.State);
@@ -91,7 +171,7 @@ public sealed class CountyJailConnectorContractTests : JailContractTests
     protected override CountyJail Jail => _connector!.Jail;
 
     protected override IInterfaceSender CreateSender(ILoggerFactory logs) =>
-        _connector = new CountyJailConnector(new StoppedClock(Now), logs.CreateLogger<CountyJailConnector>());
+        _connector = new CountyJailConnector(new InterfaceFileReader(), new StoppedClock(Now), logs.CreateLogger<CountyJailConnector>());
 
     [Fact]
     public async Task A_jail_told_not_to_answer_answers_nothing_until_it_is_told_to()
@@ -157,7 +237,7 @@ public sealed class JailHttpsConnectorContractTests : JailContractTests, IDispos
     {
         _server = new JailServer(request => _jail.Line(base.Context(Guid.Parse(request.Headers.GetValues(InterfaceRequestSignature.ConnectionHeader).Single()))));
         return new JailHttpsConnector(
-            new ApprovedAddressHandlers((_, _) => Task.FromResult<IPAddress[]>([IPAddress.Loopback]), _server.Trusted), new StoppedClock(Now), logs.CreateLogger<JailHttpsConnector>());
+            new ApprovedAddressHandlers((_, _) => Task.FromResult<IPAddress[]>([IPAddress.Loopback]), _server.Trusted), new InterfaceFileReader(), new StoppedClock(Now), logs.CreateLogger<JailHttpsConnector>());
     }
 
     protected override InterfaceSendContext Context(Guid connectionId)

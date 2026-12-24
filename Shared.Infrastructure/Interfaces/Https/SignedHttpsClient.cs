@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.References;
 using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Entities.Interfaces;
 
@@ -14,8 +15,8 @@ namespace Shared.Infrastructure.Interfaces.Https;
 /// </summary>
 /// <remarks>
 /// <para>
-/// What the other system writes is read for two things only: what it calls the message, and which of the contract's reasons it refused a record for. Its own words are never
-/// shown, kept or logged, since they can repeat what the message said of a person.
+/// What the other system writes is read for three things only: what it calls the message, the number it has the person under (PR 13b), and which of the contract's reasons it refused a
+/// record for. Its own words are never shown, kept or logged, since they can repeat what the message said of a person.
 /// </para>
 /// <para>
 /// A refusal of the address (404, 405, 410) or an answer that sends us elsewhere is the connection's trouble and is tried again, not the record's (it departs from D27's "another 4xx"): a
@@ -36,8 +37,6 @@ public static class SignedHttpsClient
     /// <summary>What reading leaves of the whole call's time, for the caller to be told the status before it gives up on the call.</summary>
     private static readonly TimeSpan Spare = TimeSpan.FromSeconds(1);
 
-    private const int MaxReference = 64;
-
     private static readonly byte[] CheckContent = """{"message-type":"connection-check","message-version":1}"""u8.ToArray();
 
     /// <summary>Why a record was refused, by the contract's codes. Any other is not repeated: "it answered 422" stands.</summary>
@@ -47,6 +46,7 @@ public static class SignedHttpsClient
         ["charge-not-known"] = "The other system does not know one of the charges.",
         ["not-for-this-system"] = "The other system says that the record is not for it.",
         ["record-closed"] = "The other system has closed its own record and takes no change to it.",
+        ["already-booked"] = "The jail has booked the person already, so it did not cancel the arrest. Tell the jail yourself.",
         ["message-not-readable"] = "The other system could not read the message.",
         ["message-type-not-known"] = "The other system does not take this kind of message.",
     };
@@ -125,7 +125,8 @@ public static class SignedHttpsClient
         switch (status)
         {
             case >= 200 and < 300:
-                return InterfaceDeliveryOutcome.Delivered(Reference(await TextOfAsync(response, "reference", readFor, cancellationToken)), alreadyHad: status == 208);
+                var said = await TextsOfAsync(response, readFor, cancellationToken, "reference", CustodyStatusMessage.BookingNumber);
+                return InterfaceDeliveryOutcome.Delivered(Number(said[0]), alreadyHad: status == 208) with { BookingNumber = Number(said[1]) };
             case 401 or 403:
                 return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.CredentialRefused, $"The other system refused our signature (it answered {status}).");
             case 429:
@@ -136,7 +137,7 @@ public static class SignedHttpsClient
                 return InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.ServerError, $"The other system takes no messages at the approved address (it answered {status}).");
             case >= 400 and < 500:
                 return InterfaceDeliveryOutcome.Person(
-                    await TextOfAsync(response, "code", readFor, cancellationToken) is { } code && Refusals.TryGetValue(code, out var known)
+                    (await TextsOfAsync(response, readFor, cancellationToken, "code"))[0] is { } code && Refusals.TryGetValue(code, out var known)
                         ? known
                         : $"The other system refused the {(head.Record.Length > 0 ? "record" : "message")} (it answered {status}).");
             case >= 300 and < 400:
@@ -158,15 +159,18 @@ public static class SignedHttpsClient
         return said > TimeSpan.Zero ? said : null;
     }
 
-    /// <summary>What the other system calls the message: a number of its own, not words. Anything else could say something of a person, and is not kept.</summary>
-    private static string? Reference(string? text) =>
-        text is { Length: > 0 and <= MaxReference } && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_' or '/' or ':' or '#') && text.Any(char.IsAsciiDigit) ? text : null;
+    /// <summary>A number of the other system's own, not words. Anything else could say something of a person, and is not kept.</summary>
+    private static string? Number(string? text) => InterfaceOutsideReference.IsNumber(text) ? text : null;
 
-    /// <summary>One text value of the answer's JSON object; null where there is none, or the answer is anything else. An answer that cannot be read changes nothing of what its status says.</summary>
-    private static async Task<string?> TextOfAsync(HttpResponseMessage response, string name, TimeSpan readFor, CancellationToken cancellationToken)
+    /// <summary>
+    /// The text values of the answer's JSON object by <paramref name="names"/>, each null where there is none, or the answer is anything else. An answer that cannot be read changes
+    /// nothing of what its status says.
+    /// </summary>
+    private static async Task<string?[]> TextsOfAsync(HttpResponseMessage response, TimeSpan readFor, CancellationToken cancellationToken, params string[] names)
     {
+        var none = new string?[names.Length];
         if (response.Content.Headers.ContentLength is > MaxAnswerBytes || readFor <= TimeSpan.Zero)
-            return null;
+            return none;
         using var enough = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         enough.CancelAfter(readFor);
         try
@@ -175,15 +179,15 @@ public static class SignedHttpsClient
             var buffer = new byte[MaxAnswerBytes + 1];
             var read = await body.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, enough.Token);
             if (read is 0 or > MaxAnswerBytes)
-                return null;
+                return none;
             using var json = JsonDocument.Parse(buffer.AsMemory(0, read));
-            return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-                ? value.GetString()
-                : null;
+            return json.RootElement.ValueKind == JsonValueKind.Object
+                ? Array.ConvertAll(names, name => json.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null)
+                : none;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException or IOException or OperationCanceledException)
         {
-            return null;
+            return none;
         }
     }
 }

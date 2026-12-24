@@ -47,6 +47,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<FieldContact> FieldContacts { get; set; } = null!;
     // As well (post-MVP item 6): none is recorded here.
     public DbSet<ArrestCustody> ArrestCustodies { get; set; } = null!;
+    public DbSet<IncidentFamilyViolence> IncidentFamilyViolences { get; set; } = null!;
     public DbSet<CitationChargeLink> CitationChargeLinks { get; set; } = null!;
     public DbSet<IncidentChargeLink> IncidentChargeLinks { get; set; } = null!;
     public DbSet<Case> Cases => throw new NotImplementedException();

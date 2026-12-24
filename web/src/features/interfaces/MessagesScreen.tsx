@@ -242,7 +242,13 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
       wraps: true,
       width: 13,
     },
-    { id: 'outcome', header: 'Outcome', cell: (m) => <OutcomeMark outcome={m.outcome} />, phone: 'badge', width: 10 },
+    {
+      id: 'outcome',
+      header: 'Outcome',
+      cell: (m) => <OutcomeMark outcome={m.outcome} messageTypeKey={m.messageTypeKey} />,
+      phone: 'badge',
+      width: 10,
+    },
     ...(search.connection
       ? []
       : [{ id: 'connection', header: 'Connection', cell: (m: MessageItem) => m.connectionName, width: 10 }]),
@@ -525,7 +531,7 @@ function GroupCard({
 }) {
   const isWaiting = g.outcome === 'Waiting';
   const Icon = isWaiting && g.late === 0 ? Clock : AlertTriangle;
-  const step = nextStep(g.outcome, g.heldCause);
+  const step = nextStep(g.outcome, g.heldCause, { isKept: g.isKept });
   const title = groupTitle(g);
   return (
     <li
@@ -561,11 +567,11 @@ function GroupCard({
         </p>
         {!isWaiting && mayReplay && g.canProcessAgain === 0 && (
           <p className={styles.note}>
-            They cannot be processed again. {g.whyNot ?? 'What they carried is no longer kept.'}
+            They cannot be processed again. {g.isKept && g.whyNot ? g.whyNot : 'What they carried is no longer kept.'}
           </p>
         )}
         <div className={styles.actions}>
-          <FixLink connectionId={g.connectionId} outcome={g.outcome} cause={g.heldCause} />
+          {g.isKept && <FixLink connectionId={g.connectionId} outcome={g.outcome} cause={g.heldCause} />}
           {!isWaiting && mayReplay && g.canProcessAgain > 0 && (
             <Button isPending={isSending} isDisabled={isBusy && !isSending} onPress={onAsk}>
               <RotateCcw aria-hidden="true" />

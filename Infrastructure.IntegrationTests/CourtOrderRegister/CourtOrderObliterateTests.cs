@@ -7,6 +7,8 @@ using Modules.Records.Application.Attachments.Commands.RemoveAttachment;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
@@ -444,6 +446,84 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         Assert.Equal(r.OtherId, Assert.Single(incident.Offenders).NameId);
         if (asVictimToo)
             Assert.Empty(await PlacesOfPersonAsync(r, entry));
+    }
+
+    /// <summary>A family violence section that says something of the suspect and of each victim (post-MVP item 7).</summary>
+    private async Task SectionAsync(Guid incidentId, params Guid[] victims)
+    {
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        await Send(new SaveFamilyViolenceCommand(incidentId, null, new("Yes", ChildrenPresent: true, DeadlyWeapon: true, EarlierViolence: "Yes",
+            OrderRequestedBy: "Officer", FosterHome: false, SuspectMilitary: true,
+            Victims: [.. victims.Select(v => new FamilyViolenceVictimInput(v, NoticeNotGiven: "Refused", BreathingImpeded: true, Injury: "Visible", InjuriesPhotographed: true))])));
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlAsync($"UPDATE \"IncidentFamilyViolences\" SET \"MilitaryNoticeAtUtc\" = '2026-11-20 12:00:00' WHERE \"IncidentId\" = {incidentId}");
+        await DeliverOutboxAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_the_family_violence_section_says_of_the_suspect_goes_with_them_and_the_victims_part_stays(bool asVictimToo)
+    {
+        var r = await SharedReportAsync();
+        var entry = await PutOnReportAsync(r.IncidentId, r.PersonId, "Victim");
+        await SectionAsync(r.IncidentId, r.VictimEntry, entry);
+        await PlantAsync("IncidentVictims", ("IncidentId", r.IncidentId), ("SequenceNumber", 2), ("NameId", r.PersonId), ("VictimType", "I"), ("Relationships", "02ST"));
+        var read = (await Send(new GetFamilyViolenceQuery(r.IncidentId)))!.Version;
+        var orderId = asVictimToo ? await OrderedAsync(r, r.Suspect, r.Witness, entry) : await OrderedAsync(r, r.Suspect);
+
+        await CarryOutAsync(orderId);
+
+        // Whoever had it open before cannot put back what went.
+        await Send(new AcquireIncidentLockCommand(r.IncidentId));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new SaveFamilyViolenceCommand(r.IncidentId, read, new("Yes", SuspectMilitary: true, Victims: []))));
+        await using var db = CreateDb();
+        var section = await db.IncidentFamilyViolences.AsNoTracking().SingleAsync(s => s.IncidentId == r.IncidentId);
+        Assert.Equal((null, null, null, null), (section.EarlierViolence, section.OrderRequestedBy, section.SuspectMilitary, section.MilitaryNoticeAtUtc));
+        // What was found and done for the victim is the victim's.
+        Assert.Equal((true, true, false), (section.ChildrenPresent, section.DeadlyWeapon, section.FosterHome));
+        Assert.Equal("Yes", await db.Incidents.Where(i => i.Id == r.IncidentId).Select(i => i.FamilyViolenceAnswer).SingleAsync());
+        Assert.Equal(asVictimToo ? [r.VictimEntry] : new HashSet<Guid> { r.VictimEntry, entry }, section.Victims.Select(v => v.InvolvementId).ToHashSet());
+        Assert.All(section.Victims, v => Assert.Equal(("Refused", true, "Visible", true), (v.NoticeNotGiven, v.BreathingImpeded, v.Injury, v.InjuriesPhotographed)));
+        if (asVictimToo)
+            Assert.Empty(await PlacesOfPersonAsync(r, entry));
+    }
+
+    /// <summary>Somebody who was no offender on the report is taken out of it: what the section says of the suspect is somebody else's, and stays.</summary>
+    [Fact]
+    public async Task What_the_family_violence_section_says_of_the_suspect_stays_when_a_victim_is_taken_out()
+    {
+        var r = await SharedReportAsync();
+        var other = await PutOnReportAsync(r.IncidentId, await CreateNameAsync("Marrow", "Tess", new DateTime(1980, 5, 6)), "Victim");
+        await SectionAsync(r.IncidentId, r.VictimEntry, other);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.VictimId, r.VictimEntry);
+        await ConfirmAsync(orderId);
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        var section = await db.IncidentFamilyViolences.AsNoTracking().SingleAsync(s => s.IncidentId == r.IncidentId);
+        Assert.Equal(("Yes", "Officer", true), (section.EarlierViolence, section.OrderRequestedBy, section.SuspectMilitary));
+        Assert.NotNull(section.MilitaryNoticeAtUtc);
+        Assert.Equal([other], section.Victims.Select(v => v.InvolvementId));
+    }
+
+    [Fact]
+    public async Task A_family_violence_section_goes_whole_with_its_report()
+    {
+        var r = await SharedReportAsync();
+        await SectionAsync(r.IncidentId, r.VictimEntry);
+        Guid section;
+        await using (var db = CreateDb())
+            section = await db.IncidentFamilyViolences.Where(s => s.IncidentId == r.IncidentId).Select(s => s.Id).SingleAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.ArrestRecord, r.OtherArrestId));
+
+        await CarryOutAsync(orderId);
+
+        Assert.Empty(await TracesAsync([r.IncidentId, r.VictimEntry, section], MayNameIt));
+        await using var after = CreateDb();
+        Assert.False(await after.IncidentFamilyViolences.IgnoreQueryFilters().AnyAsync());
     }
 
     /// <summary>Their entries stand under a record that was merged into the one the line names.</summary>

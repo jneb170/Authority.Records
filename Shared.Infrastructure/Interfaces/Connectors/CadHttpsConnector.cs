@@ -54,22 +54,6 @@ public sealed class CadHttpsConnector(IInterfaceFileReader files) : IInterfaceRe
     {
         if (context.Sample)
             return Task.FromResult(files.Read(message.Content, InterfaceFileLimits.Sample with { MaxValueLength = Limits.MaxValueLength }));
-        return Task.FromResult(FormatOf(message.Content.Span) is { } format
-            ? files.Read(message.Content, Limits, format)
-            : InterfaceReading.Unreadable("The message is not JSON or XML."));
-    }
-
-    private static InterfaceFileFormat? FormatOf(ReadOnlySpan<byte> content)
-    {
-        ReadOnlySpan<byte> byteOrderMark = [0xEF, 0xBB, 0xBF];
-        if (content.StartsWith(byteOrderMark))
-            content = content[byteOrderMark.Length..];
-        content = content.TrimStart(" \t\r\n"u8);
-        return content.IsEmpty ? null : content[0] switch
-        {
-            (byte)'{' or (byte)'[' => InterfaceFileFormat.Json,
-            (byte)'<' => InterfaceFileFormat.Xml,
-            _ => null,
-        };
+        return Task.FromResult(HandedInMessage.Read(files, message.Content, Limits));
     }
 }

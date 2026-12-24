@@ -232,7 +232,8 @@ public sealed class SendInterfaceRecordAgainHandler(
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var (connection, types) = await InterfaceSendAgain.SendingAsync(
             db, registry, protector, host.CurrentValue, agencyId, request.ConnectionId, clock.GetUtcNow().UtcDateTime, cancellationToken);
-        if (!await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(a => a.Id == request.RecordId, cancellationToken))
+        // A voided one too, for who may see those: they are on the list of what failed, where a cancel message was refused (PR 13b).
+        if (!await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(a => a.Id == request.RecordId, cancellationToken))
             throw new InvalidOperationException("Arrest not found.");
         await InterfaceSendAgain.SayAsync(db, connection, "a single arrest", 1, cancellationToken);
         await InterfaceSendAgain.RaiseAsync(db, connection, types, [request.RecordId], alsoWhatTheyHave: true, behindOthers: false, clock, cancellationToken);

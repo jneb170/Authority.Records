@@ -40,7 +40,8 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         Assert.Matches(@"^P-\d{4}-000001$", report.Header.OutputNumber);
         Assert.Equal(PrintSections.Front, report.Sections[0].Code);
         Assert.Equal(
-            [PrintSections.Front, .. PrintSections.Incident],
+            // No family violence section: nobody answered it, and nothing on the report shows signs of any.
+            [PrintSections.Front, .. PrintSections.Incident.Where(s => s != PrintSections.FamilyViolence)],
             report.Sections.Select(s => s.Code));
         Assert.Empty(report.NotIncluded);
 

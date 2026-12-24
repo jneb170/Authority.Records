@@ -76,6 +76,7 @@ const group = (change: Partial<MessageGroup> = {}): MessageGroup => ({
   messages: 23,
   oldestUtc: '2026-12-21T15:00:00',
   newestUtc: '2026-12-21T18:00:00',
+  isKept: true,
   canProcessAgain: 23,
   whyNot: null,
   retrying: 0,
@@ -87,6 +88,7 @@ const item = (change: Partial<MessageItem> = {}): MessageItem => ({
   id: '0f0f0f0f-0000-4000-8000-0000000000a1',
   connectionId: connection.id,
   connectionName: 'County dispatch',
+  messageTypeKey: 'call-for-service',
   messageType: 'Call for service',
   testMode: false,
   receivedUtc: '2026-12-21T18:00:00',
@@ -198,7 +200,14 @@ afterEach(() => vi.useRealTimers());
 it('says one cause once, with how many it holds up and where to put it right', async () => {
   groups = [
     [
-      group({ outcome: 'Failed', heldCause: null, reasonKey: 'b'.repeat(16), messages: 1, canProcessAgain: 0 }),
+      group({
+        outcome: 'Failed',
+        heldCause: null,
+        reasonKey: 'b'.repeat(16),
+        messages: 1,
+        isKept: false,
+        canProcessAgain: 0,
+      }),
       group(),
       group({ outcome: 'Waiting', heldCause: null, reasonKey: null, reason: null, messages: 40, retrying: 2, late: 3 }),
     ],
@@ -212,6 +221,8 @@ it('says one cause once, with how many it holds up and where to put it right', a
   ]);
   const [failed, held, waiting] = cards.getAllByRole('listitem') as [HTMLElement, HTMLElement, HTMLElement];
   expect(failed).toHaveTextContent('What they carried is no longer kept.');
+  expect(failed).toHaveTextContent('Ask the other system to send them again.');
+  expect(failed).not.toHaveTextContent('Process them again.');
   expect(within(failed).queryByRole('button', { name: /^Process/ })).toBeNull();
   expect(held).toHaveTextContent('Match the codes, then process them again.');
   expect(within(held).getByRole('link', { name: 'Match codes' })).toHaveAttribute(
@@ -384,6 +395,57 @@ it('opens a message with what happened, how it came and its tries, and names no 
   expect(within(drawer).getByRole('listitem')).toHaveTextContent('with version 3 of the field matching');
   expect(within(drawer).queryByRole('button', { name: 'Process again' })).toBeNull();
   expect((await axe(drawer)).violations).toEqual([]);
+});
+
+it('says of a custody status that it was read, and never whether an arrest took it', async () => {
+  const custody = { messageTypeKey: 'custody-status', messageType: 'Custody status', heldCause: null, reason: null };
+  items = [item({ ...custody, outcome: 'Stored' })];
+  opened = message(
+    { tries: message().tries.map((t) => ({ ...t, result: 'Stored' as const, mappingVersion: null })) },
+    { ...custody, outcome: 'Stored' },
+  );
+  const { unmount } = monitor({ view: 'Done' });
+  expect(await screen.findByText('Read')).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole('link', { name: /12:00.*no\. 4$/ }));
+  const drawer = await screen.findByRole('dialog');
+  expect(drawer).toHaveTextContent('Anything new in it that could be used is on the page of the arrest it names.');
+  expect(within(drawer).getByRole('listitem')).toHaveTextContent('Read');
+  expect(document.body).not.toHaveTextContent(/added|call, or/i);
+  unmount();
+
+  opened = message({}, { ...custody, outcome: 'Duplicate' });
+  monitor({ item: item().id });
+  expect(await screen.findByText('It repeats a message received before.')).toBeInTheDocument();
+});
+
+it('sends nobody to match fields, or to process again, what only the other system can send again', async () => {
+  // A jail's custody status: never matched and never kept. The connection is paused, which is not why it cannot be processed.
+  groups = [
+    [group({ heldCause: 'ValueNotRead', isKept: false, canProcessAgain: 0, whyNot: 'The connection is paused.' })],
+  ];
+  opened = message(
+    {
+      contentKeptUntilUtc: null,
+      processAgainRefusal: 'What it carried is no longer kept. Ask the other system to send it again.',
+    },
+    { heldCause: 'ValueNotRead' },
+  );
+  const { unmount } = monitor();
+  const cards = within(await screen.findByRole('region', { name: 'Needs attention' }));
+  const card = await cards.findByRole('listitem');
+  expect(card).toHaveTextContent('Ask the other system to correct them and send them again.');
+  expect(card).toHaveTextContent('They cannot be processed again. What they carried is no longer kept.');
+  expect(within(card).queryByRole('link', { name: /fields/ })).toBeNull();
+  unmount();
+
+  monitor({ item: item().id });
+  const drawer = await screen.findByRole('dialog');
+  expect(await within(drawer).findByText('Ask the other system to correct it and send it again.')).toBeInTheDocument();
+  expect(
+    within(drawer).getByText('It cannot be processed again. What it carried is no longer kept.'),
+  ).toBeInTheDocument();
+  expect(within(drawer).queryByRole('link', { name: /fields/ })).toBeNull();
+  expect(within(drawer).queryByRole('button', { name: 'Process again' })).toBeNull();
 });
 
 it('processes one message again from its own page', async () => {

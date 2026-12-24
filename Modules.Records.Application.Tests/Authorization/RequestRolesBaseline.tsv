@@ -270,6 +270,8 @@ Modules.Records.Application.Incidents.Commands.SoftDeleteIncident.SoftDeleteInci
 Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock.TakeOverIncidentLockCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails.UpdateIncidentDetailsCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Commands.VoidIncident.VoidIncidentCommand	Admin,Supervisor@unit	incidents
+Modules.Records.Application.Incidents.FamilyViolence.GetFamilyViolenceQuery	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	incidents
+Modules.Records.Application.Incidents.FamilyViolence.SaveFamilyViolenceCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.AddOffensesFromChargesCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.AddUnknownOffenderCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.RemoveExceptionalClearanceCommand	Admin,Records,RecordsSupervisor,Supervisor@unit	incidents
