@@ -512,6 +512,7 @@ describe('the lists', () => {
 });
 
 describe('sign-in', () => {
+  const passwordPage = '/account/set-password?returnUrl=%2Fapp%2Fsettings';
   const links = () => [
     screen.getByRole('link', { name: 'Change your password' }).getAttribute('href'),
     screen.getByRole('link', { name: 'Two-step sign-in' }).getAttribute('href'),
@@ -521,13 +522,13 @@ describe('sign-in', () => {
     mock.permissions = [];
     mock.read.mockReturnValue(new Promise<MySettings>(() => {}));
     show();
-    expect(links()).toEqual(['/account/set-password', '/account/mfa']);
+    expect(links()).toEqual([passwordPage, '/account/mfa']);
   });
 
   it('keeps the links where the settings do not load', async () => {
     mock.read.mockRejectedValue(new ApiProblem(500, { status: 500, title: 'Failed' }));
     show();
     await screen.findByRole('alert');
-    expect(links()).toEqual(['/account/set-password', '/account/mfa']);
+    expect(links()).toEqual([passwordPage, '/account/mfa']);
   });
 });

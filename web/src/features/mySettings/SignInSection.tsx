@@ -7,7 +7,7 @@ export function SignInSection() {
     <section aria-labelledby="my-sign-in" className={styles.section}>
       <h2 id="my-sign-in">Sign-in</h2>
       <div className={styles.actions}>
-        <a href="/account/set-password" className="standaloneLink">
+        <a href="/account/set-password?returnUrl=%2Fapp%2Fsettings" className="standaloneLink">
           Change your password
         </a>
         <a href="/account/mfa" className="standaloneLink">
