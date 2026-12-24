@@ -216,6 +216,17 @@ describe('who could give it back', () => {
     expect(who(through, { 'admin.roles': 'agency' }).names).toEqual(['Casey']);
   });
 
+  it('is nobody who holds it, or edits roles, only until a date', () => {
+    const until = (p: ReturnType<typeof person>) => ({
+      ...p,
+      fromRoles: p.fromRoles.map((r) => ({ ...r, startsOn: '2026-12-01', endsOn: '2026-12-31' })),
+    });
+    const [avery, blake] = [person('a', 'Avery', { Records: 'agency' }), person('b', 'Blake', { Records: 'agency' })];
+    expect(who(holdersOf('incident.write', [until(avery), blake])).names).toEqual(['Blake']);
+    const acting = holdersOf('admin.roles', [person('a', 'Avery', { Admin: 'agency' }), until(person('b', 'Blake', { Admin: 'agency' }))]);
+    expect(who(holdersOf('incident.write', [avery, blake]), {}, acting).names).toEqual(['Avery']);
+  });
+
   it('says when it did not see everybody', () => {
     const holders = holdersOf('incident.write', [], 240);
     expect(who(holders)).toEqual({ names: [], complete: false });

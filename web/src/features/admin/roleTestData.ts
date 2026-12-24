@@ -56,7 +56,8 @@ export const person = (
   effectiveScope: 'agency',
   inEffect: true,
   notInEffect: null,
-  fromRoles: Object.entries(fromRoles).map(([key, scope]) => ({ role: key, displayName: key, scope })),
+  fromRoles: Object.entries(fromRoles).map(([key, scope]) => ({ role: key, displayName: key, scope, startsOn: null, endsOn: null })),
+  laterRoles: [],
   ...over,
 });
 
