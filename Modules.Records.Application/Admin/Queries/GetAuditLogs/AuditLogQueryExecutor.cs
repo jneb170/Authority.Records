@@ -288,7 +288,7 @@ internal static class AuditLogQueryExecutor
 
     /// <summary>
     /// What a search's row lists that <see cref="FindsAsync"/> does not ask about. The shared index records, which a search finds many of and no
-    /// rule withholds a row about. And a victim's pseudonym, which is on the row because the search showed the true name behind it
+    /// rule withholds the reading of (the changes to a location are withheld: <see cref="AuditLogNameRows"/>). And a victim's pseudonym, which is on the row because the search showed the true name behind it
     /// (<see cref="IAuditScope.ProtectedShown"/>) and not because it was found: its report may be one that the searcher and the reader cannot
     /// open, and a mark for that would tell them that the person they looked up is on such a report.
     /// </summary>

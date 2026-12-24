@@ -109,6 +109,10 @@ public sealed class NameRowTests
             .Select(t => t.Name);
         Assert.Equal([nameof(CreateLocationCommand)], untyped);
 
+        // So is a lock that ran out, which no event says.
+        Assert.True(isAbout(AuditLogEntryFactory.CreateSystemLockExpired(
+            Guid.NewGuid(), Guid.NewGuid(), 1, AuditSubjects.Location, DateTime.UnixEpoch, Guid.NewGuid(), DateTime.UnixEpoch)));
+
         // A file on one that was downloaded is no change to it: the row says which file of which location, and nothing either holds.
         var ofOne = (RecordOutputRecordedDomainEvent)With(typeof(RecordOutputRecordedDomainEvent),
             typeof(RecordOutputRecordedDomainEvent).GetProperty(nameof(RecordOutputRecordedDomainEvent.SubjectId))!);

@@ -89,6 +89,8 @@ public sealed partial class ProtectedNameAuditLogTests
         if (shown.Comments!.Contains(PseudonymText.Withheld))
         {
             await Assert.ThrowsAsync<ValidationException>(() => Send(theirs with { Comments = $"{shown.Comments} Dog in yard." }));
+            await Assert.ThrowsAsync<ValidationException>(() => Send(new UpdateLocationDetailsCommand(id, shown.StreetAddress, shown.City, shown.StreetNumber,
+                Comments: "Dog in yard.", ExpectedVersion: shown.Version)));
             await Assert.ThrowsAsync<HiddenPlaceNamesException>(() => Send(theirs with
             {
                 PlaceNames = [.. Enumerable.Range(1, LocationPlaceName.MaxPerLocation).Select(i => $"Unit {i} of the row")],
@@ -117,11 +119,11 @@ public sealed partial class ProtectedNameAuditLogTests
         Assert.Contains(changes, r => r.ActionType == "Updated" && r.Payload.Contains($"{Surname} farm") && r.Payload.Contains($"mother of {Surname}"));
         Assert.Contains(changes, r => r.ActionType == "LockOverridden" && r.Message.Contains($"{Surname} is on the phone"));
         Assert.Contains(changes, r => r.AggregateId == homes.Twin && r.ActionType == "Created" && r.Payload.Contains(homes.Id.ToString()));
-        Assert.Equal(Enumerable.Repeat(AuditOutcomes.Rejected, 5), changes.Where(r => r.Category == AuditCategories.Command).Select(r => r.Outcome));
+        Assert.Equal(Enumerable.Repeat(AuditOutcomes.Rejected, 6), changes.Where(r => r.Category == AuditCategories.Command).Select(r => r.Outcome));
         // Refused because a name is hidden in the text, or beside the names that were sent: rows that no other home gets.
         var telling = changes.Where(r => r.Payload.Contains(PseudonymScreens.TextWithheldCode) || r.Payload.Contains(nameof(HiddenPlaceNamesException)))
             .Select(r => r.Id).ToHashSet();
-        Assert.Equal(2, telling.Count);
+        Assert.Equal(3, telling.Count);
 
         AsCommand();
         var shown = await RowsAsync();
@@ -172,7 +174,7 @@ public sealed partial class ProtectedNameAuditLogTests
 
         // As stored they do differ: only at the victim's was a text, and a name, hidden from whoever changed them.
         var stored = ChangesToPlaces(await InFullAsync());
-        Assert.Equal(2, stored.Count(victims.Have) - stored.Count(bystanders.Have));
+        Assert.Equal(3, stored.Count(victims.Have) - stored.Count(bystanders.Have));
 
         AsCommand();
         var shown = await RowsAsync();

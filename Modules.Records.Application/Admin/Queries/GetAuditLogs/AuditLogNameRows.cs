@@ -130,7 +130,7 @@ internal static class AuditLogNameRows
 
     /// <summary>
     /// The record types whose own screens show the people on them by their true names (the owner's rulings of 6 and 7 December
-    /// 2026): a row of one that names a person is that record's, and those tied to a protected incident are withheld with it
+    /// 2026), and the location, whose changes are withheld by a rule of their own: a row of one that names a person is that record's, and those tied to a protected incident are withheld with it
     /// (<see cref="AuditLogPseudonyms.WithheldRowsAsync"/>).
     /// </summary>
     internal static readonly string[] OtherRecordTypes =

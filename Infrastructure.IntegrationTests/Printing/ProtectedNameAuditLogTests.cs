@@ -252,8 +252,8 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
     /// <summary>All a reader has of each row but whose it is, when, and its own ids.</summary>
     private static List<string> Shapes(IEnumerable<AuditLogEntryDto> rows) => [.. rows.Select(r => JsonSerializer.Serialize(new
     {
-        r.RecordType, r.ActionType, r.EventType, r.Message, r.Payload, r.Outcome, r.AccessOutcome, r.CorrelationId, r.Severity,
-        Numbered = r.RecordNumber is not null, Linked = r.NavigationUrl is not null, HasId = r.AggregateId != Guid.Empty,
+        r.RecordType, r.Category, r.ActionType, r.EventType, r.Message, r.Payload, r.Outcome, r.AccessOutcome, r.CorrelationId, r.Severity,
+        r.Source, r.AggregateVersion, Numbered = r.RecordNumber is not null, Linked = r.NavigationUrl is not null, HasId = r.AggregateId != Guid.Empty,
         r.RecordDeleted, r.RecordRestricted, r.VictimPseudonymWithheld, r.NameDetailsWithheld,
     })).Order()];
 
