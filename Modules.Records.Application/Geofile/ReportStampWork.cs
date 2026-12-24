@@ -18,11 +18,17 @@ internal sealed class ReportStampWork(IApplicationDbContext db, AgencyAreaLayers
 
     private readonly ReportAreaStamper _stamper = new(db, nowUtc);
 
+    /// <summary>
+    /// How many reports were left out because a court order held them at that moment. It may keep them, so what was to be done is not done until
+    /// they were come to again.
+    /// </summary>
+    public int LeftOut { get; private set; }
+
     private IQueryable<ReportAreaStamp> Stamps => db.ReportAreaStamps.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(s => s.LayerId == layerId);
 
     /// <summary>
     /// Goes over every report of the agency and stamps each that has no area of the layer, or one that no longer stands. The first time it is
-    /// recorded, with how many reports it went over; so if it was stopped before it was done, it is recorded when it is.
+    /// recorded, with how many reports it went over; so if it was stopped before it was done, or left one out, it is recorded when it is.
     /// </summary>
     public async Task<int> StampAllAsync(CancellationToken cancellationToken)
     {
@@ -39,7 +45,7 @@ internal sealed class ReportStampWork(IApplicationDbContext db, AgencyAreaLayers
             }
         }
 
-        if (!await db.AreaStampRuns.IgnoreQueryFilters([QueryFilterNames.Agency]).AnyAsync(r => r.LayerId == layerId && r.IsFirst, cancellationToken))
+        if (LeftOut == 0 && !await db.AreaStampRuns.IgnoreQueryFilters([QueryFilterNames.Agency]).AnyAsync(r => r.LayerId == layerId && r.IsFirst, cancellationToken))
         {
             var named = await db.AreaLayers.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking().FirstAsync(l => l.Id == layerId, cancellationToken);
             db.AreaStampRuns.Add(AreaStampRun.First(named, reports, nowUtc, DateTime.UtcNow));
@@ -63,8 +69,8 @@ internal sealed class ReportStampWork(IApplicationDbContext db, AgencyAreaLayers
     }
 
     /// <summary>
-    /// Carries out the re-derive that waits for the layer, if one was asked for by <paramref name="byUtc"/>. Stopped before it was done, it is
-    /// begun again, and finds what it had changed already as it should be.
+    /// Carries out the re-derive that waits for the layer, if one was asked for by <paramref name="byUtc"/>. Stopped before it was done, or
+    /// having left a report out, it is begun again, and finds what it had changed already as it should be.
     /// </summary>
     public async Task<int> RederiveAsync(DateTime byUtc, CancellationToken cancellationToken)
     {
@@ -77,6 +83,8 @@ internal sealed class ReportStampWork(IApplicationDbContext db, AgencyAreaLayers
         var changed = await SaveAsync(
             reports.ConvertAll(r => (r.OwnerType, r.OwnerId)),
             (there, versions, token) => _stamper.StageRederivedAsync(there, versions, waiting.Id, token), cancellationToken);
+        if (LeftOut > 0)
+            return changed;
 
         var run = await runs.FirstAsync(r => r.Id == waiting.Id, cancellationToken);
         run.Complete(
@@ -101,9 +109,15 @@ internal sealed class ReportStampWork(IApplicationDbContext db, AgencyAreaLayers
         var staged = 0;
         foreach (var some in reports.Chunk(AtOnce))
         {
+            IReadOnlyCollection<(string OwnerType, Guid OwnerId)> there = [];
             await db.SaveReportAreasAsync(some, async (held, token) =>
-                staged += await stage(await ReportsToStamp.ReadAgainAsync(db, held, agency.TimeZone, token), await VersionsAsync(token), token), cancellationToken);
+            {
+                there = held;
+                staged += await stage(await ReportsToStamp.ReadAgainAsync(db, held, agency.TimeZone, token), await VersionsAsync(token), token);
+            }, cancellationToken);
             db.DetachAllTracked();
+            if (there.Count < some.Length)
+                LeftOut += (await ReportsToStamp.ReadAgainAsync(db, some.Except(there).ToList(), agency.TimeZone, cancellationToken)).Count;
         }
         return staged;
     }

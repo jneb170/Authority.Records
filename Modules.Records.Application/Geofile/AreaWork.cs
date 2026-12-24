@@ -54,6 +54,9 @@ public sealed class AreaWorkMemory
 
     internal void Stamped(Guid layerId) => _stamped.Add(layerId);
 
+    /// <summary>A report of the layer's agency was left out, so the next pass goes over them all again.</summary>
+    internal void LeftOut(Guid layerId) => _stamped.Remove(layerId);
+
     internal void StampingFailed(Guid layerId, DateTime failedAtUtc)
     {
         _stamped.Remove(layerId);
@@ -117,6 +120,8 @@ public static class AreaWork
                 await TryStampAsync(layerId, async () =>
                 {
                     stamped += await work.StampAllAsync(cancellationToken);
+                    if (work.LeftOut > 0)
+                        return;
                     memory.Stamped(layerId);
                     layersStamped++;
                 });
@@ -150,7 +155,15 @@ public static class AreaWork
                 foreach (var version in inForce.Where(memory.HasPlaced))
                     await TryPlaceAsync(version, () => PlaceAsync(version, placers[version.Id], places));
                 foreach (var (agency, layer) in agencies.SelectMany(a => a.Layers.Select(layer => (a, layer))).Where(l => memory.HasStamped(l.layer[0].LayerId)))
-                    await TryStampAsync(layer[0].LayerId, async () => stamped += await new ReportStampWork(db, agency, layer[0].LayerId, until).StampMovedAsync(ids, cancellationToken));
+                {
+                    var (layerId, work) = (layer[0].LayerId, new ReportStampWork(db, agency, layer[0].LayerId, until));
+                    await TryStampAsync(layerId, async () =>
+                    {
+                        stamped += await work.StampMovedAsync(ids, cancellationToken);
+                        if (work.LeftOut > 0)
+                            memory.LeftOut(layerId);
+                    });
+                }
 
                 var done = rows.Select(r => r.Id).ToList();
                 queued += await db.AreaWorkQueue.Where(q => done.Contains(q.Id)).ExecuteDeleteAsync(cancellationToken);

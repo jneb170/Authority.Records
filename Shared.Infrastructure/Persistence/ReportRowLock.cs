@@ -37,8 +37,8 @@ internal static class ReportRowLock
     }
 
     /// <summary>
-    /// Holds those of the rows that are there, and returns them. One that another transaction is removing is left out, not waited for: a
-    /// background job must never stand in the way of a court order.
+    /// Holds those of the rows that are there, and returns them. One that another transaction holds whole is left out, not waited for, as a
+    /// court order holds those it removes and those it seals: a background job must never stand in the way of one. The caller comes back to it.
     /// </summary>
     public static async Task<IReadOnlyCollection<(string OwnerType, Guid OwnerId)>> HoldThoseThereAsync(
         AppDbContext db, IReadOnlyCollection<(string OwnerType, Guid OwnerId)> reports, CancellationToken cancellationToken)

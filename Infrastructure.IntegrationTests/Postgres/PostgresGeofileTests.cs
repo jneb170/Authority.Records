@@ -260,6 +260,59 @@ public sealed class PostgresGeofileTests : IDisposable
             $"SELECT \"Id\" AS \"Value\" FROM \"Incidents\" FOR {strength} SKIP LOCKED").ToListAsync())).Count;
     }
 
+    /// <summary>An order that seals a report, or is refused in the end, held it and let it go again: what was asked for is not done without it.</summary>
+    [PostgresFact]
+    public async Task What_leaves_out_a_report_that_an_order_holds_is_not_done_until_it_has_come_back_to_it()
+    {
+        var (west, east) = (await PlaceAsync(-96.75), await PlaceAsync(-96.65));
+        var report = await ReportAsync(west);
+        var layer = await CreateAsync("Beats");
+        var first = await ActivateAsync(layer.Id, (await ImportAsync(layer.Id, Past)).Id);
+        var memory = new AreaWorkMemory();
+
+        // The first pass.
+        Assert.Equal((0, 0), await HeldPassAsync());
+        Assert.Null(await StampAsync(report));
+        Assert.Equal(0, await RunAsync(db => db.AreaStampRuns.CountAsync()));
+        Assert.Equal((1, 1), await PassAsync());
+
+        // Its location is corrected.
+        await RunAsync(async db =>
+        {
+            db.AreaWorkQueue.Add(new(Database.TenantId, west, DateTime.UtcNow));
+            await db.Locations.Where(l => l.Id == west).ExecuteUpdateAsync(s => s.SetProperty(l => l.Longitude, -96.65).SetProperty(l => l.ContentVersion, Guid.NewGuid()));
+            return await db.SaveChangesAsync();
+        });
+        Assert.Equal((0, 0), await HeldPassAsync());
+        Assert.Equal((1, 1), await PassAsync());
+        Assert.Equal(("102", first.Id), ((await StampAsync(report))!.AreaCode, (await StampAsync(report))!.VersionId));
+
+        // A re-derive, of another report too.
+        await ReportAsync(east);
+        var second = await RunAsync(async db =>
+            await new ActivateAreaVersionHandler(db, Tenant, Users, Clock).Handle(new(layer.Id, (await ImportAsync(layer.Id, Past)).Id, first.Id), default));
+        await RunAsync(db => Rederiving(db).Handle(new(layer.Id, Past, new(2099, 1, 1), "Another file."), default));
+        Assert.Equal((0, 1), await HeldPassAsync());
+        Assert.Equal((0, 1), await PassAsync());
+        Assert.Equal(second.Id, (await StampAsync(report))!.VersionId);
+        Assert.Equal([2], await RunAsync(db => db.AreaStampRuns.Where(r => !r.IsFirst && r.CompletedAtUtc != null).Select(r => r.Reports!.Value).ToListAsync()));
+
+        async Task<(int, int)> HeldPassAsync()
+        {
+            await using var order = Database.CreateAppContext();
+            await using var held = await order.Database.BeginTransactionAsync();
+            await order.Database.ExecuteSqlRawAsync("SELECT \"Id\" FROM \"Incidents\" WHERE \"Id\" = {0} FOR UPDATE", report);
+            return await PassAsync();
+        }
+
+        async Task<(int, int)> PassAsync()
+        {
+            var pass = await RunAsync(db => AreaWork.RunAsync(db, Database.TenantId, DateTime.UtcNow, memory, default));
+            Assert.Empty(pass.Failures);
+            return (pass.LayersStamped, pass.Stamped);
+        }
+    }
+
     [PostgresFact]
     public async Task Two_rederives_of_one_layer_asked_for_at_once_leave_the_first_and_tell_the_second()
     {

@@ -39,7 +39,8 @@ public sealed class AreaWorker(
 
         try
         {
-            // The first pass goes over every location and report, by the points and match keys these fills write without an event. They never throw.
+            // The first pass goes over every location by the points and match keys these fills write without an event, and over the reports at each
+            // that was given a point. They never throw.
             foreach (var fills in services.GetServices<IHostedService>().OfType<LocationBackfillService>())
                 await (fills.ExecuteTask ?? Task.CompletedTask).WaitAsync(stoppingToken);
 

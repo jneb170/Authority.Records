@@ -390,7 +390,7 @@ public interface IApplicationDbContext
     /// save that moves one of them waits to write its areas, and nothing removes one. What <paramref name="stage"/> reads is therefore what
     /// stands, whichever of the two came first.
     /// </summary>
-    /// <param name="stage">Given those of the reports that are there and that no other transaction is removing.</param>
+    /// <param name="stage">Given those of the reports that are there and that no court order holds: one it keeps is left out as one it removes.</param>
     Task SaveReportAreasAsync(
         IReadOnlyCollection<(string OwnerType, Guid OwnerId)> reports,
         Func<IReadOnlyCollection<(string OwnerType, Guid OwnerId)>, CancellationToken, Task> stage, CancellationToken cancellationToken) =>
