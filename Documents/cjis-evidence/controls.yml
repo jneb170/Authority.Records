@@ -95,13 +95,15 @@ controls:
     status: partly
     stops_at: >-
       Accounts are created, changed, moved between agencies and deactivated under permissions, and every change is
-      audited. The Users page does not show when an account was last used, and the approvals, the yearly review and
-      the termination process are the agency's procedures.
-    closed_by: [1.5 PR 8, 1.3R PR 5b, O12, O15]
+      audited. A holder of `audit.read` reads each person's roles, with their dates, and what they may do. The Users
+      page does not show when an account was last used, and the approvals, the yearly review and the termination
+      process are the agency's procedures.
+    closed_by: [1.5 PR 8, O12, O15]
     evidence:
       - test: PagePermissionBaselineTests.Every_page_admits_the_same_roles_as_the_baseline
       - test: AccountAuditTests.Creating_an_account_is_one_row_in_its_agency_with_no_secret
       - test: RoleApiTests.Nobody_grants_a_permission_they_do_not_hold_nor_wider_than_they_hold_it
+      - test: AccessReviewApiTests.The_review_reads_what_the_agencys_people_hold_with_its_days_and_shows_no_email
 
   - id: "AC-2 d.3, i.3"
     title: The listed attributes are recorded for each account
@@ -144,7 +146,7 @@ controls:
     stops_at: >-
       A role can be given until a date and ends by itself, but an account cannot be marked temporary or given an end
       date, so nothing removes one.
-    closed_by: [1.3R PR 5b, unplanned, O15]
+    closed_by: [unplanned, O15]
 
   - id: "AC-2(3)"
     title: Expired, unassociated, violating or inactive accounts are disabled within a week
