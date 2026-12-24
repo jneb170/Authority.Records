@@ -61,7 +61,7 @@ test('marks an incident Sensitive, changes who else can open it, and lifts the m
     await lifting.getByRole('textbox', { name: /Why is it lifted/ }).fill(whyLifted);
     await lifting.getByRole('button', { name: 'Lift Sensitive' }).click();
     await expect(dialog.getByText('Sensitive is lifted.')).toBeVisible();
-    await dialog.getByText('Earlier marks').click();
+    await dialog.getByText(/^Earlier marks \(/).click();
     await expect(dialog.getByText(`Lifted: ${whyLifted}`)).toBeVisible();
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(header.getByRole('button', { name: 'Restrict', exact: true })).toBeVisible();

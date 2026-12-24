@@ -12,6 +12,7 @@ import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { MapPin, Network } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { restrictionKeys } from '../../api/restrictions';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -315,6 +316,8 @@ function IncidentEditor({
         expectedVersion: baseVersion.current,
       });
       if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
+      // The date it happened decides whether somebody on it was a juvenile, which marks the report (Juvenile).
+      void queryClient.invalidateQueries({ queryKey: restrictionKeys.marks('incidents', incident.id) });
       await queryClient.invalidateQueries({ queryKey: incidentKeys.all });
       reset(updated ? valuesOf(updated, zone) : values);
       setStaged(noStagedCharges);

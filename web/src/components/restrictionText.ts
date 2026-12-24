@@ -29,6 +29,14 @@ export function whoOpens(categories: readonly string[], listed: boolean): string
     : `${roles}, and whoever wrote or worked on it.`;
 }
 
+/** What a court's order adds to who can open the record, for the forms that say who will; undefined where there is none. */
+export function courtNote(categories: readonly string[]): string | undefined {
+  if (categories.includes('Sealed') || categories.includes('HeldForCourtOrder'))
+    return 'A court order limits it further: a part in the record, or a place on its list, is not enough.';
+  if (categories.includes('Nondisclosed')) return 'Your agency may also limit who opens records under a court order.';
+  return undefined;
+}
+
 const labels: Record<string, string> = {
   HeldForCourtOrder: 'Held for a court order',
   Nondisclosed: 'Restricted from the public',
@@ -50,7 +58,6 @@ export function whyCarried(category: string): string | undefined {
   if (category === 'Juvenile') return 'Worked out from the people on the record. Nobody marks or lifts it.';
   if (category === 'Nondisclosed')
     return 'By a court order, not from here. Your agency may also limit who opens such records.';
-  if (category === 'Sealed' || category === 'HeldForCourtOrder')
-    return 'By a court order, not from here.';
+  if (category === 'Sealed' || category === 'HeldForCourtOrder') return 'By a court order, not from here.';
   return undefined;
 }

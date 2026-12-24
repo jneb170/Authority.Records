@@ -6,7 +6,7 @@
 // `canLift`) and leaves out what their role does not open (`detailsWithheld`: whoever only took part in a record is told
 // that it is marked, not why); nothing here works any of it out again. The dialog's read is logged as a view of the
 // record, so it is asked for when the dialog opens, never for the line.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { ShieldAlert } from 'lucide-react';
 import { Button as AriaButton, Dialog, Heading, Modal } from 'react-aria-components';
@@ -55,12 +55,15 @@ export function RestrictionsPanel({ onAnotherPage = false, ...record }: Restrict
   const marks = useQuery({ ...restrictionMarksQuery(record.type, record.id), enabled: allowed });
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
+  const changed = useRef(false);
   const close = () => {
     setOpen(false);
-    // However it is closed: a change that cost this reader the record is the screen's to show from here.
+    // However it is closed: the screen shows from here what a change did to the record behind (somebody's lock on it
+    // released), or that this reader can no longer open it.
     const read = queryClient.getQueryState(restrictionKeys.details(record.type, record.id));
-    if (isProblem(read?.error, ProblemCodes.notFound))
+    if (changed.current || isProblem(read?.error, ProblemCodes.notFound))
       void queryClient.invalidateQueries({ queryKey: record.recordKey });
+    changed.current = false;
   };
 
   if (!allowed) return null;
@@ -94,7 +97,7 @@ export function RestrictionsPanel({ onAnotherPage = false, ...record }: Restrict
       <AriaButton className={styles.open ?? ''} aria-haspopup="dialog" onPress={() => setOpen(true)}>
         {categories.length > 0 ? `Who can open ${whose}` : onAnotherPage ? `Restrict ${whose}` : 'Restrict'}
       </AriaButton>
-      <RestrictionsDialog isOpen={open} onClose={close} record={record} />
+      <RestrictionsDialog isOpen={open} onClose={close} onChanged={() => (changed.current = true)} record={record} />
     </span>
   );
 }
@@ -113,10 +116,12 @@ function Mark({ category }: { category: string }) {
 function RestrictionsDialog({
   isOpen,
   onClose,
+  onChanged,
   record,
 }: {
   isOpen: boolean;
   onClose: () => void;
+  onChanged: () => void;
   record: RestrictedRecord;
 }) {
   // While a change is on its way the dialog stays: its answer is said in it. A press outside never drops what is typed.
@@ -132,7 +137,7 @@ function RestrictionsDialog({
     >
       <Modal className={`${dialogStyles.modal} ${dialogStyles.wide}`}>
         <Dialog className={dialogStyles.dialog}>
-          <Restrictions record={record} onClose={onClose} onBusy={setBusy} onTyping={setTyping} />
+          <Restrictions record={record} onClose={onClose} onChanged={onChanged} onBusy={setBusy} onTyping={setTyping} />
         </Dialog>
       </Modal>
     </ModalOverlay>
@@ -149,11 +154,14 @@ type View =
 function Restrictions({
   record,
   onClose,
+  onChanged,
   onBusy,
   onTyping,
 }: {
   record: RestrictedRecord;
   onClose: () => void;
+  /** Once a change is saved. */
+  onChanged: () => void;
   onBusy: (busy: boolean) => void;
   onTyping: (typing: boolean) => void;
 }) {
@@ -163,6 +171,16 @@ function Restrictions({
   // What the last change did, or why it was not made, said once the overview is back.
   const [notice, setNotice] = useState<{ kind: 'success' | 'warning'; text: string }>();
   const heading = useRef<HTMLHeadingElement>(null);
+
+  // The line in the header says what this read found: somebody else may have marked or lifted since it was asked.
+  const found = details.data;
+  useEffect(() => {
+    if (found)
+      queryClient.setQueryData(restrictionMarksQuery(record.type, record.id).queryKey, {
+        categories: found.categories,
+        canRestrict: found.canRestrict,
+      });
+  }, [found, queryClient, record.type, record.id]);
 
   const backToOverview = () => {
     setView({ name: 'overview' });
@@ -183,7 +201,10 @@ function Restrictions({
     record,
     onBusy,
     onTyping,
-    onDone: (done: string) => readAgain({ kind: 'success', text: done }),
+    onDone: (done: string) => {
+      onChanged();
+      return readAgain({ kind: 'success', text: done });
+    },
     onOutdated: (why: string | undefined) => readAgain(why ? { kind: 'warning', text: why } : undefined),
   };
   const title = (text: string) => (
@@ -233,6 +254,7 @@ function Restrictions({
   const marked = data.categories.filter(isByHand);
   const unmarked = byHand.filter((category) => !data.categories.includes(category));
   const past = data.ledger.filter((entry) => entry.liftedAtUtc);
+  const marking = { carried: data.categories, opensByRole: data.opensByRole };
 
   if (view.name === 'lift')
     return (
@@ -245,14 +267,20 @@ function Restrictions({
     return (
       <>
         {title(`Who else can open this ${record.noun}`)}
-        <AccessListForm {...form} users={data.users} units={data.units} onCancel={backToOverview} />
+        <AccessListForm
+          {...form}
+          carried={data.categories}
+          users={data.users}
+          units={data.units}
+          onCancel={backToOverview}
+        />
       </>
     );
   if (view.name === 'mark')
     return (
       <>
         {title(`Mark this ${record.noun} ${markChoice(view.choices)}`)}
-        <MarkForm {...form} choices={view.choices} cancelLabel="Back" onCancel={backToOverview} />
+        <MarkForm {...form} {...marking} choices={view.choices} cancelLabel="Back" onCancel={backToOverview} />
       </>
     );
 
@@ -275,8 +303,8 @@ function Restrictions({
     return (
       <>
         {title(`Restrict this ${record.noun}`)}
-        <MarkForm {...form} choices={unmarked} cancelLabel="Cancel" onCancel={onClose}>
-          <PastMarks entries={past} />
+        <MarkForm {...form} {...marking} choices={unmarked} cancelLabel="Cancel" onCancel={onClose}>
+          <PastMarks entries={past} opensByRole={data.opensByRole} />
         </MarkForm>
       </>
     );
@@ -302,7 +330,7 @@ function Restrictions({
           )}
         </section>
       )}
-      <PastMarks entries={past} />
+      <PastMarks entries={past} opensByRole={data.opensByRole} />
       {close}
     </>
   );
@@ -365,13 +393,10 @@ function AccessList({ data, noun }: { data: RecordRestrictions; noun: string }) 
   );
 }
 
-function PastMarks({ entries }: { entries: RestrictionEntry[] }) {
-  const user = useCurrentUser();
+function PastMarks({ entries, opensByRole }: { entries: RestrictionEntry[]; opensByRole: readonly string[] }) {
   // The server leaves out, without a word, a mark this reader's role does not open: so it is said to them always, whether
   // or not there is one.
-  const opensAll =
-    hasPermission(user, Permissions.restrictedSensitive) && hasPermission(user, Permissions.restrictedInternal);
-  const leftOut = !opensAll && (
+  const leftOut = !byHand.every((mark) => opensByRole.includes(mark)) && (
     <p className={styles.muted}>Earlier marks of a kind your role does not open are not listed.</p>
   );
   if (entries.length === 0) return leftOut || null;
@@ -387,10 +412,15 @@ function PastMarks({ entries }: { entries: RestrictionEntry[] }) {
             <p className={styles.muted}>
               {entry.appliedByName}, <When utc={entry.appliedAtUtc} />
             </p>
-            <p>Lifted: {entry.liftReason}</p>
+            {entry.liftReason ? (
+              <p>Lifted: {entry.liftReason}</p>
+            ) : (
+              <p>Lifted. Why, and by whom, is shown to people whose role opens {markLabel(entry.category)} records.</p>
+            )}
             {entry.liftedAtUtc && (
               <p className={styles.muted}>
-                {entry.liftedByName}, <When utc={entry.liftedAtUtc} />
+                {entry.liftedByName && `${entry.liftedByName}, `}
+                <When utc={entry.liftedAtUtc} />
               </p>
             )}
           </li>

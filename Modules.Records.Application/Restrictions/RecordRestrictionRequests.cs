@@ -55,6 +55,10 @@ public static class RestrictionCategories
 /// see the record only through their part in it (<see cref="RestrictionDetails"/>). An entry already lifted is left out without
 /// a word, or the answer would tell them of a mark they never knew of.
 /// </param>
+/// <param name="OpensByRole">
+/// Of the marks a person puts on (Sensitive, Internal), those the reader's role opens on this record, its scope counted: with
+/// another they would keep the record through its list alone, and are not told of one lifted before.
+/// </param>
 public sealed record RecordRestrictionsDto(
     string RecordType,
     Guid RecordId,
@@ -65,7 +69,8 @@ public sealed record RecordRestrictionsDto(
     IReadOnlyList<RecordAccessListUnitDto> Units,
     bool CanRestrict,
     IReadOnlyList<string> CanLift,
-    bool DetailsWithheld);
+    bool DetailsWithheld,
+    IReadOnlyList<string> OpensByRole);
 
 /// <summary>What a record's own page says of its restrictions before anybody asks for more: which it carries, and whether the reader may mark it.</summary>
 /// <param name="Categories">As <see cref="RecordRestrictionsDto.Categories"/>.</param>
@@ -81,6 +86,10 @@ public sealed record AccessListUserChoiceDto(Guid UserId, string Name, string? B
 /// <param name="Within">The unit it is directly beneath, by name, which tells two units of one name apart; null at the top.</param>
 public sealed record AccessListUnitChoiceDto(Guid UnitId, string Name, string? Within);
 
+/// <param name="LiftedBy">
+/// Null while it is in force, and, with the name and the reason, to whoever put the mark on and is given the entry for that
+/// alone (<see cref="RestrictionDetails"/>): <paramref name="LiftedAtUtc"/> still says that it was lifted.
+/// </param>
 public sealed record RecordRestrictionEntryDto(
     Guid Id,
     string Category,
@@ -432,15 +441,22 @@ internal static class RestrictableRecords
 /// Who is told why a record is restricted (roadmap 1.3R PR 10). Whoever took part in a record, its author first, still opens it
 /// once it is marked, and is told that it is: a reason ("complaint against the reporting officer"), who gave it and who else
 /// may look are for the people whose role opens that kind of record, by the test that decides who may lift it
-/// (<see cref="RecordAccess.UnqualifiedOn"/>), and for whoever applied or lifted the mark themselves. A part in the record or a
-/// place on its list does not count.
+/// (<see cref="RecordAccess.UnqualifiedOn"/>), and for whoever lifted the mark themselves. Whoever applied it keeps what they
+/// wrote, and is not told who lifted it or why. A part in the record or a place on its list does not count.
 /// </summary>
 internal static class RestrictionDetails
 {
     /// <summary>Whether the reader is given this entry of the ledger, one already lifted included.</summary>
     public static bool Shows(RecordAccess access, Guid readerId, RecordRestriction entry, Guid? owningUnitId) =>
-        (readerId != Guid.Empty && (entry.AppliedBy == readerId || entry.LiftedBy == readerId))
-        || access.UnqualifiedOn((int)entry.Flag, owningUnitId) == 0;
+        (readerId != Guid.Empty && entry.AppliedBy == readerId) || ShowsLift(access, readerId, entry, owningUnitId);
+
+    /// <summary>Whether the reader is given who lifted the entry and why, of one they are shown.</summary>
+    public static bool ShowsLift(RecordAccess access, Guid readerId, RecordRestriction entry, Guid? owningUnitId) =>
+        (readerId != Guid.Empty && entry.LiftedBy == readerId) || Opens(access, entry.Flag, owningUnitId);
+
+    /// <summary>Whether the reader's role opens a mark of this kind on the record.</summary>
+    public static bool Opens(RecordAccess access, RecordRestrictions mark, Guid? owningUnitId) =>
+        access.UnqualifiedOn((int)mark, owningUnitId) == 0;
 
     /// <summary>Whether the reader is given the list: their role opens every mark a person put on the record.</summary>
     public static bool ShowsList(RecordAccess access, RecordRestrictions carried, Guid? owningUnitId) =>
@@ -501,14 +517,15 @@ public sealed class GetRecordRestrictionsHandler(
         if (await RestrictableRecords.FindOrNullAsync(db, request.RecordType, request.RecordId, cancellationToken) is not { } record)
             return null;
 
+        // The list before the marks: one put on in between then withholds the list, rather than showing whom it brought.
+        var listed = await db.RecordAccessListEntries.AsNoTracking()
+            .Where(e => e.RecordId == record.Id && e.AgencyId == record.AgencyId)
+            .OrderBy(e => e.AddedAtUtc)
+            .ToListAsync(cancellationToken);
         var flags = await RestrictableRecords.FlagsAsync(db, record.Id, cancellationToken);
         var ledger = await db.RecordRestrictionLedger.AsNoTracking()
             .Where(r => r.RecordId == record.Id && r.AgencyId == record.AgencyId)
             .OrderBy(r => r.AppliedAtUtc)
-            .ToListAsync(cancellationToken);
-        var listed = await db.RecordAccessListEntries.AsNoTracking()
-            .Where(e => e.RecordId == record.Id && e.AgencyId == record.AgencyId)
-            .OrderBy(e => e.AddedAtUtc)
             .ToListAsync(cancellationToken);
 
         // What this reader is told of it (RestrictionDetails): the rest never leaves here, names included.
@@ -516,13 +533,14 @@ public sealed class GetRecordRestrictionsHandler(
         var readerId = tenant.GetUserId();
         var shown = ledger.Where(r => RestrictionDetails.Shows(access, readerId, r, record.OwningUnitId)).ToList();
         var showsList = RestrictionDetails.ShowsList(access, flags, record.OwningUnitId);
+        bool LiftTold(RecordRestriction r) => r.LiftedBy is not null && RestrictionDetails.ShowsLift(access, readerId, r, record.OwningUnitId);
         // Whether or not anybody is on the list, or the answer would say that nobody is.
         var withheld = !showsList || ledger.Any(r => r.IsActive && !shown.Contains(r));
         if (!showsList)
             listed = [];
 
         var userIds = shown.Select(r => r.AppliedBy)
-            .Concat(shown.Where(r => r.LiftedBy is not null).Select(r => r.LiftedBy!.Value))
+            .Concat(shown.Where(LiftTold).Select(r => r.LiftedBy!.Value))
             .Concat(listed.Where(e => e.UserId is not null).Select(e => e.UserId!.Value))
             .Distinct()
             .ToList();
@@ -545,7 +563,7 @@ public sealed class GetRecordRestrictionsHandler(
             RestrictionCategories.Names(flags),
             shown.Select(r => new RecordRestrictionEntryDto(
                 r.Id, r.Flag.ToString(), r.Reason, r.AppliedBy, Name(r.AppliedBy), r.AppliedAtUtc,
-                r.LiftedBy, r.LiftedBy is { } by ? Name(by) : null, r.LiftedAtUtc, r.LiftReason)).ToList(),
+                LiftTold(r) ? r.LiftedBy : null, LiftTold(r) ? Name(r.LiftedBy!.Value) : null, r.LiftedAtUtc, LiftTold(r) ? r.LiftReason : null)).ToList(),
             listed.Where(e => e.UserId is not null)
                 .Select(e => new RecordAccessListUserDto(e.UserId!.Value, Name(e.UserId!.Value), e.AddedAtUtc, LimitedTo(e))).ToList(),
             listed.Where(e => e.UnitId is not null)
@@ -553,10 +571,11 @@ public sealed class GetRecordRestrictionsHandler(
             // The requests' own checks, so a screen offers nothing the server refuses.
             restricts && access.UnqualifiedOn((int)flags, record.OwningUnitId) == 0,
             restricts
-                ? ledger.Where(r => r.IsActive && access.UnqualifiedOn((int)r.Flag, record.OwningUnitId) == 0)
+                ? ledger.Where(r => r.IsActive && RestrictionDetails.Opens(access, r.Flag, record.OwningUnitId))
                     .Select(r => r.Flag.ToString()).Distinct().ToList()
                 : [],
-            withheld);
+            withheld,
+            RecordRestriction.ByHand.Where(m => RestrictionDetails.Opens(access, m, record.OwningUnitId)).Select(m => m.ToString()).ToList());
     }
 }
 
@@ -608,7 +627,7 @@ public sealed class RestrictRecordHandler(IApplicationDbContext db, ITenantProvi
                 userId, now));
         }
 
-        // The reason stays in the ledger, which only those who see the record read; the audit row names the category.
+        // The reason stays in the ledger, for those whose role opens the category (RestrictionDetails); the audit row names the category.
         db.AuditLogReadModels.Add(RestrictableRecords.ChangeRow(record, "RecordRestrictionApplied",
             $"The {RestrictableRecordTypes.Noun(record.RecordType)} was marked {category}.",
             new { restriction = category.ToString(), computed = false, ledgerEntryId = entry.Id }, userId, now));
@@ -659,6 +678,28 @@ public sealed class LiftRecordRestrictionHandler(IApplicationDbContext db, ITena
                         usersRemoved = listed.Where(e => e.UserId is not null).Select(e => e.UserId),
                         unitsAdded = Array.Empty<Guid>(),
                         unitsRemoved = listed.Where(e => e.UnitId is not null).Select(e => e.UnitId),
+                    }, userId, now));
+            }
+        }
+        else
+        {
+            // Entries that let their user or unit past some categories only (a unit's default, a copied list) let nobody past the
+            // one lifted any more, and one left with nothing goes: it showed nobody the record since, and named the mark.
+            var limited = await db.RecordAccessListEntries
+                .Where(e => e.RecordId == record.Id && e.AgencyId == record.AgencyId && (e.LimitedTo & flag) != 0)
+                .ToListAsync(cancellationToken);
+            var ended = limited.Where(e => !e.NoLongerPast(category)).ToList();
+            if (ended.Count > 0)
+            {
+                db.RecordAccessListEntries.RemoveRange(ended);
+                db.AuditLogReadModels.Add(RestrictableRecords.ChangeRow(record, "RecordAccessListChanged",
+                    $"The {RestrictableRecordTypes.Noun(record.RecordType)}'s access list changed: what let past {category} only ended with it.",
+                    new
+                    {
+                        usersAdded = Array.Empty<Guid>(),
+                        usersRemoved = ended.Where(e => e.UserId is not null).Select(e => e.UserId),
+                        unitsAdded = Array.Empty<Guid>(),
+                        unitsRemoved = ended.Where(e => e.UnitId is not null).Select(e => e.UnitId),
                     }, userId, now));
             }
         }

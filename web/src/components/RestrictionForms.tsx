@@ -14,15 +14,13 @@ import {
   type AccessListChoices,
   type RecordRestrictions,
 } from '../api/restrictions';
-import { Permissions } from '../auth/permissions';
-import { hasPermission, useCurrentUser } from '../auth/session';
 import { Button } from './Button';
 import { ChoiceField } from './ChoiceField';
 import { serverFieldKey } from './form';
 import { TextField } from './fields';
 import { ProblemMessage } from './ProblemMessage';
 import type { RestrictedRecord } from './RestrictionsPanel';
-import { isByHand, limitsReaders, markLabel, markNames } from './restrictionText';
+import { courtNote, isByHand, limitsReaders, markLabel, markNames } from './restrictionText';
 import { SearchComboBox } from './SearchComboBox';
 import { StatusMessage } from './StatusMessage';
 import { useReportUnsaved } from './useUnsavedGuard';
@@ -184,16 +182,21 @@ function ReasonForm({
 
 export function MarkForm({
   choices,
+  carried,
+  opensByRole,
   cancelLabel,
   children,
   ...form
 }: FormProps & {
   /** The marks the record does not carry yet, of those a person puts on. */
   choices: readonly string[];
+  /** Every mark the record carries now. */
+  carried: readonly string[];
+  /** The marks this reader's role opens on the record, as the server says. */
+  opensByRole: readonly string[];
   cancelLabel: string;
   children?: ReactNode;
 }) {
-  const user = useCurrentUser();
   const { record } = form;
   const only = choices.length === 1 ? choices[0] : undefined;
   const [chosen, setChosen] = useState('');
@@ -201,12 +204,11 @@ export function MarkForm({
   const category = only ?? chosen;
   // Whoever marks a record keeps sight of it, and no more than that: a mark their own role does not open is out of their
   // hands once it is on.
-  const opens = { Sensitive: Permissions.restrictedSensitive, Internal: Permissions.restrictedInternal }[category];
+  const outOfReach = category !== '' && !opensByRole.includes(category);
   // The form asks which mark first, so the focus starts there, as it starts on the reason where only one is left.
   useEffect(() => {
     if (only === undefined) document.getElementById(choiceId)?.focus();
   }, [only]);
-  const outOfReach = opens !== undefined && !hasPermission(user, opens);
   return (
     <ReasonForm
       form={form}
@@ -219,6 +221,7 @@ export function MarkForm({
             Only people whose role opens marked records, whoever wrote or worked on it, and the people and units{' '}
             {outOfReach ? 'on its list' : 'you list next'} will be able to open it. Nobody else will find it.
           </p>
+          <CourtNote carried={carried} />
           {only === undefined && (
             <ChoiceField
               id={choiceId}
@@ -261,6 +264,12 @@ export function MarkForm({
   );
 }
 
+/** Where a court's order decides as well: what the form says of a role, a part and the list is not all of it. */
+function CourtNote({ carried }: { carried: readonly string[] }) {
+  const note = courtNote(carried);
+  return note === undefined ? null : <p>{note}</p>;
+}
+
 export function LiftForm({
   category,
   carried,
@@ -281,7 +290,9 @@ export function LiftForm({
         <p>
           {left.length === 0
             ? `Everybody at your agency who can open ${record.noun}s will be able to open this one again${
-                carried.includes('Nondisclosed') ? ', unless your agency limits who opens records under a court order' : ''
+                carried.includes('Nondisclosed')
+                  ? ', unless your agency limits who opens records under a court order'
+                  : ''
               }.`
             : `It stays ${markNames(left)}, so who can open it is still limited.`}
           {!left.some(isByHand) && ' Its list of people and units ends.'}
@@ -329,7 +340,12 @@ const choicesOf = (choices: AccessListChoices | undefined): Listed[] => [
 /** How many matches the box offers: more is a sign to type more. */
 const offered = 12;
 
-export function AccessListForm({ users, units, ...form }: FormProps & Pick<RecordRestrictions, 'users' | 'units'>) {
+export function AccessListForm({
+  carried,
+  users,
+  units,
+  ...form
+}: FormProps & Pick<RecordRestrictions, 'users' | 'units'> & { carried: readonly string[] }) {
   const { record } = form;
   const choices = useQuery(accessListChoicesQuery);
   const known = choicesOf(choices.data);
@@ -396,9 +412,10 @@ export function AccessListForm({ users, units, ...form }: FormProps & Pick<Recor
   return (
     <form className={styles.form} onSubmit={submit} noValidate>
       <p>
-        They can open this {record.noun} while it is marked. A unit stands for everybody assigned to it or to a unit
-        beneath it.
+        The marks do not keep them out of this {record.noun}. Each still needs a role that opens {record.noun}s. A unit
+        stands for everybody assigned to it or to a unit beneath it.
       </p>
+      <CourtNote carried={carried} />
       {choices.error ? (
         <ProblemMessage
           error={choices.error}

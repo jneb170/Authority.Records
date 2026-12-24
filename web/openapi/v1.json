@@ -41670,6 +41670,12 @@
             },
             "type": "array"
           },
+          "opensByRole": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "recordId": {
             "format": "uuid",
             "type": "string"
@@ -41707,7 +41713,8 @@
           "units",
           "canRestrict",
           "canLift",
-          "detailsWithheld"
+          "detailsWithheld",
+          "opensByRole"
         ],
         "type": "object"
       },

@@ -12,6 +12,8 @@ export type RestrictionEntry = components['schemas']['RecordRestrictionEntryDto'
 export type AccessListChoices = components['schemas']['AccessListChoicesDto'];
 
 export const restrictionKeys = {
+  /** Every record of one type: a change whose record is not named here, or changes several. */
+  type: (type: RestrictableType) => ['restrictions', type] as const,
   record: (type: RestrictableType, id: string) => ['restrictions', type, id] as const,
   marks: (type: RestrictableType, id: string) => ['restrictions', type, id, 'marks'] as const,
   details: (type: RestrictableType, id: string) => ['restrictions', type, id, 'details'] as const,

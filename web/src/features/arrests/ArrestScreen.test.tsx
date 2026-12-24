@@ -683,6 +683,19 @@ describe('the arrest record', () => {
     });
   });
 
+  it('reads the marks at its top again after a save, which may name a juvenile', async () => {
+    saved.length = 0;
+    mount((c) => c.setQueryData(['restrictions', 'arrests', id, 'marks'], { categories: [], canRestrict: false }));
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(client.getQueryState(['restrictions', 'arrests', id, 'marks'])?.isInvalidated).toBe(false);
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    await waitFor(() =>
+      expect(client.getQueryState(['restrictions', 'arrests', id, 'marks'])?.isInvalidated).toBe(true),
+    );
+  });
+
   it('saves an arrest that is not final without the type the agency requires, warning; a final one needs it', async () => {
     saved.length = 0;
     typeRequired = true;

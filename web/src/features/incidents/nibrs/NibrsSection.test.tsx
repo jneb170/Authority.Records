@@ -1066,6 +1066,8 @@ describe('after a change', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Nothing known (00)' }));
     expect(await screen.findByText(/Recorded that nothing is known/)).toBeInTheDocument();
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['incidents', 'detail', 'inc-1'], exact: true });
+    // An offender's age may have marked it Juvenile, which the line at its top says.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['restrictions', 'incidents', 'inc-1', 'marks'] });
   });
 });
 

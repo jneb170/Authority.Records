@@ -30,6 +30,7 @@ public sealed class AccessListChoicesTests : OrganizationHarness
         Directory.AddNameless(nameless, AgencyA, "nameless.signin", RoleNames.Officer);
         var outsider = Guid.NewGuid();
         Directory.AddFromAnotherJurisdiction(outsider, AgencyA, "Xavier Elsewhere", RoleNames.Officer);
+        Directory.AddInactive(Guid.NewGuid(), AgencyA, "Rita Retired", RoleNames.Officer);
         var investigations = await CreateUnitAsync("Investigations", kind: OrgUnitKind.Division);
         var burglary = await CreateUnitAsync("Burglary", investigations);
         var closed = await CreateUnitAsync("Vice", investigations);

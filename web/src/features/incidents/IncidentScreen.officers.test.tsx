@@ -123,6 +123,7 @@ async function mount() {
     </QueryClientProvider>,
   );
   await screen.findByTestId('banner');
+  return client;
 }
 
 const form = () => screen.getByRole<HTMLFormElement>('form', { name: 'Incident details' });
@@ -140,7 +141,9 @@ describe('the officers of record on the incident screen', () => {
   });
 
   it('sends what was staged whole, an agency user by id alone and an outside officer by what was typed', async () => {
-    await mount();
+    const client = await mount();
+    const marks = ['restrictions', 'incidents', '11111111-1111-4111-8111-111111111111', 'marks'];
+    client.setQueryData(marks, { categories: [], canRestrict: false });
     await userEvent.click(screen.getByRole('button', { name: 'Stage officers' }));
     expect(screen.getByTestId('officers')).toHaveTextContent('Reporting:Olga Officer, Assisting:Tom Trooper');
     await act(async () => form().requestSubmit());
@@ -150,5 +153,7 @@ describe('the officers of record on the incident screen', () => {
     ]);
     // Saved, the staged list is let go: the section shows the report as read again.
     await waitFor(() => expect(screen.getByTestId('officers')).toHaveTextContent('Reporting:Oscar Officer'));
+    // The date it happened, saved with it, can mark it Juvenile: the line at its top is read again.
+    expect(client.getQueryState(marks)?.isInvalidated).toBe(true);
   });
 });

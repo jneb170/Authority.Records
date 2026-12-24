@@ -555,12 +555,14 @@ public sealed class CommandScopeTests : OrganizationHarness
         Assert.Equal("Names an informant.", Assert.Single(reached.Ledger).Reason);
         Assert.Equal(AdminA, Assert.Single(reached.Users).UserId);
         Assert.False(reached.DetailsWithheld);
+        Assert.Equal([RestrictionCategories.Sensitive], reached.OpensByRole);
         var tookPart = (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, layout.ByA3)))!;
         Assert.Equal([RestrictionCategories.Sensitive], tookPart.Categories);
         Assert.Empty(tookPart.Ledger);
         Assert.Empty(tookPart.Users);
         Assert.True(tookPart.DetailsWithheld);
         Assert.False(tookPart.CanRestrict);
+        Assert.Empty(tookPart.OpensByRole);
         Assert.False((await Send(new GetRecordRestrictionMarksQuery(RestrictableRecordTypes.Incident, layout.ByA3)))!.CanRestrict);
     }
 

@@ -482,10 +482,39 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
         As(Affairs, RoleNames.Supervisor);
         Assert.Equal([RestrictionCategories.Sensitive, RestrictionCategories.Internal],
             (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, incidentId)))!.Ledger.Select(l => l.Category));
+        // Whoever put it on keeps what they wrote, and is not told who lifted it or why.
+        UserNames[Affairs] = "Ida Affairs";
+        As(Supervisor, RoleNames.Supervisor);
+        var marker = (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, incidentId)))!;
+        var theirs = Assert.Single(marker.Ledger, l => l.Category == RestrictionCategories.Internal);
+        Assert.Equal(("Officer-involved shooting.", null, null, null), (theirs.Reason, theirs.LiftedBy, theirs.LiftedByName, theirs.LiftReason));
+        Assert.NotNull(theirs.LiftedAtUtc);
         As(Listed, RoleNames.Supervisor);
         var since = (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, incidentId)))!;
         Assert.Equal(RestrictionCategories.Sensitive, Assert.Single(since.Ledger).Category);
         Assert.False(since.DetailsWithheld);
+    }
+
+    [Fact]
+    public async Task The_list_is_for_whose_role_opens_the_marks_people_put_on_whether_or_not_it_opens_the_others()
+    {
+        var incidentId = await IncidentAsync();
+        await RestrictAsync(incidentId, RestrictionCategories.Sensitive);
+        await using (var db = CreateDb())
+        {
+            var carried = await db.RestrictedRecords.IgnoreQueryFilters().SingleAsync(r => r.RecordId == incidentId);
+            db.Entry(carried).Property(r => r.Restrictions).CurrentValue |= (int)RecordRestrictions.Juvenile;
+            await db.SaveChangesAsync();
+        }
+
+        // Its author, now in a role that opens Sensitive records and not juvenile ones.
+        ActAs(UserA, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Officer).Append(Permissions.RestrictedSensitive).ToHashSet(StringComparer.Ordinal));
+        var told = (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, incidentId)))!;
+        Assert.Equal(["Juvenile", RestrictionCategories.Sensitive], told.Categories);
+        Assert.Equal(Supervisor, Assert.Single(told.Users).UserId);
+        Assert.Single(told.Ledger);
+        Assert.False(told.DetailsWithheld);
     }
 
     [Fact]
