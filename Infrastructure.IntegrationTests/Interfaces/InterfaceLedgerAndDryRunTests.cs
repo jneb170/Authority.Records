@@ -266,7 +266,7 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
 
         AsCustodian();
         var all = await LedgerPageAsync();
-        Assert.Equal((4, false), (all.TotalCount, all.CourtOrdersLeftOut));
+        Assert.Equal((4, false, true), (all.TotalCount, all.CourtOrdersLeftOut, all.TellsOfCourtOrders));
         // The audit row of this look keeps the reason asked for, so it names no arrest beside it: the audit log has other readers.
         foreach (var reason in new[] { InterfaceWithheldReason.HeldForCourtOrder, InterfaceWithheldReason.UnderNondisclosure })
         {
@@ -278,12 +278,15 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         AsInterfaceAdmin();
         ActAs(UserB, AgencyA);
         var rest = await LedgerPageAsync();
-        Assert.Equal((0, true), (rest.TotalCount, rest.CourtOrdersLeftOut));
+        Assert.Equal((0, true, false), (rest.TotalCount, rest.CourtOrdersLeftOut, rest.TellsOfCourtOrders));
         Assert.Equal(0, (await LedgerPageAsync(reason: InterfaceWithheldReason.HeldForCourtOrder)).TotalCount);
 
         // Who reads the register, carries nothing out and opens no sealed record: the nondisclosure's line alone.
         ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut, Permissions.RestrictedSealed]).ToHashSet());
-        Assert.Equal(undisclosed, Assert.Single((await LedgerPageAsync()).Items).RecordId);
+        var registers = await LedgerPageAsync();
+        Assert.Equal(undisclosed, Assert.Single(registers.Items).RecordId);
+        // Some lines are left out for them, and the one they are shown gives the order as the reason: both are said.
+        Assert.Equal((true, true), (registers.CourtOrdersLeftOut, registers.TellsOfCourtOrders));
 
         // Who carries orders out and opens no sealed record (3.3, D18), and the other way round: each is told of their own.
         ActWith(Permissions.Agency.Except([Permissions.RestrictedSealed]).ToHashSet());

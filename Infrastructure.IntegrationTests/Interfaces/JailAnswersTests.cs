@@ -418,8 +418,10 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
         {
             ActWith(Permissions.Agency.Except(without).ToHashSet());
             var told = (await Send(new GetInterfaceLedgerPageQuery())).Items.Single(l => l.Id == line.Id);
-            Assert.Equal((shown, shown is null), (told.RecordNumber, told.RecordNotShown));
+            // With no page to open: only who is told which arrest it is learns that it was voided.
+            Assert.Equal((shown, shown is null, shown is not null), (told.RecordNumber, told.RecordNotShown, told.RecordVoided));
             var failed = await Send(new GetInterfaceDeliveryRecordsPageQuery(connection.Id));
+            Assert.All(failed.Items, r => Assert.True(r.RecordVoided));
             Assert.Equal(shown is null ? [] : [shown], failed.Items.Select(r => r.RecordNumber));
             Assert.Equal(shown is null, await Send(new GetInterfaceSentContentQuery((await LedgerAsync())[0].Id, RestrictableRecordTypes.Arrest, arrest)) is null);
         }

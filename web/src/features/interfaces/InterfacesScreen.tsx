@@ -19,7 +19,8 @@ import { directionLabels, needsAPerson } from './labels';
 import styles from './interfaces.module.css';
 
 export function InterfacesScreen({ includeRetired }: { includeRetired: boolean }) {
-  const canConfigure = hasPermission(useCurrentUser(), Permissions.interfaceConfigure);
+  const user = useCurrentUser();
+  const canConfigure = hasPermission(user, Permissions.interfaceConfigure);
   const connections = useQuery(connectionsQuery(includeRetired));
   const connectors = useQuery(connectorsQuery);
   const activity = useQuery(activityQuery);
@@ -108,6 +109,11 @@ export function InterfacesScreen({ includeRetired }: { includeRetired: boolean }
             <Link className={styles.secondaryLink} to="/admin/interfaces/messages" search={{}}>
               Messages
             </Link>
+            {hasPermission(user, Permissions.interfaceAudit) && (
+              <Link className={styles.secondaryLink} to="/admin/interfaces/ledger" search={{}}>
+                What was sent
+              </Link>
+            )}
             <Link className={canConfigure ? styles.primaryLink : styles.secondaryLink} to="/admin/interfaces/catalog">
               {canConfigure && <Plus aria-hidden="true" />}
               {canConfigure ? 'Add a connection' : 'See the connectors'}
