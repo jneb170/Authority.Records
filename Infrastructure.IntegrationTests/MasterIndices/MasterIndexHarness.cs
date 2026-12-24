@@ -134,7 +134,7 @@ public abstract class MasterIndexHarness : IDisposable
 
     /// <summary>
     /// Acts as <paramref name="userId"/> in <paramref name="agencyId"/>. With <see cref="Guid.Empty"/> for both, as the host's own
-    /// background work, where nobody is signed in and asking who is reading fails (<see cref="NobodySignedIn"/>).
+    /// background work, where nobody is signed in and asking who is reading, or for the user or their agency, fails (<see cref="NobodySignedIn"/>).
     /// </summary>
     protected void ActAs(Guid userId, Guid agencyId)
     {
@@ -626,7 +626,7 @@ public abstract class MasterIndexHarness : IDisposable
         public PermissionScope? ScopeOf(string permission) => throw Asked();
         public bool IsDemoUser => throw Asked();
 
-        private static InvalidOperationException Asked() => new("Nobody is signed in: background work asked who is reading.");
+        public static InvalidOperationException Asked() => new("Nobody is signed in: background work asked who it is working for.");
     }
 
     private sealed class PermissionSetUser(
@@ -640,11 +640,12 @@ public abstract class MasterIndexHarness : IDisposable
         public bool IsDemoUser => isDemoUser;
     }
 
+    /// <summary>One jurisdiction's, whatever a worker sets. With nobody signed in it fails when asked for the user or the agency, as the host's does.</summary>
     private sealed class ActorTenant(Actor actor, Guid jurisdictionId) : ITenantProvider
     {
         public Guid GetJurisdictionId() => jurisdictionId;
-        public Guid GetAgencyId() => actor.AgencyId;
-        public Guid GetUserId() => actor.UserId;
+        public Guid GetAgencyId() => actor.IsNobody ? throw NobodySignedIn.Asked() : actor.AgencyId;
+        public Guid GetUserId() => actor.IsNobody ? throw NobodySignedIn.Asked() : actor.UserId;
         public void SetJurisdictionId(Guid jurisdictionId) { }
     }
 }
