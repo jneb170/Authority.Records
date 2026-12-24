@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { CurrentUser } from '../../../auth/session';
 import type { Incident, IncidentReview } from '../api';
+import { incidentSections } from '../incidentSections';
 import { ReopenRequestSlot, reopenSteps } from './ReopenRequestSlot';
 
 let review: IncidentReview;
@@ -106,6 +107,16 @@ describe('the steps offered', () => {
     const { container } = show();
     await new Promise((r) => setTimeout(r, 0));
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('the Sections menu (roadmap 1.23 D18)', () => {
+  it('can go to the request: its heading takes the focus and is declared', async () => {
+    review = pending({});
+    show();
+    const heading = await screen.findByRole('heading', { level: 2, name: /Request to reopen/ });
+    expect(heading).toHaveAttribute('tabindex', '-1');
+    expect(incidentSections.map((s) => s.id)).toContain(heading.id);
   });
 });
 

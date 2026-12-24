@@ -488,6 +488,7 @@ public sealed partial class EvidenceHoldFlowTests
         await Send(new LiftEvidenceHoldCommand(ofKnife, "The suit settled."));
         var asked = (await AskAsync(EvidenceDispositionKind.Retain, new EvidenceDispositionTerms("Still wanted.", ReviewOn: new DateOnly(2027, 6, 1)), coat.Item)).Id;
         // What was printed is said by the print's row in its content alone.
+        AsCommander();
         await PrintAsync(coat);
         await PrintRequestAsync(asked);
         await SealAsync(coat.Incident);
@@ -539,7 +540,9 @@ public sealed partial class EvidenceHoldFlowTests
             }
             else
             {
+                // Somebody else than who did it all: of that, more below.
                 AsRoomBoss();
+                ActAs(Guid.NewGuid(), AgencyA);
             }
 
             var read = (await ReadLogAsync(asSuper, new())).Where(r => rows.Contains(r.Id)).ToList();
@@ -553,6 +556,24 @@ public sealed partial class EvidenceHoldFlowTests
             Assert.DoesNotContain(lifted, r => rows.Contains(r.Id));
             Assert.Contains(lifted, r => r.Payload.Contains(ofKnife.ToString("D"), StringComparison.OrdinalIgnoreCase));
         }
+
+        // Who did it is not given their own changes, which beside what they asked for would say which item it is. What they printed reads as
+        // of an item that is none.
+        AsRoomBoss();
+        List<Guid> changes, asks;
+        await using (var db = CreateDb())
+        {
+            var own = db.AuditLogReadModels.IgnoreQueryFilters().Where(a => rows.Contains(a.Id) && a.UserId == Commander);
+            changes = await own.Where(a => a.Category == AuditCategories.Change && !a.EventType.Contains("Output")).Select(a => a.Id).ToListAsync();
+            asks = await own.Where(a => !changes.Contains(a.Id)).Select(a => a.Id).ToListAsync();
+        }
+        Assert.NotEmpty(changes);
+        Assert.NotEmpty(asks);
+        var theirs = (await ReadLogAsync(false, new())).Where(r => rows.Contains(r.Id)).ToDictionary(r => r.Id);
+        Assert.Equal(rows.Except(changes).Order(), theirs.Keys.Order());
+        Assert.All(asks, id => Assert.Equal((false, null), (theirs[id].RecordRestricted, theirs[id].NavigationUrl)));
+        Assert.All(asks, id => Assert.NotEqual(AuditLogQueryExecutor.SealedRecordType, theirs[id].RecordType));
+        Assert.All(rows.Except(changes).Except(asks), id => Assert.Equal(AuditLogQueryExecutor.SealedRecordType, theirs[id].RecordType));
 
         AsCommander();
         Assert.Equal(rows.Count - behind.Count, (await ReadLogAsync(false, new())).Count(r => about.Contains(r.AggregateId)));
