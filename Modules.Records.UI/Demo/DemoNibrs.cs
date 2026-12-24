@@ -254,7 +254,7 @@ internal static class DemoNibrs
         await db.SaveChangesAsync();
     }
 
-    private static async Task ApplyAsync(AppDbContext db, Guid jurisdictionId, Guid userId, Script script)
+    internal static async Task ApplyAsync(AppDbContext db, Guid jurisdictionId, Guid userId, Script script)
     {
         var incident = await db.Incidents.FirstOrDefaultAsync(i => i.JurisdictionId == jurisdictionId && i.IncidentNum == script.IncidentNum);
         // Anything already entered, even only a victim or an offender, is the visitor's: leave it.

@@ -6,7 +6,6 @@
     { "rule": "R1", "route": "/app/vehicles#vehicle*", "profile": "floor", "target": "document", "reason": "The vehicle editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 8" },
 
     { "rule": "R2", "route": "/app/incidents", "target": "a \"Show deleted reports\"", "reason": "The incident list's Show deleted reports link is one line of text, under the target size", "clearedBy": "1.23 PR 7" },
-    { "rule": "R2", "route": "/app/incidents#*", "target": "a \"Open name No.", "reason": "The incident screen's Open name links in its people section are one line of text, under the target size", "clearedBy": "1.23 PR 7" },
     { "rule": "R2", "route": "/app/incidents?q=*#incident-*", "target": "a \"Open property item No.", "reason": "The incident's Open property item links are one line of text, under the target size", "clearedBy": "1.23 PR 7" },
     { "rule": "R2", "route": "/app/incidents?q=*#incident-*", "target": "a \"Vehicle ", "reason": "The incident's links to its vehicles are one line of text, under the target size", "clearedBy": "1.23 PR 7" },
     { "rule": "R2", "route": "/app/incidents?q=*#incident-*", "target": "a \"Alvarez, Sofia Isabel\"", "reason": "The incident's links to a person in the property and vehicle sections are one line of text, under the target size", "clearedBy": "1.23 PR 7" },

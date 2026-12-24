@@ -22,7 +22,17 @@ export function InfoTip({ label, children }: InfoTipProps) {
       {/* Named "Help" alone, with the field's label as its description: a name that held the label would also answer a
           search for the field's own control by its label. slot={null}: inside a Select or ComboBox the button must not
           take the field's own trigger context. data-info-tip: code that focuses a field's first button skips this one. */}
-      <AriaButton slot={null} data-info-tip aria-label="Help" aria-describedby={fieldId} className={styles.trigger}>
+      <AriaButton
+        slot={null}
+        data-info-tip
+        aria-label="Help"
+        aria-describedby={fieldId}
+        className={styles.trigger}
+        // An arrow pressed here is not for the control around the label: in a group of radio buttons it would choose an answer.
+        onKeyDown={(e) => {
+          if (!e.key.startsWith('Arrow')) e.continuePropagation();
+        }}
+      >
         <Info aria-hidden="true" />
       </AriaButton>
       <span id={fieldId} hidden>

@@ -6,7 +6,7 @@ Detail moved from `ARCHITECTURE.md` on 12 December 2026, its text unchanged exce
 
 - Core case aggregate for incident-specific workflow and lifecycle.
 - Lifecycle: `Draft → Open → Closed → Archived`, plus `Closed → Open` by a supervisor with a reason (`Incident.Reopen`; the latest reason, who and when are kept on the incident). Archived is final.
-- Leaving Draft and closing both require the agency's `IncidentRequiredFields` (default occurred time, location and a narrative; `IncidentReportRequirements` in the domain, loaded by `IncidentReportReadiness` in the Open and Close handlers, and shown to the page by `GetIncidentReadinessQuery`).
+- Leaving Draft and closing both require the agency's `IncidentRequiredFields` (default occurred time, location and a narrative, and in Texas the family violence section of a report with signs of it: `Documents/specs/family-violence.md`, D14; `IncidentReportRequirements` in the domain, loaded by `IncidentReportReadiness` in the Open and Close handlers, and shown to the page by `GetIncidentReadinessQuery`).
 
 ## Supervisor report review (roadmap 1.1, `Documents/specs/1.1-report-approval.md`)
 
