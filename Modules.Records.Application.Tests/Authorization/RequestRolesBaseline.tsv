@@ -814,6 +814,7 @@ Modules.Records.Application.Interfaces.Mapping.SetInterfaceCrosswalkEntryCommand
 Modules.Records.Application.Interfaces.Mapping.UploadInterfaceMappingSampleCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Mapping.GetInterfaceMappingSampleQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Mapping.PreviewInterfaceMappingQuery	Admin	interfaces
+Modules.Records.Application.Interfaces.Mapping.RunInterfaceMappingOnRecentQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Messages.GetInterfaceAlertQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Messages.GetInterfaceMessageGroupsQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Messages.GetInterfaceMessagesPageQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
@@ -824,6 +825,7 @@ Modules.Records.Application.Interfaces.Messages.ProcessInterfaceMessageAgainComm
 Modules.Records.Application.Interfaces.Messages.ProcessInterfaceMessageGroupAgainCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.GetArrestSendingQuery	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	arrests
 Modules.Records.Application.Interfaces.Release.GetWouldBeSentQuery	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.GetInterfaceSentAgainstDueQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Release.GetInterfaceLedgerPageQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Release.PrintInterfaceLedgerCommand	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Release.DiscardInterfaceRuleDraftCommand	Admin	interfaces

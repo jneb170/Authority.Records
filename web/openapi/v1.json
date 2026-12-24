@@ -22732,6 +22732,9 @@
               "string"
             ]
           },
+          "recordCallsLeftOut": {
+            "type": "boolean"
+          },
           "secretEndsUtc": {
             "format": "date-time",
             "type": [
@@ -22762,7 +22765,8 @@
           "failed",
           "codesToAnswer",
           "keyEndsUtc",
-          "secretEndsUtc"
+          "secretEndsUtc",
+          "recordCallsLeftOut"
         ],
         "type": "object"
       },
@@ -23861,6 +23865,12 @@
             },
             "type": "array"
           },
+          "recentRefusal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "sample": {
             "oneOf": [
               {
@@ -23884,7 +23894,8 @@
           "beforeLive",
           "secondPersonRequired",
           "fields",
-          "sample"
+          "sample",
+          "recentRefusal"
         ],
         "type": "object"
       },
@@ -24062,6 +24073,110 @@
         "required": [
           "to",
           "change"
+        ],
+        "type": "object"
+      },
+      "InterfaceMappingOnRecentDto": {
+        "properties": {
+          "comparedWith": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "different": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceRecentMessageDto"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceRecentFieldDto"
+            },
+            "type": "array"
+          },
+          "held": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "heldFor": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceRecentHeldDto"
+            },
+            "type": "array"
+          },
+          "heldOnlyLive": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "heldOnlyNow": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "leftOut": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "mapped": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "mappingId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "messages": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notRead": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "oldestUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "same": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "skipped": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mappingId",
+          "number",
+          "comparedWith",
+          "messages",
+          "oldestUtc",
+          "mapped",
+          "held",
+          "skipped",
+          "notRead",
+          "same",
+          "different",
+          "heldOnlyNow",
+          "heldOnlyLive",
+          "fields",
+          "heldFor",
+          "examples",
+          "leftOut"
         ],
         "type": "object"
       },
@@ -24686,6 +24801,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "recordCallsLeftOut": {
+            "type": "boolean"
+          },
           "totalCount": {
             "format": "int32",
             "type": "integer"
@@ -24696,7 +24814,8 @@
           "totalCount",
           "pageNumber",
           "pageSize",
-          "days"
+          "days",
+          "recordCallsLeftOut"
         ],
         "type": "object"
       },
@@ -24985,6 +25104,122 @@
         ],
         "type": "object"
       },
+      "InterfaceRecentChangeDto": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "item": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "live": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "now": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "item",
+          "field",
+          "name",
+          "live",
+          "now"
+        ],
+        "type": "object"
+      },
+      "InterfaceRecentFieldDto": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "messages": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "name",
+          "messages"
+        ],
+        "type": "object"
+      },
+      "InterfaceRecentHeldDto": {
+        "properties": {
+          "cause": {
+            "$ref": "#/components/schemas/InterfaceHeldCause"
+          },
+          "messages": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause",
+          "reason",
+          "messages"
+        ],
+        "type": "object"
+      },
+      "InterfaceRecentMessageDto": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceRecentChangeDto"
+            },
+            "type": "array"
+          },
+          "liveOutcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "messageId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nowOutcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedUtc": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "messageId",
+          "receivedUtc",
+          "liveOutcome",
+          "nowOutcome",
+          "reason",
+          "changes"
+        ],
+        "type": "object"
+      },
       "InterfaceReferenceKind": {
         "enum": [
           "BookingNumber",
@@ -25252,6 +25487,13 @@
         ],
         "type": "object"
       },
+      "InterfaceSendStanding": {
+        "enum": [
+          "NothingDue",
+          "Waiting",
+          "Failed"
+        ]
+      },
       "InterfaceSendingDto": {
         "properties": {
           "address": {
@@ -25315,6 +25557,87 @@
         ],
         "type": "object"
       },
+      "InterfaceSentAgainstDueDto": {
+        "properties": {
+          "asSent": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "changedMeanwhile": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "closedLeftOut": {
+            "type": "boolean"
+          },
+          "compared": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceSentDifferenceCountDto"
+            },
+            "type": "array"
+          },
+          "from": {
+            "format": "date",
+            "type": "string"
+          },
+          "heldBack": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notForIt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notListed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceSentDifferenceDto"
+            },
+            "type": "array"
+          },
+          "ruleLiveSinceUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ruleNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "to": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "ruleNumber",
+          "ruleLiveSinceUtc",
+          "compared",
+          "asSent",
+          "heldBack",
+          "notForIt",
+          "changedMeanwhile",
+          "differences",
+          "records",
+          "notListed",
+          "closedLeftOut"
+        ],
+        "type": "object"
+      },
       "InterfaceSentContentDto": {
         "properties": {
           "atUtc": {
@@ -25351,6 +25674,103 @@
           "atUtc",
           "fields",
           "lists"
+        ],
+        "type": "object"
+      },
+      "InterfaceSentDifference": {
+        "enum": [
+          "HeldBackNow",
+          "OutOfDate",
+          "NeverSent",
+          "NoLongerSent",
+          "NameRecordDiffers"
+        ]
+      },
+      "InterfaceSentDifferenceCountDto": {
+        "properties": {
+          "difference": {
+            "$ref": "#/components/schemas/InterfaceSentDifference"
+          },
+          "records": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "difference",
+          "records"
+        ],
+        "type": "object"
+      },
+      "InterfaceSentDifferenceDto": {
+        "properties": {
+          "difference": {
+            "$ref": "#/components/schemas/InterfaceSentDifference"
+          },
+          "failedBecause": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "mayHaveIt": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceReasonDto"
+            },
+            "type": "array"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "type": "string"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "recordVoided": {
+            "type": "boolean"
+          },
+          "sentUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "standing": {
+            "$ref": "#/components/schemas/InterfaceSendStanding"
+          },
+          "toldItIsOff": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "difference",
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "recordVoided",
+          "toldItIsOff",
+          "fields",
+          "reasons",
+          "sentUtc",
+          "mayHaveIt",
+          "standing",
+          "failedBecause"
         ],
         "type": "object"
       },
@@ -25521,6 +25941,9 @@
             "format": "date",
             "type": "string"
           },
+          "recordCallsLeftOut": {
+            "type": "boolean"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/InterfaceTrafficRowDto"
@@ -25540,7 +25963,8 @@
           "from",
           "to",
           "listedFrom",
-          "rows"
+          "rows",
+          "recordCallsLeftOut"
         ],
         "type": "object"
       },
@@ -75725,6 +76149,47 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/mappings/{mappingId}/recent": {
+      "get": {
+        "description": "Needs interface.configure, interface.content and what the message type takes to open (GET /interfaces/messages/{id}/content): 403 without, which a version's recentRefusal says beforehand. Any version, a draft or an earlier one, on the last 100 messages of its type whose content is kept, beside the live version (comparedWith; null when none is live, or it is the one that was run), both with today's crosswalk answers. Nothing is applied. The counts are of messages: mapped, held and skipped by the version; same, different, heldOnlyNow and heldOnlyLive against the live one. fields says which of our fields differ, and in how many messages. examples shows at most 25 messages with what each version makes of them. leftOut counts the messages about a record the caller may not see: they are not run, and in no other number.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "mappingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceMappingOnRecentDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Run a mapping version on the last messages that came",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections/{id}/name": {
       "put": {
         "description": "Needs interface.configure. Refused once it is retired.",
@@ -76519,6 +76984,66 @@
           }
         },
         "summary": "Store the secret a connection signs with",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/sent-against-due": {
+      "get": {
+        "description": "Needs interface.audit, court-order.carry-out and court-order.read: a record that is not as the other system has it can be one a court order holds back, and so can a count of them. Sends nothing and writes nothing. For up to 31 days of the agency's calendar: the arrests made on those days and those sent on them. differences counts, and records lists (at most 200, only those the caller may see; notListed counts the rest), each that differs: HeldBackNow (they have it, and it would be held back), OutOfDate (fields names what differs, never what it says; null when what was sent is not kept), NeverSent, NoLongerSent, NameRecordDiffers (the person's name record says something else than the arrest that was sent). standing says whether it waits to be sent, failed, or nothing is due. ruleNumber is null when no rule is live, and then nothing is compared. closedLeftOut says that records which carry a court's mark that closes them to the caller are in no count, whether or not there are any.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceSentAgainstDueDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "What a connection was sent, against what its live rule sends now",
         "tags": [
           "Interfaces"
         ]
