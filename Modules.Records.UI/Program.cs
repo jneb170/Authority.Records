@@ -83,9 +83,9 @@ builder.Services.AddScoped<DemoVisitorAccounts>();
 if (builder.Configuration.GetValue("Demo:Enabled", true))
 {
     builder.Services.AddHostedService<DemoVisitorCleanupService>();
-    // Roadmap 1G.0 PR 10: the invented dispatch system, its connector and what plays its side. No other host offers it.
+    // Roadmap 1G.0 PRs 10 and 15: the invented dispatch system and jail, their connectors and what plays their sides. No other host offers them.
     Shared.Infrastructure.Interfaces.InterfaceConnectorRegistration.AddInterfaceSimulators(builder.Services);
-    builder.Services.AddNorthlineCadSimulator();
+    builder.Services.AddSimulatedSystems();
 }
 
 // Background duplicate scan of the Master Name Index. Registered here, in the one deployed host,
