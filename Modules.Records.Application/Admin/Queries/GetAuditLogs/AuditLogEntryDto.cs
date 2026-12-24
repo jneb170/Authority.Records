@@ -18,6 +18,9 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// link of a row that has one stay, but on a search, which would show the first name it found. A merge's, a possible
 /// duplicate's, a photo's or a file's has none: only its text said which name. The same for every name and every location, so it does not say that
 /// this one is protected; a row that only a protected name gets is not listed to such a reader at all.</param>
+/// <param name="AggregateVersion">The record's version after the change; 0 for an access row, and for a row that says how many reports the agency sent the state,
+/// to a reader without <c>nibrs.report</c>: its message says which month's submission it is about and no more, its payload is withheld, and the version would
+/// count the reports that were answered (<see cref="AuditLogStateReports"/>).</param>
 /// <param name="Category">What kind of row it is: <c>Change</c> for a change to a record, an access kind (<c>View</c>,
 /// <c>Search</c>, <c>Print</c>, ...), <c>Command</c> for a refused or failed change, or <c>Authentication</c>, <c>Account</c>,
 /// <c>AuditRead</c> or <c>Integrity</c> (roadmap 1.4).</param>

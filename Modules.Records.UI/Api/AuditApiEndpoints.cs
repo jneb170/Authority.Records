@@ -140,7 +140,11 @@ public static class AuditApiEndpoints
                 + "caller. Who marked a record Sensitive or Internal, when, and who is on its access list are not listed to a caller who took part in "
                 + "the record and whose role does not open such records, but for a mark they applied or lifted themselves, and what those entries say is withheld from one who opens it only by its access list, its case or a task on the case "
                 + "(recordRestricted). What an outside system says of the agency's own records (a jail, of an arrest) is not "
-                + "listed to a caller who is not told of court orders, unless it waits for a person, is a test, or was refused as of a type the connection does not take. No caller but a custodian is given their own entry of having opened a record since sealed or sealed then. The available* lists name the severities, record types and actions the caller's rows hold, for a picker, but no type or "
+                + "listed to a caller who is not told of court orders, unless it waits for a person, is a test, or was refused as of a type the connection does not take. "
+                + "How many reports the agency sent the state is told only to a caller with nibrs.report: to any other, an entry that says it (a change to a NIBRS "
+                + "submission, a list of its reports, its file or an answer taken out) has a message that says at most which month's submission it is about, an empty "
+                + "payload and aggregateVersion 0, and no messageContains or identifier finds it; and the entries written once for each report (what the state answered "
+                + "of it, how the state's copy stands to the record) are not listed, since they could be counted. No caller but a custodian is given their own entry of having opened a record since sealed or sealed then. The available* lists name the severities, record types and actions the caller's rows hold, for a picker, but no type or "
                 + "action that only a sealed record's rows have.");
 
         audit.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetAuditSettingsQuery(), ct))

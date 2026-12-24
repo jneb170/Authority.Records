@@ -52,6 +52,10 @@ internal static class AuditLogQueryExecutor
         query = await AuditLogRestrictionRows.WithoutThoseOfTheirRecordsAsync(db, query, reader, cancellationToken);
         // What a jail says of our arrests, which the interface's own pages keep from who is not told of court orders.
         query = await AuditLogInterfaceCalls.WithoutThoseAboutOurRecordsAsync(db, query, reader, connectors, cancellationToken);
+        // How many reports the agency sends the state, which a submission's own page tells only to who works on them.
+        var toldHowMany = AuditLogStateReports.MayBeToldHowMany(currentUser);
+        if (!toldHowMany)
+            query = AuditLogStateReports.WithoutOneForEachReport(query);
 
         // Every row this reader may see, before any filter: where a change row's request is looked up (AccessOutcome), so
         // what is shown beside a row never comes from a row the reader could not list (D20).
@@ -81,6 +85,10 @@ internal static class AuditLogQueryExecutor
             .OrderBy(x => x)
             .ToListAsync(cancellationToken);
 
+        // What the page withholds is found by no search of the text.
+        if (!toldHowMany && (identifierTokens is not null || !string.IsNullOrWhiteSpace(request.SearchText)))
+            query = AuditLogStateReports.WithoutThoseSayingHowMany(query);
+
         query = await ApplyFiltersAsync(db, query, request, linkAccess, reader, pseudonyms, closed, identifierTokens, cancellationToken);
         // A page past the last reads the last (ListPaging), in an order that ends with the row's id, so paging neither
         // repeats nor skips a row.
@@ -101,6 +109,7 @@ internal static class AuditLogQueryExecutor
                     return AsSealed(x, ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames));
                 // Filed under the first name it found, which is never a protected victim where they were left out.
                 var filedUnderAFind = aboutName && AuditLogNameRows.FiledUnderWhatTheyFound.Contains(x.EventType);
+                var notHowMany = toldHowMany ? null : AuditLogStateReports.InPlaceOfTheText(x);
                 return new AuditLogEntryDto(
                     x.Id,
                     x.OccurredOnUtc,
@@ -112,13 +121,13 @@ internal static class AuditLogQueryExecutor
                     AuditEventTypeFormatter.Format(x.EventType, x.RecordType),
                     x.JurisdictionId,
                     filedUnderAFind ? Guid.Empty : x.AggregateId,
-                    x.AggregateVersion,
+                    notHowMany is null ? x.AggregateVersion : 0,
                     x.UserId,
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
                     withheld ? WithheldMessage : aboutName ? AuditLogNameRows.WithheldMessage : restricted ? RestrictedMessage
                         : pseudonym ? AuditLogPseudonyms.WithheldMessage : foundWithheld ? FoundWithheldMessage
-                        : whoMayOpen ? AuditLogRestrictionRows.WithheldMessage : x.Message,
-                    shownAs[x.Id].TextWithheld || HoldsDigests(x) ? string.Empty : x.Payload,
+                        : whoMayOpen ? AuditLogRestrictionRows.WithheldMessage : notHowMany ?? x.Message,
+                    shownAs[x.Id].TextWithheld || notHowMany is not null || HoldsDigests(x) ? string.Empty : x.Payload,
                     withheld || (linked && link!.Deleted),
                     restricted || foundWithheld || whoMayOpen,
                     pseudonym,
