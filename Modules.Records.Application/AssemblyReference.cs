@@ -49,6 +49,7 @@ namespace Modules.Records.Application
             services.AddTransient<Roles.UserRoleAssignment>();
             // And those of the roles given in one agency for dates (roadmap 1.3R PR 5b), by the same rules.
             services.AddTransient<Roles.RoleAssignmentRequests>();
+            services.AddTransient<Roles.Queries.GetUserRoleAssignments.UserRoleReading>();
             services.AddTransient<Narratives.Templates.IPeoplesOwnTemplates, Narratives.Templates.PeoplesOwnTemplates>();
             // The separation rules that keep permissions apart (roadmap 1.3 PR 7c, D27).
             services.AddTransient<Roles.ISeparationOfDuties, Roles.SeparationOfDuties>();

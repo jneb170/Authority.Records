@@ -72,15 +72,36 @@ internal sealed class UserAdministrationFakes
         public void SetJurisdictionId(Guid jurisdictionId) { }
     }
 
-    /// <summary>The turn to change access as one instance of the application alone has it, noted for a test.</summary>
+    /// <summary>
+    /// The turns to change access, noted for a test: those of one instance of the application alone, or of one that
+    /// <see cref="Shared"/> the store with others, whose turns are held and given back.
+    /// </summary>
     internal sealed class AccessTurns : IAccessChangeLock
     {
         public List<IReadOnlyCollection<Guid>> Taken { get; } = [];
+        public bool Shared { get; set; }
+        public int Held { get; private set; }
+
+        /// <summary>What another instance did before this one had its turn.</summary>
+        public Action? Before { get; set; }
 
         public Task<IAsyncDisposable?> TakeAsync(IReadOnlyCollection<Guid> agencies, CancellationToken cancellationToken = default)
         {
             Taken.Add(agencies);
-            return Task.FromResult<IAsyncDisposable?>(null);
+            Before?.Invoke();
+            if (!Shared)
+                return Task.FromResult<IAsyncDisposable?>(null);
+            Held++;
+            return Task.FromResult<IAsyncDisposable?>(new Turn(this));
+        }
+
+        private sealed class Turn(AccessTurns turns) : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync()
+            {
+                turns.Held--;
+                return ValueTask.CompletedTask;
+            }
         }
     }
 
@@ -192,7 +213,9 @@ internal sealed class UserAdministrationFakes
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) =>
             RoleNames.All.Where(isInRole).Any(role => For(agencyId, role).Contains(permission));
 
-        public void Invalidate(Guid agencyId) { }
+        public List<Guid> Invalidated { get; } = [];
+
+        public void Invalidate(Guid agencyId) => Invalidated.Add(agencyId);
     }
 
     internal sealed class Agencies : IAgencyDirectory

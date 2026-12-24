@@ -623,6 +623,11 @@ Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants.SetAgencyRoleGran
 Modules.Records.Application.Roles.Commands.SetSeparationRule.SetSeparationRuleCommand	Admin	administration
 Modules.Records.Application.Roles.Commands.SetUserRoles.SetUserRolesCommand	Admin	administration
 Modules.Records.Application.Roles.Commands.UpdateAgencyRole.UpdateAgencyRoleCommand	Admin	administration
+Modules.Records.Application.Roles.Queries.AccessReview.GetReviewPeopleQuery	Admin,Auditor,Command	audit
+Modules.Records.Application.Roles.Queries.AccessReview.GetReviewPersonAccessQuery	Admin,Auditor,Command	audit
+Modules.Records.Application.Roles.Queries.AccessReview.GetReviewPersonRolesQuery	Admin,Auditor,Command	audit
+Modules.Records.Application.Roles.Queries.AccessReview.GetReviewRoleHoldersQuery	Admin,Auditor,Command	audit
+Modules.Records.Application.Roles.Queries.AccessReview.GetReviewRolesQuery	Admin,Auditor,Command	audit
 Modules.Records.Application.Roles.Queries.GetAgencyRoles.GetAgencyRolesQuery	Admin	administration
 Modules.Records.Application.Roles.Queries.GetAgencyUsers.GetAgencyUsersQuery	Admin	administration
 Modules.Records.Application.Roles.Queries.GetEffectiveAccess.GetEffectiveAccessQuery	Admin	administration
