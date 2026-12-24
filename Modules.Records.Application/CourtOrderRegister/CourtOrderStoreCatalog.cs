@@ -544,6 +544,12 @@ public static class CourtOrderStoreCatalog
         // administrator who types a name or a line of help to keep people out of both.
         new("AddedFields", CourtOrderStoreClass.NoPersonData),
         new("AddedFieldVersions", CourtOrderStoreClass.NoPersonData),
+        // The geofile (1.12, D14, D30): an agency's beats and districts, their boundaries and the street numbers in them. Places the
+        // agency drew, never a record or who lives there; which location is in which is a table of its own, classed as the location's.
+        new("AreaLayers", CourtOrderStoreClass.NoPersonData),
+        new("AreaLayerVersions", CourtOrderStoreClass.NoPersonData),
+        new("Areas", CourtOrderStoreClass.NoPersonData),
+        new("AreaAddressRanges", CourtOrderStoreClass.NoPersonData),
         // An issued statistics table's figures (1.21, D40, D43): row and column keys and counts, never a record.
         new("IssuedPublicOutputCells", CourtOrderStoreClass.NoPersonData),
         // The one-time data steps the application has run at start-up (1.3 PR 4c, fourth part): a key and a time.
