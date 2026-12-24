@@ -72,8 +72,29 @@ public static class AddressRangeSides
         AreaCodeLists.Find(All, value)
         ?? (value?.Trim() is { Length: 1 } letter ? All.FirstOrDefault(s => s.StartsWith(letter, StringComparison.OrdinalIgnoreCase)) : null);
 
+    /// <summary>True when the number is on that side of the street.</summary>
+    public static bool Has(string side, int number) => side == Both || (side == Even) == (number % 2 == 0);
+
     /// <summary>True when some number can be in a range of either side.</summary>
     public static bool Meet(string one, string other) => one == other || one == Both || other == Both;
+}
+
+/// <summary>How it is known which area of a layer a place is in, or why it is in none (roadmap 1.12, D18).</summary>
+public static class AreaAssignmentMethods
+{
+    /// <summary>The street and number are in one of the layer's address ranges: the agency's own table has the address.</summary>
+    public const string AddressRange = "AddressRange";
+
+    /// <summary>The point is inside the area's shape.</summary>
+    public const string Polygon = "Polygon";
+
+    /// <summary>In none that is known: no address range has it, and it has no coordinates.</summary>
+    public const string NoCoordinates = "NoCoordinates";
+
+    /// <summary>In none: no address range has it, and its point is outside every shape.</summary>
+    public const string OutsideAreas = "OutsideAreas";
+
+    public static readonly IReadOnlyList<string> All = [AddressRange, Polygon, NoCoordinates, OutsideAreas];
 }
 
 file static class AreaCodeLists

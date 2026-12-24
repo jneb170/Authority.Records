@@ -44,3 +44,17 @@ public sealed record AreaGeometryDto(string Type, double[][][][] Coordinates);
 /// there were.
 /// </param>
 public sealed record AreaImportDto(AreaVersionDto Version, IReadOnlyList<AreaFileProblem> Refused);
+
+/// <summary>Which area of one of the agency's layers a location is in today (roadmap 1.12, D18).</summary>
+/// <param name="LayerKind">One of <c>AreaLayerKinds</c>.</param>
+/// <param name="VersionId">The layer's version in force today.</param>
+/// <param name="Method">
+/// AddressRange (the layer's table has the address), Polygon (its point is in the area's shape), NoCoordinates (it is in none that is known,
+/// for want of a point) or OutsideAreas.
+/// </param>
+/// <param name="AddressMatched">The agency's own table of streets has the address.</param>
+/// <param name="AreaCode">Null, as the two after it, when the location is in none of the layer's areas.</param>
+/// <param name="ParentCode">The code of the area above it, as a beat's district, where the file gave one.</param>
+public sealed record LocationAreaDto(
+    Guid LayerId, string LayerKind, string LayerName, Guid VersionId, DateOnly EffectiveOn, string Method, bool AddressMatched,
+    string? AreaCode, string? AreaName, string? ParentCode);

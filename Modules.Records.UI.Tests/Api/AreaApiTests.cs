@@ -157,6 +157,38 @@ public sealed class AreaApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.DoesNotContain((await JsonAsync(await other.GetAsync(Route))).EnumerateArray(), l => url.EndsWith(Id(l).ToString(), StringComparison.Ordinal));
     }
 
+    /// <summary>Roadmap 1.12 PR 5b: a location is the jurisdiction's, its areas each agency's own.</summary>
+    [Fact]
+    public async Task A_locations_areas_are_the_callers_agencys_and_a_location_that_is_not_there_is_a_404()
+    {
+        using var admin = await AsAsync(RoleNames.Admin);
+        var layer = Id(await LayerAsync(admin));
+        var versions = $"{Route}/{layer}/versions";
+        var draft = Id((await JsonAsync(await admin.PostAsync(versions, Form(Beats(Beat("101")))))).GetProperty("version"));
+        var made = await JsonAsync(await admin.PostAsync("/api/v1/locations", new
+        {
+            streetAddress = "Main St", city = "Plano", streetNumber = "100", kind = "Address", latitude = 33.05, longitude = -96.75, coordinateSource = "Gps",
+        }), HttpStatusCode.Created);
+        var url = $"/api/v1/locations/{Id(made)}/areas";
+
+        Assert.DoesNotContain((await JsonAsync(await admin.GetAsync(url))).EnumerateArray(), OfLayer);
+        await JsonAsync(await admin.PostAsync($"{versions}/{draft}/activate"));
+
+        // At once, whether or not the background job has come round.
+        using var officer = await AsAsync(RoleNames.Officer);
+        var area = Assert.Single((await JsonAsync(await officer.GetAsync(url))).EnumerateArray(), OfLayer);
+        Assert.Equal(("Beat", "2026-01-01", "Polygon", false, "101", "101"), (area.GetProperty("layerKind").GetString(), area.GetProperty("effectiveOn").GetString(),
+            area.GetProperty("method").GetString(), area.GetProperty("addressMatched").GetBoolean(), area.GetProperty("areaCode").GetString(), area.GetProperty("areaName").GetString()));
+
+        using var other = await AsAsync(RoleNames.Admin, ApiTestHost.AgencyB);
+        Assert.DoesNotContain((await JsonAsync(await other.GetAsync(url))).EnumerateArray(), OfLayer);
+        await RefusedAsync(await officer.GetAsync($"/api/v1/locations/{Guid.NewGuid()}/areas"), HttpStatusCode.NotFound, "not-found");
+        using var nobody = host.NewClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.GetAsync(url)).StatusCode);
+
+        bool OfLayer(JsonElement a) => a.GetProperty("layerId").GetGuid() == layer;
+    }
+
     [Fact]
     public async Task A_file_nothing_could_be_loaded_from_is_a_422_that_says_what_was_wrong_with_each_feature()
     {
