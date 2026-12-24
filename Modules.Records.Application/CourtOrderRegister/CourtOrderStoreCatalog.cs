@@ -159,6 +159,9 @@ public static class CourtOrderStoreCatalog
         // The booking number, the state tracking number and the SID, and each charge's number within it (post-MVP item 5).
         Row("ArrestTrackings", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
         Row("ArrestChargeSuffixes", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestTrackingId", "ArrestTrackings").GoesWith("ArrestChargeLinkId", "ArrestChargeLinks"),
+        // What the jail's system says of an arrest it was sent (1G.0 PR 13b, D24): its booking number, which leads to the person there, and where they stand with
+        // the jail. It goes with the arrest, and with a person an order takes off an arrest that stays (CourtOrderGather.TakeSharedAsync).
+        Row("InterfaceOutsideReferences", CourtOrderStoreClass.PartOf, Arrests).GoesWith("RecordId", Subjects),
         // Where the arrested person went, the jail, the magistrate, the release and the consulate (post-MVP item 5), and of a juvenile the
         // parent told and the adult they were released to (item 6).
         Row("ArrestCustodies", CourtOrderStoreClass.PartOf, Arrests,

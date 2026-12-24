@@ -18,6 +18,7 @@ public sealed partial class InterfaceReleaseGuardTests
     private static readonly (InterfaceMessageType Type, string Call, string File)[] Builders =
     [
         (InterfaceMessageTypes.ArrestForBooking, "ArrestForBookingMessage.Build(", "ArrestForBookingMessage.cs"),
+        (InterfaceMessageTypes.ArrestCancelled, "ArrestCancelledMessage.Build(", "ArrestCancelledMessage.cs"),
     ];
 
     [Fact]
@@ -38,8 +39,8 @@ public sealed partial class InterfaceReleaseGuardTests
     [Fact]
     public void An_outbound_message_is_made_by_a_builder_and_by_nothing_else()
     {
-        Assert.Equal(Builders.Select(b => b.File),
-            Sources().Where(f => f.Code.Contains("new InterfaceOutboundMessage(", StringComparison.Ordinal)).Select(f => f.Name));
+        Assert.Equal(Builders.Select(b => b.File).Order(StringComparer.Ordinal),
+            Sources().Where(f => f.Code.Contains("new InterfaceOutboundMessage(", StringComparison.Ordinal)).Select(f => f.Name).Order(StringComparer.Ordinal));
         // Nobody can write a decision by hand.
         Assert.Empty(typeof(InterfaceRelease).GetConstructors());
         Assert.All(typeof(InterfaceRelease).GetProperties(), p => Assert.Null(p.SetMethod));

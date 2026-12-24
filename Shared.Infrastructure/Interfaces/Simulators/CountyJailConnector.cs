@@ -1,7 +1,10 @@
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Mapping;
+using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Interfaces.Connectors;
 using Shared.Infrastructure.Interfaces.Https;
 
 namespace Shared.Infrastructure.Interfaces.Simulators;
@@ -15,7 +18,7 @@ namespace Shared.Infrastructure.Interfaces.Simulators;
 /// It is a jail in law, so the release table holds back from it all that it holds back from a real one. Registered only where the demo is on
 /// (<see cref="InterfaceConnectorRegistration.AddInterfaceSimulators"/>).
 /// </remarks>
-public sealed class CountyJailConnector(TimeProvider clock, ILogger<CountyJailConnector> logger) : IInterfaceChecker
+public sealed class CountyJailConnector(IInterfaceFileReader files, TimeProvider clock, ILogger<CountyJailConnector> logger) : IInterfaceChecker, IInterfaceReceiver
 {
     public const string ConnectorKey = "county-jail";
 
@@ -27,10 +30,10 @@ public sealed class CountyJailConnector(TimeProvider clock, ILogger<CountyJailCo
         Key = ConnectorKey,
         Name = "County Jail (simulated)",
         Description = "An invented jail that runs inside this server, to show how arrests are sent to a jail. It takes each arrest signed with the connection's secret, as a real jail's "
-            + "system would, and is held to the same rules on what may leave. Nothing it is sent leaves the server.",
+            + "system would, answers with a booking number, and is held to the same rules on what may leave. Nothing it is sent leaves the server.",
         SystemKind = InterfaceSystemKind.Jail,
-        Direction = InterfaceDirection.Outbound,
-        MessageTypes = [InterfaceMessageTypes.ArrestForBooking],
+        Direction = InterfaceDirection.Both,
+        MessageTypes = [InterfaceMessageTypes.ArrestForBooking, InterfaceMessageTypes.ArrestCancelled, InterfaceMessageTypes.CustodyStatus],
         Transport = InterfaceTransport.InProcess,
         Maximum = new InterfaceMaximum([RestrictableRecordTypes.Arrest], InterfaceMessageTypes.ArrestForBooking.Fields.Select(f => f.Key).ToList(),
             "An arrest for booking: the person, the arrest and its charges. No narrative, victim or witness, and no Social Security number."),
@@ -51,6 +54,10 @@ public sealed class CountyJailConnector(TimeProvider clock, ILogger<CountyJailCo
 
     public async Task<InterfaceDeliveryOutcome> CheckAsync(InterfaceSendContext context, CancellationToken cancellationToken) =>
         Logged(context.ConnectionId, "a check", await SignedHttpsClient.CheckAsync(Jail.Line(context), Address, context, clock.GetUtcNow(), cancellationToken));
+
+    /// <summary>What it calls in with, as a real jail would (PR 13b).</summary>
+    public Task<InterfaceReading> ReadAsync(InterfaceReceived message, InterfaceReadContext context, CancellationToken cancellationToken) =>
+        Task.FromResult(HandedInMessage.Read(files, message.Content, HandedInMessage.OneItem));
 
     /// <summary>The message by our id, never its content or the record it is about.</summary>
     private InterfaceDeliveryOutcome Logged(Guid connectionId, string what, InterfaceDeliveryOutcome outcome)

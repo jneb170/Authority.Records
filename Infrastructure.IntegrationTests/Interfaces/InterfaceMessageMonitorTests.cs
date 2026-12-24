@@ -255,6 +255,7 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         await ChangeAsync(connection, c => c.Pause(UserA, Now));
         var paused = Assert.Single(await GroupsAsync());
         Assert.Equal((0, "The connection is paused. Turn it on first."), (paused.CanProcessAgain, paused.WhyNot));
+        Assert.True(paused.IsKept);
         Assert.Equal("interface.message.connection", (await Assert.ThrowsAsync<DomainException>(() => Send(Again(group)))).Code);
         Assert.Equal("interface.message.connection", (await Assert.ThrowsAsync<DomainException>(() => Send(new ProcessInterfaceMessageAgainCommand(held[1].Id)))).Code);
 

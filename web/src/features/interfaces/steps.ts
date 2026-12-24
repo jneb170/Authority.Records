@@ -15,6 +15,8 @@ export interface SetUpStep {
   isDone: boolean;
   /** What says whether it is done has not been read yet, or could not be: it is neither done nor to do. */
   isUnknown?: boolean;
+  /** The connection works without it: never the next to do, and counted only once it is done. */
+  isOptional?: boolean;
   /** Where it stands, one line each. */
   details: string[];
 }
@@ -109,6 +111,7 @@ export function setUpSteps(
       key: 'key',
       title: 'Give the other system its key',
       isUnknown: keys === undefined,
+      isOptional: !connector.needsKey,
       ...(keys ? keyStep(connection, keys, dateOf) : { isDone: false, details: [] }),
     });
 

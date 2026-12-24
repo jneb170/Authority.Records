@@ -44,6 +44,7 @@ public sealed class DraftAdditionsCoverageTests : SuggestionHarness
         [typeof(InterfaceMessageRecord)] = "which message sent the report out (D4), written by the engine",
         [typeof(InterfaceLedgerEntry)] = "that a record left the agency or was held back (1G.0, D33), written by the engine and kept whatever becomes of the draft",
         [typeof(InterfaceSentContent)] = "a copy of what a connection was sent of the record (1G.0, D32), written by the engine and deleted after a while",
+        [typeof(InterfaceOutsideReference)] = "what another system says of a record it was sent (1G.0, D24), written by the engine: arrests only so far",
         [typeof(InterfaceSendState)] = "what of a record a connection was sent and is still owed (1G.0, D21), written by the engine",
         [typeof(CourtOrderScopeLine)] = "a court's order about the record, deleted or not (3.3); refusing for it would tell its reader there is one",
         [typeof(CourtOrderSetAside)] = "a court's order that does not cover the record",

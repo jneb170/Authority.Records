@@ -10,12 +10,15 @@ namespace Shared.Infrastructure.Interfaces.Simulators;
 
 /// <summary>One arrest as the invented jail has it: what it was last sent, by the record it is about.</summary>
 /// <param name="Reference">What the jail calls the message.</param>
-public sealed record CountyJailArrest(string Record, long Sequence, Guid MessageId, string Reference, byte[] Content);
+/// <param name="BookingNumber">The number the jail has the person under: given with the first message of an arrest, and kept.</param>
+/// <param name="IsCancelled">The last message of it said that the arrest was voided: nobody is expected under it.</param>
+public sealed record CountyJailArrest(string Record, long Sequence, Guid MessageId, string Reference, byte[] Content, string BookingNumber, bool IsCancelled);
 
 /// <summary>
 /// The other side of <see cref="CountyJailConnector"/> (roadmap 1G.0 PR 13): it does what the contract asks of a jail's system
 /// (<c>Documents/interface-contracts/signed-https.md</c>), written from the contract and not from the code that signs, so that each checks the other. It refuses a signature that is not right or is
-/// more than five minutes old, keeps a message once however often it comes, and the newest of an arrest's whichever order they come in. It can be told to answer something else, or nothing.
+/// more than five minutes old, keeps a message once however often it comes, and the newest of an arrest's whichever order they come in. It gives each arrest a booking number, and refuses to cancel
+/// one whose person it has booked (PR 13b). It can be told to answer something else, or nothing.
 /// </summary>
 /// <remarks>
 /// What it holds is in memory only, for the last <see cref="KeptPerConnection"/> arrests of each connection, and is gone on a restart; nothing of it is logged or shown. The secret it checks with
@@ -32,7 +35,9 @@ public sealed class CountyJail(TimeProvider clock)
     private readonly Dictionary<Guid, Queue<Guid>> _taken = [];
     private readonly Dictionary<Guid, Queue<(Func<HttpResponseMessage> Answer, bool Takes)>> _next = [];
     private readonly HashSet<Guid> _silent = [];
+    private readonly HashSet<(Guid ConnectionId, string Record)> _booked = [];
     private int _references;
+    private int _bookings;
 
     /// <summary>What it holds from <paramref name="connectionId"/>, in the order each arrest first came.</summary>
     public IReadOnlyList<CountyJailArrest> Arrests(Guid connectionId)
@@ -58,6 +63,14 @@ public sealed class CountyJail(TimeProvider clock)
             else
                 _silent.Add(connectionId);
         }
+    }
+
+    /// <summary>It has booked the person of an arrest it holds: it takes no cancelling of it any more.</summary>
+    /// <param name="record">The arrest as our messages name it (<c>Interface-Record</c>).</param>
+    public void Book(Guid connectionId, string record)
+    {
+        lock (_gate)
+            _booked.Add((connectionId, record));
     }
 
     /// <summary>
@@ -104,12 +117,17 @@ public sealed class CountyJail(TimeProvider clock)
         var type = Header(request, "Interface-Message-Type");
         if (type == "connection-check")
             return new HttpResponseMessage(HttpStatusCode.NoContent);
-        return type == InterfaceMessageTypes.ArrestForBooking.Key && Header(request, "Interface-Message-Version") == "1"
-            ? Keep(request, content, context.ConnectionId)
-            : Refused("message-type-not-known");
+        return Header(request, "Interface-Message-Version") != "1"
+            ? Refused("message-type-not-known")
+            : type switch
+            {
+                "arrest-for-booking" => Keep(request, content, context.ConnectionId, cancels: false),
+                "arrest-cancelled" => Keep(request, content, context.ConnectionId, cancels: true),
+                _ => Refused("message-type-not-known"),
+            };
     }
 
-    private HttpResponseMessage Keep(HttpRequestMessage request, byte[] content, Guid connectionId)
+    private HttpResponseMessage Keep(HttpRequestMessage request, byte[] content, Guid connectionId, bool cancels)
     {
         var record = Header(request, "Interface-Record");
         if (!Guid.TryParse(Header(request, "Idempotency-Key"), out var id) || record.Length == 0
@@ -120,20 +138,28 @@ public sealed class CountyJail(TimeProvider clock)
         var taken = _taken.TryGetValue(connectionId, out var ids) ? ids : _taken[connectionId] = new Queue<Guid>();
         var at = held.FindIndex(a => a.Record == record);
         if (taken.Contains(id) || (at >= 0 && held[at].Sequence >= sequence))
-            return Json(HttpStatusCode.AlreadyReported, new { reference = at >= 0 ? held[at].Reference : null });
+            return Json(HttpStatusCode.AlreadyReported, at >= 0 ? Says(held[at]) : []);
+        if (cancels && _booked.Contains((connectionId, record)))
+            return Refused("already-booked");
 
         taken.Enqueue(id);
         if (taken.Count > KeptPerConnection)
             taken.Dequeue();
-        var arrest = new CountyJailArrest(record, sequence, id, $"CJ-{++_references:D6}", content);
+        var arrest = new CountyJailArrest(record, sequence, id, $"CJ-{++_references:D6}", content, at >= 0 ? held[at].BookingNumber : $"BK-{++_bookings:D5}", cancels);
         if (at >= 0)
             held[at] = arrest;
         else
             held.Add(arrest);
         if (held.Count > KeptPerConnection)
             held.RemoveAt(0);
-        return Json(HttpStatusCode.Accepted, new { reference = arrest.Reference });
+        return Json(HttpStatusCode.Accepted, Says(arrest));
     }
+
+    /// <summary>What it answers of an arrest: its own name for the message, and its booking number unless the arrest is cancelled.</summary>
+    private static Dictionary<string, string> Says(CountyJailArrest arrest) =>
+        arrest.IsCancelled
+            ? new() { ["reference"] = arrest.Reference }
+            : new() { ["reference"] = arrest.Reference, ["booking-number"] = arrest.BookingNumber };
 
     /// <summary>As the contract says it, step by step.</summary>
     private bool IsSigned(HttpRequestMessage request, byte[] content, InterfaceSendContext context)

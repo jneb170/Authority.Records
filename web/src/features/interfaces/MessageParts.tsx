@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { AlertTriangle, CheckCircle2, CircleSlash, Clock, OctagonX } from 'lucide-react';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
-import { fixPage, outcomeLabels, type MessageGroup, type Outcome } from './messages';
+import { fixPage, outcomeLabel, type MessageGroup, type Outcome } from './messages';
 import styles from './messages.module.css';
 import shared from './interfaces.module.css';
 
@@ -28,12 +28,12 @@ const tones: Partial<Record<Outcome, string | undefined>> = {
   Tested: styles.done,
 };
 
-export function OutcomeMark({ outcome }: { outcome: Outcome }) {
+export function OutcomeMark({ outcome, messageTypeKey }: { outcome: Outcome; messageTypeKey: string }) {
   const Icon = icons[outcome];
   return (
     <span className={`${styles.outcome} ${tones[outcome] ?? ''}`}>
       <Icon aria-hidden="true" />
-      {outcomeLabels[outcome]}
+      {outcomeLabel(outcome, messageTypeKey)}
     </span>
   );
 }

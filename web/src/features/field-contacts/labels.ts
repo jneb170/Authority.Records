@@ -17,6 +17,13 @@ export const kinds: { id: FieldContactKind; label: string; help: string }[] = [
 
 export const kindLabel = (kind: FieldContactKind) => kinds.find((k) => k.id === kind)?.label ?? kind;
 
+/**
+ * Why a vehicle comes without its record, plate and VIN: it leads back to someone the user is not shown. Not that they are a victim with a
+ * pseudonym, which only a user who can open the incident may be told (1.27).
+ */
+export const vehicleNotShown =
+  'This vehicle leads back to someone who is not shown to you, so its record, plate and VIN are withheld from you.';
+
 /** Where the contact stands, in one word or two: a draft, submitted, waiting for a review, reviewed. */
 export function standing(
   c: Pick<FieldContactListItem, 'status' | 'isReviewed' | 'awaitsReview' | 'isDeleted'>,

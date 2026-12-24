@@ -6,8 +6,8 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../../api/problems';
-import { vehicleWithheldHint } from '../../components/PseudonymNote';
 import type { FieldContact } from './api';
+import { vehicleNotShown } from './labels';
 import { contact, contactOptions } from './testData';
 
 const sent = vi.hoisted(() => [] as string[]);
@@ -117,6 +117,7 @@ it('does not offer to unlink an incident whose protected victim is on the contac
   free.unmount();
   page(true);
   expect(screen.queryByRole('button', { name: /^Unlink/ })).toBeNull();
+  expect(screen.getByText('Kept: it protects someone’s name or details.')).toBeInTheDocument();
 });
 
 it('offers to link only the reports a stop’s result agrees with', async () => {
@@ -203,7 +204,7 @@ describe('what a contact says', () => {
     );
     const line = screen.getByRole('listitem');
     expect(line).toHaveTextContent('2003 Honda Accord');
-    expect(line).toHaveTextContent(vehicleWithheldHint);
+    expect(line).toHaveTextContent(vehicleNotShown);
     expect(within(line).queryByRole('link')).toBeNull();
   });
 
