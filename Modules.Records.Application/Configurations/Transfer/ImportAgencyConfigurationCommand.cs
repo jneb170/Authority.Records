@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using FluentValidation.Results;
@@ -95,7 +97,9 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         // The same plan the preview showed, recomputed, so nothing the preview did not show is applied.
         var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
-        if (!string.Equals(plan.Preview.BaseFingerprint, request.BaseFingerprint, StringComparison.Ordinal))
+        // Approving the plan, whose row says what it opens, is the confirmation (1.3R, R10): the preview must have said the same.
+        var opened = OpenedBy(plan.Preview.Rows, target, _agencyRoles, _modules, agencyId);
+        if (!string.Equals(FingerprintOf(plan.Preview, opened), request.BaseFingerprint, StringComparison.Ordinal))
             throw Changed();
 
         var rows = plan.Preview.Rows;
@@ -104,9 +108,6 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             .ToList();
         if (refused.Count > 0)
             throw new ValidationException(refused);
-
-        // Read before anything is applied. Approving the plan, whose row says what it opens, is the confirmation (1.3R, R10).
-        var opened = OpenedBy(rows, target, _agencyRoles, _modules, agencyId);
 
         // Roles first, then settings, then picklists, in one save: every change, or none. The roles' separation check and the
         // save run under the gate the role and user saves share (roadmap 1.3 PR 7c), so a user save at the same time cannot
@@ -295,16 +296,27 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             definition.Resolve(row.Kind == ImportRowKind.ResetToDefault ? null : row.IncomingValue, target.Settings.State));
     }
 
-    /// <summary>The preview's rows, with the one <see cref="OpenedBy"/> answers for saying what importing it confirms.</summary>
-    internal static IReadOnlyList<ImportRow> WithConfirmations(
-        IReadOnlyList<ImportRow> rows, ConfigurationTarget target, IAgencyRolePermissions roles, IAgencyModules? modules, Guid agencyId)
+    /// <summary>
+    /// The plan's fingerprint with what it <paramref name="opened"/>, which the agency's modules, their limits and its roles
+    /// decide: a change of those since the preview asks for a new one, so nobody confirms what they were not shown.
+    /// </summary>
+    internal static string FingerprintOf(ConfigurationImportPreview plan, IReadOnlyList<string> opened)
+        => opened.Count == 0
+            ? plan.BaseFingerprint
+            : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{plan.BaseFingerprint}\n{string.Join(' ', opened)}")));
+
+    /// <summary>The preview, with its row that <paramref name="opened"/> permissions saying that importing it confirms them.</summary>
+    internal static ConfigurationImportPreview WithConfirmation(ConfigurationImportPreview plan, IReadOnlyList<string> opened)
     {
-        var opened = OpenedBy(rows, target, roles, modules, agencyId);
         if (opened.Count == 0)
-            return rows;
+            return plan;
         var said = "Importing it confirms restricted access: roles that hold these for a unit or division will hold them for the whole agency: "
             + $"{string.Join("; ", opened.Select(p => PermissionCatalog.Describe(p).Description))}.";
-        return rows.Select(r => IsScopeChange(r) ? r with { Reason = r.Reason is null ? said : $"{r.Reason} {said}" } : r).ToList();
+        return plan with
+        {
+            BaseFingerprint = FingerprintOf(plan, opened),
+            Rows = plan.Rows.Select(r => IsScopeChange(r) ? r with { Reason = r.Reason is null ? said : $"{r.Reason} {said}" } : r).ToList(),
+        };
     }
 
     private static bool IsScopeChange(ImportRow row)

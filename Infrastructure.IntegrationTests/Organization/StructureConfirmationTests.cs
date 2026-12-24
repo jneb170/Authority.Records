@@ -13,6 +13,7 @@ using Modules.Records.Application.Organization.Commands;
 using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities.Organization;
 
@@ -163,13 +164,39 @@ public sealed class StructureConfirmationTests : OrganizationHarness
     }
 
     [Fact]
-    public async Task A_limit_changed_while_the_module_is_off_asks_nothing_until_it_is_switched_on()
+    public async Task A_limit_lifted_or_widened_while_the_module_is_off_is_confirmed_as_if_it_were_on()
     {
+        // Else switching the module off, lifting its limit and switching it on again would open it with nothing asked:
+        // without its limit, arrests hold no restricted access.
         await ArrangeAsync();
         await LimitAsync(ModuleCatalog.Arrests, [_patrol]);
         await SwitchAsync(ModuleCatalog.Arrests, on: false);
-        await LimitAsync(ModuleCatalog.Arrests, [_patrol, _investigations]);
-        await RefusedAsync(Arrests, () => SwitchAsync(ModuleCatalog.Arrests, on: true));
+
+        await RefusedAsync(Arrests, () => LimitAsync(ModuleCatalog.Arrests, null));
+        await RefusedAsync(Arrests, () => LimitAsync(ModuleCatalog.Arrests, [_patrol, _investigations]));
+        await LimitAsync(ModuleCatalog.Arrests, [_squad]);
+
+        await LimitAsync(ModuleCatalog.Arrests, null, confirm: true);
+        await SwitchAsync(ModuleCatalog.Arrests, on: true);
+    }
+
+    [Fact]
+    public async Task A_limit_lifted_while_a_module_it_needs_is_off_is_confirmed_too()
+    {
+        await ArrangeAsync();
+        await LimitAsync(ModuleCatalog.Cases, [_investigations]);
+        await SwitchAsync(ModuleCatalog.Incidents, on: false);
+        var refused = await Assert.ThrowsAsync<ConfirmationRequiredException>(() => LimitAsync(ModuleCatalog.Cases, null));
+        Assert.Contains(Permissions.CaseRead, refused.Permissions);
+
+        // And the other way round: a limit of incidents is one of cases, whether cases are on or off.
+        await LimitAsync(ModuleCatalog.Cases, null, confirm: true);
+        await SwitchAsync(ModuleCatalog.Incidents, on: true);
+        await SwitchAsync(ModuleCatalog.Cases, on: false);
+        await LimitAsync(ModuleCatalog.Incidents, [_patrol]);
+        refused = await Assert.ThrowsAsync<ConfirmationRequiredException>(() => LimitAsync(ModuleCatalog.Incidents, null));
+        Assert.Contains(Permissions.CaseRead, refused.Permissions);
+        Assert.Contains(Permissions.IncidentRead, refused.Permissions);
     }
 
     // ---- a unit moved ----
@@ -355,6 +382,9 @@ public sealed class StructureConfirmationTests : OrganizationHarness
     public async Task An_import_says_in_its_plan_what_it_opens_and_approving_the_plan_confirms_it()
     {
         await JuvenileByUnitAsync();
+        await SetRolePermissionsAsync(AgencyA, RoleNames.Officer, [Permissions.IncidentRead,
+            PermissionScopes.Grant(Permissions.ArrestRead, PermissionScope.Unit), PermissionScopes.Grant(Permissions.RestrictedJuvenile, PermissionScope.Unit)]);
+        AsAdminA();
         await SetScopeAsync(OrganizationScopes.Units);
         var exported = await Send(new ExportAgencyConfigurationQuery());
         var document = exported with
@@ -368,6 +398,15 @@ public sealed class StructureConfirmationTests : OrganizationHarness
         Assert.Equal(ImportRowKind.Change, row.Kind);
         Assert.Contains("Importing it confirms restricted access", row.Reason);
         Assert.DoesNotContain(preview.Rows, r => r != row && r.Reason?.Contains("confirms restricted access", StringComparison.Ordinal) == true);
+
+        // A module limited since, which nothing in the agency's configuration tells: the plan would open arrests too, and
+        // never said so.
+        await LimitAsync(ModuleCatalog.Arrests, []);
+        var stale = await Assert.ThrowsAsync<DomainException>(
+            () => Send(new ImportAgencyConfigurationCommand(document, ConfigurationSections.All, preview.BaseFingerprint)));
+        Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
+        Assert.Equal(OrganizationScopes.Units, await ScopeAsync());
+        await LimitAsync(ModuleCatalog.Arrests, null, confirm: true);
 
         await Send(new ImportAgencyConfigurationCommand(document, ConfigurationSections.All, preview.BaseFingerprint));
         Assert.Equal(OrganizationScopes.AgencyWide, await ScopeAsync());

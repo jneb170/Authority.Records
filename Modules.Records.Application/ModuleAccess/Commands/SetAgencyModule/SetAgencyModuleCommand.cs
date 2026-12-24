@@ -54,6 +54,8 @@ public sealed class SetAgencyModuleHandler(
         if (agencyId == Guid.Empty)
             throw new InvalidOperationException("Choose an agency before changing its modules.");
 
+        // One module change at a time: what one opens depends on the modules beside it.
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
         var row = await db.AgencyModules
             .FirstOrDefaultAsync(m => m.AgencyId == agencyId && m.ModuleKey == request.ModuleKey, cancellationToken);
         if ((row?.Version ?? 0) != request.ExpectedVersion)

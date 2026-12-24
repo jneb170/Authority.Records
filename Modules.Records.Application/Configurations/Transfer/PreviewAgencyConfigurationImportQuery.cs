@@ -62,10 +62,8 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
 
         // A row that opens restricted access says so, since approving the plan confirms it (1.3R, R10).
-        var preview = plan.Preview with
-        {
-            Rows = ImportAgencyConfigurationHandler.WithConfirmations(plan.Preview.Rows, target, _agencyRoles, _modules, agencyId),
-        };
+        var preview = ImportAgencyConfigurationHandler.WithConfirmation(plan.Preview,
+            ImportAgencyConfigurationHandler.OpenedBy(plan.Preview.Rows, target, _agencyRoles, _modules, agencyId));
 
         // A role change a separation rule the agency enforces refuses (roadmap 1.3 PR 7c) is shown refused, with the rule's
         // words, on each role row the import would change, as the import refuses them all (it checks them together).

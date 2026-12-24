@@ -298,7 +298,25 @@ internal static partial class AuditLogEntryFactory
     // The restricted access a change to a role or to the structure confirmed (1.3R, R10), ahead of the lists so truncation never
     // cuts it; nothing when none needed it.
     private static string Confirmed(string[]? confirmed)
-        => confirmed is { Length: > 0 } ? $" (confirmed as restricted access or limited to units: {string.Join(", ", confirmed)})" : "";
+    {
+        if (confirmed is not { Length: > 0 })
+            return "";
+        // A long list is shortened by whole permissions, saying how many are left out; the row's payload has them all.
+        var named = 1;
+        for (var length = confirmed[0].Length; named < confirmed.Length && length + confirmed[named].Length + 2 <= ConfirmedMaxLength; named++)
+            length += confirmed[named].Length + 2;
+        var more = named < confirmed.Length ? $" and {confirmed.Length - named} more" : "";
+        return $" (confirmed as restricted access or limited to units: {string.Join(", ", confirmed.Take(named))}{more})";
+    }
+
+    private const int ConfirmedMaxLength = 240;
+
+    // A sentence that what was confirmed ends: the sentence is shortened for it, never the other way round.
+    private static string WithConfirmed(string? description, string[]? confirmed)
+    {
+        var ending = $"{Confirmed(confirmed)}.";
+        return Truncate(description ?? "", AuditMessageMaxLength - ending.Length) + ending;
+    }
 
     // An attachment's reference on its record (roadmap 1.8: INC-A3); never throws, since a row must be written whatever the
     // event holds.
@@ -948,7 +966,7 @@ internal static partial class AuditLogEntryFactory
         if (domainEvent is PersonnelAssignmentChangedDomainEvent assignment)
         {
             return new AuditLogMetadata("Warning", "Assignment", assignment.Change,
-                Truncate($"{Scrubbed(assignment.Description, tokenizer)}{Confirmed(assignment.Confirmed)}.", AuditMessageMaxLength));
+                WithConfirmed(Scrubbed(assignment.Description, tokenizer), assignment.Confirmed));
         }
 
         // A badge number is printed on every report the person is named on from now (officers of record), so its change is

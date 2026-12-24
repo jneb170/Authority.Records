@@ -70,6 +70,8 @@ public sealed class SetAgencyModuleUnitsHandler(
                 throw new InvalidOperationException("Limit a module only to active units of the agency.");
         }
 
+        // One module change at a time: what one opens depends on the modules beside it.
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
         var row = await db.AgencyModules
             .FirstOrDefaultAsync(m => m.AgencyId == agencyId && m.ModuleKey == request.ModuleKey, cancellationToken);
         if ((row?.Version ?? 0) != request.ExpectedVersion)
@@ -84,10 +86,11 @@ public sealed class SetAgencyModuleUnitsHandler(
             db.AgencyModules.Add(row);
         }
 
-        // Lifting the limit, or naming a unit outside it, opens the module to people it was closed to (1.3R, R10).
+        // Lifting the limit, or naming a unit outside it, opens the module to people it was closed to, now or when it is
+        // switched on again (1.3R, R10).
         var confirmed = RestrictedAccessConfirmation.Require(
-            StructureConfirmation.ForModule(roles, modules, agencyId, request.ModuleKey,
-                new(row.IsEnabled, row.LimitedToUnitIds), new(row.IsEnabled, request.Limited ? unitIds.ToHashSet() : null),
+            StructureConfirmation.ForLimit(roles, modules, agencyId, request.ModuleKey,
+                row.LimitedToUnitIds, request.Limited ? unitIds.ToHashSet() : null,
                 await StructureConfirmation.PlacesAsync(db, agencyId, cancellationToken)),
             request.ConfirmRestrictedAccess);
         row.LimitToUnits(request.Limited ? unitIds : null, confirmed);

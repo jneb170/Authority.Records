@@ -28,6 +28,21 @@ internal static class StructureConfirmation
     public static IReadOnlyList<string> ForModule(
         IAgencyRolePermissions roles, IAgencyModules modules, Guid agencyId, string moduleKey,
         ModuleChoice before, ModuleChoice after, Func<Guid, IReadOnlySet<Guid>> placeOf)
+        => ForModule(roles, modules, agencyId, moduleKey, before, after, placeOf, asIfOn: false);
+
+    /// <summary>
+    /// What changing the units <paramref name="moduleKey"/> is limited to opens, as if it and the modules beside it were
+    /// switched on: a limit lifted while the module is off leaves nothing to ask about when it is switched on again.
+    /// </summary>
+    /// <param name="placeOf">A unit and every unit above it.</param>
+    public static IReadOnlyList<string> ForLimit(
+        IAgencyRolePermissions roles, IAgencyModules modules, Guid agencyId, string moduleKey,
+        IReadOnlySet<Guid>? before, IReadOnlySet<Guid>? after, Func<Guid, IReadOnlySet<Guid>> placeOf)
+        => ForModule(roles, modules, agencyId, moduleKey, new(true, before), new(true, after), placeOf, asIfOn: true);
+
+    private static IReadOnlyList<string> ForModule(
+        IAgencyRolePermissions roles, IAgencyModules modules, Guid agencyId, string moduleKey,
+        ModuleChoice before, ModuleChoice after, Func<Guid, IReadOnlySet<Guid>> placeOf, bool asIfOn)
     {
         var opened = new List<string>();
         foreach (var key in ModuleCatalog.DependantsOf(moduleKey).Prepend(moduleKey))
@@ -45,7 +60,7 @@ internal static class StructureConfirmation
         Reach ReachOf(string key, ModuleChoice changed)
         {
             var chain = ModuleCatalog.DependenciesOf(key).Prepend(key)
-                .Select(k => k == moduleKey ? changed : new ModuleChoice(modules.IsSwitchedOn(agencyId, k), modules.LimitedTo(agencyId, k)))
+                .Select(k => k == moduleKey ? changed : new ModuleChoice(asIfOn || modules.IsSwitchedOn(agencyId, k), modules.LimitedTo(agencyId, k)))
                 .ToList();
             return new Reach(chain.All(c => c.IsOn), chain.Select(c => c.LimitedTo).OfType<IReadOnlySet<Guid>>().ToList());
         }
