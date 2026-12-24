@@ -197,6 +197,33 @@ public sealed class CourtOrderHiddenReportTests : CourtOrderSharedReportHarness
         Assert.Equal([(CourtOrders.ArrestRecord, true)], await LinesAsync());
     }
 
+    /// <summary>The report stays, and their pseudonym went with them, so it keeps nothing from the reader any more.</summary>
+    [Fact]
+    public async Task The_line_that_took_a_victim_out_of_a_report_is_still_kept_from_them_once_it_is_done()
+    {
+        var r = await SharedReportAsync();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.VictimId, r.VictimEntry);
+        await ConfirmAsync(orderId);
+        async Task HiddenAsync()
+        {
+            AsReader();
+            var line = Assert.Single((await GetAsync(orderId)).ScopeLines);
+            Assert.False(line.Readable);
+            TellsNothingOf(r.VictimId, line);
+            TellsNothingOf(r.IncidentId, line);
+            AsHolder();
+        }
+        await HiddenAsync();
+
+        await CarryOutAsync(orderId);
+
+        await using (var db = CreateDb())
+            Assert.False(await db.VictimPseudonyms.AnyAsync());
+        await HiddenAsync();
+        Assert.Equal(r.VictimId, Assert.Single((await GetAsync(orderId)).ScopeLines).PersonNameId);
+    }
+
     [Fact]
     public async Task A_report_whose_victims_name_the_reader_sees_is_shown_with_what_was_decided()
     {

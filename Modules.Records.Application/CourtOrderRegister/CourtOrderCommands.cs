@@ -449,27 +449,32 @@ internal static class CourtOrderRules
     {
         var readable = new HashSet<Guid>();
         var withheld = await WithheldLinesAsync(db, user, access, order.ScopeLines, cancellationToken);
-        foreach (var group in order.ScopeLines.Where(l => !withheld.Contains(l.Id)).GroupBy(l => l.RecordType))
+        var seesVictims = access.ScopeFor(Permissions.RecordsPseudonym) == PermissionScope.Agency;
+        foreach (var group in order.ScopeLines.Where(l => !withheld.Contains(l.Id) && (seesVictims || !MayHaveTakenVictim(l))).GroupBy(l => l.RecordType))
         {
             var set = await ReadableIdsAsync(db, access, group.Key, group.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
             // A line that names a person is readable only by someone who can read name records.
             // A line carried out names a record that is gone, so whether they could open it can no longer be asked: it is shown to
             // whoever reads every record of its kind, one that was restricted or deleted only to whoever could see any such record.
-            // One the person was taken out of is there and is asked, unless another order removed it since. Whether a victim's name was kept from them
-            // on a report that is gone cannot be asked either: what was done with it is shown to whoever sees every victim's name.
+            // One the person was taken out of is there and is asked, unless another order removed it since: whether a victim's name was kept
+            // from them on it can then not be asked either.
             foreach (var line in group.Where(l => l.PersonNameId is null || access.CanReadNames))
                 if (set.Contains(line.RecordId)
                     || (line.JournalEntryId is not null && ReadsEveryRecordLike(access, line)
-                        && (access.ScopeFor(Permissions.RecordsPseudonym) == PermissionScope.Agency || !MayHaveHadVictim(line))
-                        && (line.Disposition == CourtOrders.Remove || !await RecordExistsAsync(db, line.RecordType, line.RecordId, cancellationToken))))
+                        && (line.Disposition == CourtOrders.Remove
+                            || (seesVictims && !await RecordExistsAsync(db, line.RecordType, line.RecordId, cancellationToken)))))
                     readable.Add(line.Id);
         }
         return readable;
     }
 
-    /// <summary>Whether the line, by what it is on or whom it names, could be one of <see cref="WithheldLinesAsync"/> if its record were still there.</summary>
-    private static bool MayHaveHadVictim(CourtOrderScopeLine line) =>
-        line.Disposition != CourtOrders.Remove || line.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord;
+    /// <summary>
+    /// Whether the line was carried out on a report or its case and removed it, or took a person out of it, who can be the victim: their pseudonym went with them, so
+    /// that the report kept a name from the caller (<see cref="WithheldLinesAsync"/>) can no longer be asked. It stays with whoever sees every victim's name.
+    /// </summary>
+    private static bool MayHaveTakenVictim(CourtOrderScopeLine line) =>
+        line.JournalEntryId is not null && line.Disposition is CourtOrders.Remove or CourtOrders.Obliterate
+        && line.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord;
 
     private static bool ReadsEveryRecordLike(RecordAccess access, CourtOrderScopeLine line) =>
         CanReadType(access, line.RecordType)
