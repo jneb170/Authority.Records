@@ -1,0 +1,183 @@
+/* The Added fields page (AddedFieldsScreen.tsx) and its preview. Tokens only (web/src/theme/tokens.css). */
+.note {
+  max-width: 48rem;
+  margin: 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.page {
+  display: grid;
+  gap: var(--space-4);
+  /* A long name wraps instead of widening the page. */
+  grid-template-columns: minmax(0, 48rem);
+}
+
+.rules {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-5);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.section {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.section > h2 {
+  margin: 0;
+  font-size: var(--font-size-500);
+}
+
+.list,
+.order {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.heading h3 {
+  margin: 0;
+  font-size: var(--font-size-400);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.state {
+  font-size: var(--font-size-200);
+  font-weight: 600;
+}
+
+.facts {
+  margin: 0;
+  font-size: var(--font-size-200);
+  overflow-wrap: anywhere;
+}
+
+.actions,
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.dialogActions {
+  justify-content: flex-end;
+}
+
+.dialogForm,
+.previewBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* The questions, then what is outside their form: the preview and what the server said. */
+.dialogForm + .dialogForm {
+  margin-top: var(--space-4);
+}
+
+.dialogNotes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4) 0 0;
+  border: 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.preview > h3 {
+  margin: 0;
+  font-size: var(--font-size-400);
+}
+
+/* A piece of a report that is not one: a dashed edge, and it says so. */
+.sample {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--border-width) dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+}
+
+.sampleTitle {
+  margin: 0;
+  font-size: var(--font-size-200);
+  font-weight: 600;
+}
+
+.sampleName {
+  margin: 0;
+  font-weight: 600;
+}
+
+.check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.check .note {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rank {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rank + .rank {
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.place {
+  min-width: 1.5rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+  text-align: right;
+}
+
+.rankName {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

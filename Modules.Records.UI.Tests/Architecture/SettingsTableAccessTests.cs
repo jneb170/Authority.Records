@@ -50,6 +50,7 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.UI/Demo/DemoDataset.cs"] = "Seeds the demo.",
         ["Modules.Records.UI/Demo/DemoNibrsSubmissions.cs"] = "Seeds the demo.",
         ["Modules.Records.UI/Demo/DemoPublicOutputs.cs"] = "Seeds the demo.",
+        ["Modules.Records.UI/Demo/DemoAddedFields.cs"] = "Seeds the demo.",
     };
 
     /// <summary>
