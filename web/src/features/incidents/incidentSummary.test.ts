@@ -1,7 +1,7 @@
 // The words of the incident's header (roadmap 4.13 PR 1): each cell for what the server gave, and for what it did not.
 import type { Read, Source } from '../../components/sourceState';
 import type { Incident } from './api';
-import { incidentSummary, victimsOf, type IncidentSources, type ReportCharge } from './incidentSummary';
+import { arrestedOf, incidentSummary, victimsOf, type IncidentSources, type ReportCharge } from './incidentSummary';
 import type { IncidentNibrs } from './nibrs/api';
 import type { ReportPersons } from './people';
 
@@ -162,6 +162,14 @@ describe('who', () => {
   it('says "Name withheld" of a withheld name with nothing in its place, never its number', () => {
     const persons = people([person('Victim', undefined, { nameWithheld: true })]);
     expect(cell('Who', { persons })?.[0]).toBe('Name withheld');
+  });
+
+  it('counts two people whose names are withheld as two, and one who is in both lists as one', () => {
+    const hidden = (role: string) => person(role, undefined, { nameWithheld: true, nameId: null });
+    expect(cell('Who', { persons: people([hidden('Victim'), hidden('Victim')]) })).toContain('Victims');
+    const arrest = () => linked('Arrest', '', { nameWithheld: true, nameId: null });
+    const arrested = people([hidden('Arrestee')], [arrest(), arrest()]);
+    expect(arrestedOf(arrested.data)).toHaveLength(2);
   });
 
   it('tells a user who sees the true name that a pseudonym is on file', () => {

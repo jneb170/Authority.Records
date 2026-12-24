@@ -111,12 +111,32 @@ function arresteeOf(a: LinkedArrestee): Somebody {
   };
 }
 
+/** Words that stand for anybody: two people shown as "Name withheld" are two, unless a record says they are one. */
+const nobodysName = new Set(['Name withheld', 'Unidentified']);
+
+const same = (p: Somebody, q: Somebody) =>
+  p.id !== undefined && q.id !== undefined ? p.id === q.id : p.name === q.name;
+
 /** Each once: by the name record, or by the text where one comes without its record (a withheld name does). */
 function once(people: Somebody[]): Somebody[] {
   return people.filter(
     (p, i) =>
-      !people.slice(0, i).some((q) => (p.id !== undefined && q.id !== undefined ? p.id === q.id : p.name === q.name)),
+      !people
+        .slice(0, i)
+        .some((q) => same(p, q) && (!nobodysName.has(p.name) || (p.id !== undefined && p.id === q.id))),
   );
+}
+
+/** Two lists of the same people as one: whoever is in both, by the same measure, is taken from the first alone. */
+function joined(first: Somebody[], second: Somebody[]): Somebody[] {
+  const unmatched = [...first];
+  const more = second.filter((p) => {
+    const at = unmatched.findIndex((q) => same(p, q));
+    if (at < 0) return true;
+    unmatched.splice(at, 1);
+    return false;
+  });
+  return [...first, ...more];
 }
 
 const inRole = (persons: ReportPersons, role: string) => persons.people.filter((p) => p.roleValue === role);
@@ -145,10 +165,10 @@ export function victimsOf(persons: ReportPersons, nibrs: IncidentNibrs | undefin
 
 /** Who was arrested: the linked arrests' people and the People part's arrestees; a linked citation's defendant is not. */
 export function arrestedOf(persons: ReportPersons): Somebody[] {
-  return once([
-    ...persons.arrestees.filter((a) => a.recordType === 'Arrest').map(arresteeOf),
-    ...inRole(persons, Roles.arrestee).map(personOf),
-  ]);
+  return joined(
+    once(persons.arrestees.filter((a) => a.recordType === 'Arrest').map(arresteeOf)),
+    once(inRole(persons, Roles.arrestee).map(personOf)),
+  );
 }
 
 function suspectsOf(persons: ReportPersons, nibrs: IncidentNibrs | undefined): Somebody[] {
