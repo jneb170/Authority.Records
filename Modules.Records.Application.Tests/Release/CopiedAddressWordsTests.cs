@@ -153,6 +153,13 @@ public sealed class CopiedAddressWordsTests
     [InlineData("IH 35 E Frontage Rd, Dallas", "IH35W Frontage Rd, Fort Worth", false)]
     [InlineData("IH35E, Dallas", "IH 35 W, Fort Worth", false)]
     [InlineData("IH 35, Dallas", "IH 35 E, Dallas", true)]
+    [InlineData("IH 35, Dallas", "IH35E, Dallas", false)]
+    // Called by a word that many places have, which is no street without its type.
+    [InlineData("N Church, Plano", "N Church St, Plano", true)]
+    [InlineData("N Church, Plano", "12 N Church St, Plano", true)]
+    [InlineData("E Park, Plano", "E Park Blvd, Plano", true)]
+    [InlineData("N Church, Plano", "N Park Blvd, Plano", false)]
+    [InlineData("N Lake, Plano", "12 N Oak Dr, Plano", false)]
     public void Another_street_is_told_by_its_number_and_name(string shown, string sent, bool isCorrection) =>
         Assert.Equal(isCorrection ? $"Quellinger residence, {sent}" : sent,
             Kept(Copy($"Quellinger residence, {shown}", Home), Sent(sent, Home)).PrimaryAddress!.Address);

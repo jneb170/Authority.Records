@@ -2,10 +2,12 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtectedNames;
+using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
@@ -49,7 +51,7 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// The same holds of the locations: every one's changes are withheld, whether or not a protected person is named there
 /// (<c>ProtectedNameAuditLogTests</c> puts two through the same work), and a save refused because it changed a text in which a name is hidden,
 /// or left no room for a hidden name, which only such a place refuses, is left out. So is one of an arrest or a citation whose copied address hides a
-/// name, or of a custody record that does: their other rows are listed as they are. A view of a location, or a download of a file on it, says its number and nothing it holds, and
+/// name, or of a custody record that does, and the refusal to take either off the incident of the victim it names: their other rows are listed as they are. A view of a location, or a download of a file on it, says its number and nothing it holds, and
 /// keeps its text.
 /// </para>
 /// </remarks>
@@ -126,6 +128,18 @@ internal static class AuditLogNameRows
     /// <summary>How it says that the answer sent for a custody record would have taken a hidden name with it.</summary>
     private const string RefusedForAHiddenCustodyName = "\"" + nameof(HiddenCustodyNameException) + "\"";
 
+    /// <summary>
+    /// How it says that an arrest or a citation may not be taken off an incident, because something on it holds the name of a victim who has a pseudonym there: the
+    /// row is the arrest's or the citation's, which says of no incident that it is on it.
+    /// </summary>
+    private const string RefusedToTakeAnArrestOff = "\"" + ArrestPseudonyms.HeldCode + "\"";
+
+    /// <inheritdoc cref="RefusedToTakeAnArrestOff"/>
+    private const string RefusedToTakeACustodyRecordOff = "\"" + JuvenileCustody.LinkHeldCode + "\"";
+
+    /// <inheritdoc cref="RefusedToTakeAnArrestOff"/>
+    private const string RefusedToTakeACitationOff = "\"" + CitationPseudonyms.HeldCode + "\"";
+
     /// <summary>What whoever lost a lock is told, whose row names no record but the pseudonym behind which it showed a name.</summary>
     private const string TakeoverNotice = nameof(GetLockTakeoverNoticeQuery);
 
@@ -180,6 +194,8 @@ internal static class AuditLogNameRows
     /// without it (<see cref="HiddenPlaceNamesException"/>), and only an arrest or a citation with such an address the change of that; the same save of
     /// any other goes through. So does that of a juvenile's custody record that hides nobody's name, where another refuses its change, or an answer that
     /// would take it away (<see cref="HiddenCustodyNameException"/>).</item>
+    /// <item>Only an arrest or a citation that holds a protected victim's name or details (<see cref="ArrestPseudonyms"/>, <see cref="CitationPseudonyms"/>) is held on
+    /// the incident that gives the pseudonym: another comes off it.</item>
     /// <item>Why a lock was taken over is asked right after a refusal that names its record, and is recorded where it showed a holder a protected
     /// name. An agency that records every read has the row of each, and all go: were only those left out, a missing one would tell.</item>
     /// </list>
@@ -192,8 +208,9 @@ internal static class AuditLogNameRows
         var nameTypes = NameTypes;
         var clearances = ClearancesOfProtectedNames;
         var files = FilesOnNames(db);
-        return query.Where(x => !(x.Category == AuditCategories.Command
-                && (x.Payload.Contains(RefusedForAHiddenText) || x.Payload.Contains(RefusedForHiddenNames) || x.Payload.Contains(RefusedForAHiddenCustodyName)))
+        return query.Where(x => !(x.Category == AuditCategories.Command && x.Outcome == AuditOutcomes.Rejected
+                && (x.Payload.Contains(RefusedForAHiddenText) || x.Payload.Contains(RefusedForHiddenNames) || x.Payload.Contains(RefusedForAHiddenCustodyName)
+                    || x.Payload.Contains(RefusedToTakeAnArrestOff) || x.Payload.Contains(RefusedToTakeACustodyRecordOff) || x.Payload.Contains(RefusedToTakeACitationOff)))
             && !(x.EventType == TakeoverNotice && x.Outcome == AuditOutcomes.Succeeded)
             && !(
             (clearances.Contains(x.EventType)

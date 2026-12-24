@@ -165,12 +165,18 @@ internal static partial class AddressLines
         return words.Take(number).Concat(name);
     }
 
-    /// <summary>The words of a text that can tell one place from another; all of them where none can ("Trailer").</summary>
+    /// <summary>
+    /// The words of a text that can tell one place from another; all of them but its directions where none can ("Trailer", "N Church"). Where only a number or a street
+    /// type can, a street is called by a common word, which says more ("12 N Church St").
+    /// </summary>
     public static IReadOnlyList<string> TellingWords(string text)
     {
         var words = LocationMatchKeyBuilder.Words(text);
         var telling = words.Where(word => !PlacingWords.Contains(word) && !CommonWords.Contains(word)).ToList();
-        return telling.Count > 0 ? telling : words;
+        if (telling.Exists(word => !char.IsAsciiDigit(word[0]) && !IsStreetType(word)))
+            return telling;
+        var named = words.Where(word => (telling.Count == 0 || !PlacingWords.Contains(word)) && AddressWords.DirectionForms(word).Count == 0).ToList();
+        return named.Count > 0 ? named : words;
     }
 
     /// <summary>The part of an address is this city, with or without the state and the ZIP code behind it ("Plano", "Plano TX 75074").</summary>

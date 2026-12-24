@@ -1,23 +1,28 @@
+using System.Text.Json;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.SetAuditSettings;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Citations;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Citations.Commands.UpdateCitationDetails;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -122,8 +127,8 @@ public sealed partial class ProtectedNameAuditLogTests
 
     /// <summary>
     /// The custody record of a child's arrest on the report, which names their parent, saved by a user who may not see a protected victim's name. A release before the
-    /// arrest is refused whoever the parent is. Where the parent is protected so are another text, an answer that does not ask whom the child was released to, and
-    /// to take the record back.
+    /// arrest is refused whoever the parent is. Where the parent is protected so are another text, an answer that does not ask whom the child was released to, to take
+    /// the record back, and to take the arrest off the report.
     /// </summary>
     private async Task<Guid> WorkOnChildsCustodyAsync(Guid incidentId, string parent)
     {
@@ -145,6 +150,10 @@ public sealed partial class ProtectedNameAuditLogTests
             await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(Released(3, parent)));
             await Assert.ThrowsAsync<HiddenCustodyNameException>(() => SaveAsync(new(id, null, ArrestCustodyAnswers.ProcessingOffice)));
             await Assert.ThrowsAsync<HiddenCustodyNameException>(() => SaveAsync(new(id, null, null)));
+            var arrest = (await Send(new GetArrestByIdQuery(id)))!;
+            refusal = await Assert.ThrowsAsync<DomainException>(() => Send(new SaveArrestPageCommand(id, arrest.NameId!.Value, arrest.ArrestedAt, null, arrest.ArrestNum!,
+                IncidentIdsToRemove: [incidentId], ExpectedVersion: arrest.Version)));
+            Assert.Equal(JuvenileCustody.LinkHeldCode, refusal.Code);
         }
         return id;
 
@@ -166,7 +175,7 @@ public sealed partial class ProtectedNameAuditLogTests
         static IEnumerable<AuditLogEntryDto> Refused(IReadOnlyDictionary<Guid, AuditLogEntryDto> rows, Guid id) =>
             rows.Values.Where(r => r.AggregateId == id && r.Outcome == AuditOutcomes.Rejected);
         var stored = await InFullAsync();
-        Assert.Equal((4, 1), (Refused(stored, hers).Count(), Refused(stored, theirs).Count()));
+        Assert.Equal((5, 1), (Refused(stored, hers).Count(), Refused(stored, theirs).Count()));
 
         AsCommand();
         var shown = await RowsAsync();
@@ -174,6 +183,43 @@ public sealed partial class ProtectedNameAuditLogTests
         Assert.Contains("arrest.custody.released-at", row.Payload);
         Assert.Equal(Assert.Single(Refused(shown, theirs)).Payload, row.Payload);
         Assert.Equal(2, (await Send(new GetJurisdictionAuditLogsQuery(Search() with { RecordType = AuditSubjects.Arrest, Outcome = AuditOutcomes.Rejected }))).TotalCount);
+    }
+
+    /// <summary>
+    /// What holds an arrest or a citation on a protected victim's report (a narrative, a review, a contact, a file: <c>ArrestPseudonymTests</c>,
+    /// <c>FieldContactLinkedRecordPseudonymTests</c>) refuses to take it off with a code that no other refusal has.
+    /// </summary>
+    [Fact]
+    public async Task No_row_says_that_an_arrest_or_a_citation_is_held_on_a_report_for_a_protected_name()
+    {
+        await VictimAsync();
+        AuditLogReadModel Refused(string request, string type, string code) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = AuditCategories.Command, ActionType = "Update", EventType = request, RequestName = request,
+            Outcome = RequestExceptionClassifier.Classify(new DomainException(code, "Held.")), Severity = "Warning", OccurredOnUtc = DateTime.UtcNow,
+            JurisdictionId = JurisdictionId, AgencyId = AgencyA, UserId = UserA, Source = "Web", Message = "Refused.",
+            Payload = JsonSerializer.Serialize(RequestExceptionClassifier.Describe(new DomainException(code, "Held."))),
+            Subjects = [AuditSubject.ById(type, Guid.NewGuid())],
+        }, "User A");
+        AuditLogReadModel[] held =
+        [
+            Refused(nameof(SaveArrestPageCommand), AuditSubjects.Arrest, ArrestPseudonyms.HeldCode),
+            Refused(nameof(SaveArrestPageCommand), AuditSubjects.Arrest, JuvenileCustody.LinkHeldCode),
+            Refused(nameof(SaveCitationPageCommand), AuditSubjects.Citation, CitationPseudonyms.HeldCode),
+        ];
+        var ordinary = Refused(nameof(SaveArrestPageCommand), AuditSubjects.Arrest, "arrest.custody.released-at");
+        await using (var db = CreateDb())
+        {
+            db.AuditLogReadModels.AddRange([.. held, ordinary]);
+            await db.SaveChangesAsync();
+        }
+
+        var stored = await InFullAsync();
+        Assert.All(held, r => Assert.Contains(r.Id, stored.Keys));
+        AsCommand();
+        var shown = await RowsAsync();
+        Assert.All(held, r => Assert.DoesNotContain(r.Id, shown.Keys));
+        Assert.Contains(ordinary.Id, shown.Keys);
     }
 
     /// <summary>
