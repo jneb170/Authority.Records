@@ -534,12 +534,15 @@ internal sealed class PrintPseudonyms
                 continue;
             var partShared = words.All(shared.Contains);
             terms.Add(new ProtectedTerm(part.Trim(), IsPhone: false, partShared ? null : replacement, IsExact: true, IsShared: partShared));
-            if (words.Count > 1)
-                foreach (var word in words.Where(w => w.Length >= 4 && !NotNameWords.Contains(w)))
-                    terms.Add(new ProtectedTerm(word, IsPhone: false, shared.Contains(word) ? null : replacement, IsExact: true,
-                        IsShared: shared.Contains(word)));
+            foreach (var word in WordsWithin(part))
+                terms.Add(new ProtectedTerm(word, IsPhone: false, shared.Contains(word) ? null : replacement, IsExact: true,
+                    IsShared: shared.Contains(word)));
         }
     }
+
+    /// <summary>The words of a compound name part that name the person by themselves ("GARCIA" and "LOPEZ" of "Garcia Lopez"); none of a part of one word.</summary>
+    internal static IEnumerable<string> WordsWithin(string? part) =>
+        Words(part).ToList() is { Count: > 1 } words ? words.Where(w => w.Length >= 4 && !NotNameWords.Contains(w)) : [];
 
     /// <summary>
     /// Words of a compound name part that are never a term alone, because they are also ordinary words or name to nobody in

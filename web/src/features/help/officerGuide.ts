@@ -28,7 +28,7 @@ export const officerGuide: Guide = {
       intro: 'Search before you add anyone or anything, so that one person or vehicle does not get two records.',
       steps: [
         'Choose **Search** in the menu.',
-        'In **Search for**, type a name (“Last, First” works, with a year of birth if you know it), a report or citation number, a plate, VIN or serial number, an address or a date of birth.',
+        'In **Search for**, type a name (“Last, First” works, with a year of birth if you know it), a report, citation or field contact number, a plate, VIN or serial number, an address or a date of birth.',
         'Choose **Search**, then open a result.',
       ],
       notes: [

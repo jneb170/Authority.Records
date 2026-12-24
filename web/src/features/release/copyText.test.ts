@@ -175,6 +175,35 @@ describe('composePreview (ReleaseCopyReport.Compose)', () => {
     expect(JSON.stringify(preview)).not.toContain('555-0100');
   });
 
+  it('prints an address that is text among the fields, where every other address is, with its runs replaced', () => {
+    const text = 'c/o Ada Vee, 12 Vee Ln';
+    const contact = (over: Partial<ReleaseCopyElement>) =>
+      composePreview(
+        testCopy({
+          sections: [
+            {
+              title: 'Persons',
+              elements: [
+                element({ key: 'person.a.contact', label: 'Address', isFreeText: true, value: text, ...over }),
+                element({ key: 'person.a.role', label: 'Person', value: 'Witness', decision: 'Included' }),
+              ],
+            },
+          ],
+        }),
+      ).sections[0]?.blocks[0];
+    expect(
+      contact({
+        decision: 'Included',
+        reviewed: true,
+        clerkSpans: [{ start: 4, length: 7, reasonCode: 'TX-552.108(a)(1)' }],
+      }),
+    ).toEqual({ kind: 'field', label: 'Address', value: "c/o [Withheld: Gov't Code 552.108(a)(1)], 12 Vee Ln" });
+    expect(contact({ decision: null })).toMatchObject({ kind: 'field', undecided: true });
+    expect(contact({ decision: 'Withheld', reasonCode: 'TX-552.108(a)(1)', printedCitation: 'the law' })).toMatchObject(
+      { kind: 'field', value: '[Withheld: the law]' },
+    );
+  });
+
   it('lists what a court order withholds under its own law only where the agency cites it, and never before it is recorded', () => {
     const withheld = (over: Partial<ReleaseCopyElement>) =>
       composePreview(
