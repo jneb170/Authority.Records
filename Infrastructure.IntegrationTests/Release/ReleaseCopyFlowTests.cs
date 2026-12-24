@@ -904,6 +904,7 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     [InlineData("Littlewren", "Mary Ann", "Mary said that Ann saw it.", "Mary")]
     [InlineData("White Eagle", "Juniper", "A white Ford left.", "white")]
     [InlineData("Littlewren", "Baby Girl", "The baby slept beside a girl of six. Baby Girl Littlewren was well.", "Baby Girl Littlewren")]
+    [InlineData("Littlewren", "Unknown Black Woman", "A black truck passed a woman and a man unknown to her.", "")]
     [InlineData("Garcia Lopez", "Unknown White Female", "A white male told a female clerk about Garcia today. Nobody unknown to her came.", "Garcia")]
     public async Task A_word_of_a_protected_persons_compound_name_is_withheld_from_free_text(string last, string first, string text, string withheld)
     {
@@ -988,8 +989,9 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>
-    /// Somebody who is on the report only by a record that was deleted, taken off it or is held for a court order has no part on the copy: a word
-    /// of a protected person's name that they have too is withheld. The text can still name them, so it is not replaced by the pseudonym.
+    /// Somebody who is on the report only by a record that was deleted, is held for a court order or was made on it and taken off has no part on
+    /// the copy: a word of a protected person's name that they have too is withheld. The text can still name them, so it is not replaced by
+    /// the pseudonym.
     /// </summary>
     [Theory]
     [InlineData("arrest", "", "Maria Garcia Lopez|Lopez")]
@@ -1059,6 +1061,7 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     [InlineData("Maria Garcia ran.", "Maria Garcia")]
     [InlineData("Garcia, Maria ran.", "Garcia, Maria")]
     [InlineData("Maria Elena Garcia ran, and Maria E. Garcia fell.", "Maria Elena Garcia|Maria E. Garcia")]
+    [InlineData("Elena Garcia ran, and Garcia, Elena fell.", "Elena Garcia|Garcia, Elena")]
     [InlineData("Maria Garcia-Lopez ran from the Garcia-Lopez home.", "Maria Garcia-Lopez|Garcia-Lopez")]
     [InlineData("John Garcia ran. Ms. Garcia fell.", "")]
     public async Task A_word_that_somebody_else_has_is_withheld_beside_the_rest_of_the_protected_persons_name(string text, string withheld)

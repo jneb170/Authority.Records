@@ -620,8 +620,9 @@ internal sealed class ReleaseProtections
     private readonly HashSet<string> _wordsOfOthers = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The same of the people and officers of a record that was deleted, taken off the report or is held for a court order. The copy has no
-    /// part for them, but the text can still name them, so the word is withheld without the pseudonym (<see cref="ProtectedTerm.IsShared"/>).
+    /// The same of the people and officers of a record that the report still leads to but has no part for: one that was deleted or is held for a
+    /// court order, and an arrest made on the report and taken off since. The text can still name them, so the word is withheld without the
+    /// pseudonym (<see cref="ProtectedTerm.IsShared"/>).
     /// </summary>
     private readonly HashSet<string> _wordsOfFormer = new(StringComparer.Ordinal);
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
@@ -1041,9 +1042,9 @@ internal sealed class ReleaseProtections
             ? (null, nondisclosure)
             : (pseudonymOf.GetValueOrDefault(person), null);
 
-        // Everybody else whose name is on the copy or can be in its text: by the entries that stand, and apart from them by a record that was
-        // deleted, taken off the report or is held. Not one who can be a protected person under another name record, nor the person of a record
-        // that is held, whose own names are withheld below.
+        // Everybody else whose name is on the copy or can be in its text: by the entries that stand, and apart from them by the other records
+        // read above. Not one who can be a protected person under another name record, nor the person of a record that is held, whose own names
+        // are withheld below.
         var standing = arrests.Where(a => !a.IsDeleted && arrestIds.Contains(a.Id)).Select(a => a.Id)
             .Concat(citations.Where(c => !c.IsDeleted).Select(c => c.Id)).Except(held).ToHashSet();
         var ofRecords = arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, NameId: c.DefendantNameId))).ToList();
@@ -1424,26 +1425,26 @@ internal sealed class ReleaseProtections
     }
 
     /// <summary>
-    /// What a compound name is shortened to that still says whose it is, whoever else has one of its words: "Maria Garcia", "Maria E. Garcia"
-    /// and "Garcia, Maria" of Maria Elena Garcia Lopez, and "Garcia-Lopez" (exact: its parts are not looked for by themselves).
+    /// What a compound name is shortened to that still says whose it is, whoever else has one of its words: "Maria Garcia", "Maria E. Garcia",
+    /// "Elena Garcia" and "Garcia, Maria" of Maria Elena Garcia Lopez, and "Garcia-Lopez" (exact: its parts are not looked for by themselves).
+    /// Not an initial and a word ("M. Garcia"), which is as likely somebody else's.
     /// </summary>
     private static IEnumerable<(string Text, bool IsExact)> ShortForms(string? last, string? first, string? middle)
     {
-        List<string?> lasts = [last, .. Printing.PrintPseudonyms.WordsWithin(last)], firsts = [first, .. Printing.PrintPseudonyms.WordsWithin(first)];
+        List<string?> lasts = [last, .. Printing.PrintPseudonyms.WordsWithin(last)];
+        List<string?> firsts = [first, .. Printing.PrintPseudonyms.WordsWithin(first)];
+        List<string?> seconds = middle?.Trim(' ', '.').Length > 1 ? [middle, .. Printing.PrintPseudonyms.WordsWithin(middle)] : [];
         if (lasts.Count > 1)
             yield return (string.Join('-', Printing.PrintPseudonyms.Words(last)), true);
-        if (lasts.Count < 2 && firsts.Count < 2)
+        if (lasts.Count < 2 && firsts.Count < 2 && seconds.Count < 2)
             yield break;
-        string?[] middles = string.IsNullOrWhiteSpace(middle) ? [null] : [null, middle, middle.Trim()[..1]];
+        string?[] between = string.IsNullOrWhiteSpace(middle) ? [null] : [null, middle, middle.Trim()[..1]];
         foreach (var surname in lasts)
-            foreach (var given in firsts)
-            {
-                foreach (var between in middles)
-                    if (Full(given, between, surname) is { } name)
-                        yield return (name, false);
-                if (Full(surname, null, given) is { } reversed)
-                    yield return (reversed, false);
-            }
+        {
+            foreach (var name in firsts.SelectMany(given => between.Select(m => Full(given, m, surname))).Concat(seconds.Select(given => Full(given, null, surname)))
+                         .Concat(firsts.Concat(seconds).Select(given => Full(surname, null, given))).OfType<string>())
+                yield return (name, false);
+        }
     }
 
     private void AddTerms(IEnumerable<string?> values, string? pseudonym, string? under = null)
