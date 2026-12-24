@@ -1,10 +1,8 @@
-using System.Data.Common;
 using System.Text.Json;
 using FluentValidation;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -48,34 +46,13 @@ public sealed class FieldContactLinkedRecordPseudonymTests : FieldContactHarness
     private const string Citation = InvolvementOwnerTypes.Citation;
 
     private readonly CapturingAuditWriter _audit = new();
-    private readonly OtherSaves _otherSaves = new();
+    private readonly SavesDuringAnUnlink _otherSaves = new();
 
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);
         services.AddSingleton<IAuditWriter>(_audit);
         services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_otherSaves));
-    }
-
-    /// <summary>
-    /// Other requests, answered while the next one that takes an arrest or a citation off an incident has asked everything and not yet saved. Before its
-    /// save opens a transaction (one that unlinks either always does, to restamp who may see it), since the tests' one SQLite connection holds one at a time.
-    /// </summary>
-    private sealed class OtherSaves : DbTransactionInterceptor
-    {
-        public Func<Task>? Next { get; set; }
-
-        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
-            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result, CancellationToken cancellationToken = default)
-        {
-            if (Next is { } saves && (eventData.Context!.ChangeTracker.Entries<IncidentArrestLink>().Any(e => e.State == EntityState.Deleted)
-                    || eventData.Context.ChangeTracker.Entries<IncidentCitationLink>().Any(e => e.State == EntityState.Deleted)))
-            {
-                Next = null;
-                await saves();
-            }
-            return result;
-        }
     }
 
     private static readonly IReadOnlySet<string> Everything = Permissions.All.ToHashSet();

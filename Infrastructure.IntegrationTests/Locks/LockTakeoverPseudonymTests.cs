@@ -5,8 +5,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Citations.Commands.TakeOverCitationLock;
 using Modules.Records.Application.Common.Locks;
@@ -35,11 +37,13 @@ public sealed class LockTakeoverPseudonymTests : FieldContactHarness
     private static readonly IReadOnlySet<string> NonHolder = Permissions.All.Except([Permissions.RecordsPseudonym]).ToHashSet();
 
     private readonly CapturingAuditWriter _audit = new();
+    private readonly SavesDuringAnUnlink _otherSaves = new();
 
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);
         services.AddSingleton<IAuditWriter>(_audit);
+        services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_otherSaves));
     }
 
     /// <summary>
@@ -133,6 +137,34 @@ public sealed class LockTakeoverPseudonymTests : FieldContactHarness
         ActWith(Holder);
         Assert.Equal(Written, (await Send(new GetLockTakeoverNoticeQuery(id)))!.Reason);
         Assert.Single(RowsShowing(pseudonym));
+    }
+
+    /// <summary>
+    /// The lock of a narrative that names nobody is taken over for a reason that does, once the unlink of its arrest has asked and before it saves:
+    /// the unlink is refused as out of date, and when sent again because of the reason. Between them they would tell the officer the name.
+    /// </summary>
+    [Fact]
+    public async Task A_takeover_while_the_arrest_leaves_the_incident_is_not_missed()
+    {
+        var (_, incident, _, other, _) = await VictimAsync();
+        ActWith(Holder);
+        var arrest = await ArrestOnAsync(incident, other);
+        var narrative = await NarrativeAsync(NarrativeOwnerTypes.Arrest, arrest);
+        await Send(Acquire(LockableRecord.Narrative, narrative));
+        _otherSaves.Next = async () =>
+        {
+            ActAs(Supervisor, AgencyA);
+            ActInRole(RoleNames.Supervisor, Holder);
+            await Send(TakeOver(LockableRecord.Narrative, narrative));
+            ActAs(Officer, AgencyA);
+            ActWith(NonHolder);
+        };
+
+        ActWith(NonHolder);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => Send(new UnlinkArrestFromIncidentCommand(arrest, incident)));
+        Assert.Null(_otherSaves.Next);
+        Assert.Equal(Shown, (await Send(new GetLockTakeoverNoticeQuery(narrative)))!.Reason);
+        await RefusedAsync(ArrestPseudonyms.HeldCode, () => Send(new UnlinkArrestFromIncidentCommand(arrest, incident)));
     }
 
     /// <summary>A citation's own screens keep the true name (the owner's ruling of 6 December 2026), and so does its notice.</summary>
