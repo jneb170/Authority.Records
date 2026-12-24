@@ -32,12 +32,18 @@ public static class LocationApiEndpoints
 
         locations.MapGet("/", ListAsync)
             .WithSummary("One page of the jurisdiction's locations, filtered and sorted as on the Locations list")
-            .WithDescription($"Every filter is optional and ignores case: addressContains matches the street, \"number street\" or the common place name, "
+            .WithDescription($"Every filter is optional and ignores case: addressContains matches the street (either street of an intersection, or both, "
+                + $"\"15th St & K Ave\"), \"number street\" or any of the place's names, "
                 + $"city and commonPlaceName are contains, zip is starts-with. pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
-        locations.MapPost("/search", (LocationListParameters? filters, ISender sender, CancellationToken ct) => ListAsync(filters ?? new(), sender, ct))
+        locations.MapPost("/search", (LocationSearchRequest? filters, ISender sender, CancellationToken ct) => sender.Send((filters ?? new()).ToQuery(), ct))
             .WithSummary("The Locations list, with its filters in the body: what to send when a filter holds what a person typed")
-            .WithDescription("The same filters, limits and answer as GET /locations. A POST so that an address never travels in a URL, "
-                + "which proxy logs and browser history keep. Nothing is changed.");
+            .WithDescription("The filters, limits and answer of GET /locations, and more filters, which only this takes. kind is a kind of location. "
+                + "streetNumberFrom and streetNumberTo are a range of street numbers, both included, on the street in addressContains, which then "
+                + "matches the street alone; a street number counts by the digits it begins with, so \"1234-1240\" is 1234, \"91-1030\" is 91 and "
+                + "\"N54W16164\" is in no range. crossStreet finds the intersections with that street. placeName matches any of a place's names. "
+                + $"nearLatitude, nearLongitude and radiusMeters ({GetLocationsPageQueryValidator.MinRadiusMeters} to "
+                + $"{GetLocationsPageQueryValidator.MaxRadiusMeters}), given together, find the locations with a point that near, nearest first unless sort says "
+                + "otherwise. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.");
         locations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<LocationDto>()
             .WithSummary("One location");
         locations.MapGet("/{id:guid}/organizations", GetOrganizationsAsync).Produces<PagedResult<LocationOrganizationDto>>()
@@ -166,8 +172,8 @@ public static class LocationApiEndpoints
 }
 
 /// <summary>
-/// The Locations list's filters, sort and page: query string values for <c>GET /locations</c>, or the JSON body of
-/// <c>POST /locations/search</c>, which a client uses when a filter holds what a person typed. Every one is optional.
+/// The Locations list's filters, sort and page as query string values for <c>GET /locations</c>. A client whose filter holds what a
+/// person typed sends <see cref="LocationSearchRequest"/> instead. Every one is optional.
 /// </summary>
 /// <param name="StateId">The state picklist item's id.</param>
 /// <param name="Sort">One of <see cref="LocationListSortFields"/>: num (the default), address, city, zip, place.</param>

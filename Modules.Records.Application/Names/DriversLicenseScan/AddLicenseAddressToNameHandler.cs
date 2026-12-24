@@ -75,6 +75,7 @@ public sealed class AddLicenseAddressToNameHandler : IRequestHandler<AddLicenseA
                 countryId: request.CountryId,
                 zip: zip,
                 aptSuite: apt);
+            await LocationMatchKeyBuilder.SetAsync(_dbContext, location, cancellationToken);
             _dbContext.Locations.Add(location);
         }
 

@@ -39,6 +39,7 @@ public sealed class SaveLocationHandler(
             await LocationContents.EnsureRequiredFieldsAsync(
                 dbContext, tenantProvider.GetAgencyId(), content, coordinatesOnly: !addressChanges, cancellationToken);
 
+        await LocationMatchKeyBuilder.SetAsync(dbContext, location, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 }

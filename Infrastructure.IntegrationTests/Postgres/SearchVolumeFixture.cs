@@ -445,6 +445,8 @@ public sealed class SearchVolumeFixture : IDisposable
             ["City"] = $"(ARRAY[{Array(Cities)}])[1 + g % {Cities.Length}]",
             ["Zip"] = "'75' || lpad((g * 13 % 1000)::text, 3, '0')",
             ["CommonPlaceName"] = $"CASE WHEN g % 20 = 7 THEN {Invented("'place:' || g")} || ' Park' END",
+            // Row 4589's kind is an intersection: its second street's match key (roadmap 1.12, D31).
+            ["CrossStreetKey"] = $"CASE WHEN g % 20 = 9 THEN upper({Invented("'cross:' || g")}) || ' ST' END",
             ["CreatedAtUtc"] = created,
             ["UpdatedAtUtc"] = created,
         });

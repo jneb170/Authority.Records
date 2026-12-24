@@ -66,6 +66,7 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
             (Of("FieldContactReadModels", "RecordNumber", "contact", g), SearchKinds.FieldContact, SearchVolumeFixture.IdOf("contact", g)),
             (street, SearchKinds.Location, SearchVolumeFixture.IdOf("location", g)),
             (Of("LocationReadModels", "CommonPlaceName", "location", 4587), SearchKinds.Location, SearchVolumeFixture.IdOf("location", 4587)),
+            (Of("LocationReadModels", "CrossStreetKey", "location", 4589).ToLowerInvariant(), SearchKinds.Location, SearchVolumeFixture.IdOf("location", 4589)),
             (Of("LocationReadModels", "Zip", "location", g) + " " + Of("LocationReadModels", "StreetAddress", "location", g),
                 SearchKinds.Location, SearchVolumeFixture.IdOf("location", g)),
             // Vehicles: a plate (current, and a pattern), a VIN and its end, an owner-applied number (row 4580's), the record

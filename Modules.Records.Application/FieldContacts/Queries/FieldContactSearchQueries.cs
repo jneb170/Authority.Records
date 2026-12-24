@@ -309,9 +309,13 @@ public sealed class FieldContactSearchHandlers(
         if (request.LocationId is { } locationId)
             places = places.Where(l => l.Id == locationId);
         if (!string.IsNullOrWhiteSpace(request.AddressContains))
+        {
+            var placeNames = await ScreenPseudonyms.ForPlaceNameSearchAsync(db, currentUser, cancellationToken, settings);
             foreach (var word in await LocationSearchSource.WordTestsAsync(
-                         db, jurisdictionId, SearchFieldContactsQuery.AddressWordsOf(request.AddressContains), cancellationToken))
+                         db, jurisdictionId, SearchFieldContactsQuery.AddressWordsOf(request.AddressContains), placeNames, cancellationToken))
                 places = places.Where(word);
+            await placeNames.FoundAsync(places, cancellationToken);
+        }
         var placeIds = places.Select(l => l.Id);
         return rows.Where(c => c.LocationId != null && placeIds.Contains(c.LocationId.Value));
     }

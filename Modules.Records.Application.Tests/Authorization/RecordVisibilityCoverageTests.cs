@@ -619,6 +619,27 @@ public sealed class RecordVisibilityCoverageTests
         Assert.True(stale.Count == 0, "Lower or remove these entries: " + string.Join(", ", stale));
     }
 
+    /// <summary>What a place's names hold compared with a text: the first name's column, or the keys of all of them.</summary>
+    private static readonly Regex PlaceNameTest = new(
+        @"\bCommonPlaceName\s*(?:!\s*)?\.\s*(?:ToLower|ToUpper|Contains|StartsWith|EndsWith)\b|\bLike\s*\(\s*\w+\.(?:CommonPlaceName|NameKey)\b", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Roadmap 1.12 PR 4: a protected person's home that is named for them would answer who lives there to a caller who typed their name,
+    /// so a search by a place's name passes its test through <c>PlaceNameScreen</c>. The two files below are the only ones that make such
+    /// a test, and hand none on without the screen; every search of locations takes its tests from them.
+    /// </summary>
+    [Fact]
+    public void A_places_names_are_searched_only_through_the_screen_for_protected_people()
+    {
+        var found = Sources().Where(s => PlaceNameTest.IsMatch(s.Code)).ToList();
+        Assert.Equal(["Locations/Queries/LocationFilters.cs", "Search/Sources/LocationSearchSource.cs"], found.Select(s => s.Path).Order(StringComparer.Ordinal));
+        Assert.All(found, s => Assert.Matches(@"\.ByName\s*\(", s.Code));
+
+        Assert.Matches(PlaceNameTest, "l => l.CommonPlaceName != null && l.CommonPlaceName.ToLower().Contains(text)");
+        Assert.Matches(PlaceNameTest, "n => EF.Functions.Like(n.NameKey, pattern, SearchText.Escape)");
+        Assert.DoesNotMatch(PlaceNameTest, "l => l.CommonPlaceName != null");
+    }
+
     [Fact]
     public void The_scan_finds_an_unfiltered_read_and_passes_a_filtered_one()
     {

@@ -1102,6 +1102,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("CrossPreDirectionId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CrossStreetKey")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
                     b.Property<string>("CrossStreetName")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -1166,9 +1170,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("StreetKey")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
                     b.Property<string>("StreetNumber")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<int?>("StreetNumberValue")
+                        .HasColumnType("integer");
 
                     b.Property<Guid?>("StreetTypeId")
                         .HasColumnType("uuid");
@@ -1198,6 +1209,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(10)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CrossStreetKey");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("CrossStreetKey"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("CrossStreetKey"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("StreetNumber");
 
@@ -10421,6 +10437,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("CityKey")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
                     b.Property<string>("Comments")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -10466,6 +10486,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("CrossPreDirectionId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("CrossStreetKey")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
 
                     b.Property<string>("CrossStreetName")
                         .HasMaxLength(200)
@@ -10558,12 +10582,23 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("StreetKey")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
                     b.Property<string>("StreetNumber")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<int?>("StreetNumberValue")
+                        .HasColumnType("integer");
+
                     b.Property<Guid?>("StreetTypeId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("UnitKey")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
 
                     b.Property<string>("UnitType")
                         .HasMaxLength(10)
@@ -10598,11 +10633,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasIndex("JurisdictionId", "CommonPlaceName");
 
+                    b.HasIndex("JurisdictionId", "CrossStreetKey");
+
                     b.HasIndex("JurisdictionId", "StateId");
 
                     b.HasIndex("JurisdictionId", "StreetAddress");
 
                     b.HasIndex("JurisdictionId", "Zip");
+
+                    b.HasIndex("JurisdictionId", "StreetKey", "StreetNumberValue");
 
                     b.ToTable("Locations");
                 });
@@ -10706,10 +10745,19 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(250)
                         .HasColumnType("character varying(250)");
 
+                    b.Property<string>("NameKey")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("NameKey");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("NameKey"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("NameKey"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("LocationId", "SortOrder")
                         .IsUnique();

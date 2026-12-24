@@ -227,6 +227,64 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         }
     }
 
+    /// <summary>
+    /// Roadmap 1.12 PR 4 (D13): the filters that hold a typed address, a name or a point are taken in the search's body, and the GET
+    /// takes none of them, so that they never travel in a URL.
+    /// </summary>
+    [Fact]
+    public async Task TheSearchInABody_TakesTheNewFilters_AndTheGetDoesNot()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK)
+        {
+            Assert.Equal(expected, response.StatusCode);
+            return await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        }
+        async Task<Guid> CreateAsync(object body) =>
+            (await JsonAsync(await client.PostAsync("/api/v1/locations", body), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        async Task<List<Guid>> FoundAsync(object body) =>
+            (await JsonAsync(await client.PostAsync("/api/v1/locations/search", body))).GetProperty("items").EnumerateArray().Select(l => l.GetProperty("id").GetGuid()).ToList();
+
+        var low = await CreateAsync(new { kind = "Address", streetNumber = "1210", streetAddress = "Quorndon Street", city = "Plano", latitude = 35.12, longitude = -101.45, placeNames = new[] { "The Mill", "Quill Works" } });
+        var high = await CreateAsync(new { kind = "Address", streetNumber = "1290", streetAddress = "Quorndon St", city = "Plano", latitude = 35.121, longitude = -101.45 });
+        var corner = await CreateAsync(new { kind = "Intersection", streetAddress = "Quorndon St", crossStreetName = "Vexley Avenue", city = "Plano" });
+
+        Assert.Equal([low], await FoundAsync(new { addressContains = "quorndon st", streetNumberFrom = 1200, streetNumberTo = 1250 }));
+        Assert.Equal([corner], await FoundAsync(new { crossStreet = "vexley ave" }));
+        Assert.Equal([corner], await FoundAsync(new { addressContains = "Vexley Ave & Quorndon St" }));
+        Assert.Equal([corner], await FoundAsync(new { kind = "Intersection", addressContains = "quorndon" }));
+        Assert.Equal([low], await FoundAsync(new { placeName = "quill works" }));
+        // Nearest first when there is a point, and as asked when the request says how.
+        Assert.Equal([high, low], await FoundAsync(new { nearLatitude = 35.121, nearLongitude = -101.45, radiusMeters = 200 }));
+        Assert.Equal([low, high], await FoundAsync(new { nearLatitude = 35.121, nearLongitude = -101.45, radiusMeters = 200, descending = true }));
+        Assert.Equal([low, high], await FoundAsync(new { nearLatitude = 35.121, nearLongitude = -101.45, radiusMeters = 200, sort = "num", descending = false }));
+        Assert.Equal([high], await FoundAsync(new { nearLatitude = 35.121, nearLongitude = -101.45, radiusMeters = 200, pageSize = 1 }));
+
+        // In the export too, which takes the search's body.
+        using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records));
+        var csv = await (await records.PostAsync("/api/v1/locations/export", new { addressContains = "quorndon", streetNumberFrom = 1251 })).Content.ReadAsStringAsync();
+        Assert.Contains("1290", csv);
+        Assert.DoesNotContain("1210", csv);
+
+        // The GET leaves out what it does not know, as any unknown name in a query string.
+        var get = await JsonAsync(await client.GetAsync("/api/v1/locations?addressContains=quorndon&placeName=quill&crossStreet=vexley&streetNumberFrom=9999&kind=NamedPlace&nearLatitude=1"));
+        Assert.Equal(3, get.GetProperty("totalCount").GetInt32());
+
+        foreach (var (body, field) in new (object, string)[]
+                 {
+                     (new { kind = "Corner" }, "kind"),
+                     (new { streetNumberFrom = 5, streetNumberTo = 4 }, "streetNumberTo"),
+                     (new { nearLatitude = 35.12, radiusMeters = 100 }, "nearLongitude"),
+                     (new { nearLatitude = 35.12, nearLongitude = -101.45, radiusMeters = 9_000 }, "radiusMeters"),
+                     (new { sort = "distance" }, "sortField"),
+                 })
+        {
+            var problem = await Problem.ReadAsync(await client.PostAsync("/api/v1/locations/search", body), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(problem));
+            Assert.Contains(problem.GetProperty("errors").EnumerateObject(), e => string.Equals(e.Name, field, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     [Fact]
     public async Task Locations_AreSharedAcrossTheJurisdictionsAgencies_ButNotWithAnotherJurisdiction()
     {

@@ -140,6 +140,23 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
     public DateTime? VerifiedAtUtc { get; private set; }
     public Guid? VerifiedByUserId { get; private set; }
 
+    // --- Match keys (D31): what searching and matching compare, set by SetMatchKeys ---
+
+    /// <inheritdoc cref="LocationMatchKeys.StreetNumberValue"/>
+    public int? StreetNumberValue { get; private set; }
+
+    /// <inheritdoc cref="LocationMatchKeys.StreetKey"/>
+    public string? StreetKey { get; private set; }
+
+    /// <inheritdoc cref="LocationMatchKeys.CrossStreetKey"/>
+    public string? CrossStreetKey { get; private set; }
+
+    /// <inheritdoc cref="LocationMatchKeys.CityKey"/>
+    public string? CityKey { get; private set; }
+
+    /// <inheritdoc cref="LocationMatchKeys.UnitKey"/>
+    public string? UnitKey { get; private set; }
+
     /// <summary>User ID who soft-deleted this record, if applicable.</summary>
     public Guid? DeletedBy { get; private set; }
 
@@ -398,6 +415,25 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
         Floors               = next.Floors;
         Comments             = next.Comments;
         Address              = next.Address;
+
+        // They were of the content before. The caller sets them again; keys nobody set are filled at the next start.
+        (StreetNumberValue, StreetKey, CrossStreetKey, CityKey, UnitKey) = (null, null, null, null, null);
+    }
+
+    /// <summary>
+    /// Sets the keys that searching and matching compare (D31). They need the picklists, so every handler that makes or saves a
+    /// location works them out from it and sets them before it saves (<c>LocationMatchKeyBuilder.SetAsync</c>).
+    /// </summary>
+    public void SetMatchKeys(LocationMatchKeys keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        StreetNumberValue = keys.StreetNumberValue;
+        StreetKey         = keys.StreetKey;
+        CrossStreetKey    = keys.CrossStreetKey;
+        CityKey           = keys.CityKey;
+        UnitKey           = keys.UnitKey;
+        foreach (var name in _placeNames)
+            name.SetKey(keys.NameKeys.ElementAtOrDefault(name.SortOrder));
     }
 
     /// <summary>
