@@ -19052,6 +19052,138 @@
         ],
         "type": "object"
       },
+      "FindLocationMatchesQuery": {
+        "properties": {
+          "aptSuite": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPostDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPreDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "excludeLocationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "latitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "longitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "placeNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "postDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "preDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streetAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streetNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streetTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "FindNameMatchesRequest": {
         "properties": {
           "dateOfBirth": {
@@ -26205,6 +26337,80 @@
         ],
         "type": "object"
       },
+      "LocationMatchDto": {
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/MatchEvidenceDto"
+            },
+            "type": "array"
+          },
+          "hasConflicts": {
+            "type": "boolean"
+          },
+          "isDeleted": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "placeNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "score": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "streetLine": {
+            "type": "string"
+          },
+          "strength": {
+            "$ref": "#/components/schemas/MatchStrength"
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "locationId",
+          "recordNumber",
+          "kind",
+          "streetLine",
+          "unit",
+          "city",
+          "zip",
+          "placeNames",
+          "isDeleted",
+          "score",
+          "strength",
+          "hasConflicts",
+          "evidence"
+        ],
+        "type": "object"
+      },
       "LocationOrganizationContactDto": {
         "properties": {
           "contactItemId": {
@@ -26350,6 +26556,12 @@
               "string"
             ]
           },
+          "checkMatches": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "city": {
             "type": [
               "null",
@@ -26366,6 +26578,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "confirmedDifferentFrom": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "coordinateAccuracyMeters": {
@@ -51024,6 +51246,12 @@
               "string"
             ]
           },
+          "checkMatches": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "city": {
             "type": [
               "null",
@@ -51040,6 +51268,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "confirmedDifferentFrom": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "coordinateAccuracyMeters": {
@@ -60114,7 +60352,7 @@
     },
     "/api/v1/audit/entries/search": {
       "post": {
-        "description": "Needs audit.read. The rows of the caller's agency, and the jurisdiction's rows that belong to no agency (changes to the shared name and location index, system work), as the Logs page lists them, newest first by default. Entries recording reads of the audit log itself (category AuditRead), what the trail's own protection found (Integrity: verifications, breaks, alerts and their acknowledgements) and changes to the audit settings are listed only for holders of audit.manage. A POST, so a session id, an address or a record number never travels in a URL; it changes nothing, and is itself recorded as an audit read. Filters, each optional and matched exactly: category (Change, Access for every row that is not a change, or one kind: View, Search, List, Print, Export, Report, Admin, Reference, Command for a refused or failed change, Authentication, Account, AuditRead, Integrity), outcome (Succeeded, Denied, Rejected, NotFound, Conflict, Cancelled, Failed), source (Web, Api, System), severity, recordType and actionType (the row's own), userId, from and to (instants, with their offset), sessionId (to follow a session from its sign-in), correlationId (one request: its access entry and the changes its save wrote) and clientAddress. recordNumber finds the rows about a record: those naming it and those listing it among the records a search returned, an export contained or a request named, so who viewed, searched for, printed or exported it is one search. A record listed in a row is matched only when the caller may see it in full, so no entry is found because it listed a restricted record. subjectRecordType (given only with recordNumber: Incident, Arrest, Citation, Name, Location, PropertyItem, Vehicle, ProtectionOrder, Warrant, or another type the log names) says which record the number is (an incident from an arrest of the same number). messageContains is text the entry's message contains, in any letter case (never its payload), and needs from and to at most 31 days apart, an hour more across a clock change (errors[\"Request.SearchText\"]). identifier with identifierKind (one of SocialSecurityNumber, DriversLicenseNumber, StateIdNumber, FbiNumber, MiscellaneousNumber, DateOfBirth, Phone, Email, PlateNumber, SerialNumber, CourtDocumentNumber, SearchTerm, OrganizationIdentifier; a date of birth as yyyy-MM-dd) finds the entries holding that identifier's token: the searches that asked for it, the records' details that held it, the reasons typed with it. For a caller from whom an entry's text can be withheld, the newest 500 matching entries are checked, by text or identifier: narrow from and to to reach older ones. The identifier travels only in this body; the entry this search writes holds its token, never the value. Each user may look up 10 different identifiers an hour by default (the agency's identifierLookupsPerHour, GET /audit/settings); the same identifier again within its hour (the next page, another filter) is not counted again. Past the limit the search is a 429 audit-lookup-limit with limit and retryAfterSeconds (and a Retry-After header), and is still recorded. page is from 1 (past the last, the last), pageSize from 1 to 200 (default 50), sort one of OccurredOnUtc, Severity, RecordType, ActionType, EventType, descending true by default. A value no entry can hold is a 400 under errors[\"Request.<Field>\"]. Each item says how the attempt ended (outcome), where it came from (source, clientAddress, sessionId) and its correlationId; a change's accessOutcome is the outcome of the access entry its request wrote, so a print's or export's \"prepared\" entry says whether the copy was handed over (Succeeded) or not. An entry about a record the caller may not see (restricted, deleted, or tied to a victim's pseudonym they may not read) keeps who did what to which record and when; its message and payload are withheld, and the flags say why. An entry of a search is withheld for any record the search found, not only for the one it names (recordRestricted). An entry about a sealed record, or of a search that found one, says to anybody but a custodian of records only who, when, from where and the kind of act: its recordType is \"Sealed record\", its actionType the category, it has no number, link or correlationId, and no recordType, actionType, recordNumber or correlationId finds it (one that names the record in its content alone is still found by the recordType and actionType it is filed under, and counts for the available* lists). Where a pseudonym is in force, a caller who may not see every victim's name gets every entry about a name record (the name, a file, photo, merge, possible duplicate or proposed update of it, protected or not) and every search or list of names with nameDetailsWithheld true, its message, payload and correlationId withheld, and no searchText, correlationId or identifier finds one; a name's recordNumber finds the entries that have it and none that lists it, the entry of a merge, a possible duplicate, a photo or a file does not say which name it is on, and a search or list of names shows no record and is found by no recordNumber. Entries only a protected name gets are not listed to that caller. The available* lists name the severities, record types and actions the caller's rows hold, for a picker, but no type or action that only a sealed record's rows have.",
+        "description": "Needs audit.read. The rows of the caller's agency, and the jurisdiction's rows that belong to no agency (changes to the shared name and location index, system work), as the Logs page lists them, newest first by default. Entries recording reads of the audit log itself (category AuditRead), what the trail's own protection found (Integrity: verifications, breaks, alerts and their acknowledgements) and changes to the audit settings are listed only for holders of audit.manage. A POST, so a session id, an address or a record number never travels in a URL; it changes nothing, and is itself recorded as an audit read. Filters, each optional and matched exactly: category (Change, Access for every row that is not a change, or one kind: View, Search, List, Print, Export, Report, Admin, Reference, Command for a refused or failed change, Authentication, Account, AuditRead, Integrity), outcome (Succeeded, Denied, Rejected, NotFound, Conflict, Cancelled, Failed), source (Web, Api, System), severity, recordType and actionType (the row's own), userId, from and to (instants, with their offset), sessionId (to follow a session from its sign-in), correlationId (one request: its access entry and the changes its save wrote) and clientAddress. recordNumber finds the rows about a record: those naming it and those listing it among the records a search returned, an export contained or a request named, so who viewed, searched for, printed or exported it is one search. A record listed in a row is matched only when the caller may see it in full, so no entry is found because it listed a restricted record. subjectRecordType (given only with recordNumber: Incident, Arrest, Citation, Name, Location, PropertyItem, Vehicle, ProtectionOrder, Warrant, or another type the log names) says which record the number is (an incident from an arrest of the same number). messageContains is text the entry's message contains, in any letter case (never its payload), and needs from and to at most 31 days apart, an hour more across a clock change (errors[\"Request.SearchText\"]). identifier with identifierKind (one of SocialSecurityNumber, DriversLicenseNumber, StateIdNumber, FbiNumber, MiscellaneousNumber, DateOfBirth, Phone, Email, PlateNumber, SerialNumber, CourtDocumentNumber, SearchTerm, OrganizationIdentifier; a date of birth as yyyy-MM-dd) finds the entries holding that identifier's token: the searches that asked for it, the records' details that held it, the reasons typed with it. For a caller from whom an entry's text can be withheld, the newest 500 matching entries are checked, by text or identifier: narrow from and to to reach older ones. The identifier travels only in this body; the entry this search writes holds its token, never the value. Each user may look up 10 different identifiers an hour by default (the agency's identifierLookupsPerHour, GET /audit/settings); the same identifier again within its hour (the next page, another filter) is not counted again. Past the limit the search is a 429 audit-lookup-limit with limit and retryAfterSeconds (and a Retry-After header), and is still recorded. page is from 1 (past the last, the last), pageSize from 1 to 200 (default 50), sort one of OccurredOnUtc, Severity, RecordType, ActionType, EventType, descending true by default. A value no entry can hold is a 400 under errors[\"Request.<Field>\"]. Each item says how the attempt ended (outcome), where it came from (source, clientAddress, sessionId) and its correlationId; a change's accessOutcome is the outcome of the access entry its request wrote, so a print's or export's \"prepared\" entry says whether the copy was handed over (Succeeded) or not. An entry about a record the caller may not see (restricted, deleted, or tied to a victim's pseudonym they may not read) keeps who did what to which record and when; its message and payload are withheld, and the flags say why. An entry of a search is withheld for any record the search found, not only for the one it names (recordRestricted). An entry about a sealed record, of a search that found one, or of somebody else's list or export that held one that was sealed by then (with every other entry of that request) or read of this log by the number of one, says to anybody but a custodian of records only who, when, from where and the kind of act: its recordType is \"Sealed record\", its actionType the category, it has no number, link or correlationId, and no recordType, actionType, recordNumber or correlationId finds it (one that names the record in its content alone is still found by the recordType and actionType it is filed under, and counts for the available* lists). Where a pseudonym is in force, a caller who may not see every victim's name gets every entry about a name record (the name, a file, photo, merge, possible duplicate or proposed update of it, protected or not) and every search or list of names with nameDetailsWithheld true, its message, payload and correlationId withheld, and no searchText, correlationId or identifier finds one; a name's recordNumber finds the entries that have it and none that lists it, the entry of a merge, a possible duplicate, a photo or a file does not say which name it is on, and a search or list of names shows no record and is found by no recordNumber. Entries only a protected name gets are not listed to that caller. No caller but a custodian is given their own entry of having opened a record since sealed or sealed then. The available* lists name the severities, record types and actions the caller's rows hold, for a picker, but no type or action that only a sealed record's rows have.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -75619,7 +75857,7 @@
         ]
       },
       "post": {
-        "description": "201 with the record; or with only { recordNumber } when your roles may create but not read it.",
+        "description": "201 with the record; or with only { recordNumber } when your roles may create but not read it. With checkMatches, a strong match in the index is a 409 (location.possible-duplicate) listing the matches, where the agency's LocationDuplicateOnCreate is Confirm: send again with each one's id in confirmedDifferentFrom, or use the location that is there.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -75771,6 +76009,40 @@
         ]
       }
     },
+    "/api/v1/locations/matches": {
+      "post": {
+        "description": "The parts of a location as far as they are typed, at least a street, a place name or coordinates. At most 20. A strong match has the same kind and the same address and unit, the same two streets in either order, or, for a named place, one of its names in the same city. The others only support: another unit of the building, another kind of place at the address, a point within 15 meters. excludeLocationId leaves out the location being edited. A deleted location, marked so, is listed only for users who may see deleted ones. A POST so that an address never travels in a URL. Nothing is created or changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindLocationMatchesQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LocationMatchDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Search before create: the locations that may be the one described, best first, with what matched",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
     "/api/v1/locations/search": {
       "post": {
         "description": "The filters, limits and answer of GET /locations, and more filters, which only this takes. kind is a kind of location. streetNumberFrom and streetNumberTo are a range of street numbers, both included, on the street in addressContains, which then matches the street alone; a street number counts by the digits it begins with, so \"1234-1240\" is 1234, \"91-1030\" is 91 and \"N54W16164\" is in no range. crossStreetContains finds the intersections with that street. placeName matches any of a place's names. nearLatitude, nearLongitude and radiusMeters (10 to 5000), given together, find the locations with a point that near, nearest first unless sort says otherwise. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
@@ -75862,7 +76134,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field in the body; a field left out is cleared.",
+        "description": "Replaces every field in the body; a field left out is cleared. With checkMatches, a save that changes the kind or the address, or gives a named place a new name, meets the duplicate check as a create does (409 location.possible-duplicate).",
         "parameters": [
           {
             "in": "path",

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
@@ -13,7 +14,8 @@ namespace Modules.Records.Application.Vehicles;
 /// entry on the vehicle (latest effective date, then latest recorded), not removed, has a listed status. Only the
 /// status and the agency's name leave this class: never the entry's date, report, remarks or who recorded it. The
 /// viewer's own agency is never named here (its entries are its own to read in the history), and an agency that lists
-/// nothing never is. The stolen check of record stays the NCIC and state files.
+/// nothing never is. An entry learned from a report that a court sealed is passed over (roadmap 1.20; 3.3 D25), whoever looks: a seal
+/// is closed to every other agency. The stolen check of record stays the NCIC and state files.
 /// </summary>
 internal static class VehicleStatusNotices
 {
@@ -58,9 +60,11 @@ internal static class VehicleStatusNotices
 
         // Their entries on these vehicles. The agency filter is lifted for this one question; nothing but the agency, the
         // status and the vehicle leaves the query.
+        var sealedRecords = SealedRecords.Ids(db);
         var entries = await db.VehicleStatusEntries.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.Agency])
-            .Where(e => vehicleIds.Contains(e.VehicleId) && agencies.Contains(e.AgencyId) && e.RemovedAtUtc == null)
+            .Where(e => vehicleIds.Contains(e.VehicleId) && agencies.Contains(e.AgencyId) && e.RemovedAtUtc == null
+                        && (e.SourceOwnerId == null || !sealedRecords.Contains(e.SourceOwnerId.Value)))
             .Select(e => new { e.VehicleId, e.AgencyId, e.StatusId, e.EffectiveDate, e.RecordedAtUtc })
             .ToListAsync(cancellationToken);
         if (entries.Count == 0)

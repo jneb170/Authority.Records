@@ -345,6 +345,14 @@ public static class ConfigurationKeys
     public const string LocationRequiredFields = "LocationRequiredFields";
 
     /// <summary>
+    /// What creating a location does when one in the index is a strong match (roadmap 1.12, D12: the same address, the same two streets, or
+    /// a named place's name in the same city), or saving one so that it becomes a match. One of <see cref="LocationDuplicateOnCreateModes"/>:
+    /// "Confirm" (default) saves only once the user has said that it is a different place; "Advise" saves, and the screen shows the matches.
+    /// Asked only of a caller that says it can answer (<c>CheckMatches</c>).
+    /// </summary>
+    public const string LocationDuplicateOnCreate = "LocationDuplicateOnCreate";
+
+    /// <summary>
     /// How many months after its last review (or after it was recorded, when never reviewed) an organization's contact is
     /// shown as due for review (roadmap 1.13, D13, owner decision 7): a whole number from 0 to
     /// <see cref="MaxOrganizationContactReviewMonths"/>, 0 for never. A due contact is shown, never hidden. Worked out with the

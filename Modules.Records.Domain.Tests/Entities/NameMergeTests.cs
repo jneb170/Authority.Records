@@ -50,6 +50,11 @@ public sealed class NameMergeTests
         Assert.Equal(survivor.Id, merge.SurvivorNameId);
         Assert.Equal(retired.Id, merge.RetiredNameId);
         Assert.Equal("SAME_SID", merge.EvidenceCodes);
+
+        // A court order removed a detail one of the names had (roadmap 1.20): why they were merged is kept in the reviewer's words alone.
+        var events = merge.DomainEvents.Count;
+        merge.ForgetEvidence();
+        Assert.Equal((string.Empty, "Same SID and date of birth", events), (merge.EvidenceCodes, merge.Reason, merge.DomainEvents.Count));
     }
 
     [Fact]

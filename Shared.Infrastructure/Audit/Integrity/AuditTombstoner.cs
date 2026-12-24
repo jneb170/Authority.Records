@@ -284,12 +284,14 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
             // Their name can have been typed into a search that found no more of them than the record they were on.
             var foundIt = Finds.Contains(row.ActionType) && _request.WithWhatWasAsked && row.Payload != NothingAsked ? ofChanged : null;
 
+            // The mark of a sealed record goes with that record, and is nothing the entry listed (AuditSubjects.SealedRecord).
+            var listed = subjects.Where(s => s.RecordType != AuditSubjects.SealedRecord).ToList();
             // An entry about it loses all it says, and so does one of which nothing it listed is left. One that lists others too has the first on the
             // row itself and loses that one; how many were found is not the record's, and what was asked for can be, when it was a name. The words of
             // a file that failed its check are the file's, though the record it is on is listed with it.
             var isLast = lost.Count > 0 && (own is not null || row.AggregateId == Guid.Empty)
-                && subjects.Except(lost.Select(l => l.Subject)).All(s => s.RecordId is null && s.RecordNumber is null);
-            var isAbout = text is not null || (own is not null && (subjects.Count == 0 || row.Category == AuditCategories.Integrity))
+                && listed.Except(lost.Select(l => l.Subject)).All(s => s.RecordId is null && s.RecordNumber is null);
+            var isAbout = text is not null || (own is not null && (listed.Count == 0 || row.Category == AuditCategories.Integrity))
                 || (stamped is not null && own is null) || isLast;
             var isAsked = foundIt is not null || (lost.Count > 0 && _request.WithWhatWasAsked && row.Payload != NothingAsked);
             var numbers = lost.Select(l => l.Subject.RecordNumber).Append(own is null ? null : row.RecordNumber).OfType<long>().ToHashSet();

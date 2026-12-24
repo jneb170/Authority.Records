@@ -460,12 +460,11 @@ open for the owner. It goes when the last 4.11 packet does.
 ### 1.12 Location index upgrade
 
 Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.
-Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 December: `Documents/rulings/1.12.md`). The `Location` factory (#865), PRs 2, 3 and 4a are built; the constructor is `internal`, so a location is created through `LocationFactory` only.
+Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 December: `Documents/rulings/1.12.md`). The `Location` factory (#865) and PRs 2 to 4 are built; the constructor is `internal`, so a location is created through `LocationFactory` only.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.12-pr4](1.12-pr4.md) | PR 4b: matching | M | Opus `xhigh` |  | nothing unmerged (PR 4a is built) |
-| [1.12-pr5](1.12-pr5.md) | the geofile | L | Opus `xhigh` | proposed | 1.12 PR 4b |
+| [1.12-pr5](1.12-pr5.md) | the geofile | L | Opus `xhigh` | proposed | nothing unmerged (PR 4 is built) |
 | [1.12-pr6](1.12-pr6.md) | areas on reports | L | Opus `xhigh` | proposed | 1.12 PR 5 |
 | [1.12-pr7](1.12-pr7.md) | premise hazard notes and the review queue | L | Opus `xhigh` | proposed | 1.12 PR 5 (after 6 in the Progress order) |
 | [1.12-pr8](1.12-pr8.md) | the React location screens | L | Opus `high` | proposed | 1.12 PR 4 to 7 |

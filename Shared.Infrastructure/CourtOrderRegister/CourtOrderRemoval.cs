@@ -112,6 +112,7 @@ internal sealed partial class CourtOrderRemoval(
             _survivors = await WithCasesAsync(SurvivorsOf(neighbours.Concat(_changedByText.Select(c => (c.Key.Table, c.Key.Id, c.Value)))
                 .Concat(_rowsCleared.Where(r => r.Value.Table == "Narratives").Select(r => (r.Value.Table, r.Key, r.Value.Line)))
                 .Concat(NamesOfIdentities()).ToList()), cancellationToken);
+            _survivors = _survivors with { NamesThatLostADetail = await NamesThatLostADetailAsync(cancellationToken) };
             await CourtOrderGather.TakeMessagesAsync(_tables, _taken,
                 _changedByText.Select(c => (c.Key.Id, Line: c.Value)).Concat(_rowsCleared.Select(r => (Id: r.Key, r.Value.Line)))
                     .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Line), cancellationToken);
@@ -437,6 +438,30 @@ internal sealed partial class CourtOrderRemoval(
                 : _casesCleared.TryGetValue(l.RecordId, out var of) ? of.People : new HashSet<Guid>())
             .Concat(_moves.Values.Where(m => m.Line == l.Id).Select(m => m.To)).Concat(SubstituteOn(l.Id) is { } to ? [to] : [])
             .Select(name => ("Names", name, l.Id))).Where(n => !_taken.Has("Names", n.Item2));
+
+    /// <summary>
+    /// The names that stay and had one of the removed details that the duplicate scan matches on, and those that had it before a merge moved
+    /// it, or after one that was undone.
+    /// </summary>
+    private async Task<IReadOnlyCollection<Guid>> NamesThatLostADetailAsync(CancellationToken cancellationToken)
+    {
+        var names = new HashSet<Guid>();
+        var details = new List<Guid>();
+        foreach (var table in new[] { "NameAliases", "NameAdditionalDatesOfBirth", "NameIdentifiers", "NameAddresses" })
+        {
+            var ids = _taken.Ids(table);
+            details.AddRange(ids);
+            foreach (var row in await _tables.SelectAsync(_tables[table], "Id", ids, ["NameId"], cancellationToken))
+                names.Add(CourtOrderTables.ToGuid(row[^1]));
+        }
+        if (details.Count > 0)
+            foreach (var merge in await db.NameMerges.IgnoreQueryFilters().AsNoTracking()
+                         .Where(m => m.Entries.Any(e => e.ItemId != null && details.Contains(e.ItemId.Value)))
+                         .Select(m => new { m.SurvivorNameId, m.RetiredNameId }).ToListAsync(cancellationToken))
+                names.UnionWith([merge.SurvivorNameId, merge.RetiredNameId]);
+        names.RemoveWhere(id => _taken.Has("Names", id));
+        return names;
+    }
 
     /// <summary>The cases of a surviving incident with it: a case's read model says the start of the incident's description.</summary>
     private async Task<CourtOrderSurvivors> WithCasesAsync(CourtOrderSurvivors survivors, CancellationToken cancellationToken)

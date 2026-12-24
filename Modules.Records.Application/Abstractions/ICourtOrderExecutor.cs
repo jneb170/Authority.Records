@@ -134,6 +134,12 @@ public sealed record CourtOrderSurvivors(
     /// <summary>The entries of a person on a record that took another's place there (D17): new rows, that no event tells of.</summary>
     public IReadOnlyCollection<Guid> NameInvolvements { get; init; } = [];
 
+    /// <summary>
+    /// The names that stay and lost a detail the duplicate scan matches on (3.3 D18), and those it was on before a merge moved it: what the
+    /// duplicate queue and the merges say of them may rest on it.
+    /// </summary>
+    public IReadOnlyCollection<Guid> NamesThatLostADetail { get; init; } = [];
+
     /// <summary>An arrest or a citation that stays has another arrestee, so what it reports to the state is checked again (D24).</summary>
     public bool HasAnotherArrestee { get; init; }
 }

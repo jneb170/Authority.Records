@@ -10,6 +10,7 @@ using Modules.Records.Application.Locations.Commands.RenewLocationLock;
 using Modules.Records.Application.Locations.Commands.RestoreLocation;
 using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
+using Modules.Records.Application.Locations.Queries.FindLocationMatches;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Locations.Queries.GetLocationMapSettings;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
@@ -44,6 +45,13 @@ public static class LocationApiEndpoints
                 + $"nearLatitude, nearLongitude and radiusMeters ({GetLocationsPageQueryValidator.MinRadiusMeters} to "
                 + $"{GetLocationsPageQueryValidator.MaxRadiusMeters}), given together, find the locations with a point that near, nearest first unless sort says "
                 + "otherwise. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.");
+        locations.MapPost("/matches", (FindLocationMatchesQuery query, ISender sender, CancellationToken ct) => sender.Send(query, ct))
+            .WithSummary("Search before create: the locations that may be the one described, best first, with what matched")
+            .WithDescription("The parts of a location as far as they are typed, at least a street, a place name or coordinates. At most 20. A strong match has the "
+                + "same kind and the same address and unit, the same two streets in either order, or, for a named place, one of its names in the same "
+                + "city. The others only support: another unit of the building, another kind of place at the address, a point within 15 meters. "
+                + "excludeLocationId leaves out the location being edited. A deleted location, marked so, is listed only for users who may see deleted "
+                + "ones. A POST so that an address never travels in a URL. Nothing is created or changed.");
         locations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<LocationDto>()
             .WithSummary("One location");
         locations.MapGet("/{id:guid}/organizations", GetOrganizationsAsync).Produces<PagedResult<LocationOrganizationDto>>()
@@ -60,10 +68,13 @@ public static class LocationApiEndpoints
             .WithSummary("One location, by its record number (the number in the Locations pages' addresses)");
         locations.MapPost("/", CreateAsync).Produces<LocationDto>(StatusCodes.Status201Created)
             .WithSummary("Create a location")
-            .WithDescription("201 with the record; or with only { recordNumber } when your roles may create but not read it.");
+            .WithDescription("201 with the record; or with only { recordNumber } when your roles may create but not read it. With checkMatches, a strong match "
+                + "in the index is a 409 (location.possible-duplicate) listing the matches, where the agency's LocationDuplicateOnCreate is Confirm: "
+                + "send again with each one's id in confirmedDifferentFrom, or use the location that is there.");
         locations.MapPut("/{id:guid}", SaveAsync).Produces<LocationDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the location's details (requires the lock while someone else may hold it)")
-            .WithDescription("Replaces every field in the body; a field left out is cleared.");
+            .WithDescription("Replaces every field in the body; a field left out is cleared. With checkMatches, a save that changes the kind or the "
+                + "address, or gives a named place a new name, meets the duplicate check as a create does (409 location.possible-duplicate).");
         locations.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the location (it can be restored)");
         locations.MapPost("/{id:guid}/restore", RestoreAsync).Produces<LocationDto>().Produces(StatusCodes.Status204NoContent)
