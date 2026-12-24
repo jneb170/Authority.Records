@@ -86,3 +86,61 @@ public static class LocationVerificationStatuses
 
     public static readonly IReadOnlyList<string> All = [Unverified, Verified];
 }
+
+/// <summary>
+/// Where a location's point came from (roadmap 1.12, D4). A fixed code, not the CoordinateSource picklist: what must be replaced if
+/// a geocoder's terms do not allow keeping its points is told by it, and so is what a person should look at.
+/// </summary>
+public static class CoordinateSources
+{
+    /// <summary>A geocoder found it from an address.</summary>
+    public const string Geocoder = "Geocoder";
+
+    /// <summary>A device's own position.</summary>
+    public const string Gps = "Gps";
+
+    /// <summary>A person put or moved a pin on a map.</summary>
+    public const string MapPin = "MapPin";
+
+    /// <summary>A person typed the numbers.</summary>
+    public const string Typed = "Typed";
+
+    /// <summary>The caller did not say. An older form fills its point from a geocoder too, so it can be one's.</summary>
+    public const string Unspecified = "Unspecified";
+
+    /// <summary>
+    /// Read from the text recorded before the numbers (<c>LocationCoordinatesBackfill</c>). No caller can give it to a point: it stays
+    /// with the point it was given to.
+    /// </summary>
+    public const string Legacy = "Legacy";
+
+    public static readonly IReadOnlyList<string> All = [Geocoder, Gps, MapPin, Typed, Unspecified, Legacy];
+
+    /// <summary>What a caller may say of a new point.</summary>
+    public static readonly IReadOnlyList<string> Given = [Geocoder, Gps, MapPin, Typed, Unspecified];
+
+    /// <summary>The value as stored, matched without regard to case, or null when it is not a source.</summary>
+    public static string? Find(string? value) =>
+        All.FirstOrDefault(s => string.Equals(s, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>What a geocoder said of its own match (roadmap 1.12, D4), from the best to the least.</summary>
+public static class GeocodeQualities
+{
+    /// <summary>The building itself.</summary>
+    public const string Rooftop = "Rooftop";
+
+    /// <summary>Between two known addresses on the street.</summary>
+    public const string Interpolated = "Interpolated";
+
+    /// <summary>The middle of a street or an area.</summary>
+    public const string Center = "Center";
+
+    public const string Approximate = "Approximate";
+
+    public static readonly IReadOnlyList<string> All = [Rooftop, Interpolated, Center, Approximate];
+
+    /// <summary>The value as stored, matched without regard to case, or null when it is not one.</summary>
+    public static string? Find(string? value) =>
+        All.FirstOrDefault(q => string.Equals(q, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+}

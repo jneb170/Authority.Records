@@ -148,6 +148,60 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal("location.kind-not-address", Problem.Code(refused));
     }
 
+    // ---- The point (roadmap 1.12 PR 3, D4, D10) ----
+
+    [Fact]
+    public async Task ThePoint_IsSentAndReadAsNumbers_AndTheOlderFormsTextIsReadIntoThem()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var street = Unique("Maple");
+        var created = await client.PostAsync("/api/v1/locations", new
+        {
+            kind = "Address", streetAddress = street, city = "Plano", latitude = 33.0198, longitude = -96.69890049, coordinateSource = "Geocoder", geocodeQuality = "Rooftop",
+        });
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var location = await created.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        var id = location.GetProperty("id").GetGuid();
+        Assert.Equal((33.0198, -96.6989, "Geocoder", "33.0198,-96.6989"), Point(location));
+        Assert.Equal(("Rooftop", false), (location.GetProperty("geocodeQuality").GetString(), location.GetProperty("coordinatesUnreadable").GetBoolean()));
+
+        async Task<JsonElement> SavedAsync(object body)
+        {
+            var response = await client.SaveAsync($"/api/v1/locations/{id}", body);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            return await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        }
+
+        // The form that knows only the text: sent back it changes nothing, and new text is the new point.
+        Assert.Equal((33.0198, -96.6989, "Geocoder", "33.0198,-96.6989"), Point(await SavedAsync(new { streetAddress = street, city = "Plano", coordinates = "33.0198,-96.6989" })));
+        Assert.Equal((32.7767, -96.797, "Unspecified", "32.7767,-96.797"), Point(await SavedAsync(new { streetAddress = street, city = "Plano", coordinates = "32.7767, -96.797" })));
+        var unreadable = await Problem.ReadAsync(
+            await client.SaveAsync($"/api/v1/locations/{id}", new { streetAddress = street, city = "Plano", coordinates = "by the bridge" }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("location.coordinates-unreadable", Problem.Code(unreadable));
+        Assert.Equal("location.coordinates-unreadable", Problem.Code(await Problem.ReadAsync(
+            await client.PostAsync("/api/v1/locations", new { streetAddress = street, city = "Plano", coordinates = "0,0" }), HttpStatusCode.UnprocessableEntity)));
+
+        // The numbers without the kind would be dropped, so the save says what it needs; the text with the kind alone would be too.
+        foreach (var (body, field) in new (object, string)[]
+                 {
+                     (new { streetAddress = street, city = "Plano", latitude = 33.0198, longitude = -96.6989 }, "Kind"),
+                     (new { kind = "Address", streetAddress = street, city = "Plano", coordinates = "33.0198, -96.6989" }, "Coordinates"),
+                     (new { kind = "Address", streetAddress = street, city = "Plano", latitude = 33.0198 }, "Longitude"),
+                 })
+        {
+            var problem = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/locations/{id}", body), HttpStatusCode.BadRequest);
+            Assert.Equal([field], problem.GetProperty("errors").EnumerateObject().Select(e => e.Name));
+        }
+
+        var cleared = await SavedAsync(new { kind = "Address", streetAddress = street, city = "Plano" });
+        foreach (var name in new[] { "latitude", "longitude", "coordinateSource", "coordinates" })
+            Assert.Equal(JsonValueKind.Null, cleared.GetProperty(name).ValueKind);
+
+        static (double, double, string?, string?) Point(JsonElement l) =>
+            (l.GetProperty("latitude").GetDouble(), l.GetProperty("longitude").GetDouble(), l.GetProperty("coordinateSource").GetString(), l.GetProperty("coordinates").GetString());
+    }
+
     [Fact]
     public async Task AKindThatLacksWhatItNeeds_Returns400NamingTheField()
     {
@@ -160,6 +214,7 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
                      (new { kind = "NamedPlace", city = "Plano" }, "PlaceNames"),
                      (new { kind = "DescribedPlace", city = "Plano" }, "PlaceDescription"),
                      (new { kind = "CoordinatesOnly", coordinates = "95,10" }, "Coordinates"),
+                     (new { kind = "CoordinatesOnly", latitude = 95, longitude = 10 }, "Latitude"),
                      (new { kind = "Corner", streetAddress = "15th", city = "Plano" }, "Kind"),
                  })
         {

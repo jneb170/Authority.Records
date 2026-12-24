@@ -3,6 +3,7 @@ import {
   locationLabels,
   locationServerFields,
   locationValues,
+  coordinatesHint,
   parseCoordinates,
   toLocationRequest,
   toUpdateLocationRequest,
@@ -121,8 +122,20 @@ describe('location form', () => {
 
   it('sends neither the kind nor any field it does not show, so the server keeps them (1.12 PR 2)', () => {
     // A location another client gave a county and a second name: a body with `kind` would replace the whole of it.
-    const latest = { ...stored, kind: 'Address', county: 'Collin', unitType: 'STE', placeNames: ['City Hall', 'The Annex'], floors: 3 };
-    const save = toUpdateLocationRequest({ ...locationValues(latest), comments: 'Call first' }, latest, () => true, null);
+    const latest = {
+      ...stored,
+      kind: 'Address',
+      county: 'Collin',
+      unitType: 'STE',
+      placeNames: ['City Hall', 'The Annex'],
+      floors: 3,
+    };
+    const save = toUpdateLocationRequest(
+      { ...locationValues(latest), comments: 'Call first' },
+      latest,
+      () => true,
+      null,
+    );
     const create = toLocationRequest({ ...locationValues(), streetAddress: 'Main', city: 'Plano' });
     for (const body of [save, create]) {
       expect(Object.keys(body)).toEqual(expect.arrayContaining(['streetAddress', 'commonPlaceName']));
@@ -172,9 +185,20 @@ describe('coordinates', () => {
   it('reads "latitude, longitude" in range and nothing else', () => {
     expect(parseCoordinates('33.0198, -96.6989')).toEqual({ lat: 33.0198, lng: -96.6989 });
     expect(parseCoordinates('33,-96')).toEqual({ lat: 33, lng: -96 });
+    expect(parseCoordinates('+33.0198, -96.')).toEqual({ lat: 33.0198, lng: -96 });
     expect(parseCoordinates('91, 0')).toBeNull();
     expect(parseCoordinates('behind the grain elevator')).toBeNull();
     expect(parseCoordinates('')).toBeNull();
     expect(parseCoordinates(null)).toBeNull();
+  });
+
+  it('has a hint for whatever the server would refuse, and none for a point', () => {
+    for (const taken of ['', '  ', '33.0198, -96.6989', '13.444, 144.794', '-14.271, -170.132', '0, -96.6989'])
+      expect(coordinatesHint(taken), taken).toBeUndefined();
+    expect(coordinatesHint('behind the grain elevator')).toMatch(/does not read/);
+    expect(coordinatesHint('-96.6989, 33.0198')).toMatch(/does not read/);
+    expect(coordinatesHint('-84.388, 33.749')).toMatch(/look swapped/);
+    expect(coordinatesHint('0, 0')).toMatch(/no position/);
+    expect(coordinatesHint('0.0000001, -0.0')).toMatch(/no position/);
   });
 });

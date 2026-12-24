@@ -40,6 +40,27 @@ public sealed record LocationContent
     public Guid? StateId { get; init; }
     public Guid? CountryId { get; init; }
     public string? Zip { get; init; }
+
+    /// <summary>
+    /// The point in decimal degrees, with <see cref="Longitude"/>: both or neither, kept to six decimals (<see cref="GeoCoordinates"/>).
+    /// </summary>
+    public double? Latitude { get; init; }
+
+    public double? Longitude { get; init; }
+
+    /// <summary>One of <see cref="CoordinateSources"/>. Null is a caller that does not say.</summary>
+    public string? CoordinateSource { get; init; }
+
+    /// <summary>How far off the point can be, in whole meters: what a GPS says of its own position.</summary>
+    public int? CoordinateAccuracyMeters { get; init; }
+
+    /// <summary>One of <see cref="GeocodeQualities"/>.</summary>
+    public string? GeocodeQuality { get; init; }
+
+    /// <summary>
+    /// The coordinates as text, from a caller that does not send the numbers. A new location's point is read from it
+    /// (<see cref="WithPointRead"/>); <see cref="Location.Save"/> does not read it.
+    /// </summary>
     public string? Coordinates { get; init; }
 
     /// <summary>Where it is, in words, for a place with no address.</summary>
@@ -73,6 +94,10 @@ public sealed record LocationContent
         City = Text(City) ?? string.Empty,
         County = Text(County),
         Zip = Text(Zip),
+        Latitude = Latitude is { } latitude && double.IsFinite(latitude) ? GeoCoordinates.Round(latitude) : Latitude,
+        Longitude = Longitude is { } longitude && double.IsFinite(longitude) ? GeoCoordinates.Round(longitude) : Longitude,
+        CoordinateSource = CoordinateSources.Find(CoordinateSource) ?? Text(CoordinateSource),
+        GeocodeQuality = GeocodeQualities.Find(GeocodeQuality) ?? Text(GeocodeQuality),
         Coordinates = Text(Coordinates),
         PlaceDescription = Text(PlaceDescription),
         PlaceNames = PlaceNames.Select(Text).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
@@ -80,6 +105,15 @@ public sealed record LocationContent
         Comments = Text(Comments),
         Address = Text(Address),
     };
+
+    /// <summary>
+    /// The content with its point read from <see cref="Coordinates"/> where the caller gave no numbers. Text that is no point is left
+    /// for the location to refuse.
+    /// </summary>
+    public LocationContent WithPointRead() =>
+        Latitude is null && Longitude is null && GeoCoordinates.TryReadPoint(Coordinates, out var latitude, out var longitude)
+            ? this with { Latitude = latitude, Longitude = longitude }
+            : this;
 
     private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
