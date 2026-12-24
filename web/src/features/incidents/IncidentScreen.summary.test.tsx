@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   denied: [] as string[],
   startEditing: vi.fn(),
   answers: {} as Record<string, unknown>,
+  asked: new Set<string>(),
 }));
 
 vi.mock('@tanstack/react-router', () => ({
@@ -58,6 +59,7 @@ vi.mock('../pins/PinButton', () => ({ PinButton: () => null }));
 const answer = vi.hoisted(() => (name: string) => () => ({
   queryKey: ['test', name],
   queryFn: () => {
+    state.asked.add(name);
     const data = state.answers[name];
     if (data === undefined) return new Promise(() => {});
     return data instanceof Error ? Promise.reject(data) : Promise.resolve(data);
@@ -111,13 +113,21 @@ vi.mock('./PeopleSection', () => part('PeopleSection'));
 vi.mock('../property/IncidentPropertySection', () => part('IncidentPropertySection'));
 vi.mock('../vehicles/IncidentVehiclesSection', () => part('IncidentVehiclesSection'));
 vi.mock('../../components/AttachmentsSection', () => part('AttachmentsSection'));
+vi.mock('./review/ReviewSlot', () => ({
+  ReviewSlot: ({ onStep }: { onStep?: () => void }) => (
+    <section aria-label="The review">
+      <button type="button" onClick={onStep}>
+        Approve
+      </button>
+    </section>
+  ),
+}));
 vi.mock('../../components/NarrativesSection', () => ({
   NarrativesSection: () => <input id="new-narrative-title" aria-label="Title" />,
 }));
 
 for (const [path, name] of [
   ['../../components/RestrictionsPanel', 'RestrictionsPanel'],
-  ['./review/ReviewSlot', 'ReviewSlot'],
   ['./review/ReopenRequestSlot', 'ReopenRequestSlot'],
   ['./nibrs/NibrsSection', 'NibrsSection'],
   ['./LifecycleBar', 'LifecycleBar'],
@@ -132,6 +142,7 @@ for (const [path, name] of [
 }
 
 const { IncidentScreen } = await import('./IncidentScreen');
+const { incidentKeys } = await import('./api');
 
 const id = '11111111-1111-4111-8111-111111111111';
 const incident = (over: object = {}) => ({
@@ -169,6 +180,7 @@ const victim = (snapshot: object | null, over: object = {}) => ({
 beforeEach(() => {
   state.mode = 'view';
   state.denied = [];
+  state.asked.clear();
   state.startEditing.mockReset().mockResolvedValue(false);
   state.answers = {
     incident: incident(),
@@ -190,8 +202,9 @@ afterEach(() => {
   window.location.hash = '';
 });
 
+let client: QueryClient;
 async function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const screenOf = () => (
     <QueryClientProvider client={client}>
       <IncidentScreen id={id} />
@@ -248,9 +261,48 @@ describe('the incident’s header', () => {
     state.denied = ['records.read', 'property.read', 'arrest.read', 'arrest.write', 'charge.read'];
     const { card } = await mount();
     expect(header()).toHaveTextContent('Your role cannot read names');
+    for (const read of ['persons', 'narratives', 'attachments', 'digitalEvidence', 'property', 'arrests', 'charges'])
+      expect(state.asked).not.toContain(read);
     expect(header()).not.toHaveTextContent(/listed|none/i);
     for (const words of [/person|people/i, /propert/i, /arrest/i, /file|attachment/i, /recording/i])
       expect(card).not.toHaveTextContent(words);
+  });
+});
+
+describe('the review', () => {
+  const approved = { ...review, reviewStatus: 'Approved', approvalRequired: true };
+  const place = () =>
+    header().compareDocumentPosition(screen.getByRole('region', { name: 'The review' })) &
+    Node.DOCUMENT_POSITION_FOLLOWING
+      ? 'below'
+      : 'above';
+  const settled = async () => {
+    state.answers['incident'] = incident({ reviewStatus: 'Approved' });
+    state.answers['review'] = approved;
+    const mounted = await mount();
+    await waitFor(() => expect(place()).toBe('below'));
+    return mounted;
+  };
+
+  it('stands below the four cells once it is an approval with nothing left to do, and above them while editing', async () => {
+    const { again } = await settled();
+    state.mode = 'editing';
+    again();
+    expect(place()).toBe('above');
+  });
+
+  it('keeps its place when a step is taken in it, so what it then says is not lost', async () => {
+    state.answers['review'] = { ...approved, reviewStatus: 'Pending', actions: { canApprove: true } };
+    await mount();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Not on this report' })).toBeInTheDocument());
+    const slot = screen.getByRole('region', { name: 'The review' });
+    expect(place()).toBe('above');
+    state.answers['review'] = approved;
+    await userEvent.click(within(slot).getByRole('button', { name: 'Approve' }));
+    await act(() => client.invalidateQueries({ queryKey: ['test', 'review'] }));
+    expect(client.getQueryData(['test', 'review'])).toEqual(approved);
+    expect(screen.getByRole('region', { name: 'The review' })).toBe(slot);
+    expect(place()).toBe('above');
   });
 });
 
@@ -318,6 +370,52 @@ describe('the parts that are not on the report', () => {
     expect(heading('Narratives')).toBeNull();
   });
 
+  describe('on an approved report', () => {
+    beforeEach(() => {
+      state.answers['incident'] = incident({ reviewStatus: 'Approved' });
+      state.answers['review'] = { ...review, reviewStatus: 'Approved', actions: { modifyNeedsAmendment: true } };
+      state.startEditing.mockImplementation(async () => {
+        state.mode = 'editing';
+        return true;
+      });
+    });
+    const askedWhy = async (card: HTMLElement) => {
+      await userEvent.click(await within(card).findByRole('button', { name: 'Add person' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(state.startEditing).not.toHaveBeenCalled();
+      return dialog;
+    };
+
+    it('ask why first, then show the form', async () => {
+      const { card, again } = await mount();
+      const dialog = await askedWhy(card);
+      await userEvent.type(within(dialog).getByRole('textbox'), 'A witness called back.');
+      await userEvent.click(within(dialog).getAllByRole('button').at(-1) as HTMLElement);
+      await waitFor(() => expect(state.startEditing).toHaveBeenCalledOnce());
+      again();
+      expect(await screen.findByRole('button', { name: 'PeopleSection, adding' })).toBeInTheDocument();
+    });
+
+    it('open nothing at a later Modify when the question was cancelled', async () => {
+      const { card, again } = await mount();
+      const dialog = await askedWhy(card);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      state.mode = 'editing';
+      again();
+      await act(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(undefined)))));
+      expect(heading('People')).toBeNull();
+    });
+  });
+
+  it('offer a supplement beside the report’s narrative, which needs no Modify', async () => {
+    state.answers['review'] = { ...review, actions: { canWriteSupplement: true } };
+    const { card } = await mount();
+    await userEvent.click(await within(card).findByRole('button', { name: 'Write a supplement' }));
+    expect(state.startEditing).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveFocus());
+  });
+
   it('are plain words to a user who may not add them', async () => {
     state.denied = ['records.write', 'incident.write', 'arrest.write', 'citation.write'];
     const { card } = await mount();
@@ -340,9 +438,19 @@ describe('the parts that are not on the report', () => {
     expect(screen.getByRole('textbox', { name: 'Title' })).toBeInTheDocument();
   });
 
+  it('take the readiness link to the line of a required description, which has no field while viewing', async () => {
+    state.answers['incident'] = incident({ status: 'Draft' });
+    state.answers['readiness'] = { isComplete: false, missing: ['Description'], missingText: 'a description' };
+    await mount();
+    await userEvent.click(await screen.findByRole('link', { name: /description/i }));
+    expect(heading('Description')).toHaveFocus();
+  });
+
   it('leave a deleted report as it was', async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     state.answers['incident'] = incident({ isDeleted: true });
+    // Under the screen's own key, which is what the parts look at before they ask.
+    client.setQueryData(incidentKeys.detail(id), state.answers['incident']);
     render(
       <QueryClientProvider client={client}>
         <IncidentScreen id={id} />
@@ -351,5 +459,7 @@ describe('the parts that are not on the report', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Narratives' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Not on this report' })).toBeNull();
     expect(header()).not.toHaveTextContent('Who');
+    for (const read of ['persons', 'nibrs', 'narratives', 'attachments', 'digitalEvidence', 'arrests', 'citations'])
+      expect(state.asked).not.toContain(read);
   });
 });

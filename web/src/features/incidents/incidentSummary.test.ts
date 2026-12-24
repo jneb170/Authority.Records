@@ -183,6 +183,24 @@ describe('who', () => {
     expect(victimsOf(persons.data, reported.data).map((v) => v.name)).toEqual(['Lee, Ann', 'Roe, Bo']);
   });
 
+  it('takes a NIBRS victim whom People has in another role, by the text of their own row', () => {
+    const persons = people([person('ReportingParty', 'Lee, Ann', { nameId: 'n-1' })]);
+    const reported = nibrs({ victims: [victim('I', 'LEE, ANN', 'n-1')] });
+    expect(cell('Who', { persons, nibrs: reported })).toEqual(['Lee, Ann', 'Victim', 'No suspect listed']);
+  });
+
+  it('never says there is no victim when the NIBRS part has one with no name record', () => {
+    const hidden = person('Witness', '[A.B.]', { nameWithheld: true, pseudonym: 'A.B.', nameId: null });
+    const reported = nibrs({ victims: [victim('I', 'A.B.', null)] });
+    expect(cell('Who', { persons: people([hidden]), nibrs: reported })).toEqual([
+      'A.B.',
+      'Victim',
+      'No suspect listed',
+    ]);
+    const unnamed = nibrs({ victims: [victim('U', null, null), victim('I', null, null)] });
+    expect(cell('Who', { nibrs: unnamed })).toEqual(['Not named', 'Not named', 'Victims', 'No suspect listed']);
+  });
+
   it('falls back on the reporting party, and never calls an agency’s own role a victim', () => {
     const persons = people([person('Complainant', 'Own, Role'), person('ReportingParty', 'Lee, Ann')]);
     expect(cell('Who', { persons })).toEqual(['Lee, Ann', 'Reporting party', 'No suspect listed']);
@@ -223,7 +241,7 @@ describe('who', () => {
     expect(cell('Who', { nibrs: loading })).toBe('loading');
     expect(cell('Who', { persons: failed })).toEqual(['Could not be read']);
     expect(cell('Who', { persons: notAllowed })).toEqual(['Your role cannot read names']);
-    expect(cell('Who', { nibrs: failed })).toContain('Victims in the NIBRS part could not be read');
+    expect(cell('Who', { nibrs: failed })).toEqual(['Not known', 'Victims in the NIBRS part could not be read']);
     expect(cell('Who', { persons: notRead, nibrs: notRead })).toBeUndefined();
   });
 });
@@ -262,6 +280,22 @@ describe('what', () => {
     expect(cell('What', { property: loading })).toBe('loading');
     expect(cell('What', { charges: loading })).toBe('loading');
     expect(cell('What', { charges: read([]) })).toEqual(['Nothing listed yet']);
+    expect(cell('What', { charges: read([charge('NO LEVEL', null)]) })).toEqual(['Offense level not listed']);
+  });
+
+  it('says "Nothing listed yet" only when the property and the vehicles were read and have nothing', () => {
+    const charges = read([]);
+    const evidence = read([item(1, 'EVIDENCE')] as never);
+    const vehicles = read({ vehicles: [{ roleLabel: 'Towed', model: 'F-150' }], propertyVehicles: [] } as never);
+    for (const more of [
+      { property: notAllowed },
+      { property: failed },
+      { property: evidence },
+      { vehicles: notAllowed },
+      { vehicles: failed },
+      { vehicles },
+    ])
+      expect(cell('What', { charges, ...more })?.[0]).toBe('No offense listed yet');
   });
 });
 
@@ -292,6 +326,13 @@ describe('the sentence', () => {
       'At 2300 E Park Blvd on Dec 18, 2026. One person arrested. Approved.',
     );
     expect(summary({}, { needsApproval: false }).sentence).toBe('At 2300 E Park Blvd on Dec 18, 2026.');
+  });
+
+  it('gives both dates of a range over several days', () => {
+    const over = { occurredOn: '2026-12-18T23:00:00Z', occurredTo: '2026-12-21T13:00:00Z' };
+    const said = 'from Dec 18 to Dec 21, 2026.';
+    expect(summary({}, { over, needsApproval: false }).sentence).toBe(`At 2300 E Park Blvd ${said}`);
+    expect(summary({ location: undefined }, { over, needsApproval: false }).sentence).toBe(`F${said.slice(1)}`);
   });
 
   it('says less of a draft that has less', () => {

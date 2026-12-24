@@ -7,7 +7,7 @@ import type { components } from '../../api/schema.gen';
 import { locationLine, locationSub } from '../../components/LocationPicker';
 import type { SummaryCell } from '../../components/RecordSummary';
 import type { Read, Source } from '../../components/sourceState';
-import { formatInstant, formatInstantDate, formatInstantRange, utcInstant } from '../../time/zonedTime';
+import { formatInstant, formatInstantDates, formatInstantRange, utcInstant } from '../../time/zonedTime';
 import type { Location } from '../../api/lookups';
 import { itemTitle } from '../property/display';
 import type { ReportProperty } from '../property/api';
@@ -55,7 +55,10 @@ const losses: Record<string, string> = {
   '6': 'seized',
 };
 
-/** NIBRS victim types that are not a person, and what to call one whose name is not shown. Society is nobody: left out. */
+/** The NIBRS victim type that is nobody: left out. */
+const society = 'S';
+
+/** NIBRS victim types that are not a person, and what to call one whose name is not shown. */
 const organizations: Record<string, string> = {
   B: 'A business',
   F: 'A financial institution',
@@ -112,7 +115,7 @@ function arresteeOf(a: LinkedArrestee): Somebody {
 }
 
 /** Words that stand for anybody: two people shown as "Name withheld" are two, unless a record says they are one. */
-const nobodysName = new Set(['Name withheld', 'Unidentified']);
+const nobodysName = new Set(['Name withheld', 'Unidentified', 'Not named']);
 
 const same = (p: Somebody, q: Somebody) =>
   p.id !== undefined && q.id !== undefined ? p.id === q.id : p.name === q.name;
@@ -142,23 +145,31 @@ function joined(first: Somebody[], second: Somebody[]): Somebody[] {
 const inRole = (persons: ReportPersons, role: string) => persons.people.filter((p) => p.roleValue === role);
 
 /**
- * The victims: the People part's, and from the NIBRS part the organizations, and a person only when they come with a name
- * record that nobody in People has. A victim whose name is hidden comes there with no record, so they are never listed
- * a second time: the People part has them.
+ * The victims: the People part's, and from the NIBRS part the organizations, and a person who comes with a name record
+ * that no victim in People has, by the text of their own row where People has them in another role. A victim whose name is
+ * hidden comes there with no record, so nothing says whether they are one People lists: they are added only when People
+ * lists no victim, where leaving them out would say there is none.
  */
 export function victimsOf(persons: ReportPersons, nibrs: IncidentNibrs | undefined): Somebody[] {
   const listed = inRole(persons, Roles.victim).map(personOf);
-  const taken = new Set(persons.people.flatMap((p) => idOf(p.nameId) ?? []));
+  const taken = new Set(listed.map((p) => p.id));
   const anOrganization = persons.people.some(
     (p) => p.roleValue === Roles.victim && p.snapshot?.nameType === 'Business',
   );
   const added = (nibrs?.victims ?? []).flatMap((v): Somebody[] => {
     const id = idOf(v.details.nameId);
     const kind = organizations[v.details.victimType ?? ''];
-    if (id ? taken.has(id) : !kind) return [];
-    // An organization with neither a record nor a name is the one People lists, as far as anyone can tell from here.
-    if (!id && !v.nameDisplay && anOrganization) return [];
-    return [{ id, name: v.nameDisplay ?? kind ?? 'Name not shown' }];
+    if (id) {
+      if (taken.has(id)) return [];
+      const row = persons.people.find((p) => idOf(p.nameId) === id);
+      return [row ? personOf(row) : { id, name: v.nameDisplay ?? kind ?? 'Name not shown' }];
+    }
+    if (kind) {
+      // An organization with neither a record nor a name is the one People lists, as far as anyone can tell from here.
+      return !v.nameDisplay && anOrganization ? [] : [{ id, name: v.nameDisplay ?? kind }];
+    }
+    if (listed.length > 0 || v.details.victimType === society) return [];
+    return [{ id, name: v.nameDisplay ?? 'Not named' }];
   });
   return once([...listed, ...added]);
 }
@@ -214,7 +225,9 @@ function whoCell(sources: IncidentSources, reader: SummaryReader): SummaryCell |
   return {
     label: 'Who',
     lines:
-      main.length > 0 ? [...shown.map((p) => p.name), ...(more > 0 ? [`+ ${more} more`] : [])] : ['No victim listed'],
+      main.length > 0
+        ? [...shown.map((p) => p.name), ...(more > 0 ? [`+ ${more} more`] : [])]
+        : [reported ? 'No victim listed' : 'Not known'],
     muted: main.length === 0,
     notes,
   };
@@ -272,10 +285,14 @@ function whatCell({ charges, property, vehicles }: IncidentSources): SummaryCell
   if (charges.status === 'notAllowed')
     return { label: 'What', lines: ['Your role cannot read charges'], muted: true, notes };
   if (!read(charges)) return { label: 'What', lines: [cannotRead], muted: true, notes };
-  const level = bySeverity(charges.data)[0]?.levelLabel;
-  return level
-    ? { label: 'What', lines: [level], notes }
-    : { label: 'What', lines: ['Nothing listed yet'], muted: true, notes };
+  const [offense] = bySeverity(charges.data);
+  if (offense)
+    return offense.levelLabel
+      ? { label: 'What', lines: [offense.levelLabel], notes }
+      : { label: 'What', lines: ['Offense level not listed'], muted: true, notes };
+  // "Nothing" only when the property and the vehicles were read too, and neither has anything.
+  const nothing = read(property) && property.data.length === 0 && read(vehicles) && !vehicle;
+  return { label: 'What', lines: [nothing ? 'Nothing listed yet' : 'No offense listed yet'], muted: true, notes };
 }
 
 type Occurred = Pick<Incident, 'occurredOn' | 'occurredTo' | 'reportedOn'>;
@@ -342,11 +359,15 @@ function sentenceOf(incident: Incident, sources: IncidentSources, zone: string, 
   if (charges.status === 'failed') return 'The offense could not be read.';
   if (!read(persons) || (location && !read(location)) || needsApproval === undefined) return undefined;
   const at = location && locationLine(location.data);
-  const on = incident.occurredOn && formatInstantDate(utcInstant(incident.occurredOn), zone);
+  const { occurredOn, occurredTo } = incident;
+  const [first, last] = occurredOn
+    ? formatInstantDates(utcInstant(occurredOn), utcInstant(occurredTo ?? occurredOn), zone)
+    : [];
+  const on = first && (last ? `from ${first} to ${last}` : `on ${first}`);
   const arrested = arrestedOf(persons.data).length;
   return (
     [
-      [at && `At ${at}`, on && (at ? `on ${on}` : `On ${on}`)].filter(Boolean).join(' '),
+      [at && `At ${at}`, on && (at ? on : `${on.charAt(0).toUpperCase()}${on.slice(1)}`)].filter(Boolean).join(' '),
       arrested > 0 && `${arrested === 1 ? 'One person' : `${arrested} people`} arrested`,
       needsApproval && reviewWords[incident.reviewStatus],
     ]

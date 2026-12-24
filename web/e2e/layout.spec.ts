@@ -175,12 +175,15 @@ test('a finished report says who, what, when and where on the first screen of a 
   await expect(cells).toContainText('Walgreens');
   await expect(cells).toContainText('Arrested: Carter, Marcus James');
   await expect(cells.locator('[aria-busy]')).toHaveCount(0);
-  // The review notice above them is there too: it comes with a read of its own.
-  await expect(page.getByRole('heading', { name: /^Supervisor review/ })).toBeVisible();
+  // The approval, which comes with a read of its own, has nothing left to do, so it stands below them.
+  const approval = page.getByRole('heading', { name: /^Supervisor review: Approved/ });
+  await expect(approval).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   const box = await cells.boundingBox();
   const bar = await page.locator('#main-actions').boundingBox();
-  if (!box || !bar) throw new Error('the cells and the bar are on the page');
+  const below = await approval.boundingBox();
+  if (!box || !bar || !below) throw new Error('the cells, the bar and the approval are on the page');
   expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+  expect(below.y).toBeGreaterThanOrEqual(box.y + box.height);
   noErrors();
 });

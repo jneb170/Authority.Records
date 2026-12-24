@@ -87,6 +87,7 @@ import { foldingParts, incidentPartStates, placeOf, type PartKey, type PartPlace
 import { incidentSummary } from './incidentSummary';
 import { useIncidentSources } from './useIncidentSources';
 import { ReadinessPanel, type ReadinessTargets } from './ReadinessPanel';
+import { isSettledReview } from './review/isSettledReview';
 import { ReviewSlot } from './review/ReviewSlot';
 import { ReopenRequestSlot } from './review/ReopenRequestSlot';
 import { StateBanners } from './StateBanners';
@@ -120,7 +121,7 @@ const formId = 'incident';
 const readinessTargets: ReadinessTargets = {
   OccurredOn: [fieldId(formId, 'occurredOn')],
   Location: [fieldId(formId, 'locationId'), 'incident-location'],
-  Description: [fieldId(formId, 'description')],
+  Description: [fieldId(formId, 'description'), 'sec-desc'],
   Charge: [fieldId(formId, 'charge'), 'sec-offenses'],
   Narrative: ['new-narrative-title', 'sec-narratives'],
   FamilyViolence: [fieldId(familyViolenceFormId, 'answer'), familyViolenceHeadingId],
@@ -463,6 +464,7 @@ function IncidentEditor({
   };
   // The arrival with ?edit=1 (above) goes through Modify, from an effect.
   const modifyOnArrival = useEffectEvent(() => void modify());
+  const addOnceEditing = useEffectEvent((part: PartKey) => startAdding(part));
   const focusFormAfterAmendment = useRef(false);
   useEffect(() => {
     if (!editing) return;
@@ -472,7 +474,7 @@ function IncidentEditor({
     focusFormAfterAmendment.current = false;
     if (part) {
       // Once the amendment's dialog, if there was one, has closed and given the focus back.
-      afterDialog(() => startAdding(part));
+      afterDialog(() => addOnceEditing(part));
       return;
     }
     if (!amended) return;
@@ -528,7 +530,8 @@ function IncidentEditor({
     if (key === 'description') focusWhenPresent(() => document.getElementById(fieldId(formId, 'description')));
     if (key === 'narratives') focusWhenPresent(() => document.getElementById('new-narrative-title'));
   };
-  /** The button that adds to a part that is not on the report, as the part itself would offer it; or none. */
+  const listed = <T,>(...actions: (T | undefined)[]) => actions.filter((action) => action !== undefined);
+  /** The buttons that add to a part that is not on the report, as the part itself would offer them; or none. */
   const addTo = (key: PartKey): EmptyPart['add'] => {
     /** `now` when it may be added as things stand; else through Modify, when it may be then. */
     const button = (label: string, now: boolean, inModify: boolean) =>
@@ -540,43 +543,48 @@ function IncidentEditor({
     const writes = hasPermission(user, Permissions.incidentWrite) && hasPermission(user, Permissions.recordsWrite);
     switch (key) {
       case 'description':
-        return button('Add a description', editing, true);
+        return listed(button('Add a description', editing, true));
       case 'narratives': {
         const ofReport = writes && editability.sections.narratives;
-        return (
-          button('Add a narrative', ofReport && editing, ofReport) ??
-          button('Write a supplement', offersSupplements && hasPermission(user, Permissions.recordsWrite), false)
+        // Both, where both may be written: a supplement needs no Modify, so not the lock somebody else may hold.
+        return listed(
+          button('Add a narrative', ofReport && editing, ofReport),
+          button('Write a supplement', offersSupplements && hasPermission(user, Permissions.recordsWrite), false),
         );
       }
       case 'attachments': {
         const ofReport = writes && editability.sections.attachments;
-        return button('Add a file', ofReport && editing, ofReport);
+        return listed(button('Add a file', ofReport && editing, ofReport));
       }
       case 'property':
-        return button(
-          'Add property',
-          incidentPropertyRules(incident, user, approvedChange).canLink,
-          incidentPropertyRules(incident, user, amending).canLink,
+        return listed(
+          button(
+            'Add property',
+            incidentPropertyRules(incident, user, approvedChange).canLink,
+            incidentPropertyRules(incident, user, amending).canLink,
+          ),
         );
       case 'digitalEvidence':
-        return button('Add a recording', mayChangeDigitalEvidence(incident, user), false);
+        return listed(button('Add a recording', mayChangeDigitalEvidence(incident, user), false));
       case 'vehicles': {
         const now = vehicleReportRules(incident, user, approvedChange);
         const then = vehicleReportRules(incident, user, amending);
-        return (
+        return listed(
           button('Add a vehicle', now.canLink, then.canLink) ??
-          button('Add a stolen or recovered vehicle', now.canAddAsProperty, then.canAddAsProperty)
+            button('Add a stolen or recovered vehicle', now.canAddAsProperty, then.canAddAsProperty),
         );
       }
       case 'people':
-        return button(
-          'Add person',
-          peopleRules(incident, user, approvedChange).canAdd,
-          peopleRules(incident, user, amending).canAdd,
+        return listed(
+          button(
+            'Add person',
+            peopleRules(incident, user, approvedChange).canAdd,
+            peopleRules(incident, user, amending).canAdd,
+          ),
         );
       case 'arrests':
       case 'citations':
-        return addLinkedRecord(incident, user, key);
+        return listed(addLinkedRecord(incident, user, key));
     }
   };
   const missingNote = canEdit
@@ -625,6 +633,34 @@ function IncidentEditor({
   ]
     .filter(Boolean)
     .join(', and ');
+
+  // An approval with nothing left to do stands below the four cells (owner, 24 Dec 2026), so that a phone's first screen
+  // has more of them. A step taken here keeps the slot where it is for the visit: it says how the step went.
+  const [reviewStepped, setReviewStepped] = useState(false);
+  const reviewBelow = isSettledReview(review) && !editing && !reviewStepped;
+  const reviewSlot = (
+    <ReviewSlot
+      incident={incident}
+      readinessTargets={readinessTargets}
+      // Submitting freezes the report as saved: not while it is being edited or the lock taken, not with values
+      // still unsaved on screen (after a lapsed or lost lock, or handed over from Create report), and not while
+      // someone else holds it.
+      hold={
+        lock.mode === 'lapsed' || lock.mode === 'lost'
+          ? 'lapsed'
+          : lock.mode !== 'view' || unsaved
+            ? 'editing'
+            : personDraft || propertyDraft || nibrsDraft || violenceDraft
+              ? 'adding'
+              : heldByOther
+                ? 'heldByOther'
+                : undefined
+      }
+      zone={zone}
+      clock={clock}
+      onStep={() => setReviewStepped(true)}
+    />
+  );
 
   const title = incident.details.incidentNum || `Incident ${incident.recordNumber}`;
   useEffect(() => {
@@ -724,26 +760,7 @@ function IncidentEditor({
               incident.status !== 'Archived' &&
               editability.reason && <StatusMessage kind="info">{editability.reason}</StatusMessage>}
 
-            <ReviewSlot
-              incident={incident}
-              readinessTargets={readinessTargets}
-              // Submitting freezes the report as saved: not while it is being edited or the lock taken, not with values
-              // still unsaved on screen (after a lapsed or lost lock, or handed over from Create report), and not while
-              // someone else holds it.
-              hold={
-                lock.mode === 'lapsed' || lock.mode === 'lost'
-                  ? 'lapsed'
-                  : lock.mode !== 'view' || unsaved
-                    ? 'editing'
-                    : personDraft || propertyDraft || nibrsDraft || violenceDraft
-                      ? 'adding'
-                      : heldByOther
-                        ? 'heldByOther'
-                        : undefined
-              }
-              zone={zone}
-              clock={clock}
-            />
+            {!reviewBelow && reviewSlot}
             {/* Reopen on request (1.1 PR 8): on a closed report, for its writers and for those who may reopen reports. */}
             <ReopenRequestSlot incident={incident} zone={zone} clock={clock} />
 
@@ -765,6 +782,8 @@ function IncidentEditor({
           </>
         }
       />
+
+      {reviewBelow && reviewSlot}
 
       <SectionNav sections={withErrors(incidentSections, formState.errors)} />
       {/* Outside the editor's form: a submit inside the dialog's portal would reach it. */}

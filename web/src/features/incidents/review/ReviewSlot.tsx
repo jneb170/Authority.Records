@@ -47,6 +47,8 @@ export interface ReviewSlotProps {
   clock?: string;
   /** Where each required item is supplied on the screen, for the reviewer's links to what is missing. */
   readinessTargets?: Partial<ReadinessTargets>;
+  /** A step is being sent: from here on the slot has its outcome to say, so the screen must not move it. */
+  onStep?: () => void;
 }
 
 type ReviewStep = 'submit' | 'approveNow' | 'approve' | 'return' | 'withdraw';
@@ -152,7 +154,7 @@ export function decidesReview(review: IncidentReview | undefined): boolean {
   return review?.reviewStatus === 'Pending' && (review.actions.canApprove || review.actions.canReturn);
 }
 
-export function ReviewSlot({ incident, hold, zone, clock, readinessTargets }: ReviewSlotProps) {
+export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onStep }: ReviewSlotProps) {
   const queryClient = useQueryClient();
   const user = useCurrentUser();
   // The same read, with the same options, as the editor's (IncidentScreen.tsx), so neither observer fetches what the
@@ -222,6 +224,7 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets }: Re
   const run = async (step: ReviewStep, comments?: string, keepFailures = false): Promise<boolean> => {
     if (sending.current) return false;
     sending.current = true;
+    onStep?.();
     setBusy(true);
     setProblem(undefined);
     setMessage(undefined);

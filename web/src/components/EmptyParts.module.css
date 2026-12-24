@@ -20,6 +20,12 @@
   list-style: none;
 }
 
+.parts li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 /* Dashed: a place for something that is not there yet. */
 .add,
 .parts a {

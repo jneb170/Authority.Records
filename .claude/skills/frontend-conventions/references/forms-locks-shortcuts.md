@@ -123,14 +123,15 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
   "On this screen" with nothing more to do. A new card on such a screen adds its line to the list.
 - **A record's header and its empty parts** (roadmap 4.13, D2 and D3; the incident is the pattern):
   - Pass `summary` to `PageHeader`: a headline, one sentence and the cells who, what, when and where; what must be acted
-    on (warnings, review notices) goes in `notices`, above the cells. The words are a pure function beside the screen
+    on (warnings, review notices) goes in `notices`, above the cells; an approval with nothing left to do goes below the
+    header. The words are a pure function beside the screen
     (`features/incidents/incidentSummary.ts`) over what the screen's own queries returned (`useIncidentSources.ts`),
     never a new read and never a name the server withheld.
   - Each read is a `Source` (`components/sourceState.ts`). Say "none" ("No victim listed") only when every read behind it
     is `read`; without the permission, or after a failure, leave the line out. The server leaves out linked records a
     reader may not see without saying so.
   - An optional part with nothing in it goes in `EmptyParts` (`components/EmptyParts.tsx`), with the words of its own Add
-    button; `usePartFolding` keeps a part open once it was opened, filled or linked to. A part the agency requires is a
+    buttons; `usePartFolding` keeps a part open once it was opened, filled or linked to. A part the agency requires is a
     `MissingPart`, one line where the part goes, and open while editing. A warning, a hold, a part that failed to load and
     a part this user may not see are never told as empty.
   - `goToSection`, the readiness links and Ctrl+K open a folded part on the way (`openFolded`); an anchor of your own must
