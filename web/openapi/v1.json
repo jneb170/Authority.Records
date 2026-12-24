@@ -2525,6 +2525,30 @@
         },
         "type": "object"
       },
+      "ArrestOutsideReferenceDto": {
+        "properties": {
+          "asOfUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InterfaceReferenceKind"
+          },
+          "source": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "kind",
+          "value",
+          "asOfUtc"
+        ],
+        "type": "object"
+      },
       "ArrestReadinessDto": {
         "properties": {
           "isComplete": {
@@ -2933,6 +2957,12 @@
               "string"
             ]
           },
+          "saidByOthers": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestOutsideReferenceDto"
+            },
+            "type": "array"
+          },
           "sameNumber": {
             "items": {
               "$ref": "#/components/schemas/ArrestSameNumberDto"
@@ -2967,7 +2997,8 @@
           "version",
           "labels",
           "sameNumber",
-          "missingDueOn"
+          "missingDueOn",
+          "saidByOthers"
         ],
         "type": "object"
       },
@@ -15909,6 +15940,477 @@
           "PendingDetermination"
         ]
       },
+      "FamilyViolenceChoicesDto": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/CustodyChoiceDto"
+            },
+            "type": "array"
+          },
+          "earlierViolence": {
+            "items": {
+              "$ref": "#/components/schemas/CustodyChoiceDto"
+            },
+            "type": "array"
+          },
+          "injuries": {
+            "items": {
+              "$ref": "#/components/schemas/CustodyChoiceDto"
+            },
+            "type": "array"
+          },
+          "lethalityResults": {
+            "items": {
+              "$ref": "#/components/schemas/CustodyChoiceDto"
+            },
+            "type": "array"
+          },
+          "noticeReasons": {
+            "items": {
+              "$ref": "#/components/schemas/CustodyChoiceDto"
+            },
+            "type": "array"
+          },
+          "orderRequesters": {
+            "items": {
+              "$ref": "#/components/schemas/CustodyChoiceDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "answers",
+          "noticeReasons",
+          "injuries",
+          "earlierViolence",
+          "orderRequesters",
+          "lethalityResults"
+        ],
+        "type": "object"
+      },
+      "FamilyViolenceDto": {
+        "properties": {
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "asksByStateLaw": {
+            "type": "boolean"
+          },
+          "asksLethality": {
+            "type": "boolean"
+          },
+          "childrenPresent": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "choices": {
+            "$ref": "#/components/schemas/FamilyViolenceChoicesDto"
+          },
+          "deadlyWeapon": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "earlierViolence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fosterHome": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "fosterHomeReportedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "law": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FamilyViolenceLawDto"
+              }
+            ]
+          },
+          "militaryNoticeAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "orderMandatory": {
+            "type": "boolean"
+          },
+          "orderRequestedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/FamilyViolencePointDto"
+            },
+            "type": "array"
+          },
+          "signaled": {
+            "type": "boolean"
+          },
+          "suspectMilitary": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "timeZoneId": {
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "victims": {
+            "items": {
+              "$ref": "#/components/schemas/FamilyViolenceVictimDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "answer",
+          "signaled",
+          "childrenPresent",
+          "deadlyWeapon",
+          "earlierViolence",
+          "orderRequestedBy",
+          "orderMandatory",
+          "fosterHome",
+          "fosterHomeReportedAt",
+          "suspectMilitary",
+          "militaryNoticeAt",
+          "victims",
+          "version",
+          "timeZoneId",
+          "asksByStateLaw",
+          "asksLethality",
+          "choices",
+          "points",
+          "law"
+        ],
+        "type": "object"
+      },
+      "FamilyViolenceLawDto": {
+        "properties": {
+          "breathing": {
+            "type": "string"
+          },
+          "emergencyOrder": {
+            "type": "string"
+          },
+          "fosterHome": {
+            "type": "string"
+          },
+          "military": {
+            "type": "string"
+          },
+          "notice": {
+            "type": "string"
+          },
+          "report": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "notice",
+          "report",
+          "fosterHome",
+          "military",
+          "emergencyOrder",
+          "breathing"
+        ],
+        "type": "object"
+      },
+      "FamilyViolencePointDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "dueAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "involvementId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "law": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state",
+          "text",
+          "law",
+          "involvementId",
+          "dueAt"
+        ],
+        "type": "object"
+      },
+      "FamilyViolenceRequest": {
+        "properties": {
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "childrenPresent": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "deadlyWeapon": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "earlierViolence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entryTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fosterHome": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "fosterHomeReportedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "militaryNoticeAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "orderRequestedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suspectMilitary": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "victims": {
+            "items": {
+              "$ref": "#/components/schemas/FamilyViolenceVictimRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "FamilyViolenceVictimDto": {
+        "properties": {
+          "breathingImpeded": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "injuriesPhotographed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "injury": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lethality": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "noticeGivenAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "noticeNotGiven": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "involvementId",
+          "roleLabel",
+          "sequenceNumber",
+          "noticeGivenAt",
+          "noticeNotGiven",
+          "breathingImpeded",
+          "injury",
+          "injuriesPhotographed",
+          "lethality"
+        ],
+        "type": "object"
+      },
+      "FamilyViolenceVictimRequest": {
+        "properties": {
+          "breathingImpeded": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "injuriesPhotographed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "injury": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lethality": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "noticeGivenAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "noticeNotGiven": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "involvementId"
+        ],
+        "type": "object"
+      },
       "FieldContactActionDto": {
         "properties": {
           "actionId": {
@@ -21130,6 +21632,9 @@
           "needsAgreement": {
             "type": "boolean"
           },
+          "needsKey": {
+            "type": "boolean"
+          },
           "reachesRealSystem": {
             "type": "boolean"
           },
@@ -21169,6 +21674,7 @@
           "carries",
           "mapped",
           "takesKeys",
+          "needsKey",
           "signsRequests"
         ],
         "type": "object"
@@ -22604,6 +23110,9 @@
               }
             ]
           },
+          "isKept": {
+            "type": "boolean"
+          },
           "late": {
             "format": "int32",
             "type": "integer"
@@ -22664,6 +23173,7 @@
           "messages",
           "oldestUtc",
           "newestUtc",
+          "isKept",
           "canProcessAgain",
           "whyNot",
           "retrying",
@@ -22718,6 +23228,9 @@
           "messageType": {
             "type": "string"
           },
+          "messageTypeKey": {
+            "type": "string"
+          },
           "nextAttemptUtc": {
             "format": "date-time",
             "type": [
@@ -22756,6 +23269,7 @@
           "id",
           "connectionId",
           "connectionName",
+          "messageTypeKey",
           "messageType",
           "testMode",
           "receivedUtc",
@@ -23089,6 +23603,12 @@
           "label"
         ],
         "type": "object"
+      },
+      "InterfaceReferenceKind": {
+        "enum": [
+          "BookingNumber",
+          "CustodyStatus"
+        ]
       },
       "InterfaceReportField": {
         "enum": [
@@ -57467,7 +57987,7 @@
     },
     "/api/v1/arrests/{id}/tracking": {
       "get": {
-        "description": "labels holds the agency's state's names for them. chargeNumbers is null without charge.read. sameNumber lists other arrests you may see with the same state tracking number: one arrest has one, so it is worth a look.",
+        "description": "labels holds the agency's state's names for them. chargeNumbers is null without charge.read. sameNumber lists other arrests you may see with the same state tracking number: one arrest has one, so it is worth a look. saidByOthers is what connected systems, such as the jail's, say of the arrest, each with its source: it is never copied into the arrest's own numbers.",
         "parameters": [
           {
             "in": "path",
@@ -67839,6 +68359,81 @@
         "summary": "Withdraw a digital evidence reference recorded wrongly, with the reason (it is kept, marked withdrawn)",
         "tags": [
           "Digital evidence"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/family-violence": {
+      "get": {
+        "description": "It names nobody: a victim is the involvementId that GET /incidents/{id}/persons gives, with the name for whoever may see it. signaled says that the report shows signs of family violence, so the section is put to the officer; it can be answered without one. choices holds the answers each question takes. asksByStateLaw says whether the foster home and the military are asked, asksLethality whether the agency records lethality assessments. points are what is still owed (missing, due, past) and what follows from what is recorded (note): nothing is refused for one. law cites the agency's own state's law, and only where it is on file. Times are the clock in the incident's own zone (timeZoneId) with its instant.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyViolenceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The incident's family violence section: the notice to each victim, their injuries, the emergency order, and what is still owed",
+        "tags": [
+          "Incidents"
+        ]
+      },
+      "put": {
+        "description": "Part of what the report says, so it takes the lock, and an approved report an amendment, as the NIBRS section does. Every field is sent, and one left out is cleared; no answer clears the section. The answer is what Texas's family violence indicator is derived from. A victim is the entry of a person on the incident, in any role but Suspect or Arrestee; another is a 400 on victims[0].involvementId. A field that is refused is a 400 on that field, a victim's as victims[0].noticeGivenAt. A time that happens twice or never when the clocks change is a 400 on its field, answered with its choice. Another save in between is a 409. Needs incident.write.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FamilyViolenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyViolenceDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save the incident's family violence section (requires the lock)",
+        "tags": [
+          "Incidents"
         ]
       }
     },

@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.Interfaces.References;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
@@ -44,13 +45,14 @@ public static class InterfaceOutbound
     /// the record is not the agency's, is gone, or is not one the message is for (D26): nothing is sent and nothing is written.
     /// </summary>
     /// <param name="heldBackFields">What the agency holds back beside the other limits (D19): the rule's.</param>
-    /// <param name="sentBefore">
-    /// Something of the record was handed over before. What must now be held back is then told of also when the message is no longer for the record (D23).
+    /// <param name="handedOver">
+    /// What of the record the connection was handed before. What must now be held back is then told of also when the message is no longer for the record (D23), and an
+    /// arrest that was voided since is cancelled where the connector has a message for it (PR 13b).
     /// </param>
     public static async Task<InterfacePrepared?> PrepareAsync(
         IApplicationDbContext db, ICaseAssigneeDirectory agencies, InterfaceConnection connection, IInterfaceConnector connector,
         InterfaceMessageType messageType, ArrestForBookingConditions conditions, Guid recordId, CancellationToken cancellationToken,
-        IReadOnlySet<string>? heldBackFields = null, bool sentBefore = false)
+        IReadOnlySet<string>? heldBackFields = null, InterfaceHandedOver handedOver = default)
     {
         RequireArrestForBooking(connector, messageType);
         using var system = SystemAccess.Begin();
@@ -59,9 +61,20 @@ public static class InterfaceOutbound
         // The content first and the facts after it, so what is sent is never newer than what was decided on: a mark or an order that
         // came between the two is seen, and holds it back.
         var source = await ArrestForBookingReader.ReadAsync(db, agencies, settings, connection.AgencyId, recordId, cancellationToken);
+        var voided = source is null && handedOver.TheyMayHaveIt && connector.Descriptor.MessageTypes.Contains(ArrestCancelledMessage.Type)
+            ? await ArrestForBookingReader.ReadVoidedAsync(db, agencies, settings, connection.AgencyId, recordId, cancellationToken)
+            : null;
         var state = (await ArrestForBookingReader.StatesAsync(db, settings, connection.AgencyId, [recordId], cancellationToken)).SingleOrDefault();
-        if (state is null || (!sentBefore && !state.Meets(conditions)))
+        if (state is null || (!handedOver.Before && !state.Meets(conditions)))
             return null;
+
+        // Voided before the person was booked (D23, D26): the other system is told, unless anything but the void itself would hold the arrest back. Then nothing is
+        // sent, and the line below says that they still have it, as for an arrest of a connector with no such message.
+        if (voided is not null && state.Facts.Deleted
+            && Decide(connector, ArrestCancelledMessage.Type, settings.State, state.Facts with { Deleted = false }, heldBackFields) is { Sends: true } cancel
+            && !await OutsideReferences.SaysBookedAsync(db, connection.Id, RestrictableRecordTypes.Arrest, recordId, cancellationToken))
+            return new InterfacePrepared(
+                cancel, voided.Version == state.Version ? ArrestCancelledMessage.Build(cancel, voided) : null, state.Version, state.Marks, state.Facts);
 
         var release = Decide(connector, messageType, settings.State, state.Facts, heldBackFields);
         if (release.Sends && !state.Meets(conditions))
@@ -115,7 +128,9 @@ public static class InterfaceOutbound
         InterfaceRelease.Decide(state.InterfaceReleaseTable, InterfaceDestination.Of(connector.Descriptor), connector.Descriptor.Maximum, messageType, facts,
             heldBackFields);
 
-    /// <summary>The one outbound message type about a record so far; the next brings its own reader here.</summary>
+    /// <summary>
+    /// The one message type that a rule sends about a record so far (<see cref="ArrestCancelledMessage"/> goes in its place); the next brings its own reader here.
+    /// </summary>
     private static void RequireArrestForBooking(IInterfaceConnector connector, InterfaceMessageType messageType)
     {
         if (messageType != InterfaceMessageTypes.ArrestForBooking || !connector.Descriptor.MessageTypes.Contains(messageType))
@@ -210,7 +225,8 @@ public static class InterfaceLedger
             release.RecordId, message.RecordVersion, release.Table, release.Changes, message.Fields, message.PeopleNameIds, nowUtc);
         db.InterfaceLedgerEntries.Add(entry);
 
-        var number = await db.Arrests.AsNoTracking().Where(a => a.Id == release.RecordId).Select(a => (long?)a.RecordNumber).FirstOrDefaultAsync(cancellationToken);
+        // A voided one's too: that it was cancelled is told of it (PR 13b).
+        var number = await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().Where(a => a.Id == release.RecordId).Select(a => (long?)a.RecordNumber).FirstOrDefaultAsync(cancellationToken);
         var subject = new AuditSubject(release.RecordType, release.RecordId, number);
         // Both are typed: a number that somebody put in one is kept in the audit trail as everywhere (AuditMask.FreeText).
         var (name, party) = (AuditCriteria.ScrubFreeText(connection.Name, tokenizer), AuditCriteria.ScrubFreeText(destination.Party, tokenizer));

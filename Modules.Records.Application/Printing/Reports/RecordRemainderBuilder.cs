@@ -18,6 +18,7 @@ using Modules.Records.Application.Names.Queries.GetNameProfile;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.Printing.Reports;
 
@@ -104,8 +105,16 @@ internal sealed class RecordRemainderBuilder(
         var charges = await sender.Send(new GetChargesByArrestQuery(arrestId), cancellationToken);
         Add([.. charges.Where(c => c.ArrestLine?.FamilyViolence is not null)
             .Select(c => new ReportField($"Charge {c.ArrestLine!.Sequence}, {c.OffenseName}: family violence", YesNo(c.ArrestLine.FamilyViolence)))]);
-        if (await sender.Send(new GetArrestTrackingQuery(arrestId), cancellationToken) is { StateIdNumber: { } stateId } tracking)
-            Add([new(tracking.Labels.StateIdNumber, pseudonym is null ? stateId : PseudonymSubstitution.WithheldCell)]);
+        if (await sender.Send(new GetArrestTrackingQuery(arrestId), cancellationToken) is { } tracking)
+        {
+            if (tracking.StateIdNumber is { } stateId)
+                Add([new(tracking.Labels.StateIdNumber, pseudonym is null ? stateId : PseudonymSubstitution.WithheldCell)]);
+            // What the jail's system says of the arrest goes with it too (1G.0 PR 13b). The report leaves it out: it is not the agency's word. A booking number leads to
+            // the person, so it is withheld where the report withholds the agency's own.
+            Add([.. tracking.SaidByOthers.Select(s => s.Kind == InterfaceReferenceKind.BookingNumber
+                ? new ReportField($"{s.Source}: booking number", pseudonym is null ? $"{s.Value}, since {p.Time(s.AsOfUtc)}" : PseudonymSubstitution.WithheldCell)
+                : new ReportField($"{s.Source}: custody status", $"{s.Value}, since {p.Time(s.AsOfUtc)}"))]);
+        }
         Add([new("Person arrested", pseudonym ?? name), .. ReportParts.PersonCopy(person, label, pseudonyms, withheld: pseudonym is not null)]);
     }
 

@@ -8,6 +8,7 @@ import { interfaceAlertQuery } from '../../api/interfaceAlert';
 import type { components } from '../../api/schema.gen';
 import { interfaceKeys } from './api';
 import { heldBecause, type HeldCause as AnyCause } from './fileImportQueries';
+import { custodyStatus } from './labels';
 
 export type MessageGroup = components['schemas']['InterfaceMessageGroupDto'];
 export type MessageItem = components['schemas']['InterfaceMessageListItemDto'];
@@ -192,13 +193,24 @@ const nextSteps: Record<HeldCause, string> = {
   NotApplied: 'This release does nothing with this kind of message, so there is nothing to put right.',
 };
 
-export function nextStep(outcome: Outcome, cause: AnyCause | null, isOne = false): string | undefined {
+/**
+ * What a person does next. Where what the messages carried is not kept (a jail's custody status never is), nothing can be
+ * processed again and no matching page puts it right: the other system sends it again.
+ */
+export function nextStep(
+  outcome: Outcome,
+  cause: AnyCause | null,
+  { isOne = false, isKept = true } = {},
+): string | undefined {
+  const about = (text: string) => (isOne ? text.replaceAll(/\bthem\b/g, 'it') : text);
+  if (!isKept && (outcome === 'Failed' || fixPage(outcome, cause)))
+    return about(`Ask the other system to ${outcome === 'Failed' ? '' : 'correct them and '}send them again.`);
   if (outcome === 'Failed')
     return isOne
       ? 'Process it again. If it fails again, tell your administrator: its tries say why.'
       : 'Process them again. If they fail again, tell your administrator: each message’s tries say why.';
   if (outcome !== 'Held' || !cause || cause === 'None') return undefined;
-  return isOne ? nextSteps[cause].replaceAll(/\bthem\b/g, 'it') : nextSteps[cause];
+  return about(nextSteps[cause]);
 }
 
 /** The page where the cause is put right, when there is one. */
@@ -219,7 +231,7 @@ export const viewLabels: Record<MessageView, string> = {
 export const mostAtOnce = 5_000;
 
 /** What became of one message, in a word or two for the list. */
-export const outcomeLabels: Record<Outcome, string> = {
+const outcomeLabels: Record<Outcome, string> = {
   Waiting: 'Waiting',
   Duplicate: 'Repeat',
   Stored: 'Added or updated',
@@ -231,8 +243,18 @@ export const outcomeLabels: Record<Outcome, string> = {
   Tested: 'Tested',
 };
 
+/**
+ * The same for a message of its type. A custody status is only ever "Read": whether an arrest took it is told
+ * nowhere, since that would tell of a court order.
+ */
+export const outcomeLabel = (outcome: Outcome, messageTypeKey: string): string =>
+  outcome === 'Stored' && messageTypeKey === custodyStatus ? 'Read' : outcomeLabels[outcome];
+
 /** What became of one message, in a sentence; the server's own reason follows it where there is one. */
-export function whatHappened(m: Pick<MessageItem, 'outcome' | 'heldCause' | 'retrying' | 'nextAttemptUtc'>): string {
+export function whatHappened(
+  m: Pick<MessageItem, 'messageTypeKey' | 'outcome' | 'heldCause' | 'retrying' | 'nextAttemptUtc'>,
+): string {
+  const ofCustody = m.messageTypeKey === custodyStatus;
   switch (m.outcome) {
     case 'Held':
       return `It is held: ${causeText(m.heldCause)}.`;
@@ -244,13 +266,17 @@ export function whatHappened(m: Pick<MessageItem, 'outcome' | 'heldCause' | 'ret
         ? 'It waits for an earlier message that carries the same.'
         : 'It waits to be worked through.';
     case 'Stored':
-      return 'It added a call, or brought one up to date.';
+      return ofCustody
+        ? 'It was read. Anything new in it that could be used is on the page of the arrest it names.'
+        : 'It added a call, or brought one up to date.';
     case 'Suggested':
       return 'It was stored, and something in it was sent to the review queue.';
     case 'Superseded':
       return 'It is older than what the other system has sent since, so it changed nothing.';
     case 'Duplicate':
-      return 'It repeats a message received before, so it changed nothing.';
+      return ofCustody
+        ? 'It repeats a message received before.'
+        : 'It repeats a message received before, so it changed nothing.';
     case 'Skipped':
       return 'It was left out, as the code matching says.';
     case 'Tested':
@@ -258,7 +284,7 @@ export function whatHappened(m: Pick<MessageItem, 'outcome' | 'heldCause' | 'ret
   }
 }
 
-export const tryLabels: Record<MessageTry['result'], string> = {
+const tryLabels: Record<MessageTry['result'], string> = {
   Error: 'A problem on our side',
   Abandoned: 'Cut off before it ended',
   Duplicate: 'A repeat',
@@ -269,3 +295,7 @@ export const tryLabels: Record<MessageTry['result'], string> = {
   Skipped: 'Left out',
   Tested: 'Tested',
 };
+
+/** What one try at a message of its type came to, as {@link outcomeLabel} says it of the message. */
+export const tryLabel = (result: MessageTry['result'], messageTypeKey: string): string =>
+  result === 'Stored' && messageTypeKey === custodyStatus ? 'Read' : tryLabels[result];

@@ -25,7 +25,7 @@ namespace Shared.Infrastructure.Persistence;
 /// </para>
 /// <para>
 /// What an outside system sends reaches a record only as a suggestion a person accepts as themselves (D15), outside the
-/// engine's scope. A later PR whose worker writes a row that names a record without being part of what it says (PR 12b's
+/// engine's scope. A later PR whose worker writes a row that names a record without being part of what it says (as PR 13b's
 /// outside references, D24) adds the row's type to <see cref="NotRecordContent"/>, with the reason. Bulk SQL bypasses the
 /// tracker: no engine code uses it on those tables.
 /// </para>
@@ -61,6 +61,9 @@ internal static class InterfaceEngineSaveGuard
         typeof(InterfaceSendState),
         // Holds what a message that left said (D32, PR 12b): a copy, encrypted, that no reader of the record reads.
         typeof(InterfaceSentContent),
+        // Says what a jail's system says of an arrest it was sent (D24, PR 13b). It is shown on the arrest's page beside its source, and is no field of the
+        // arrest: the report, its review and its prints say nothing of it.
+        typeof(InterfaceOutsideReference),
     };
 
     /// <summary>The tables the court-order catalog classes as part of an incident, arrest, citation, field contact or case.</summary>

@@ -116,6 +116,7 @@ vi.mock('./api', async (original) => ({
         version: 'v1',
         sameNumber: [],
         missingDueOn: null,
+        saidByOthers: [],
         labels: { stateTrackingNumber: 'TRN', shortChargeNumber: 'TRS', chargeNumber: 'TRS' },
       }),
   }),

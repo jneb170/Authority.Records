@@ -195,7 +195,7 @@ internal static class ArrestForBookingReader
         var at = RecordTimes.Read(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAt, zone);
         var values = new Dictionary<string, object?>
         {
-            [ArrestForBookingMessage.Agency] = await agencies.GetAgencyNameAsync(agencyId, cancellationToken) ?? "The arresting agency",
+            [ArrestForBookingMessage.Agency] = await AgencyNameAsync(agencies, agencyId, cancellationToken),
             [ArrestForBookingMessage.AgencyOri] = NibrsSettings.Ori(settings.Effective(ConfigurationKeys.AgencyOri)),
             [ArrestForBookingMessage.ArrestNumber] = arrest.ArrestNum,
             [ArrestForBookingMessage.ArrestedOn] = DateOnly.FromDateTime(at.Local),
@@ -223,6 +223,30 @@ internal static class ArrestForBookingReader
         var peopleIds = new[] { arrest.NameId, person.SourceNameId }.OfType<Guid>().Distinct().ToList();
         return new ArrestForBookingSource(arrest.Id, arrest.Version, values, written, peopleIds);
     }
+
+    /// <summary>
+    /// What names a voided arrest to the system that was sent it, or null when it is not the agency's or is not voided (PR 13b). Read before the facts, as
+    /// <see cref="ReadAsync"/> is.
+    /// </summary>
+    public static async Task<ArrestCancelledSource?> ReadVoidedAsync(
+        IApplicationDbContext db, ICaseAssigneeDirectory agencies, AgencySettings settings, Guid agencyId, Guid arrestId, CancellationToken cancellationToken)
+    {
+        RequireSystemMode();
+        var arrest = await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
+            .Where(a => a.Id == arrestId && a.AgencyId == agencyId && a.IsDeleted)
+            .Select(a => new { a.Version, a.ArrestNum }).FirstOrDefaultAsync(cancellationToken);
+        return arrest is null
+            ? null
+            : new ArrestCancelledSource(arrestId, arrest.Version, new Dictionary<string, string?>
+            {
+                [ArrestForBookingMessage.Agency] = await AgencyNameAsync(agencies, agencyId, cancellationToken),
+                [ArrestForBookingMessage.AgencyOri] = NibrsSettings.Ori(settings.Effective(ConfigurationKeys.AgencyOri)),
+                [ArrestForBookingMessage.ArrestNumber] = arrest.ArrestNum,
+            });
+    }
+
+    private static async Task<string> AgencyNameAsync(ICaseAssigneeDirectory agencies, Guid agencyId, CancellationToken cancellationToken) =>
+        await agencies.GetAgencyNameAsync(agencyId, cancellationToken) ?? "The arresting agency";
 
     private static IReadOnlyDictionary<string, object?> ChargeOf(ArrestChargeLink line, Charge charge, int place, StateProfile state) =>
         new Dictionary<string, object?>

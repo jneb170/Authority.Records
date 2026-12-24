@@ -39,6 +39,7 @@ using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -180,7 +181,11 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
                 Juvenile = new(office.Id, held.AddMinutes(8), held.AddMinutes(9), "Parentname", JuvenileAdults.Custodian, held.AddMinutes(10), "Parentnote", held.AddMinutes(11),
                     held.AddMinutes(12), "Warnername", CaseHandling: JuvenileCaseHandlings.FirstOffender, CaseHandledAtUtc: held.AddMinutes(13)),
             }, held, held.AddDays(1), UserA, juvenile: true);
-            db.AddRange(jail, method, country, office, custody);
+            // What a connected jail says of the arrest (1G.0 PR 13b).
+            var connection = InterfaceConnection.Create(JurisdictionId, AgencyA, "loopback", "Jailsystem", UserA, held);
+            var state = CourtOrderExecutorHarness.HandedOver(connection, r.ArrestId);
+            db.AddRange(jail, method, country, office, custody, connection, CourtOrderExecutorHarness.OutsideReference(state, "26-JAILSAYS"),
+                InterfaceOutsideReference.Of(state, InterfaceReferenceKind.CustodyStatus, "released", held.AddMinutes(15), Guid.NewGuid(), held));
             await db.SaveChangesAsync();
         }
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
@@ -195,7 +200,7 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         // StopDataMissing and TrackingMissing are worked out for the agency's officers and are nothing the arrest holds.
         Assert.Equal(36, typeof(ArrestDto).GetProperties().Length);
         // The rest of the charge line and the numbers are in the arrest's own report, before this section.
-        Holds(rest, "family violence");
+        Holds(rest, "family violence", "Jailsystem: booking number", "26-JAILSAYS, since", "Jailsystem: custody status", "Released, since 01/11/2026 12:15 CST");
         Holds(Text(package.Sections), "BOOK118", "123456789X", "05123456", "A001", "01/09/2026");
         // The whole custody record too: a field added to it is added to the arrest's report and to this list.
         Holds(Text(package.Sections), "Taken to jail", "Jaillabel", "01/11/2026 12:01 CST", "01/11/2026 12:02 CST", "01/11/2026 12:03 CST", "Magistratename",
@@ -204,7 +209,7 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
             "01/11/2026 12:11 CST", "01/11/2026 12:12 CST", "Warnername", "First offender program", "01/11/2026 12:13 CST");
         Assert.Equal((16, 16), (Own(typeof(ArrestCustodyEntry)), Own(typeof(JuvenileCustodyEntry))));
         static int Own(Type entry) => entry.GetProperties().Count(p => p.GetMethod?.IsStatic == false);
-        Assert.Equal((5, 8), (typeof(ArrestChargeLineDto).GetProperties().Length, typeof(Modules.Records.Application.Arrests.Tracking.ArrestTrackingDto).GetProperties().Length));
+        Assert.Equal((5, 9), (typeof(ArrestChargeLineDto).GetProperties().Length, typeof(Modules.Records.Application.Arrests.Tracking.ArrestTrackingDto).GetProperties().Length));
     }
 
     [Fact]
@@ -312,6 +317,15 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, housemate, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
         await Send(new RecordVictimPseudonymCommand(victim, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await using (var db = CreateDb())
+        {
+            // The jail's booking number leads to them as the agency's own does (1G.0 PR 13b).
+            var connection = InterfaceConnection.Create(JurisdictionId, AgencyA, "loopback", "Jailsystem", UserA, DateTime.UtcNow);
+            var state = CourtOrderExecutorHarness.HandedOver(connection, r.ArrestId);
+            db.AddRange(connection, CourtOrderExecutorHarness.OutsideReference(state, "26-JAILSAYS"),
+                InterfaceOutsideReference.Of(state, InterfaceReferenceKind.CustodyStatus, "released", DateTime.UtcNow, Guid.NewGuid(), DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
         var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citationId));
 
         var report = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
@@ -320,7 +334,8 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         Holds(Rest(report, "Incident "), "Housemate", PseudonymSubstitution.WithheldCell);
         var records = Text(report.Sections.Skip(1));
         Assert.Contains("A.B.", records);
-        Assert.All(["Quillfeather", "Marlowe", "Ansel", "DL5550001", "FBI5550002", "LOC5550003", "First Ln", "Second Ln", "Home Ln", "512-555", "6789", "04/12/1990"],
+        Holds(records, "Jailsystem: booking number", "Jailsystem: custody status", "Released, since");
+        Assert.All(["Quillfeather", "Marlowe", "Ansel", "DL5550001", "FBI5550002", "LOC5550003", "First Ln", "Second Ln", "Home Ln", "512-555", "6789", "04/12/1990", "JAILSAYS"],
             t => Assert.DoesNotContain(t, records));
     }
 

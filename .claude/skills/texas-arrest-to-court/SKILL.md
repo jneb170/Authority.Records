@@ -27,7 +27,8 @@ Each fact in the reference files carries one of three tags:
   on 2026-12-20 for the Class C charge seed (through a fetch tool quoting short passages), Penal Code 12.23, 12.41, 22.01,
   28.03, 31.03, 42.01, 49.02 and 49.031, Alcoholic Beverage Code 106.04, 106.05 and 106.071, and Transportation Code
   521.021, 521.025, 542.401, 542.404, 544.007, 544.010, 545.060, 545.062, 545.104, 545.152, 545.351, 545.352 and 601.191; and, on
-  2026-12-22 for the tracking numbers, the DPS CCH Data Dictionary 1.8 and the DPS adult and juvenile reporting manuals. Only the
+  2026-12-22 for the tracking numbers, the DPS CCH Data Dictionary 1.8 and the DPS adult and juvenile reporting manuals; and, on
+  2026-12-23 for the incident's family violence section, Code of Criminal Procedure 5, 5A, 17.292 and Penal Code 22.01, 22.02, 25.07, 25.072 and 25.11. Only the
   sections cited in a V row were read, not every section of those chapters.
 - **SC, search-confirmed**: the statement appeared in web search results quoting or
   summarising a named source in late 2026. The exact wording was not read.

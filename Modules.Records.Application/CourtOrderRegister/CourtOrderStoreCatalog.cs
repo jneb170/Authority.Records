@@ -159,6 +159,9 @@ public static class CourtOrderStoreCatalog
         // The booking number, the state tracking number and the SID, and each charge's number within it (post-MVP item 5).
         Row("ArrestTrackings", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
         Row("ArrestChargeSuffixes", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestTrackingId", "ArrestTrackings").GoesWith("ArrestChargeLinkId", "ArrestChargeLinks"),
+        // What the jail's system says of an arrest it was sent (1G.0 PR 13b, D24): its booking number, which leads to the person there, and where they stand with
+        // the jail. It goes with the arrest, and with a person an order takes off an arrest that stays (CourtOrderGather.TakeSharedAsync).
+        Row("InterfaceOutsideReferences", CourtOrderStoreClass.PartOf, Arrests).GoesWith("RecordId", Subjects),
         // Where the arrested person went, the jail, the magistrate, the release and the consulate (post-MVP item 5), and of a juvenile the
         // parent told and the adult they were released to (item 6).
         Row("ArrestCustodies", CourtOrderStoreClass.PartOf, Arrests,
@@ -192,6 +195,11 @@ public static class CourtOrderStoreCatalog
         Row("IncidentContributors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentTexasSexOffenses", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentTexasPrecursors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
+        // The family violence section (post-MVP item 7): codes, times and yes or no, never text. A victim's row goes with their entry on the
+        // report; what it says of the suspect is emptied when the offender is taken out of a report that stays (CourtOrderRemoval.FindSegmentsAsync).
+        Row("IncidentFamilyViolences", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
+        Row("IncidentFamilyViolenceVictims", CourtOrderStoreClass.PartOf, Incidents)
+            .GoesWith("SectionId", "IncidentFamilyViolences").GoesWith("InvolvementId", "NameInvolvements"),
         // A record's restriction flags and who took part in it (roadmap 1.3): each row is one incident's, arrest's or
         // citation's, by RecordType and RecordId, and goes with it, so none is left saying that a user worked a record
         // that is gone, or that a removed record was a juvenile's. A case or a name carries one mark, that it is held (D29).

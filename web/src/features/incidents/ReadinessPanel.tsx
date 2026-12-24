@@ -23,6 +23,7 @@ export const readinessLabels: Record<string, string> = {
   Description: 'a description',
   Narrative: 'a narrative',
   Charge: 'an offense',
+  FamilyViolence: 'the family violence section',
 };
 
 export const ReadinessPanel = forwardRef<
