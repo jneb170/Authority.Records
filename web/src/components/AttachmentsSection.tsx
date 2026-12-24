@@ -39,7 +39,7 @@ import {
 } from './AttachmentUploadDialog';
 import { Button } from './Button';
 import { CheckboxField, TextField } from './fields';
-import { focusAfterDialog } from './focusAfterDialog';
+import { focusAfterDialog, focusIfDialogLostIt } from './focusAfterDialog';
 import { FormDialog } from './FormDialog';
 import { ProblemMessage } from './ProblemMessage';
 import { StatusMessage } from './StatusMessage';
@@ -81,6 +81,8 @@ export interface AttachmentsSectionProps {
   settings: AgencySettings;
   /** The section heading's id: the focus goes there when the file it was on leaves the list. */
   headingId: string;
+  /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
+  startAdding?: boolean | undefined;
 }
 
 /** How a file's scan status reads (D18; question 12: "Not scanned" on each file while no scanner is configured). */
@@ -149,7 +151,7 @@ function emptyWords(owner: AttachmentOwner, includeRemoved: boolean): string {
       : `No files attached to this ${owner.noun}.`;
 }
 
-export function AttachmentsSection({ owner, user, settings, headingId }: AttachmentsSectionProps) {
+export function AttachmentsSection({ owner, user, settings, headingId, startAdding = false }: AttachmentsSectionProps) {
   const queryClient = useQueryClient();
   // GetAttachmentsByOwnerQuery needs records.read; the screens leave the card out without it.
   const mayRead = hasPermission(user, Permissions.recordsRead);
@@ -169,12 +171,18 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
         : undefined,
   });
   const types = useAttachmentTypes(user);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(startAdding);
   const [editing, setEditing] = useState<Attachment>();
   const [done, setDone] = useState<string>();
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
   const typeLabel = (code: string | null | undefined) =>
     code ? (types.data?.find((t) => t.value === code)?.label ?? code) : 'No type';
+
+  // The button that opened the dialog is gone when it stood on the card of what is not on the record.
+  const closeAdd = () => {
+    setAdding(false);
+    focusIfDialogLostIt(() => document.getElementById(headingId));
+  };
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: attachmentKeys.owner(owner.route, owner.id) });
@@ -259,9 +267,9 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
         user={user}
         newFilesWithheld={data?.newFilesWithheld ?? false}
         onActivity={owner.onActivity}
-        onCancel={() => setAdding(false)}
+        onCancel={closeAdd}
         onAdded={(added, title) => {
-          setAdding(false);
+          closeAdd();
           setDone(
             owner.leavesFilesOut
               ? // The same words for every file, from what was typed alone: neither the answer nor its number is told apart.

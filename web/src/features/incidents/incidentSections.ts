@@ -28,5 +28,6 @@ export const incidentSections: readonly FormSection<keyof IncidentFormValues>[] 
   { id: 'sec-arrests', label: 'Arrests' },
   { id: 'sec-citations', label: 'Citations' },
   { id: 'sec-nibrs', label: 'NIBRS' },
+  { id: 'sec-not-on-report', label: 'Not on this report' },
   { id: 'facts-title', label: 'Record' },
 ];

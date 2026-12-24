@@ -126,7 +126,9 @@ const DEFAULT_PAGES = [
     { route: '/app/', clicks: ['button[aria-label="Menu"]'], waitFor: '[role="dialog"] nav', as: 'navigation drawer', profiles: ['phone', 'tablet-portrait'] },
     { route: '/app/incidents' },
     // The stalking report by its number, so that it stays the same one whatever the demo adds to the list.
-    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW], as: 'incident' },
+    // Its empty parts are folded into "Not on this report" (roadmap 4.13); then with one opened from the Sections menu.
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW], waitFor: '#sec-not-on-report', as: 'incident' },
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")', '[role="menuitem"]:has-text("Digital evidence")'], waitFor: 'h2#sec-digital-evidence', as: 'incident opened part' },
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
     // Roadmap 1.3R PR 10: the restrictions dialog, on a report with no mark, and on the seeded juvenile's arrest, which has one.
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:text-is("Restrict")'], waitFor: '[role="dialog"] textarea', as: 'incident restrict dialog' },

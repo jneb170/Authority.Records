@@ -62,6 +62,17 @@ export async function openFreeIncident(page: Page, which = 0) {
 }
 
 /**
+ * A part of the incident on screen, by its heading. One that holds nothing is folded into "Not on this report" (roadmap
+ * 4.13), so it is gone to from the Sections menu, which opens it; one that is there already just takes the focus.
+ */
+export async function openPart(page: Page, name: string): Promise<Locator> {
+  await page.getByRole('button', { name: 'Sections' }).click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+  await expect(page.getByRole('heading', { level: 2, name, exact: true })).toBeFocused();
+  return page.getByRole('region', { name, exact: true });
+}
+
+/**
  * Presses Modify on the incident on screen, as a user does: where the report is approved (roadmap 1.1 PR 3), Modify asks
  * why first, so the reason dialog is answered with `reason`. Whether it asks is the screen's to decide (it asks the
  * server when Modify is pressed), so this waits for what the screen does: the dialog, editing, or the banner's refusal

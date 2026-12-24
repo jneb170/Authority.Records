@@ -1,0 +1,74 @@
+/* Four across, two by two on an upright tablet or beside a side menu, one under the other on a phone. */
+.cells {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  /* The rules between the cells: the grid's own colour, seen through the gaps. */
+  gap: var(--border-width);
+  border-top: var(--border-width) solid var(--color-border);
+  background: var(--color-border);
+}
+
+.cell {
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+
+.cell dt {
+  margin-bottom: var(--space-1);
+  font-family: var(--font-label);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+  color: var(--color-accent-text);
+}
+
+.cell dd {
+  margin: 0;
+}
+
+.line {
+  font-size: var(--font-size-400);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.muted {
+  font-size: var(--font-size-300);
+  color: var(--color-text-muted);
+}
+
+.note {
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 64rem) {
+  .cells {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 40rem) {
+  .cells {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cell {
+    padding: var(--space-2) var(--space-4);
+  }
+
+  .cell dt {
+    margin-bottom: 0;
+  }
+}
+
+/* High contrast draws no backgrounds, so the rules between the cells are borders there. */
+@media (forced-colors: active) {
+  .cell {
+    border: var(--border-width) solid CanvasText;
+  }
+}
