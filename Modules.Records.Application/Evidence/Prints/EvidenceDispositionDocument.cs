@@ -21,12 +21,13 @@ internal sealed record EvidenceDispositionRecipient(string Name, bool IsJuvenile
 /// <param name="Release">For a return carried out: whom the items went back to.</param>
 /// <param name="Recipients">Whom each version of the terms names, by version; none for one they are not shown.</param>
 /// <param name="Reports">How the reports they may see are named, by id.</param>
+/// <param name="HasSealedItem">It has or had an item from a report sealed to them: what was typed as it was carried out may be about that one.</param>
 /// <param name="WithheldVehicles">The items whose description was copied from a vehicle record, whose identifiers they may not see.</param>
 /// <param name="VictimVehicles">The items that are a vehicle that leads back to a victim with a pseudonym, whose numbers no paper gives.</param>
 internal sealed record EvidenceDispositionContent(
     EvidenceDispositionDto Request, IReadOnlyDictionary<Guid, EvidenceItem> Items, IReadOnlyList<EvidenceCustodyEvent> Acts, IReadOnlyList<EvidenceCustodyEvent> Answers,
     EvidenceChainRelease? Release, bool ToJuvenile, IReadOnlyDictionary<int, EvidenceDispositionRecipient> Recipients, IReadOnlyDictionary<Guid, string> Reports,
-    IReadOnlySet<Guid> WithheldVehicles, IReadOnlySet<Guid> VictimVehicles)
+    bool HasSealedItem, IReadOnlySet<Guid> WithheldVehicles, IReadOnlySet<Guid> VictimVehicles)
 {
     /// <summary>The entry that set an act aside: a destruction its witness never confirmed.</summary>
     public EvidenceCustodyEvent? SetAsideBy(EvidenceCustodyEvent act) => Answers.FirstOrDefault(a => a.CorrectsEventId == act.Id);
@@ -163,7 +164,7 @@ internal sealed class EvidenceDispositionDocument(
             i.TagNumber,
             content.Items.TryGetValue(i.ItemId, out var item) ? string.Join("\n", What(item)) : NotShown,
             item is not null && content.Reports.TryGetValue(item.OwnerId, out var report) ? $"{report}, item {Number(item.ReportItemNumber)}" : NotShown,
-            string.Join("\n", new[] { item is null ? null : Reason(item.CustodyReason), Word(PicklistTypes.EvidenceCategory, i.CategoryCode), $"Retention class: {EvidenceRetentionClasses.Label(i.RetentionClass)}" }.OfType<string>()),
+            string.Join("\n", new[] { item is null ? null : Reason(item.CustodyReason), Word(PicklistTypes.EvidenceCategory, i.CategoryCode), $"Retention class: {EvidenceRetentionClasses.Label(i.RetentionClass!)}" }.OfType<string>()),
             item is null ? NotShown : string.Join("\n", new[] { Number(item.Quantity), EvidencePrintRules.Measured(item.Package) }.OfType<string>()),
             string.Join("\n", OnRequest(i)),
         ]).ToList(), Widths: [1.5f, 2.6f, 1.9f, 1.9f, 1.3f, 2.8f]);
@@ -250,14 +251,14 @@ internal sealed class EvidenceDispositionDocument(
         if (setAside is not null)
             yield return $"SET ASIDE by a correction, {By(setAside.OccurredAtUtc, setAside.RecordedBy.Name)}: it did not take effect";
         if (act.ExternalReference is { } reference)
-            yield return $"Reference: {Line(reference)}";
+            yield return $"Reference: {(content.HasSealedItem ? NotShown : Line(reference))}";
         if (act.Witness is { } witness)
         {
             if (confirmed is null && setAside is null)
                 yield return Unconfirmed;
             yield return $"Witness: {EvidencePrintRules.Person(witness)}, {(confirmed is null ? "who did NOT CONFIRM it" : $"who confirmed it {Time(confirmed.OccurredAtUtc)}")}";
         }
-        foreach (var line in Ended(act, content.Release, content.ToJuvenile))
+        foreach (var line in Ended(act, content.Release, content.ToJuvenile, content.HasSealedItem))
             yield return line;
     }
 

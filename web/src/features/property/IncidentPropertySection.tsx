@@ -71,6 +71,7 @@ import {
   type LinkFormValues,
 } from './reportFacts';
 import styles from './property.module.css';
+import type { EvidenceListItem } from '../evidence/api';
 import { EvidenceTagLine, TakeIntoEvidenceForm, useReportEvidence } from '../evidence/TakeIntoEvidence';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
@@ -224,7 +225,7 @@ function EntryCard({
   incidentId: string;
   settings: AgencySettings;
   /** The evidence item taken in from this entry's item on this report, where the user may see it. */
-  held: components['schemas']['EvidenceItemListItemDto'] | undefined;
+  held: EvidenceListItem | undefined;
   evidenceLoading: boolean;
   rules: IncidentPropertyRules;
   today: string;

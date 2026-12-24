@@ -16,11 +16,19 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { claimFocus } from '../../layout/focusHeading';
-import { byTagQuery, locationsQuery, maxPageSize, type BatchRefusal, type EvidenceListItem, type HandOff } from './api';
+import {
+  byTagQuery,
+  locationsQuery,
+  maxPageSize,
+  type BatchRefusal,
+  type EvidenceListItem,
+  type HandOff,
+  type TagOnlyItem,
+} from './api';
 import { CustodyActForm, actDone, actLabels, actPermission, type BatchKind } from './CustodyActForm';
 import { storageLocationByCode, whereText } from './display';
 import { ItemLabelsButton, ReceiptButton } from './EvidencePrints';
-import { EvidencePrintPointer, StatusBadge, useEvidenceLabels } from './EvidenceParts';
+import { EvidencePrintPointer, ItemBadge, useEvidenceLabels } from './EvidenceParts';
 import { TagScanField } from './TagField';
 import { addTags } from './tagInput';
 import styles from './evidence.module.css';
@@ -243,9 +251,9 @@ function ScannedTag({
   onRemove,
 }: {
   tag: string;
-  lookup: { data?: EvidenceListItem | undefined; error: unknown } | undefined;
+  lookup: { data?: EvidenceListItem | TagOnlyItem | undefined; error: unknown } | undefined;
   refusal: BatchRefusal | undefined;
-  where: (item: EvidenceListItem) => string;
+  where: (item: EvidenceListItem | TagOnlyItem) => string;
   onRemove: () => void;
 }) {
   const item = lookup?.data;
@@ -263,7 +271,7 @@ function ScannedTag({
           ) : (
             <span className={styles.tag}>{tag}</span>
           )}{' '}
-          {item && <StatusBadge status={item.status} />}
+          {item && <ItemBadge item={item} />}
         </span>
         <span className={styles.muted}>
           {item

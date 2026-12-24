@@ -9,13 +9,56 @@ import { isProblem } from '../../api/problems';
 import type { components } from '../../api/schema.gen';
 import type { CustodyReason, EvidenceStatus } from './labels';
 
-export type EvidenceItem = components['schemas']['EvidenceItemDto'];
-export type EvidenceListItem = components['schemas']['EvidenceItemListItemDto'];
-export type EvidencePage = components['schemas']['PagedResultOfEvidenceItemListItemDto'];
+type Wire<Name extends keyof components['schemas']> = components['schemas'][Name];
+
+/**
+ * What the server always sends of an item the user sees, and never of one it tells them of by its tag alone (`tagOnly`, roadmap 1.20): the
+ * contract has one shape for both, with those fields nullable, and the two are told apart here, so no screen reads a field that is not there.
+ */
+export type Seen<T extends { tagOnly: boolean }, Always extends keyof T> = Omit<T, Always | 'tagOnly'> & {
+  [K in Always]-?: NonNullable<T[K]>;
+} & { tagOnly: false };
+
+/** An item from a report a court sealed, to a user who may not open the report: its tag, its shelf (null while it is on none) and that it is under a legal hold. */
+export type TagOnlyItem = Pick<Wire<'EvidenceItemDto'>, 'id' | 'tagNumber' | 'locationId' | 'locationPath'> & {
+  tagOnly: true;
+};
+
+export type EvidenceItem = Seen<
+  Wire<'EvidenceItemDto'>,
+  | 'custodyReason'
+  | 'categoryCode'
+  | 'retentionClass'
+  | 'intakeCopy'
+  | 'quantity'
+  | 'submittedByUserId'
+  | 'submittedByName'
+  | 'submittedAtUtc'
+  | 'status'
+  | 'lastSequence'
+  | 'version'
+>;
+export type EvidenceListItem = Seen<
+  Wire<'EvidenceItemListItemDto'>,
+  | 'status'
+  | 'custodyReason'
+  | 'categoryCode'
+  | 'retentionClass'
+  | 'propertyDescriptionCode'
+  | 'submittedByUserId'
+  | 'submittedAtUtc'
+  | 'version'
+>;
+export type EvidencePage = Omit<Wire<'PagedResultOfEvidenceItemListItemDto'>, 'items'> & {
+  items: (EvidenceListItem | TagOnlyItem)[];
+};
 export type EvidenceChain = components['schemas']['EvidenceChainDto'];
 export type CustodyEvent = components['schemas']['EvidenceCustodyEventDto'];
 export type Endpoint = components['schemas']['EvidenceEndpointDto'];
-export type MyEvidence = components['schemas']['MyEvidenceDto'];
+/** What waits on the user, and what they hold: only there an item may be told by its tag alone. */
+export type MyEvidence = Record<Exclude<keyof Wire<'MyEvidenceDto'>, 'holding'>, EvidenceListItem[]> & {
+  holding: (EvidenceListItem | TagOnlyItem)[];
+};
 export type EvidencePerson = components['schemas']['EvidencePersonOptionDto'];
 export type EvidenceLocation = components['schemas']['EvidenceLocationDto'];
 export type TakeInRequest = components['schemas']['TakeEvidenceInRequest'];
@@ -92,8 +135,8 @@ const statusOf = (params: EvidenceListParams): EvidenceStatus | undefined =>
 export const evidenceListQuery = (params: EvidenceListParams) =>
   queryOptions({
     queryKey: evidenceKeys.list(params),
-    queryFn: ({ signal }) =>
-      unwrap(() =>
+    queryFn: async ({ signal }) =>
+      (await unwrap(() =>
         api.GET('/api/v1/evidence', {
           signal,
           params: {
@@ -112,7 +155,7 @@ export const evidenceListQuery = (params: EvidenceListParams) =>
             },
           },
         }),
-      ),
+      )) as EvidencePage,
     placeholderData: keepPreviousData,
   });
 
@@ -123,19 +166,22 @@ export const evidenceListQuery = (params: EvidenceListParams) =>
 export const reportEvidenceQuery = (ownerType: string, ownerId: string) =>
   queryOptions({
     queryKey: evidenceKeys.onReport(ownerType, ownerId),
-    queryFn: ({ signal }) =>
-      unwrap(() =>
+    // Asked by the report, an item told by its tag alone is never among them.
+    queryFn: async ({ signal }) =>
+      (await unwrap(() =>
         api.GET('/api/v1/evidence', {
           signal,
           params: { query: { OwnerType: ownerType, OwnerId: ownerId, Sort: EvidenceSort.tag, PageSize: maxPageSize } },
         }),
-      ),
+      )) as Omit<EvidencePage, 'items'> & { items: EvidenceListItem[] },
   });
 
 export const evidenceQuery = (id: string) =>
   queryOptions({
     queryKey: evidenceKeys.detail(id),
-    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/evidence/{id}', { signal, params: { path: { id } } })),
+    queryFn: async ({ signal }) =>
+      (await unwrap(() => api.GET('/api/v1/evidence/{id}', { signal, params: { path: { id } } }))) as
+        EvidenceItem | TagOnlyItem,
   });
 
 export const chainQuery = (id: string) =>
@@ -148,14 +194,15 @@ export const chainQuery = (id: string) =>
 export const byTagQuery = (tag: string) =>
   queryOptions({
     queryKey: evidenceKeys.byTag(tag),
-    queryFn: ({ signal }) =>
-      unwrap(() => api.GET('/api/v1/evidence/by-tag/{tag}', { signal, params: { path: { tag } } })),
+    queryFn: async ({ signal }) =>
+      (await unwrap(() => api.GET('/api/v1/evidence/by-tag/{tag}', { signal, params: { path: { tag } } }))) as
+        EvidenceListItem | TagOnlyItem,
     retry: false,
   });
 
 export const myEvidenceQuery = queryOptions({
   queryKey: evidenceKeys.mine,
-  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/evidence/mine', { signal })),
+  queryFn: async ({ signal }) => (await unwrap(() => api.GET('/api/v1/evidence/mine', { signal }))) as MyEvidence,
 });
 
 /** The agency's others who may be named in an act (a witness, the person it goes to, a custodian). Changes rarely. */

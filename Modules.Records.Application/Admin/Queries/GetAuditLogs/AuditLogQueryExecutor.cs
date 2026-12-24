@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 
@@ -865,7 +866,8 @@ internal static class AuditLogQueryExecutor
 
     /// <summary>
     /// The rows on the page that name a sealed record, of any agency (roadmap 1.20; 3.3 D25), for a reader who is not the custodian of
-    /// records of that agency: a report, arrest or citation, or a part of one, as <see cref="NamedRecordsAsync"/> finds them.
+    /// records of that agency: a report, arrest or citation, or a part of one, as <see cref="NamedRecordsAsync"/> finds them, or its evidence:
+    /// an item taken in from one, whose rows tell its chain, a hold on either, and a request to dispose of such an item.
     /// </summary>
     private static async Task<HashSet<Guid>> SealedRowsAsync(
         IApplicationDbContext db, AuditRowRecords named, RecordAccess access, CancellationToken cancellationToken)
@@ -873,13 +875,36 @@ internal static class AuditLogQueryExecutor
         var ids = named.Of.Values.SelectMany(v => v).Distinct().ToList();
         if (access.SeesEverySeal || ids.Count == 0)
             return [];
-        var sealedRecords = await db.RestrictedRecords.SealsClosedTo(access).Where(id => ids.Contains(id)).ToHashSetAsync(cancellationToken);
+        var closed = db.RestrictedRecords.SealsClosedTo(access);
+        if (!await closed.AnyAsync(cancellationToken))
+            return [];
+        var evidence = await EvidenceAnyAgency(db).Where(i => ids.Contains(i.Id)).Select(i => new { i.Id, Report = i.OwnerId }).ToListAsync(cancellationToken);
+        evidence.AddRange(await HoldsAnyAgency(db).Where(h => ids.Contains(h.Id) && h.OwnerId != null).Select(h => new { h.Id, Report = h.OwnerId!.Value })
+            .ToListAsync(cancellationToken));
+        evidence.AddRange(await HoldsAnyAgency(db).Where(h => ids.Contains(h.Id))
+            .Join(EvidenceAnyAgency(db), h => h.EvidenceItemId, i => (Guid?)i.Id, (h, i) => new { h.Id, Report = i.OwnerId }).ToListAsync(cancellationToken));
+        evidence.AddRange(await DispositionItemsAnyAgency(db).Where(d => ids.Contains(d.EvidenceDispositionRequestId))
+            .Join(EvidenceAnyAgency(db), d => d.EvidenceItemId, i => i.Id, (d, i) => new { Id = d.EvidenceDispositionRequestId, Report = i.OwnerId })
+            .Distinct().ToListAsync(cancellationToken));
+        ids.AddRange(evidence.Select(e => e.Report));
+        var sealedRecords = await closed.Where(id => ids.Contains(id)).ToHashSetAsync(cancellationToken);
+        sealedRecords.UnionWith(evidence.Where(e => sealedRecords.Contains(e.Report)).Select(e => e.Id).ToList());
         return sealedRecords.Count == 0 ? [] : named.Of.Where(row => row.Value.Overlaps(sealedRecords)).Select(row => row.Key).ToHashSet();
     }
 
+    // Past the tenant filters, as every part of a record is read here: the super-user's viewer has no jurisdiction or agency of its own.
+    private static readonly string[] TenantFilters = [QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency];
+
+    private static IQueryable<EvidenceItem> EvidenceAnyAgency(IApplicationDbContext db) => db.EvidenceItems.IgnoreQueryFilters(TenantFilters).AsNoTracking();
+
+    private static IQueryable<EvidenceHold> HoldsAnyAgency(IApplicationDbContext db) => db.EvidenceHolds.IgnoreQueryFilters(TenantFilters).AsNoTracking();
+
+    private static IQueryable<EvidenceDispositionItem> DispositionItemsAnyAgency(IApplicationDbContext db) =>
+        db.EvidenceDispositionItems.IgnoreQueryFilters(TenantFilters).AsNoTracking();
+
     /// <summary>
     /// <paramref name="query"/> without the rows about a sealed record: by its id, by the record they were stamped with when written
-    /// (parts of it included), by its case, and by number for a row written before rows were stamped. A row that names it in its content
+    /// (parts of it included), by its case, by its evidence (<see cref="SealedRowsAsync"/>), and by number for a row written before rows were stamped. A row that names it in its content
     /// alone (one from before the stamp, or one stamped with another record) is left out <paramref name="withPayload"/>: for a filter that leaves few rows,
     /// since every row's content is read. Without, the page still shows it as about a sealed record.
     /// <para>
@@ -897,6 +922,16 @@ internal static class AuditLogQueryExecutor
         var ids = await db.RestrictedRecords.SealsClosedTo(access).ToListAsync(cancellationToken);
         if (ids.Count == 0)
             return query;
+        var evidence = await EvidenceAnyAgency(db).Where(i => ids.Contains(i.OwnerId)).Select(i => i.Id).ToListAsync(cancellationToken);
+        var holds = await HoldsAnyAgency(db)
+            .Where(h => (h.OwnerId != null && ids.Contains(h.OwnerId.Value)) || (h.EvidenceItemId != null && evidence.Contains(h.EvidenceItemId.Value)))
+            .Select(h => h.Id).ToListAsync(cancellationToken);
+        evidence.AddRange(await DispositionItemsAnyAgency(db).Where(d => evidence.Contains(d.EvidenceItemId))
+            .Select(d => d.EvidenceDispositionRequestId).Distinct().ToListAsync(cancellationToken));
+        // A print of one names what it printed in its content alone.
+        var prints = evidence.Count == 0 ? [] : await db.RecordOutputs.IgnoreQueryFilters(TenantFilters)
+            .Where(o => o.SubjectId != null && evidence.Contains(o.SubjectId.Value)).Select(o => o.Id).ToListAsync(cancellationToken);
+        ids.AddRange([.. evidence, .. holds, .. prints]);
         var written = ids.Select(id => id.ToString("D")).ToList();
         ids.AddRange(await db.Cases.ReadToDecide(access).Where(c => ids.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken));
         var incidents = await db.Incidents.ReadToDecide(access).Where(i => ids.Contains(i.Id)).Select(i => i.RecordNumber).ToListAsync(cancellationToken);

@@ -6,7 +6,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import { aListItem, anEvent, anItem, settings } from './testEvidence';
+import { aListItem, anEvent, anItem, aTagOnlyItem, settings } from './testEvidence';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -53,7 +53,8 @@ it('lists what waits on the user first, with every group’s count, and says whe
     ],
     toWitness: [],
     toAccept: [],
-    holding: [],
+    // One from a report sealed since they took it.
+    holding: [aTagOnlyItem({ locationId: null, locationPath: null })],
     submitted: [aListItem({ id: 'id-2', tagNumber: 'E26-00050', status: 'Submitted' })],
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -68,12 +69,15 @@ it('lists what waits on the user first, with every group’s count, and says whe
     'On its way to you (1)',
     'Waiting for you as witness (0)',
     'Handed to you to accept (0)',
-    'In your hands (0)',
+    'In your hands (1)',
     'Your submissions not yet accepted (1)',
   ]);
+  const inHand = screen.getByRole('grid', { name: 'In your hands' });
+  expect(within(inHand).getByText('Legal hold')).toBeInTheDocument();
+  expect(within(inHand).getByText('Not on a shelf')).toBeInTheDocument();
   const onItsWay = screen.getByRole('grid', { name: 'On its way to you' });
   expect(within(onItsWay).getByText('On its way to you from Terry Technician')).toBeInTheDocument();
-  expect(screen.getByText('You hold no evidence.')).toBeInTheDocument();
+  expect(screen.getByText('No submission is handed to you.')).toBeInTheDocument();
   expect((await axe(container)).violations).toEqual([]);
 });
 

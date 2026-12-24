@@ -21,6 +21,11 @@ namespace Modules.Records.Application.Evidence.Items;
 /// item the caller may not see is refused in the words of one that does not exist (<see cref="NotFoundMessage"/>), in a batch
 /// too. A rule's own check (an item already held, the item's pending acts) reads past it and answers only with the rule's code.
 /// </para>
+/// <para>
+/// <b>By its tag alone</b> (roadmap 1.20; the owner's ruling of 23 December 2026): a custodian of evidence is told of an item from a report a
+/// court sealed by its tag, its shelf and that it is under a legal hold, never why (<see cref="TagOnly"/>). They may move it and check it in;
+/// every other act on it waits for a custodian of records, to whom it is an item like any other (<see cref="LegalHoldCode"/>).
+/// </para>
 /// </remarks>
 internal static class EvidenceItemRules
 {
@@ -29,6 +34,12 @@ internal static class EvidenceItemRules
 
     /// <summary>The code a batch gives an item it did not find (or the caller may not see).</summary>
     internal const string NotFoundCode = "evidence.not-found";
+
+    /// <summary>The code of an act refused on an item the caller is told of by its tag alone (<see cref="TagOnly"/>).</summary>
+    internal const string LegalHoldCode = "evidence.legal-hold";
+
+    /// <summary>What a refusal says of such an item, whatever stands in the way: not what state it is in, nor why it is held.</summary>
+    internal const string LegalHoldMessage = "The item is under a legal hold. A custodian of records does this.";
 
     public static Guid RequireAgency(ITenantProvider tenant)
     {
@@ -47,23 +58,65 @@ internal static class EvidenceItemRules
             ? db.EvidenceItems.Where(_ => false)
             : db.EvidenceItems.WhereVisibleTo(db.Access).Where(i => i.AgencyId == agencyId);
 
-    /// <summary>The caller's visible item, tracked, or "Evidence item record not found."</summary>
+    /// <summary>
+    /// The agency's items the caller is told of by their tag, their shelf and "legal hold" alone (<c>WhereTagOnlyTo</c>). Whoever reads one
+    /// from here shows nothing else of it.
+    /// </summary>
+    public static IQueryable<EvidenceItem> TagOnly(IApplicationDbContext db, Guid agencyId) =>
+        agencyId == Guid.Empty
+            ? db.EvidenceItems.Where(_ => false)
+            : db.EvidenceItems.WhereTagOnlyTo(db.Access).Where(i => i.AgencyId == agencyId);
+
+    /// <summary><see cref="Visible"/> and <see cref="TagOnly"/> together: ask <see cref="TagOnlyAmongAsync"/> which each is before it is shown.</summary>
+    public static IQueryable<EvidenceItem> VisibleOrTagOnly(IApplicationDbContext db, Guid agencyId) =>
+        agencyId == Guid.Empty
+            ? db.EvidenceItems.Where(_ => false)
+            : db.EvidenceItems.WhereVisibleOrTagOnlyTo(db.Access).Where(i => i.AgencyId == agencyId);
+
+    /// <summary>
+    /// The agency's items from a report whose seal is closed to the caller, told of or not: to decide what else must not be said, a request's
+    /// reason among it, and never to show.
+    /// </summary>
+    public static IQueryable<EvidenceItem> SealedToCaller(IApplicationDbContext db, Guid agencyId) =>
+        agencyId == Guid.Empty
+            ? db.EvidenceItems.Where(_ => false)
+            : db.EvidenceItems.WhereReportSealedTo(db.Access).Where(i => i.AgencyId == agencyId);
+
+    /// <summary>Which of <paramref name="itemIds"/> the caller is told of by their tag alone.</summary>
+    public static async Task<IReadOnlySet<Guid>> TagOnlyAmongAsync(
+        IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken) =>
+        itemIds.Count == 0 || !db.Access.IsToldOfSealedEvidence()
+            ? new HashSet<Guid>()
+            : await TagOnly(db, agencyId).Where(i => itemIds.Contains(i.Id)).Select(i => i.Id).ToHashSetAsync(cancellationToken);
+
+    /// <summary>The caller's visible item, tracked, or the refusal of <see cref="NotFoundAsync"/>.</summary>
     public static async Task<EvidenceItem> FindAsync(IApplicationDbContext db, Guid agencyId, Guid itemId, CancellationToken cancellationToken)
         => await Visible(db, agencyId).FirstOrDefaultAsync(i => i.Id == itemId, cancellationToken)
-           ?? throw new InvalidOperationException(NotFoundMessage);
+           ?? throw await NotFoundAsync(db, agencyId, [itemId], cancellationToken);
+
+    /// <summary>
+    /// What an act or a print of <paramref name="itemIds"/>, not all of them the caller's to see, is refused with: that one is under a legal
+    /// hold, where they are told of it by its tag, or "Evidence item record not found."
+    /// </summary>
+    public static async Task<Exception> NotFoundAsync(
+        IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken) =>
+        (await TagOnlyAmongAsync(db, agencyId, itemIds, cancellationToken)).Count > 0
+            ? new DomainException(LegalHoldCode, LegalHoldMessage)
+            : new InvalidOperationException(NotFoundMessage);
 
     /// <summary>
     /// The items a request names, tracked, in its order (ids, then tags), each once, and a refusal for each it does not find among those
-    /// the caller sees (another agency's, an unseen one and an unknown one read alike) or names twice.
+    /// the caller sees (another agency's, an unseen one and an unknown one read alike) or names twice. One they are told of by its tag alone
+    /// is refused as under a legal hold, unless <paramref name="takesTagOnly"/>: it is then among the items. <c>TagOnly</c> holds them either way.
     /// </summary>
-    public static async Task<(List<EvidenceItem> Items, List<EvidenceBatchRefusal> Refusals)> NamedAsync(IApplicationDbContext db,
-        Guid agencyId, IReadOnlyList<Guid>? itemIds, IReadOnlyList<string>? itemTags, CancellationToken cancellationToken)
+    public static async Task<(List<EvidenceItem> Items, List<EvidenceBatchRefusal> Refusals, IReadOnlyDictionary<Guid, EvidenceItem> TagOnly)> NamedAsync(IApplicationDbContext db,
+        Guid agencyId, IReadOnlyList<Guid>? itemIds, IReadOnlyList<string>? itemTags, bool takesTagOnly, CancellationToken cancellationToken)
     {
         var ids = (itemIds ?? []).ToList();
         var tags = (itemTags ?? []).Select(t => EvidenceTags.NormalizePrePrinted(t) ?? t.Trim()).ToList();
-        var visible = Visible(db, agencyId);
-        var found = await visible.Where(i => ids.Contains(i.Id) || tags.Contains(i.TagNumber)).ToListAsync(cancellationToken);
+        var found = await VisibleOrTagOnly(db, agencyId).Where(i => ids.Contains(i.Id) || tags.Contains(i.TagNumber)).ToListAsync(cancellationToken);
         var byId = found.ToDictionary(i => i.Id);
+        var tagOnly = (await TagOnlyAmongAsync(db, agencyId, byId.Keys, cancellationToken)).ToDictionary(id => id, id => byId[id]);
         var byTag = found.ToDictionary(i => i.TagNumber, StringComparer.Ordinal);
 
         var items = new List<EvidenceItem>();
@@ -76,11 +129,16 @@ internal static class EvidenceItemRules
                 refusals.Add(new EvidenceBatchRefusal(label, NotFoundCode, NotFoundMessage));
             else if (!seen.Add(item.Id))
                 refusals.Add(new EvidenceBatchRefusal(item.TagNumber, "evidence.batch.twice", "The item is named more than once."));
+            else if (tagOnly.ContainsKey(item.Id) && !takesTagOnly)
+                refusals.Add(OnLegalHold(item));
             else
                 items.Add(item);
         }
-        return (items, refusals);
+        return (items, refusals, tagOnly);
     }
+
+    /// <summary>The refusal, in a batch, of an item the caller is told of by its tag alone.</summary>
+    public static EvidenceBatchRefusal OnLegalHold(EvidenceItem item) => new(item.TagNumber, LegalHoldCode, LegalHoldMessage);
 
     /// <summary>The item's whole chain, in sequence (for a correction's replay, or the chain read).</summary>
     public static Task<List<EvidenceCustodyEvent>> ChainAsync(IApplicationDbContext db, Guid agencyId, Guid itemId, CancellationToken cancellationToken)

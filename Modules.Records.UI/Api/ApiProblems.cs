@@ -106,7 +106,8 @@ namespace Modules.Records.UI.Api;
 /// <c>incidentId</c> and <c>incidentRecordNumber</c>. A citation that cannot be issued yet is
 /// <c>citation.issue.incomplete</c>, with the <c>problems</c> that block it (each a <c>code</c> and a
 /// <c>message</c>). A batch of evidence custody acts with any item refused is <c>evidence.batch.refused</c>, nothing
-/// recorded, with the <c>refusals</c> (each the <c>item</c>'s tag or the id sent, a <c>code</c> and a <c>message</c>). A VIN that fails the standard checks, saved without a reason, is <c>vehicle.vin-warning</c>, with
+/// recorded, with the <c>refusals</c> (each the <c>item</c>'s tag or the id sent, a <c>code</c> and a <c>message</c>). An act on an item of evidence the user is told
+/// of by its tag alone is <c>evidence.legal-hold</c>, whatever stands in the way (roadmap 1.20). A VIN that fails the standard checks, saved without a reason, is <c>vehicle.vin-warning</c>, with
 /// the <c>warnings</c> (codes, never the VIN; roadmap 1.9, D2).</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
 /// (<c>rate-limited</c>). A search sent while the user already has two running (<c>search-busy</c>, roadmap 1.14, A6). An
