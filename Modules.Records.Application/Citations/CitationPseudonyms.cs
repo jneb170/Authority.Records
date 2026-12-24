@@ -29,7 +29,8 @@ internal static class CitationPseudonyms
 
     /// <summary>
     /// What taking the citation off <paramref name="incidentIds"/> asks, before the caller saves: refused for one from whom a field contact
-    /// linked to it keeps something under a pseudonym of those incidents, and would no longer. For anybody else a form that shows a
+    /// linked to it keeps something under a pseudonym of one of those incidents, with nothing else that ties it there (another incident
+    /// that protects the same victim is not asked about). For anybody else a form that shows a
     /// replacement is stale from here on (<see cref="FieldContactPseudonyms.LeaveIncidentsAsync"/>). Only for incidents the caller can see: the
     /// refusals say that a victim on them has a pseudonym.
     /// </summary>

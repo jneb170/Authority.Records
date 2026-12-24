@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Text.Json;
 using FluentValidation;
+using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -287,6 +288,24 @@ public sealed class FieldContactLinkedRecordPseudonymTests : FieldContactHarness
         AsReader();
         Assert.Equal(rows.Select(r => r.Id).Order(), (await RowsAsync()).Select(r => r.Id).Order());
         Assert.All(await RowsAsync(), r => Assert.Equal((true, string.Empty), (r.VictimPseudonymWithheld, r.Payload)));
+    }
+
+    /// <summary>The viewer of every jurisdiction reads them from another tenant, whose filters would find neither the contact nor what it is linked to.</summary>
+    [Theory]
+    [InlineData(Arrest)]
+    [InlineData(Citation)]
+    public async Task So_does_the_viewer_of_every_jurisdiction(string type)
+    {
+        var held = await CaseAsync(type);
+        using var scope = Provider.CreateScope();
+        await using var db = new SqliteTestAppDbContext(
+            scope.ServiceProvider.GetRequiredService<DbContextOptions<SqliteTestAppDbContext>>(),
+            new TestTenantProvider(Guid.NewGuid()), new TestDomainEventDispatcher());
+
+        var rows = (await new GetSuperAuditLogsHandler(db, scope.ServiceProvider.GetRequiredService<IUserLookupService>()).Handle(
+            new GetSuperAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)), CancellationToken.None)).Items.Where(r => r.AggregateId == held.Contact).ToList();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.Equal((true, string.Empty), (r.VictimPseudonymWithheld, r.Payload)));
     }
 
     // ---- What a save and a change of the links may do ----
