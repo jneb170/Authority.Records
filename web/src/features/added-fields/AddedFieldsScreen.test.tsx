@@ -270,6 +270,29 @@ describe('adding and changing a field', () => {
     expect(mock.update.mock.calls[1]?.[1]).toMatchObject({ edition: 4 });
   });
 
+  it('keeps what was typed when somebody deleted the field meanwhile, and says so', async () => {
+    const user = userEvent.setup();
+    mock.update.mockRejectedValue(problem(404, 'not-found'));
+    show();
+    await user.click(await screen.findByRole('button', { name: "Change Reporter's IP address" }));
+    mock.list.mockResolvedValue(fields(second));
+    const help = within(dialog()).getByLabelText(/^Line of help/);
+    await user.clear(help);
+    await user.type(help, 'Mine');
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Not saved: this field is no longer there')).toBeInTheDocument();
+    // The list behind the dialog has been read again, without the field.
+    await waitFor(() => expect(document.querySelector('[data-preview="f1"]')).toBeNull());
+    expect(help).toHaveValue('Mine');
+    expect(screen.getByRole('dialog', { name: "Change “Reporter's IP address”" })).toBeInTheDocument();
+
+    // The button that opened it is gone: the keyboard goes to the list's heading.
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'On incident reports' })).toHaveFocus());
+  });
+
   it('asks before it closes over what was typed', async () => {
     const user = userEvent.setup();
     show();
@@ -390,6 +413,30 @@ describe('the preview', () => {
       [4, true],
       [5, true],
     ]);
+  });
+
+  it('says that the field is gone when somebody deleted it meanwhile, and offers no switch', async () => {
+    const user = userEvent.setup();
+    mock.active.mockRejectedValue(problem(404, 'not-found'));
+    await preview(user, {});
+    mock.list.mockResolvedValue(fields(second));
+    await user.click(within(dialog()).getByRole('button', { name: 'Switch on' }));
+    expect(await screen.findByText('This field is no longer there')).toBeInTheDocument();
+    expect(within(dialog()).queryByRole('button', { name: 'Switch on' })).toBeNull();
+    await user.click(within(dialog()).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('says that nothing prints a field yet, beside one that is set to print', async () => {
+    const later = 'Reports will not print an added field until a later release.';
+    await preview(userEvent.setup(), { prints: true });
+    expect(within(dialog()).getByText(later)).toBeInTheDocument();
+  });
+
+  it('says nothing of that beside a field that does not print', async () => {
+    await preview(userEvent.setup(), { prints: false });
+    expect(within(dialog()).getByText('It does not print on the report.')).toBeInTheDocument();
+    expect(within(dialog()).queryByText(/will not print/)).toBeNull();
   });
 
   it('says why one more cannot be switched on', async () => {

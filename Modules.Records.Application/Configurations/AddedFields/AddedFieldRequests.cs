@@ -58,7 +58,7 @@ public sealed record SaveAddedFieldCommand(
     [property: AuditRedact(AuditMask.FreeText)] string Name,
     [property: AuditRedact(AuditMask.FreeText)] string? Help,
     AddedFieldKind? Kind,
-    [property: AuditKeep] string? AboutRole,
+    [property: AuditRedact(AuditMask.FreeText)] string? AboutRole,
     bool Locked,
     bool Restricted,
     bool Required,

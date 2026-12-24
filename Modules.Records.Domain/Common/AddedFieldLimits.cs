@@ -29,20 +29,26 @@ public static class AddedFieldLimits
     public const int MaxPerAgency = 200;
 
     /// <summary>
-    /// The form of a name that the rule "no two are alike" compares: no spaces, one case, and an apostrophe a phone's keyboard
-    /// curled read as the straight one. "IP address" and "ip  Address" are one name.
+    /// The form of a name that the rule "no two are alike" compares: no spaces, one case, an apostrophe a phone's keyboard
+    /// curled read as the straight one, and without the marks that only choose how the character before them is drawn (a variation
+    /// selector draws nothing itself). "IP address" and "ip  Address" are one name.
     /// </summary>
     public static string Fold(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
         var folded = new StringBuilder(name.Length);
-        foreach (var c in name.Normalize(NormalizationForm.FormC))
+        // The selectors go first: one between a letter and its accent would keep the two from composing.
+        var plain = string.Concat(name.EnumerateRunes().Where(r => !IsVariationSelector(r.Value)));
+        foreach (var rune in plain.Normalize(NormalizationForm.FormC).EnumerateRunes())
         {
-            if (!char.IsWhiteSpace(c))
-                folded.Append(c is '\u2018' or '\u2019' or '\u02BC' ? '\'' : char.ToUpperInvariant(c));
+            if (!Rune.IsWhiteSpace(rune))
+                folded.Append(rune.Value is 0x2018 or 0x2019 or 0x02BC ? "'" : Rune.ToUpperInvariant(rune).ToString());
         }
         return folded.ToString();
     }
+
+    private static bool IsVariationSelector(int codePoint) =>
+        codePoint is >= 0xFE00 and <= 0xFE0F or >= 0x180B and <= 0x180F or >= 0xE0100 and <= 0xE01EF;
 
     /// <summary>
     /// Why <paramref name="name"/> cannot be a field's name, in words, or null when it can. It stands between double quotes in the

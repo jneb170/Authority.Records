@@ -60,8 +60,12 @@ public sealed class AddedFieldTests
     [InlineData("IP address", "ip  Address", true)]
     [InlineData("Reporter's IP", "REPORTER\u2019S IP", true)]
     [InlineData("Café", "Cafe\u0301", true)]
+    [InlineData("Case number", "Case\uFE0F number", true)]
+    [InlineData("Café", "Cafe\uFE0F\u0301", true)]
+    [InlineData("Case number", "\u845B\U000E0100 Case number", false)]
+    [InlineData("\u845B number", "\u845B\U000E0100 number", true)]
     [InlineData("IP address", "IP addresses", false)]
-    public void Case_and_spacing_do_not_make_another_name(string one, string other, bool same) =>
+    public void Case_spacing_and_marks_that_draw_nothing_do_not_make_another_name(string one, string other, bool same) =>
         Assert.Equal(same, AddedFieldLimits.Fold(one) == AddedFieldLimits.Fold(other));
 
     [Fact]

@@ -121,7 +121,7 @@ export function AddedFieldDialog({ field, roles, onCancel, onChangedMeanwhile, o
           <div id={noteId} className={styles.dialogNotes}>
             <p className={styles.note}>
               {field
-                ? 'This field is on incident reports.'
+                ? 'This field is for incident reports. No report shows it yet.'
                 : 'The field goes on incident reports. It is saved switched off: you switch it on after a last look.'}
             </p>
           </div>

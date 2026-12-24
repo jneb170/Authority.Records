@@ -109,7 +109,7 @@ export function factsOf(field: AddedField): string[] {
   ];
 }
 
-/** The choices no report keeps to yet (D10, D14): one that is not enforced must not look as if it were. */
+/** The choices no report keeps to yet (D10, D14, D15): one that is not enforced must not look as if it were. */
 export function notYet(rules: Rules): string[] {
   return [
     ...(rules.locked || rules.restricted
@@ -118,5 +118,6 @@ export function notYet(rules: Rules): string[] {
         ]
       : []),
     ...(rules.required ? ['Reports will not ask for a required field until a later release.'] : []),
+    ...(rules.prints ? ['Reports will not print an added field until a later release.'] : []),
   ];
 }

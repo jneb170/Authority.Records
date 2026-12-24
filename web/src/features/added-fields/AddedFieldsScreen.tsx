@@ -22,7 +22,8 @@ import { factsOf, notYet } from './addedFields';
 import { addedFieldCodes, addedFieldsQuery, deleteAddedField, setAddedFieldActive, type AddedField } from './api';
 import styles from './addedFields.module.css';
 
-type Open = { kind: 'new' | 'order' } | { kind: 'change' | 'preview' | 'delete'; id: string };
+/** `field` is the one a dialog was opened on, as it was then: the list may have moved on, or lost it, since. */
+type Open = { kind: 'new' | 'order' } | { kind: 'change' | 'preview' | 'delete'; field: AddedField };
 
 export function AddedFieldsScreen() {
   const user = useCurrentUser();
@@ -89,7 +90,14 @@ export function AddedFieldsScreen() {
 
   const fields = data?.fields ?? [];
   const isUnavailable = error instanceof ApiProblem && error.code === addedFieldCodes.unavailable;
-  const chosen = open && 'id' in open ? fields.find((f) => f.id === open.id) : undefined;
+  const opened = open && 'field' in open ? open.field : undefined;
+  // The field as it is now; none once somebody deleted it.
+  const chosen = opened && fields.find((f) => f.id === opened.id);
+  const closeOnField = () => {
+    setOpen(undefined);
+    // The button that opened the dialog went with the field.
+    if (!chosen) focusAfterDialog(() => heading.current);
+  };
   const switchedOn = fields.filter((f) => f.isActive).length;
 
   return (
@@ -137,7 +145,7 @@ export function AddedFieldsScreen() {
             <StatusMessage kind="info" title="Officers can't fill these in yet">
               <p>
                 Filling them in on a report comes with a later release. For now you can add a field, try it and switch
-                it on here, and no report shows it.
+                it on here, and no report shows or prints it.
               </p>
             </StatusMessage>
             <ul className={styles.rules}>
@@ -172,11 +180,11 @@ export function AddedFieldsScreen() {
                         {f.help && <p className={styles.facts}>{f.help}</p>}
                         <p className={`${styles.facts} ${styles.note}`}>{factsOf(f).join(' · ')}</p>
                         <div className={styles.actions}>
-                          <Button data-preview={f.id} onPress={() => openDialog({ kind: 'preview', id: f.id })}>
+                          <Button data-preview={f.id} onPress={() => openDialog({ kind: 'preview', field: f })}>
                             <Eye aria-hidden="true" />
                             {f.isActive ? 'Preview' : 'Preview and switch on'} <span className="sr-only">{f.name}</span>
                           </Button>
-                          <Button onPress={() => openDialog({ kind: 'change', id: f.id })}>
+                          <Button onPress={() => openDialog({ kind: 'change', field: f })}>
                             <Pencil aria-hidden="true" />
                             Change <span className="sr-only">{f.name}</span>
                           </Button>
@@ -191,7 +199,7 @@ export function AddedFieldsScreen() {
                             </Button>
                           )}
                           <Button
-                            onPress={() => openDialog({ kind: 'delete', id: f.id })}
+                            onPress={() => openDialog({ kind: 'delete', field: f })}
                             isDisabled={busy !== undefined}
                           >
                             <Trash2 aria-hidden="true" />
@@ -207,15 +215,17 @@ export function AddedFieldsScreen() {
           </>
         )}
       </div>
-      {data && (open?.kind === 'new' || (open?.kind === 'change' && chosen)) && (
-        <AddedFieldDialogOnce
-          field={chosen}
+      {data && (open?.kind === 'new' || open?.kind === 'change') && (
+        // The field as it was when the dialog opened, not as it is now: one read again meanwhile must not change the edition it
+        // saves over, and one deleted meanwhile must not take what was typed with it.
+        <AddedFieldDialog
+          field={opened}
           roles={data.roles}
-          onCancel={() => setOpen(undefined)}
+          onCancel={opened ? closeOnField : () => setOpen(undefined)}
           onChangedMeanwhile={refresh}
           onSaved={(f) =>
             saved(
-              chosen ? `“${f.name}” is saved.` : `“${f.name}” is saved, switched off. Preview it, then switch it on.`,
+              opened ? `“${f.name}” is saved.` : `“${f.name}” is saved, switched off. Preview it, then switch it on.`,
             )
           }
         />
@@ -228,12 +238,13 @@ export function AddedFieldsScreen() {
           onSaved={() => saved('The order of the fields is saved.')}
         />
       )}
-      {open?.kind === 'preview' && chosen && (
+      {open?.kind === 'preview' && (
         <PreviewDialog
-          field={chosen}
-          onClose={() => setOpen(undefined)}
+          field={chosen ?? open.field}
+          isGone={!chosen}
+          onClose={closeOnField}
           onChangedMeanwhile={refresh}
-          onSwitchedOn={() => saved(`“${chosen.name}” is switched on.`)}
+          onSwitchedOn={(name) => saved(`“${name}” is switched on.`)}
         />
       )}
       <ConfirmDialog
@@ -250,23 +261,20 @@ export function AddedFieldsScreen() {
   );
 }
 
-/** The dialog with the field as it was when it opened: one read again meanwhile must not change the edition it saves over. */
-function AddedFieldDialogOnce(props: React.ComponentProps<typeof AddedFieldDialog>) {
-  const [field] = useState(props.field);
-  return <AddedFieldDialog {...props} field={field} />;
-}
-
 /** A saved field, looked at before it is switched on: always the field as it is now, which is the edition switched on. */
 function PreviewDialog({
   field,
+  isGone,
   onClose,
   onChangedMeanwhile,
   onSwitchedOn,
 }: {
   field: AddedField;
+  /** Somebody deleted it since the dialog opened: `field` is what it was. */
+  isGone: boolean;
   onClose: () => void;
   onChangedMeanwhile: () => Promise<unknown>;
-  onSwitchedOn: () => Promise<void>;
+  onSwitchedOn: (name: string) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
@@ -282,7 +290,7 @@ function PreviewDialog({
     setProblem(undefined);
     try {
       await setAddedFieldActive(field, true);
-      await onSwitchedOn();
+      await onSwitchedOn(field.name);
     } catch (e) {
       setProblem(e);
       await onChangedMeanwhile();
@@ -302,7 +310,11 @@ function PreviewDialog({
             {line}
           </p>
         ))}
-        {isStale ? (
+        {isGone ? (
+          <StatusMessage kind="error" title="This field is no longer there">
+            Somebody deleted it, so it can&rsquo;t be switched on.
+          </StatusMessage>
+        ) : isStale ? (
           <StatusMessage kind="error" title="Not switched on: somebody changed this field">
             This is the field as it is now. Look at it again, then switch it on.
           </StatusMessage>
@@ -318,7 +330,7 @@ function PreviewDialog({
         <Button onPress={onClose} isDisabled={busy}>
           Close
         </Button>
-        {!field.isActive && (
+        {!field.isActive && !isGone && (
           <Button variant="primary" onPress={() => void switchOn()} isPending={busy}>
             Switch on
           </Button>
