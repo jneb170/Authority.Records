@@ -214,6 +214,7 @@ controls:
       - test: AgencyIsolationTests.Other_agency_cannot_see_or_change_incidents_arrests_or_citations
       - test: SessionAgencyOnEveryRequestTests.Every_signed_in_request_has_its_agency_resolved_and_checked
       - test: RecordVisibilityCoverageTests.Every_read_of_a_restrictable_read_model_applies_WhereVisibleTo_unless_listed
+      - test: RecordRestrictionLedgerTests.Who_only_took_part_in_a_record_is_told_it_is_marked_and_not_why_by_whom_or_who_else_may_look
       - test: AuthApiTests.A_role_given_or_taken_counts_at_the_next_request_of_the_same_session
 
   - id: "AC-3(14)"

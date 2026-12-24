@@ -6,6 +6,9 @@ export const byHand = ['Sensitive', 'Internal'] as const;
 
 export const isByHand = (category: string) => (byHand as readonly string[]).includes(category);
 
+/** Whether the mark limits who at the agency opens the record: an order of nondisclosure is about giving it to the public. */
+export const limitsReaders = (category: string) => category !== 'Nondisclosed';
+
 /** The marks that limit who opens a record by its reader's role: a court's order has rules of its own. */
 const byRole = ['Juvenile', ...byHand] as const;
 

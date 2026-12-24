@@ -21,7 +21,7 @@ import { serverFieldKey } from './form';
 import { TextField } from './fields';
 import { ProblemMessage } from './ProblemMessage';
 import type { RestrictedRecord } from './RestrictionsPanel';
-import { isByHand, markLabel, markNames } from './restrictionText';
+import { isByHand, limitsReaders, markLabel, markNames } from './restrictionText';
 import { SearchComboBox } from './SearchComboBox';
 import { StatusMessage } from './StatusMessage';
 import { useReportUnsaved } from './useUnsavedGuard';
@@ -264,7 +264,7 @@ export function LiftForm({
 }) {
   const { record } = form;
   const label = markLabel(category);
-  const left = carried.filter((c) => c !== category);
+  const left = carried.filter((c) => c !== category && limitsReaders(c));
   return (
     <ReasonForm
       form={form}
@@ -341,6 +341,7 @@ export function AccessListForm({ users, units, ...form }: FormProps & Pick<Recor
   ]);
   const [listed, setListed] = useState(before);
   const [text, setText] = useState('');
+  const [unchosen, setUnchosen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const changed = listed.length !== before.length || listed.some((l) => !before.some((b) => b.key === l.key));
   const { busy, failure, send } = useSend(form, changed || text.trim() !== '');
@@ -359,6 +360,12 @@ export function AccessListForm({ users, units, ...form }: FormProps & Pick<Recor
   const submit = (event: FormEvent) => {
     event.preventDefault();
     event.stopPropagation(); // rendered in a portal, as the reason's form
+    // A name typed and not chosen is on no list: saving, or going back, would drop it without a word.
+    if (text.trim()) {
+      setUnchosen(true);
+      focusBox();
+      return;
+    }
     if (!changed) {
       form.onCancel();
       return;
@@ -393,7 +400,11 @@ export function AccessListForm({ users, units, ...form }: FormProps & Pick<Recor
             label="Add a person or unit"
             placeholder="Name, badge number or unit"
             inputValue={text}
-            onInputChange={setText}
+            onInputChange={(value) => {
+              setText(value);
+              setUnchosen(false);
+            }}
+            error={unchosen ? 'Choose somebody from the matches, or clear the box.' : undefined}
             items={matches}
             getKey={(c) => c.key}
             textValue={(c) => (c.detail ? `${c.name}, ${c.detail}` : c.name)}

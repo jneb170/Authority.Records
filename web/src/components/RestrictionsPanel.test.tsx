@@ -342,7 +342,8 @@ describe('lifting', () => {
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-    sensitive();
+    // An order of nondisclosure does not limit who opens it here.
+    sensitive({ categories: ['Sensitive', 'Nondisclosed'] });
     dialog = await opened('Who can open this');
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Lift Sensitive' }));
     expect(within(dialog).getByText(/^Everybody at your agency who can open incidents/)).toBeInTheDocument();
@@ -426,6 +427,17 @@ describe('the list', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save the list' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Gina Gone is no longer a user of your agency.');
     expect(within(dialog).getByText('Oscar Officer')).toBeInTheDocument();
+  });
+
+  it('is not sent with a name typed and nobody chosen, which would be on no list', async () => {
+    sensitive();
+    mount();
+    const dialog = await openList();
+    await userEvent.type(within(dialog).getByRole('combobox', { name: 'Add a person or unit' }), 'olga');
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save the list' }));
+    expect(within(dialog).getByText('Choose somebody from the matches, or clear the box.')).toBeInTheDocument();
+    expect(sent.some((s) => s.startsWith('PUT'))).toBe(false);
   });
 
   it('is sent only when it changed', async () => {
