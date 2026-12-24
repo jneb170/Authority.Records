@@ -37,9 +37,11 @@ export function DryRun({
   const [first, setFirst] = useState(() => addDays(today, 1 - dryRunMostDays));
   const [last, setLast] = useState(today);
   const [problem, setProblem] = useState<string>();
-  const [asked, setAsked] = useState<Run>();
+  const [asked, setAsked] = useState<Run | 'rule changed'>();
   const [attempt, setAttempt] = useState(0);
-  const isStale = asked !== undefined && (asked.trigger !== terms.trigger || asked.facilityId !== terms.facilityId);
+  // For good: were the answer only hidden, choosing the old rule again would ask the server, and take the focus, with nobody pressing "Try it".
+  if (typeof asked === 'object' && (asked.trigger !== terms.trigger || asked.facilityId !== terms.facilityId))
+    setAsked('rule changed');
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -67,8 +69,8 @@ export function DryRun({
           <Button type="submit">Try it</Button>
         </div>
       </form>
-      {asked && isStale && <p className={shared.note}>The rule was changed since: try it again.</p>}
-      {asked && !isStale && <Answer key={attempt} connection={connection} run={asked} attempt={attempt} />}
+      {asked === 'rule changed' && <p className={shared.note}>The rule was changed since: try it again.</p>}
+      {typeof asked === 'object' && <Answer key={attempt} connection={connection} run={asked} attempt={attempt} />}
     </section>
   );
 }

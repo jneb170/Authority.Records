@@ -2,7 +2,7 @@
 // person may do, that a choice not saved is never lost to someone else's change, and what the dry run tells and to whom it does not.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -163,12 +163,14 @@ describe('the rule', () => {
     await open(theRules(aRule({ facilityId: jailId, facilityName: 'County Detention Center' })));
     expect(screen.queryByRole('button', { name: 'Save the draft' })).toBeNull();
     await userEvent.click(button('Change the rule'));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Change the rule' })).toHaveFocus());
     // The same as the live one is no change to save.
     expect(button('Save the draft')).toBeDisabled();
     await chooseJail('A jail, whichever it is');
     expect(button('Save the draft')).toBeEnabled();
     await userEvent.click(button('Leave it as it is'));
     expect(screen.queryByRole('button', { name: 'Save the draft' })).toBeNull();
+    await waitFor(() => expect(within(now()).getByRole('heading')).toHaveFocus());
     expect(saveDraft).not.toHaveBeenCalled();
   });
 
@@ -224,6 +226,7 @@ describe('the rule', () => {
     expect(screen.getByRole('radio', { name: /^The report/ })).toBeChecked();
     expect(button('Save the draft')).toBeDisabled();
     await userEvent.click(button('Drop my changes and load it'));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Version 2, a draft' })).toHaveFocus());
     expect(screen.getByRole('radio', { name: /^An arrest is recorded/ })).toBeChecked();
     expect(screen.getByText('1 of 4 fields left out')).toBeInTheDocument();
   });
@@ -305,6 +308,10 @@ describe('the rule', () => {
     const before = await open(theRules(aRule()), { status: 'Test', statusLabel: 'Testing' });
     expect(now()).toHaveTextContent('Nothing is sent by it until the connection is turned on');
     before.unmount();
+    const retired = await open(theRules(aRule()), { status: 'Retired', statusLabel: 'Retired' });
+    expect(now()).toHaveTextContent('The connection is retired: nothing is sent by it any more.');
+    expect(within(now()).queryByRole('button')).toBeNull();
+    retired.unmount();
     await open({ ...theRules(), messageTypes: [] }, { connector: loopback });
     expect(screen.getByText('This connection sends no records by a rule')).toBeInTheDocument();
   });
@@ -372,6 +379,12 @@ describe('the dry run', () => {
     await userEvent.click(screen.getByRole('radio', { name: /^The report/ }));
     expect(screen.getByText('The rule was changed since: try it again.')).toBeInTheDocument();
     expect(screen.queryByText(/would have sent 41/)).toBeNull();
+    // For good: the same rule again asks nothing by itself, and leaves the focus where it is.
+    const usual = screen.getByRole('radio', { name: /^An arrest is recorded/ });
+    await userEvent.click(usual);
+    expect(screen.getByText('The rule was changed since: try it again.')).toBeInTheDocument();
+    expect(dryRun).toHaveBeenCalledOnce();
+    expect(usual).toHaveFocus();
   });
 
   it('asks again each time, after a failure and for the same days', async () => {

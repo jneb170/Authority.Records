@@ -16,7 +16,7 @@ import { ChoiceField } from '../../components/ChoiceField';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { CheckboxField, SelectField } from '../../components/fields';
-import { focusAfterDialog } from '../../components/focusAfterDialog';
+import { focusAfterDialog, focusIfLost } from '../../components/focusAfterDialog';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -209,6 +209,10 @@ function RuleOf({
   // Nothing chosen is at stake: show what the server has now.
   if (isBehind && !isDirty && !busy) adopt(current);
   const { draft } = base;
+  // A button that goes as it is pressed leaves the focus with the part of the page it was about.
+  const nowHeading = useRef<HTMLHeadingElement>(null);
+  const editHeading = useRef<HTMLHeadingElement>(null);
+  const focusOnRule = () => focusIfLost(() => editHeading.current ?? nowHeading.current);
   const isOpen = canConfigure && (draft !== undefined || isChanging || isDirty || !live);
   const blocker = useUnsavedGuard(isDirty);
 
@@ -286,7 +290,9 @@ function RuleOf({
   return (
     <>
       <section aria-labelledby={`${type.key}-now`} className={shared.section}>
-        <h2 id={`${type.key}-now`}>{prefix}What is sent now</h2>
+        <h2 id={`${type.key}-now`} ref={nowHeading} tabIndex={-1}>
+          {prefix}What is sent now
+        </h2>
         {live ? (
           <>
             <Sentence rule={live} type={type} other={other} />
@@ -305,7 +311,13 @@ function RuleOf({
         {live && (canActivate || (canConfigure && !isOpen)) && (
           <div className={shared.actions}>
             {canConfigure && !isOpen && (
-              <Button isDisabled={busy !== undefined} onPress={() => setIsChanging(true)}>
+              <Button
+                isDisabled={busy !== undefined}
+                onPress={() => {
+                  setIsChanging(true);
+                  focusOnRule();
+                }}
+              >
                 Change the rule
               </Button>
             )}
@@ -327,7 +339,16 @@ function RuleOf({
         <StatusMessage
           kind="warning"
           title="This rule was changed by someone else while you worked on it"
-          actions={<Button onPress={() => adopt(current)}>Drop my changes and load it</Button>}
+          actions={
+            <Button
+              onPress={() => {
+                adopt(current);
+                focusOnRule();
+              }}
+            >
+              Drop my changes and load it
+            </Button>
+          }
         >
           <p>Your changes cannot be saved over theirs.</p>
         </StatusMessage>
@@ -347,7 +368,7 @@ function RuleOf({
 
       {isOpen && (
         <section aria-labelledby={`${type.key}-edit`} className={shared.section}>
-          <h2 id={`${type.key}-edit`}>
+          <h2 id={`${type.key}-edit`} ref={editHeading} tabIndex={-1}>
             {prefix}
             {draft ? `Version ${draft.number}, a draft` : live ? 'Change the rule' : 'The first rule'}
           </h2>
@@ -386,6 +407,7 @@ function RuleOf({
                   onPress={() => {
                     adopt(current);
                     setIsChanging(false);
+                    focusOnRule();
                   }}
                 >
                   Leave it as it is
@@ -434,6 +456,7 @@ function RuleOf({
 
 /** What a live rule does on a connection that is not on. */
 function whileNotLive({ status }: Connection): string {
+  if (status === 'Retired') return 'The connection is retired: nothing is sent by it any more.';
   if (inTestMode(status))
     return 'Nothing is sent by it until the connection is turned on, and what is saved before then is not sent afterwards.';
   if (status === 'Paused')
