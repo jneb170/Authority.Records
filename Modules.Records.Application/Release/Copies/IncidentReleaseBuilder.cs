@@ -406,12 +406,14 @@ public sealed class IncidentReleaseBuilder(
             elements.Add(Plain($"{key}.dob", Persons, $"{label}, date of birth", ReportPrinter.Date(s?.DateOfBirth) is { Length: > 0 } dob ? dob : "Not recorded",
                 basic: false, identifying.Item1, identifying.Item2, identifying.Item3));
             // An address can lead with words somebody typed about the place (roadmap 1.12: "Trailer behind Rhea's shop"), which can name
-            // anyone on the report: that is text, whose names the copy withholds and the rest of which the clerk reads.
+            // anyone on the report: that is text, whose names the copy withholds and the rest of which the clerk reads. So is one that
+            // reads as a street and holds a protected person's whole name ("901 Larkspur Ada Childvictim").
             elements.Add(Plain($"{key}.contact", Persons, $"{label}, address and phone",
                 Join("; ", s?.Address, s?.Phone is null ? null : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)) is { Length: > 0 } contact ? contact : "Not recorded",
                 basic: false, identifying.Item1, identifying.Item2, identifying.Item3) with
                 {
-                    IsFreeText = identifying.Item1 != ReleaseProtection.Withheld && AddressLines.MayHoldTypedText(s?.Address),
+                    IsFreeText = identifying.Item1 != ReleaseProtection.Withheld
+                        && (AddressLines.MayHoldTypedText(s?.Address) || protections.HoldsAWholeName(s?.Address)),
                     // The address is trimmed and comes first in the value, so its stretches stand where they do in it.
                     PlainStretches = AddressLines.PlainStretches(s?.Address?.Trim()),
                 });
@@ -566,15 +568,20 @@ internal sealed class ReleaseProtections
     public List<ProtectedTerm> Terms { get; } = [];
 
     /// <summary>
-    /// <see cref="Terms"/> without the words that are only part of a name (a surname or a first name alone): what still finds a person
-    /// in a street or a city, where such a word is the street's or the city's.
+    /// <see cref="Terms"/> without the words that are only part of a name (a surname or a first name alone), and with the whole names
+    /// surname first: what still finds a person in a street or a city, where such a word is the street's or the city's.
     /// </summary>
     public List<ProtectedTerm> TermsButNameWords { get; } = [];
+    private readonly List<ProtectedTerm> _wholeNames = [];
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];
     public string? Refusal { get; private set; }
     public bool HasDeceased { get; private set; }
     public bool HasProtectedPerson => _protectedPeople.Count > 0;
+
+    /// <summary>The text has a protected person's first name and surname together, in either order.</summary>
+    public bool HoldsAWholeName(string? text) => text is { Length: > 0 } && ReleaseSpanFinder.FoldApostrophes(text) is var folded
+        && _wholeNames.SelectMany(ReleaseSpanFinder.TermPatterns).Any(pattern => pattern.IsMatch(folded));
 
     /// <summary>
     /// Whether the caller may be told that an order of nondisclosure withholds something (3.3 D25): they can open every record under one
@@ -1304,7 +1311,13 @@ internal sealed class ReleaseProtections
     private void AddPersonTerms(string? last, string? first, string? middle, string? pseudonym, string? under = null)
     {
         Terms.AddRange(TermsOf([last, first, middle], pseudonym, under));
-        AddTerms([Full(first, middle, last), Full(first, null, last)], pseudonym, under);
+        var whole = TermsOf([Full(first, middle, last), Full(first, null, last)], pseudonym, under).ToList();
+        Terms.AddRange(whole);
+        // Surname first, "Ventana Marisol": in a text its two words are found by themselves, in a street they are not. Exact, so with no
+        // comma between them, which would take a city along that is also the first name ("Littlewren, Austin, TX").
+        whole.AddRange(TermsOf([Full(last, first, middle), Full(last, null, first)], pseudonym, under).Select(t => t with { IsExact = true }));
+        TermsButNameWords.AddRange(whole);
+        _wholeNames.AddRange(whole);
     }
 
     private void AddTerms(IEnumerable<string?> values, string? pseudonym, string? under = null)

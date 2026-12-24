@@ -103,6 +103,7 @@ public class AddressLinesTests
     [InlineData("Dallas North Tollway & Legacy Dr, Plano", false)]
     [InlineData("4521 Martin Luther King, Plano", false)]
     [InlineData("4521 Dr Martin Luther King Jr, Plano", false)]
+    [InlineData("4521 Avenida de las Americas, Houston", false)]
     [InlineData("FM 1431 & CR 212, Anna", false)]
     [InlineData("Hwy 6 and FM 1460, Georgetown", false)]
     [InlineData("Main & 5th, Plano", false)]
@@ -136,6 +137,16 @@ public class AddressLinesTests
     [InlineData("Rhea's Place, Plano", true)]
     [InlineData("901 Larkspur Ln, Unit Rhea, Plano", true)]
     [InlineData("901 Larkspur Ln, Rhea Ranch, Plano", true)]
+    // A name behind the street, or beside it as if the two crossed.
+    [InlineData("901 Larkspur Ln and Rhea Littlewren, Plano, TX 75074", true)]
+    [InlineData("901 Larkspur Ln & Littlewren, Plano", true)]
+    [InlineData("Rhea Littlewren / 901 Larkspur Ln, Plano, TX 75074", true)]
+    [InlineData("4521 Larkspur c/o Rhea, Plano", true)]
+    [InlineData("4521 Larkspur care of Rhea, Plano", true)]
+    [InlineData("4521 ask for Rhea, Plano", true)]
+    [InlineData("4521 Old Larkspur Rhea Littlewren, Plano", true)]
+    [InlineData("901 Larkspur Dr Rhea, Plano", true)]
+    [InlineData("901 Larkspur St Rhea, Plano", true)]
     public void Anything_not_plainly_a_street_may_be_words_somebody_typed(string address, bool typed) =>
         Assert.Equal(typed, AddressLines.MayHoldTypedText(address));
 
@@ -149,6 +160,10 @@ public class AddressLinesTests
     [InlineData("4521 Avenue of the Stars, Austin, TX", new[] { "Austin", "TX" })]
     [InlineData("Oak St, trailer behind Rhea, Austin", new[] { "Oak St" })]
     [InlineData("30.2672,-97.7431, Austin", new[] { "30.2672,-97.7431", "Austin" })]
+    [InlineData("Greenbriar Apartments, ask for Littlewren", new string[0])]
+    [InlineData("Greenbriar Apartments, c/o Littlewren", new string[0])]
+    [InlineData("Behind the old mill, Littlewren shop, TX 78701", new[] { "TX 78701" })]
+    [InlineData("Haggard Park, College Station", new[] { "College Station" })]
     public void The_plain_parts_are_where_they_stand_and_behind_a_description_only_a_city_before_its_state_or_zip_code_is_one(string address, string[] plain) =>
         Assert.Equal(plain, AddressLines.PlainStretches(address).Select(p => address[p.Start..p.End]));
 
@@ -163,6 +178,13 @@ public class AddressLinesTests
     [InlineData("901 Larkspur Ln, TX 78701", "901 Larkspur Ln", "TX 78701")]
     [InlineData("Shady Pines, 901 Larkspur Ln", "Shady Pines, 901 Larkspur Ln", "")]
     [InlineData("901 Larkspur Ln, Apt 4", "901 Larkspur Ln, Apt 4", "")]
+    // Cities that end as a street does.
+    [InlineData("12 Oak St, Copperas Cove, TX 76522", "12 Oak St", "Copperas Cove, TX 76522")]
+    [InlineData("12 Oak St, Apt 4, Copperas Cove", "12 Oak St, Apt 4", "Copperas Cove")]
+    [InlineData("Shady Pines, Oak Point, TX", "Shady Pines", "Oak Point, TX")]
+    [InlineData("Shady Pines, 12 Oak Point, TX", "Shady Pines, 12 Oak Point", "TX")]
+    [InlineData("Shady Pines, FM 1460, TX", "Shady Pines, FM 1460", "TX")]
+    [InlineData("Shady Pines, Larkspur Ln", "Shady Pines, Larkspur Ln", "")]
     [InlineData(null, "", "")]
     public void A_form_gets_everything_before_the_city_on_one_line_and_the_city_on_the_next(string? address, string street, string city) =>
         Assert.Equal((street, city), AddressLines.StreetAndCity(address));

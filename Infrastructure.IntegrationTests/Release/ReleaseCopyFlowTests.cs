@@ -854,6 +854,33 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>
+    /// Roadmap 1.12: words that read as a street can be a protected person's whole name all the same. The address is then text, and the
+    /// name is withheld, in either order; the street and the city around it stay, though they share a word with the name.
+    /// </summary>
+    [Theory]
+    [InlineData("4521 Larkspur Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
+    [InlineData("4521 Larkspur Littlewren Austin, Austin, TX 78701", "Littlewren Austin")]
+    [InlineData("Larkspur Ln and Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
+    [InlineData("901 Larkspur Ln and Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
+    [InlineData("4521 Larkspur c/o Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
+    public async Task A_protected_persons_whole_name_in_words_that_read_as_a_street_is_withheld(string address, string withheld)
+    {
+        var report = await ReportAsync(("Littlewren", "Austin", YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));
+        await using (var db = CreateDb())
+        {
+            db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[1])).Snapshot!)
+                .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = address;
+            await db.SaveChangesAsync();
+        }
+
+        var element = Element(await WorkbenchAsync(await CopyAsync(report)), $"person.{report.People[1]}.contact");
+
+        Assert.True(element.IsFreeText);
+        var span = Assert.Single(element.MandatorySpans);
+        Assert.Equal((withheld, address.IndexOf(withheld, StringComparison.Ordinal)), (element.Value!.Substring(span.Start, span.Length), span.Start));
+    }
+
+    /// <summary>
     /// Roadmap 1.12: the street of a child's home is withheld from the text of a copy though their address leads with the place's
     /// name, in the copy the report took (they have moved since) and where the record gives the street in its one-line address alone.
     /// </summary>

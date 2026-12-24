@@ -63,7 +63,7 @@ internal static partial class AddressLines
     /// Where the address is plainly a street, a unit, a point, its city or what follows the city: a word there that is also a
     /// word of a person's name is the street's or the city's. A city is known by its place: last, and before a state or a ZIP code or
     /// behind parts none of which describes ("behind the barn", "Rhea's shop"), since behind one that does it can be more of the
-    /// description. A street this does not know costs its own words, never its city.
+    /// description. A street this does not know costs its own words, and its city only where that is told by neither.
     /// </summary>
     public static IReadOnlyList<(int Start, int End)> PlainStretches(string? address)
     {
@@ -81,9 +81,14 @@ internal static partial class AddressLines
     public static (string Street, string City) StreetAndCity(string? address)
     {
         var (parts, end) = Split(address);
-        var city = end > 1 && !Unit().IsMatch(parts[end - 1].Text) && !IsStreet(parts[end - 1].Text) ? end - 1 : end;
+        var city = end > 1 && IsCity(parts[end - 1].Text) ? end - 1 : end;
         string Line(IEnumerable<(int Start, int End, string Text)> of) => string.Join(", ", of.Select(p => p.Text));
         return (Line(parts.Take(city)), Line(parts.Skip(city)));
+
+        // "Copperas Cove" and "High Point" end as streets do: they are cities before a state or a ZIP code, or behind a street.
+        bool IsCity(string text) => !Unit().IsMatch(text)
+            && (!IsStreet(text)
+                || (!StartsWithNumberOrCrosses(text) && !NumberedRoad().IsMatch(text) && (end < parts.Count || parts.Take(end - 1).Any(p => IsStreet(p.Text)))));
     }
 
     /// <summary>The text reads as a street: a house number before a name, two streets that cross, or a street type at its end.</summary>
@@ -96,13 +101,15 @@ internal static partial class AddressLines
 
     /// <summary>
     /// As <see cref="IsStreet"/>, and saying nothing more: "2 trailers behind Rhea's on Larkspur Ln" is not. A unit on its end is no
-    /// more than that ("12 Oak St #4"). Where two streets cross, one that is plain vouches for the other's bare name ("15th &amp; K").
+    /// more than that ("12 Oak St #4"). Where two streets cross, one that is plain vouches for the other's bare name ("15th &amp; K"), but
+    /// not beside a house number, which no crossing has ("901 Larkspur Ln and Rhea").
     /// </summary>
     private static bool IsPlainlyStreet(string text)
     {
         var streets = Crossing().Split(StreetBeforeUnit(text) ?? text);
         return streets.All(IsPlainlyOneStreet)
-            || (streets.Length == 2 && streets.Any(IsPlainlyOneStreet) && streets.All(street => IsPlainlyOneStreet(street) || IsBareName(street)));
+            || (streets.Length == 2 && streets.Any(IsPlainlyOneStreet)
+                && streets.All(street => !HouseNumber().IsMatch(street) && (IsPlainlyOneStreet(street) || IsBareName(street))));
     }
 
     private static bool IsPlainlyOneStreet(string street)
@@ -115,10 +122,11 @@ internal static partial class AddressLines
         // "4521 N Martin Luther King Jr Blvd" is as long as a street gets.
         if (EndsInStreetType(street))
             return words.Length <= (SaysHowItLies(street) ? 4 : NamesAnOwner(street) ? 6 : 8);
-        // With no street type at its end: "4521 N Cedar Springs", and as long as "4521 Dr Martin Luther King Jr" when no word in it could
-        // begin something more ("4521 Larkspur Unit Rhea", "4521 Larkspur Ln Rhea").
-        var named = words.Where(word => AddressWords.DirectionForms(word).Count == 0).ToList();
-        return !SaysHowItLies(street) && (named.Count <= 3 || (named.Count <= 6 && !NamesAnOwner(street)
+        // With no street type at its end: "4521 N Cedar Springs", and a word longer, as "4521 Dr Martin Luther King Jr" is, when none in
+        // it could begin something more ("4521 Larkspur Unit Rhea", "4521 Larkspur Ln Rhea").
+        var named = words.Where(word => AddressWords.DirectionForms(word).Count == 0)
+            .Where((word, i) => !NameParticles.Contains(AddressWords.Clean(word)) || (i > 1 && IsStreetType(word))).ToList();
+        return !SaysHowItLies(street) && (named.Count <= 3 || (named.Count == 4 && !NamesAnOwner(street)
             && !named.Skip(1).Any(word => CommonWords.Contains(word) || Unit().IsMatch(word)) && !named.Skip(2).Any(IsStreetType)));
     }
 
@@ -152,10 +160,13 @@ internal static partial class AddressLines
         // "The Colony", "The Woodlands".
         if (city.StartsWith("The ", StringComparison.OrdinalIgnoreCase))
             city = city[4..];
-        return !city.Any(char.IsDigit) && WordsOf(city).Count() <= 4 && !SaysHowItLies(city) && !NamesAnOwner(city);
+        return !city.Any(char.IsDigit) && WordsOf(city).Count() <= 4 && !SaysHowItLies(city) && !NamesAnOwner(city)
+            // "Littlewren shop" is no city, where "Cedar Park" and "College Station" are.
+            && !(WordsOf(city).LastOrDefault() is { } last && Buildings.Contains(last));
     }
 
-    private static bool SaysHowItLies(string text) => WordsOf(text).Any(PlacingWords.Contains);
+    private static bool SaysHowItLies(string text) =>
+        WordsOf(text).Any(PlacingWords.Contains) || text.Split(' ').Contains("c/o", StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// "Rhea's Place" is somebody's. So is a "Miller's Ln", which costs that street a name that is also a victim's. "St. Mary's St" is not.
@@ -229,12 +240,13 @@ internal static partial class AddressLines
     private static string WithoutZipCodeAndCountry(string part) =>
         ZipCode().Replace(Country().Replace(part, string.Empty).TrimEnd(), string.Empty).Trim();
 
-    /// <summary>Words that say how a place lies or what stands there: a street or a city hardly ever has one, a description does.</summary>
+    /// <summary>Words that say how a place lies, what stands there or whom to ask: a street or a city hardly ever has one, a description does.</summary>
     private static readonly HashSet<string> PlacingWords = new(StringComparer.OrdinalIgnoreCase)
     {
         "behind", "beside", "near", "by", "past", "before", "across", "between", "beyond", "opposite", "under", "over", "off", "from", "to",
         "at", "in", "inside", "outside", "on", "of", "the", "next", "rear", "side", "home", "house", "houses", "trailer", "trailers", "barn", "shed",
         "mile", "miles", "block", "blocks", "feet", "yards", "left", "right", "corner", "door", "doors", "down", "up",
+        "ask", "for", "care", "attn", "with",
     };
 
     /// <summary>With <see cref="PlacingWords"/>, words that tell no one place from another.</summary>
@@ -245,6 +257,21 @@ internal static partial class AddressLines
         "woods", "bridge", "alley", "driveway", "parking", "yard", "property", "land", "ranch", "farm", "city", "town", "county", "back", "front", "end",
         "north", "south", "east", "west", "northeast", "northwest", "southeast", "southwest", "n", "s", "e", "w", "ne", "nw", "se", "sw",
         "first", "second", "third", "last", "upstairs", "downstairs", "unknown", "acre", "acres", "tract", "homestead", "cabin", "shack", "pasture",
+    };
+
+    /// <summary>What no city is called at its end, though somebody's place is.</summary>
+    private static readonly HashSet<string> Buildings = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "shop", "store", "garage", "office", "building", "apartment", "apartments", "residence", "dwelling", "homestead", "cabin", "shack", "driveway",
+    };
+
+    /// <summary>
+    /// What a street's name holds beside the name itself: "Dr Martin Luther King Jr", "Avenida de las Americas". "Dr" and "St" are a street
+    /// type behind the name.
+    /// </summary>
+    private static readonly HashSet<string> NameParticles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "dr", "rev", "st", "saint", "jr", "sr", "ii", "iii", "de", "del", "la", "las", "los", "el",
     };
 
     /// <summary>What a home can look like. Alone between two commas it tells no place: "blue" would be looked for in every text about the person.</summary>
