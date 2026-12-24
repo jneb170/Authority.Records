@@ -252,6 +252,15 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Null(Assert.Single((await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedIn, [coat.Item], LocationId: general, SealIntact: true))).Items).Sequence);
         Assert.Equal((EvidenceStatus.InStorage, (Guid?)general), ((await ItemAsync(coat)).Status, (await ItemAsync(coat)).LocationId));
 
+        // Back from a laboratory it is checked in as well, by its tag, and from whom is not said.
+        AsCommander();
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedOut, [coat.Item], Party: new EvidenceOutsidePartyInput("CrimeLaboratory", "Lab Clerk", null),
+            PurposeCode: "LaboratoryAnalysis", DueOn: new DateOnly(2099, 1, 15)));
+        AsCustodian();
+        Assert.Equal(["Id", "TagNumber", "TagOnly"], Told((await Send(new GetEvidenceItemQuery(coat.Item)))!));
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedIn, Tags: [coat.Tag], LocationId: vault, SealIntact: true));
+        Assert.Equal((EvidenceStatus.InStorage, (Guid?)vault), ((await ItemAsync(coat)).Status, (await ItemAsync(coat)).LocationId));
+
         // To an officer it is an item that does not exist.
         As(Reader, RoleNames.Officer);
         Assert.Equal(EvidenceItemRules.NotFoundCode, Assert.Single((await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
@@ -402,18 +411,27 @@ public sealed partial class EvidenceHoldFlowTests
         await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, coat.Item, Note: "Kept for a suit."));
         await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, OwnerType: InvolvementOwnerTypes.Incident, OwnerId: coat.Incident, Note: "Kept for a suit."));
         var asked = (await AskAsync(EvidenceDispositionKind.Retain, new EvidenceDispositionTerms("Still wanted.", ReviewOn: new DateOnly(2027, 6, 1)), coat.Item)).Id;
+        // What was printed is said by the print's row in its content alone.
+        await PrintAsync(coat);
+        await PrintRequestAsync(asked);
         await SealAsync(coat.Incident);
         var about = new HashSet<Guid> { coat.Item, asked };
         await using (var db = CreateDb())
+        {
             about.UnionWith(await db.EvidenceHolds.IgnoreQueryFilters().Where(h => h.EvidenceItemId == coat.Item || h.OwnerId == coat.Incident).Select(h => h.Id).ToListAsync());
-        Assert.Equal(4, about.Count);
+            about.UnionWith(await db.RecordOutputs.IgnoreQueryFilters().Where(o => o.SubjectId == coat.Item || o.SubjectId == asked).Select(o => o.Id).ToListAsync());
+        }
+        Assert.Equal(6, about.Count);
         List<Guid> rows;
+        List<string> types;
         await using (var db = CreateDb())
         {
             rows = await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => about.Contains(a.AggregateId)).Select(a => a.Id).ToListAsync();
-            Assert.Equal(4, await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => rows.Contains(a.Id)).Select(a => a.AggregateId).Distinct().CountAsync());
+            Assert.Equal(6, await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => rows.Contains(a.Id)).Select(a => a.AggregateId).Distinct().CountAsync());
+            types = await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => rows.Contains(a.Id)).Select(a => a.RecordType).Distinct().ToListAsync();
         }
-        var types = new[] { AuditSubjects.EvidenceItem, AuditSubjects.EvidenceHold, AuditSubjects.EvidenceDisposition };
+        // A print's row has the type of what was printed.
+        Assert.Equal(new[] { AuditSubjects.EvidenceDisposition, AuditSubjects.EvidenceHold, AuditSubjects.EvidenceItem }.Order(), types.Order());
 
         async Task<IReadOnlyList<AuditLogEntryDto>> ReadLogAsync(bool asSuper, AuditLogSearchRequest search) => (await Send(asSuper
             ? new GetSuperAuditLogsQuery(search with { PageSize = 200 })

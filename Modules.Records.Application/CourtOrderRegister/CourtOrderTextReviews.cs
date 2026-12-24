@@ -9,6 +9,7 @@ using Modules.Records.Application.Calls;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -463,15 +464,48 @@ public sealed class CourtOrderTextReading(
         }
 
         var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(i => i), cancellationToken);
+        var besideSealed = await BesideSealedEvidenceAsync(access, texts, cancellationToken);
         var readable = texts.Select(t =>
             (t.Records.Count > 0 ? t.Everywhere.All(open.Contains) : access.ReadsAgencyWide && access.QualifiesForEveryCategory)
             && Asks.TryGetValue(t.Store, out var asks) && asks.All(currentUser.HasPermission)
             // A child's relatives, on an arrest that may have proved an adult's and is then open to everybody who reads arrests.
             && (t.Store != "ArrestCustodies" || !JuvenileCustody.NameColumns.Contains(t.Field) || access.QualifiesForJuvenile)
             && (!t.IsRemoved || access.CanSeeDeletedAttachments)
+            && !besideSealed.Contains((t.Store, t.RowId))
             && pseudonyms.For(t.Everywhere.SelectMany(r => incidents.GetValueOrDefault(r, []))) is { } shown && (shown.SeesTrueName || shown.IsNothing))
             .ToList();
         return (readable, incidents.ToDictionary(i => i.Key, i => pseudonyms.For(i.Value)));
+    }
+
+    /// <summary>
+    /// The rows of <paramref name="texts"/> typed on a request to dispose of evidence, or as it was carried out, where the request has, or had, an
+    /// item from a report sealed to the caller: one text is typed for all its items, and its own page withholds it from them.
+    /// </summary>
+    private async Task<IReadOnlySet<(string Store, Guid Row)>> BesideSealedEvidenceAsync(
+        RecordAccess access, IReadOnlyList<CourtOrderText> texts, CancellationToken cancellationToken)
+    {
+        var requestOf = new Dictionary<(string Store, Guid Row), Guid>();
+        foreach (var store in texts.GroupBy(t => t.Store, t => t.RowId))
+        {
+            var rows = store.Distinct().ToList();
+            var asked = store.Key switch
+            {
+                "EvidenceDispositionRequests" => db.EvidenceDispositionRequests.Where(r => rows.Contains(r.Id)).Select(r => new { Row = r.Id, Request = r.Id }),
+                "EvidenceDispositionTerms" => db.EvidenceDispositionRequests.SelectMany(r => r.TermsVersions).Where(t => rows.Contains(t.Id))
+                    .Select(t => new { Row = t.Id, Request = t.EvidenceDispositionRequestId }),
+                "EvidenceSignOffs" => db.EvidenceSignOffs.Where(s => rows.Contains(s.Id)).Select(s => new { Row = s.Id, Request = s.EvidenceDispositionRequestId }),
+                "EvidenceDispositionDecisions" => db.EvidenceDispositionDecisions.Where(d => rows.Contains(d.Id))
+                    .Select(d => new { Row = d.Id, Request = d.EvidenceDispositionRequestId }),
+                "EvidenceCustodyEvents" => db.EvidenceCustodyEvents.Where(e => rows.Contains(e.Id) && e.DispositionRequestId != null)
+                    .Select(e => new { Row = e.Id, Request = e.DispositionRequestId!.Value }),
+                _ => null,
+            };
+            if (asked is not null)
+                foreach (var row in await asked.AsNoTracking().ToListAsync(cancellationToken))
+                    requestOf[(store.Key, row.Row)] = row.Request;
+        }
+        var withSealed = await EvidenceRecipients.WithSealedItemAsync(db, access.AgencyId, requestOf.Values.Distinct().ToList(), cancellationToken);
+        return requestOf.Where(r => withSealed.Contains(r.Value)).Select(r => r.Key).ToHashSet();
     }
 
     /// <summary>The incidents whose victims a record's own screen protects, as that screen finds them.</summary>
