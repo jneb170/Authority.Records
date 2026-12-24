@@ -268,7 +268,8 @@ internal static class AreaLayerSaving
     {
         if (layers.Any(l => l.Id != layer.Id && l.FoldedName == layer.FoldedName))
             throw NameTaken();
-        for (var above = layer.ParentLayerId; above is { } id; )
+        var seen = new HashSet<Guid>();
+        for (var above = layer.ParentLayerId; above is { } id && seen.Add(id); )
         {
             var parent = layers.First(l => l.Id == id);
             db.TouchConcurrencyToken(parent);

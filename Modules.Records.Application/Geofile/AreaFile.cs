@@ -18,7 +18,7 @@ public static class AreaFileLimits
     public const int MaxBytes = MaxMegabytes * 1024 * 1024;
     public const int MaxAreas = AreaLayerVersion.MaxAreas;
     public const int MaxVertices = 100_000;
-    public const int MaxAddressRanges = 100_000;
+    public const int MaxAddressRanges = 50_000;
 
     /// <summary>The most refusals an answer lists; the version says how many there were.</summary>
     public const int MaxProblemsListed = 200;

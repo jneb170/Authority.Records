@@ -192,6 +192,26 @@ public sealed class GeoJsonAreaReaderTests
     }
 
     [Fact]
+    public void Lines_without_points_count_toward_the_most_a_file_holds()
+    {
+        var empty = string.Join(',', Enumerable.Repeat("[[]]", AreaFileLimits.MaxVertices / 4 + 1));
+
+        Assert.Contains("100,000", Refused(() => ReadFeatures(Beat("101"), Beat("102", $$"""{"type":"MultiPolygon","coordinates":[{{empty}}]}"""))).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_member_whose_name_is_half_a_character_is_passed_over_wherever_it_stands()
+    {
+        const string half = "\"\\uD800 and more than any name looked for\":1";
+        var geometry = $$"""{{{half}},"type":"Polygon","coordinates":{{Square(-96.7, 33.0)}},{{half}}}""";
+        var feature = $$"""{"type":"Feature","properties":{{{half}},"beat":"101","NAME":"North",{{half}}},"geometry":{{geometry}},{{half}}}""";
+
+        var area = Assert.Single(Read($$"""{"type":"FeatureCollection","features":[{{feature}}],{{half}}}""", new("BEAT", "NAME", null)).Areas);
+
+        Assert.Equal(("101", "North"), (area.Code, area.Name));
+    }
+
+    [Fact]
     public void A_reading_given_up_stops()
     {
         using var cancelled = new CancellationTokenSource();

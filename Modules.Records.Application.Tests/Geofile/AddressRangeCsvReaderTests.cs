@@ -154,7 +154,7 @@ public sealed class AddressRangeCsvReaderTests
             .Select(n => $",Street {n / 50},St,,{n % 50 * 100},{n % 50 * 100 + 99},Both,Plano,75074,{n % 1500}").Prepend(Header).ToList();
 
         Assert.Equal(AreaFileLimits.MaxAddressRanges, Read([.. lines]).AddressRanges.Count);
-        Assert.Contains("100,000", Refused([.. lines, ",Main,St,,1,99,Both,Plano,75074,101"]), StringComparison.Ordinal);
+        Assert.Contains("50,000", Refused([.. lines, ",Main,St,,1,99,Both,Plano,75074,101"]), StringComparison.Ordinal);
         Assert.Contains("2,000", Refused([Header, .. Enumerable.Range(0, AreaFileLimits.MaxAreas + 1).Select(n => $",Main,St,,{n},{n},Both,Plano,75074,A{n}")]), StringComparison.Ordinal);
     }
 
@@ -164,5 +164,29 @@ public sealed class AddressRangeCsvReaderTests
         var lines = Enumerable.Range(0, 20_000).Select(_ => ",Main,St,,1,999999,Both,Plano,75074,101").Prepend(Header).ToArray();
 
         Assert.Contains("too many ranges", Refused(lines), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_line_of_nothing_but_quotation_marks_or_commas_is_read_once_through_and_can_be_given_up()
+    {
+        // Two million marks: looking at the field again at each one would take hours, and this test would not end.
+        var marks = new string('"', 2_000_000);
+        Assert.Contains("Column 1 of the header", Refused("x" + marks), StringComparison.Ordinal);
+        Assert.Contains("first and last numbers", Problem($",Main,St,,x{marks},99,Both,Plano,75074,101"), StringComparison.Ordinal);
+
+        var commas = new string(',', 2_000_000);
+        Assert.Contains("2,000,001 columns", Refused("x" + commas), StringComparison.Ordinal);
+        Assert.Contains("2,000,001 fields and the header has 10", Problem("x" + commas), StringComparison.Ordinal);
+
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.Throws<OperationCanceledException>(() => AddressRangeCsvReader.Read(Encoding.UTF8.GetBytes("x" + marks), cancelled.Token));
+    }
+
+    [Fact]
+    public void A_mark_inside_a_word_is_a_letter_of_it_and_one_after_spaces_opens_a_quoted_field()
+    {
+        Assert.Contains("quotation mark", Problem(",Ma\"in\",St,,1,99,Both,Plano,75074,101"), StringComparison.Ordinal);
+        Assert.Equal("Main, North", Assert.Single(Read(Header, ",  \"Main, North\",St,,1,99,Both,Plano,75074,101").AddressRanges).StreetName);
     }
 }
