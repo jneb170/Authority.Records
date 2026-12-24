@@ -834,6 +834,8 @@ it('says that nothing goes to anyone while the check after a restore has not end
   const section = await sendingSection();
   expect(section).toHaveTextContent('Nothing is sent to any system now, since Dec 21, 2026, 09:00 CST');
   expect(section).toHaveTextContent('goes by itself once it has');
+  // Every start of the server holds sending until the check has ended, so it is not said that a backup was restored.
+  expect(section).toHaveTextContent('Each time the server starts, it checks');
 });
 
 it('leads who may be told of court orders to the records, and sends some days again', async () => {

@@ -97,8 +97,9 @@ export function DeliveriesSection({
           title={`Nothing is sent to any system now, since ${when(deliveries.data.allHeldUpSinceUtc)}`}
         >
           <p>
-            The records were put back from a backup, and the check that follows has not ended well yet. What is due
-            waits and goes by itself once it has. Your administrator or whoever runs the server can see what it found.
+            Each time the server starts, it checks whether a restored backup brought back records that were removed.
+            That check has not ended well yet. What is due waits and goes by itself once it has. If this lasts more than
+            a few minutes, tell your administrator or whoever runs the server: they can see what it found.
           </p>
         </StatusMessage>
       )}

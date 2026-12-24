@@ -79,24 +79,35 @@ public sealed class PrintInterfaceLedgerHandler(
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
-        var sections = new InterfaceLedgerDocument(request, connection?.Name, lines, printer).Sections();
+        var sections = new InterfaceLedgerDocument(
+            request, connection?.Name, lines, tellsOfOrders: !InterfaceReleaseReading.LeavesOutCourtOrders(db.Access), printer).Sections();
 
         var log = new RecordOutputLog(db, tenant, timeZones);
         var reservation = await log.ReserveAsync(cancellationToken);
         log.AddPrint(reservation, RecordOutputs.InterfaceLedger, RecordOutputs.Pdf, AuditSubjects.Agency, agencyId, null, [], request.Recipient);
         await db.SaveChangesAsync(cancellationToken);
 
-        var restricted = await NondisclosureMarking.ForRecordsAsync(db, lines.Select(l => l.RecordId).OfType<Guid>().ToHashSet(), cancellationToken);
+        var shown = lines.Select(l => l.RecordId).OfType<Guid>().ToHashSet();
+        var restricted = await NondisclosureMarking.ForRecordsAsync(db, shown, cancellationToken);
+        // As the record is now too: one sent as an adult's may have turned out to be a child's.
+        var ofAChild = lines.Any(TellsOfAChild) || await db.RestrictedRecords.AsNoTracking()
+            .AnyAsync(r => shown.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Juvenile) != 0, cancellationToken);
         return new RecordReport(
-            await printer.HeaderAsync(reservation, request.Recipient, lines.Any(TellsOfAChild), cancellationToken, restricted: restricted),
+            await printer.HeaderAsync(reservation, request.Recipient, ofAChild, cancellationToken, restricted: restricted),
             "What was sent to other systems", "Interface ledger", Watermark: null, sections,
-            NotIncluded: InterfaceReleaseReading.LeavesOutCourtOrders(db.Access)
-                ? ["Some or all lines about court orders, which the printing person may not see: this is so whether or not there are any"]
-                : [])
+            NotIncluded: LeftOut(db.Access))
         {
             AlsoNames = lines.SelectMany(l => l.GetAuditSubjects()).Distinct().ToList(),
         };
     }
+
+    /// <summary>What the reader's own access leaves out, said whether or not there is any of it (D23).</summary>
+    private static string[] LeftOut(RecordAccess access) =>
+        InterfaceReleaseReading.LeavesOutCourtOrders(access)
+            ? ["Some or all lines about court orders, which the printing person may not see: this is so whether or not there are any"]
+        : access.SealedRecordsHidden || InterfaceReleaseReading.HidesNondisclosed(access)
+            ? ["Some or all lines about records that a court sealed or restricted since, which the printing person may not open: this is so whether or not there are any"]
+        : [];
 
     /// <summary>A line that names its record and says that a child is in it.</summary>
     private static bool TellsOfAChild(InterfaceLedgerEntryDto line) =>
@@ -107,8 +118,11 @@ public sealed class PrintInterfaceLedgerHandler(
 
 /// <summary>The words of the paper: what was asked for, each line in order of time, and the fields that each message carried.</summary>
 internal sealed class InterfaceLedgerDocument(
-    IInterfaceLedgerFilter asked, string? connectionName, IReadOnlyList<InterfaceLedgerEntryDto> lines, ReportPrinter printer)
+    IInterfaceLedgerFilter asked, string? connectionName, IReadOnlyList<InterfaceLedgerEntryDto> lines, bool tellsOfOrders, ReportPrinter printer)
 {
+    /// <summary>On every paper of who is told of court orders, whether or not one is on it: it may be printed for somebody who is not (D23).</summary>
+    public const string TellsOfOrders = "This copy can name records that a court order seals, restricts or takes away, with that reason. Give it only to someone who may know of them.";
+
     /// <summary>What the messages carried, by the fields that left: most lines share a few sets, so each is written once and a line names it by its letter.</summary>
     private readonly List<(string Message, string Fields)> _carried =
         lines.Where(l => l.Fields.Count > 0).Select(Carried).Distinct().OrderBy(c => c.Message, StringComparer.Ordinal).ThenBy(c => c.Fields, StringComparer.Ordinal).ToList();
@@ -128,6 +142,7 @@ internal sealed class InterfaceLedgerDocument(
             ]),
             new ReportNote("Sent: the other system said that it has it. Not confirmed: it was handed over, and the other system may have it. Refused: the other system did not take it. "
                 + "Held back: it was not sent."),
+            .. tellsOfOrders ? new ReportBlock[] { new ReportNote(TellsOfOrders) } : [],
         ]),
         new("lines", "What was sent and what was held back, the latest first",
         [

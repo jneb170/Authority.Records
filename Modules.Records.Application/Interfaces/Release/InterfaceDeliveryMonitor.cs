@@ -159,8 +159,11 @@ public sealed class InterfaceDeliveryWatch
     /// <summary>At its last look the worker sent nothing, for anybody: the check after a restore had not ended well.</summary>
     public bool IsAllHeldUp => _allHeldUpSinceUtc is not null;
 
-    /// <summary>Since when that is so, as far as this server knows; null while it is not.</summary>
-    public DateTime? AllHeldUpSinceUtc => (DateTime?)_allHeldUpSinceUtc;
+    /// <summary>
+    /// Since when that is so, as far as this server knows; null while it is not, and when the worker has not looked after <paramref name="utc"/>: then what is wrong
+    /// is that nobody looks, which is told as late (<see cref="InterfaceSendReading.LateSince"/>), and the check may have ended well meanwhile.
+    /// </summary>
+    public DateTime? AllHeldUpSince(DateTime utc) => (DateTime?)_allHeldUpUtc > utc ? (DateTime?)_allHeldUpSinceUtc : null;
 
     /// <summary>The worker has not had the time since <paramref name="utc"/> to itself, for any connection.</summary>
     public bool WasHeldUpAfter(DateTime utc) => StartedUtc > utc || (DateTime?)_allHeldUpUtc > utc;
@@ -205,7 +208,7 @@ internal static class InterfaceSendReading
     /// </summary>
     public static IReadOnlyDictionary<Guid, Stop> WithTheRestoreHold(
         IReadOnlyDictionary<Guid, Stop> stopped, IEnumerable<InterfaceMessageReading.Connection> connections, InterfaceDeliveryWatch watch, DateTime byUtc) =>
-        watch.AllHeldUpSinceUtc is { } since && since <= byUtc
+        watch.AllHeldUpSince(byUtc) is { } since && since <= byUtc
             ? connections.ToDictionary(c => c.Id, c => stopped.GetValueOrDefault(c.Id) is { } lacks
                 ? new Stop([RestoreCheckNeeded, .. lacks.Needs], lacks.SinceUtc ?? since)
                 : new Stop([RestoreCheckNeeded], since))
@@ -345,7 +348,7 @@ public sealed class GetInterfaceDeliveriesHandler(
                         InterfaceSendAgain.Refusal(c.Status, ruled.Contains(c.Id), needs),
                         needs);
                 }).ToList(),
-            leavesOut, MayListRecords: !leavesOut, watch.AllHeldUpSinceUtc);
+            leavesOut, MayListRecords: !leavesOut, watch.AllHeldUpSince(by));
     }
 }
 

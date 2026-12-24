@@ -251,7 +251,7 @@ test.describe('on a touch screen', () => {
     await page.getByRole('link', { name: 'What was sent' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'What was sent' })).toBeVisible();
     await page.goto(`/app/admin/interfaces/ledger?connection=${connectionId}`);
-    const line = page.getByRole('row').filter({ hasText: String(sent.recordNumber) });
+    const line = page.getByRole('row').filter({ hasText: sent.arrestNum });
     await expect(async () => {
       await page.reload();
       await expect(line).toBeVisible({ timeout: 3_000 });
@@ -287,7 +287,7 @@ test.describe('on a touch screen', () => {
 });
 
 /** An arrest with a charge, of a person who was taken to the county's jail: one the rule is for. */
-async function createBookedArrest(page: Page): Promise<{ id: string; recordNumber: number }> {
+async function createBookedArrest(page: Page): Promise<{ id: string; arrestNum: string }> {
   const charges = (await (await page.request.get('/api/v1/charges')).json()) as { id: string }[];
   const jails = (await (await page.request.get('/api/v1/picklists/BookingFacility')).json()) as { id: string }[];
   const arrest = await createArrest(page, { chargeIds: [charges[0]?.id] });
@@ -296,7 +296,8 @@ async function createBookedArrest(page: Page): Promise<{ id: string; recordNumbe
     data: { answer: 'Jail', facilityId: jails[0]?.id },
   });
   expect(saved.ok(), await saved.text()).toBe(true);
-  return arrest;
+  const read = (await (await page.request.get(`/api/v1/arrests/${arrest.id}`)).json()) as { arrestNum: string };
+  return { id: arrest.id, arrestNum: read.arrestNum };
 }
 
 test('shows a demo visitor how the connections do, and lets them change nothing', async ({ page }) => {
@@ -312,6 +313,6 @@ test('shows a demo visitor how the connections do, and lets them change nothing'
   }
   // They see what was sent, as an auditor does.
   await page.goto('/app/admin/interfaces/ledger');
-  await expect(page.getByRole('table', { name: /^What was sent and held back/ })).toBeVisible();
+  await expect(page.getByRole('grid', { name: /^What was sent and held back/ })).toBeVisible();
   noErrors();
 });

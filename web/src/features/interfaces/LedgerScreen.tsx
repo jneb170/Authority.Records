@@ -248,6 +248,7 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
         isOpen={printing}
         choices={choices}
         isNarrowed={isNarrowed}
+        tellsOfOrders={list.data?.courtOrdersLeftOut === false}
         total={list.isPlaceholderData ? undefined : list.data?.totalCount}
         onClose={() => setPrinting(false)}
       />
@@ -283,12 +284,15 @@ function PrintDialog({
   isOpen,
   choices,
   isNarrowed,
+  tellsOfOrders,
   total,
   onClose,
 }: {
   isOpen: boolean;
   choices: LedgerChoices;
   isNarrowed: boolean;
+  /** The printing person is told of court orders, so the paper may name a record that one is about. */
+  tellsOfOrders: boolean;
   total: number | undefined;
   onClose: () => void;
 }) {
@@ -297,10 +301,16 @@ function PrintDialog({
     <FormDialog isOpen={isOpen} title="Print the list" onCancel={onClose}>
       <div className={shared.dialogForm}>
         <p className={shared.note}>
-          {total === undefined ? 'Every line' : total === 1 ? 'One line' : `${count(total)} lines`}
-          {isNarrowed ? ', as the list is narrowed now' : ''}, on every page of it, with the names of the fields that
-          were sent and never what they said. The print log keeps that you printed it.
+          {total === undefined ? 'All lines' : total === 1 ? '1 line' : `${count(total)} lines`}
+          {isNarrowed ? ', as the list is narrowed now,' : ''} {total === 1 ? 'is' : 'are'} printed, not only this page,
+          with the names of the fields that were sent and never what they said. The print log keeps that you printed it.
         </p>
+        {tellsOfOrders && (
+          <p className={shared.note}>
+            <strong>It can name records that a court order seals, restricts or takes away.</strong> Give it only to
+            someone who may know of them. A copy printed by someone who may not know of court orders names none.
+          </p>
+        )}
         <TextField
           label="Copy for"
           description="Who the copy is for, such as an auditor. Printed on the paper and kept in the print log."

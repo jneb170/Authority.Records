@@ -298,6 +298,8 @@ it('prints the list as it is narrowed, for whom the copy is', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Print the list' }));
   const dialog = await screen.findByRole('dialog', { name: 'Print the list' });
   expect(dialog).toHaveTextContent('2 lines, as the list is narrowed now');
+  // To who is told of court orders: the paper may name a record that one is about.
+  expect(dialog).toHaveTextContent('Give it only to someone who may know of them.');
   await userEvent.type(within(dialog).getByLabelText('Copy for'), ' City auditor ');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Print (PDF)' }));
   await waitFor(() => expect(download).toHaveBeenCalled());

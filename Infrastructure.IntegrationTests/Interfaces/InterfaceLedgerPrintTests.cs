@@ -147,6 +147,37 @@ public sealed class InterfaceLedgerPrintTests : InterfaceDeliveryHarness
         Assert.Contains("Not for release to the public.", (await Send(new PrintInterfaceLedgerCommand())).Header.Marking, StringComparison.Ordinal);
     }
 
+    /// <summary>A copy is often printed for somebody else, whom nobody may tell of an order.</summary>
+    [Fact]
+    public async Task A_paper_of_who_is_told_of_court_orders_says_so_and_what_they_may_not_open()
+    {
+        AsCustodian();
+        var paper = await Send(new PrintInterfaceLedgerCommand());
+        Assert.Contains(InterfaceLedgerDocument.TellsOfOrders, JsonSerializer.Serialize(paper.Sections.SelectMany(s => s.Blocks).OfType<ReportNote>()), StringComparison.Ordinal);
+
+        ActWith(Permissions.Agency.Except([Permissions.RestrictedSealed]).ToHashSet());
+        Assert.StartsWith("Some or all lines about records that a court sealed", Assert.Single((await Send(new PrintInterfaceLedgerCommand())).NotIncluded), StringComparison.Ordinal);
+
+        AsAuditor();
+        paper = await Send(new PrintInterfaceLedgerCommand());
+        Assert.DoesNotContain(InterfaceLedgerDocument.TellsOfOrders, JsonSerializer.Serialize(paper.Sections.SelectMany(s => s.Blocks).OfType<ReportNote>()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_paper_that_names_the_arrest_of_somebody_who_turned_out_to_be_a_child_is_marked_so()
+    {
+        var connection = await SendingAsync();
+        var arrest = await ArrestAsync("AR-26-0831");
+        await SentAsync(connection, arrest);
+        AsCustodian();
+        var before = (await Send(new PrintInterfaceLedgerCommand())).Header.Marking;
+        ActWith(null);
+        await MarkAsync(arrest, RecordRestrictions.Juvenile);
+        AsCustodian();
+
+        Assert.NotEqual(before, (await Send(new PrintInterfaceLedgerCommand())).Header.Marking);
+    }
+
     [Fact]
     public async Task Too_many_lines_for_one_paper_are_refused_and_so_are_days_the_wrong_way_round_and_another_agencys_connection()
     {

@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -154,7 +155,8 @@ internal static class CourtOrderCopies
     /// <summary>What no store can say, told to the clerk with the list so that it is not read as complete.</summary>
     public static readonly IReadOnlyList<string> NotListed =
     [
-        "Exported lists are found through the audit trail, so one older than the trail is kept for is not listed.",
+        "Exported lists, and printed lists of what was sent to other systems, are found through the audit trail, so one older than the trail is kept for is not listed. "
+        + "Nor is a printed list that names a record only as held back for a court order or under an order of nondisclosure.",
         "A print or export names its recipient only when the person who made it typed one. Copies passed on after that, "
         + "screenshots and photocopies are not known to the system.",
         "A print or file of another record that mentions the person, but is not on this order, is not listed. Nor is a copy of a "
@@ -184,7 +186,7 @@ internal static class CourtOrderCopies
         var reach = await Reach.OfAsync(db, access, lines, cancellationToken);
         var found = new Found(zone);
         await OutputsAsync(db, access, reach, found, cancellationToken);
-        await ExportedListsAsync(db, access, reach, found, cancellationToken);
+        await ListsAsync(db, access, reach, found, cancellationToken);
         var events = await EventsAsync(db, access, lines, cancellationToken);
         await FilingsAsync(db, access, events, reach, found, cancellationToken);
         await ReleaseCopiesAsync(db, access, lines, events, reach, found, cancellationToken);
@@ -307,15 +309,16 @@ internal static class CourtOrderCopies
     }
 
     /// <summary>
-    /// The lists exported with a record in them. The output log's row says a list was exported, not what was in it; the audit
-    /// trail's access row names every record in the file, and the two were written by one request.
+    /// The lists exported with a record in them, and the prints of the interface engine's ledger (roadmap 1G.0 PR 14b). The output log's row says
+    /// a list was handed out, not what was in it; the audit trail's access row names the records in the file, and the two were written by one request.
     /// </summary>
-    private static async Task ExportedListsAsync(
+    private static async Task ListsAsync(
         IApplicationDbContext db, RecordAccess access, Reach reach, Found found, CancellationToken cancellationToken)
     {
         var ids = reach.Ids;
         var exports = db.AuditLogReadModels.AsNoTracking()
-            .Where(a => a.AgencyId == access.AgencyId && a.Category == nameof(AuditKind.Export)
+            .Where(a => a.AgencyId == access.AgencyId
+                        && (a.Category == nameof(AuditKind.Export) || a.RequestName == nameof(PrintInterfaceLedgerCommand))
                         && a.Outcome == AuditOutcomes.Succeeded && a.CorrelationId != null);
         var listed = await exports
             .SelectMany(a => a.Subjects.Where(s => s.RecordId != null && ids.Contains(s.RecordId.Value)),
@@ -333,13 +336,14 @@ internal static class CourtOrderCopies
             .Where(a => a.CorrelationId != null && requests.Contains(a.CorrelationId.Value))
             .Join(db.RecordOutputs.AsNoTracking(), a => a.AggregateId, o => o.Id, (a, o) => new { Request = a.CorrelationId!.Value, Output = o })
             // A file download is an export too, found by its record above.
-            .Where(x => x.Output.AgencyId == access.AgencyId && x.Output.Kind == RecordOutputs.Export
-                        && x.Output.Outcome == RecordOutputs.Completed && x.Output.SubjectId == null)
-            .Select(x => new { x.Request, x.Output.Id, x.Output.Format, x.Output.Year, x.Output.Number, x.Output.ByUserId, x.Output.AtUtc })
+            .Where(x => x.Output.AgencyId == access.AgencyId && x.Output.Outcome == RecordOutputs.Completed
+                        && ((x.Output.Kind == RecordOutputs.Export && x.Output.SubjectId == null) || x.Output.OutputType == RecordOutputs.InterfaceLedger))
+            .Select(x => new { x.Request, x.Output.Id, x.Output.Kind, x.Output.Recipient, x.Output.Format, x.Output.Year, x.Output.Number, x.Output.ByUserId, x.Output.AtUtc })
             .Distinct().ToListAsync(cancellationToken);
         var records = listed.ToLookup(l => l.Request, l => l.RecordId);
         foreach (var o in outputs)
-            found.Add(CourtOrders.ExportedCopy, o.Id, 0, records[o.Request].SelectMany(id => reach.LinesOf(id)), null, o.AtUtc,
+            found.Add(o.Kind == RecordOutputs.Export ? CourtOrders.ExportedCopy : CourtOrders.PrintedCopy,
+                o.Id, 0, records[o.Request].SelectMany(id => reach.LinesOf(id)), o.Recipient, o.AtUtc,
                 RecordOutputs.FormatLabel(o.Format), RecordOutputs.FormatNumber(o.Year, o.Number), o.ByUserId);
     }
 
