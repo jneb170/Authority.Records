@@ -1,7 +1,8 @@
 // "Try it on past arrests" (roadmap 1G.0 PR 14, D26): what the rule as it stands on the page would have sent over some days, and
-// what it would have held back and why. It sends nothing. The counts are of every arrest of the days, and only those the person may open
-// are listed. Whoever does not carry out court orders and read their register is told, each time and whether or not there is one,
-// that orders are left out of the answer: nothing here may say that a court order is on an arrest.
+// what it would have held back and why. It sends nothing. Only the arrests the person may open are listed; the others are counted, but for
+// those that carry a court's mark, which the server counts to nobody who may not be told of the order. Whoever does not carry out
+// court orders and read their register is told, each time and whether or not there is one, that orders are left out of the answer:
+// nothing here may say that a court order is on an arrest.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -37,6 +38,7 @@ export function DryRun({
   const [last, setLast] = useState(today);
   const [problem, setProblem] = useState<string>();
   const [asked, setAsked] = useState<Run>();
+  const [attempt, setAttempt] = useState(0);
   const isStale = asked !== undefined && (asked.trigger !== terms.trigger || asked.facilityId !== terms.facilityId);
 
   const submit = (event: FormEvent) => {
@@ -46,6 +48,7 @@ export function DryRun({
     else if (days > dryRunMostDays) setProblem(`Choose at most ${dryRunMostDays} days.`);
     else {
       setProblem(undefined);
+      setAttempt((n) => n + 1);
       setAsked({ type: type.key, trigger: terms.trigger, facilityId: terms.facilityId, from: first, to: last });
     }
   };
@@ -65,13 +68,13 @@ export function DryRun({
         </div>
       </form>
       {asked && isStale && <p className={shared.note}>The rule was changed since: try it again.</p>}
-      {asked && !isStale && <Answer key={JSON.stringify(asked)} connection={connection} run={asked} />}
+      {asked && !isStale && <Answer key={attempt} connection={connection} run={asked} attempt={attempt} />}
     </section>
   );
 }
 
-function Answer({ connection, run }: { connection: Connection; run: Run }) {
-  const { data, error } = useQuery(dryRunQuery(connection.id, run));
+function Answer({ connection, run, attempt }: { connection: Connection; run: Run; attempt: number }) {
+  const { data, error } = useQuery(dryRunQuery(connection.id, run, attempt));
   const shown = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (data || error) shown.current?.focus();

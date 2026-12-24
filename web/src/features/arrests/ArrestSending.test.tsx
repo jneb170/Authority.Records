@@ -42,7 +42,13 @@ it('says where the arrest goes, and why, and is accessible', async () => {
   expect(within(card).getByRole('listitem')).toHaveTextContent(
     'Goes to County Jail when it is saved, and again when something in it changes.',
   );
-  expect(card).toHaveTextContent('not whether it has arrived');
+  // In the open, not behind "Why?": who reads "goes" may not take it that the jail has it.
+  expect(
+    within(card)
+      .getByText(/not whether it has arrived\.$/)
+      .closest('details'),
+  ).toBeNull();
+  expect(within(card).getByRole('group')).toHaveTextContent('goes only when something in it changes');
   expect((await axe(container)).violations).toEqual([]);
 });
 

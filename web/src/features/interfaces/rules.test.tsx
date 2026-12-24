@@ -37,12 +37,11 @@ vi.mock('../../auth/session', async (original) => ({
 vi.mock('../../api/agency', () => ({
   useAgencySettings: () => ({ data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h', hotkeys: [] } }),
 }));
+const jailsListed = () => Promise.resolve([{ id: jailId, label: 'County Detention Center' }]);
+let readJails: () => Promise<unknown> = jailsListed;
 vi.mock('../../api/lookups', async (original) => ({
   ...(await original<typeof import('../../api/lookups')>()),
-  picklistQuery: (type: string) => ({
-    queryKey: ['picklists', type],
-    queryFn: () => Promise.resolve([{ id: jailId, label: 'County Detention Center' }]),
-  }),
+  picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => readJails() }),
 }));
 
 let connection: Connection;
@@ -67,10 +66,9 @@ vi.mock('./rules', async (original) => {
     rulesQuery: (id: string) => ({ queryKey: real.rulesKey(id), queryFn: () => Promise.resolve(rules) }),
     saveDraft: (...args: unknown[]) => saveDraft(...args) as unknown,
     changeRule: (...args: unknown[]) => changeRule(...args) as unknown,
-    dryRunQuery: (id: string, run: DryRun) => ({
-      queryKey: ['interface-dry-run', id, run],
+    dryRunQuery: (id: string, run: DryRun, attempt: number) => ({
+      ...real.dryRunQuery(id, run, attempt),
       queryFn: () => dryRun(run),
-      retry: false,
     }),
   };
 });
@@ -113,6 +111,7 @@ async function chooseJail(name: string) {
 
 beforeEach(() => {
   permissions = everything;
+  readJails = jailsListed;
   vi.clearAllMocks();
 });
 
@@ -223,9 +222,64 @@ describe('the rule', () => {
     act(() => client.setQueryData(rulesKey(id), theRules(theirs)));
     expect(await screen.findByText(/changed by someone else while you worked on it/)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /^The report/ })).toBeChecked();
+    expect(button('Save the draft')).toBeDisabled();
     await userEvent.click(button('Drop my changes and load it'));
     expect(screen.getByRole('radio', { name: /^An arrest is recorded/ })).toBeChecked();
     expect(screen.getByText('1 of 4 fields left out')).toBeInTheDocument();
+  });
+
+  it('does not save choices made from a live version that someone else has replaced', async () => {
+    // The server would take it: no draft is open, and none is named.
+    await open(theRules(aRule()));
+    await userEvent.click(button('Change the rule'));
+    await userEvent.click(screen.getByRole('radio', { name: /^The report/ }));
+    expect(button('Save the draft')).toBeEnabled();
+    act(() =>
+      client.setQueryData(
+        rulesKey(id),
+        theRules(aRule({ id: 'r2', number: 2, heldBackFields: ['height'] }), aRule({ status: 'Earlier' })),
+      ),
+    );
+    expect(await screen.findByText(/changed by someone else while you worked on it/)).toBeInTheDocument();
+    expect(button('Save the draft')).toBeDisabled();
+  });
+
+  it('keeps what is being changed when the live version is turned off meanwhile', async () => {
+    const off = aRule({ status: 'TurnedOff', endedBy: 'Me', endedUtc: '2026-12-03T00:00:00' });
+    const turnOff = async () => {
+      await userEvent.click(button('Turn it off'));
+      await userEvent.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Turn it off' }),
+      );
+      expect(await screen.findByText(/^Version 1 is off/)).toBeInTheDocument();
+    };
+    changeRule.mockImplementation(() => Promise.resolve((rules = theRules(off))));
+    const view = await open(theRules(aRule()));
+    await userEvent.click(button('Change the rule'));
+    await userEvent.click(screen.getByRole('radio', { name: /^The report/ }));
+    await turnOff();
+    expect(screen.getByRole('radio', { name: /^The report/ })).toBeChecked();
+    expect(screen.getByText('Changes not saved')).toBeInTheDocument();
+    expect(button('Save the draft')).toBeEnabled();
+    view.unmount();
+
+    // With a draft that someone else saved meanwhile, they are kept and cannot be saved over it.
+    const theirs = aDraftRule({ revision: 6, heldBackFields: ['height'] });
+    changeRule.mockImplementation(() => Promise.resolve((rules = theRules(theirs, off))));
+    await open(theRules(aDraftRule(), aRule()));
+    await userEvent.click(screen.getByRole('radio', { name: /^The report/ }));
+    await turnOff();
+    expect(screen.getByRole('radio', { name: /^The report/ })).toBeChecked();
+    expect(screen.getByText(/changed by someone else while you worked on it/)).toBeInTheDocument();
+    expect(button('Save the draft')).toBeDisabled();
+  });
+
+  it('says nothing of the list of jails when it could not be read', async () => {
+    readJails = () => Promise.reject(new Error('offline'));
+    await open(theRules(aDraftRule({ facilityId: jailId, facilityName: 'County Detention Center' })));
+    expect(await screen.findByText(/Could not load your agency’s jails/)).toBeInTheDocument();
+    expect(button(/Only if the person is taken to/)).toHaveTextContent(/County Detention Center$/);
+    expect(screen.queryByText(/has no jail on its list|no longer on the list|cannot be saved or put live/)).toBeNull();
   });
 
   it('names a jail that has left the list, and asks for another', async () => {
@@ -318,6 +372,21 @@ describe('the dry run', () => {
     await userEvent.click(screen.getByRole('radio', { name: /^The report/ }));
     expect(screen.getByText('The rule was changed since: try it again.')).toBeInTheDocument();
     expect(screen.queryByText(/would have sent 41/)).toBeNull();
+  });
+
+  it('asks again each time, after a failure and for the same days', async () => {
+    dryRun.mockRejectedValueOnce(new Error('offline'));
+    dryRun.mockResolvedValueOnce(answer());
+    dryRun.mockResolvedValueOnce(answer({ sent: 42 }));
+    await open(theRules(aRule()));
+    await tryIt('2026-12-01', '2026-12-24');
+    expect(await screen.findByText(/Could not try the rule/)).toBeInTheDocument();
+    await userEvent.click(button('Try it'));
+    expect(await screen.findByText(/would have sent 41 arrests/)).toBeInTheDocument();
+    expect(screen.queryByText(/Could not try the rule/)).toBeNull();
+    await userEvent.click(button('Try it'));
+    expect(await screen.findByText(/would have sent 42 arrests/)).toBeInTheDocument();
+    expect(dryRun).toHaveBeenCalledTimes(3);
   });
 
   it('says nothing of court orders to who is told of them, and when no arrest is one for the rule', async () => {

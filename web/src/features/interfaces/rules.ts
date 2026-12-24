@@ -93,10 +93,10 @@ export interface DryRun {
   to: string;
 }
 
-/** Asked for by a person, and read once: each is recorded. */
-export const dryRunQuery = (connectionId: string, run: DryRun) =>
+/** Asked for by a person, and read once: each is recorded. `attempt` counts the times they asked, so that asking the same again reads again. */
+export const dryRunQuery = (connectionId: string, run: DryRun, attempt: number) =>
   queryOptions({
-    queryKey: ['interface-dry-run', connectionId, run] as const,
+    queryKey: ['interface-dry-run', connectionId, run, attempt] as const,
     queryFn: ({ signal }) =>
       unwrap(() =>
         api.GET('/api/v1/interfaces/connections/{id}/would-send', {

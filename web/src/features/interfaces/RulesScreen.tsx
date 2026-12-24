@@ -213,13 +213,14 @@ function RuleOf({
   const blocker = useUnsavedGuard(isDirty);
 
   const readAgain = () => void queryClient.invalidateQueries({ queryKey: rulesKey(connection.id) });
-  const answered = async (rules: Rules) => {
-    adopt(
-      baseOf(
-        type,
-        rules.rules.filter((r) => r.messageTypeKey === type.key),
-      ),
+  const answered = async (rules: Rules, keepsChoices = false) => {
+    const next = baseOf(
+      type,
+      rules.rules.filter((r) => r.messageTypeKey === type.key),
     );
+    if (!keepsChoices) adopt(next);
+    // Where the answer brings a draft someone else saved meanwhile, the choices stay with the version they began from, and cannot be saved.
+    else if (next.draft?.id === draft?.id && next.draft?.revision === draft?.revision) setBase(next);
     setIsChanging(false);
     await rulesChanged(queryClient, connection.id, rules);
   };
@@ -248,7 +249,8 @@ function RuleOf({
     onOutcome({});
     setBusy(what);
     try {
-      await answered(await changeRule(connection.id, rule, what));
+      // Turning the live version off takes nothing from what is being changed for the next one.
+      await answered(await changeRule(connection.id, rule, what), what === 'turn-off' && isDirty);
       onOutcome({ notice: done[what](rule, connection, other) });
     } catch (error) {
       onOutcome({ problem: { error, action: refused[what] } });
@@ -361,7 +363,7 @@ function RuleOf({
             <Button
               variant={isDirty || !draft ? 'primary' : 'secondary'}
               isPending={busy === 'save'}
-              isDisabled={busy !== undefined || !(isDirty || !(draft ?? live))}
+              isDisabled={busy !== undefined || isBehind || !(isDirty || !(draft ?? live))}
               onPress={() => void save()}
             >
               Save the draft
@@ -587,20 +589,23 @@ function Frame({
             ...listed,
             ...(isListed || jails.isPending
               ? []
-              : [{ id: terms.facilityId ?? '', label: `${gone ?? 'A jail'} (no longer on the list)` }]),
+              : [
+                  {
+                    id: terms.facilityId ?? '',
+                    label: jails.data
+                      ? `${gone ?? 'A jail'} (no longer on the list)`
+                      : (gone ?? 'The jail it names now'),
+                  },
+                ]),
           ]}
           selectedKey={isListed || !jails.isPending ? (terms.facilityId ?? anyJail) : null}
           onSelectionChange={(id) => onChange({ ...terms, facilityId: id === anyJail ? null : id })}
           isDisabled={isDisabled}
           description={
-            listed.length || jails.isPending
-              ? undefined
-              : 'Your agency has no jail on its list of booking facilities yet.'
+            listed.length || !jails.data ? undefined : 'Your agency has no jail on its list of booking facilities yet.'
           }
           error={
-            isListed || jails.isPending
-              ? undefined
-              : 'Choose another: a rule for this jail cannot be saved or put live.'
+            isListed || !jails.data ? undefined : 'Choose another: a rule for this jail cannot be saved or put live.'
           }
         />
         {jails.error && <ProblemMessage error={jails.error} action="Could not load your agency’s jails" />}

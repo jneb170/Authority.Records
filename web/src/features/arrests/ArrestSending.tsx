@@ -50,6 +50,9 @@ export function ArrestSending({ arrestId }: { arrestId: string }) {
               );
             })}
           </ul>
+          <p className={styles.note}>
+            This says what the rules do with the arrest as it is now, not whether it has arrived.
+          </p>
           <Why sending={data} />
         </>
       )}
@@ -86,7 +89,10 @@ function Why({ sending }: { sending: ArrestSendingAnswer }) {
         Your agency’s rules for its connected systems say which arrests are sent, and when. A jail needs the person and
         the charges before a report is finished, so an arrest can go before it is approved.
       </p>
-      <p>This says what the rules do with the arrest as it is now, not whether it has arrived.</p>
+      <p>
+        One that was saved before its rule was put live, or before the system was connected, goes only when something in
+        it changes.
+      </p>
       {sending.courtOrdersLeftOut && (
         <p>A court order can hold an arrest back without this saying so. That is the same on every arrest.</p>
       )}
