@@ -71,6 +71,9 @@ public sealed record ReleaseElement(
     /// </summary>
     internal IReadOnlyList<(int Start, int End)> PlainStretches { get; init; } = [];
 
+    /// <summary>The incident's own street and city, given as text because of a number in it: screens still show it whole (roadmap 1.27).</summary>
+    internal bool IsIncidentStreet { get; init; }
+
     /// <summary>
     /// The copy prints the element among its section's fields, not as a text below them: a value, and any address, so that where an address
     /// stands never says that it has a word of a protected person's name in it.
@@ -366,7 +369,7 @@ public sealed class IncidentReleaseBuilder(
                 "A protected person is on this report: confirm the location is not their residence or a shelter.")
             : Plain("incident.location", OffenseReport, "Location", address, basic: true);
         return protections.HoldsANumber(address)
-            ? element with { IsFreeText = true, StartsUndecidedInBasic = true, PlainStretches = [(0, address.Length)] }
+            ? element with { IsFreeText = true, StartsUndecidedInBasic = true, PlainStretches = [(0, address.Length)], IsIncidentStreet = true }
             : element;
     }
 
@@ -1351,9 +1354,8 @@ internal sealed class ReleaseProtections
         Terms.AddRange(words.Concat(whole));
         NameWords.AddRange(words);
         _wordsWithinNames.AddRange(TermsOf(new[] { last, first, middle }.SelectMany(Printing.PrintPseudonyms.WordsWithin), pseudonym, under));
-        // Surname first too ("Ventana Marisol"), and "S. Ventana", which can read as a city: in any other text the words are found by themselves.
-        var initial = first?.Trim() is { Length: > 0 } given ? given[..1] : null;
-        WholeNames.AddRange(whole.Concat(TermsOf([Full(last, first, middle), Full(last, null, first), initial is null ? null : Full(initial, null, last)], pseudonym, under)));
+        // Surname first too ("Ventana Marisol"): in any other text its two words are found by themselves.
+        WholeNames.AddRange(whole.Concat(TermsOf([Full(last, first, middle), Full(last, null, first)], pseudonym, under)));
     }
 
     private void AddTerms(IEnumerable<string?> values, string? pseudonym, string? under = null)

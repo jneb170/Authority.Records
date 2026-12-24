@@ -418,7 +418,7 @@ public static class ReleaseSpanFinder
 
     /// <summary>
     /// A plate that <see cref="VehicleNumberPatterns"/> cannot look for everywhere, since it is also a word (HOPE) or too short ("4U2"): in
-    /// any case, where the text says that it is a plate ("plate number hope", "TX L/P 4U2"), within three words before it. One of letters
+    /// any case, where the text says that it is a plate ("plate number hope", "TX L/P 4U2", "TXLP 4U2"), within three words before it. One of letters
     /// alone also in capitals with a space or a hyphen in it ("BIG DOG"). Nothing for a plate of fewer than
     /// <see cref="VehicleNumbers.MinimumPlateMatchLength"/> characters, or for any other number.
     /// </summary>
@@ -427,8 +427,8 @@ public static class ReleaseSpanFinder
         var chars = value.Where(char.IsAsciiLetterOrDigit).Select(char.ToUpperInvariant).ToArray();
         if (chars.Length < VehicleNumbers.MinimumPlateMatchLength || (chars.Length >= 4 && chars.Any(char.IsAsciiDigit)))
             yield break;
-        const string Said = @"(?<=(?<![\p{L}\p{N}])(?:plates?|tags?|licen[sc]e|lic|l[./]?pn?|registration|reg)(?:[^\p{L}\p{N}]+[\p{L}\p{N}]+){0,3}[^\p{L}\p{N}]+)";
-        yield return new Regex($@"{Said}{string.Join($"{Separator}*", chars)}(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+        var said = $@"(?<=(?<![\p{{L}}\p{{N}}])(?:plates?|tags?|licen[sc]e|lic|(?:{AnyState})?l[./]?pn?|registration|reg)(?:[^\p{{L}}\p{{N}}]+[\p{{L}}\p{{N}}]+){{0,3}}[^\p{{L}}\p{{N}}]+)";
+        yield return new Regex($@"{said}{string.Join($"{Separator}*", chars)}(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
         if (chars.Length >= 4)
             yield return new Regex($@"(?<![A-Za-z0-9]){string.Join($"{Separator}?", chars)}(?![A-Za-z0-9])", RegexOptions.CultureInvariant, Timeout);
     }

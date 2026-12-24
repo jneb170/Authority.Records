@@ -208,6 +208,23 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.Empty(await WithheldOfAsync(report, "OWNER UNKNOWN. The registration is unknown."));
     }
 
+    [Fact]
+    public async Task A_vin_that_another_contact_of_the_vehicle_still_has_is_withheld()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var other = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var car = await OldCarAsync();
+        await StopAsync(other.IncidentId, new() { VehicleId = car });
+        await using (var db = CreateDb())
+        {
+            db.Entry(await db.Vehicles.SingleAsync(v => v.Id == car)).Property(nameof(Vehicle.Vin)).CurrentValue = "136370K999999";
+            await db.SaveChangesAsync();
+        }
+        await OnReportAsync(InvolvementOwnerTypes.Incident, report.IncidentId, car);
+
+        Assert.Equal([OldVin], await WithheldOfAsync(report, $"The VIN is {OldVin}."));
+    }
+
     /// <summary>A mark on the text would tell the preparer what another agency's report saw on a vehicle they share.</summary>
     [Fact]
     public async Task A_plate_only_another_agencys_report_has_for_the_vehicle_is_not_marked()

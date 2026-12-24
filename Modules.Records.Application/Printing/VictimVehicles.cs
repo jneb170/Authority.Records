@@ -296,10 +296,14 @@ internal sealed record VictimVehicles(
             Add(i.VehicleId, NumberKind.OwnerApplied, i.OwnerAppliedNumber);
         }
         foreach (var line in await db.FieldContacts.AsNoTracking().ReadToDecide(access)
-                     .SelectMany(c => c.Vehicles, (c, v) => new { v.VehicleId, v.PlateNumber })
-                     .Where(v => v.VehicleId != null && vehicleIds.Contains(v.VehicleId.Value) && v.PlateNumber != null)
+                     .SelectMany(c => c.Vehicles)
+                     .Where(v => v.VehicleId != null && vehicleIds.Contains(v.VehicleId.Value))
+                     .Select(v => new { v.VehicleId, v.PlateNumber, Vin = v.Snapshot == null ? null : v.Snapshot.Vin })
                      .ToListAsync(cancellationToken))
+        {
             Add(line.VehicleId!.Value, NumberKind.Plate, SeenPlate(line.PlateNumber));
+            Add(line.VehicleId.Value, NumberKind.Vin, SeenVin(line.Vin));
+        }
         return numbers;
     }
 }

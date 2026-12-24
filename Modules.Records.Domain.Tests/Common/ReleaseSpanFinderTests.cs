@@ -114,6 +114,7 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("BIGDOG", "A big dog ran from BIG DOG, BIG-DOG", $"A big dog ran from {MotorVehicle}, {MotorVehicle}")]
     // A short plate: only where the text says that it is one.
     [InlineData("4U2", "Unit 4U2 saw TX LP 4u2.", $"Unit 4U2 saw TX LP {MotorVehicle}.")]
+    [InlineData("4U2", "A Ford, TXLP 4U2", $"A Ford, TXLP {MotorVehicle}")]
     [InlineData("4U2", "Plates read 4U-2", $"Plates read {MotorVehicle}")]
     [InlineData("A1", "Plate A1", "Plate A1")]
     public void A_vehicles_recorded_number_is_withheld_as_it_is_written_and_a_word_stays(string number, string text, string expected) =>
