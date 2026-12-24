@@ -105,6 +105,11 @@ vi.mock('./api', async (original) => ({
   }),
 }));
 
+// The restrictions line is the shared panel's, tested on its own (components/RestrictionsPanel.test.tsx).
+vi.mock('../../components/RestrictionsPanel', () => ({
+  RestrictionsPanel: (props: object) => <span data-testid="restrictions">{JSON.stringify(props)}</span>,
+}));
+
 /** The citation's NIBRS report as GET /citations/{id}/nibrs answers it, and the national lists. */
 let nibrsReport: unknown;
 vi.mock('./citationNibrs', async (original) => ({
@@ -233,6 +238,16 @@ describe('the citation record', () => {
       warningCount: 0,
       reportStatus: null,
     };
+  });
+
+  it('shows the citation’s restrictions in its header', async () => {
+    mount();
+    expect(JSON.parse((await screen.findByTestId('restrictions')).textContent)).toEqual({
+      type: 'citations',
+      id,
+      noun: 'citation',
+      recordKey: ['citations', 'detail', id],
+    });
   });
 
   it("shows the citation's NIBRS report as the server answers it, with nothing to change while it is not edited", async () => {

@@ -205,6 +205,51 @@ describe('the rule', () => {
     expect(now()).toHaveTextContent('no rule is live');
   });
 
+  it('shows what each version says that the live one does not, and brings one back into the form, not saved', async () => {
+    const live = aRule({ id: 'r3', number: 3, heldBackFields: ['height'] });
+    const old = aRule({ id: 'r2', number: 2, status: 'Earlier', trigger: 'Approved', heldBackFields: ['weight'] });
+    const same = aRule({ number: 1, status: 'Earlier', heldBackFields: ['height'] });
+    await open(theRules(live, old, same));
+    const row = (n: number) =>
+      within(screen.getByRole('grid')).getByText(`Version ${n}`).closest('[role="row"]') as HTMLElement;
+    expect(row(2)).toHaveTextContent('Also leaves out Weight. Also sends Height');
+    expect(row(1)).toHaveTextContent('The same');
+    expect(within(row(1)).queryByRole('button')).toBeNull();
+    await userEvent.click(button('Bring back version 2'));
+    expect(
+      await screen.findByText(/This is what version 2 said. Save the draft, then put it live/),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Change the rule' })).toHaveFocus());
+    expect(screen.getByRole('radio', { name: /^The report/ })).toBeChecked();
+    expect(saveDraft).not.toHaveBeenCalled();
+
+    const draft = aDraftRule({ id: 'r4', number: 4, trigger: 'Approved', heldBackFields: ['weight'] });
+    saveDraft.mockResolvedValue(theRules(draft, live, old, same));
+    await userEvent.click(button('Save the draft'));
+    expect(saveDraft).toHaveBeenCalledExactlyOnceWith(
+      id,
+      arrestForBooking,
+      { trigger: 'Approved', facilityId: null, heldBack: ['weight'] },
+      undefined,
+    );
+    expect(await screen.findByRole('button', { name: 'Put version 4 live' })).toBeEnabled();
+  });
+
+  it('does not bring a version back over choices that are nobody’s yet, nor for who may not change the rule', async () => {
+    const rules = theRules(aRule({ id: 'r3', number: 3 }), aRule({ status: 'Earlier', heldBackFields: ['weight'] }));
+    const { unmount } = await open(rules);
+    await userEvent.click(button('Change the rule'));
+    await userEvent.click(screen.getByRole('radio', { name: /^The report/ }));
+    expect(button('Bring back version 1')).toBeDisabled();
+    expect(
+      screen.getByText('Save your changes first, or put the form back as it was, to bring a version back.'),
+    ).toBeInTheDocument();
+    unmount();
+    permissions = ['interface.read', 'interface.activate'];
+    await open(rules);
+    expect(screen.queryByRole('button', { name: /Bring back/ })).toBeNull();
+  });
+
   it('says why a change was refused, in the server’s words', async () => {
     const detail = 'Your agency requires a second person to put a rule live.';
     changeRule.mockRejectedValue(new ApiProblem(409, { status: 409, code: 'interface.second-person', detail }));

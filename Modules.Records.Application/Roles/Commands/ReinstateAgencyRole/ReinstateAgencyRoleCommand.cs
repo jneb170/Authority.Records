@@ -41,10 +41,11 @@ public sealed class ReinstateAgencyRoleHandler(
     IAgencyModules modules,
     ICurrentUserContext currentUser,
     ISeparationOfDuties separation,
+    LastAdministratorRule administrators,
     IUserRoleStore store,
     IUserOrganization organization) : IRequestHandler<ReinstateAgencyRoleCommand, long>
 {
     public Task<long> Handle(ReinstateAgencyRoleCommand request, CancellationToken cancellationToken)
-        => AgencyRoleWriter.ReinstateAsync(db, tenant, roles, modules, currentUser, separation, store, organization,
+        => AgencyRoleWriter.ReinstateAsync(db, tenant, roles, modules, currentUser, separation, administrators, store, organization,
             request.RoleName, request.ExpectedVersion, request.ConfirmRestrictedAccess, cancellationToken);
 }

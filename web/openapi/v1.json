@@ -134,6 +134,73 @@
         ],
         "type": "object"
       },
+      "AccessListChoicesDto": {
+        "properties": {
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/AccessListUnitChoiceDto"
+            },
+            "type": "array"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/AccessListUserChoiceDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "users",
+          "units"
+        ],
+        "type": "object"
+      },
+      "AccessListUnitChoiceDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "unitId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "within": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "unitId",
+          "name",
+          "within"
+        ],
+        "type": "object"
+      },
+      "AccessListUserChoiceDto": {
+        "properties": {
+          "badgeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "badgeNumber"
+        ],
+        "type": "object"
+      },
       "AcknowledgeAuditAlertBody": {
         "properties": {
           "reason": {
@@ -740,6 +807,12 @@
           "hasHomeAgency": {
             "type": "boolean"
           },
+          "heldRoles": {
+            "items": {
+              "$ref": "#/components/schemas/HeldRoleDto"
+            },
+            "type": "array"
+          },
           "isActive": {
             "type": "boolean"
           },
@@ -774,6 +847,7 @@
           "isActive",
           "hasHomeAgency",
           "roles",
+          "heldRoles",
           "primaryUnitId",
           "primaryUnitName"
         ],
@@ -13363,6 +13437,12 @@
           "hasHomeAgency": {
             "type": "boolean"
           },
+          "heldRoles": {
+            "items": {
+              "$ref": "#/components/schemas/HeldRoleDto"
+            },
+            "type": "array"
+          },
           "isActive": {
             "type": "boolean"
           },
@@ -13404,6 +13484,7 @@
           "isActive",
           "hasHomeAgency",
           "roles",
+          "heldRoles",
           "units",
           "scopesByUnit",
           "permissions",
@@ -13433,6 +13514,12 @@
           },
           "inEffect": {
             "type": "boolean"
+          },
+          "laterRoles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleSourceDto"
+            },
+            "type": "array"
           },
           "module": {
             "type": "string"
@@ -13474,6 +13561,7 @@
           "moduleName",
           "scope",
           "fromRoles",
+          "laterRoles",
           "inEffect",
           "effectiveScope",
           "notInEffect",
@@ -13533,10 +13621,15 @@
               "null",
               "string"
             ]
+          },
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
-          "endsOn"
+          "endsOn",
+          "expectedVersion"
         ],
         "type": "object"
       },
@@ -20220,6 +20313,37 @@
         ],
         "type": "object"
       },
+      "HeldRoleDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "endsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "startsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "role",
+          "displayName",
+          "startsOn",
+          "endsOn"
+        ],
+        "type": "object"
+      },
       "HoldCourtOrderBody": {
         "properties": {
           "expectedVersion": {
@@ -22708,6 +22832,9 @@
               "string"
             ]
           },
+          "recordCallsLeftOut": {
+            "type": "boolean"
+          },
           "secretEndsUtc": {
             "format": "date-time",
             "type": [
@@ -22738,7 +22865,8 @@
           "failed",
           "codesToAnswer",
           "keyEndsUtc",
-          "secretEndsUtc"
+          "secretEndsUtc",
+          "recordCallsLeftOut"
         ],
         "type": "object"
       },
@@ -23837,6 +23965,12 @@
             },
             "type": "array"
           },
+          "recentRefusal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "sample": {
             "oneOf": [
               {
@@ -23860,7 +23994,8 @@
           "beforeLive",
           "secondPersonRequired",
           "fields",
-          "sample"
+          "sample",
+          "recentRefusal"
         ],
         "type": "object"
       },
@@ -24038,6 +24173,110 @@
         "required": [
           "to",
           "change"
+        ],
+        "type": "object"
+      },
+      "InterfaceMappingOnRecentDto": {
+        "properties": {
+          "comparedWith": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "different": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceRecentMessageDto"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceRecentFieldDto"
+            },
+            "type": "array"
+          },
+          "held": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "heldFor": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceRecentHeldDto"
+            },
+            "type": "array"
+          },
+          "heldOnlyLive": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "heldOnlyNow": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "leftOut": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "mapped": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "mappingId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "messages": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notRead": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "oldestUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "same": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "skipped": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mappingId",
+          "number",
+          "comparedWith",
+          "messages",
+          "oldestUtc",
+          "mapped",
+          "held",
+          "skipped",
+          "notRead",
+          "same",
+          "different",
+          "heldOnlyNow",
+          "heldOnlyLive",
+          "fields",
+          "heldFor",
+          "examples",
+          "leftOut"
         ],
         "type": "object"
       },
@@ -24662,6 +24901,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "recordCallsLeftOut": {
+            "type": "boolean"
+          },
           "totalCount": {
             "format": "int32",
             "type": "integer"
@@ -24672,7 +24914,8 @@
           "totalCount",
           "pageNumber",
           "pageSize",
-          "days"
+          "days",
+          "recordCallsLeftOut"
         ],
         "type": "object"
       },
@@ -24961,6 +25204,122 @@
         ],
         "type": "object"
       },
+      "InterfaceRecentChangeDto": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "item": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "live": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "now": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "item",
+          "field",
+          "name",
+          "live",
+          "now"
+        ],
+        "type": "object"
+      },
+      "InterfaceRecentFieldDto": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "messages": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "name",
+          "messages"
+        ],
+        "type": "object"
+      },
+      "InterfaceRecentHeldDto": {
+        "properties": {
+          "cause": {
+            "$ref": "#/components/schemas/InterfaceHeldCause"
+          },
+          "messages": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause",
+          "reason",
+          "messages"
+        ],
+        "type": "object"
+      },
+      "InterfaceRecentMessageDto": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceRecentChangeDto"
+            },
+            "type": "array"
+          },
+          "liveOutcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "messageId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nowOutcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedUtc": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "messageId",
+          "receivedUtc",
+          "liveOutcome",
+          "nowOutcome",
+          "reason",
+          "changes"
+        ],
+        "type": "object"
+      },
       "InterfaceReferenceKind": {
         "enum": [
           "BookingNumber",
@@ -25228,6 +25587,13 @@
         ],
         "type": "object"
       },
+      "InterfaceSendStanding": {
+        "enum": [
+          "NothingDue",
+          "Waiting",
+          "Failed"
+        ]
+      },
       "InterfaceSendingDto": {
         "properties": {
           "address": {
@@ -25291,6 +25657,87 @@
         ],
         "type": "object"
       },
+      "InterfaceSentAgainstDueDto": {
+        "properties": {
+          "asSent": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "changedMeanwhile": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "closedLeftOut": {
+            "type": "boolean"
+          },
+          "compared": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceSentDifferenceCountDto"
+            },
+            "type": "array"
+          },
+          "from": {
+            "format": "date",
+            "type": "string"
+          },
+          "heldBack": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notForIt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notListed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceSentDifferenceDto"
+            },
+            "type": "array"
+          },
+          "ruleLiveSinceUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ruleNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "to": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "ruleNumber",
+          "ruleLiveSinceUtc",
+          "compared",
+          "asSent",
+          "heldBack",
+          "notForIt",
+          "changedMeanwhile",
+          "differences",
+          "records",
+          "notListed",
+          "closedLeftOut"
+        ],
+        "type": "object"
+      },
       "InterfaceSentContentDto": {
         "properties": {
           "atUtc": {
@@ -25327,6 +25774,103 @@
           "atUtc",
           "fields",
           "lists"
+        ],
+        "type": "object"
+      },
+      "InterfaceSentDifference": {
+        "enum": [
+          "HeldBackNow",
+          "OutOfDate",
+          "NeverSent",
+          "NoLongerSent",
+          "NameRecordDiffers"
+        ]
+      },
+      "InterfaceSentDifferenceCountDto": {
+        "properties": {
+          "difference": {
+            "$ref": "#/components/schemas/InterfaceSentDifference"
+          },
+          "records": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "difference",
+          "records"
+        ],
+        "type": "object"
+      },
+      "InterfaceSentDifferenceDto": {
+        "properties": {
+          "difference": {
+            "$ref": "#/components/schemas/InterfaceSentDifference"
+          },
+          "failedBecause": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "mayHaveIt": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceReasonDto"
+            },
+            "type": "array"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "type": "string"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "recordVoided": {
+            "type": "boolean"
+          },
+          "sentUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "standing": {
+            "$ref": "#/components/schemas/InterfaceSendStanding"
+          },
+          "toldItIsOff": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "difference",
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "recordVoided",
+          "toldItIsOff",
+          "fields",
+          "reasons",
+          "sentUtc",
+          "mayHaveIt",
+          "standing",
+          "failedBecause"
         ],
         "type": "object"
       },
@@ -25497,6 +26041,9 @@
             "format": "date",
             "type": "string"
           },
+          "recordCallsLeftOut": {
+            "type": "boolean"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/InterfaceTrafficRowDto"
@@ -25516,7 +26063,8 @@
           "from",
           "to",
           "listedFrom",
-          "rows"
+          "rows",
+          "recordCallsLeftOut"
         ],
         "type": "object"
       },
@@ -36184,6 +36732,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfReviewPersonDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewPersonDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfReviewQueueItemDto": {
         "properties": {
           "firstItemNumber": {
@@ -36660,6 +37249,12 @@
           "isActive": {
             "type": "boolean"
           },
+          "laterRoles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleSourceDto"
+            },
+            "type": "array"
+          },
           "notInEffect": {
             "type": [
               "null",
@@ -36680,6 +37275,7 @@
           "isActive",
           "hasHomeAgency",
           "fromRoles",
+          "laterRoles",
           "scope",
           "inEffect",
           "effectiveScope",
@@ -36720,11 +37316,25 @@
               "string"
             ]
           },
+          "roleEndsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "roles": {
             "items": {
               "type": "string"
             },
             "type": "array"
+          },
+          "unitEndsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "userId": {
             "format": "uuid",
@@ -42055,6 +42665,24 @@
         ],
         "type": "object"
       },
+      "RecordRestrictionMarksDto": {
+        "properties": {
+          "canRestrict": {
+            "type": "boolean"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "categories",
+          "canRestrict"
+        ],
+        "type": "object"
+      },
       "RecordRestrictionsDto": {
         "properties": {
           "canLift": {
@@ -42072,9 +42700,18 @@
             },
             "type": "array"
           },
+          "detailsWithheld": {
+            "type": "boolean"
+          },
           "ledger": {
             "items": {
               "$ref": "#/components/schemas/RecordRestrictionEntryDto"
+            },
+            "type": "array"
+          },
+          "opensByRole": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -42114,7 +42751,9 @@
           "users",
           "units",
           "canRestrict",
-          "canLift"
+          "canLift",
+          "detailsWithheld",
+          "opensByRole"
         ],
         "type": "object"
       },
@@ -46911,6 +47550,37 @@
         ],
         "type": "object"
       },
+      "ReviewPersonDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "hasHomeAgency": {
+            "type": "boolean"
+          },
+          "heldRoles": {
+            "items": {
+              "$ref": "#/components/schemas/HeldRoleDto"
+            },
+            "type": "array"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "isActive",
+          "hasHomeAgency",
+          "heldRoles"
+        ],
+        "type": "object"
+      },
       "ReviewQueueItemDto": {
         "properties": {
           "createdByName": {
@@ -47019,6 +47689,51 @@
           "returnedByName",
           "returnedAtUtc",
           "returnComments"
+        ],
+        "type": "object"
+      },
+      "ReviewRoleDto": {
+        "properties": {
+          "basedOn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/RoleGrantDto"
+            },
+            "type": "array"
+          },
+          "isCustomized": {
+            "type": "boolean"
+          },
+          "isRetired": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "displayName",
+          "description",
+          "kind",
+          "basedOn",
+          "isRetired",
+          "isCustomized",
+          "grants"
         ],
         "type": "object"
       },
@@ -47405,17 +48120,33 @@
           "displayName": {
             "type": "string"
           },
+          "endsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "role": {
             "type": "string"
           },
           "scope": {
             "type": "string"
+          },
+          "startsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
           "role",
           "displayName",
-          "scope"
+          "scope",
+          "startsOn",
+          "endsOn"
         ],
         "type": "object"
       },
@@ -48634,6 +49365,13 @@
           "displayName": {
             "type": "string"
           },
+          "from": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "hasHomeAgency": {
             "type": "boolean"
           },
@@ -48664,6 +49402,7 @@
           "userId",
           "displayName",
           "hasHomeAgency",
+          "from",
           "roles",
           "sideA",
           "sideB"
@@ -49190,6 +49929,26 @@
       },
       "SetRecordAccessListRequest": {
         "properties": {
+          "fromUnitIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "fromUserIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "unitIds": {
             "items": {
               "format": "uuid",
@@ -51505,6 +52264,10 @@
           "userId": {
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -51519,7 +52282,8 @@
           "startsOn",
           "endsOn",
           "isCancelled",
-          "isCurrent"
+          "isCurrent",
+          "version"
         ],
         "type": "object"
       },
@@ -57386,6 +58150,181 @@
   },
   "openapi": "3.1.1",
   "paths": {
+    "/api/v1/access-review/people": {
+      "get": {
+        "description": "Every user of this agency's jurisdiction whose home agency is this agency or who is a member of it, active or not, by name, then id; demo visitor accounts are left out. heldRoles are the roles they hold here today or from a later day, each with its first and last day: startsOn null is a role held for good, endsOn null one with no last day. Emails are not given: somebody with no name set is \"User without a name\". Needs audit.read.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfReviewPersonDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's people and the roles they hold, a page at a time, for a review of access",
+        "tags": [
+          "Access review"
+        ]
+      }
+    },
+    "/api/v1/access-review/people/{userId}/access": {
+      "get": {
+        "description": "As GET /users/{id}/access. 404 for a person who is not one of this agency's (as GET /access-review/people lists them). Needs audit.read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectiveAccessDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What a person may do in the agency today, permission by permission, for a review of access",
+        "tags": [
+          "Access review"
+        ]
+      }
+    },
+    "/api/v1/access-review/people/{userId}/roles": {
+      "get": {
+        "description": "As GET /personnel/{userId}/roles answers whoever manages them: who gave each and who took it, what is over, revoked or cancelled included. 404 for a person who is not one of this agency's (as GET /access-review/people lists them). Needs audit.read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRoleAssignmentsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A person's roles in the agency and every one ever given them for dates, for a review of access",
+        "tags": [
+          "Access review"
+        ]
+      }
+    },
+    "/api/v1/access-review/roles": {
+      "get": {
+        "description": "role is its key; grants are the permissions it holds, with their scopes. isCustomized is false for a role that holds what the product gives it by default. includeRetired adds the retired ones, last, which grant nothing. Needs audit.read.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "includeRetired",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReviewRoleDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's roles and what each holds, for a review of access",
+        "tags": [
+          "Access review"
+        ]
+      }
+    },
+    "/api/v1/access-review/roles/{role}/holders": {
+      "get": {
+        "description": "As GET /roles/{role}/holders: on is today in the agency when left out, and never an earlier day (400); each entry is one way somebody holds the role, for good (assignmentId null) or for dates. 404 for a key the agency does not have. Needs audit.read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "on",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleHoldersDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Who holds a role in the agency on a day, for a review of access",
+        "tags": [
+          "Access review"
+        ]
+      }
+    },
     "/api/v1/admin/added-fields": {
       "get": {
         "description": "Needs admin.config. 404 added-fields.unavailable for an agency that cannot add fields yet (every one but the demo's, until a public copy of a report can hold them). No answer of any report is part of it. aboutRoleName is what the agency calls the role now; aboutRoleActive is false when the role has been switched off since. roles are the agency's active roles on a report, for a field about a person. maxActive and maxFields are the most an agency has switched on, and in all.",
@@ -58426,7 +59365,7 @@
     },
     "/api/v1/agencies/{agencyId}/roles/{role}/reset": {
       "post": {
-        "description": "For a permission no role of the agency still holds, which nobody in the agency can give back (D37). The role then follows the default, scopes included, and gets permissions later added to it. No body: whatever the role holds now is replaced. Needs super.jurisdictions (the Super role), which no agency role holds. 404 for an agency that is not there; 400 for a role that is not one of the agency roles; 422, role-retired, for a role the agency retired (it grants nothing; the agency reinstates it). Answers the role's new version.",
+        "description": "For a permission no role of the agency still holds, which nobody in the agency can give back (D37). The role then follows the default, scopes included, and gets permissions later added to it. No body: whatever the role holds now is replaced, unless that would leave the agency with no administrator on a day (409, last-administrator, with date, the first such day). Needs super.jurisdictions (the Super role), which no agency role holds. 404 for an agency that is not there; 400 for a role that is not one of the agency roles; 422, role-retired, for a role the agency retired (it grants nothing; the agency reinstates it). Answers the role's new version.",
         "parameters": [
           {
             "in": "path",
@@ -61420,6 +62359,7 @@
     },
     "/api/v1/assignments/{id}": {
       "delete": {
+        "description": "409, concurrency, when any assignment of the user's changed since expectedVersion: read them again. ",
         "parameters": [
           {
             "in": "path",
@@ -61428,6 +62368,15 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedVersion",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
             }
           }
         ],
@@ -61444,7 +62393,7 @@
     },
     "/api/v1/assignments/{id}/end": {
       "post": {
-        "description": "A later last day than it has now gives the days between. A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
+        "description": "A later last day than it has now gives the days between. 409, concurrency, when any assignment of the user's changed since expectedVersion: read them again. A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -65748,7 +66697,7 @@
     },
     "/api/v1/configuration/import": {
       "post": {
-        "description": "All or nothing. A 409 configuration-changed when the agency's configuration, or its region's values, changed since the preview (preview again); a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then picklists, in one save. Every change is audited.",
+        "description": "All or nothing. A 409 configuration-changed when the agency's configuration, or its region's values, changed since the preview (preview again); a 409 last-administrator when what the file's roles grant would leave the agency with no administrator on a day, today or later, on which it has one, with date, the first such day; a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then picklists, in one save. Every change is audited.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -75776,6 +76725,47 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/mappings/{mappingId}/recent": {
+      "get": {
+        "description": "Needs interface.configure, interface.content and what the message type takes to open (GET /interfaces/messages/{id}/content): 403 without, which a version's recentRefusal says beforehand. Any version, a draft or an earlier one, on the last 100 messages of its type whose content is kept, beside the live version (comparedWith; null when none is live, or it is the one that was run), both with today's crosswalk answers. Nothing is applied. The counts are of messages: mapped, held and skipped by the version; same, different, heldOnlyNow and heldOnlyLive against the live one. fields says which of our fields differ, and in how many messages. examples shows at most 25 messages with what each version makes of them. leftOut counts the messages about a record the caller may not see: they are not run, and in no other number.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "mappingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceMappingOnRecentDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Run a mapping version on the last messages that came",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections/{id}/name": {
       "put": {
         "description": "Needs interface.configure. Refused once it is retired.",
@@ -76570,6 +77560,66 @@
           }
         },
         "summary": "Store the secret a connection signs with",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/sent-against-due": {
+      "get": {
+        "description": "Needs interface.audit, court-order.carry-out and court-order.read: a record that is not as the other system has it can be one a court order holds back, and so can a count of them. Sends nothing and writes nothing. For up to 31 days of the agency's calendar: the arrests made on those days and those sent on them. differences counts, and records lists (at most 200, only those the caller may see; notListed counts the rest), each that differs: HeldBackNow (they have it, and it would be held back), OutOfDate (fields names what differs, never what it says; null when what was sent is not kept), NeverSent, NoLongerSent, NameRecordDiffers (the person's name record says something else than the arrest that was sent). standing says whether it waits to be sent, failed, or nothing is due. ruleNumber is null when no rule is live, and then nothing is compared. closedLeftOut says that records which carry a court's mark that closes them to the caller are in no count, whether or not there are any.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceSentAgainstDueDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "What a connection was sent, against what its live rule sends now",
         "tags": [
           "Interfaces"
         ]
@@ -83135,7 +84185,7 @@
     },
     "/api/v1/permissions/{permission}/holders": {
       "get": {
-        "description": "roles are the agency's roles that hold it, with their scope. users are a page of the agency's users whose roles hold it (by name, then id), each with the roles it comes from, its widest scope, and inEffect, what the server's own check answers for them today by their roles, the modules and their units (isActive false: the account signs in to nothing); notInEffect says why not (requirement-missing, module-switched-off, module-limited-to-units, or refused when the agency's roles or modules changed during the read). moduleEnabled and limitedToUnits are the module's state in the agency, a module it needs included. 400 for a permission that is not one an agency's roles hold.",
+        "description": "roles are the agency's roles that hold it, with their scope. users are a page of the agency's users whose roles hold it (by name, then id), each with the roles it comes from (a role given for dates with its first and last day), its widest scope, and inEffect, what the server's own check answers for them today by their roles, the modules and their units (isActive false: the account signs in to nothing); notInEffect says why not (requirement-missing, module-switched-off, module-limited-to-units, not-started, or refused when the agency's roles or modules changed during the read). laterRoles are the roles given to them from a later day that hold it: somebody only these give it is listed too, not-started, with no fromRoles. moduleEnabled and limitedToUnits are the module's state in the agency, a module it needs included. 400 for a permission that is not one an agency's roles hold.",
         "parameters": [
           {
             "in": "path",
@@ -83182,6 +84232,7 @@
     },
     "/api/v1/personnel": {
       "get": {
+        "description": "unitEndsOn is the nearest last day, today or later, of a unit assignment of theirs, and roleEndsOn that of a role given to them for dates; null when none ends. roles, roleEndsOn and email are given only to a reader who holds admin.users too.",
         "responses": {
           "200": {
             "content": {
@@ -83205,6 +84256,7 @@
     },
     "/api/v1/personnel/{userId}/assignments": {
       "get": {
+        "description": "version is the same on each: that of all the user's assignments together. Send it back as expectedVersion to end or cancel one.",
         "parameters": [
           {
             "in": "path",
@@ -85335,9 +86387,30 @@
         ]
       }
     },
+    "/api/v1/records/access-list-choices": {
+      "get": {
+        "description": "The agency's active users, by name, with their badge or ID number, demo visitor accounts left out, and its active units in tree order. Needs record.restrict.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessListChoicesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The users and units a record's access list may name",
+        "tags": [
+          "Restrictions"
+        ]
+      }
+    },
     "/api/v1/records/{type}/{id}/access-list": {
       "put": {
-        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look. An entry with limitedTo in the read lets its user or unit past those categories only: a unit's default restriction wrote it, or it came with a field contact from the record that was made from. It stays as it is while the user or unit stays on the list; to let them past everything the record carries, take them off in one request and name them again in another.",
+        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look. An entry with limitedTo in the read lets its user or unit past those categories only: a unit's default restriction wrote it, or it came with a field contact from the record that was made from. It stays as it is while the user or unit stays on the list; to let them past everything the record carries, take them off in one request and name them again in another. Send fromUserIds and fromUnitIds, the list as it was read: if somebody changed it since, nothing is saved (409, record.access-list.changed).",
         "parameters": [
           {
             "in": "path",
@@ -85421,8 +86494,49 @@
         ]
       }
     },
+    "/api/v1/records/{type}/{id}/restriction-marks": {
+      "get": {
+        "description": "For the top of the record's own page. No reason, name or list: GET restrictions has those, and is recorded as a view of the record.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRestrictionMarksDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Which restrictions a record carries, and whether you may mark it",
+        "tags": [
+          "Restrictions"
+        ]
+      }
+    },
     "/api/v1/records/{type}/{id}/restrictions": {
       "get": {
+        "description": "Every reader of the record is given its categories. A ledger entry (the reason, who and when) is given to those whose role opens its category and to whoever applied or lifted it; the list to those whose role opens every category a person put on the record. detailsWithheld says that a mark the record carries now has more to it than this reader is given.",
         "parameters": [
           {
             "in": "path",
@@ -87599,7 +88713,7 @@
     },
     "/api/v1/role-assignments/{id}": {
       "delete": {
-        "description": "It stays in the history as cancelled. Cancelled on the day it starts, the person signs in again. 422 for a role that started before today (revoke it or end it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
+        "description": "It stays in the history as cancelled. Cancelled on the day it starts, the person signs in again. 422 for a role that started before today (revoke it or end it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again; 409, last-administrator, when it would leave the agency with no administrator on a day, today or later, on which it has one: date is the first such day. 404 for an assignment that is not of this agency, or of a person you don't manage.",
         "parameters": [
           {
             "in": "path",
@@ -87633,7 +88747,7 @@
     },
     "/api/v1/role-assignments/{id}/end": {
       "post": {
-        "description": "endsOn is today or later and no later than its last day now: to give a role for longer, give it again from the day after, which is checked again. 422 for a day it can't end on, and for a role that is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
+        "description": "endsOn is today or later and no later than its last day now: to give a role for longer, give it again from the day after, which is checked again. 422 for a day it can't end on, and for a role that is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again; 409, last-administrator, when it would leave the agency with no administrator on a day, today or later, on which it has one: date is the first such day. 404 for an assignment that is not of this agency, or of a person you don't manage.",
         "parameters": [
           {
             "in": "path",
@@ -87675,7 +88789,7 @@
     },
     "/api/v1/role-assignments/{id}/revoke": {
       "post": {
-        "description": "It grants nothing from then on, and the person signs in again. 422 for a role that has not started (cancel it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
+        "description": "It grants nothing from then on, and the person signs in again. 422 for a role that has not started (cancel it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again; 409, last-administrator, when it would leave the agency with no administrator on a day, today or later, on which it has one: date is the first such day. 404 for an assignment that is not of this agency, or of a person you don't manage.",
         "parameters": [
           {
             "in": "path",
@@ -87946,7 +89060,7 @@
     },
     "/api/v1/roles/{role}/grants": {
       "put": {
-        "description": "Each grant is a permission and a scope. You may give a role only permissions you hold, at a scope no wider than you hold them (403, forbidden, naming them); removing a permission or narrowing its scope is always allowed. A scope a permission does not take is refused (400). On a default role, grants equal to the default reset it (a custom role always keeps its own list). Answers the role's new version; a change based on an old version is refused (422, refused): reload and try again. Giving or widening a restricted-access permission, or one of a module limited to units, needs confirmRestrictedAccess: true (otherwise 422, confirmation-required, naming them in permissions). 404 for a key the agency does not have; 422, role-retired, for a retired role.",
+        "description": "Each grant is a permission and a scope. You may give a role only permissions you hold, at a scope no wider than you hold them (403, forbidden, naming them); removing a permission or narrowing its scope is always allowed, except when it would leave the agency with no administrator on a day (409, last-administrator, with date, the first such day). A scope a permission does not take is refused (400). On a default role, grants equal to the default reset it (a custom role always keeps its own list). Answers the role's new version; a change based on an old version is refused (422, refused): reload and try again. Giving or widening a restricted-access permission, or one of a module limited to units, needs confirmRestrictedAccess: true (otherwise 422, confirmation-required, naming them in permissions). 404 for a key the agency does not have; 422, role-retired, for a retired role.",
         "parameters": [
           {
             "in": "path",
@@ -88067,7 +89181,7 @@
     },
     "/api/v1/roles/{role}/reset": {
       "post": {
-        "description": "A default role then follows the default, scopes included, and gets permissions later added to it; a custom role is given its basedOn default's grants as they are now, and still does not follow it. A reset grants whatever it adds or widens, so you must hold that yourself (403, forbidden), and restricted access it gives needs confirmRestrictedAccess: true (422, confirmation-required). 404 for a key the agency does not have; 422, role-retired, for a retired role. Answers the role's new version.",
+        "description": "A default role then follows the default, scopes included, and gets permissions later added to it; a custom role is given its basedOn default's grants as they are now, and still does not follow it. A reset grants whatever it adds or widens, so you must hold that yourself (403, forbidden), and restricted access it gives needs confirmRestrictedAccess: true (422, confirmation-required). Refused when it would leave the agency with no administrator on a day (409, last-administrator, with date, the first such day). 404 for a key the agency does not have; 422, role-retired, for a retired role. Answers the role's new version.",
         "parameters": [
           {
             "in": "path",
@@ -88292,7 +89406,7 @@
     },
     "/api/v1/separation-rules": {
       "get": {
-        "description": "The catalogue's rules in order, then the agency's own pairs. kind is fixed (always applies), on-off (a setting holds it: settingKey), mode (Off, Warn or Enforce) or agency-pair (id is the pair's, which DELETE /permission-conflicts/{id} removes). sideA and sideB are the permissions a rule keeps apart; rolesInConflict are the agency's roles that hold both, and usersInConflict how many of its active users do (GET /separation-rules/{id}/users lists them). Both are empty and 0 while a rule is Off. Warn lists a conflict; Enforce refuses a role or user save that adds to one (403, separation-of-duties). Under user-admin-restricted, Enforce also refuses giving restricted access the administrator does not hold: a role, a reactivation, or a reset of the user's password, authenticator app or email.",
+        "description": "The catalogue's rules in order, then the agency's own pairs. kind is fixed (always applies), on-off (a setting holds it: settingKey), mode (Off, Warn or Enforce) or agency-pair (id is the pair's, which DELETE /permission-conflicts/{id} removes). sideA and sideB are the permissions a rule keeps apart; rolesInConflict are the agency's roles that hold both, and usersInConflict how many of its active users do, or will by a role given to them from a later day (GET /separation-rules/{id}/users lists them). Both are empty and 0 while a rule is Off. Warn lists a conflict; Enforce refuses a role or user save that adds to one (403, separation-of-duties). Under user-admin-restricted, Enforce also refuses giving restricted access the administrator does not hold: a role, a reactivation, or a reset of the user's password, authenticator app or email.",
         "responses": {
           "200": {
             "content": {
@@ -88354,7 +89468,7 @@
     },
     "/api/v1/separation-rules/{id}/users": {
       "get": {
-        "description": "id is user-admin-restricted or the id of one of the agency's pairs. By name, then id, each with their roles and what they hold of each side; empty while the rule is Off. 400 for any other rule; 404 for a pair the agency does not have.",
+        "description": "id is user-admin-restricted or the id of one of the agency's pairs. By name, then id, each with their roles and what they hold of each side. from is the later day on which the conflict begins, by a role given for dates, with the roles of that day; null for one they are in now. Empty while the rule is Off. 400 for any other rule; 404 for a pair the agency does not have.",
         "parameters": [
           {
             "in": "path",
@@ -89096,7 +90210,7 @@
     },
     "/api/v1/users/directory": {
       "get": {
-        "description": "For user pickers and the account review: every user of this agency's jurisdiction whose home agency is this agency or who is a member of it, active or not, by name then id. Unlike GET /users, the users you manage, it lists only this agency's users, and includes a jurisdiction admin who is a member of it (hasHomeAgency false), whom only Super users manage. roles are the user's roles (a role is global to the user; what it grants is each agency's); primaryUnitId is the unit of their primary assignment today. Demo visitor accounts are left out. Needs admin.users.",
+        "description": "For user pickers and the account review: every user of this agency's jurisdiction whose home agency is this agency or who is a member of it, active or not, by name then id. Unlike GET /users, the users you manage, it lists only this agency's users, and includes a jurisdiction admin who is a member of it (hasHomeAgency false), whom only Super users manage. roles are the keys of the roles they hold here today, and heldRoles every one they hold here today or from a later day, with its first and last day (startsOn null: held for good, in every agency of theirs); primaryUnitId is the unit of their primary assignment today. Demo visitor accounts are left out. Needs admin.users.",
         "parameters": [
           {
             "in": "query",
@@ -89193,7 +90307,7 @@
     },
     "/api/v1/users/{id}": {
       "delete": {
-        "description": "403 DemoAccount for a demo account while the demo runs; 403 forbidden for your own account and for a user whose roles grant more than you hold in their agencies; 409 last-administrator for the last administrator of one of their agencies. The narrative templates the person kept for themselves are deleted with it. 404 as for GET.",
+        "description": "403 DemoAccount for a demo account while the demo runs; 403 forbidden for your own account and for a user whose roles grant more than you hold in their agencies; 409 last-administrator, with date, for the last administrator of one of their agencies on a day, today or later. The narrative templates the person kept for themselves are deleted with it. 404 as for GET.",
         "parameters": [
           {
             "in": "path",
@@ -89246,7 +90360,7 @@
         ]
       },
       "put": {
-        "description": "Every field is replaced, as the Users screen's Save does: send back what you read, changed. Agencies that are not yours are kept as they are (sent back or left out alike), and so is a home agency outside them. 403 forbidden (the message says which) for a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more than you hold, or 403 DemoAccount for deactivating a demo account or changing its e-mail address or its roles while the demo runs. Deactivating is refused (403 forbidden) for your own account and for a user whose roles grant more than you hold in their agencies, and so is reactivating such a user; reactivating somebody whose roles hold admin.users or admin.roles, or changing their e-mail, also needs what they grant held for good, not until a date. Taking an agency away is refused (403 forbidden) when the user's roles there, one that starts on a later day included, grant more than you hold there; the roles given to them there for dates end with it, and joining again gives none back. The roles are given and taken away as PUT /users/{id}/roles does, checked with the rest before anything is saved: 409 last-administrator when taking a role or an agency away or deactivating would leave one of the user's agencies with no administrator who holds the role for good. A change of roles, agencies or active ends the user's sessions. 404 as for GET.",
+        "description": "Every field is replaced, as the Users screen's Save does: send back what you read, changed. Agencies that are not yours are kept as they are (sent back or left out alike), and so is a home agency outside them. 403 forbidden (the message says which) for a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more than you hold, or 403 DemoAccount for deactivating a demo account or changing its e-mail address or its roles while the demo runs. Deactivating is refused (403 forbidden) for your own account and for a user whose roles grant more than you hold in their agencies, and so is reactivating such a user; reactivating somebody whose roles hold admin.users or admin.roles, or changing their e-mail, also needs what they grant held for good, not until a date. Taking an agency away is refused (403 forbidden) when the user's roles there, one that starts on a later day included, grant more than you hold there; the roles given to them there for dates end with it, and joining again gives none back. The roles are given and taken away as PUT /users/{id}/roles does, checked with the rest before anything is saved: 409 last-administrator when taking a role or an agency away or deactivating would leave one of the user's agencies with no administrator on a day, today or later, on which it has one; date is the first such day. A change of roles, agencies or active ends the user's sessions. 404 as for GET.",
         "parameters": [
           {
             "in": "path",
@@ -89281,7 +90395,7 @@
     },
     "/api/v1/users/{id}/access": {
       "get": {
-        "description": "Each permission the user's roles hold in this agency, with its scope and the roles it comes from; inEffect is what the server's own check answers for them today by their roles, the modules and their units (a deactivated account, isActive false, signs in to nothing), effectiveScope the scope as it applies (unit and division reach the whole agency until the agency's OrganizationScope is Units), and notInEffect why not when it is not: requirement-missing (a permission it needs, D34, or incident.read for a case permission: a case is read only with its incident), module-switched-off, module-limited-to-units (its module, or one it needs, is limited to units the user is not in today; throughUnits names the units that cover them when they are), or refused (the agency's roles or modules changed during the read). units are their assignments today; jurisdictionPowers the jurisdiction-level permissions their own roles give them. Needs admin.roles. 404 for a user who is not one of this agency's users (as GET /users/directory lists them: home agency or member, of this agency's jurisdiction).",
+        "description": "heldRoles are the roles they hold here today or from a later day, with the first and last day of one given for dates. Each permission the user's roles hold in this agency, with its scope and the roles it comes from; inEffect is what the server's own check answers for them today by their roles, the modules and their units (a deactivated account, isActive false, signs in to nothing), effectiveScope the scope as it applies (unit and division reach the whole agency until the agency's OrganizationScope is Units), and notInEffect why not when it is not: requirement-missing (a permission it needs, D34, or incident.read for a case permission: a case is read only with its incident), module-switched-off, module-limited-to-units (its module, or one it needs, is limited to units the user is not in today; throughUnits names the units that cover them when they are), not-started (only a role given to them from a later day holds it: laterRoles), or refused (the agency's roles or modules changed during the read). units are their assignments today; jurisdictionPowers the jurisdiction-level permissions their own roles give them. Needs admin.roles. 404 for a user who is not one of this agency's users (as GET /users/directory lists them: home agency or member, of this agency's jurisdiction).",
         "parameters": [
           {
             "in": "path",
@@ -89425,7 +90539,7 @@
     },
     "/api/v1/users/{id}/roles": {
       "put": {
-        "description": "Every role replaced: send the whole list (at least one). A role is global to the user while what it grants is each agency's, so a role added is a grant in each of the user's agencies: refused (403 forbidden, the message says which) unless you hold admin.users and, for good and not until a date, every permission it grants, at a scope as wide, in each of them; and for your own roles. Restricted access you do not hold may be given: it is recorded first, as a warning (503 audit-unavailable when it could not be, and nothing changes). Taking a role away is refused (403 forbidden) from a user whose roles grant, in any of their agencies, a permission you do not hold there or who belongs to an agency where you do not hold admin.users (restricted access aside), and when it would leave one of the user's agencies with no administrator (an active user with a home agency who holds admin.users and admin.roles there): 409 last-administrator. 403 DemoAccount for any change of a demo account's roles while the demo runs. 400 for an empty list or a role that is not one of the agency roles, spelled exactly (roles). A change ends the user's sessions. 404 as for GET.",
+        "description": "Every role replaced: send the whole list (at least one). A role is global to the user while what it grants is each agency's, so a role added is a grant in each of the user's agencies: refused (403 forbidden, the message says which) unless you hold admin.users and, for good and not until a date, every permission it grants, at a scope as wide, in each of them; and for your own roles. Restricted access you do not hold may be given: it is recorded first, as a warning (503 audit-unavailable when it could not be, and nothing changes). Taking a role away is refused (403 forbidden) from a user whose roles grant, in any of their agencies, a permission you do not hold there or who belongs to an agency where you do not hold admin.users (restricted access aside), and when it would leave one of the user's agencies with no administrator (an active user with a home agency who holds admin.users and admin.roles there) on a day, today or later, on which it has one: 409 last-administrator, with date, the first such day. 403 DemoAccount for any change of a demo account's roles while the demo runs. 400 for an empty list or a role that is not one of the agency roles, spelled exactly (roles). A change ends the user's sessions. 404 as for GET.",
         "parameters": [
           {
             "in": "path",
@@ -92106,6 +93220,9 @@
     },
     {
       "name": "Role assignments"
+    },
+    {
+      "name": "Access review"
     },
     {
       "name": "Permissions"

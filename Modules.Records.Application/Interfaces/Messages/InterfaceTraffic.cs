@@ -24,7 +24,9 @@ public sealed record InterfaceTrafficRowDto(
 /// <summary>What a connection received over some days. Days and hours with no message are left out.</summary>
 /// <param name="TestMode">The counts are of test messages: the connection is in set-up or test.</param>
 /// <param name="ListedFrom">The first day whose messages the monitor still lists, all of them; earlier days are counts only, and in test not even that.</param>
-public sealed record InterfaceTrafficDto(bool TestMode, DateOnly From, DateOnly To, DateOnly ListedFrom, IReadOnlyList<InterfaceTrafficRowDto> Rows);
+/// <param name="RecordCallsLeftOut">See <see cref="InterfaceMessagePageDto"/>.</param>
+public sealed record InterfaceTrafficDto(
+    bool TestMode, DateOnly From, DateOnly To, DateOnly ListedFrom, IReadOnlyList<InterfaceTrafficRowDto> Rows, bool RecordCallsLeftOut);
 
 /// <summary>
 /// One connection's messages by day and type, or by hour for one day, to compare with what the other system says it sent. Counts
@@ -49,7 +51,7 @@ public sealed class GetInterfaceTrafficValidator : AbstractValidator<GetInterfac
     }
 }
 
-public sealed class GetInterfaceTrafficHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+public sealed class GetInterfaceTrafficHandler(IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, TimeProvider clock)
     : IRequestHandler<GetInterfaceTrafficQuery, InterfaceTrafficDto>
 {
     public async Task<InterfaceTrafficDto> Handle(GetInterfaceTrafficQuery request, CancellationToken cancellationToken)
@@ -63,7 +65,7 @@ public sealed class GetInterfaceTrafficHandler(IApplicationDbContext db, ITenant
 
         // Counted by quarter hour in UTC, so the rows read stay few however many messages came, then put in the agency's days
         // and hours here: every time zone is a whole number of quarters from UTC.
-        var counted = await InterfaceMessageReading.Current(db, agencyId, [connection], start)
+        var counted = await InterfaceMessageReading.Current(db, agencyId, [connection], start).ToldTo(db.Access)
             .Where(m => m.ReceivedUtc < end)
             .GroupBy(m => new { m.ReceivedUtc.Date, m.ReceivedUtc.Hour, Quarter = m.ReceivedUtc.Minute / 15, m.MessageTypeKey, m.MessageTypeVersion, m.Outcome })
             .Select(g => new { g.Key, Messages = g.Count() })
@@ -93,6 +95,7 @@ public sealed class GetInterfaceTrafficHandler(IApplicationDbContext db, ITenant
             .ToList();
         var listedSince = clock.GetUtcNow().UtcDateTime.AddDays(-InterfaceMessageReading.DaysKept([connection], InterfaceSettings.From(settings).ContentDays));
         return new InterfaceTrafficDto(connection.Testing, request.From, request.To,
-            DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(listedSince, zone)).AddDays(1), rows);
+            DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(listedSince, zone)).AddDays(1), rows,
+            !connection.Testing && InterfaceMessageReading.LeavesCallsOut(db.Access, registry, [connection.ConnectorKey]));
     }
 }

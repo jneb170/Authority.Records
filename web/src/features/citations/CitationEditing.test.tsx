@@ -865,6 +865,7 @@ describe('editing a citation', () => {
 
   it('modifies a pending citation at once and saves the change with every other part as read', async () => {
     const { container } = mount();
+    client.setQueryData(['restrictions', 'citations', id, 'marks'], { categories: [], canRestrict: false });
     await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
     await screen.findByText(/You are editing/);
     expect(acquired).toBe(1);
@@ -893,6 +894,8 @@ describe('editing a citation', () => {
     expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
     expect(record.isLocked).toBe(false);
     expect(screen.queryByText(/You are editing/)).not.toBeInTheDocument();
+    // Whom it cites decides whether it is marked Juvenile, which the line at its top says.
+    expect(client.getQueryState(['restrictions', 'citations', id, 'marks'])?.isInvalidated).toBe(true);
   });
 
   it('offers "Correct issued citation…" on an issued one, never Modify, and takes the lock only after the warning', async () => {

@@ -196,6 +196,7 @@ export const traffic = (change: Partial<ConnectionActivity> = {}): ConnectionAct
   held: 0,
   failed: 0,
   codesToAnswer: 0,
+  recordCallsLeftOut: false,
   keyEndsUtc: null,
   secretEndsUtc: null,
   ...change,

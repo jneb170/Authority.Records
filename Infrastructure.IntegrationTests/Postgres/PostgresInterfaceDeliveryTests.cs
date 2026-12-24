@@ -283,4 +283,36 @@ public sealed class PostgresInterfaceDeliveryTests : InterfaceDeliveryHarness
         await using (var db = CreateDb())
             Assert.False(await db.InterfaceSentContents.IgnoreQueryFilters().AnyAsync());
     }
+
+    /// <summary>What was sent against what is due (PR 15b), as PostgreSQL translates and runs it: the days, the marks, the voided ones and the name records.</summary>
+    [PostgresFact]
+    public async Task What_was_sent_is_compared_with_what_is_due_on_postgres()
+    {
+        await ArrestAsync("AR-26-0540", last: "Before");
+        var connection = await SendingAsync(Told);
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Delivered("TOLD"));
+        var corrected = await ArrestAsync("AR-26-0541", last: "Corrected");
+        var closed = await ArrestAsync("AR-26-0542", last: "Closed");
+        await ArrestAsync("AR-26-0543", last: "Renamed");
+        await DeliverAsync();
+        await CorrectAsync(corrected, 5);
+        await SetMarksAsync(closed, RecordRestrictions.Sealed);
+        await using (var db = CreateDb())
+            await db.Names.IgnoreQueryFilters().Where(n => n.LastOrBusinessName == "Renamed").ExecuteUpdateAsync(s => s.SetProperty(n => n.LastOrBusinessName, "Someone"));
+
+        ActWith(new HashSet<string>(Modules.Records.Application.Abstractions.Permissions.Agency));
+        var asked = new GetInterfaceSentAgainstDueQuery(connection.Id, Day, Day.AddDays(3));
+        var report = await Send(asked);
+        Assert.Equal(
+            [
+                ("AR-26-0542", InterfaceSentDifference.HeldBackNow), ("AR-26-0541", InterfaceSentDifference.OutOfDate), ("AR-26-0540", InterfaceSentDifference.NeverSent),
+                ("AR-26-0543", InterfaceSentDifference.NameRecordDiffers),
+            ],
+            report.Records.Select(r => (r.RecordNumber, r.Difference)));
+        Assert.Equal(4, report.Compared);
+
+        ActWith(Modules.Records.Application.Abstractions.Permissions.Agency.Except([Modules.Records.Application.Abstractions.Permissions.RestrictedSealed]).ToHashSet());
+        report = await Send(asked);
+        Assert.Equal((3, true), (report.Compared, report.ClosedLeftOut));
+    }
 }

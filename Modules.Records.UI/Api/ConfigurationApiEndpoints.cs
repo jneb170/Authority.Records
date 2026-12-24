@@ -85,7 +85,8 @@ public static class ConfigurationApiEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxDocumentBytes))
             .WithSummary("Apply a configuration file to the agency, as its preview showed")
             .WithDescription("All or nothing. A 409 configuration-changed when the agency's configuration, or its region's values, changed since the preview "
-                + "(preview again); a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then "
+                + "(preview again); a 409 last-administrator when what the file's roles grant would leave the agency with no administrator on a day, "
+                + "today or later, on which it has one, with date, the first such day; a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then "
                 + "picklists, in one save. Every change is audited.");
 
         configuration.MapGet("/print-logo", GetPrintLogoAsync)

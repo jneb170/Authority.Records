@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Roles.Queries.GetSeparationRules;
 /// The agency's separation-of-duties rules (roadmap 1.3 PR 7c, D27; <c>GET /api/v1/separation-rules</c>): the catalogue's
 /// rules (<see cref="SeparationRules.Named"/>) with the mode each has in the agency, then the agency's own pairs of
 /// permissions. For each rule that keeps permissions apart and is not off, the roles that hold both sides and how many of the
-/// agency's active users do; <c>GetSeparationRuleUsersQuery</c> lists those users a page at a time. Names no user, so no user
+/// agency's active users do, or will by a role assigned from a later day (roadmap 1.3R PR 5b); <c>GetSeparationRuleUsersQuery</c> lists those users a page at a time. Names no user, so no user
 /// is named in the audit row.
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
@@ -50,7 +50,8 @@ public sealed class GetSeparationRulesHandler(
     ITenantProvider tenant,
     ISeparationOfDuties separation,
     IAgencyRolePermissions roles,
-    IUserDirectory users) : IRequestHandler<GetSeparationRulesQuery, SeparationRulesDto>
+    IUserDirectory users,
+    IUserOrganization organization) : IRequestHandler<GetSeparationRulesQuery, SeparationRulesDto>
 {
     public async Task<SeparationRulesDto> Handle(GetSeparationRulesQuery request, CancellationToken cancellationToken)
     {
@@ -58,6 +59,7 @@ public sealed class GetSeparationRulesHandler(
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var agency = await separation.ReadAsync(agencyId, cancellationToken);
         var agencyUsers = await SeparationConflictReading.UsersAsync(users, tenant, cancellationToken);
+        var today = organization.TodayIn(agencyId);
 
         var rules = new List<SeparationRuleDto>();
         foreach (var rule in SeparationRules.Named)
@@ -85,7 +87,7 @@ public sealed class GetSeparationRulesHandler(
             return new SeparationRuleDto(rule.Id, kind, rule.Title, description, rule.Mode, defaultMode, modes, settingKey,
                 rule.SideA.Order(StringComparer.Ordinal).ToList(), rule.SideB.Order(StringComparer.Ordinal).ToList(),
                 listed ? SeparationConflictReading.Roles(rule, agencyId, roles) : [],
-                listed ? SeparationConflictReading.Users(rule, agencyId, roles, agencyUsers).Count : 0);
+                listed ? SeparationConflictReading.Users(rule, agencyId, roles, agencyUsers, today).Count : 0);
         }
     }
 
@@ -122,15 +124,31 @@ internal static class SeparationConflictReading
             .Select(x => new SeparationRoleConflictDto(x.Role, roles.NameOf(agencyId, x.Role), x.Conflict!.Value.A, x.Conflict.Value.B))
             .ToList();
 
-    /// <summary>The users of <paramref name="agencyUsers"/> whose roles hold both sides of <paramref name="rule"/>, each with what they hold of each.</summary>
-    public static IReadOnlyList<(AgencyUserDto User, IReadOnlyList<string> A, IReadOnlyList<string> B)> Users(
-        ConflictRule rule, Guid agencyId, IAgencyRolePermissions roles, IReadOnlyList<AgencyUserDto> agencyUsers) =>
-        agencyUsers
-            .Select(user => (User: user, Conflict: rule.ConflictIn(user.Roles
-                .Where(r => r != RoleNames.Super)
-                .SelectMany(r => roles.For(agencyId, r))
-                .ToHashSet(StringComparer.Ordinal))))
-            .Where(x => x.Conflict is not null)
-            .Select(x => (x.User, x.Conflict!.Value.A, x.Conflict.Value.B))
-            .ToList();
+    /// <summary>
+    /// The users of <paramref name="agencyUsers"/> whose roles hold both sides of <paramref name="rule"/> on a day, <paramref name="today"/>
+    /// or later, each as on the first such day: that day, their roles and what those hold of each side.
+    /// </summary>
+    public static IReadOnlyList<SeparationUserConflict> Users(
+        ConflictRule rule, Guid agencyId, IAgencyRolePermissions roles, IReadOnlyList<AgencyUserDto> agencyUsers, DateOnly today)
+    {
+        var found = new List<SeparationUserConflict>();
+        foreach (var user in agencyUsers)
+        {
+            // What somebody holds grows only on a day a role of theirs starts, so a conflict begins today or on one of those.
+            var days = user.HeldFromToday.Where(h => h.StartsAfter(today)).Select(h => h.StartsOn!.Value).Append(today).Distinct().Order();
+            foreach (var day in days)
+            {
+                var held = user.HeldFromToday.Where(h => h.Covers(day)).Select(h => h.Role).Distinct(StringComparer.Ordinal).ToList();
+                var permissions = held.Where(r => r != RoleNames.Super).SelectMany(r => roles.For(agencyId, r)).ToHashSet(StringComparer.Ordinal);
+                if (rule.ConflictIn(permissions) is not { } conflict)
+                    continue;
+                found.Add(new SeparationUserConflict(user, day, held, conflict.A, conflict.B));
+                break;
+            }
+        }
+        return found;
+    }
 }
+
+/// <summary>Somebody in conflict under a rule from <paramref name="From"/> on, today or a later day, with their roles of that day and what they hold of each side.</summary>
+internal sealed record SeparationUserConflict(AgencyUserDto User, DateOnly From, IReadOnlyList<string> Roles, IReadOnlyList<string> A, IReadOnlyList<string> B);

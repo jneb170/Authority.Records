@@ -194,8 +194,9 @@ export function whoCanGiveBack(
   after: Grants,
   me: string,
 ): Restorers {
-  const byOtherRole = (from: { role: string; scope: string }[], permission: string, scope: string) =>
-    from.some((r) => (r.role === role ? covers(after[permission] ?? '', scope) : covers(r.scope, scope)));
+  // Nobody gives a role what they hold only until a date (R13).
+  const byOtherRole = (from: { role: string; scope: string; endsOn: string | null }[], permission: string, scope: string) =>
+    from.some((r) => r.endsOn === null && (r.role === role ? covers(after[permission] ?? '', scope) : covers(r.scope, scope)));
   const holds = new Set(
     holders.users.items
       .filter(

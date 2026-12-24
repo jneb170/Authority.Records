@@ -170,6 +170,10 @@ public sealed class RoleAssignments(IServiceScopeFactory scopes, TimeProvider? t
         var heldToday = assignment.Overlaps(change.Today, change.Today);
         assignment.Note = change.Note;
         apply(assignment);
+        if (change.Allow is { } allow)
+            await allow(assignment.LastsUntil(change.Today)
+                ? new AssignedRole(assignment.AgencyId, assignment.RoleKey, assignment.StartsOn, assignment.EndsOn)
+                : null);
         await SaveAsync(db, assignment, heldToday, change.Today, cancellationToken);
         return Details(assignment);
     }

@@ -573,6 +573,8 @@ Modules.Records.Application.Release.Requests.LogReleaseRequestCommand	Admin,Reco
 Modules.Records.Application.Release.Requests.RecordReleaseRequestStepCommand	Admin,Records,RecordsSupervisor,Supervisor	release
 Modules.Records.Application.Release.Requests.ReopenReleaseRequestCommand	Admin,Records,RecordsSupervisor,Supervisor	release
 Modules.Records.Application.Release.Requests.UpdateReleaseRequestCommand	Admin,Records,RecordsSupervisor,Supervisor	release
+Modules.Records.Application.Restrictions.GetAccessListChoicesQuery	InternalAffairs,Supervisor@unit	restricted
+Modules.Records.Application.Restrictions.GetRecordRestrictionMarksQuery	Admin,Analyst,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	records
 Modules.Records.Application.Restrictions.GetRecordRestrictionsQuery	Admin,Analyst,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	records
 Modules.Records.Application.Restrictions.LiftRecordRestrictionCommand	InternalAffairs,Supervisor@unit	restricted
 Modules.Records.Application.Restrictions.RestrictRecordCommand	InternalAffairs,Supervisor@unit	restricted
@@ -625,6 +627,11 @@ Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants.SetAgencyRoleGran
 Modules.Records.Application.Roles.Commands.SetSeparationRule.SetSeparationRuleCommand	Admin	administration
 Modules.Records.Application.Roles.Commands.SetUserRoles.SetUserRolesCommand	Admin	administration
 Modules.Records.Application.Roles.Commands.UpdateAgencyRole.UpdateAgencyRoleCommand	Admin	administration
+Modules.Records.Application.Roles.Queries.AccessReview.GetReviewPeopleQuery	Admin,Auditor,Command	audit
+Modules.Records.Application.Roles.Queries.AccessReview.GetReviewPersonAccessQuery	Admin,Auditor,Command	audit
+Modules.Records.Application.Roles.Queries.AccessReview.GetReviewPersonRolesQuery	Admin,Auditor,Command	audit
+Modules.Records.Application.Roles.Queries.AccessReview.GetReviewRoleHoldersQuery	Admin,Auditor,Command	audit
+Modules.Records.Application.Roles.Queries.AccessReview.GetReviewRolesQuery	Admin,Auditor,Command	audit
 Modules.Records.Application.Roles.Queries.GetAgencyRoles.GetAgencyRolesQuery	Admin	administration
 Modules.Records.Application.Roles.Queries.GetAgencyUsers.GetAgencyUsersQuery	Admin	administration
 Modules.Records.Application.Roles.Queries.GetEffectiveAccess.GetEffectiveAccessQuery	Admin	administration
@@ -813,6 +820,7 @@ Modules.Records.Application.Interfaces.Mapping.SetInterfaceCrosswalkEntryCommand
 Modules.Records.Application.Interfaces.Mapping.UploadInterfaceMappingSampleCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Mapping.GetInterfaceMappingSampleQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Mapping.PreviewInterfaceMappingQuery	Admin	interfaces
+Modules.Records.Application.Interfaces.Mapping.RunInterfaceMappingOnRecentQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Messages.GetInterfaceAlertQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Messages.GetInterfaceMessageGroupsQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Messages.GetInterfaceMessagesPageQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
@@ -823,6 +831,7 @@ Modules.Records.Application.Interfaces.Messages.ProcessInterfaceMessageAgainComm
 Modules.Records.Application.Interfaces.Messages.ProcessInterfaceMessageGroupAgainCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.GetArrestSendingQuery	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	arrests
 Modules.Records.Application.Interfaces.Release.GetWouldBeSentQuery	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.GetInterfaceSentAgainstDueQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Release.GetInterfaceLedgerPageQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Release.PrintInterfaceLedgerCommand	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Release.DiscardInterfaceRuleDraftCommand	Admin	interfaces

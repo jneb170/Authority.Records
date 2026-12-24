@@ -83,6 +83,11 @@ public sealed class InterfaceMappingApiTests(ApiTestHost host) : IClassFixture<A
         var kind = preview.GetProperty("items")[0].GetProperty("values").EnumerateArray().Single(v => v.GetProperty("field").GetString() == "kind");
         Assert.Equal(("urgent", "Given"), (kind.GetProperty("value").GetString(), kind.GetProperty("state").GetString()));
 
+        // On what came (PR 15b): nothing has yet, and no version is live to compare with.
+        var recent = await JsonAsync(await admin.GetAsync($"{Connections}/{id}/mappings/{mappingId}/recent"));
+        Assert.Equal((0, JsonValueKind.Null, JsonValueKind.Null, 0), (recent.GetProperty("messages").GetInt32(), recent.GetProperty("comparedWith").ValueKind,
+            recent.GetProperty("oldestUtc").ValueKind, recent.GetProperty("examples").GetArrayLength()));
+
         var live = await JsonAsync(await admin.PostAsync($"{Connections}/{id}/mappings/{mappingId}/put-live", new { expectedRevision = Revision(saved) }));
         Assert.Equal("Live", live.GetProperty("version").GetProperty("status").GetString());
         Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await admin.GetAsync($"{Connections}/{id}/samples/test-item/1"), HttpStatusCode.NotFound)));

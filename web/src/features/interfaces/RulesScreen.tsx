@@ -1,7 +1,7 @@
 // What a connection is sent (roadmap 1G.0 PR 14; D26, D35): the rule for each message its connector sends about a record, as one
 // sentence of a fixed form: when, only if, send what to whom, less which fields. Every slot is a choice of ours; nothing is
 // typed. A change is a draft, saved with the revision it was opened on, tried on past arrests (DryRun.tsx) and put live, by a
-// second person where the agency asks for one. What the law and the agency's own marks hold back is said with it and has no
+// second person where the agency asks for one; an earlier version is brought back into the form and goes the same way (PR 15b). What the law and the agency's own marks hold back is said with it and has no
 // control: the server's release decision answers that, whatever the rule says.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -46,6 +46,7 @@ import {
   type SentType,
   type Terms,
 } from './rules';
+import { ruleChanges } from './versions';
 import shared from './interfaces.module.css';
 import styles from './rules.module.css';
 
@@ -144,7 +145,6 @@ function Page({
           onOutcome={setOutcome}
         />
       ))}
-      {rules.rules.length > 0 && <Versions rules={rules.rules} when={when} />}
     </UnderConnection>
   );
 }
@@ -196,6 +196,8 @@ function RuleOf({
   // The version the choices began from: a save sends its revision, so a draft someone else saved meanwhile is never overwritten.
   const [base, setBase] = useState(current);
   const [terms, setTerms] = useState(base.terms);
+  // The earlier version whose terms were brought back into the form, until they are saved or let go.
+  const [broughtBack, setBroughtBack] = useState<Rule>();
   const [isChanging, setIsChanging] = useState(false);
   const [busy, setBusy] = useState<'save' | RuleChange>();
   const [asking, setAsking] = useState<{ change: RuleChange; rule: Rule }>();
@@ -205,6 +207,7 @@ function RuleOf({
   const adopt = (next: Base) => {
     setBase(next);
     setTerms(next.terms);
+    setBroughtBack(undefined);
   };
   // Nothing chosen is at stake: show what the server has now.
   if (isBehind && !isDirty && !busy) adopt(current);
@@ -262,6 +265,17 @@ function RuleOf({
     } finally {
       setBusy(undefined);
     }
+  };
+
+  // Only what a version said, or nothing, is in the form: another can take its place and no choice is lost.
+  const mayBringBack = busy === undefined && (!isDirty || versions.some((r) => sameTerms(terms, termsOf(r))));
+  /** Into the form, not saved: it can be tried on past arrests first, and it takes the place of an open draft's terms only when saved. */
+  const bringBack = (rule: Rule) => {
+    setTerms(termsOf(rule));
+    setBroughtBack(rule);
+    setIsChanging(true);
+    onOutcome({});
+    focusAfterDialog(() => editHeading.current);
   };
 
   const putLive = (rule: Rule) =>
@@ -372,11 +386,18 @@ function RuleOf({
             {prefix}
             {draft ? `Version ${draft.number}, a draft` : live ? 'Change the rule' : 'The first rule'}
           </h2>
+          {broughtBack && sameTerms(terms, termsOf(broughtBack)) && (
+            <p role="status" className={styles.plain}>
+              This is what version {broughtBack.number} said.{' '}
+              {isDirty || !draft ? 'Save the draft, then put it live' : 'The draft says the same: put it live'}. Nothing
+              changes before that.
+            </p>
+          )}
           <Frame
             type={type}
             other={other}
             terms={terms}
-            kept={draft ?? live}
+            kept={broughtBack ?? draft ?? live}
             isDisabled={busy !== undefined}
             onChange={setTerms}
           />
@@ -429,6 +450,18 @@ function RuleOf({
           prefix={prefix}
           terms={isOpen ? terms : current.terms}
           today={today}
+        />
+      )}
+      {versions.length > 0 && (
+        <Versions
+          type={type}
+          prefix={prefix}
+          rules={versions}
+          live={live}
+          when={when}
+          onBringBack={canConfigure ? bringBack : undefined}
+          isDisabled={!mayBringBack}
+          isDirty={isDirty}
         />
       )}
 
@@ -688,8 +721,35 @@ function Frame({
   );
 }
 
-function Versions({ rules, when }: { rules: readonly Rule[]; when: (utc: string) => string }) {
-  const by = (utc: string | null, who: string | null) => (utc ? `${when(utc)}, ${who ?? ''}` : '');
+/** Every version, what each says that the live one does not, and the way back to one (PR 15b). */
+function Versions({
+  type,
+  prefix,
+  rules,
+  live,
+  when,
+  onBringBack,
+  isDisabled,
+  isDirty,
+}: {
+  type: SentType;
+  prefix: string;
+  rules: readonly Rule[];
+  live: Rule | undefined;
+  when: (utc: string) => string;
+  onBringBack: ((rule: Rule) => void) | undefined;
+  isDisabled: boolean;
+  isDirty: boolean;
+}) {
+  const hasOther = live !== undefined && rules.length > 1;
+  const canBring = (r: Rule) =>
+    r.status !== 'Live' && r.status !== 'Draft' && !(live && sameTerms(termsOf(r), termsOf(live)));
+  const by = (did: string, utc: string | null, who: string | null) =>
+    utc && (
+      <span>
+        {did} {when(utc)}, {who ?? ''}
+      </span>
+    );
   const columns: DataColumn<Rule>[] = [
     {
       id: 'number',
@@ -700,21 +760,65 @@ function Versions({ rules, when }: { rules: readonly Rule[]; when: (utc: string)
       width: 7,
     },
     { id: 'status', header: 'Status', cell: (r) => <VersionMark status={r.status} />, phone: 'badge', width: 8 },
-    { id: 'says', header: 'Rule', cell: ruleLine, wraps: true, width: 18 },
-    { id: 'edited', header: 'Last changed', cell: (r) => by(r.lastEditedUtc, r.lastEditedBy), wraps: true, width: 11 },
+    // What the live one says stands at the top of the page, so another is told by what is not the same.
+    hasOther
+      ? {
+          id: 'differs',
+          header: `Unlike version ${live.number}, live now`,
+          cell: (r) => (r.id === live.id ? '—' : ruleChanges(r, live, type).join('. ') || 'The same'),
+          wraps: true,
+          width: 14,
+        }
+      : { id: 'says', header: 'Rule', cell: ruleLine, wraps: true, width: 14 },
     {
-      id: 'live',
-      header: 'Went live',
-      cell: (r) => by(r.wentLiveUtc, r.wentLiveBy) || 'Never',
+      id: 'history',
+      header: 'When, and by whom',
+      cell: (r) => (
+        <span className={styles.lines}>
+          {by('Changed', r.lastEditedUtc, r.lastEditedBy)}
+          {by('Live', r.wentLiveUtc, r.wentLiveBy) ?? <span>Never live</span>}
+          {by('Ended', r.endedUtc, r.endedBy)}
+        </span>
+      ),
       wraps: true,
-      width: 11,
+      width: 20,
     },
-    { id: 'ended', header: 'Ended', cell: (r) => by(r.endedUtc, r.endedBy) || 'No', wraps: true, width: 11 },
+    ...(onBringBack && rules.some(canBring)
+      ? [
+          {
+            id: 'back',
+            header: 'Bring back',
+            cell: (r: Rule) =>
+              canBring(r) ? (
+                <Button
+                  isDisabled={isDisabled}
+                  aria-label={`Bring back version ${r.number}`}
+                  onPress={() => onBringBack(r)}
+                >
+                  Bring back
+                </Button>
+              ) : (
+                '—'
+              ),
+            wraps: true,
+            width: 8,
+          },
+        ]
+      : []),
   ];
+  const id = `${type.key}-versions`;
   return (
-    <section aria-labelledby="versions-title" className={shared.section}>
-      <h2 id="versions-title">Versions</h2>
-      <DataTable label="Versions of the rule, newest first" columns={columns} rows={[...rules]} rowKey={(r) => r.id} />
+    <section aria-labelledby={id} className={shared.section}>
+      <h2 id={id}>{prefix}Versions</h2>
+      <DataTable
+        label={`${prefix}Versions of the rule, newest first`}
+        columns={columns}
+        rows={[...rules]}
+        rowKey={(r) => r.id}
+      />
+      {onBringBack && isDisabled && isDirty && rules.some(canBring) && (
+        <p className={shared.note}>Save your changes first, or put the form back as it was, to bring a version back.</p>
+      )}
     </section>
   );
 }

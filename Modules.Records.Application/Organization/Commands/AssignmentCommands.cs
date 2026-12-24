@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Organization;
 
 namespace Modules.Records.Application.Organization.Commands;
@@ -29,16 +30,19 @@ public sealed record AssignUserCommand(
     bool ConfirmRestrictedAccess = false) : IRequest<Guid>;
 
 /// <summary>Ends an assignment on <paramref name="EndsOn"/>, its last day. History that has passed is not changed.</summary>
+/// <param name="ExpectedVersion">The version the assignment was read with (<c>UnitAssignmentDto.Version</c>): refused when any of the
+/// person's assignments changed since (the owner's ruling of 13 December, 1.3R).</param>
 /// <param name="ConfirmRestrictedAccess">Confirms the access a later last day gives (roadmap 1.3R, R10), as on
 /// <see cref="AssignUserCommand"/>; an earlier one needs none.</param>
 [RequiresPermission(Permissions.AdminOrg)]
 [Audited(AuditKind.Admin)]
-public sealed record EndAssignmentCommand(Guid AssignmentId, DateOnly EndsOn, bool ConfirmRestrictedAccess = false) : IRequest;
+public sealed record EndAssignmentCommand(Guid AssignmentId, DateOnly EndsOn, long ExpectedVersion, bool ConfirmRestrictedAccess = false) : IRequest;
 
 /// <summary>Cancels an assignment that has not started; it stays in the history as cancelled.</summary>
+/// <param name="ExpectedVersion">As on <see cref="EndAssignmentCommand"/>.</param>
 [RequiresPermission(Permissions.AdminOrg)]
 [Audited(AuditKind.Admin)]
-public sealed record CancelAssignmentCommand(Guid AssignmentId) : IRequest;
+public sealed record CancelAssignmentCommand(Guid AssignmentId, long ExpectedVersion) : IRequest;
 
 public sealed class AssignUserValidator : AbstractValidator<AssignUserCommand>
 {
@@ -63,11 +67,21 @@ internal static class AssignmentRules
 {
     internal const string SelfAssignment = "Nobody changes their own assignments; ask another administrator.";
 
-    public static async Task<Personnel> FindByAssignmentAsync(
-        IApplicationDbContext db, Guid agencyId, Guid assignmentId, CancellationToken cancellationToken)
-        => await db.Personnel.FirstOrDefaultAsync(
-               p => p.AgencyId == agencyId && p.Assignments.Any(a => a.Id == assignmentId), cancellationToken)
-           ?? throw new InvalidOperationException("Assignment record not found.");
+    internal const string ChangedMeanwhile =
+        "Someone else changed this person's assignments since you read them. Read them again, then make your change.";
+
+    /// <summary>Whose assignment it is, for another administrator to change it from <paramref name="expectedVersion"/>, the one they read.</summary>
+    public static async Task<Personnel> FindToChangeAsync(
+        IApplicationDbContext db, ITenantProvider tenant, Guid agencyId, Guid assignmentId, long expectedVersion, CancellationToken cancellationToken)
+    {
+        var personnel = await db.Personnel.FirstOrDefaultAsync(
+                            p => p.AgencyId == agencyId && p.Assignments.Any(a => a.Id == assignmentId), cancellationToken)
+                        ?? throw new InvalidOperationException("Assignment record not found.");
+        EnsureNotSelf(tenant, personnel.UserId);
+        if (personnel.Version != expectedVersion)
+            throw new RecordVersionConflictException("assignment", ChangedMeanwhile);
+        return personnel;
+    }
 
     /// <summary>The person's and the assignment's unit's names, for the audit message.</summary>
     public static async Task<(string? Person, string? Unit)> NamesAsync(
@@ -186,8 +200,8 @@ public sealed class EndAssignmentHandler(
     public async Task Handle(EndAssignmentCommand request, CancellationToken cancellationToken)
     {
         var agencyId = OrgUnitRules.RequireAgency(tenant);
-        var personnel = await AssignmentRules.FindByAssignmentAsync(db, agencyId, request.AssignmentId, cancellationToken);
-        AssignmentRules.EnsureNotSelf(tenant, personnel.UserId);
+        var personnel = await AssignmentRules.FindToChangeAsync(
+            db, tenant, agencyId, request.AssignmentId, request.ExpectedVersion, cancellationToken);
 
         var (person, unit) = await AssignmentRules.NamesAsync(db, names, personnel, request.AssignmentId, cancellationToken);
         var today = organization.TodayIn(agencyId);
@@ -218,8 +232,8 @@ public sealed class CancelAssignmentHandler(
     public async Task Handle(CancelAssignmentCommand request, CancellationToken cancellationToken)
     {
         var agencyId = OrgUnitRules.RequireAgency(tenant);
-        var personnel = await AssignmentRules.FindByAssignmentAsync(db, agencyId, request.AssignmentId, cancellationToken);
-        AssignmentRules.EnsureNotSelf(tenant, personnel.UserId);
+        var personnel = await AssignmentRules.FindToChangeAsync(
+            db, tenant, agencyId, request.AssignmentId, request.ExpectedVersion, cancellationToken);
 
         var (person, unit) = await AssignmentRules.NamesAsync(db, names, personnel, request.AssignmentId, cancellationToken);
         personnel.Cancel(request.AssignmentId, organization.TodayIn(agencyId), tenant.GetUserId(), DateTime.UtcNow, person, unit);
@@ -272,7 +286,7 @@ public sealed class SetBadgeNumberHandler(
         var badge = Personnel.NormalizeBadgeNumber(request.BadgeNumber);
         if (badge is not null && await db.Personnel.AsNoTracking().AnyAsync(
                 p => p.AgencyId == agencyId && p.UserId != request.UserId && p.BadgeNumber == badge, cancellationToken))
-            throw new Modules.Records.Domain.Common.Exceptions.DomainException("personnel.badge.taken",
+            throw new DomainException("personnel.badge.taken",
                 $"Badge or ID number {badge} is already another person's in this agency.");
 
         var personnel = await db.Personnel.FirstOrDefaultAsync(p => p.AgencyId == agencyId && p.UserId == request.UserId, cancellationToken);
