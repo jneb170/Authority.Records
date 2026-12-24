@@ -464,7 +464,7 @@ public sealed class CourtOrderTextReading(
         }
 
         var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(i => i), cancellationToken);
-        var besideSealed = await BesideSealedEvidenceAsync(access, texts, cancellationToken);
+        var besideSealed = await BesideSealedEvidenceAsync(db, access.AgencyId, texts, cancellationToken);
         var readable = texts.Select(t =>
             (t.Records.Count > 0 ? t.Everywhere.All(open.Contains) : access.ReadsAgencyWide && access.QualifiesForEveryCategory)
             && Asks.TryGetValue(t.Store, out var asks) && asks.All(currentUser.HasPermission)
@@ -481,8 +481,8 @@ public sealed class CourtOrderTextReading(
     /// The rows of <paramref name="texts"/> typed on a request to dispose of evidence, or as it was carried out, where the request has, or had, an
     /// item from a report sealed to the caller: one text is typed for all its items, and its own page withholds it from them.
     /// </summary>
-    private async Task<IReadOnlySet<(string Store, Guid Row)>> BesideSealedEvidenceAsync(
-        RecordAccess access, IReadOnlyList<CourtOrderText> texts, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlySet<(string Store, Guid Row)>> BesideSealedEvidenceAsync(
+        IApplicationDbContext db, Guid agencyId, IReadOnlyList<CourtOrderText> texts, CancellationToken cancellationToken)
     {
         var requestOf = new Dictionary<(string Store, Guid Row), Guid>();
         foreach (var store in texts.GroupBy(t => t.Store, t => t.RowId))
@@ -504,7 +504,7 @@ public sealed class CourtOrderTextReading(
                 foreach (var row in await asked.AsNoTracking().ToListAsync(cancellationToken))
                     requestOf[(store.Key, row.Row)] = row.Request;
         }
-        var withSealed = await EvidenceRecipients.WithSealedItemAsync(db, access.AgencyId, requestOf.Values.Distinct().ToList(), cancellationToken);
+        var withSealed = await EvidenceRecipients.WithSealedItemAsync(db, agencyId, requestOf.Values.Distinct().ToList(), cancellationToken);
         return requestOf.Where(r => withSealed.Contains(r.Value)).Select(r => r.Key).ToHashSet();
     }
 

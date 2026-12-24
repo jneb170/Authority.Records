@@ -926,12 +926,17 @@ internal static class AuditLogQueryExecutor
         var holds = await HoldsAnyAgency(db)
             .Where(h => (h.OwnerId != null && ids.Contains(h.OwnerId.Value)) || (h.EvidenceItemId != null && evidence.Contains(h.EvidenceItemId.Value)))
             .Select(h => h.Id).ToListAsync(cancellationToken);
+        // The row of a lift has the release for its record and not the hold. One that ends a hold of another report on such an item names
+        // that report alone, and stays, as the page shows it.
+        var releases = await db.EvidenceHoldReleases.IgnoreQueryFilters(TenantFilters).AsNoTracking()
+            .Where(r => (r.EvidenceHoldId != null && holds.Contains(r.EvidenceHoldId.Value)) || (r.OwnerId != null && ids.Contains(r.OwnerId.Value)))
+            .Select(r => r.Id).ToListAsync(cancellationToken);
         evidence.AddRange(await DispositionItemsAnyAgency(db).Where(d => evidence.Contains(d.EvidenceItemId))
             .Select(d => d.EvidenceDispositionRequestId).Distinct().ToListAsync(cancellationToken));
         // A print of one names what it printed in its content alone.
         var prints = evidence.Count == 0 ? [] : await db.RecordOutputs.IgnoreQueryFilters(TenantFilters)
             .Where(o => o.SubjectId != null && evidence.Contains(o.SubjectId.Value)).Select(o => o.Id).ToListAsync(cancellationToken);
-        ids.AddRange([.. evidence, .. holds, .. prints]);
+        ids.AddRange([.. evidence, .. holds, .. releases, .. prints]);
         var written = ids.Select(id => id.ToString("D")).ToList();
         ids.AddRange(await db.Cases.ReadToDecide(access).Where(c => ids.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken));
         var incidents = await db.Incidents.ReadToDecide(access).Where(i => ids.Contains(i.Id)).Select(i => i.RecordNumber).ToListAsync(cancellationToken);

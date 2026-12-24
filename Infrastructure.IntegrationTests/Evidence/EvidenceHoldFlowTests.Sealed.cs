@@ -348,6 +348,15 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.DoesNotContain((await ReadAsync(asked)).Items, i => i.TagOnly && (i.IsCaseOfficer || i.CallerMaySignAsCaseOfficer || i.CallerMayDecide));
         Assert.Equal(LegalHoldCode, await CodeAsync(() => Send(new CancelEvidenceDispositionCommand(asked, "Not needed after all"))));
 
+        // What is asked for the other item goes on where nothing of the sealed one is needed: its sign-off is recorded again, for terms changed since.
+        AsCommander();
+        await Send(new ChangeDispositionRequestCommand(asked, 1, GiveBack with { RecipientNameId = owner, Reason = "Zebra: asked for again." }));
+        AsCustodian(Custodian2);
+        var letter = Reyes with { SignedOn = Today() };
+        await Send(new RecordProsecutorSignOffCommand(asked, 2, [knife.Item], letter));
+        Assert.Contains((await ReadAsync(asked)).Items.Single(i => i.ItemId == knife.Item).SignOffs, s => s is { Kind: EvidenceSignOffKind.Prosecutor, TermsVersion: 2 });
+        Assert.Equal(LegalHoldCode, (await RefusedAsync(() => Send(new RecordProsecutorSignOffCommand(asked, 2, [coat.Item], letter))))[coat.Tag]);
+
         // The room takes its own item off, to ask for it again; the request stays in the list as that item's past, with nothing on it that it counts.
         AsCustodian();
         await Send(new RemoveDispositionItemsCommand(asked, [knife.Item]));
@@ -359,6 +368,23 @@ public sealed partial class EvidenceHoldFlowTests
         var whole = await ReadAsync(asked);
         Assert.Equal((false, false, "Brooks, Hannah"), (whole.PartNotShown, whole.WordsWithheld, whole.Terms.RecipientName));
         await Send(new CancelEvidenceDispositionCommand(asked, "Not needed after all"));
+    }
+
+    [Fact]
+    public async Task A_request_of_sealed_reports_items_alone_is_no_request_to_the_property_room()
+    {
+        var drop = await RoomAsync();
+        var coat = await ShelvedItemAsync(drop);
+        var asked = (await AskAsync(coat)).Id;
+        AsRoomBoss();
+        Assert.Equal(asked, (await ReadAsync(asked)).Id);
+        await SealAsync(coat.Incident);
+
+        AsRoomBoss();
+        Assert.Null(await Send(new GetEvidenceDispositionQuery(asked)));
+        Assert.Empty((await Send(new GetEvidenceDispositionsPageQuery())).Items);
+        AsCommander();
+        Assert.Equal(asked, Assert.Single((await Send(new GetEvidenceDispositionsPageQuery())).Items).Id);
     }
 
     /// <summary>The other item's chain says to whom it went, and so whom the sealed one is to go to: once that is so the request no longer tells of it.</summary>
@@ -452,7 +478,13 @@ public sealed partial class EvidenceHoldFlowTests
         var (coat, knife) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
         AsCommander();
         await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, coat.Item, Note: "Kept for a suit."));
-        await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, OwnerType: InvolvementOwnerTypes.Incident, OwnerId: coat.Incident, Note: "Kept for a suit."));
+        var ofReport = await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, OwnerType: InvolvementOwnerTypes.Incident, OwnerId: coat.Incident, Note: "Kept for a suit."));
+        var ofItem = await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, coat.Item, Note: "Kept for a second suit."));
+        // A lift's row has the release for its record.
+        await Send(new LiftEvidenceHoldCommand(ofItem, "The suit settled."));
+        await Send(new LiftEvidenceHoldCommand(ofReport, "The suit settled."));
+        var ofKnife = await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, knife.Item, Note: "Kept for a suit."));
+        await Send(new LiftEvidenceHoldCommand(ofKnife, "The suit settled."));
         var asked = (await AskAsync(EvidenceDispositionKind.Retain, new EvidenceDispositionTerms("Still wanted.", ReviewOn: new DateOnly(2027, 6, 1)), coat.Item)).Id;
         // What was printed is said by the print's row in its content alone.
         await PrintAsync(coat);
@@ -463,14 +495,15 @@ public sealed partial class EvidenceHoldFlowTests
         {
             about.UnionWith(await db.EvidenceHolds.IgnoreQueryFilters().Where(h => h.EvidenceItemId == coat.Item || h.OwnerId == coat.Incident).Select(h => h.Id).ToListAsync());
             about.UnionWith(await db.RecordOutputs.IgnoreQueryFilters().Where(o => o.SubjectId == coat.Item || o.SubjectId == asked).Select(o => o.Id).ToListAsync());
+            about.UnionWith(await db.EvidenceHoldReleases.IgnoreQueryFilters().Where(r => r.EvidenceHoldId == ofItem || r.EvidenceHoldId == ofReport).Select(r => r.Id).ToListAsync());
         }
-        Assert.Equal(6, about.Count);
+        Assert.Equal(9, about.Count);
         List<Guid> rows;
         List<string> types;
         await using (var db = CreateDb())
         {
             rows = await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => about.Contains(a.AggregateId)).Select(a => a.Id).ToListAsync();
-            Assert.Equal(6, await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => rows.Contains(a.Id)).Select(a => a.AggregateId).Distinct().CountAsync());
+            Assert.Equal(9, await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => rows.Contains(a.Id)).Select(a => a.AggregateId).Distinct().CountAsync());
             types = await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => rows.Contains(a.Id)).Select(a => a.RecordType).Distinct().ToListAsync();
         }
         // A print's row has the type of what was printed.
@@ -498,6 +531,9 @@ public sealed partial class EvidenceHoldFlowTests
             foreach (var type in types)
                 Assert.DoesNotContain(await ReadLogAsync(asSuper, new(RecordType: type)), r => rows.Contains(r.Id));
             Assert.Contains(await ReadLogAsync(asSuper, new(RecordType: AuditSubjects.EvidenceItem)), r => r.AggregateId == knife.Item);
+            var lifted = await ReadLogAsync(asSuper, new(ActionType: "Lifted"));
+            Assert.DoesNotContain(lifted, r => rows.Contains(r.Id));
+            Assert.Contains(lifted, r => r.Payload.Contains(ofKnife.ToString("D"), StringComparison.OrdinalIgnoreCase));
         }
 
         AsCommander();

@@ -624,10 +624,15 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         var request = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", 9002L));
         foreach (var on in new[] { item, beside })
             await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", on));
-        await PlantAsync("EvidenceSignOffs", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item), ("DocumentReference", "Letter about both coats"));
-        await PlantAsync("EvidenceDispositionDecisions", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item), ("Note", "Both coats may go."));
-        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("DispositionRequestId", request), ("Reason", "Both coats were burned."));
-        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Reason", "Moved to the vault."), ("Sequence", 2));
+        var signOff = await PlantAsync("EvidenceSignOffs", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item), ("DocumentReference", "Letter about both coats"));
+        var decision = await PlantAsync("EvidenceDispositionDecisions", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item), ("Note", "Both coats may go."));
+        var burned = await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("DispositionRequestId", request), ("Reason", "Both coats were burned."));
+        var moved = await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Reason", "Moved to the vault."), ("Sequence", 2));
+        var terms = await PlantAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", request), ("Reason", "Both coats are moth-eaten."), ("Version", 1));
+        // Of a request with this item alone.
+        var alone = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", 9003L));
+        await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", alone), ("EvidenceItemId", item), ("State", EvidenceDispositionItemState.Removed));
+        var ownTerms = await PlantAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", alone), ("Reason", "It is moth-eaten."), ("Version", 1));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
         // Nothing is sealed: whoever carries orders out reads them all.
@@ -641,6 +646,18 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         }
         var review = await TextsAsync(orderId);
         Assert.Equal(("Moved to the vault.", 3), (Assert.Single(review.Texts).Text, review.HiddenUnread));
+        // What was typed on the request itself, once an order's reach leads to one.
+        await using (var db = CreateDb())
+        {
+            (string Store, Guid Row)[] all =
+            [
+                ("EvidenceDispositionRequests", request), ("EvidenceDispositionTerms", terms), ("EvidenceSignOffs", signOff), ("EvidenceDispositionDecisions", decision),
+                ("EvidenceCustodyEvents", burned), ("EvidenceCustodyEvents", moved), ("EvidenceDispositionRequests", alone), ("EvidenceDispositionTerms", ownTerms),
+            ];
+            var withheld = await CourtOrderTextReading.BesideSealedEvidenceAsync(db, AgencyA,
+                all.Select(t => new CourtOrderText(Guid.Empty, t.Store, t.Row, "Reason", "", "", null, false, false, [], [], false)).ToList(), CancellationToken.None);
+            Assert.Equal(all[..5].ToHashSet(), withheld);
+        }
 
         ActWith(Clerk);
         Assert.Equal((4, 0), ((await TextsAsync(orderId)).Texts.Count, (await TextsAsync(orderId)).HiddenUnread));
