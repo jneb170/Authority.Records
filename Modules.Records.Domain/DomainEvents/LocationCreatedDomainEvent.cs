@@ -23,4 +23,9 @@ public sealed record LocationCreatedDomainEvent(
     string? PlaceDescription = null,
     IReadOnlyList<string>? PlaceNames = null,
     string? PremiseTypeCode = null,
-    int? Floors = null) : DomainEvent;
+    int? Floors = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    string? CoordinateSource = null,
+    int? CoordinateAccuracyMeters = null,
+    string? GeocodeQuality = null) : DomainEvent;

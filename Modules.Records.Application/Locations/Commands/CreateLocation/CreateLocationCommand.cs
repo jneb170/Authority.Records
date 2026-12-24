@@ -37,4 +37,9 @@ public sealed record CreateLocationCommand(
     string? PlaceDescription = null,
     IReadOnlyList<string>? PlaceNames = null,
     string? PremiseTypeCode = null,
-    int? Floors = null) : IRequest<long>, IRateLimitedCommand, ILocationContentFields;
+    int? Floors = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    string? CoordinateSource = null,
+    int? CoordinateAccuracyMeters = null,
+    string? GeocodeQuality = null) : IRequest<long>, IRateLimitedCommand, ILocationContentFields, ICreatesLocationFromText;

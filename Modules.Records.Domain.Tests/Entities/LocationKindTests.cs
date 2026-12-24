@@ -28,7 +28,7 @@ public sealed class LocationKindTests
     {
         Kind = LocationKinds.DescribedPlace, PlaceDescription = "Behind the grain elevator", City = "Plano",
     };
-    private static readonly LocationContent Point = new() { Kind = LocationKinds.CoordinatesOnly, Coordinates = "33.0198, -96.6989" };
+    private static readonly LocationContent Point = new() { Kind = LocationKinds.CoordinatesOnly, Latitude = 33.0198, Longitude = -96.6989 };
 
     private static Location Create(LocationContent content) => new LocationFactory().Create(Jurisdiction, content);
 
@@ -72,7 +72,7 @@ public sealed class LocationKindTests
         Assert.Equal(["StreetAddress", "CrossStreetName", "City"], Fields(new LocationContent { Kind = LocationKinds.Intersection }));
         Assert.Equal(["PlaceNames", "City"], Fields(new LocationContent { Kind = LocationKinds.NamedPlace }));
         Assert.Equal(["PlaceDescription", "City"], Fields(new LocationContent { Kind = LocationKinds.DescribedPlace }));
-        Assert.Equal(["Coordinates"], Fields(new LocationContent { Kind = LocationKinds.CoordinatesOnly }));
+        Assert.Equal(["Latitude"], Fields(new LocationContent { Kind = LocationKinds.CoordinatesOnly }));
         Assert.Equal(["Kind"], Fields(new LocationContent { Kind = "Corner" }));
         // Spaces are nothing.
         Assert.Equal(["StreetAddress", "City"], Fields(new LocationContent { StreetAddress = "  ", City = " " }));
@@ -111,8 +111,9 @@ public sealed class LocationKindTests
     [Theory]
     [InlineData("33.0198, -96.6989", true)]
     [InlineData("33.0198,-96.6989", true)]
-    [InlineData("-90,180", true)]
-    [InlineData("0,0", true)]
+    [InlineData("-90,-180", true)]
+    [InlineData("-90,180", false)] // South and east, where only a swapped pair lands.
+    [InlineData("0,0", false)]
     [InlineData("abc", false)]
     [InlineData("33.0198", false)]
     [InlineData("33.0198 -96.6989", false)]
@@ -123,13 +124,16 @@ public sealed class LocationKindTests
     [InlineData("", false)]
     public void Coordinates_a_location_rests_on_must_be_a_point(string text, bool isPoint)
     {
-        Assert.Equal(isPoint, GeoCoordinates.TryRead(text, out _, out _));
-        Assert.Equal(isPoint ? [] : ["Coordinates"], Fields(Point with { Coordinates = text }));
-        Assert.Equal(isPoint ? [] : ["City"], Fields(Named with { City = "", Coordinates = text }));
-        Assert.Equal(isPoint ? [] : ["City"], Fields(Described with { City = "", Coordinates = text }));
-        // One that rests on its city, or on its street, keeps the text as it has always been kept (PR 3 reads it).
-        Assert.Empty(LocationRules.Check(Named with { Coordinates = text }));
-        Assert.Empty(LocationRules.Check(Address with { Coordinates = text }));
+        Assert.Equal(isPoint, GeoCoordinates.TryReadPoint(text, out _, out _));
+        // Text with no numbers is named by its own field; without it, the field is the latitude.
+        Assert.Equal(isPoint ? [] : [text.Length > 0 ? "Coordinates" : "Latitude"], Fields(Sent(Point with { Latitude = null, Longitude = null })));
+        Assert.Equal(isPoint ? [] : ["City"], Fields(Sent(Named with { City = "" })));
+        Assert.Equal(isPoint ? [] : ["City"], Fields(Sent(Described with { City = "" })));
+        // One that rests on its city, or on its street, is the aggregate's to refuse (LocationCoordinatesTests).
+        Assert.Empty(LocationRules.Check(Sent(Named)));
+        Assert.Empty(LocationRules.Check(Sent(Address)));
+
+        LocationContent Sent(LocationContent content) => (content with { Coordinates = text }).WithPointRead();
     }
 
     [Fact]
@@ -158,7 +162,7 @@ public sealed class LocationKindTests
         Assert.Equal("location.cross-street", refused.Code);
 
         var location = Create(Address);
-        Assert.Throws<DomainException>(() => location.Save(Point with { Coordinates = "abc" }, Context));
+        Assert.Throws<DomainException>(() => location.Save(Point with { Latitude = 95 }, Context));
         Assert.Equal(LocationKinds.Address, location.Kind);
         Assert.Equal("K", location.StreetAddress);
     }
@@ -357,13 +361,13 @@ public sealed class LocationKindTests
         Assert.False(StaysVerified(Address, Address with { County = "Collin" }));
         Assert.False(StaysVerified(Address, Address with { StateId = Guid.NewGuid() }));
         Assert.False(StaysVerified(Address, Address with { Zip = "75074" }));
-        Assert.False(StaysVerified(Address, Address with { Coordinates = "33.0198, -96.6989" }));
+        Assert.False(StaysVerified(Address, Address with { Latitude = 33.0198, Longitude = -96.6989 }));
         Assert.False(StaysVerified(Address, Address with { Address = "1520 K Ave, Plano, TX" }));
         Assert.False(StaysVerified(Address, Address with { Kind = LocationKinds.NamedPlace, PlaceNames = ["City Hall"] }));
         Assert.False(StaysVerified(Intersection, Intersection with { CrossStreetName = "L" }));
         Assert.False(StaysVerified(Described, Described with { PlaceDescription = "Behind the water tower" }));
         Assert.False(StaysVerified(Named, Named with { PlaceNames = ["Russell Creek Park", "Haggard Park"] }));
-        Assert.False(StaysVerified(Point, Point with { Coordinates = "33.0199, -96.6989" }));
+        Assert.False(StaysVerified(Point, Point with { Latitude = 33.0199 }));
 
         var classic = Verified(Address);
         UpdateDetails(classic, zip: "75074");
@@ -378,8 +382,9 @@ public sealed class LocationKindTests
         Assert.True(StaysVerified(Address, Address with { Comments = "Dog", PremiseTypeCode = "20", Floors = 2, PlaceNames = ["The blue house"] }));
         Assert.True(StaysVerified(Address, Address with { StreetNumber = " 1520 " }));
         Assert.True(StaysVerified(Named, Named with { PlaceNames = ["Haggard Park", "Old City Park"] }));
-        // The same point, written another way.
-        Assert.True(StaysVerified(Point, Point with { Coordinates = "33.019800,-96.698900" }));
+        // The same point to six decimals, and the same point from another source.
+        Assert.True(StaysVerified(Point, Point with { Latitude = 33.01980000001 }));
+        Assert.True(StaysVerified(Point, Point with { CoordinateSource = CoordinateSources.MapPin, CoordinateAccuracyMeters = 5 }));
         // An intersection's line is its two streets again, as the picklists label them today.
         Assert.True(StaysVerified(
             Intersection with { Address = "15th St & K Ave, Plano, TX" }, Intersection with { Address = "15th Street & K Avenue, Plano, TX" }));
