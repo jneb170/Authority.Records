@@ -260,6 +260,23 @@ public sealed class PostgresGeofileTests : IDisposable
             $"SELECT \"Id\" AS \"Value\" FROM \"Incidents\" FOR {strength} SKIP LOCKED").ToListAsync())).Count;
     }
 
+    /// <summary>Each kind by its own table: the tests on SQLite hold no row.</summary>
+    [PostgresFact]
+    public async Task The_job_can_hold_every_kind_of_report_and_holds_none_that_is_not_there()
+    {
+        await using var job = Database.CreateAppContext();
+        (string, Guid)[] asked = [.. RestrictableRecordTypes.All.Select(type => (type, Guid.NewGuid()))];
+        Assert.Equal(4, asked.Length);
+        var ran = false;
+        await job.SaveReportAreasAsync(asked, (held, _) =>
+        {
+            Assert.Empty(held);
+            ran = true;
+            return Task.CompletedTask;
+        }, default);
+        Assert.True(ran);
+    }
+
     /// <summary>An order that seals a report, or is refused in the end, held it and let it go again: what was asked for is not done without it.</summary>
     [PostgresFact]
     public async Task What_leaves_out_a_report_that_an_order_holds_is_not_done_until_it_has_come_back_to_it()

@@ -238,6 +238,23 @@ public sealed class ReportAreaStampFlowTests : AreaFlowHarness
         }
     }
 
+    /// <summary>The report and its areas are one save: neither is there without the other.</summary>
+    [Fact]
+    public async Task A_report_whose_areas_cannot_be_worked_out_is_not_saved()
+    {
+        var place = await PlaceAsync("100", -96.75);
+        await InForceAsync(await LayerAsync(), Past, Shapes(-96.8, "101"));
+        await using var db = CreateDb();
+        var kept = (await db.Areas.AsNoTracking().SingleAsync()).GeometryJson;
+        await db.Areas.ExecuteUpdateAsync(s => s.SetProperty(a => a.GeometryJson, "{}"));
+
+        await Assert.ThrowsAnyAsync<Exception>(() => ReportAsync(Noon(3, 10), place));
+        Assert.Equal((0, 0), (await db.Incidents.CountAsync(), await db.ReportAreaStamps.CountAsync()));
+
+        await db.Areas.ExecuteUpdateAsync(s => s.SetProperty(a => a.GeometryJson, kept));
+        Assert.Equal("101", await CodeAsync(await ReportAsync(Noon(3, 10), place)));
+    }
+
     // ---- When the location is corrected ----
 
     [Fact]

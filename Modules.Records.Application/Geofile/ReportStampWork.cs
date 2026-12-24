@@ -70,13 +70,13 @@ internal sealed class ReportStampWork(IApplicationDbContext db, AgencyAreaLayers
 
     /// <summary>
     /// Carries out the re-derive that waits for the layer, if one was asked for by <paramref name="byUtc"/>. Stopped before it was done, or
-    /// having left a report out, it is begun again, and finds what it had changed already as it should be.
+    /// having left a report out, it is begun again, and finds what it had changed already as it should be. Null when none waits.
     /// </summary>
-    public async Task<int> RederiveAsync(DateTime byUtc, CancellationToken cancellationToken)
+    public async Task<int?> RederiveAsync(DateTime byUtc, CancellationToken cancellationToken)
     {
         var runs = db.AreaStampRuns.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(r => r.LayerId == layerId && r.CompletedAtUtc == null);
         if (await runs.AsNoTracking().FirstOrDefaultAsync(r => r.RequestedAtUtc <= byUtc, cancellationToken) is not { } waiting)
-            return 0;
+            return null;
 
         var reports = await Stamps.Where(s => s.EventDate >= waiting.FromDate && s.EventDate <= waiting.ToDate)
             .Select(s => new { s.OwnerType, s.OwnerId }).ToListAsync(cancellationToken);

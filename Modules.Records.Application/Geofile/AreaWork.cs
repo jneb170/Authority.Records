@@ -129,7 +129,16 @@ public static class AreaWork
             }
             // One asked for since the pass began waits for the next, which reads the agency's layers and time zone again.
             if (memory.HasStamped(layerId))
-                await TryStampAsync(layerId, async () => stamped += await work.RederiveAsync(nowUtc, cancellationToken));
+            {
+                var waited = false;
+                await TryStampAsync(layerId, async () =>
+                {
+                    if (await work.RederiveAsync(nowUtc, cancellationToken) is { } changed)
+                        (waited, stamped) = (true, stamped + changed);
+                });
+                if (waited)
+                    await WorkOffQueueAsync();
+            }
         }
         await WorkOffQueueAsync();
         return new(layersPlaced, queued, written, layersStamped, stamped, failures);
