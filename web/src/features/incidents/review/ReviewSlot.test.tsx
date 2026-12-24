@@ -1,7 +1,7 @@
 // The review slot as the page shows it: Submit waits, with its reason beside it, while the readiness read lists what
 // is missing; the approval's confirm button has a name of its own (not a second "Approve"). The reads are replaced.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { CurrentUser } from '../../../auth/session';
@@ -75,11 +75,11 @@ const baseReview = (actions: Record<string, boolean>, over: Partial<IncidentRevi
     ...over,
   }) as unknown as IncidentReview;
 
-function show(onStep?: () => void) {
+function show(onUse?: () => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <ReviewSlot incident={incident} {...(onStep ? { onStep } : {})} />
+      <ReviewSlot incident={incident} {...(onUse ? { onUse } : {})} />
     </QueryClientProvider>,
   );
   return client;
@@ -148,15 +148,33 @@ describe('Approve', () => {
     async (name) => {
       review = pending({ canApprove: true, canReturn: true });
       readiness = complete;
-      const onStep = vi.fn();
-      show(onStep);
+      const onUse = vi.fn();
+      show(onUse);
       const button = await screen.findByRole('button', { name });
-      expect(onStep).not.toHaveBeenCalled();
+      expect(onUse).not.toHaveBeenCalled();
       await userEvent.click(button);
-      expect(onStep).toHaveBeenCalledOnce();
+      expect(onUse).toHaveBeenCalledOnce();
       expect(post).not.toHaveBeenCalled();
     },
   );
+});
+
+it('tells the screen when a list in it is opened, and not when it is closed', async () => {
+  review = baseReview(
+    {},
+    { amendments: [{ amendmentId: 'a-1', startedAtUtc: '2026-12-24T10:00:00Z', reason: 'A typo', isOpen: false }] },
+  );
+  readiness = complete;
+  const onUse = vi.fn();
+  show(onUse);
+  const summary = await screen.findByText('Amendments after approval (1)');
+  const list = summary.closest('details') as HTMLDetailsElement;
+  list.open = true;
+  fireEvent(list, new Event('toggle'));
+  expect(onUse).toHaveBeenCalledOnce();
+  list.open = false;
+  fireEvent(list, new Event('toggle'));
+  expect(onUse).toHaveBeenCalledOnce();
 });
 
 describe("the reviewer's checks (usability item 11)", () => {

@@ -4,7 +4,7 @@
 // what the state means (StateBanners.tsx); this slot holds the actions and the history. Submitting is offered only in
 // read mode with nothing unsaved on screen, and not while someone else holds the record, so a report never freezes
 // with edits the author meant to send still outside it.
-import { useRef, useState } from 'react';
+import { useRef, useState, type ToggleEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../../api/client';
 import { ApiProblem, ProblemCodes } from '../../../api/problems';
@@ -47,8 +47,11 @@ export interface ReviewSlotProps {
   clock?: string;
   /** Where each required item is supplied on the screen, for the reviewer's links to what is missing. */
   readinessTargets?: Partial<ReadinessTargets>;
-  /** A step is begun: from here on the slot has its question open or its outcome to say, so the screen must not move it. */
-  onStep?: () => void;
+  /**
+   * Somebody has begun something here: a step, whose question is then open and whose outcome is said here, or a list they
+   * opened. Moving the slot would close it, so the screen leaves it where it is.
+   */
+  onUse?: () => void;
 }
 
 type ReviewStep = 'submit' | 'approveNow' | 'approve' | 'return' | 'withdraw';
@@ -154,7 +157,7 @@ export function decidesReview(review: IncidentReview | undefined): boolean {
   return review?.reviewStatus === 'Pending' && (review.actions.canApprove || review.actions.canReturn);
 }
 
-export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onStep }: ReviewSlotProps) {
+export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUse }: ReviewSlotProps) {
   const queryClient = useQueryClient();
   const user = useCurrentUser();
   // The same read, with the same options, as the editor's (IncidentScreen.tsx), so neither observer fetches what the
@@ -247,8 +250,11 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onSt
     }
   };
 
+  const opened = (e: ToggleEvent<HTMLDetailsElement>) => {
+    if (e.currentTarget.open) onUse?.();
+  };
   const press = (step: ReviewStep) => {
-    onStep?.();
+    onUse?.();
     if (step === 'submit' || step === 'withdraw') void run(step);
     else setAsking(step);
   };
@@ -344,7 +350,7 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onSt
         </div>
       )}
       {review.amendments.length > 0 && (
-        <details className={styles.reviewHistory}>
+        <details className={styles.reviewHistory} onToggle={opened}>
           <summary>Amendments after approval ({review.amendments.length})</summary>
           <ul className={styles.reviewAmendments}>
             {review.amendments.map((a) => (
@@ -360,7 +366,7 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onSt
         </details>
       )}
       {review.history.length > 0 && (
-        <details className={styles.reviewHistory}>
+        <details className={styles.reviewHistory} onToggle={opened}>
           <summary>Review history ({review.history.length})</summary>
           <table>
             <thead>

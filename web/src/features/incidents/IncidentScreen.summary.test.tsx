@@ -114,9 +114,9 @@ vi.mock('../property/IncidentPropertySection', () => part('IncidentPropertySecti
 vi.mock('../vehicles/IncidentVehiclesSection', () => part('IncidentVehiclesSection'));
 vi.mock('../../components/AttachmentsSection', () => part('AttachmentsSection'));
 vi.mock('./review/ReviewSlot', () => ({
-  ReviewSlot: ({ onStep }: { onStep?: () => void }) => (
+  ReviewSlot: ({ onUse }: { onUse?: () => void }) => (
     <section aria-label="The review">
-      <button type="button" onClick={onStep}>
+      <button type="button" onClick={onUse}>
         Approve
       </button>
     </section>
@@ -289,6 +289,18 @@ describe('the review', () => {
     state.mode = 'editing';
     again();
     expect(place()).toBe('above');
+  });
+
+  it('stays below when it is used there, and moves above for an edit all the same', async () => {
+    const { again } = await settled();
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(place()).toBe('below');
+    state.mode = 'editing';
+    again();
+    expect(place()).toBe('above');
+    state.mode = 'view';
+    again();
+    expect(place()).toBe('below');
   });
 
   it('keeps its place when a step is taken in it, so what it then says is not lost', async () => {

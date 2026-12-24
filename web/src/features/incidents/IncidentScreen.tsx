@@ -635,10 +635,10 @@ function IncidentEditor({
     .join(', and ');
 
   // An approval with nothing left to do stands below the four cells (owner, 24 Dec 2026), so that a phone's first screen
-  // has more of them. A step begun here keeps the slot where it is for the visit: somebody else's approval must not close
-  // the question being answered, and the slot says how the step went.
-  const [reviewStepped, setReviewStepped] = useState(false);
-  const reviewBelow = isSettledReview(review) && !editing && !reviewStepped;
+  // has more of them. Once it was used above them, it stays there for the visit: neither somebody else's approval nor the
+  // end of an amendment closes the question or the list open in it, and it says how a step went.
+  const [reviewUsedAbove, setReviewUsedAbove] = useState(false);
+  const reviewBelow = isSettledReview(review) && !editing && !reviewUsedAbove;
   const reviewSlot = (
     <ReviewSlot
       incident={incident}
@@ -659,7 +659,7 @@ function IncidentEditor({
       }
       zone={zone}
       clock={clock}
-      onStep={() => setReviewStepped(true)}
+      onUse={() => !reviewBelow && setReviewUsedAbove(true)}
     />
   );
 
