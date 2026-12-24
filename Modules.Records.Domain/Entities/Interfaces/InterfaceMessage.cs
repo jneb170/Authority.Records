@@ -490,6 +490,15 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
         ProcessAgainByUserId = byUserId;
     }
 
+    /// <summary>What it carried is deleted with its outcome (PR 13b), before the agency's content period: it is of a type that says so.</summary>
+    public void ContentGoes(DateTime nowUtc)
+    {
+        if (Outcome == InterfaceMessageOutcome.Waiting)
+            throw new InvalidOperationException($"Message {Id} is waiting: what it carries is still needed.");
+        if (ContentDigest is not null)
+            ContentClearedUtc ??= nowUtc;
+    }
+
     /// <summary>A message is a log, never soft deleted: its own rules clear it.</summary>
     public override void SoftDelete(Guid userId) =>
         throw new DomainException("interface.message.never-deleted", "A message is never deleted by a person: its own rules clear it.");

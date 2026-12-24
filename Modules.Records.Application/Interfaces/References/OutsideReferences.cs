@@ -1,0 +1,68 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Modules.Records.Application.Interfaces.References;
+
+/// <summary>
+/// Puts down what another system says of a record of ours (roadmap 1G.0 PR 13b, D24), for the caller to save: the delivery worker, for what comes in the answer to a
+/// send, and the inbound worker, for what the other system calls in with. Both in system mode, pinned to the connection's agency.
+/// </summary>
+/// <remarks>
+/// Nobody learns from it whether a record is there. A connection can say something only of a record it was sent, and what it says of one that is gone, that a court
+/// sealed or that it was never sent is dropped without a word: the message ends as any other does, for the other system and on the agency's own screens. A row in the log would
+/// count those records for anyone who can read it, so there is none.
+/// </remarks>
+public static class OutsideReferences
+{
+    /// <summary>What <paramref name="said"/>, in <paramref name="message"/>, says of the arrest it names, when it was sent on the same connection.</summary>
+    public static async Task ApplyAsync(
+        IApplicationDbContext db, InterfaceMessage message, CustodyStatusSaid said, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        var state = await db.InterfaceSendStates.IgnoreQueryFilters([QueryFilterNames.Agency])
+            .SingleOrDefaultAsync(s => s.ConnectionId == message.ConnectionId && s.JurisdictionId == message.JurisdictionId && s.AgencyId == message.AgencyId
+                                       && s.MessageTypeKey == ArrestForBookingMessage.Key && s.RecordType == RestrictableRecordTypes.Arrest
+                                       && s.RecordId == said.ArrestId, cancellationToken);
+        if (state is null)
+            return;
+        if (said.BookingNumber is { } number)
+            await SayAsync(db, state, InterfaceReferenceKind.BookingNumber, number, said.AsOfUtc, message.Id, nowUtc, cancellationToken);
+        if (said.Status is { } status)
+            await SayAsync(db, state, InterfaceReferenceKind.CustodyStatus, status, said.AsOfUtc, message.Id, nowUtc, cancellationToken);
+    }
+
+    /// <summary>
+    /// One thing the connection of <paramref name="state"/> says of its record, unless something newer is held. The send state is saved with it: an order that removes the
+    /// record at the same moment removes the state too, so this save fails, and no row is left of a record that is gone.
+    /// </summary>
+    public static async Task SayAsync(
+        IApplicationDbContext db, InterfaceSendState state, InterfaceReferenceKind kind, string value, DateTime asOfUtc, Guid messageId, DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        // Nothing is added to a record that a court closed.
+        if (state.Messages == 0 || await db.RestrictedRecords.AsNoTracking()
+                .AnyAsync(r => r.RecordId == state.RecordId && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0, cancellationToken))
+            return;
+        var held = await db.InterfaceOutsideReferences.IgnoreQueryFilters([QueryFilterNames.Agency])
+            .SingleOrDefaultAsync(r => r.ConnectionId == state.ConnectionId && r.JurisdictionId == state.JurisdictionId && r.AgencyId == state.AgencyId
+                                       && r.RecordType == state.RecordType && r.RecordId == state.RecordId && r.Kind == kind, cancellationToken);
+        if (held is null)
+            db.InterfaceOutsideReferences.Add(InterfaceOutsideReference.Of(state, kind, value, asOfUtc, messageId, nowUtc));
+        else if (!held.Say(value, asOfUtc, messageId, nowUtc))
+            return;
+        db.TouchConcurrencyToken(state);
+    }
+
+    /// <summary>
+    /// Whether the connection's jail has said that it took the person in, whatever became of them since. A booking number alone does not say so: many a jail gives one as the arrest
+    /// arrives, before the person does.
+    /// </summary>
+    public static async Task<bool> SaysBookedAsync(
+        IApplicationDbContext db, Guid connectionId, string recordType, Guid recordId, CancellationToken cancellationToken) =>
+        await db.InterfaceOutsideReferences.AsNoTracking()
+            .Where(r => r.ConnectionId == connectionId && r.RecordType == recordType && r.RecordId == recordId && r.Kind == InterfaceReferenceKind.CustodyStatus)
+            .Select(r => r.Value).SingleOrDefaultAsync(cancellationToken) is { } status
+        && JailCustodyStatuses.SaysBooked(status);
+}

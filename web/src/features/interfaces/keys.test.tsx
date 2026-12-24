@@ -8,7 +8,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { interfaceKeys, type Connection } from './api';
 import { keyStep, onReplacing, typedNetworks, type ConnectionKey, type ConnectionKeys } from './connectionKeys';
-import { aCadConnection, aConnection, aKey, cadFile, cadHttps, signed } from './testConnection';
+import { aCadConnection, aConnection, aKey, cadFile, cadHttps, countyJail, signed } from './testConnection';
 
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof import('@tanstack/react-router')>()),
@@ -320,6 +320,21 @@ describe('Keys', () => {
     await user.click(screen.getByRole('button', { name: 'Make a test key' }));
     await user.click(screen.getByRole('button', { name: 'Make the key' }));
     expect(await screen.findByText(/on this server has it already/)).toBeInTheDocument();
+  });
+
+  it('says that a connection we send on works without a key, and what one is for', async () => {
+    const { container } = await open(
+      aConnection({ name: 'County jail', connectorKey: 'county-jail', connector: countyJail, status: 'Live' }),
+      { canMake: ['Live'] },
+    );
+    expect(screen.getByText('It has no live key, and works without one')).toBeInTheDocument();
+    expect(screen.getByText(/send back: booking number and custody status\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(`POST ${window.location.origin}/api/v1/systems/messages/custody-status`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/messages\/arrest-/)).toBeNull();
+    expect(screen.getByText(/nothing else of the message is kept/)).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it('reads networks one a line or parted by commas, and nothing from blanks', () => {

@@ -106,6 +106,8 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Equal((toTheJail, r.ArrestId, r.WitnessId), (left.Id, left.RecordId, Assert.Single(left.People).NameId));
         // What the message said named the other, and is gone.
         Assert.Empty(await db.InterfaceSentContents.IgnoreQueryFilters().AsNoTracking().ToListAsync());
+        // So is what the jail said back: its number leads to the other there.
+        Assert.Empty(await db.InterfaceOutsideReferences.IgnoreQueryFilters().AsNoTracking().ToListAsync());
         Assert.Equal(["Taken from the till.", "[redacted] was found behind the shed."], (await db.Narratives.Select(n => n.Content).ToListAsync()).Order(StringComparer.Ordinal));
 
         // Found under whoever it is of, and not under the other; the decisions about details are gone with the need for them.
@@ -135,6 +137,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         db.InterfaceLedgerEntries.Add(entry);
         db.InterfaceSentContents.Add(InterfaceSentContent.For(
             InterfaceSendState.Due(connection, "arrest-for-booking", RestrictableRecordTypes.Arrest, arrestId, DateTime.UtcNow), entry.MessageId!.Value, [1, 2, 3], DateTime.UtcNow));
+        db.InterfaceOutsideReferences.Add(OutsideReference(connection, arrestId));
         await db.SaveChangesAsync();
         return entry.Id;
     }

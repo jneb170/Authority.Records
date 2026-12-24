@@ -10,6 +10,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Application.Interfaces.References;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Abstractions;
@@ -364,7 +365,7 @@ public sealed class OutboundDeliveryWorker(
             await db.SaveChangesAsync(cancellationToken);
 
             var outcome = await SendAsync(connector,
-                new InterfaceDelivery(handOver.MessageId, message.Type, $"{state.RecordType}:{state.RecordId:N}", handOver.Sequence, message.Content),
+                new InterfaceDelivery(handOver.MessageId, message.Type, CustodyStatusMessage.RecordKeyOf(state.RecordType, state.RecordId), handOver.Sequence, message.Content),
                 sending, stateId, cancellationToken);
             return await AnswerAsync(served, stateId, tryId, handOver.MessageId, outcome, message.RecordVersion, tries);
         }
@@ -412,7 +413,7 @@ public sealed class OutboundDeliveryWorker(
             || !connector.Descriptor.MessageTypes.Contains(type))
             return null;
         return await InterfaceOutbound.PrepareAsync(db, scope.GetRequiredService<ICaseAssigneeDirectory>(), connection, connector, type,
-            ArrestForBookingConditions.Of(rule), state.RecordId, cancellationToken, rule.HeldBackFields, sentBefore: state.Messages > 0);
+            ArrestForBookingConditions.Of(rule), state.RecordId, cancellationToken, rule.HeldBackFields, InterfaceHandedOver.Of(state));
     }
 
     /// <summary>Hands one message over. Whatever the connector does, there is an outcome, unless the host is stopping.</summary>
@@ -482,6 +483,9 @@ public sealed class OutboundDeliveryWorker(
                 var state = await StateAsync(db, served, stateId, timeout.Token);
                 if (state is not null && state.TryId == tryId)
                     end(state, Now);
+                // What the other system calls the person is so whichever try asked it (D24).
+                if (state is not null && messageId is { } ours && outcome?.BookingNumber is { } number)
+                    await OutsideReferences.SayAsync(db, state, InterfaceReferenceKind.BookingNumber, number, Now, ours, Now, timeout.Token);
                 // The last line that tells of the message: it can have left twice, long apart (InterfaceLedger.TellsOfAsync).
                 if (state is not null && answer is { } said && await db.InterfaceLedgerEntries.IgnoreQueryFilters()
                         .Where(e => e.RecordId == state.RecordId && e.ConnectionId == served.Id && e.MessageId == messageId)

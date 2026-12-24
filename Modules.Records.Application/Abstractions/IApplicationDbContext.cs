@@ -132,6 +132,8 @@ public interface IApplicationDbContext
     DbSet<Domain.Entities.Interfaces.InterfaceConnectionHealth> InterfaceConnectionHealth => throw new NotSupportedException("This context has no interface send states.");
     /// <summary>What the messages sent to other systems said (1G.0 PR 12b, D32), encrypted: opened one at a time, through a line of the ledger.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceSentContent> InterfaceSentContents => throw new NotSupportedException("This context has no interface message content.");
+    /// <summary>What other systems say of records they were sent (1G.0 PR 13b, D24): a jail's booking number and custody status. Read with the record, by whoever may see it.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceOutsideReference> InterfaceOutsideReferences => throw new NotSupportedException("This context has no outside references.");
     /// <summary>The secret each connection signs what it sends with (1G.0 PR 13, D30), encrypted.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceSigningSecret> InterfaceSigningSecrets => throw new NotSupportedException("This context has no interface secrets.");
     /// <summary>Field contacts (roadmap 1.17). The default is for the application tests' contexts.</summary>

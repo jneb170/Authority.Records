@@ -11,6 +11,7 @@ import {
   aConnection,
   aKey,
   cadHttps,
+  countyJail,
   loopback,
   mapping,
   noAgreement,
@@ -117,6 +118,34 @@ describe('the set-up steps', () => {
     ).toMatchObject({
       isUnknown: true,
     });
+  });
+
+  it('makes a key optional where we call the other system, until it has one', () => {
+    const step = (...held: ConnectionKey[]) =>
+      setUpSteps(
+        aConnection({ connector: countyJail, status: 'Live' }),
+        undefined,
+        traffic(),
+        { takesKeys: true, canMake: ['Live'], keys: held },
+        undefined,
+        dateOf,
+      ).find((s) => s.key === 'key');
+    expect(step()).toMatchObject({
+      isDone: false,
+      isOptional: true,
+      details: ['Only so that they can send back: booking number and custody status. Nothing you send waits for it.'],
+    });
+    expect(step(aKey({ mode: 'Live', state: 'Working' }))).toMatchObject({ isDone: true });
+    expect(
+      setUpSteps(
+        aCadConnection({ connector: cadHttps }),
+        undefined,
+        traffic(),
+        { takesKeys: true, canMake: [], keys: [] },
+        undefined,
+        dateOf,
+      ).find((s) => s.key === 'key'),
+    ).toMatchObject({ isOptional: false });
   });
 
   it('says why no key can be made where the server allows no real traffic', () => {

@@ -34,6 +34,7 @@ import {
   replacedKey,
   replaceKey,
   revokeKey,
+  sentBack,
   typedNetworks,
   type ConnectionKey,
   type ConnectionKeys,
@@ -42,7 +43,7 @@ import {
 } from './connectionKeys';
 import { ConnectionNotFound } from './ConnectionScreen';
 import { UnderConnection } from './InterfaceParts';
-import { callForService, otherSystem } from './labels';
+import { callForService, custodyStatus, otherSystem } from './labels';
 import styles from './interfaces.module.css';
 
 export function KeysScreen({ connectionId }: { connectionId: string }) {
@@ -258,7 +259,13 @@ function Keys({
       ) : (
         missing &&
         connection.status === 'Live' &&
-        (old ? (
+        (!old && connection.connector?.needsKey === false ? (
+          <StatusMessage kind="info" title="It has no live key, and works without one">
+            <p>
+              What you send does not need one. Make a key if {other} is to send back: {sentBack(connection)}.
+            </p>
+          </StatusMessage>
+        ) : old ? (
           <StatusMessage
             kind="warning"
             title={`Only its replaced live key still works, until ${when(old.stopsUtc ?? old.expiresUtc)}`}
@@ -491,6 +498,13 @@ function WhereItCalls({ connection }: { connection: Connection }) {
         <FactOf name="To ask what became of one" value={`GET ${systems}/messages/{id}`} />
         <FactOf name="The full description" value={`GET ${systems}/openapi.json`} />
       </dl>
+      {types.some((t) => t.key === custodyStatus) && (
+        <p className={styles.note}>
+          Each message is about one arrest, by the name you sent it under (<code>Interface-Record</code>), and has an
+          identifier of its own (<code>Idempotency-Key</code>). What it says is shown on the arrest with whose word it is, and
+          nothing else of the message is kept.
+        </p>
+      )}
       {types.some((t) => t.key === callForService) && (
         <p className={styles.note}>
           Each message has an identifier of its own (<code>Idempotency-Key</code>), so sending one again after a lost

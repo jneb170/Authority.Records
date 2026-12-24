@@ -105,6 +105,13 @@ export function onReplacing(keys: ConnectionKeys, old: ConnectionKey, other: str
 export const neededMode = (status: ConnectionStatus): KeyMode => (inTestMode(status) ? 'Test' : 'Live');
 
 /** Where the keys stand, for the set-up step. */
+/** What the other system sends us with its key, by name. */
+export const sentBack = (connection: Pick<Connection, 'connector'>) =>
+  (connection.connector?.messageTypes ?? [])
+    .filter((t) => t.direction !== 'Outbound')
+    .map((t) => t.name.toLowerCase())
+    .join(', ');
+
 export function keyStep(
   connection: Connection,
   keys: ConnectionKeys,
@@ -112,6 +119,8 @@ export function keyStep(
 ): { isDone: boolean; details: string[] } {
   if (connection.connector?.canGoLive === false)
     return { isDone: false, details: ['This server allows no real traffic with other systems, so none can be made'] };
+  if (connection.connector?.needsKey === false && keys.keys.length === 0)
+    return { isDone: false, details: [`Only so that they can send back: ${sentBack(connection)}. Nothing you send waits for it.`] };
   const line = (mode: KeyMode, none: string) => {
     const key = currentKey(keys, mode);
     if (key)

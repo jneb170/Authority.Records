@@ -182,7 +182,7 @@ public static class SystemsApi
             .WithDescription("One message, of a type the connection takes (ping lists them). It is stored, and answered 202 with its id "
                 + "and its address in Location, before it is read: ask that address what became of it. Send Idempotency-Key, your own identifier of the "
                 + "message (up to 200 characters), and send the same message again with the same identifier when no answer came: a repeat "
-                + "stores nothing and answers 200 with the first one's id. Each update of a call is a message of its own and needs an "
+                + "stores nothing and answers 200 with the first one's id. Each update of a call, and each change of a custody status, is a message of its own and needs an "
                 + "identifier of its own: one used before with other content is refused, 409 message-id-reused. Do not send one again after any "
                 + "other 4xx but 408 and 429 without changing something; after 403 connection-paused, keep it and send it later. A "
                 + "message is at most 1 MB, in UTF-8, not compressed. With a test key it is a test: it is read and checked, and adds nothing.");
@@ -195,8 +195,9 @@ public static class SystemsApi
             .ProducesProblem(StatusCodes.Status404NotFound)
             .WithSummary("What became of a message")
             .WithDescription("Of a message this connection's key handed in, by the id its answer gave. Usually it is read within seconds. Held "
-                + "means that it waits for a person: problem and detail say why, and sendAgain whether to correct it and send it again with a "
-                + "new identifier. Nothing here says what the agency did about the call.");
+                + "means that it was not used: problem and detail say why, and sendAgain whether to correct it and send it again with a "
+                + "new identifier, or a person at the agency mends it. Nothing here says what the agency did about it, or whether it holds the arrest a custody "
+                + "status names.");
 
         // After every other route (its order), so an address that is none of them is refused without a key and not found with one.
         systems.Map("/{**path}", () => ApiProblems.ForStatus(StatusCodes.Status404NotFound))
@@ -226,7 +227,7 @@ public static class SystemsApi
                 break;
             case TextBodyRefusal.TooLarge:
                 return ApiProblems.Problem(StatusCodes.Status413PayloadTooLarge, ApiProblems.MessageTooLargeCode, "Message too large",
-                    "A message is at most 1 MB. Send one call at a time.");
+                    "A message is at most 1 MB. Send one call, or one arrest's status, at a time.");
             case TextBodyRefusal.TookTooLong:
                 return ApiProblems.Problem(StatusCodes.Status408RequestTimeout, ApiProblems.MessageTimeoutCode, "Message took too long",
                     $"The message stopped arriving, or took longer than {(int)allowed.TotalSeconds} seconds. Send it again.");

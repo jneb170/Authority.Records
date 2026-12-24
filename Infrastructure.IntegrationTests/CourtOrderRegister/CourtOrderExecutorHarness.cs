@@ -29,6 +29,7 @@ using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.Outbox;
@@ -376,6 +377,17 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
 
     /// <summary>The table that names a removed record by design: the order itself.</summary>
     protected static readonly string[] MayNameIt = ["CourtOrderScopeLines"];
+
+    /// <summary>
+    /// The booking number that a jail gave an arrest it was sent (roadmap 1G.0 PR 13b), as the interface engine writes it.
+    /// </summary>
+    protected static InterfaceOutsideReference OutsideReference(InterfaceConnection connection, Guid arrestId, string number = "26-000001")
+    {
+        var state = InterfaceSendState.Due(connection, "arrest-for-booking", RestrictableRecordTypes.Arrest, arrestId, DateTime.UtcNow);
+        state.Claim(3, DateTime.UtcNow);
+        state.HandOver("a");
+        return InterfaceOutsideReference.Of(state, InterfaceReferenceKind.BookingNumber, number, DateTime.UtcNow, Guid.NewGuid(), DateTime.UtcNow);
+    }
 
     /// <summary>
     /// Every column of the records database that holds one of these values, as a value of its own or within a longer text, as

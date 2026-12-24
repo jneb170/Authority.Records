@@ -10,6 +10,7 @@ using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Mapping;
 using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Application.Interfaces.References;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -48,6 +49,10 @@ public sealed class InboundMessageWorkerOptions
 /// and a code answered "skip" skips it. A call for service is then applied (<see cref="CallForServiceWriter"/>, PR 5a): the call
 /// is added, or replaced by the newer message, in the same save as the message's outcome; in test it is only found ready
 /// (<see cref="InterfaceMessageOutcome.Tested"/>, D4). Another type is held as not applied.
+/// </para>
+/// <para>
+/// A jail's custody status (<see cref="CustodyStatusMessage"/>, PR 13b) is read by our own contract, with no mapping, and put beside the arrest it names
+/// (<see cref="OutsideReferences"/>). It ends as stored whether or not there is such an arrest, and what it carried is deleted with its outcome.
 /// </para>
 /// <para>
 /// A repeat of an earlier message's content on the same connection and mode, from a source that gives no identifier, is a
@@ -198,6 +203,8 @@ public sealed class InboundMessageWorker(
 
             tries = (await InterfaceSettings.ReadAsync(db, due.AgencyId, cancellationToken)).SendTries;
             var claimed = message.Claim(now, tries);
+            if (!claimed)
+                await LetContentGoAsync(db, message, now, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             if (!claimed)
             {
@@ -220,6 +227,7 @@ public sealed class InboundMessageWorker(
         {
             var unmatched = new List<InterfaceUnmatchedValue>();
             var decided = await TryAsync(db, scope.ServiceProvider.GetRequiredService<IUserDirectory>(), message, connection, unmatched, cancellationToken);
+            await LetContentGoAsync(db, message, Now, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             if (decided && unmatched.Count > 0)
                 await ListUnmatchedAsync(connection!, unmatched, message, cancellationToken);
@@ -238,7 +246,7 @@ public sealed class InboundMessageWorker(
             await GiveBackAsync(due, message.Attempts);
             throw;
         }
-        catch (DbUpdateConcurrencyException ex) when (!ex.Entries.Any(e => e.Entity is CallForService or CallRemarks or InterfaceSuggestion))
+        catch (DbUpdateConcurrencyException ex) when (!ex.Entries.Any(e => e.Entity is CallForService or CallRemarks or InterfaceSuggestion or InterfaceSendState or InterfaceOutsideReference))
         {
             // The try outlived its claim and another worker took the message: that try decides it.
             logger.LogWarning("Interface message {MessageId}: try {Try} outlived its claim, and another try took it over.", due.Id, message.Attempts);
@@ -321,6 +329,13 @@ public sealed class InboundMessageWorker(
                                            && m.AgencyId == connection.AgencyId && m.MessageTypeKey == type.Key
                                            && m.MessageTypeVersion == type.Version && m.Status == InterfaceMappingStatus.Live, cancellationToken);
 
+        // A custody status with the same time and the same words says nothing new, whatever was held or came since.
+        if (earlier is { Outcome: InterfaceMessageOutcome.Stored } && type.Key == CustodyStatusMessage.Key)
+        {
+            message.MarkDuplicateOf(earlier.Id, Now);
+            return true;
+        }
+
         if (earlier is { Outcome: InterfaceMessageOutcome.Stored or InterfaceMessageOutcome.Suggested } && earlier.MappingVersion == mapping?.Number
             && !await AnsweredSinceAsync(db, connection, earlier.ProcessedUtc, cancellationToken)
             && await CallForServiceWriter.StandsAsLeftByAsync(db, message, earlier.Id, cancellationToken))
@@ -361,6 +376,26 @@ public sealed class InboundMessageWorker(
         if (!reading.Readable)
         {
             Hold(InterfaceHeldCause.Unreadable, reading.UnreadableReason!, reading.Summary(), null);
+            return true;
+        }
+
+        if (type.Key == CustodyStatusMessage.Key)
+        {
+            if (reading.Items.Count != 1)
+                Hold(InterfaceHeldCause.Unreadable, $"A {type.Key} message is about one arrest; this one holds {reading.Items.Count} items.", reading.Summary(), null);
+            else if (!CustodyStatusMessage.TryRead(reading.Items[0], Now, out var said, out var problem))
+                Hold(problem.Cause, problem.Reason, reading.Summary(), null);
+            else if (message.TestMode)
+            {
+                if (!SameAsEarlier(InterfaceMessageOutcome.Tested, InterfaceHeldCause.None, null))
+                    message.Complete(InterfaceMessageOutcome.Tested, reading.Summary(), null, Now); // Nothing is looked for and nothing is written (D4).
+            }
+            else
+            {
+                await OutsideReferences.ApplyAsync(db, message, said, Now, cancellationToken);
+                // Stored, whether or not the arrest is one we hold and whether or not it was newer: any other outcome would tell which (OutsideReferences).
+                message.Complete(InterfaceMessageOutcome.Stored, reading.Summary(), null, Now);
+            }
             return true;
         }
 
@@ -432,6 +467,17 @@ public sealed class InboundMessageWorker(
             }
         }
         return true;
+    }
+
+    /// <summary>What a message carried goes with its outcome, whatever that is, for a type that says so (<see cref="InterfaceMessageType.ContentGoesWithOutcome"/>); the caller saves it with the outcome.</summary>
+    private static async Task LetContentGoAsync(AppDbContext db, InterfaceMessage message, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        if (message.Outcome == InterfaceMessageOutcome.Waiting
+            || InterfaceMessageTypes.Find(message.MessageTypeKey, message.MessageTypeVersion) is not { ContentGoesWithOutcome: true })
+            return;
+        db.InterfaceMessageContents.RemoveRange(await db.InterfaceMessageContents
+            .Where(c => c.MessageId == message.Id && c.JurisdictionId == message.JurisdictionId && c.AgencyId == message.AgencyId).ToListAsync(cancellationToken));
+        message.ContentGoes(nowUtc);
     }
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
@@ -588,6 +634,7 @@ public sealed class InboundMessageWorker(
                 message.TryFailed(reason, tries, time.GetUtcNow().UtcDateTime);
             else
                 message.FailedForGood(reason, time.GetUtcNow().UtcDateTime);
+            await LetContentGoAsync(db, message, time.GetUtcNow().UtcDateTime, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             return message.Outcome == InterfaceMessageOutcome.Failed;
         }

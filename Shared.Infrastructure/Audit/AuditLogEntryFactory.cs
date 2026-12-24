@@ -1250,6 +1250,10 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Arrest", "MotorVehicleStopAnswered", StopAnswer("Arrest", arrestStop.FromMotorVehicleStop, arrestStop.Previous));
             case ArrestTrackingUpdatedDomainEvent tracking:
                 return new AuditLogMetadata("Information", "Arrest", "TrackingUpdated", $"Arrest numbers changed: {string.Join(", ", tracking.ChangedFields)}.");
+            // What a jail's system says of an arrest (roadmap 1G.0 PR 13b, D24): which kind of thing, never the number or the status. No user: the jail's system said it.
+            case ArrestOutsideReferenceReceivedDomainEvent outside:
+                return new AuditLogMetadata("Information", "Arrest", "OutsideReferenceReceived",
+                    $"{(outside.Kind == nameof(InterfaceReferenceKind.BookingNumber) ? "Booking number" : "Custody status")} received from the jail's system.");
             case ArrestCustodyUpdatedDomainEvent arrestCustody:
                 return new AuditLogMetadata("Information", "Arrest", "CustodyUpdated", CustodyChange(arrestCustody));
             case IncidentArrestLinkReportingChangedDomainEvent arrestLink:

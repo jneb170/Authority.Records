@@ -15,7 +15,7 @@ public enum InterfaceReceivedMessageStatus
     /// <summary>Received and stored; not read yet.</summary>
     Waiting = 0,
 
-    /// <summary>Read, and its call added or updated.</summary>
+    /// <summary>Read, and taken in: a call is added or updated. For a custody status it says that the message was good, not that the agency holds the arrest.</summary>
     Stored,
 
     /// <summary>The same as a message already used: not used again.</summary>
@@ -30,10 +30,16 @@ public enum InterfaceReceivedMessageStatus
     /// <summary>Received in test, read and found good. It added nothing.</summary>
     Tested,
 
-    /// <summary>It waits for a person: <see cref="InterfaceReceivedMessageDto.Problem"/> says why.</summary>
+    /// <summary>
+    /// It was not used: <see cref="InterfaceReceivedMessageDto.Problem"/> says why. It waits for a person, unless
+    /// <see cref="InterfaceReceivedMessageDto.SendAgain"/> says that the sender mends it.
+    /// </summary>
     Held,
 
-    /// <summary>A failure on our side. The agency sees it and can process the message again.</summary>
+    /// <summary>
+    /// A failure on our side. The agency sees it and can process the message again, unless <see cref="InterfaceReceivedMessageDto.SendAgain"/> says that
+    /// it is not kept and must be sent again.
+    /// </summary>
     Failed,
 }
 
@@ -90,10 +96,18 @@ public sealed class GetReceivedMessageStatusHandler(IApplicationDbContext db, II
             return null;
 
         InterfaceReceivedMessageProblem? problem = message.Outcome == InterfaceMessageOutcome.Held ? ProblemOf(message.HeldCause) : null;
+        // Nobody can process again what is not kept: the sender sends it again.
+        var gone = message.Outcome is InterfaceMessageOutcome.Held or InterfaceMessageOutcome.Failed
+                   && InterfaceMessageTypes.Find(message.MessageTypeKey, message.MessageTypeVersion) is { ContentGoesWithOutcome: true };
         return new InterfaceReceivedMessageDto(
             message.Id, message.MessageTypeKey, message.MessageTypeVersion, call.Mode, message.ReceivedUtc, StatusOf(message.Outcome),
-            message.ProcessedUtc, problem, problem is { } why ? DetailOf(why) : null, SendAgain: problem is { } sent && IsTheSendersToMend(sent));
+            message.ProcessedUtc, problem,
+            gone && !(problem is { } theirs && IsTheSendersToMend(theirs)) ? NotKept : problem is { } why ? DetailOf(why) : null,
+            SendAgain: gone || problem is { } sent && IsTheSendersToMend(sent));
     }
+
+    private const string NotKept =
+        "The agency could not use it, and does not keep what a message of this type carried. Send it again later, with a new identifier.";
 
     /// <summary>Every outcome, so a new one fails its test here until it is given words for the other side.</summary>
     internal static InterfaceReceivedMessageStatus StatusOf(InterfaceMessageOutcome outcome) => outcome switch
