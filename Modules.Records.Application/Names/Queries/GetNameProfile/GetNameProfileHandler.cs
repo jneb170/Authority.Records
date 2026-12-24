@@ -124,7 +124,9 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
             .WhereVisibleTo(_dbContext.Access)
             .Where(l => locationIds.Contains(l.Id))
             .ToDictionaryAsync(l => l.Id, cancellationToken);
-        var placeWords = await ScreenPseudonyms.ForPlacesAsync(_dbContext, _currentUser, locations.Values, cancellationToken);
+        var placeWords = request.AsRecorded
+            ? PlaceWords.AsRecorded
+            : await ScreenPseudonyms.ForPlacesAsync(_dbContext, _currentUser, locations.Values, cancellationToken);
 
         var employerIds = employersList.Where(e => e.EmployerNameId.HasValue).Select(e => e.EmployerNameId!.Value).Distinct().ToList();
         var employers = await _dbContext.NameReadModels.AsNoTracking()

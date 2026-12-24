@@ -86,7 +86,7 @@ internal static class PinnableRecords
                 // Named without a protected person's name for a user who may not see it (roadmap 1.12).
                 var words = await ScreenPseudonyms.ForPlacesAsync(db, user, locations, ct);
                 foreach (var r in locations)
-                    found[r.Id] = new Visible(r.RecordNumber, LocationAddressText.Identifier(r, words), null);
+                    found[r.Id] = new Visible(r.RecordNumber, () => LocationAddressText.Identifier(r, words), null);
                 break;
             // Property and vehicles are the jurisdiction's shared indices, read as their own pages read them (the aggregate, whose
             // soft-delete filter leaves out a deleted one), for a user who may read the index.
@@ -120,7 +120,13 @@ internal static class PinnableRecords
         _ => $"{recordType} not found.",
     };
 
-    internal sealed record Visible(long RecordNumber, string Identifier, string? Status);
+    /// <param name="Label">Asked for by the list alone: writing a place's records on the audit row whom it names.</param>
+    internal sealed record Visible(long RecordNumber, Func<string> Label, string? Status)
+    {
+        public Visible(long recordNumber, string identifier, string? status) : this(recordNumber, () => identifier, status) { }
+
+        public string Identifier => Label();
+    }
 
     private static string NumberOr(string? number, long recordNumber) =>
         string.IsNullOrWhiteSpace(number) ? $"#{recordNumber}" : number.Trim();

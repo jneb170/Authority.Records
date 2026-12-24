@@ -28,6 +28,7 @@ using Modules.Records.Application.Names.Commands.SaveNameEmployer;
 using Modules.Records.Application.Names.Commands.SaveNameIdentifier;
 using Modules.Records.Application.Names.Commands.SaveNameScarMarkTattoo;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
+using Modules.Records.Application.Names.Queries.GetNameProfile;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.PropertyItems;
@@ -337,6 +338,30 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         Holds(records, "Jailsystem: booking number", "Jailsystem: custody status", "Released, since");
         Assert.All(["Quillfeather", "Marlowe", "Ansel", "DL5550001", "FBI5550002", "LOC5550003", "First Ln", "Second Ln", "Home Ln", "512-555", "6789", "04/12/1990", "JAILSAYS"],
             t => Assert.DoesNotContain(t, records));
+    }
+
+    [Fact]
+    public async Task The_name_of_a_place_is_printed_as_recorded_whoever_prints_it()
+    {
+        // The owner of the record once lived in the home of a victim protected on another report. What a court is sent is no screen
+        // (roadmap 1.12): were it, a clerk who may not see her name would hand out a package that is not whole, and not know it.
+        var r = await ArrestAsync();
+        var home = await CreateLocationAsync("Former Ln");
+        await using (var db = CreateDb())
+            await db.LocationReadModels.Where(l => l.Id == home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.Kind, LocationKinds.NamedPlace).SetProperty(l => l.CommonPlaceName, "Pseudovictim residence"));
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
+        foreach (var nameId in new[] { victim, r.NameId })
+            await Send(new SaveNameAddressCommand(nameId, null, home, null, null, null));
+        var report = await CreateIncidentAsync(number: "26-COP");
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, r.NameId));
+
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsPseudonym])));
+        Assert.DoesNotContain("Pseudovictim", Assert.Single((await Send(new GetNameProfileQuery(r.NameId)))!.Addresses).AddressText);
+        Holds(Rest(await Send(new PrintCourtOrderReturnPackageCommand(orderId)), "Name "), "Pseudovictim residence", "Former Ln");
     }
 
     [Fact]

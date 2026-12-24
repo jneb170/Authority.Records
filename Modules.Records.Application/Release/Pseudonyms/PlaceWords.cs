@@ -173,7 +173,7 @@ internal sealed partial class PlaceWords
         // With no street or city of its own to tell it from, a part is a name only where the place has that name.
         var names = place.Names.SelectMany(name => name.Split(',')).Select(KeyOf).ToHashSet();
         return parts.Where(p => p != street && p != city && (p.IsTyped
-            || (p.IsStreet && (street is not null || names.Contains(KeyAt(p))))
+            || (p.IsStreet && (street is not null || streetKey is not null || names.Contains(KeyAt(p))))
             || (p.IsCity && (!string.IsNullOrWhiteSpace(place.City) || names.Contains(KeyAt(p)))))).ToList();
     }
 
@@ -251,8 +251,12 @@ internal sealed partial class PlaceWords
             return kept;
         }
 
-        /// <summary>The same for a form that shows and sends the first name alone: the first the caller was shown is the one it replaces.</summary>
-        public IReadOnlyList<string> NamesWithFirst(string? sent) => Names(Location.WithFirstName(sent, _namesShown.Skip(1)));
+        /// <summary>
+        /// The same for a form that shows and sends the first name alone: the first the caller was shown is the one it replaces. Null where they were
+        /// shown every name: the location itself then knows which is the first.
+        /// </summary>
+        public IReadOnlyList<string>? NamesWithFirst(string? sent) =>
+            _namesShown.Count == location.AllPlaceNames.Count ? null : Names(Location.WithFirstName(sent, _namesShown.Skip(1)));
 
         public string? Description(string? sent) => Text(
             location.PlaceDescription, words.TextShown(location.Id, location.PlaceDescription), sent, nameof(LocationContent.PlaceDescription));

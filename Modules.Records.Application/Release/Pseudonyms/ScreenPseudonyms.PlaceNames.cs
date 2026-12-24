@@ -370,7 +370,10 @@ internal sealed partial class ScreenPseudonyms
             }
 
             return Names.Any(name => Written(name).Any(IsWhole)
-                || (IsAddress && (name.Length >= 4 || name[0] >= FirstUnspaced) && run.Contains(name, StringComparison.Ordinal)));
+                || (IsAddress && (name[0] >= FirstUnspaced
+                    ? run.Contains(name, StringComparison.Ordinal)
+                    // Inside one word, and not across two: "Normal maintenance" is not Alma's.
+                    : name.Length >= 4 && words.Any(word => word.Contains(name, StringComparison.Ordinal)))));
 
             bool IsWhole(string name)
             {

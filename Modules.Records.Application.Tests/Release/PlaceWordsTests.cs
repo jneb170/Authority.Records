@@ -61,6 +61,9 @@ public sealed class PlaceWordsTests
     [InlineData("Harborview Ln", "Plano", "Quellinger Place, 4512 Harbourview, Plano", "4512 Harbourview, Plano")]
     [InlineData("", "Plano", "Quellinger Place, Plano, TX", "Plano, TX")]
     [InlineData("", "Plano", "Rhea's Farm, Quellinger Trail, Plano, TX", "Rhea's Farm, [Withheld] Trail, Plano, TX")]
+    // Nor is one that stands where its street should.
+    [InlineData("Harborview Ln", "Plano", "Quellinger Court, Plano, TX", "[Withheld] Court, Plano, TX")]
+    [InlineData("Harborview", "Plano", "Harborview Ln, Plano, TX", "Harborview Ln, Plano, TX")]
     // Of a place with no street recorded, a street that is none of its names stays.
     [InlineData("", "Plano", "Quellinger Rd, Plano, TX", "Quellinger Rd, Plano, TX")]
     // On a street and in a city of the same name, only the name goes.
@@ -104,6 +107,17 @@ public sealed class PlaceWordsTests
         Assert.Equal(asks, At("Harborview", city, address).MayNameSomebody);
 
     private static PlaceTyped At(string street, string city, string address) => new(Home, null, null, null, address, street, city);
+
+    /// <summary>At her address a name of four letters counts inside a longer word, and not across two.</summary>
+    [Theory]
+    [InlineData("Normal maintenance", "Normal maintenance")]
+    [InlineData("The Almahaus", "The [Withheld]")]
+    [InlineData("Key with A l m a", "Key with [Withheld]")]
+    public void An_ordinary_text_is_not_hers_for_the_letters_of_two_words(string text, string shown)
+    {
+        var words = new PlaceWords(new Dictionary<Guid, PlaceWords.Place> { [Home] = new([], [Hers("ALMA")], []) });
+        Assert.Equal(shown, words.Text(Home, text));
+    }
 
     [Fact]
     public void The_first_name_shown_is_the_first_that_is_not_hers()

@@ -376,6 +376,13 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         _audit.Clear();
         Assert.Contains("4512 Harborview Ln, Plano", Json(await Send(new GetMyPinsQuery())));
         Assert.DoesNotContain(_audit.Entries, e => e.Subjects.Contains(hers));
+        // And whether a place is pinned shows none of its words.
+        await using (var db = CreateDb())
+            await db.LocationReadModels.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s.SetProperty(l => l.Address, "Quellinger residence, 4512 Harborview Ln, Plano"));
+        Assert.True((await Send(new IsRecordPinnedQuery(PinnedRecordTypes.Location, _home))).Pinned);
+        Assert.DoesNotContain(_audit.Entries, e => e.Subjects.Contains(hers));
+        Assert.Contains(Surname, Json(await Send(new GetMyPinsQuery())));
+        Assert.Contains(_audit.Entries, e => e.Subjects.Contains(hers));
     }
 
     [Fact]
