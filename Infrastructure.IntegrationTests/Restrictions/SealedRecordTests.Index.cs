@@ -38,8 +38,10 @@ public sealed partial class SealedRecordTests
         return await db.Names.IgnoreQueryFilters().Where(n => n.Id == nameId).Select(n => n.RecordNumber).SingleAsync();
     }
 
-    [Fact]
-    public async Task Two_names_that_only_a_sealed_arrest_makes_alike_are_on_the_custodians_queue_alone()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Two_names_that_only_a_sealed_arrest_makes_alike_are_on_the_custodians_queue_alone(bool scheduled)
     {
         AsAuthor();
         var person = await OnReportAsync(await CreateIncidentAsync(), "MARLOW", "DEXTER", "Witness");
@@ -59,9 +61,13 @@ public sealed partial class SealedRecordTests
         }
         static bool Is(NameDuplicateCandidateDto pair, Guid other) => pair.First.NameId == other || pair.Second.NameId == other;
 
-        // The scan's own count tells whoever pressed the button of the one pair they may see.
+        // The scan's own count tells whoever pressed the button of the one pair they may see. The host's scan has nobody to ask for: it
+        // matches everything, and what it found is shown to each reviewer by what they may see, the same.
         AsReader();
-        Assert.Equal(1, (await Send(new ScanNameDuplicatesCommand(FullScan: true))).PairsFound);
+        if (scheduled)
+            await RunNameDuplicateScanAsync();
+        else
+            Assert.Equal(1, (await Send(new ScanNameDuplicatesCommand(FullScan: true))).PairsFound);
         Assert.True(Is(Assert.Single(await QueueAsync()), byName));
         Assert.Equal(0, (await Send(new GetNameDuplicateCandidatesQuery())).LastPairsFound);
 
@@ -105,6 +111,58 @@ public sealed partial class SealedRecordTests
         Assert.NotEmpty(Assert.Single(await Send(new GetNameMergesQuery(person))).Evidence);
         AsReader();
         Assert.Empty(Assert.Single(await Send(new GetNameMergesQuery(person))).Evidence);
+        // Also once the details are off the name.
+        AsCustodian();
+        await TakeOffAliasesAndDatesOfBirthAsync(person);
+        Assert.NotEmpty(Assert.Single(await Send(new GetNameMergesQuery(person))).Evidence);
+        AsReader();
+        Assert.Empty(Assert.Single(await Send(new GetNameMergesQuery(person))).Evidence);
+    }
+
+    private async Task TakeOffAliasesAndDatesOfBirthAsync(Guid nameId)
+    {
+        await using var db = CreateDb();
+        var name = await db.Names.Include(n => n.Aliases).Include(n => n.AdditionalDatesOfBirth).SingleAsync(n => n.Id == nameId);
+        foreach (var item in name.Aliases.Cast<NameProfileItem>().Concat(name.AdditionalDatesOfBirth).Where(i => i.RemovedAtUtc is null))
+            await Send(new RemoveNameProfileItemCommand(nameId, item.Kind, item.Id));
+    }
+
+    /// <summary>The queue has the pair until the next scan takes it off, and then among the closed ones: neither may tell what the detail was.</summary>
+    [Fact]
+    public async Task A_pair_that_only_a_sealed_arrest_made_stays_the_custodians_when_the_detail_is_taken_off_the_name()
+    {
+        AsAuthor();
+        var person = await OnReportAsync(await CreateIncidentAsync(), "MARLOW", "DEXTER", "Witness");
+        var arrest = await ArrestOfAsync(person);
+        await Send(new SaveNameAliasCommand(person, null, null, "QUILLFEATHER", "DEX", null, InvolvementOwnerTypes.Arrest, arrest.Id));
+        await Send(new SaveNameAdditionalDateOfBirthCommand(person, null, YearsAgo(38), InvolvementOwnerTypes.Arrest, arrest.Id));
+        var byAlias = await CreateNameAsync("QUILLFEATHER", "DEX", YearsAgo(38));
+        await SealAsync(RestrictableRecordTypes.Arrest, arrest.Id);
+        await RunNameDuplicateScanAsync();
+        var numbers = (First: await NumberOfNameAsync(person), Second: await NumberOfNameAsync(byAlias));
+        async Task<int> PairsAsync(string status) => (await Send(new GetNameDuplicateCandidatesQuery(status))).TotalCount;
+        async Task NothingToldAsync()
+        {
+            AsReader();
+            foreach (var status in new[] { NameDuplicateStatuses.Open, NameDuplicateStatuses.Closed })
+                Assert.Equal((status, 0), (status, await PairsAsync(status)));
+            var seen = (await Send(new GetNameMergePreviewQuery(numbers.First, numbers.Second)))!;
+            Assert.Null(seen.DuplicateCandidateId);
+            Assert.Empty(seen.Evidence);
+        }
+        await NothingToldAsync();
+
+        AsCustodian();
+        var pair = Assert.Single((await Send(new GetNameDuplicateCandidatesQuery())).Items);
+        await TakeOffAliasesAndDatesOfBirthAsync(person);
+        await NothingToldAsync();
+        Assert.Equal("duplicate.not-found", (await Assert.ThrowsAsync<DomainException>(() => Send(new DismissNameDuplicateCommand(pair.Id)))).Code);
+
+        // Nor does the scan that takes the pair off tell whoever pressed the button.
+        Assert.Equal(0, (await Send(new ScanNameDuplicatesCommand(FullScan: true))).PairsClosed);
+        await NothingToldAsync();
+        AsCustodian();
+        Assert.Equal(1, await PairsAsync(NameDuplicateStatuses.Closed));
     }
 
     /// <summary>What only the custodian is shown of a merge: how much moved. Whoever made it still finds the pair among the merged ones.</summary>

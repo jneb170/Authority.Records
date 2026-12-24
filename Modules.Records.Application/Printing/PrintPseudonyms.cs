@@ -565,7 +565,10 @@ internal sealed class PrintPseudonyms
 
     /// <summary>The words of a compound name part that name the person by themselves ("GARCIA" and "LOPEZ" of "Garcia Lopez"); none of a part of one word.</summary>
     internal static IEnumerable<string> WordsWithin(string? part) =>
-        Words(part).ToList() is { Count: > 1 } words ? words.Where(w => w.Length >= 4 && !NotNameWords.Contains(w)) : [];
+        Words(part).ToList() is { Count: > 1 } words
+            ? words.Where(w => w.Length >= 4 && !NotNameWords.Contains(w) && !PlaceholderWords.Contains(w)
+                && !(DescribingWords.Contains(w) && words.Any(PlaceholderWords.Contains)))
+            : [];
 
     /// <summary>
     /// Words of a compound name part that are never a term alone, because they are also ordinary words or name to nobody in
@@ -575,6 +578,19 @@ internal sealed class PrintPseudonyms
     private static readonly IReadOnlySet<string> NotNameWords = new HashSet<string>(StringComparer.Ordinal)
     {
         "SANTA", "SANTO", "SAINT", "VANDER", "VANDE", "DELLA", "DELLE", "DELLO", "BINTI", "MAC", "JUNIOR", "SENIOR",
+    };
+
+    /// <summary>Words that stand in the place of a name nobody knows yet ("Baby Girl", "Unknown Male").</summary>
+    private static readonly IReadOnlySet<string> PlaceholderWords = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "BABY", "BOY", "GIRL", "INFANT", "NEWBORN", "CHILD", "JUVENILE", "ADULT", "MALE", "FEMALE", "MAN", "WOMAN", "PERSON", "SUBJECT", "VICTIM",
+        "UNKNOWN", "UNIDENTIFIED",
+    };
+
+    /// <summary>Words that only describe somebody beside one of those ("White Female"); alone they can be a name ("White Eagle").</summary>
+    private static readonly IReadOnlySet<string> DescribingWords = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "WHITE", "BLACK", "HISPANIC", "LATINO", "LATINA", "ASIAN",
     };
 
     /// <summary>A name in one form for comparing a row's printed name: its words, upper case, single spaces.</summary>
@@ -601,7 +617,7 @@ internal sealed class PrintPseudonyms
     }
 
     /// <summary>A name's words in one form for comparing: upper case, apostrophes straightened, hyphenated parts apart.</summary>
-    private static IEnumerable<string> Words(string? value) =>
+    internal static IEnumerable<string> Words(string? value) =>
         string.IsNullOrWhiteSpace(value)
             ? []
             : ReleaseSpanFinder.FoldApostrophes(value).ToUpperInvariant()

@@ -208,7 +208,7 @@ Optional, for work with more than one round: the full run then finishes while th
 3. Run the rounds. Commit fixes **locally and do not push between rounds**. Push once after the last round
    (with any fix for a CI failure): that push cancels a run still going and starts the run that counts. Only the
    run on the final head counts. (A handover at the "Context cap" has to push: convert the PR back to draft
-   first, `gh api -X PUT repos/{owner}/{repo}/pulls/{n}/ccr/convert_to_draft` or `gh pr ready --undo`.)
+   first, `gh api -X POST repos/{owner}/{repo}/pulls/{n}/ccr/convert_to_draft` or `gh pr ready --undo`.)
 4. After that push, when the new runs show on the head, take the "Review in progress" line out and post the
    review log (step 4.4).
 
