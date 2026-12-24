@@ -1,4 +1,3 @@
-using System.IO.Enumeration;
 using System.Text.RegularExpressions;
 
 namespace Modules.Records.UI.Tests.Account;
@@ -31,7 +30,7 @@ public sealed partial class UserRoleWriteCoverageTests
     [Fact]
     public void Only_user_administration_and_seeding_add_roles_to_users()
     {
-        var offenders = RoleWritingFiles(FindSolutionRoot()).Where(path => !Allowed.ContainsKey(path)).ToList();
+        var offenders = RoleWritingFiles(ProductSource.Root()).Where(path => !Allowed.ContainsKey(path)).ToList();
 
         Assert.True(offenders.Count == 0,
             "These files add Identity roles to users outside user administration, so they skip D27 and D37 "
@@ -42,7 +41,7 @@ public sealed partial class UserRoleWriteCoverageTests
     public void The_scan_finds_every_allowed_role_write_in_the_product()
     {
         // The scan's exclusions must never hide product code: each allowed file adds roles, so the scan must find it.
-        var found = RoleWritingFiles(FindSolutionRoot());
+        var found = RoleWritingFiles(ProductSource.Root());
         Assert.All(Allowed.Keys, path => Assert.Contains(path, found));
     }
 
@@ -133,7 +132,7 @@ public sealed partial class UserRoleWriteCoverageTests
     public void The_allow_list_names_files_that_exist_and_still_add_roles()
     {
         // A stale entry would let a new file of the same name through unnoticed.
-        var root = FindSolutionRoot();
+        var root = ProductSource.Root();
         foreach (var path in Allowed.Keys)
         {
             var full = Path.Combine(root, path);
@@ -146,52 +145,8 @@ public sealed partial class UserRoleWriteCoverageTests
     private static partial Regex RoleWrite();
 
     /// <summary>The files under <paramref name="root"/>, relative to it, that add Identity roles to users.</summary>
-    private static List<string> RoleWritingFiles(string root)
-    {
-        // The same walk as Directory.EnumerateFiles(root, "*.cs", AllDirectories), except that it never enters an agent's
-        // worktree (its files are never listed, and a worktree removed while the scan runs cannot break it), and that it
-        // also lists files ending in .CS or another casing of .cs.
-        var files = new FileSystemEnumerable<string>(root, (ref FileSystemEntry entry) => entry.ToFullPath(), EnumerationOptions)
-        {
-            ShouldIncludePredicate = (ref FileSystemEntry entry) =>
-                !entry.IsDirectory && entry.FileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase),
-            ShouldRecursePredicate = (ref FileSystemEntry entry) =>
-                !IsAgentWorktree(Relative(root, entry.ToFullPath()) + "/"),
-        };
-        return files
-            .Select(path => Relative(root, path))
-            .Where(path => !IsBuildOutput(path) && !IsTestProject(path))
+    private static List<string> RoleWritingFiles(string root) =>
+        ProductSource.Files(root, ".cs")
             .Where(path => RoleWrite().IsMatch(File.ReadAllText(Path.Combine(root, path))))
             .ToList();
-    }
-
-    private static readonly EnumerationOptions EnumerationOptions = new()
-    {
-        RecurseSubdirectories = true,
-        AttributesToSkip = 0, // hidden folders such as .claude and .github are scanned
-        IgnoreInaccessible = false, // a folder the scan cannot read fails the test rather than going unchecked
-    };
-
-    // Judged on the path below the root, so a checkout that itself sits under a folder named bin or obj is still scanned.
-    private static bool IsBuildOutput(string relative) =>
-        relative.Split('/')[..^1].Any(folder => folder is "bin" or "obj" or "node_modules");
-
-    // An agent's worktree (Claude Code's independent review) is a second copy of the repository: scanning it would report
-    // that copy's allowed files as role writes outside user administration. The rest of .claude, and every other hidden
-    // folder, is still scanned.
-    private static bool IsAgentWorktree(string relative) => relative.StartsWith(".claude/worktrees/", StringComparison.Ordinal);
-
-    private static bool IsTestProject(string relative) =>
-        relative.Split('/')[0] is var project
-        && (project.EndsWith(".Tests", StringComparison.Ordinal) || project.EndsWith("IntegrationTests", StringComparison.Ordinal));
-
-    private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
-
-    private static string FindSolutionRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Authority.Records.sln")))
-            dir = dir.Parent;
-        return dir?.FullName ?? throw new InvalidOperationException("Solution root not found.");
-    }
 }

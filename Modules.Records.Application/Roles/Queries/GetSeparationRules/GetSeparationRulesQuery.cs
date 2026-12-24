@@ -127,7 +127,7 @@ internal static class SeparationConflictReading
         ConflictRule rule, Guid agencyId, IAgencyRolePermissions roles, IReadOnlyList<AgencyUserDto> agencyUsers) =>
         agencyUsers
             .Select(user => (User: user, Conflict: rule.ConflictIn(user.Roles
-                .Where(r => RoleNames.Agency.Contains(r, StringComparer.Ordinal))
+                .Where(r => r != RoleNames.Super)
                 .SelectMany(r => roles.For(agencyId, r))
                 .ToHashSet(StringComparer.Ordinal))))
             .Where(x => x.Conflict is not null)

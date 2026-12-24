@@ -8,6 +8,7 @@
 @inject IAgencyStateService AgencyState
 @inject IJSRuntime JS
 @inject ICurrentUserContext CurrentUser
+@inject IAgencyRolePermissions AgencyRoles
 @inject IConfiguration Configuration
 @using System.Security.Claims
 @using Modules.Records.UI.Services
@@ -230,7 +231,7 @@
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var user = authState.User;
         _isSuper = user.IsInRole(RoleNames.Super);
-        _homeAgencyId = BlazorCurrentUserContext.HomeAgencyOf(user);
+        _homeAgencyId = global::Shared.Infrastructure.Identity.ActiveAgencyPermissions.HomeAgencyOf(user);
         UpdateSuppressBody();
         await AgencyContext.EnsureLoadedAsync();
         try
@@ -247,8 +248,10 @@
                     ?? user.Identity?.Name;
         _agencyName  = AgencyContext.ActiveAgencyName
                     ?? user.FindFirst("agencyname")?.Value;
-        _role        = user.FindFirst(ClaimTypes.Role)?.Value
-                    ?? user.FindFirst("role")?.Value;
+        // The role held in this agency, by the name the agency gives it (roadmap 1.3R, R12), not the sign-in's.
+        _role        = CurrentUser.Roles.FirstOrDefault() is { } role
+            ? AgencyRoles.NameOf(AgencyContext.ActiveAgencyId, role)
+            : null;
 
         if (!string.IsNullOrWhiteSpace(_displayName))
         {

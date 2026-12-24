@@ -13,7 +13,7 @@ namespace Shared.Infrastructure.Identity;
 /// records context (see <see cref="IApplicationDbContextFactory"/>). <see cref="Users"/> works on <see cref="Context"/>,
 /// so a call that changes a user and their agencies writes both on one context.
 /// </summary>
-public sealed class AccountsContextLease : IAsyncDisposable
+public sealed class AccountsContextLease : IAsyncDisposable, IDisposable
 {
     private readonly AsyncServiceScope _scope;
     private UserManager<ApplicationUser>? _users;
@@ -40,4 +40,6 @@ public sealed class AccountsContextLease : IAsyncDisposable
     public static AccountsContextLease Create(IServiceScopeFactory scopes) => new(scopes.CreateAsyncScope());
 
     public ValueTask DisposeAsync() => _scope.DisposeAsync();
+
+    public void Dispose() => _scope.Dispose();
 }

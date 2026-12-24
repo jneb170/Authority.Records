@@ -16,6 +16,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.UI.Components;
 using Modules.Records.UI.Services;
 using Modules.Records.UI.Shared;
+using Modules.Records.UI.Tests.Authorization;
 using Modules.Records.UI.Tests.Printing;
 
 namespace Modules.Records.UI.Tests.Admin;
@@ -40,6 +41,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
         _context.Services.AddSingleton<IActiveAgencyContext>(new FakeAgencyContext());
         _context.Services.AddSingleton<IAgencyStateService>(new FakeStateService());
         _context.Services.AddSingleton<ICurrentUserContext>(new FakeUser());
+        _context.Services.AddSingleton<IAgencyRolePermissions>(new TestAuthorization.DefaultRolesOnly());
         _context.Services.AddSingleton<TimeProvider>(new FixedTime(Now));
         _context.Services.AddSingleton<ISender>(_sender);
         _context.Services.AddScoped<IAdminService, AdminService>();
