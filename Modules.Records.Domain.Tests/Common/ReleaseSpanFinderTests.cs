@@ -57,7 +57,7 @@ public sealed class ReleaseSpanFinderTests
         var text = "Call her at (512) 555-0147 or 512.555.0147; she lives at 4418  Larkspur Ln. Licence TX 4417 9902, plate ABC-1234.";
         var redacted = Redact(text,
             [new("512-555-0147", true, null), new("4418 Larkspur Ln", false, null)],
-            [("44179902", ReleaseSpanKind.LicenceOrPlate), ("ABC1234", ReleaseSpanKind.LicenceOrPlate)]);
+            [("44179902", ReleaseSpanKind.LicenceOrId), ("ABC1234", ReleaseSpanKind.VehicleNumber)]);
 
         Assert.DoesNotContain("555", redacted);
         Assert.DoesNotContain("Larkspur", redacted);
@@ -94,6 +94,59 @@ public sealed class ReleaseSpanFinderTests
         Assert.DoesNotContain("4111", redacted);
         Assert.Contains("[Withheld: Gov't Code 552.136]", redacted);
     }
+
+    private const string MotorVehicle = "[Withheld: Gov't Code 552.130]";
+
+    [Theory]
+    // A number with a digit in it, however it is written.
+    [InlineData("ABC1234", "TX abc 1234, then ABC-1234; ABC12345 is another.", $"TX {MotorVehicle}, then {MotorVehicle}; ABC12345 is another.")]
+    [InlineData("136370K123456", "VIN 136370 K 123456.", $"VIN {MotorVehicle}.")]
+    // A word processor's dash and hyphen, and the state or "VIN" run into the number.
+    [InlineData("ABC1234", "ABC\u20131234 or ABC\u20111234, TXABC1234, not XABC1234", $"{MotorVehicle} or {MotorVehicle}, TX{MotorVehicle}, not XABC1234")]
+    [InlineData("136370K123456", "VIN136370K123456", $"VIN{MotorVehicle}")]
+    [InlineData("ABC1234", "ABC*1234 ABC\u20221234 ABC_1234 ABC\u22121234 ABC\u200B1234", $"{MotorVehicle} {MotorVehicle} {MotorVehicle} {MotorVehicle} {MotorVehicle}")]
+    [InlineData("ABC1234", "LPABC1234, ABC1234TX, not ABC1234X", $"LP{MotorVehicle}, {MotorVehicle}TX, not ABC1234X")]
+    // A plate that is also a word: in capitals, or where the text says that it is a plate.
+    [InlineData("HOPE", "He had no hope. HOPE was on the car.", $"He had no hope. {MotorVehicle} was on the car.")]
+    [InlineData("HOPE", "A red Ford, license plate number hope, left.", $"A red Ford, license plate number {MotorVehicle}, left.")]
+    [InlineData("HOPE", "Tag: TX/Hope", $"Tag: TX/{MotorVehicle}")]
+    [InlineData("HOPE", "L/P Hope, then L.P. hope", $"L/P {MotorVehicle}, then L.P. {MotorVehicle}")]
+    [InlineData("BIGDOG", "A big dog ran from BIG DOG, BIG-DOG", $"A big dog ran from {MotorVehicle}, {MotorVehicle}")]
+    // A short plate: only where the text says that it is one.
+    [InlineData("4U2", "Unit 4U2 saw TX LP 4u2.", $"Unit 4U2 saw TX LP {MotorVehicle}.")]
+    [InlineData("4U2", "A Ford, TXLP 4U2", $"A Ford, TXLP {MotorVehicle}")]
+    [InlineData("4U2", "Plates read 4U-2", $"Plates read {MotorVehicle}")]
+    [InlineData("A1", "Plate A1", "Plate A1")]
+    public void A_vehicles_recorded_number_is_withheld_as_it_is_written_and_a_word_stays(string number, string text, string expected) =>
+        Assert.Equal(expected, Redact(text, identifiers: [(number, ReleaseSpanKind.VehicleNumber)]));
+
+    [Theory]
+    [InlineData("The car's VIN 1HGCM82633A004352 was run.", $"The car's VIN {MotorVehicle} was run.")]
+    [InlineData("vin-1hgcm826-33a\u2013004352", $"vin-{MotorVehicle}")]
+    [InlineData("VIN1HGCM82633A004352", $"VIN{MotorVehicle}")]
+    [InlineData("Scanned as I1HGCM82633A004352", $"Scanned as {MotorVehicle}")]
+    public void A_vin_nobody_recorded_is_withheld_by_its_check_digit(string text, string expected) =>
+        Assert.Equal(expected, Redact(text));
+
+    [Theory]
+    [InlineData("1HGCM82633A004353")] // fails the check digit
+    [InlineData("1HGCM82633A0043521")] // 18 characters
+    [InlineData("11111111111111111")] // digits alone, though they pass
+    public void Another_run_of_characters_is_not_taken_for_a_vin(string number) =>
+        Assert.Equal($"Serial {number} noted.", Redact($"Serial {number} noted."));
+
+    [Theory]
+    [InlineData("2003 Honda ABC 1234, Austin, TX", true)]
+    [InlineData("2003 Honda 1HGCM82633A004352, Austin, TX", true)]
+    [InlineData("4521 Oak St, Austin, TX 78701-1234", false)] // nine digits, which a social security number has too
+    [InlineData("1234 ABC St, Austin, TX", false)]
+    public void A_text_holds_a_number_when_a_recorded_one_or_a_vin_is_in_it(string text, bool holds) =>
+        Assert.Equal(holds, ReleaseSpanFinder.HoldsNumber(text, [("ABC1234", ReleaseSpanKind.VehicleNumber), (" ", ReleaseSpanKind.LicenceOrId)]));
+
+    [Fact]
+    public void Outside_texas_a_vehicles_number_carries_the_neutral_reason() =>
+        Assert.All(ReleaseSpanFinder.Find("Plate ABC1234, VIN 1HGCM82633A004352.", new StateProfile("OK"), [], [("ABC1234", ReleaseSpanKind.VehicleNumber)]),
+            s => Assert.Equal(ReleaseReasons.Identifier, s.ReasonCode));
 
     [Fact]
     public void A_recorded_social_security_number_cites_552_147_not_the_motor_vehicle_section()

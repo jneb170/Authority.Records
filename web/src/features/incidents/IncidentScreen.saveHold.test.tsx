@@ -108,9 +108,24 @@ vi.mock('./PeopleSection', () => ({
     </>
   ),
 }));
+vi.mock('./FamilyViolenceSection', () => ({
+  FamilyViolenceSection: ({ onDraft }: { onDraft: (draft: boolean) => void }) => (
+    <>
+      <button onClick={() => onDraft(true)}>Answer the family violence section</button>
+      <button onClick={() => onDraft(false)}>Cancel the family violence section</button>
+    </>
+  ),
+}));
+// Close waits with Save: the bar is told what for.
+let closeHeldBy: string | undefined;
+vi.mock('./LifecycleBar', () => ({
+  LifecycleBar: (props: { heldBy?: string }) => {
+    closeHeldBy = props.heldBy;
+    return null;
+  },
+}));
 for (const [path, name] of [
   ['./review/ReopenRequestSlot', 'ReopenRequestSlot'],
-  ['./LifecycleBar', 'LifecycleBar'],
   ['./StateBanners', 'StateBanners'],
   ['./ReadinessPanel', 'ReadinessPanel'],
   ['./review/ReviewSlot', 'ReviewSlot'],
@@ -170,6 +185,18 @@ describe('the report’s Save while a subform holds input', () => {
     await press('Discard the NIBRS entry');
     expect(saveBlocked).toBeUndefined();
     expect(offered.save).toBeTypeOf('function');
+  });
+
+  it('waits for the family violence section being filled in, and so does Close', async () => {
+    await mount('None');
+    await press('Answer the family violence section');
+    expect(saveBlocked).toMatch(/^Save or cancel the family violence section first/);
+    expect(offered.save).toBeUndefined();
+    expect(closeHeldBy).toBe('the family violence section');
+    await press('Cancel the family violence section');
+    expect(saveBlocked).toBeUndefined();
+    expect(offered.save).toBeTypeOf('function');
+    expect(closeHeldBy).toBeUndefined();
   });
 
   it('waits for a person being added or edited on an approved report, whose Save ends the amendment', async () => {

@@ -16117,6 +16117,12 @@
               "string"
             ]
           },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/FamilyViolencePersonDto"
+            },
+            "type": "array"
+          },
           "points": {
             "items": {
               "$ref": "#/components/schemas/FamilyViolencePointDto"
@@ -16162,6 +16168,7 @@
           "suspectMilitary",
           "militaryNoticeAt",
           "victims",
+          "people",
           "version",
           "timeZoneId",
           "asksByStateLaw",
@@ -16200,6 +16207,34 @@
           "military",
           "emergencyOrder",
           "breathing"
+        ],
+        "type": "object"
+      },
+      "FamilyViolencePersonDto": {
+        "properties": {
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isVictim": {
+            "type": "boolean"
+          },
+          "roleLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "involvementId",
+          "roleLabel",
+          "sequenceNumber",
+          "isVictim"
         ],
         "type": "object"
       },

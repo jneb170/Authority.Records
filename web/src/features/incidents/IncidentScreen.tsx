@@ -50,6 +50,8 @@ import {
 } from './api';
 import { CorrectNumberDialog } from './CorrectNumberDialog';
 import { DuplicateWarning } from './DuplicateWarning';
+import { familyViolenceFormId, familyViolenceHeadingId } from './familyViolence';
+import { FamilyViolenceSection } from './FamilyViolenceSection';
 import { firstEditableField, focusAfterDialog } from '../../components/focusAfterDialog';
 import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
@@ -108,6 +110,7 @@ const readinessTargets: ReadinessTargets = {
   Description: [fieldId(formId, 'description')],
   Charge: [fieldId(formId, 'charge'), 'sec-offenses'],
   Narrative: ['new-narrative-title', 'sec-narratives'],
+  FamilyViolence: [fieldId(familyViolenceFormId, 'answer'), familyViolenceHeadingId],
 };
 
 const labels: Record<keyof IncidentFormValues, string> = {
@@ -196,6 +199,8 @@ function IncidentEditor({
   const [propertyDraft, setPropertyDraft] = useState(false);
   // A NIBRS offense, victim or offender editor holding input: it is saved by itself, so leaving asks and Submit waits.
   const [nibrsDraft, setNibrsDraft] = useState(false);
+  // The family violence section with input: it is saved by itself too, under the report's lock.
+  const [violenceDraft, setViolenceDraft] = useState(false);
   // A person's row being edited that holds changes (the Add form is personDraft).
   const [personEditDraft, setPersonEditDraft] = useState(false);
   // The kind of narrative the text in the narratives card's add form was typed as, while it holds some: entering or
@@ -470,8 +475,9 @@ function IncidentEditor({
   // (roadmap 1.23, the owner's ruling on question 4): a NIBRS editor saves under the report's lock, which Save lets
   // go, and on an approved report Save ends the amendment, which closes a person's row being edited and stops the
   // Add form. The subform is saved or cancelled first.
-  const saveBlocked = nibrsDraft
-    ? 'Save or cancel the NIBRS entry first: saving the report ends your edit.'
+  const heldBy = nibrsDraft ? 'the NIBRS entry' : violenceDraft ? 'the family violence section' : undefined;
+  const saveBlocked = heldBy
+    ? `Save or cancel ${heldBy} first: saving the report ends your edit.`
     : incident.reviewStatus === 'Approved' && (personDraft || personEditDraft)
       ? 'Save or cancel the person first: saving the report ends the amendment.'
       : undefined;
@@ -494,7 +500,14 @@ function IncidentEditor({
   // Leaving with unsaved edits asks first, for links inside the app and for closing the tab, also after the lock
   // lapsed or was lost (the values are still on screen, waiting for Modify again).
   const unsaved = pending && (editing || handedOver || lock.mode === 'lapsed' || lock.mode === 'lost');
-  const blocker = useUnsavedGuard(unsaved || nibrsDraft);
+  const blocker = useUnsavedGuard(unsaved || nibrsDraft || violenceDraft);
+  /** What is typed in the parts saved by themselves, for the question before leaving. */
+  const typing = [
+    nibrsDraft && "a NIBRS entry, clearance or state's answer you were writing",
+    violenceDraft && 'the family violence section you were filling in',
+  ]
+    .filter(Boolean)
+    .join(', and ');
 
   const title = incident.details.incidentNum || `Incident ${incident.recordNumber}`;
   useEffect(() => {
@@ -585,7 +598,7 @@ function IncidentEditor({
             ? 'lapsed'
             : lock.mode !== 'view' || unsaved
               ? 'editing'
-              : personDraft || propertyDraft || nibrsDraft
+              : personDraft || propertyDraft || nibrsDraft || violenceDraft
                 ? 'adding'
                 : heldByOther
                   ? 'heldByOther'
@@ -625,6 +638,7 @@ function IncidentEditor({
         incident={incident}
         actions={actions}
         pending={pending}
+        heldBy={heldBy}
         isSaving={sending}
         save={saveForTransition}
         onEditingEnded={async (a) => {
@@ -988,6 +1002,22 @@ function IncidentEditor({
             </section>
           )}
 
+          {/* Family violence (post-MVP item 7): part of what the report says, changed while it is edited and saved by itself
+              under the report's lock. After the people, whom it lists as victims. A deleted report has none. */}
+          {!incident.isDeleted && (
+            <section className={styles.card} aria-labelledby={familyViolenceHeadingId}>
+              <FamilyViolenceSection
+                incident={incident}
+                user={user}
+                settings={settings}
+                editing={editing}
+                canChange={canEdit && !lock.takenOver}
+                onActivity={() => lock.noteActivity()}
+                onDraft={setViolenceDraft}
+              />
+            </section>
+          )}
+
           {(hasPermission(user, Permissions.arrestRead) || hasPermission(user, Permissions.arrestWrite)) &&
             !incident.isDeleted && (
               <IncidentArrestsSection incident={incident} user={user} settings={settings} headingId="sec-arrests" />
@@ -1083,8 +1113,8 @@ function IncidentEditor({
         onConfirm={() => blocker.proceed?.()}
       >
         {unsaved
-          ? `You have unsaved changes to this incident${nibrsDraft ? ", and a NIBRS entry, clearance or state's answer you were writing" : ''}. Leaving discards them and releases the lock.`
-          : `A NIBRS entry, clearance or state's answer you were writing is not saved. Leaving discards what you typed${editing ? ' and releases the lock' : ''}.`}
+          ? `You have unsaved changes to this incident${typing ? `, and ${typing}` : ''}. Leaving discards them and releases the lock.`
+          : `${typing.charAt(0).toUpperCase()}${typing.slice(1)} is not saved. Leaving discards what you typed${editing ? ' and releases the lock' : ''}.`}
       </ConfirmDialog>
     </>
   );

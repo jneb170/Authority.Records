@@ -121,7 +121,7 @@ public sealed partial class CaseManagementFlowTests
         await SetRequiredFieldsAsync(IncidentReportRequirements.None);
         var incident = await CreateDraftIncidentAsync();
         await Send(new OpenIncidentCommand(incident.Id));
-        await SetRequiredFieldsAsync(IncidentReportRequirements.DefaultValue);
+        await SetRequiredFieldsAsync(string.Join(",", IncidentReportRequirements.Default));
 
         var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new CloseIncidentCommand(incident.Id)));
         Assert.Equal("incident.incomplete", ex.Code);

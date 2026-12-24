@@ -14,6 +14,8 @@ export interface ChoiceFieldProps {
   onChange: (id: string) => void;
   /** Stays visible under the question. */
   description?: ReactNode;
+  /** Help, from an (i) beside the question (`InfoTip`), and read with it. */
+  help?: ReactNode;
   error?: string | undefined;
   isRequired?: boolean;
   isReadOnly?: boolean;
@@ -27,6 +29,7 @@ export function ChoiceField({
   value,
   onChange,
   description,
+  help,
   error,
   isRequired = false,
   isReadOnly = false,
@@ -34,7 +37,10 @@ export function ChoiceField({
 }: ChoiceFieldProps) {
   const errorId = useId();
   const descriptionId = useId();
-  const describedBy = [description ? descriptionId : '', error ? errorId : ''].filter(Boolean).join(' ');
+  const helpId = useId();
+  const describedBy = [description ? descriptionId : '', help ? helpId : '', error ? errorId : '']
+    .filter(Boolean)
+    .join(' ');
   // An error summary's link focuses the question's id: the answer chosen, or the first, takes the focus.
   const group = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -56,7 +62,7 @@ export function ChoiceField({
         validationBehavior="aria"
         {...(describedBy ? { 'aria-describedby': describedBy } : {})}
       >
-        <FieldLabel label={label} isRequired={isRequired} />
+        <FieldLabel label={label} isRequired={isRequired} help={help} />
         <div className={styles.options}>
           {options.map((o) => (
             <Radio key={o.id} value={o.id} className={styles.option ?? ''}>
@@ -70,6 +76,11 @@ export function ChoiceField({
         <p id={descriptionId} className={styles.description}>
           {description}
         </p>
+      )}
+      {help && (
+        <span id={helpId} className="sr-only">
+          {help}
+        </span>
       )}
       {error && (
         <p id={errorId} className={styles.error}>

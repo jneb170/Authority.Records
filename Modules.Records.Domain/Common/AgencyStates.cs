@@ -441,6 +441,12 @@ public sealed record StateProfile(string Code)
     public FamilyViolenceLaw? FamilyViolenceLawOn(DateOnly day) => IsTexas ? FamilyViolenceLaw.TexasOn(day) : null;
 
     /// <summary>
+    /// Whether an agency's reports need the family violence section before they are opened and closed, unless it chooses otherwise
+    /// (<see cref="ConfigurationKeys.IncidentRequiredFields"/>): where the state's law has the officer write that report and give the notice.
+    /// </summary>
+    public bool RequiresFamilyViolenceSection => IsTexas;
+
+    /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
     /// <see cref="ConfigurationKeys.DefaultAgencyState"/> when it is missing or not a known state.
     /// </summary>

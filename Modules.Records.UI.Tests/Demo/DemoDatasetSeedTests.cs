@@ -102,7 +102,8 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         // The seeded weeks' reports and arrests: the year of history is not written in this host (DemoHistoryTests).
         var weeksIncidents = DemoOfficers.ForIncidents.Where(p => !DemoHistory.IsKey(p.Key)).ToList();
         var weeksArrests = DemoOfficers.ForArrests.Where(p => !DemoHistory.IsKey(p.Key)).ToList();
-        Assert.Equal(weeksIncidents.Count,
+        // And the family violence report's, which is no report of the weeks (DemoFamilyViolence).
+        Assert.Equal(weeksIncidents.Count + 1,
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Reporting && ids.Contains(o.UserId!.Value)));
         Assert.Equal(weeksIncidents.Sum(p => p.Value.Assisting.Length),
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Assisting));
@@ -120,6 +121,46 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
             .SingleAsync(w => w.WarrantNumber == "W-26-00871");
         var service = Assert.Single(served.Services);
         Assert.Equal((first.Id, DemoOfficers.WarrantServedBy), (service.ArrestId, service.ByText));
+    }
+
+    /// <summary>
+    /// Post-MVP item 7: a visitor meets one report with its family violence section begun and the written notice still owed, whenever the demo
+    /// was reset. Every other seeded report that waits or is open owes none.
+    /// </summary>
+    [Fact]
+    public async Task One_seeded_draft_owes_the_written_notice_of_its_family_violence_section()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var incidents = await db.Incidents.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+        var report = Assert.Single(incidents, i => i.CFSNum == DemoFamilyViolence.Cfs);
+        Assert.Equal((RecordStatus.Draft, FamilyViolenceAnswers.Yes), (report.Status, report.FamilyViolenceAnswer));
+
+        var section = await db.IncidentFamilyViolences.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        var entry = section.Entry(report.FamilyViolenceAnswer);
+        Assert.False(entry.IsComplete);
+        Assert.Equal((true, FamilyViolenceInjuries.Visible, null), (entry.VictimList.Single().BreathingImpeded, entry.VictimList.Single().Injury, entry.VictimList.Single().InjuriesPhotographed));
+        // Its victim's relationship and its charge are signs too, so the report needs the section even with the answer taken back.
+        Assert.True(FamilyViolenceCall.IsSignaled(report, [], arrestShows: false, StateProfile.Texas));
+        Assert.Equal(
+            "22.01(b)(2)(B)",
+            await (from link in db.IncidentChargeLinks.IgnoreQueryFilters() where link.IncidentId == report.Id
+                   join charge in db.Charges.IgnoreQueryFilters() on link.ChargeId equals charge.Id
+                   select charge.StatuteCitation).SingleAsync());
+        // No other has a sign of any kind (FamilyViolenceCall.IsSignaled): a relationship, a charge by its own statute, or an arrest's mark.
+        Assert.All(incidents.Where(i => i.Id != report.Id), i => Assert.False(FamilyViolenceCall.IsSignaled(i, [], arrestShows: false, StateProfile.Texas)));
+        var charges = await (from link in db.IncidentChargeLinks.IgnoreQueryFilters() where link.IncidentId != report.Id
+                             join charge in db.Charges.IgnoreQueryFilters() on link.ChargeId equals charge.Id
+                             select new { charge.State, charge.StatuteCode, charge.StatuteCitation }).ToListAsync();
+        Assert.NotEmpty(charges);
+        Assert.DoesNotContain(charges, c => FamilyViolenceCall.IsFamilyViolence(new StatuteSection(c.State, c.StatuteCode, c.StatuteCitation)));
+        var arrested = await (from link in db.IncidentArrestLinks.IgnoreQueryFilters()
+                              join line in db.ArrestChargeLinks.IgnoreQueryFilters() on link.ArrestId equals line.ArrestId
+                              join charge in db.Charges.IgnoreQueryFilters() on line.ChargeId equals charge.Id
+                              select new { line.FamilyViolence, charge.State, charge.StatuteCode, charge.StatuteCitation }).ToListAsync();
+        Assert.NotEmpty(arrested);
+        Assert.DoesNotContain(arrested, c => c.FamilyViolence == true
+                                             || FamilyViolenceCall.IsFamilyViolence(new StatuteSection(c.State, c.StatuteCode, c.StatuteCitation)));
     }
 
     [Fact]
