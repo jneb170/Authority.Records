@@ -1420,6 +1420,13 @@ public static class ConfigurationKeys
     public const string DefaultAutoLinkNamesOnDefinitiveIdentifier = "Off";
 
     /// <summary>
+    /// Whether the family violence section asks for a lethality assessment of each victim (post-MVP item 7): <c>On</c> or <c>Off</c>
+    /// (default). An agency's own practice: no law on file asks for one.
+    /// </summary>
+    public const string FamilyViolenceLethality = "FamilyViolenceLethality";
+    public const string DefaultFamilyViolenceLethality = "Off";
+
+    /// <summary>
     /// Whether an arrest closes only when it is marked final, and an incident only when its arrests are closed: <c>On</c> or
     /// <c>Off</c> (default).
     /// </summary>

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -15,15 +16,18 @@ namespace Modules.Records.Application.Incidents;
 public static class IncidentReportReadiness
 {
     public static async Task<IReadOnlyList<string>> GetRequiredAsync(
-        IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
-    {
-        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        return IncidentReportRequirements.FromSetting(settings.Effective(ConfigurationKeys.IncidentRequiredFields));
-    }
+        IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
+        RequiredBy(await AgencySettings.ReadAsync(db, agencyId, cancellationToken));
 
-    public static async Task<IncidentReportFacts> GetFactsAsync(
+    private static IReadOnlyList<string> RequiredBy(AgencySettings settings) =>
+        IncidentReportRequirements.FromSetting(settings.Effective(ConfigurationKeys.IncidentRequiredFields));
+
+    private static async Task<(IReadOnlyList<string> Required, IncidentReportFacts Facts)> ReadAsync(
         IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
+        var settings = await AgencySettings.ReadAsync(db, incident.AgencyId, cancellationToken);
+        var required = RequiredBy(settings);
+
         // Narratives are soft deleted, and the query filter hides deleted ones from the join.
         var writtenNarratives = await (
                 from link in db.NarrativeLinks.AsNoTracking()
@@ -36,19 +40,21 @@ public static class IncidentReportReadiness
             .AsNoTracking()
             .CountAsync(l => l.IncidentId == incident.Id, cancellationToken);
 
-        return new IncidentReportFacts(
+        return (required, new IncidentReportFacts(
             HasOccurredOn: incident.OccurredOn.HasValue,
             HasLocation: incident.LocationId.HasValue,
             HasDescription: !string.IsNullOrWhiteSpace(incident.Description),
             WrittenNarrativeCount: writtenNarratives.Count(c => !string.IsNullOrWhiteSpace(c)),
-            ChargeCount: chargeCount);
+            ChargeCount: chargeCount,
+            // Read only for an agency that asks for it: the section is a record of its own.
+            FamilyViolenceIncomplete: required.Contains(IncidentReportRequirements.FamilyViolence)
+                && await FamilyViolenceSections.IsIncompleteAsync(db, incident, settings, cancellationToken)));
     }
 
     public static async Task<IReadOnlyList<string>> GetMissingAsync(
         IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
-        var required = await GetRequiredAsync(db, incident.AgencyId, cancellationToken);
-        var facts = await GetFactsAsync(db, incident, cancellationToken);
+        var (required, facts) = await ReadAsync(db, incident, cancellationToken);
         return IncidentReportRequirements.Missing(required, facts);
     }
 
@@ -56,8 +62,7 @@ public static class IncidentReportReadiness
     public static async Task EnsureCompleteAsync(
         IApplicationDbContext db, Incident incident, string action, CancellationToken cancellationToken)
     {
-        var required = await GetRequiredAsync(db, incident.AgencyId, cancellationToken);
-        var facts = await GetFactsAsync(db, incident, cancellationToken);
+        var (required, facts) = await ReadAsync(db, incident, cancellationToken);
         IncidentReportRequirements.EnsureComplete(required, facts, action);
     }
 }

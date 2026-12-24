@@ -216,6 +216,8 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
 
         // Texas DPS NIBRS addendum (roadmap 1.2): the family violence override and Segment 9 lines.
         builder.Property(x => x.TexasFamilyViolenceOverride);
+        // The answer of the family violence section (post-MVP item 7); the rest of it is a table of its own.
+        builder.Property(x => x.FamilyViolenceAnswer).HasMaxLength(FamilyViolenceAnswers.MaxLength);
         // The drug types reported first past three drug entries: up to two DE 20 codes joined with a comma (roadmap 1.10N, D7).
         builder.Property(x => x.NibrsDrugPriority).HasMaxLength(3);
         builder.OwnsMany(x => x.TexasSexOffenses, t =>
