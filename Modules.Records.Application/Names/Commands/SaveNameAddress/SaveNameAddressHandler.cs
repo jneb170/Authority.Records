@@ -30,6 +30,7 @@ public sealed class SaveNameAddressHandler : IRequestHandler<SaveNameAddressComm
     public async Task<Guid> Handle(SaveNameAddressCommand request, CancellationToken cancellationToken)
     {
         var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.Address, cancellationToken);
+        request = request with { ItemId = await NameProfileRules.OpenItemAsync(_dbContext, name, NameProfileItemKinds.Address, request.ItemId, cancellationToken) };
         var existing = name.Addresses.FirstOrDefault(i => i.Id == request.ItemId);
         NameProfileRules.EnsureItemOnName(request.ItemId, existing, NameProfileItemKinds.Address);
         // A location the name already has at an address is kept without location.read (1.25 PR 12a).

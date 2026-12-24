@@ -178,10 +178,10 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
             return copy;
         if (shown is null)
         {
-            var (hidesAddress, hidesPhone) = (screen.HidesAddress(null, s.Address), screen.HidesPhone(s.Phone));
-            return !hidesAddress && !hidesPhone ? s : s with
+            var hidesPhone = screen.HidesPhone(s.Phone);
+            return s with
             {
-                Address = hidesAddress ? null : s.Address,
+                Address = screen.Address(s.Address),
                 Phone = hidesPhone ? null : s.Phone,
                 PhoneExtension = hidesPhone ? null : s.PhoneExtension,
             };

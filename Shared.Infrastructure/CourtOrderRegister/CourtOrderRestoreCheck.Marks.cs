@@ -29,7 +29,8 @@ public sealed partial class CourtOrderRestoreCheck
     private sealed record MarkedOrder(
         CourtOrderJournalEntry Of, IReadOnlyList<CourtOrderJournaled> Lines, CourtOrderJournaled? Lift, bool IsWhole, bool IsLiftInDoubt)
     {
-        public DateTime CarriedOutAtUtc => Lines.Max(e => e.CompletedAtUtc ?? e.Entry!.WrittenAtUtc);
+        /// <summary>When its marks were put on; of an order that had none to put on, when it was lifted: the journal has no other time of it.</summary>
+        public DateTime CarriedOutAtUtc => (Lines.Count > 0 ? Lines : [Lift!]).Max(e => e.CompletedAtUtc ?? e.Entry!.WrittenAtUtc);
     }
 
     /// <summary>
@@ -116,8 +117,9 @@ public sealed partial class CourtOrderRestoreCheck
         if (order is { IsLifted: true } || (order is null && there.Count == 0))
             return (false, false);
         var isCarriedOut = order is { CarriedOutAtUtc: not null };
-        // By a lift alone no order is written: which records it was of is what the lines say, or the register.
-        var isWhole = marked.IsWhole && (isCarriedOut || lines.Count > 0);
+        // By a lift alone no order is written: which records it was of is what the lines say, or the register. That can be none, where all the
+        // order reached was handled by hand.
+        var isWhole = marked.IsWhole && (isCarriedOut || lines.Count > 0 || order is { ScopeLines.Count: 0 });
         // The register has the order as it was carried out, or can be given it: by all of what the journal says, and not by a part.
         var stands = isCarriedOut || isWhole;
 

@@ -740,6 +740,7 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
             ("author of the juvenile report", UserA, AgencyA, Officer),
             ("officer on the juvenile report's access list", granted, AgencyA, Officer),
             ("officer with restricted.sensitive", Guid.NewGuid(), AgencyA, Officer.Append(Permissions.RestrictedSensitive).ToHashSet()),
+            ("custodian of records", Guid.NewGuid(), AgencyA, Officer.Append(Permissions.RestrictedSealed).ToHashSet()),
             ("reader of incidents only", Guid.NewGuid(), AgencyA, new HashSet<string> { Permissions.IncidentRead }),
             ("officer of the other agency", Guid.NewGuid(), AgencyB, Officer),
         };
@@ -784,8 +785,8 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
             Assert.Equal(reader.Who is "supervisor with restricted.juvenile" or "author of the juvenile report" or "officer on the juvenile report's access list",
                 counted.Contains(juvenileIncident));
             Assert.Equal(reader.Agency == AgencyB, counted.Contains(otherAgencyIncident));
-            // Sealed: for no permission, only for those who took part (its author, UserA).
-            Assert.Equal(reader.Agency == AgencyA && reader.User == UserA, counted.Contains(sealedIncident));
+            // Sealed: for the custodian alone, and not for its author, UserA (3.3 D18).
+            Assert.Equal(reader.Who is "custodian of records", counted.Contains(sealedIncident));
             Assert.Equal(reader.Agency == AgencyA, counted.Contains(agency.IncidentId));
             // Sensitive is for its holders and those who took part (the arrest's author, UserA); Internal only for those
             // who took part.

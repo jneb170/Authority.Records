@@ -43,9 +43,10 @@ internal static class ReportFactBuilder
     /// <remarks>
     /// 2: the offense rows' weapon and criminal activity codes (1.28, the spec's Review, PR 3 item 17). 3: the hundred block of a
     /// location whose street number was typed into its street name (1.21 PR 9, the spec's Review, PR 3 item 12). 4: an incident
-    /// with no occurred time counts on the date it was reported, before the date it was entered (post-MVP item 2).
+    /// with no occurred time counts on the date it was reported, before the date it was entered (post-MVP item 2). 5: an
+    /// intersection's masked location is its two streets (1.12 PR 2, D24).
     /// </remarks>
-    public const int Version = 4;
+    public const int Version = 5;
 
     /// <summary>Builds the rows of one record of <paramref name="recordType"/> (one of <see cref="ReportFactRecordTypes.Records"/>).</summary>
     /// <returns>Whether anything was written.</returns>
@@ -790,12 +791,20 @@ internal static class ReportFactBuilder
                 return Nowhere;
             var location = await db.Locations.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
                 .Where(l => l.Id == id)
-                .Select(l => new { l.Zip, l.City, l.StreetNumber, l.PreDirectionId, l.StreetAddress, l.StreetTypeId, l.PostDirectionId })
+                .Select(l => new
+                {
+                    l.Zip, l.City, l.StreetNumber, l.PreDirectionId, l.StreetAddress, l.StreetTypeId, l.PostDirectionId,
+                    l.CrossPreDirectionId, l.CrossStreetName, l.CrossStreetTypeId, l.CrossPostDirectionId,
+                })
                 .FirstOrDefaultAsync(cancellationToken);
             if (location is null)
                 return Nowhere;
 
-            var labelIds = new[] { location.PreDirectionId, location.StreetTypeId, location.PostDirectionId }
+            var labelIds = new[]
+                {
+                    location.PreDirectionId, location.StreetTypeId, location.PostDirectionId,
+                    location.CrossPreDirectionId, location.CrossStreetTypeId, location.CrossPostDirectionId,
+                }
                 .OfType<Guid>()
                 .Distinct()
                 .ToList();
@@ -806,12 +815,17 @@ internal static class ReportFactBuilder
                     .ToDictionaryAsync(p => p.Id, p => p.Label, cancellationToken);
             string? Label(Guid? labelId) => labelId is { } l && labels.TryGetValue(l, out var label) ? label : null;
 
+            // Street parts only: a place known by its name, its description or its coordinates has no masked location (1.12, D24).
             return new FactPlace(
                 AreaKeys.Zip(location.Zip),
                 AreaKeys.City(location.City),
-                Domain.Common.HundredBlock.Mask(
-                    location.StreetNumber, Label(location.PreDirectionId), location.StreetAddress,
-                    Label(location.StreetTypeId), Label(location.PostDirectionId)));
+                location.CrossStreetName is { } cross
+                    ? Domain.Common.HundredBlock.MaskIntersection(
+                        (Label(location.PreDirectionId), location.StreetAddress, Label(location.StreetTypeId), Label(location.PostDirectionId)),
+                        (Label(location.CrossPreDirectionId), cross, Label(location.CrossStreetTypeId), Label(location.CrossPostDirectionId)))
+                    : Domain.Common.HundredBlock.Mask(
+                        location.StreetNumber, Label(location.PreDirectionId), location.StreetAddress,
+                        Label(location.StreetTypeId), Label(location.PostDirectionId)));
         }
     }
 

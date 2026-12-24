@@ -102,6 +102,28 @@ public sealed class PostgresNarrativeTemplateLayerTests : IDisposable
         Assert.Equal(1, await RowsAsync());
     }
 
+    [PostgresFact]
+    public async Task Two_deletes_of_what_somebody_left_at_once_delete_it_and_record_it_once()
+    {
+        await StoredAsync(NarrativeTemplateOwner.User(Me), "One");
+        await StoredAsync(NarrativeTemplateOwner.User(Me), "Two");
+        await StoredAsync(NarrativeTemplateOwner.User(Guid.NewGuid()), "Somebody else's");
+
+        var refused = await Assert.ThrowsAsync<RecordVersionConflictException>(
+            () => RaceAsync(context => Own(context).DeleteAllAsync(Me, default), async () =>
+            {
+                await using var rival = Database.CreateAppContext();
+                await Own(rival).DeleteAllAsync(Me, default);
+            }));
+
+        Assert.Equal(PeoplesOwnTemplates.ChangedMeanwhile, refused.Message);
+        await using var after = Database.CreateAppContext();
+        Assert.Equal("Somebody else's", (await after.LayerNarrativeTemplates.SingleAsync()).Name);
+        Assert.Equal(1, await RowsAsync());
+
+        PeoplesOwnTemplates Own(AppDbContext context) => new(context, Tenant, new DefaultRoles(), new PlainTokenizer());
+    }
+
     private LayerNarrativeTemplate Layered(NarrativeTemplateOwner owner, string name) =>
         new(Database.TenantId, owner, NarrativeTemplateContent.Of(name, [], Prompt), DateTime.UtcNow);
 

@@ -76,6 +76,7 @@ public sealed class SaveNameOrganizationContactHandler : IRequestHandler<SaveNam
     {
         var name = await NameProfileRules.LoadAsync(
             _dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.OrganizationContact, cancellationToken);
+        request = request with { ItemId = await NameProfileRules.OpenItemAsync(_dbContext, name, NameProfileItemKinds.OrganizationContact, request.ItemId, cancellationToken) };
         var item = name.OrganizationContacts.FirstOrDefault(i => i.Id == request.ItemId);
         NameProfileRules.EnsureItemOnName(request.ItemId, item, NameProfileItemKinds.OrganizationContact);
         // A row a person merge left naming the merged record shows as the record it was merged into (D14): choosing that

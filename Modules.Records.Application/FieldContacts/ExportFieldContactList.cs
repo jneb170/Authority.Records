@@ -86,6 +86,7 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
         private readonly ExportPseudonyms _pseudonyms = new(db);
         private Dictionary<Guid, FieldContactPerson> _people = [];
         private Dictionary<Guid, Guid?> _places = [];
+        private Func<Guid?, string, PrintedPlace> _placeOf = (_, text) => new PrintedPlace(text);
         private HashSet<Guid> _juveniles = [];
 
         public async Task LoadAsync(IReadOnlyList<FieldContactListItemDto> rows, CancellationToken cancellationToken)
@@ -97,6 +98,7 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
             _people = await contacts.SelectMany(c => c.Persons, (c, p) => p).Where(p => p.Sequence == 1)
                 .ToDictionaryAsync(p => p.FieldContactId, cancellationToken);
             _places = await contacts.Select(c => new { c.Id, c.LocationId }).ToDictionaryAsync(c => c.Id, c => c.LocationId, cancellationToken);
+            _placeOf = await PrintedPlace.ReaderAsync(db, _places.Values, cancellationToken);
             await _pseudonyms.LoadForContactsAsync(ids, cancellationToken);
             await _names.LoadAsync(_people.Values.Select(p => p.NameId), [], cancellationToken);
             _juveniles = (await db.RestrictedRecords
@@ -126,8 +128,8 @@ public sealed class ExportFieldContactListHandler(ISender sender, IApplicationDb
 
         /// <summary>As <see cref="PersonCell"/>: a contact hidden from the caller since its row was read has its place withheld.</summary>
         public string? PlaceCell(FieldContactListItemDto row) =>
-            row.Place is { } place && (!_places.TryGetValue(row.Id, out var at) || _pseudonyms.For(row.Id).IsVictimAddress(at, place))
-                ? PseudonymSubstitution.WithheldCell
-                : row.Place;
+            row.Place is not { } place ? null
+            : !_places.TryGetValue(row.Id, out var at) ? PseudonymSubstitution.WithheldCell
+            : _pseudonyms.For(row.Id).PlaceCell(at, _placeOf(at, place));
     }
 }

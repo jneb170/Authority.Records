@@ -102,6 +102,8 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         if (chargeStatute is { IsStateStatute: true })
             (sourceIsState, sourceIsLocal) = (true, false);
 
+        var (street, cityState) = Modules.Records.Application.Locations.LocationAddressFormatter.StreetAndCity(name?.PrimaryAddress?.Address);
+
         return new CitationTexasPrintModel
         {
             RecordNumber = recordNumber,
@@ -130,8 +132,8 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
             Initial = string.IsNullOrWhiteSpace(name?.MiddleName) ? string.Empty : name!.MiddleName![0].ToString(),
             FullName = DisplayFullName(citation),
 
-            AddressStreet = CompactAddress(name?.PrimaryAddress?.Address, includeStreet: true),
-            CityState = CompactAddress(name?.PrimaryAddress?.Address, includeStreet: false),
+            AddressStreet = street,
+            CityState = cityState,
             Age = AgeDisplay(name?.DateOfBirth, citation.IssueDate),
             BirthDate = DateOnlyDisplay(name?.DateOfBirth),
             Race = RaceDisplay(notices.RaceOrEthnicityCategory, raceCode, raceLabel, ethnicityCode),
@@ -437,24 +439,6 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         return code;
     }
 
-    private static string CompactAddress(string? address, bool includeStreet)
-    {
-        if (string.IsNullOrWhiteSpace(address))
-            return string.Empty;
-
-        var parts = address.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0)
-            return address;
-
-        if (includeStreet)
-            return parts[0];
-
-        if (parts.Length == 1)
-            return parts[0];
-
-        return string.Join(", ", parts.Skip(1));
-    }
-
     // B-7: age is the defendant's age at the time of the offense (issue date), not the print date —
     // otherwise a reprint months later shows a different age than the citation was issued with.
     private static string AgeDisplay(DateTime? dob, DateTime issueDate)
@@ -557,12 +541,17 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
     /// </summary>
     internal static string FormatLocation(LocationDto location)
     {
+        // A place that is not found by its street (roadmap 1.12) is named or described first, unless its address already says it.
+        var place = Modules.Records.Application.Locations.LocationAddressFormatter.PlaceText(location);
         if (!string.IsNullOrWhiteSpace(location.Address))
-            return TrimCountry(location.Address.Trim());
+        {
+            var address = TrimCountry(location.Address.Trim());
+            return place is null || address.StartsWith(place, StringComparison.OrdinalIgnoreCase) ? address : $"{place}, {address}";
+        }
 
         var street = Modules.Records.Application.Locations.LocationAddressFormatter.StreetLine(location); // #135
         if (!string.IsNullOrWhiteSpace(location.AptSuite))
-            street = $"{street} {location.AptSuite.Trim()}".Trim();
+            street = $"{street} {Modules.Records.Application.Locations.LocationAddressFormatter.Unit(location.UnitType, location.AptSuite)}".Trim();
 
         return string.Join(", ", new[] { street, location.City }.Where(p => !string.IsNullOrWhiteSpace(p)));
     }

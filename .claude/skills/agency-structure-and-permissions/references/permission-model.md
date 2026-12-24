@@ -47,6 +47,7 @@ extend it in the same change that adds a feature.
 | `evidence.read`, `evidence.intake`, `evidence.custody`, `evidence.approve-disposition`, `evidence.hold`, `evidence.audit`, `evidence.manage` | As built by roadmap 1.11 (D23): the custodian (`custody`) requests and carries out a disposition, a second person approves it (`approve-disposition`), and the aggregate refuses an approver who handled the item; custody, approval and holds are restricted access |
 | `restricted.juvenile`, `restricted.sensitive`, `restricted.internal` | Access to records carrying that restriction; see below |
 | `restricted.nondisclosure` | As built by roadmap 1.20 PR 6a: access to a record under an order of nondisclosure, only in an agency whose `NondisclosureAccess` is `PermissionOnly` |
+| `restricted.sealed` | As built by roadmap 1.20 PR 7a: access to a record a court sealed; held by the "Custodian of records" role alone, which no agency can change |
 | `record.restrict`, `record.unrestrict` | Apply or lift a restriction |
 | `record.seal`, `record.expunge` | Carry out a court order |
 | `release.prepare`, `release.approve` | Redact and release to the public |
@@ -111,7 +112,7 @@ not qualify, on top of ordinary permissions.
 | Juvenile | Records where a child is a suspect or arrestee, and the child's master record entries arising from them | Holders of `restricted.juvenile`, plus the author and assigned investigator | Automatically, from the person's age at the event and role. Legal basis and the Texas separation rules are in `texas-arrest-to-court` and `modern-policing-practices` |
 | Sensitive | Sexual assault, trafficking, cases with protected victims, cases involving officials or employees as victims or witnesses, active covert work | Named users and units on the record's access list, plus holders of `restricted.sensitive` | Manually by the author or a supervisor, or by default from the offense type or the owning unit |
 | Internal | Internal affairs and employee investigations | Only the access list. Not agency admins | By the owning unit's default |
-| Sealed | A court has ordered non-disclosure or sealing | Holders of `record.seal`, for the purposes the order allows | By records staff from the order |
+| Sealed | A court has ordered the record sealed | The custodian of records alone (`restricted.sealed`): not the author, the investigator, an access list or an administrator | By records staff from the order |
 | Expunged | A court has ordered expunction | Nobody; the record and its index entries are removed or de-identified as the order requires | By records staff; see `modern-policing-practices` before designing this, because expunction is destruction, not hiding |
 
 Design rules:

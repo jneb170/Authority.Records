@@ -61,10 +61,14 @@ public sealed class AgencyRoleNamesTests
         Assert.Equal("Deputy", AgencyRoleNames.NameShown(RoleNames.Officer, row));
     }
 
+    /// <summary>The agency roles there were then. A default role added since has none: no row of it was saved before.</summary>
+    private static readonly string[] RolesThen = [.. RoleNames.Agency.Except([RoleNames.CustodianOfRecords])];
+
     [Fact]
-    public void The_defaults_as_roles_became_data_are_frozen_for_every_agency_role_and_read_as_grants()
+    public void The_defaults_as_roles_became_data_are_frozen_for_every_agency_role_of_then_and_read_as_grants()
     {
-        foreach (var role in RoleNames.Agency)
+        Assert.Empty(RolePermissions.AsOfRoleEditor(RoleNames.CustodianOfRecords));
+        foreach (var role in RolesThen)
         {
             var frozen = RolePermissions.AsOfRoleEditor(role);
             Assert.NotEmpty(frozen);
@@ -83,7 +87,7 @@ public sealed class AgencyRoleNamesTests
     {
         // Pinned (R9): each default role's grants as stored when 1.3R PR 3a shipped, which a row saved before then is read
         // against. They never change: a release that changes a default leaves these as they are.
-        var counts = RoleNames.Agency.ToDictionary(r => r, r => RolePermissions.AsOfRoleEditor(r).Count);
+        var counts = RolesThen.ToDictionary(r => r, r => RolePermissions.AsOfRoleEditor(r).Count);
         Assert.Equal(new Dictionary<string, int>
         {
             [RoleNames.Admin] = 74, [RoleNames.Command] = 29, [RoleNames.Supervisor] = 66, [RoleNames.Officer] = 29,
@@ -91,7 +95,7 @@ public sealed class AgencyRoleNamesTests
             [RoleNames.Records] = 52, [RoleNames.RecordsSupervisor] = 59, [RoleNames.EvidenceTechnician] = 20,
             [RoleNames.InternalAffairs] = 21, [RoleNames.Analyst] = 18, [RoleNames.Auditor] = 5,
         }, counts);
-        var text = string.Concat(RoleNames.Agency.Select(r =>
+        var text = string.Concat(RolesThen.Select(r =>
             $"{r}:{string.Join(' ', RolePermissions.AsOfRoleEditor(r).Order(StringComparer.Ordinal))}\n"));
         var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
         Assert.Equal("6b8e31e7fbd5eee7ca449a235318a9f6995a13ed98d41ed4699520c1d7ea8b93", hash);

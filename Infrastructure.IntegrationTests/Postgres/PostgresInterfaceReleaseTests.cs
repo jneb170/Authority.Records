@@ -65,8 +65,8 @@ public sealed class PostgresInterfaceReleaseTests : InterfaceReleaseHarness
         Assert.Equal(child, Assert.Single((await Send(new GetInterfaceLedgerPageQuery(connection.Id, InterfaceLedgerOutcome.Withheld,
             InterfaceWithheldReason.AboutAChild, today, today))).Items).RecordId);
 
-        // Who carries no order out: the sealed record's line without its number, and it is in no count.
-        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut, Permissions.CourtOrderRead]).ToHashSet());
+        // Who opens no sealed record: its line without its number, and it is in no count.
+        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut, Permissions.CourtOrderRead, Permissions.RestrictedSealed]).ToHashSet());
         ActAs(UserB, AgencyA);
         Assert.Equal((1, 1), ((await Send(asked)).Sent, (await Send(asked)).Withheld));
         var lines = (await Send(new GetInterfaceLedgerPageQuery())).Items;

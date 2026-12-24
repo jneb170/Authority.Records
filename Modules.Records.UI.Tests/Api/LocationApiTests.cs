@@ -83,6 +83,95 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal("Plano", unchanged.GetProperty("city").GetString());
     }
 
+    // ---- The kinds (roadmap 1.12, D9) ----
+
+    [Fact]
+    public async Task ABodyThatSaysItsKind_CreatesAndSavesTheWholeLocation()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var park = Unique("Haggard Park");
+
+        var created = await client.PostAsync("/api/v1/locations", new
+        {
+            kind = "NamedPlace", city = "Plano", placeNames = new[] { park, "Old City Park" }, county = "Collin", premiseTypeCode = "18", floors = 0,
+        });
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var location = await created.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        var id = location.GetProperty("id").GetGuid();
+        Assert.Equal(("NamedPlace", "Unverified", park, park),
+            (location.GetProperty("kind").GetString(), location.GetProperty("verificationStatus").GetString(),
+             location.GetProperty("commonPlaceName").GetString(), location.GetProperty("streetLine").GetString()));
+        Assert.Equal([park, "Old City Park"], location.GetProperty("placeNames").EnumerateArray().Select(n => n.GetString()));
+        Assert.Equal(("Collin", "18", 0),
+            (location.GetProperty("county").GetString(), location.GetProperty("premiseTypeCode").GetString(), location.GetProperty("floors").GetInt32()));
+
+        // What the body leaves out is cleared.
+        var saved = await client.SaveAsync($"/api/v1/locations/{id}", new { kind = "Intersection", streetAddress = "15th", crossStreetName = "K", city = "Plano" });
+        Assert.True(saved.StatusCode == HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+        var corner = await saved.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(("Intersection", "15th & K", "K"),
+            (corner.GetProperty("kind").GetString(), corner.GetProperty("streetLine").GetString(), corner.GetProperty("crossStreetName").GetString()));
+        Assert.Empty(corner.GetProperty("placeNames").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, corner.GetProperty("county").ValueKind);
+    }
+
+    /// <summary>The React form until 1.12 PR 8, and any client that has not learned the kinds: what it does not send it cannot clear.</summary>
+    [Fact]
+    public async Task ABodyWithoutAKind_LeavesTheNewFieldsAsTheyAre_AndIsRefusedForAnotherKind()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var street = Unique("Maple");
+        var created = await client.PostAsync("/api/v1/locations", new
+        {
+            kind = "Address", streetNumber = "4521", streetAddress = street, city = "Plano", county = "Collin", unitType = "STE", aptSuite = "400",
+        });
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("id").GetGuid();
+
+        var saved = await client.SaveAsync($"/api/v1/locations/{id}", new { streetNumber = "4523", streetAddress = street, city = "Plano", aptSuite = "400" });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var read = await saved.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(("4523", "Collin", "STE"),
+            (read.GetProperty("streetNumber").GetString(), read.GetProperty("county").GetString(), read.GetProperty("unitType").GetString()));
+
+        // A new field alone would be dropped, so the save says what it needs instead.
+        var dropped = await Problem.ReadAsync(
+            await client.SaveAsync($"/api/v1/locations/{id}", new { streetAddress = street, city = "Plano", county = "Denton" }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(dropped));
+        Assert.True(dropped.GetProperty("errors").TryGetProperty("Kind", out _), dropped.GetRawText());
+
+        Assert.Equal(HttpStatusCode.OK, (await client.SaveAsync($"/api/v1/locations/{id}",
+            new { kind = "DescribedPlace", city = "Plano", placeDescription = "Behind the grain elevator" })).StatusCode);
+        var refused = await Problem.ReadAsync(
+            await client.SaveAsync($"/api/v1/locations/{id}", new { streetAddress = street, city = "Plano" }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("location.kind-not-address", Problem.Code(refused));
+    }
+
+    [Fact]
+    public async Task AKindThatLacksWhatItNeeds_Returns400NamingTheField()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var id = await CreateLocationAsync(client, Unique("Elm"));
+        foreach (var (body, field) in new (object, string)[]
+                 {
+                     (new { kind = "Intersection", streetAddress = "15th", city = "Plano" }, "CrossStreetName"),
+                     (new { kind = "NamedPlace", city = "Plano" }, "PlaceNames"),
+                     (new { kind = "DescribedPlace", city = "Plano" }, "PlaceDescription"),
+                     (new { kind = "CoordinatesOnly", coordinates = "95,10" }, "Coordinates"),
+                     (new { kind = "Corner", streetAddress = "15th", city = "Plano" }, "Kind"),
+                 })
+        {
+            foreach (var response in new[] { await client.PostAsync("/api/v1/locations", body), await client.SaveAsync($"/api/v1/locations/{id}", body) })
+            {
+                var problem = await Problem.ReadAsync(response, HttpStatusCode.BadRequest);
+                Assert.Equal("validation", Problem.Code(problem));
+                Assert.Equal([field], problem.GetProperty("errors").EnumerateObject().Select(e => e.Name));
+            }
+        }
+    }
+
     [Fact]
     public async Task Locations_AreSharedAcrossTheJurisdictionsAgencies_ButNotWithAnotherJurisdiction()
     {

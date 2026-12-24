@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Locations;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Domain.Common;
 
@@ -209,7 +212,7 @@ internal sealed class PrintPseudonyms
         var victimLocations = victimPeople.Select(p => names.GetValueOrDefault(p)).OfType<ReleaseDecideReads.NameFacts>()
             .SelectMany(n => n.AddressLocationIds).Distinct().ToList();
         var streetOf = (await ReleaseDecideReads.StreetLinesAsync(db, access, victimLocations, cancellationToken))
-            .ToDictionary(x => x.Id, x => x.StreetLine);
+            .ToLookup(x => x.Id, x => x.StreetLine);
 
         // The vehicles that would say who they are: under every name record that stands for each of them, a duplicate nobody has merged too.
         var recordsOf = survivorOf.Where(x => victimPeople.Contains(x.Value)).Select(x => (x.Key, x.Value))
@@ -346,16 +349,17 @@ internal sealed class PrintPseudonyms
                     foreach (var location in name.AddressLocationIds)
                     {
                         locations.Add(location);
-                        if (streetOf.TryGetValue(location, out var street))
+                        foreach (var street in streetOf[location])
                             Street(street);
                     }
                 }
                 foreach (var copy in copies.Where(x => x.IncidentId == incident.Key && x.NameId is { } id && Person(id) == person))
                 {
                     Phone(copy.Phone);
-                    // The street part of the address the report or contact copied ("4418 Larkspur Ln, Austin, TX" → "4418 Larkspur Ln").
-                    if (StreetPart(copy.Address) is { } street)
-                        Street(street);
+                    // The street of the address the report or contact copied ("4418 Larkspur Ln, Austin, TX" → "4418 Larkspur Ln"), and
+                    // the name or description it leads with where it has one.
+                    foreach (var line in AddressLines.Of(copy.Address))
+                        Street(line);
                 }
                 foreach (var (_, copy, _) in onRecords[incident.Key].Where(r => r.NameId is { } id && Person(id) == person))
                     foreach (var phone in copy?.Phones ?? [])
@@ -555,10 +559,6 @@ internal sealed class PrintPseudonyms
             ? null
             : $"{last.Trim()}, {string.Join(' ', new[] { first, middle }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()))}";
 
-    /// <summary>The street part of an address as a report copied it ("4418 Larkspur Ln, Austin, TX" → "4418 Larkspur Ln").</summary>
-    internal static string? StreetPart(string? address) =>
-        address?.Split(',')[0].Trim() is { Length: > 0 } street ? street : null;
-
     /// <summary>A street line in one form for comparing: upper case, single spaces, no full stops or commas.</summary>
     internal static string NormaliseStreet(string street) =>
         string.Join(' ', street.ToUpperInvariant().Split([' ', '\t', '.', ','], StringSplitOptions.RemoveEmptyEntries));
@@ -587,6 +587,40 @@ internal sealed class PrintPseudonyms
         string.IsNullOrWhiteSpace(last) || string.IsNullOrWhiteSpace(first)
             ? null
             : string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
+}
+
+/// <summary>A record's location as an output prints it.</summary>
+/// <param name="Typed">The place's name or description it leads with, which somebody typed and which can name a person (roadmap 1.12).</param>
+/// <param name="OneLine">
+/// The one-line address of a place that is not found by its street. The text leaves it out, but it can be the only part of the
+/// record that gives the street, and so says whose home the place is.
+/// </param>
+internal readonly record struct PrintedPlace(string Text, string? Typed = null, string? OneLine = null)
+{
+    public static PrintedPlace Of(LocationDto location) =>
+        new(LocationAddressFormatter.ShortAddress(location), TypedOf(location.Kind, location.CommonPlaceName, location.PlaceDescription),
+            OneLineOf(location.Kind, location.Address));
+
+    private static string? TypedOf(string kind, string? placeName, string? description) =>
+        LocationAddressFormatter.PlaceText(kind, placeName, description, coordinates: null);
+
+    private static string? OneLineOf(string kind, string? address) => kind == LocationKinds.Address ? null : address;
+
+    /// <summary>How to print the locations whose text an output's rows hold without saying what kind of place each is.</summary>
+    public static async Task<Func<Guid?, string, PrintedPlace>> ReaderAsync(
+        IApplicationDbContext db, IEnumerable<Guid?> locationIds, CancellationToken cancellationToken)
+    {
+        var ids = locationIds.OfType<Guid>().Distinct().ToList();
+        var places = ids.Count == 0
+            ? []
+            : await db.Locations.AsNoTracking().ReadToDecide(db.Access)
+                .Where(l => ids.Contains(l.Id) && l.Kind != LocationKinds.Address)
+                .Select(l => new { l.Id, l.Kind, l.Address, l.CommonPlaceName, l.PlaceDescription })
+                .ToDictionaryAsync(l => l.Id, l => (Typed: TypedOf(l.Kind, l.CommonPlaceName, l.PlaceDescription), l.Address), cancellationToken);
+        return (id, text) => id is { } known && places.TryGetValue(known, out var place)
+            ? new PrintedPlace(text, place.Typed, place.Address)
+            : new PrintedPlace(text);
+    }
 }
 
 /// <summary>
@@ -657,14 +691,56 @@ internal sealed class PseudonymSubstitution
     public IEnumerable<PrintPseudonyms.Victim> Victims => _victims.Values;
 
     /// <summary>
-    /// The location or address is one recorded for a victim here (by location record, or by its street line): a print
-    /// withholds it, even as the incident's or the arrest's location or as someone else's address.
+    /// The location or address is one recorded for a victim here (by location record, or by its street line or the name or
+    /// description it leads with): a print withholds it, even as the incident's or the arrest's location or as someone
+    /// else's address.
     /// </summary>
-    public bool IsVictimAddress(Guid? locationId, string? address) =>
-        _victims.Count > 0
-        && ((locationId is { } id && _victims.Values.Any(v => v.LocationIds.Contains(id)))
-            || (PrintPseudonyms.StreetPart(address) is { } street
-                && _victims.Values.Any(v => v.Streets.Contains(PrintPseudonyms.NormaliseStreet(street)))));
+    public bool IsVictimAddress(Guid? locationId, string? address) => VictimsAtAddress(locationId, address).Count > 0;
+
+    /// <summary>
+    /// A record's location as an output prints it: withheld at a victim's address, and with the victims' names replaced in what
+    /// somebody typed about the place (roadmap 1.12: "Trailer behind Rhea Complainanta's house"). In the street and the city behind
+    /// that, a word of the name is theirs, as in <see cref="Address"/>. Null stays null.
+    /// </summary>
+    public string? PlaceCell(Guid? locationId, PrintedPlace? place) =>
+        IsVictimAddress(locationId, place?.Text) || IsVictimAddress(null, place?.OneLine)
+            ? WithheldCell
+            : place is { Typed: { } typed, Text: var text } && _terms.Count > 0 ? TypedPlace(text, typed) : place?.Text;
+
+    private string? TypedPlace(string text, string typed) => text.StartsWith(typed, StringComparison.Ordinal)
+        ? Text(typed) + AddressWithout(text[typed.Length..], _terms, _kept, FullNames(), plain: [(0, text.Length - typed.Length)])
+        : Text(text);
+
+    /// <summary>
+    /// As <see cref="PlaceCell"/>, for an address a report copied, which does not say what kind of place it was
+    /// (<see cref="Address"/>).
+    /// </summary>
+    public string? AddressCell(Guid? locationId, string? address) => IsVictimAddress(locationId, address) ? WithheldCell : Address(address);
+
+    /// <summary>
+    /// An address that is not a victim's, with what it tells of one replaced: their full name wherever it is, and as
+    /// <see cref="Text"/> except where the address is plainly a street, a unit or the city
+    /// (<see cref="AddressLines.PlainStretches"/>). There a word of the name is the street's ("12 Oak St"), and a pseudonym in its
+    /// place would say that the victim is called Oak.
+    /// </summary>
+    public string? Address(string? address) =>
+        address is null || _terms.Count == 0 ? address : AddressWithout(address, _terms, _kept, FullNames(), AddressLines.PlainStretches(address));
+
+    /// <summary>As <see cref="Address"/>, for the terms of one victim.</summary>
+    internal static string AddressWithout(PrintPseudonyms.Victim victim, string address) =>
+        AddressWithout(address, victim.Terms, victim.Kept, victim.FullNames, AddressLines.PlainStretches(address));
+
+    private static string AddressWithout(string address, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlyCollection<string> kept,
+        IReadOnlySet<string> fullNames, IReadOnlyList<(int Start, int End)> plain) =>
+        PseudonymText.Substitute(address, terms, kept, (term, start, end) =>
+            plain.FirstOrDefault(p => p.Start <= start && end <= p.End) is { End: > 0 } stretch
+            // A name, or the victim's own street without the number: "Larkspur Ln" in somebody else's "4521 Larkspur Ln". With its
+            // number it is the victim's wherever it stands ("4416-4418 Larkspur Ln").
+            && (term.IsExact
+                ? !fullNames.Contains(PrintPseudonyms.NameKey(term.Text))
+                : start != stretch.Start && !char.IsAsciiDigit(term.Text.TrimStart().FirstOrDefault())));
+
+    private HashSet<string> FullNames() => _victims.Values.SelectMany(v => v.FullNames).ToHashSet();
 
     /// <summary>The phone number is one recorded for a victim here (by its last seven digits).</summary>
     public bool IsVictimPhone(string? phone) => VictimsWithPhone(phone).Count > 0;
@@ -673,12 +749,14 @@ internal sealed class PseudonymSubstitution
     public IReadOnlyList<PrintPseudonyms.Victim> VictimsWithPhone(string? phone) =>
         _victims.Count == 0 || PrintPseudonyms.PhoneKey(phone) is not { } key ? [] : _victims.Values.Where(v => v.Phones.Contains(key)).ToList();
 
-    /// <summary>The victims here whose recorded address the location or street line is.</summary>
-    public IReadOnlyList<PrintPseudonyms.Victim> VictimsAtAddress(Guid? locationId, string? address) =>
-        _victims.Count == 0
-            ? []
-            : _victims.Values.Where(v => (locationId is { } id && v.LocationIds.Contains(id))
-                || (PrintPseudonyms.StreetPart(address) is { } street && v.Streets.Contains(PrintPseudonyms.NormaliseStreet(street)))).ToList();
+    /// <summary>The victims here whose recorded address the location or address is (<see cref="IsVictimAddress"/>).</summary>
+    public IReadOnlyList<PrintPseudonyms.Victim> VictimsAtAddress(Guid? locationId, string? address)
+    {
+        if (_victims.Count == 0)
+            return [];
+        var lines = AddressLines.Leads(address).Select(PrintPseudonyms.NormaliseStreet).ToHashSet(StringComparer.Ordinal);
+        return _victims.Values.Where(v => (locationId is { } id && v.LocationIds.Contains(id)) || v.Streets.Overlaps(lines)).ToList();
+    }
 
     /// <summary>
     /// The victims here whose vehicle it is, by its record or else by its plate or VIN (<see cref="VictimVehicles"/>): its record and

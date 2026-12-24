@@ -187,7 +187,11 @@ else
             _error = string.Join(" ", result.Errors.Select(e => e.Description));
         else
         {
-            _successMessage = $"Admin role removed from {_removeTarget.FullName}.";
+            // Only Super can clear what somebody with no home agency kept for themselves (roadmap 3.11, D32).
+            _successMessage = $"Admin role removed from {_removeTarget.FullName}."
+                + (_removeTarget.PrimaryAgencyId == Guid.Empty
+                    ? " If they kept narrative templates of their own, you can delete them under Former administrators in the menu."
+                    : "");
             await LoadAdminsAsync();
         }
         _removeTarget = null;

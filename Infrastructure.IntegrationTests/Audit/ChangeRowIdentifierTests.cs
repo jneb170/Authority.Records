@@ -8,6 +8,7 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
@@ -109,6 +110,7 @@ public sealed class ChangeRowIdentifierTests
         // The history of a place: who lives there is on the name.
         "LocationCreatedDomainEvent.StreetAddress", "LocationDetailsUpdatedDomainEvent.StreetNumber",
         "LocationDetailsUpdatedDomainEvent.StreetAddress", "LocationDetailsUpdatedDomainEvent.Address",
+        "LocationCreatedDomainEvent.CrossStreetName", "LocationDetailsUpdatedDomainEvent.CrossStreetName",
     ];
 
     [Theory]
@@ -166,6 +168,26 @@ public sealed class ChangeRowIdentifierTests
         Assert.Contains("CommonPlaceName", AuditLogEntryFactory.TypedTextProperties(typeof(LocationCreatedDomainEvent)));
         Assert.Contains("CommonPlaceName", AuditLogEntryFactory.TypedTextProperties(typeof(LocationDetailsUpdatedDomainEvent)));
         Assert.Contains("AptSuite", AuditLogEntryFactory.TypedTextProperties(typeof(LocationDetailsUpdatedDomainEvent)));
+        Assert.Contains("PlaceDescription", AuditLogEntryFactory.TypedTextProperties(typeof(LocationCreatedDomainEvent)));
+        Assert.Contains("PlaceDescription", AuditLogEntryFactory.TypedTextProperties(typeof(LocationDetailsUpdatedDomainEvent)));
+    }
+
+    /// <summary>Each of a location's names is typed text (roadmap 1.12, D6): an identifier in the third is masked as one in the first is.</summary>
+    [Fact]
+    public void Every_name_and_the_description_of_a_place_are_readable_but_masked()
+    {
+        var edit = new LocationDetailsUpdatedDomainEvent(
+            Guid.NewGuid(), null, null, "", null, null, "Plano", null, null, null, null, null,
+            CommonPlaceName: "Haggard Park", Comments: null, Address: null,
+            Kind: LocationKinds.NamedPlace,
+            PlaceDescription: "Tent of the man who gave 123-45-6789",
+            PlaceNames: ["Haggard Park", "Old City Park", "Call 512-555-0147"]);
+
+        var row = JsonDocument.Parse(AuditLogEntryFactory.Payload(edit)).RootElement;
+
+        Assert.Equal("Tent of the man who gave [SSN]", row.GetProperty("PlaceDescription").GetString());
+        Assert.Equal(["Haggard Park", "Old City Park", "Call [PHONE]"], row.GetProperty("PlaceNames").EnumerateArray().Select(n => n.GetString()));
+        Assert.Equal(LocationKinds.NamedPlace, row.GetProperty("Kind").GetString());
     }
 
     /// <summary>

@@ -46,15 +46,21 @@ using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
+using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
 using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMerges;
 using Modules.Records.Application.Names.Nicknames.Queries.GetNicknames;
+using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Application.Names.Queries.GetNameProfile;
+using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Names.Queries.FindNameMatches;
 using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.Narratives.Templates;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
@@ -664,7 +670,85 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             }
         }
 
-        output.WriteLine($"Audit logs: {runs} queries.");
+        // What former jurisdiction administrators left (roadmap 3.11 PR 13c): the accounts, then the counts of whoever writes no
+        // reports, this Super user among them.
+        await SendAsync(SuperEmail, new GetFormerAdministratorTemplatesQuery());
+        runs++;
+
+        output.WriteLine($"Audit logs and Super's list of former administrators: {runs} queries.");
+    }
+
+    /// <summary>
+    /// Roadmap 1.20 PR 7a (3.3 D18, D25): what a sealed arrest closes beside itself runs SQL of its own once one is sealed: the person's
+    /// details learned from it, the searches that no longer use them, and the audit log's filters, which leave its rows out.
+    /// </summary>
+    [PostgresFact]
+    public async Task WithASealedArrest_TheNameQueries_AndEachAuditFilter_Run_AndShowNothingOfIt()
+    {
+        using var client = await SignedInAsync(OfficerEmail);
+        var person = await CreateNameAsync(client, "Sealsweep");
+        var role = (await SendAsync(OfficerEmail, new GetPicklistItemsQuery(PicklistTypes.NameInvolvementRole))).First();
+        var openReport = await ApiRecords.CreateIncidentAsync(client);
+        await SendAsync(OfficerEmail, new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, openReport, person, role.Id));
+        var arrest = await ApiRecords.CreateArrestAsync(client, person);
+        // Somebody only an alias and a date of birth from the arrest make like them.
+        var like = await CreateNameAsync(client, "Sealalias", dateOfBirth: "1988-03-04");
+        var alias = await ReadAsync(db => db.Names.IgnoreQueryFilters().Where(n => n.Id == like).Select(n => n.LastOrBusinessName).SingleAsync());
+        await SendAsync(OfficerEmail, new SaveNameAliasCommand(person, null, null, alias, "Quinn", null, InvolvementOwnerTypes.Arrest, arrest));
+        await SendAsync(OfficerEmail, new SaveNameAdditionalDateOfBirthCommand(person, null, new DateTime(1988, 3, 4), InvolvementOwnerTypes.Arrest, arrest));
+        var number = await ReadAsync(db => db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrest).Select(a => a.RecordNumber).SingleAsync());
+        var personNumber = await ReadAsync(db => db.Names.IgnoreQueryFilters().Where(n => n.Id == person).Select(n => n.RecordNumber).SingleAsync());
+        var (_, jurisdictionId, agencyId) = await UserAsync(OfficerEmail);
+
+        async Task<bool> FoundAsync() =>
+            (await SendAsync(OfficerEmail, new SearchNamesQuery(NameContains: alias))).Any(n => n.Id == person)
+            | (await SendAsync(OfficerEmail, new SearchAllQuery(alias))).Groups.SelectMany(g => g.Items).Any(i => i.RecordId == person)
+            | (await SendAsync(OfficerEmail, new FindNameMatchesQuery(NameTypes.Person, alias, "Quinn"))).Any(m => m.NameId == person);
+        Assert.True(await FoundAsync());
+        Assert.Contains((await SendAsync(OfficerEmail, new GetNameProfileQuery(person)))!.Aliases, x => x.LastOrBusinessName == alias);
+        // The two are on the reviewer's queue until the arrest is sealed.
+        await SendAsync(AdminEmail, new ScanNameDuplicatesCommand(FullScan: true));
+        async Task<bool> QueuedAsync() => (await SendAsync(AdminEmail, new GetNameDuplicateCandidatesQuery(Take: GetNameDuplicateCandidatesQuery.MaxPageSize))).Items
+            .Any(p => p.First.NameId == like || p.Second.NameId == like);
+        Assert.True(await QueuedAsync());
+        var place = await ReadAsync(db => db.LocationReadModels.IgnoreQueryFilters().Where(l => l.JurisdictionId == jurisdictionId).Select(l => l.Id).FirstAsync());
+        var rows = await ReadAsync(db => db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(x => x.AggregateId == arrest || x.RestrictedRecordId == arrest).Select(x => new { x.Id, x.CorrelationId }).ToListAsync());
+        Assert.NotEmpty(rows);
+
+        await ReadAsync(async db =>
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(arrest, jurisdictionId, agencyId, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed, DateTime.UtcNow));
+            return await db.SaveChangesAsync();
+        });
+        try
+        {
+            Assert.False(await FoundAsync());
+            Assert.DoesNotContain((await SendAsync(OfficerEmail, new GetNameProfileQuery(person)))!.Aliases, x => x.LastOrBusinessName == alias);
+            Assert.False(await QueuedAsync());
+            await SendAsync(AdminEmail, new ScanNameDuplicatesCommand(FullScan: true));
+            Assert.False(await QueuedAsync());
+            await SendAsync(OfficerEmail, new GetLocationOrganizationsQuery(place));
+
+            var about = rows.Select(x => x.Id).ToHashSet();
+            async Task<List<AuditLogEntryDto>> AuditAsync(AuditLogSearchRequest request) =>
+                (await SendAsync(AdminEmail, new GetJurisdictionAuditLogsQuery(request with { PageSize = 200 }))).Items.Where(i => about.Contains(i.Id)).ToList();
+            var (from, to) = (DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1));
+            var masked = await AuditAsync(new(FromUtc: from, ToUtc: to));
+            Assert.NotEmpty(masked);
+            Assert.All(masked, i => Assert.Equal((AuditLogQueryExecutor.SealedMessage, null, Guid.Empty), (i.Message, i.RecordNumber, i.AggregateId)));
+            foreach (var request in new AuditLogSearchRequest[]
+                     {
+                         new(RecordType: RestrictableRecordTypes.Arrest), new(RecordNumber: number), new(RecordNumber: number, SubjectRecordType: RestrictableRecordTypes.Arrest),
+                         new(ActionType: "Create"), new(CorrelationId: rows.Select(x => x.CorrelationId).FirstOrDefault(c => c is not null) ?? Guid.NewGuid()),
+                         new(SearchText: "arrest", FromUtc: from, ToUtc: to), new(RecordNumber: personNumber), new(SortField: AuditLogSortFields.RecordType),
+                     })
+                Assert.Empty(await AuditAsync(request));
+        }
+        finally
+        {
+            await ReadAsync(db => db.Set<RestrictedRecord>().Where(r => r.RecordId == arrest).ExecuteDeleteAsync());
+        }
     }
 
     [PostgresFact]
@@ -1855,9 +1939,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     private Task<double> LegacyShiftMinutesAsync(Guid agencyId) => InApiScopeAsync(DemoEmail, services =>
         Task.FromResult(-services.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(agencyId).GetUtcOffset(DateTime.UtcNow).TotalMinutes));
 
-    private static async Task<Guid> CreateNameAsync(ApiClient client, string surnamePrefix)
+    private static async Task<Guid> CreateNameAsync(ApiClient client, string surnamePrefix, string? dateOfBirth = null)
     {
-        var created = await client.PostAsync("/api/v1/names", new { nameType = NameTypes.Person, lastOrBusinessName = UniqueSurname(surnamePrefix), firstName = "Quinn" });
+        var created = await client.PostAsync("/api/v1/names", new { nameType = NameTypes.Person, lastOrBusinessName = UniqueSurname(surnamePrefix), firstName = "Quinn", dateOfBirth });
         var body = await ReadOkAsync(created, "name", HttpStatusCode.Created);
         return body.GetProperty("name").GetProperty("id").GetGuid();
     }

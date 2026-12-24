@@ -19,6 +19,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
     public TestAppDbContext(DbContextOptions<TestAppDbContext> options) : base(options) { }
 
     public DbSet<Location>          Locations          { get; set; } = null!;
+    public DbSet<LocationPlaceName> LocationPlaceNames { get; set; } = null!;
     public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
     public DbSet<PropertyItemReadModel> PropertyItemReadModels { get; set; } = null!;
     public DbSet<PropertyItem> PropertyItems { get; set; } = null!;
@@ -150,6 +151,8 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
             b.Property(l => l.City).IsRequired();
             b.Property(l => l.RecordNumber).ValueGeneratedOnAdd();
             b.Ignore(l => l.DomainEvents);
+            b.Ignore(l => l.AllPlaceNames);
+            b.HasMany(l => l.PlaceNames).WithOne().HasForeignKey(n => n.LocationId);
         });
 
         modelBuilder.Entity<LocationReadModel>(b =>

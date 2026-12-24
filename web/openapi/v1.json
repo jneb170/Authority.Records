@@ -18257,6 +18257,38 @@
         },
         "type": "object"
       },
+      "FormerAdministratorTemplatesDto": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "email": {
+            "type": "string"
+          },
+          "jurisdiction": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "email",
+          "jurisdiction",
+          "count"
+        ],
+        "type": "object"
+      },
       "HoldCourtOrderBody": {
         "properties": {
           "expectedVersion": {
@@ -24838,6 +24870,12 @@
               "string"
             ]
           },
+          "county": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "createdAtUtc": {
             "format": "date-time",
             "type": "string"
@@ -24845,6 +24883,40 @@
           "createdBy": {
             "format": "uuid",
             "type": "string"
+          },
+          "crossPostDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPreDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "floors": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "id": {
             "format": "uuid",
@@ -24855,6 +24927,9 @@
           },
           "jurisdictionId": {
             "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
             "type": "string"
           },
           "lockedByUserId": {
@@ -24871,6 +24946,18 @@
               "string"
             ]
           },
+          "placeDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "postDirectionId": {
             "format": "uuid",
             "type": [
@@ -24880,6 +24967,12 @@
           },
           "preDirectionId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "premiseTypeCode": {
             "type": [
               "null",
               "string"
@@ -24918,8 +25011,17 @@
               "string"
             ]
           },
+          "unitType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "updatedAtUtc": {
             "format": "date-time",
+            "type": "string"
+          },
+          "verificationStatus": {
             "type": "string"
           },
           "version": {
@@ -25222,6 +25324,67 @@
               "string"
             ]
           },
+          "county": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPostDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPreDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "floors": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "postDirectionId": {
             "format": "uuid",
             "type": [
@@ -25231,6 +25394,12 @@
           },
           "preDirectionId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "premiseTypeCode": {
             "type": [
               "null",
               "string"
@@ -25257,6 +25426,12 @@
           },
           "streetTypeId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitType": {
             "type": [
               "null",
               "string"
@@ -49139,11 +49314,72 @@
               "string"
             ]
           },
+          "county": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPostDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPreDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "expectedVersion": {
             "format": "uuid",
             "type": [
               "null",
               "string"
+            ]
+          },
+          "floors": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "postDirectionId": {
@@ -49155,6 +49391,12 @@
           },
           "preDirectionId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "premiseTypeCode": {
             "type": [
               "null",
               "string"
@@ -49181,6 +49423,12 @@
           },
           "streetTypeId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitType": {
             "type": [
               "null",
               "string"
@@ -70216,6 +70464,55 @@
         ]
       }
     },
+    "/api/v1/installation/former-administrators/narrative-templates": {
+      "get": {
+        "description": "Needs super.jurisdictions. The accounts with no home agency, in every jurisdiction, that still have templates and no longer write reports: the account is not active, or no role of theirs grants records.write. No template's name or text is ever part of it. jurisdiction is null when it is gone. The people of an agency are its administrator's to manage (GET /users/{id}/narrative-templates) and are not listed.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FormerAdministratorTemplatesDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Super: who was a jurisdiction administrator and left narrative templates of their own, and how many",
+        "tags": [
+          "Installation"
+        ]
+      }
+    },
+    "/api/v1/installation/former-administrators/{userId}/narrative-templates": {
+      "delete": {
+        "description": "Needs super.jurisdictions. 422 narrative-template.still-writes while the person can still write reports: take their Admin role away first. 404 for an account that is not there or has a home agency. 204 too when none are left. 409 concurrency when one changes at the same moment: then none is deleted. Narratives already written from them are not changed. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Super: delete, unread and for good, the narrative templates a former jurisdiction administrator left",
+        "tags": [
+          "Installation"
+        ]
+      }
+    },
     "/api/v1/installation/maintenance-notice": {
       "get": {
         "description": "Needs config.read, which every role holds. The notice Super set for the whole installation: its message and atUtc, the UTC instant the maintenance begins. The same for every agency, and shown beside the agency's own (GET /agency/maintenance-notice). 204 when none is set or its time has passed.",
@@ -84534,7 +84831,7 @@
     },
     "/api/v1/users/{id}/narrative-templates": {
       "delete": {
-        "description": "Needs admin.users. 422 narrative-template.still-writes while the person still writes reports (as for the GET); 403 forbidden for a user whose roles grant more than you hold in their agencies, 403 DemoAccount for a demo account while the demo runs. Narratives already written from them are not changed. 404 as for GET.",
+        "description": "Needs admin.users. 422 narrative-template.still-writes while the person still writes reports (as for the GET); 403 forbidden for a user whose roles grant more than you hold in their agencies, 403 DemoAccount for a demo account while the demo runs; 409 concurrency when one changes at the same moment: then none is deleted. Narratives already written from them are not changed. 404 as for GET.",
         "parameters": [
           {
             "in": "path",

@@ -103,6 +103,9 @@ public sealed class AddLicenseAddressToNameHandler : IRequestHandler<AddLicenseA
         var upperCity = city.ToUpperInvariant();
         var candidates = await _dbContext.Locations
             .Where(l => l.JurisdictionId == jurisdictionId
+                        // Someone's home is never an intersection or a park, though a licence line with no house number ("HWY 21")
+                        // reads like the first street of one (roadmap 1.12).
+                        && l.Kind == LocationKinds.Address
                         && l.StreetNumber == street.Number
                         && l.StreetAddress.ToUpper() == upperName
                         && l.City.ToUpper() == upperCity)
