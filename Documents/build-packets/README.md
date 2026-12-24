@@ -122,7 +122,7 @@ No unbuilt dependency at `b3c335b`:
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
   (4a) and PR 7a, 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
-- **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 5b (PRs 2, 3, 4 and 5a are built), 1.13 PR 2,
+- **First build PR of an item:** 1.3R PR 5b (PRs 2, 3a, 3b, 4, 5a, 6 and 10 are built), 1.12 PR 6 (PRs 2 to 5 are built), 1.13 PR 2,
   1.14 PR 2. 1.17's stop data slice and PR 4c are built (PRs 2, 3, 4a, 4b, 4c, 5 and 8a), and so are PR 9 and PR 6a; its next is PR 6b. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
@@ -363,7 +363,7 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 
 ### 1.3R Role editor and unit setup
 
-Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 3a (3a-1 #710, 3a-2 #714), 3b, 4 (4a #921, then 4b), 5a and 6 are built, which deleted their packets; so is 5b's first part (role assignments with dates), whose packet is now its second part's; 5b-2, 5c, 9 and 10 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
+Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 3a (3a-1 #710, 3a-2 #714), 3b, 4 (4a #921, then 4b), 5a, 6 and 10 are built, which deleted their packets; so is 5b's first part (role assignments with dates), whose packet is now its second part's; 5b-2, 5c and 9 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
@@ -373,7 +373,6 @@ Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 
 | [1.3R-pr8a](1.3R-pr8a.md) | one source for role membership | M | Opus `xhigh` |  | 1.3R PR 7 |
 | [1.3R-pr8b](1.3R-pr8b.md) | delete the kept standing roles | S | Opus `xhigh` |  | 1.3R PR 8a **deployed** in an earlier release |
 | [1.3R-pr9](1.3R-pr9.md) | the setup steps | M | Opus `xhigh` |  | 1.3R PR 3a |
-| [1.3R-pr10](1.3R-pr10.md) | the restriction screens | M | Opus `xhigh` |  | nothing unmerged |
 
 Attacked before its first build PR (9 December): [1.3R-attack-notes](1.3R-attack-notes.md), with what changed in these packets and the questions open for the owner. It goes when the last 1.3R packet does.
 
@@ -457,15 +456,14 @@ all closed as recommended on 24 December (three answered by the owner, three def
 ### 1.12 Location index upgrade
 
 Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.
-Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 December: `Documents/rulings/1.12.md`). The `Location` factory (#865) and PRs 2 to 4 and 5a are built; the constructor is `internal`, so a location is created through `LocationFactory` only.
+Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 December: `Documents/rulings/1.12.md`). The `Location` factory (#865) and PRs 2 to 5 are built, which deleted their packets; the constructor is `internal`, so a location is created through `LocationFactory` only.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.12-pr5](1.12-pr5.md) | PR 5b: the areas of a location | M | Opus `xhigh` |  | nothing unmerged (PR 5a is built) |
-| [1.12-pr6](1.12-pr6.md) | areas on reports | L | Opus `xhigh` | proposed | 1.12 PR 5b |
-| [1.12-pr7](1.12-pr7.md) | premise hazard notes and the review queue | L | Opus `xhigh` | proposed | 1.12 PR 5b (after 6 in the Progress order) |
+| [1.12-pr6](1.12-pr6.md) | areas on reports | L | Opus `xhigh` | proposed | nothing unmerged (PR 5 is built: 5a, then 5b) |
+| [1.12-pr7](1.12-pr7.md) | premise hazard notes and the review queue | L | Opus `xhigh` | proposed | 1.12 PR 5, built (after 6 in the Progress order) |
 | [1.12-pr8](1.12-pr8.md) | the React location screens | L | Opus `high` | proposed | 1.12 PR 4 to 7 |
-| [1.12-pr9](1.12-pr9.md) | the React geofile and area reports | M | Opus `high` | proposed | 1.12 PR 5 and 6 |
+| [1.12-pr9](1.12-pr9.md) | the React geofile and area reports | M | Opus `high` | proposed | 1.12 PR 6 |
 | [1.12-pr10](1.12-pr10.md) | stop mapping the coordinate text | M | Opus `xhigh` |  | 1.12 PR 4 to 9 |
 | [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 **deployed** in an earlier release |
 

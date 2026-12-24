@@ -64,6 +64,7 @@ export const aMapping = ({
   lines: [],
   beforeLive: ['Reference is required, and no line makes it'],
   secondPersonRequired: false,
+  recentRefusal: null,
   fields: ourFields,
   sample: aSample(),
   ...change,

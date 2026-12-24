@@ -350,6 +350,8 @@ public static class CourtOrderStoreCatalog
         Row("RecordOutputSubjects", CourtOrderStoreClass.Log).GoesWith("RecordOutputId", "RecordOutputs").Stops("RecordId", Subjects),
         // Record ids waiting to be built; worked off and deleted.
         Row("ReportFactsQueue", CourtOrderStoreClass.Log).GoesWith("RecordId", Subjects),
+        // Saved locations waiting to be placed in their areas again (1.12 PR 5b); worked off within seconds and deleted.
+        Row("AreaWorkQueue", CourtOrderStoreClass.Log).GoesWith("LocationId", "Locations"),
         // Agencies waiting for the NIBRS re-check after a setting change (1.15 PR 5a); no record named, deleted once re-checked.
         Row("NibrsRecheckQueue", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.LeftAlone),
         // Refused attempts waiting for their restricted-record audit row (1.3, D22; #505); decided within seconds and deleted.
@@ -392,6 +394,8 @@ public static class CourtOrderStoreCatalog
         // ---- Index entries that are not the person ----
         new("Locations", CourtOrderStoreClass.Index),
         Row("LocationPlaceNames", CourtOrderStoreClass.Index, "Locations").GoesWith("LocationId"),
+        // Which beat or district each agency's map puts it in (1.12, D18, D30): worked out from the place, never from a report.
+        Row("LocationAreaAssignments", CourtOrderStoreClass.Index, "Locations").GoesWith("LocationId"),
         new("PropertyItems", CourtOrderStoreClass.Index),
         Row("Vehicles", CourtOrderStoreClass.Index).Empties("CreatedFromOwnerId", "CreatedFromOwnerType", Reports),
         Row("VehiclePlates", CourtOrderStoreClass.Index, "Vehicles").GoesWith("VehicleId").Empties("SourceOwnerId", "SourceOwnerType", Reports),

@@ -22,6 +22,8 @@ export type Suggestion = components['schemas']['InterfaceMappingSuggestionDto'];
 export type Preview = components['schemas']['InterfaceMappingPreviewDto'];
 export type PreviewItem = components['schemas']['InterfacePreviewItemDto'];
 export type PreviewValue = components['schemas']['InterfacePreviewValueDto'];
+export type OnRecent = components['schemas']['InterfaceMappingOnRecentDto'];
+export type RecentMessage = components['schemas']['InterfaceRecentMessageDto'];
 export type Crosswalk = components['schemas']['InterfaceCrosswalkDto'];
 export type CrosswalkEntry = components['schemas']['InterfaceCrosswalkEntryDto'];
 export type Disposition = CrosswalkEntry['disposition'];
@@ -34,6 +36,7 @@ export interface TypeRef {
 
 /** Under the connection's own key, so whatever reads the connection again reads these again; the content ones are apart. */
 export const mappingKeys = {
+  mappings: (id: string) => [...interfaceKeys.detail(id), 'mapping'] as const,
   mapping: (id: string, mappingId: string) => [...interfaceKeys.detail(id), 'mapping', mappingId] as const,
   crosswalks: (id: string) => [...interfaceKeys.detail(id), 'crosswalks'] as const,
   sample: (id: string, sampleId: string) => ['interfaces', 'sample', id, sampleId] as const,
@@ -80,6 +83,24 @@ export const previewQuery = (id: string, mapping: Mapping) =>
           signal,
         }),
       ),
+    refetchOnWindowFocus: false,
+  });
+
+/** A version, as saved, run on the last messages that came, beside the live one. Each run is recorded: never made by itself again (RecentMessagesScreen.tsx, for a version that changed). */
+export const onRecentQuery = (id: string, version: Pick<Mapping['version'], 'id' | 'revision'>, isAskedFor = true) =>
+  queryOptions({
+    enabled: isAskedFor,
+    queryKey: [...mappingKeys.previews(id), 'recent', version.id, version.revision] as const,
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/interfaces/connections/{id}/mappings/{mappingId}/recent', {
+          params: { path: { id, mappingId: version.id } },
+          signal,
+        }),
+      ),
+    // It shows what messages said: dropped with the page.
+    gcTime: 0,
+    retry: false,
     refetchOnWindowFocus: false,
   });
 
@@ -151,7 +172,10 @@ export const answerCode = (
     }),
   );
 
-/** After a change to a mapping: the version as answered, and what it touches (the versions, the connection's steps) read again. */
+/**
+ * After a change to a mapping: the version as answered, and what it touches (the versions, the connection's steps) read again.
+ * Another version kept from before is read again when it is shown: the one that was live has ended once this one is.
+ */
 export async function mappingChanged(queryClient: QueryClient, id: string, mapping: Mapping): Promise<void> {
   const key = mappingKeys.mapping(id, mapping.version.id);
   await queryClient.cancelQueries({ queryKey: key, exact: true });
@@ -159,6 +183,10 @@ export async function mappingChanged(queryClient: QueryClient, id: string, mappi
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: interfaceKeys.detail(id), exact: true }),
     queryClient.invalidateQueries({ queryKey: interfaceKeys.mappings(id) }),
+    queryClient.invalidateQueries({
+      queryKey: mappingKeys.mappings(id),
+      predicate: (q) => !q.queryKey.includes(mapping.version.id),
+    }),
   ]);
 }
 

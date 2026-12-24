@@ -561,7 +561,7 @@ public enum InterfaceOutcomeKind
 /// the record or a secret.
 /// </summary>
 /// <param name="OtherSystemReference">What the other system calls the message, when it says.</param>
-/// <param name="AlreadyHad">The other system already had this message: nothing changed there.</param>
+/// <param name="AlreadyHad">The other system already had this message, or keeps a later one about the record: nothing changed there.</param>
 public sealed record InterfaceDeliveryOutcome(
     InterfaceOutcomeKind Kind, InterfaceFailureCause Cause, string? Reason, string? OtherSystemReference, bool AlreadyHad)
 {

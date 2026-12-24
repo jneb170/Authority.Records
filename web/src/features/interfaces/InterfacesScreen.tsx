@@ -16,6 +16,7 @@ import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { activityQuery, connectionsQuery, connectorsQuery, type ConnectionSummary } from './api';
 import { ConnectionStatusMark } from './InterfaceParts';
 import { directionLabels, needsAPerson } from './labels';
+import { callsLeftOut } from './messages';
 import styles from './interfaces.module.css';
 
 export function InterfacesScreen({ includeRetired }: { includeRetired: boolean }) {
@@ -144,6 +145,7 @@ export function InterfacesScreen({ includeRetired }: { includeRetired: boolean }
       <p className={`${styles.note} ${styles.below}`}>
         The counts are read when the page opens. A problem on a connection that is on also shows in the menu and, to who
         can process messages again, above every page. Nobody is paged: someone has to be signed in to see it.
+        {activity.data?.some((a) => a.recordCallsLeftOut) && ` ${callsLeftOut}`}
       </p>
       <Link className="standaloneLink" to="/admin/interfaces" search={includeRetired ? {} : { retired: true }}>
         {includeRetired ? 'Hide retired connections' : 'Show retired connections'}

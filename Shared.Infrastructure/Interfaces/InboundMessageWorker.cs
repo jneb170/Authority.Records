@@ -411,8 +411,7 @@ public sealed class InboundMessageWorker(
         var isCall = type.Key == CallForServiceMessage.Key;
         if (isCall && reading.Items.Count != 1)
         {
-            // A file is split into its calls when it is uploaded; a system hands in one call a message.
-            Hold(InterfaceHeldCause.Unreadable, $"A {type.Name} message holds one call; this one holds {reading.Items.Count}.", reading.Summary(), null);
+            Hold(InterfaceHeldCause.Unreadable, CallForServiceMessage.HoldsOneCall(reading.Items.Count), reading.Summary(), null);
             return true;
         }
 
