@@ -100,10 +100,15 @@ public sealed record InterfaceMessageListItemDto(
 }
 
 /// <summary>One page of the monitor's list, and how many days back it looks.</summary>
+/// <param name="RecordCallsLeftOut">
+/// What the other system says of records of ours (a jail, of an arrest) is not listed or counted unless it needs a person, because the reader is not told of court
+/// orders (<see cref="InterfaceMessageReading.ToldTo"/>). True for such a reader whether or not any came.
+/// </param>
 public sealed record InterfaceMessagePageDto(
-    IReadOnlyList<InterfaceMessageListItemDto> Items, int TotalCount, int PageNumber, int PageSize, int Days) : IAuditSubjects
+    IReadOnlyList<InterfaceMessageListItemDto> Items, int TotalCount, int PageNumber, int PageSize, int Days, bool RecordCallsLeftOut) : IAuditSubjects
 {
-    public IEnumerable<AuditSubject> GetAuditSubjects() => Items.SelectMany(i => i.GetAuditSubjects());
+    /// <summary>Less the calls that <see cref="InterfaceMessageReading.ToldTo"/> keeps from some: the audit row, and its count, would tell its readers of them.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Items.Where(i => !InterfaceMessageReading.IsKeptFromSome(i)).SelectMany(i => i.GetAuditSubjects());
 }
 
 /// <summary>One try at a message. <paramref name="MappingVersion"/> is the mapping it used; null for a try that got no further than reading.</summary>
@@ -248,6 +253,33 @@ internal static class InterfaceMessageReading
             && ((m.TestMode && testing.Contains(m.ConnectionId)) || (!m.TestMode && others.Contains(m.ConnectionId))));
     }
 
+    /// <summary>The types whose messages say something of a record of ours, as the other system's own calls about it (a custody status, PR 13b).</summary>
+    private static readonly IReadOnlyList<string> AboutOurRecords =
+        InterfaceMessageTypes.All.Where(t => t is { Direction: InterfaceDirection.Inbound, ContentGoesWithOutcome: true }).Select(t => t.Key).Distinct().ToList();
+
+    /// <summary>
+    /// What of <paramref name="messages"/> the reader is told of, by a line or a count. The other system calls about a record it was sent, so a reader who counts its calls
+    /// beside the lines of what was sent could tell that a line is kept from them for a court order: such calls are for who carries orders out and reads the register (the
+    /// owner's ruling of 23 December 2026 on what names a record). One that is held or failed waits for a person, and is told to all; so is a test one, which is
+    /// about no record.
+    /// </summary>
+    public static IQueryable<InterfaceMessage> ToldTo(this IQueryable<InterfaceMessage> messages, RecordAccess access) =>
+        InterfaceReleaseReading.LeavesOutCourtOrders(access)
+            ? messages.Where(m => m.TestMode || m.Outcome == InterfaceMessageOutcome.Held || m.Outcome == InterfaceMessageOutcome.Failed
+                                  || !AboutOurRecords.Contains(m.MessageTypeKey))
+            : messages;
+
+    /// <summary>Whether <see cref="ToldTo"/> leaves the message out for some readers.</summary>
+    public static bool IsKeptFromSome(InterfaceMessageListItemDto message) =>
+        !message.TestMode && message.Outcome is not (InterfaceMessageOutcome.Held or InterfaceMessageOutcome.Failed) && AboutOurRecords.Contains(message.MessageTypeKey);
+
+    /// <summary>
+    /// Whether the reader is to be told that <see cref="ToldTo"/> leaves calls out: a connection's connector takes such calls in this release. Never whether any came.
+    /// </summary>
+    public static bool LeavesCallsOut(RecordAccess access, IInterfaceConnectorRegistry registry, IEnumerable<string> connectorKeys) =>
+        InterfaceReleaseReading.LeavesOutCourtOrders(access)
+        && connectorKeys.Any(key => registry.Find(key)?.Descriptor.MessageTypes.Any(t => AboutOurRecords.Contains(t.Key)) == true);
+
     /// <summary>The message of <paramref name="cause"/> whose reason has the key, or null when none in <paramref name="query"/> has.</summary>
     public static async Task<string?> ReasonOfKeyAsync(IQueryable<InterfaceMessage> query, string key, CancellationToken cancellationToken) =>
         (await query.Where(m => m.OutcomeReason != null).Select(m => m.OutcomeReason!).Distinct().ToListAsync(cancellationToken))
@@ -309,7 +341,7 @@ public sealed class GetInterfaceMessageGroupsHandler(IApplicationDbContext db, I
         var connections = await InterfaceMessageReading.ConnectionsAsync(db, agencyId, cancellationToken);
         var asked = connections.Values
             .Where(c => request.ConnectionId is { } id ? c.Id == id : c.Status != InterfaceConnectionStatus.Retired).ToList();
-        var messages = InterfaceMessageReading.Current(db, agencyId, asked, now.AddDays(-settings.ContentDays));
+        var messages = InterfaceMessageReading.Current(db, agencyId, asked, now.AddDays(-settings.ContentDays)).ToldTo(db.Access);
 
         var ended = await messages
             .Where(m => m.Outcome == InterfaceMessageOutcome.Held || m.Outcome == InterfaceMessageOutcome.Failed)
@@ -367,7 +399,8 @@ public sealed class GetInterfaceMessageGroupsHandler(IApplicationDbContext db, I
     }
 }
 
-public sealed class GetInterfaceMessagesPageHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+public sealed class GetInterfaceMessagesPageHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, TimeProvider clock)
     : IRequestHandler<GetInterfaceMessagesPageQuery, InterfaceMessagePageDto>
 {
     public async Task<InterfaceMessagePageDto> Handle(GetInterfaceMessagesPageQuery request, CancellationToken cancellationToken)
@@ -378,8 +411,8 @@ public sealed class GetInterfaceMessagesPageHandler(IApplicationDbContext db, IT
         var asked = connections.Values
             .Where(c => request.ConnectionId is { } id ? c.Id == id : c.Status != InterfaceConnectionStatus.Retired).ToList();
         var days = InterfaceMessageReading.DaysKept(asked, InterfaceSettings.From(settings).ContentDays);
-        var query = InterfaceMessageReading.Current(db, agencyId, asked,
-            clock.GetUtcNow().UtcDateTime.AddDays(-days));
+        var query = InterfaceMessageReading.Current(db, agencyId, asked, clock.GetUtcNow().UtcDateTime.AddDays(-days)).ToldTo(db.Access);
+        var leftOut = InterfaceMessageReading.LeavesCallsOut(db.Access, registry, asked.Where(c => !c.Testing).Select(c => c.ConnectorKey));
 
         query = request.View switch
         {
@@ -403,7 +436,7 @@ public sealed class GetInterfaceMessagesPageHandler(IApplicationDbContext db, IT
         {
             // None left with it: the last of the group was processed again.
             if (await InterfaceMessageReading.ReasonOfKeyAsync(query, request.ReasonKey, cancellationToken) is not { } reason)
-                return new InterfaceMessagePageDto([], 0, 1, request.PageSize, days);
+                return new InterfaceMessagePageDto([], 0, 1, request.PageSize, days, leftOut);
             query = query.Where(m => m.OutcomeReason == reason);
         }
 
@@ -411,7 +444,7 @@ public sealed class GetInterfaceMessagesPageHandler(IApplicationDbContext db, IT
             .OrderByDescending(m => m.ReceivedUtc).ThenByDescending(m => m.BatchPosition ?? 0).ThenByDescending(m => m.Id)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
         return new InterfaceMessagePageDto(
-            await InterfaceMessageReading.ToItemsAsync(db, connections, rows, cancellationToken), total, page, request.PageSize, days);
+            await InterfaceMessageReading.ToItemsAsync(db, connections, rows, cancellationToken), total, page, request.PageSize, days, leftOut);
     }
 }
 
@@ -422,7 +455,7 @@ public sealed class GetInterfaceMessageHandler(
     public async Task<InterfaceMessageDto?> Handle(GetInterfaceMessageQuery request, CancellationToken cancellationToken)
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
-        var message = await db.InterfaceMessages.AsNoTracking().Include(m => m.AttemptHistory)
+        var message = await db.InterfaceMessages.AsNoTracking().ToldTo(db.Access).Include(m => m.AttemptHistory)
             .FirstOrDefaultAsync(m => m.Id == request.MessageId && m.AgencyId == agencyId, cancellationToken);
         if (message is null)
             return null;
@@ -473,6 +506,7 @@ public sealed class GetInterfaceAlertHandler(
         // One nobody can mend (a file that cannot be read) stays in the monitor as long as its content is kept, and stops calling
         // for attention on every page after the agency's days.
         var recent = now.AddDays(-settings.AlertDays);
+        // Every one, those a reader is not told of elsewhere too (InterfaceMessageReading.ToldTo): what is told here is what needs a person or stands still.
         var messages = InterfaceMessageReading.Current(db, agencyId, live, now.AddDays(-settings.ContentDays));
         var ended = await messages
             .Where(m => (m.Outcome == InterfaceMessageOutcome.Held || m.Outcome == InterfaceMessageOutcome.Failed) && m.ProcessedUtc >= recent)

@@ -150,7 +150,8 @@ public sealed record InterfaceMappingFieldDto(
 /// One version with its lines. <paramref name="BeforeLive"/> lists, in plain words, what stands between a draft and going
 /// live (empty for a version that is not a draft, or a draft ready to go). <paramref name="Fields"/> are our fields in its
 /// message type (empty when this release no longer has the type). <paramref name="Sample"/> is the message type's stored sample
-/// by size and count, null when none is stored: nothing of what it holds.
+/// by size and count, null when none is stored: nothing of what it holds. <paramref name="RecentRefusal"/> says why the reader may not run
+/// the version on the messages that came (<see cref="RunInterfaceMappingOnRecentQuery"/>), null when they may.
 /// </summary>
 public sealed record InterfaceMappingDto(
     InterfaceMappingSummaryDto Version,
@@ -158,7 +159,8 @@ public sealed record InterfaceMappingDto(
     IReadOnlyList<string> BeforeLive,
     bool SecondPersonRequired,
     IReadOnlyList<InterfaceMappingFieldDto> Fields,
-    InterfaceMappingSampleSummaryDto? Sample);
+    InterfaceMappingSampleSummaryDto? Sample,
+    string? RecentRefusal);
 
 /// <summary>The versions of the connection's mappings, newest first in each message type.</summary>
 [RequiresPermission(Permissions.InterfaceRead)]
@@ -360,7 +362,7 @@ public sealed class GetInterfaceMappingsHandler(IApplicationDbContext db, ITenan
 }
 
 public sealed class GetInterfaceMappingHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IUserLookupService users, IInterfaceConnectorRegistry registry)
+    IApplicationDbContext db, ITenantProvider tenant, IUserLookupService users, IInterfaceConnectorRegistry registry, ICurrentUserContext currentUser)
     : IRequestHandler<GetInterfaceMappingQuery, InterfaceMappingDto>
 {
     public async Task<InterfaceMappingDto> Handle(GetInterfaceMappingQuery request, CancellationToken cancellationToken)
@@ -388,7 +390,10 @@ public sealed class GetInterfaceMappingHandler(
                                       && s.MessageTypeKey == mapping.MessageTypeKey && s.MessageTypeVersion == mapping.MessageTypeVersion, cancellationToken);
         return new InterfaceMappingDto(summary, lines.Select(InterfaceMappingLineDto.Of).ToList(), beforeLive,
             InterfaceConnectionRules.SecondPersonRequired(settings), type?.Fields.Select(FieldOf).ToList() ?? [],
-            sample is null ? null : await InterfaceMappingSampleRules.SummaryAsync(sample, users, cancellationToken));
+            sample is null ? null : await InterfaceMappingSampleRules.SummaryAsync(sample, users, cancellationToken),
+            type is null ? "This release no longer reads messages of this type."
+                : !currentUser.HasPermission(Permissions.InterfaceConfigure) ? $"Trying a mapping on messages that came takes the permission {Permissions.InterfaceConfigure}."
+                : RunInterfaceMappingOnRecentHandler.Refusal(currentUser, db.Access, type));
     }
 
     private static InterfaceMappingFieldDto FieldOf(InterfaceMessageField f) => new(

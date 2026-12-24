@@ -303,7 +303,8 @@ const DEFAULT_PAGES = [
     // with (Demo/DemoInterfaces.cs): the simulated dispatch system that is on, and one in test holding two messages of a type
     // nobody has matched, so the monitor has a cause and a message to open. The simulator sends their calls within seconds
     // of the start and keeps some waiting. The crawl changes nothing: a draft, a sample and an upload are checked by their
-    // Vitest tests and web/e2e (interfaces, messages and incoming).
+    // Vitest tests and web/e2e (interfaces, messages and incoming), and so are the screens that neither account here may use: a
+    // version tried on recent messages, and what was sent checked against what is due (test-bench).
     { route: '/app/admin/interfaces', admin: true, waitFor: '[role="row"]:has-text("Northline CAD upgrade")' },
     { route: '/app/admin/interfaces', waitFor: '[role="row"]:has-text("Northline CAD upgrade")', as: 'as a visitor' },
     { route: '/app/admin/interfaces/catalog', admin: true, waitFor: 'h2:has-text("Planned")' },

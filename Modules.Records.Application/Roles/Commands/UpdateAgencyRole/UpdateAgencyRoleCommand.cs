@@ -47,9 +47,10 @@ public sealed class UpdateAgencyRoleValidator : AbstractValidator<UpdateAgencyRo
 public sealed class UpdateAgencyRoleHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
-    IAgencyRolePermissions roles) : IRequestHandler<UpdateAgencyRoleCommand, long>
+    IAgencyRolePermissions roles,
+    LastAdministratorRule administrators) : IRequestHandler<UpdateAgencyRoleCommand, long>
 {
     public Task<long> Handle(UpdateAgencyRoleCommand request, CancellationToken cancellationToken)
-        => AgencyRoleWriter.RenameAsync(db, tenant, roles, request.RoleName, request.Name, request.Description,
+        => AgencyRoleWriter.RenameAsync(db, tenant, roles, administrators, request.RoleName, request.Name, request.Description,
             request.ExpectedVersion, cancellationToken);
 }

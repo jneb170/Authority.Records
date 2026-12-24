@@ -95,13 +95,15 @@ controls:
     status: partly
     stops_at: >-
       Accounts are created, changed, moved between agencies and deactivated under permissions, and every change is
-      audited. The Users page does not show when an account was last used, and the approvals, the yearly review and
-      the termination process are the agency's procedures.
-    closed_by: [1.5 PR 8, 1.3R PR 5b, O12, O15]
+      audited. A holder of `audit.read` reads each person's roles, with their dates, and what they may do. The Users
+      page does not show when an account was last used, and the approvals, the yearly review and the termination
+      process are the agency's procedures.
+    closed_by: [1.5 PR 8, O12, O15]
     evidence:
       - test: PagePermissionBaselineTests.Every_page_admits_the_same_roles_as_the_baseline
       - test: AccountAuditTests.Creating_an_account_is_one_row_in_its_agency_with_no_secret
       - test: RoleApiTests.Nobody_grants_a_permission_they_do_not_hold_nor_wider_than_they_hold_it
+      - test: AccessReviewApiTests.The_review_reads_what_the_agencys_people_hold_with_its_days_and_shows_no_email
 
   - id: "AC-2 d.3, i.3"
     title: The listed attributes are recorded for each account
@@ -144,7 +146,7 @@ controls:
     stops_at: >-
       A role can be given until a date and ends by itself, but an account cannot be marked temporary or given an end
       date, so nothing removes one.
-    closed_by: [1.3R PR 5b, unplanned, O15]
+    closed_by: [unplanned, O15]
 
   - id: "AC-2(3)"
     title: Expired, unassociated, violating or inactive accounts are disabled within a week
@@ -825,7 +827,8 @@ controls:
     stops_at: >-
       Released copies and public outputs are logged with who asked and what left. The interface engine writes the
       recipient with its ORI, the record and the fields in its ledger and in the audit trail before a message leaves, and
-      what was held back; who holds the permission for it reads and prints both. What was sent is kept encrypted for the
+      what was held back; who holds the permission for it reads and prints both, and who also answers for the court order
+      register checks what a system has against what may go to it now. What was sent is kept encrypted for the
       agency's period and opened under a permission of its own, with an audit row. A connector to a jail's system is built, and the server allows it no traffic yet. The application
       is connected to no state system, and validating the requestor is the agency's.
     closed_by: [1G.1, O15]
@@ -833,6 +836,7 @@ controls:
       - test: ReleaseApiTests.A_request_is_logged_a_copy_prepared_by_one_clerk_issued_by_another_and_downloaded_as_issued
       - test: InterfaceLedgerAndDryRunTests.The_ledger_lists_what_left_and_what_was_held_back_the_latest_first
       - test: InterfaceLedgerPrintTests.It_prints_the_lines_that_were_asked_for_the_latest_first_and_nothing_that_a_record_said
+      - test: InterfaceSentAgainstDueTests.Every_difference_is_found_counted_and_listed_the_most_pressing_first_and_nothing_is_sent_or_written
       - test: OutboundDeliveryWorkerTests.An_arrest_is_sent_once_it_is_quiet_with_a_line_in_the_ledger_and_an_audit_row_and_nothing_of_it_in_a_log
       - test: InterfaceSentContentTests.Who_may_open_content_still_opens_only_what_they_may_see_now
 

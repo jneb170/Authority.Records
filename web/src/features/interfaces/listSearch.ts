@@ -66,6 +66,10 @@ export type MessagesSearch = z.infer<typeof messagesSearch>;
 export const trafficSearch = z.object({ from: day, to: day, hours: z.literal(true).optional().catch(undefined) });
 export type TrafficSearch = z.infer<typeof trafficSearch>;
 
+/** What a connection was sent against what is due (PR 15b): the days, both or neither. */
+export const sentAgainstDueSearch = z.object({ from: day, to: day });
+export type SentAgainstDueSearch = z.infer<typeof sentAgainstDueSearch>;
+
 const keysOf = <K extends string>(labels: Record<K, unknown>) => Object.keys(labels) as [K, ...K[]];
 
 /** What was sent and held back (PR 14): codes, ids and days, never a record's number. `item`: the line that is open. */

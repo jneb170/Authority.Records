@@ -329,10 +329,12 @@ export interface NewUser {
   lastName: string;
   email: string;
   role: string;
+  /** A second role, for what no role holds alone. */
+  alsoRole?: string;
 }
 
 /**
- * Opens an account on the React Users screen as the signed-in administrator, in the demo agency with one role, and returns
+ * Opens an account on the React Users screen as the signed-in administrator, in the demo agency with its role, and returns
  * the temporary password the screen shows once (roadmap 1.5, D14), after pressing Done, which takes it off the screen.
  */
 export async function createUserOnUsersScreen(page: Page, user: NewUser): Promise<string> {
@@ -346,10 +348,12 @@ export async function createUserOnUsersScreen(page: Page, user: NewUser): Promis
   await dialog.getByRole('button', { name: /Primary agency/ }).click();
   await page.getByRole('option', { name: 'Demo Police Department', exact: true }).click();
   // A React Aria checkbox: Space on the box, as from the keyboard.
-  const role = dialog.getByRole('checkbox', { name: user.role, exact: true });
-  await role.focus();
-  await page.keyboard.press('Space');
-  await expect(role).toBeChecked();
+  for (const name of [user.role, user.alsoRole].filter((r) => r !== undefined)) {
+    const role = dialog.getByRole('checkbox', { name, exact: true });
+    await role.focus();
+    await page.keyboard.press('Space');
+    await expect(role).toBeChecked();
+  }
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('User created successfully.')).toBeVisible();
   const shown = page.getByRole('region', { name: `Temporary password for ${user.firstName} ${user.lastName}` });

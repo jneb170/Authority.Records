@@ -200,6 +200,19 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal("interface.release.not-sent", Problem.Code(await Problem.ReadAsync(
             await admin.GetAsync($"{Connections}/{dispatch}/would-send?messageType=arrest-for-booking&from=2026-12-01&to=2026-12-31"), HttpStatusCode.UnprocessableEntity)));
 
+        // What was sent against what is due (PR 15b): a permission to read the ledger is not enough, since each number of it can tell of a court order.
+        var compared = $"{Connections}/{id}/sent-against-due?from=2026-12-01&to=2026-12-31";
+        using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.RecordsSupervisor, agency));
+        var report = await JsonAsync(await records.GetAsync(compared));
+        Assert.Equal((JsonValueKind.Null, 0, true),
+            (report.GetProperty("ruleNumber").ValueKind, report.GetProperty("compared").GetInt32(), report.GetProperty("closedLeftOut").GetBoolean()));
+        foreach (var refused in new[] { admin, auditor, officer })
+            Assert.Equal(HttpStatusCode.Forbidden, (await refused.GetAsync(compared)).StatusCode);
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
+            await records.GetAsync($"{Connections}/{id}/sent-against-due?from=2026-12-01&to=2027-01-01"), HttpStatusCode.BadRequest)));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await records.GetAsync($"{Connections}/{Guid.NewGuid()}/sent-against-due?from=2026-12-01&to=2026-12-31"), HttpStatusCode.NotFound)));
+
         var ledger = await JsonAsync(await auditor.GetAsync($"/api/v1/interfaces/ledger?connectionId={id}&outcome=Withheld&reason=SealedByOrder&page=1&pageSize=10"));
         Assert.Equal((0, 1, 10), (ledger.GetProperty("totalCount").GetInt32(), ledger.GetProperty("pageNumber").GetInt32(), ledger.GetProperty("pageSize").GetInt32()));
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/interfaces/ledger")).StatusCode);

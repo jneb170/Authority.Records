@@ -1227,10 +1227,10 @@ public sealed record AssignUserRequest(
     bool ConfirmRestrictedAccess = false);
 
 /// <summary>
-/// Body of <c>POST /api/v1/assignments/{id}/end</c>. <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c>, which
+/// Body of <c>POST /api/v1/assignments/{id}/end</c>: the last day, and the version the assignments were read with. <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c>, which
 /// only a later last day can meet (roadmap 1.3R, R10).
 /// </summary>
-public sealed record EndAssignmentRequest(DateOnly? EndsOn, bool ConfirmRestrictedAccess = false);
+public sealed record EndAssignmentRequest(DateOnly? EndsOn, long ExpectedVersion, bool ConfirmRestrictedAccess = false);
 
 /// <summary>
 /// Body of <c>PUT /api/v1/modules/{key}/units</c>. <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c> (roadmap

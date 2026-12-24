@@ -52,7 +52,19 @@ public static class InterfaceOutbound
     public static async Task<InterfacePrepared?> PrepareAsync(
         IApplicationDbContext db, ICaseAssigneeDirectory agencies, InterfaceConnection connection, IInterfaceConnector connector,
         InterfaceMessageType messageType, ArrestForBookingConditions conditions, Guid recordId, CancellationToken cancellationToken,
-        IReadOnlySet<string>? heldBackFields = null, InterfaceHandedOver handedOver = default)
+        IReadOnlySet<string>? heldBackFields = null, InterfaceHandedOver handedOver = default) =>
+        (await PrepareAsync(db, agencies, connection, connector, messageType, conditions,
+            new Dictionary<Guid, InterfaceHandedOver> { [recordId] = handedOver }, cancellationToken, heldBackFields)).GetValueOrDefault(recordId);
+
+    /// <summary>
+    /// The same of several records at once, for the sent-against-due report (PR 15b), which compares what would go now with what went: a record that nothing is sent of
+    /// is left out. Few enough at a time that their ids fit in one query.
+    /// </summary>
+    /// <param name="records">Each record, and what of it the connection was handed before.</param>
+    internal static async Task<IReadOnlyDictionary<Guid, InterfacePrepared>> PrepareAsync(
+        IApplicationDbContext db, ICaseAssigneeDirectory agencies, InterfaceConnection connection, IInterfaceConnector connector,
+        InterfaceMessageType messageType, ArrestForBookingConditions conditions, IReadOnlyDictionary<Guid, InterfaceHandedOver> records,
+        CancellationToken cancellationToken, IReadOnlySet<string>? heldBackFields = null)
     {
         RequireArrestForBooking(connector, messageType);
         using var system = SystemAccess.Begin();
@@ -60,29 +72,46 @@ public static class InterfaceOutbound
 
         // The content first and the facts after it, so what is sent is never newer than what was decided on: a mark or an order that
         // came between the two is seen, and holds it back.
-        var source = await ArrestForBookingReader.ReadAsync(db, agencies, settings, connection.AgencyId, recordId, cancellationToken);
-        var voided = source is null && handedOver.TheyMayHaveIt && connector.Descriptor.MessageTypes.Contains(ArrestCancelledMessage.Type)
-            ? await ArrestForBookingReader.ReadVoidedAsync(db, agencies, settings, connection.AgencyId, recordId, cancellationToken)
-            : null;
-        var state = (await ArrestForBookingReader.StatesAsync(db, settings, connection.AgencyId, [recordId], cancellationToken)).SingleOrDefault();
-        if (state is null || (!handedOver.Before && !state.Meets(conditions)))
-            return null;
+        var sources = await ArrestForBookingReader.ReadAsync(db, agencies, settings, connection.AgencyId, records.Keys.ToList(), cancellationToken);
+        var voided = new Dictionary<Guid, ArrestCancelledSource>();
+        if (connector.Descriptor.MessageTypes.Contains(ArrestCancelledMessage.Type))
+            foreach (var id in records.Where(r => r.Value.TheyMayHaveIt && !sources.ContainsKey(r.Key)).Select(r => r.Key))
+                if (await ArrestForBookingReader.ReadVoidedAsync(db, agencies, settings, connection.AgencyId, id, cancellationToken) is { } cancelled)
+                    voided[id] = cancelled;
 
-        // Voided before the person was booked (D23, D26): the other system is told, unless anything but the void itself would hold the arrest back. Then nothing is
-        // sent, and the line below says that they still have it, as for an arrest of a connector with no such message.
-        if (voided is not null && state.Facts.Deleted
-            && Decide(connector, ArrestCancelledMessage.Type, settings.State, state.Facts with { Deleted = false }, heldBackFields) is { Sends: true } cancel
-            && !await OutsideReferences.SaysBookedAsync(db, connection.Id, RestrictableRecordTypes.Arrest, recordId, cancellationToken))
-            return new InterfacePrepared(
-                cancel, voided.Version == state.Version ? ArrestCancelledMessage.Build(cancel, voided) : null, state.Version, state.Marks, state.Facts);
+        var prepared = new Dictionary<Guid, InterfacePrepared>();
+        foreach (var state in await ArrestForBookingReader.StatesAsync(db, settings, connection.AgencyId, records.Keys.ToList(), cancellationToken))
+        {
+            var id = state.Facts.RecordId;
+            if (await OfAsync(state, sources.GetValueOrDefault(id), voided.GetValueOrDefault(id), records[id]) is { } made)
+                prepared[id] = made;
+        }
+        return prepared;
 
-        var release = Decide(connector, messageType, settings.State, state.Facts, heldBackFields);
-        if (release.Sends && !state.Meets(conditions))
-            return null;
-        // Changed between the two reads: what was read is not what was decided on (ChangedMeanwhile).
-        var message = release.Sends && source is not null && source.Version == state.Version ? ArrestForBookingMessage.Build(release, source) : null;
-        return new InterfacePrepared(release, message, state.Version, state.Marks, state.Facts);
+        async Task<InterfacePrepared?> OfAsync(ArrestForBookingState state, ArrestForBookingSource? source, ArrestCancelledSource? cancelled, InterfaceHandedOver handedOver)
+        {
+            if (!handedOver.Before && !state.Meets(conditions))
+                return null;
+
+            // Voided before the person was booked (D23, D26): the other system is told, unless anything but the void itself would hold the arrest back. Then nothing is
+            // sent, and the line below says that they still have it, as for an arrest of a connector with no such message.
+            if (cancelled is not null && state.Facts.Deleted
+                && Decide(connector, ArrestCancelledMessage.Type, settings.State, state.Facts with { Deleted = false }, heldBackFields) is { Sends: true } cancel
+                && !await OutsideReferences.SaysBookedAsync(db, connection.Id, RestrictableRecordTypes.Arrest, state.Facts.RecordId, cancellationToken))
+                return new InterfacePrepared(
+                    cancel, cancelled.Version == state.Version ? ArrestCancelledMessage.Build(cancel, cancelled) : null, state.Version, state.Marks, state.Facts);
+
+            var release = Decide(connector, messageType, settings.State, state.Facts, heldBackFields);
+            if (release.Sends && !state.Meets(conditions))
+                return null;
+            // Changed between the two reads: what was read is not what was decided on (ChangedMeanwhile).
+            var message = release.Sends && source is not null && source.Version == state.Version ? ArrestForBookingMessage.Build(release, source) : null;
+            return new InterfacePrepared(release, message, state.Version, state.Marks, state.Facts);
+        }
     }
+
+    /// <summary>What a message is compared with, to tell whether it says something new: this connection's messages about this record, and nobody else's.</summary>
+    public static string DigestContext(InterfaceSendState state) => $"interface-sent:{state.ConnectionId:N}:{state.RecordType}:{state.RecordId:N}";
 
     /// <summary>
     /// Whether what <paramref name="prepared"/> was decided on still stands, asked as late as it can be, just before the message is handed over: the
