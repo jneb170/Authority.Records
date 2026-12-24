@@ -311,7 +311,7 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
 
     /// <summary>
     /// Every reason for which the page withholds the text of a row about a record counts for a search that found the record behind another:
-    /// a restriction on its report, a deletion, a name that closed records alone show, a victim's pseudonym.
+    /// a restriction on its report, a deletion, a name that closed records alone show or that is held for a court order itself, a victim's pseudonym.
     /// </summary>
     [Fact]
     public async Task Whatever_withholds_the_text_of_a_records_own_row_withholds_the_searchs()
@@ -327,6 +327,8 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
             "V.H.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
         await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, restricted, nameof(RecordRestrictions.Sensitive), "Under review."));
         await Send(new SoftDeleteIncidentCommand(deleted));
+        var held = await CreateNameAsync("MARLOW", "ADA");
+        await HoldForCourtOrderAsync(AuditSubjects.Name, held);
 
         var first = new AuditSubject(AuditSubjects.Incident, open.Id, open.Number);
         AuditLogReadModel Behind(string type, Guid id) =>
@@ -334,7 +336,7 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
         AuditLogReadModel[] withheld =
         [
             Behind(AuditSubjects.Incident, restricted), Behind(AuditSubjects.Incident, deleted), Behind(AuditSubjects.Name, hidden),
-            Behind(AuditSubjects.Incident, protecting),
+            Behind(AuditSubjects.Incident, protecting), Behind(AuditSubjects.Name, held),
         ];
         var plain = Behind(AuditSubjects.Name, known);
         await using (var db = CreateDb())
@@ -348,12 +350,54 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
         var full = (await RowsAsync(new(UserId: Custodian))).ToDictionary(r => r.Id);
         Assert.All(withheld.Append(plain), r => Assert.Equal(("Searched.", false), (full[r.Id].Message, full[r.Id].RecordRestricted)));
 
-        AsReaderWithout(Permissions.RestrictedSealed, Permissions.RestrictedSensitive, Permissions.IncidentDelete, Permissions.RecordsPseudonym);
+        AsReaderWithout(Permissions.RestrictedSealed, Permissions.RestrictedSensitive, Permissions.IncidentDelete, Permissions.RecordsPseudonym,
+            Permissions.CourtOrderCarryOut);
         var shown = (await RowsAsync(new(UserId: Custodian))).ToDictionary(r => r.Id);
         Assert.All(withheld, r => Assert.Equal(
             full[r.Id] with { Message = AuditLogQueryExecutor.FoundWithheldMessage, Payload = string.Empty, RecordRestricted = true }, shown[r.Id]));
         Assert.Equal(full[plain.Id], shown[plain.Id]);
         Assert.Equal([plain.Id], (await RowsAsync(new(SearchText: "Searched.", UserId: Custodian))).Select(r => r.Id));
+    }
+
+    /// <summary>
+    /// Where the details of names are withheld, a search that can find a name reads the same whatever it found: a mark for a restricted record
+    /// behind the first would say it of the person looked up.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(SearchNamesQuery))]
+    [InlineData(nameof(SearchAllQuery))]
+    public async Task A_search_for_a_name_does_not_say_that_it_also_found_a_restricted_record(string request)
+    {
+        await PseudonymInForceAsync();
+        var (open, restricted) = (await CreateIncidentAsync(), await CreateIncidentAsync());
+        var suspect = await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect");
+        var (known, alsoKnown, hidden) = (await CreateNameAsync("MARLOW", "JUNE"), await CreateNameAsync("MARLOW", "ADA"), await CreateNameAsync("MARLOW", "IRIS"));
+        foreach (var (name, report) in new[] { (known, open), (alsoKnown, open), (hidden, restricted) })
+            await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report, name, suspect));
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, restricted, nameof(RecordRestrictions.Sensitive), "Under review."));
+
+        var first = AuditSubject.ById(AuditSubjects.Name, known);
+        var plain = SearchedBy(request, first, AuditSubject.ById(AuditSubjects.Name, alsoKnown));
+        var others = new[] { AuditSubject.ById(AuditSubjects.Name, hidden), AuditSubject.ById(AuditSubjects.Incident, restricted) }
+            .Select(s => SearchedBy(request, first, s)).ToList();
+        await using (var db = CreateDb())
+        {
+            db.AuditLogReadModels.AddRange([plain, .. others]);
+            await db.SaveChangesAsync();
+        }
+
+        async Task<Dictionary<Guid, AuditLogEntryDto>> ReadAsync() => (await RowsAsync(new(UserId: Custodian)))
+            .ToDictionary(r => r.Id, r => r with { Id = Guid.Empty, OccurredOnUtc = default });
+        AsReaderWithout(Permissions.RestrictedSealed, Permissions.RestrictedSensitive, Permissions.RecordsPseudonym);
+        var shown = await ReadAsync();
+        Assert.Equal((true, false, null), (shown[plain.Id].NameDetailsWithheld, shown[plain.Id].RecordRestricted, shown[plain.Id].RecordNumber));
+        Assert.All(others, r => Assert.Equal(shown[plain.Id], shown[r.Id]));
+
+        // Who may see every protected name is told that something found is not shown to them.
+        AsReaderWithout(Permissions.RestrictedSealed, Permissions.RestrictedSensitive);
+        shown = await ReadAsync();
+        Assert.Equal("Searched.", shown[plain.Id].Message);
+        Assert.All(others, r => Assert.Equal(AuditLogQueryExecutor.FoundWithheldMessage, shown[r.Id].Message));
     }
 
     /// <summary>
