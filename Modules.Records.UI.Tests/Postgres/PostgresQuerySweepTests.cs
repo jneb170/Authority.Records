@@ -416,7 +416,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         using var client = await SignedInAsync(DemoEmail);
         var runs = 0;
 
-        foreach (var sort in ConstantsOf(typeof(LocationListSortFields)))
+        // By distance only from a point, which the search in a body takes (below).
+        foreach (var sort in ConstantsOf(typeof(LocationListSortFields)).Where(s => s != LocationListSortFields.Distance))
         {
             foreach (var descending in BothWays)
             {
@@ -440,16 +441,41 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             runs++;
         }
 
-        // The search the location picker sends. Contains without lower-casing: case-sensitive on both databases
-        // (the reference's "Case and sorting"), so it is sent the stored case.
-        Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(AddressContains: street)), l => l.Id == id);
-        Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(City: city, Zip: zip)), l => l.Id == id);
+        // Roadmap 1.12 PR 4: the filters only a body takes, one by one, together, and as the export reads them.
+        var all = PageItems(await GetOkAsync(client, $"/api/v1/locations?pageSize={ListPaging.MaxPageSize}"));
+        var numbered = all.First(l => int.TryParse(Text(l, "streetNumber"), CultureInfo.InvariantCulture, out _) && !string.IsNullOrEmpty(Text(l, "streetAddress")));
+        var number = int.Parse(Text(numbered, "streetNumber")!, CultureInfo.InvariantCulture);
+        var placed = all.First(l => l.GetProperty("latitude").ValueKind == JsonValueKind.Number);
+        var (latitude, longitude) = (placed.GetProperty("latitude").GetDouble(), placed.GetProperty("longitude").GetDouble());
+        var named = all.First(l => !string.IsNullOrEmpty(Text(l, "commonPlaceName")));
+        (object Body, JsonElement? Found)[] bodies =
+        [
+            (new { addressContains = MixCase(Text(numbered, "streetAddress")!), streetNumberFrom = number, streetNumberTo = number }, numbered),
+            (new { addressContains = "K Ave & 15th St" }, null),
+            (new { kind = "Address" }, numbered),
+            (new { crossStreetContains = "k avenue" }, null),
+            (new { placeName = MixCase(Text(named, "commonPlaceName")!) }, named),
+            (new { nearLatitude = latitude, nearLongitude = longitude, radiusMeters = 50 }, placed),
+            (new { nearLatitude = latitude, nearLongitude = longitude, radiusMeters = 5000, descending = true, kind = "Address", city = "a", placeName = "a", addressContains = "a" }, null),
+        ];
+        foreach (var (body, found) in bodies)
+        {
+            var items = PageItems(await ReadOkAsync(await client.PostAsync("/api/v1/locations/search", body), "locations/search"));
+            if (found is { } expected)
+                Assert.Contains(items, l => l.GetProperty("id").GetGuid() == expected.GetProperty("id").GetGuid());
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/v1/locations/export", body)).StatusCode);
+            runs += 2;
+        }
+
+        // The older search, which no screen sends: it ignores case as the list does.
+        Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(AddressContains: MixCase(street))), l => l.Id == id);
+        Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(City: MixCase(city), Zip: zip)), l => l.Id == id);
         var place = PageItems(await GetOkAsync(client, $"/api/v1/locations?pageSize={ListPaging.MaxPageSize}"))
             .Select(l => Text(l, "commonPlaceName")).FirstOrDefault(p => !string.IsNullOrEmpty(p));
         if (place is not null)
         {
             Assert.NotEmpty(PageItems(await GetOkAsync(client, $"/api/v1/locations?commonPlaceName={Uri.EscapeDataString(MixCase(place))}")));
-            Assert.NotEmpty(await SendAsync(DemoEmail, new SearchLocationsQuery(CommonPlaceName: place)));
+            Assert.NotEmpty(await SendAsync(DemoEmail, new SearchLocationsQuery(CommonPlaceName: MixCase(place))));
             runs += 2;
         }
         runs += 2;
