@@ -190,15 +190,15 @@ public sealed class CallDraftTests : SuggestionHarness
         Assert.Equal(ReviewStatuses.Approved, (await ReportAsync(report)).ReviewStatus);
 
         // They stay one of its authors, as who created a report does, though another officer answers for it by the next submission.
-        As(Officer);
-        await Send(new AcquireIncidentLockCommand(report));
         await Send(new StartIncidentAmendmentCommand(report, "Add the serial number."));
         await WriteAsync(report, "Bicycle, serial 4410, taken from the porch.", new OfficerChoice(OfficerOfRecordRoles.Reporting, Officer));
         var again = await Send(new SubmitIncidentForReviewCommand(report));
         As(Supervisor);
         Assert.Empty((await Send(new GetReportsAwaitingReviewQuery())).Items);
         await Assert.ThrowsAnyAsync<Exception>(() => Send(new ApproveIncidentReportCommand(report, again)));
-        AsAdmin();
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(null);
+        Assert.Equal(report, Assert.Single((await Send(new GetReportsAwaitingReviewQuery())).Items).IncidentId);
         await Send(new ApproveIncidentReportCommand(report, again));
     }
 
@@ -409,7 +409,7 @@ public sealed class CallDraftTests : SuggestionHarness
         AsAdmin();
         var version = await Send(new SetAgencyModuleCommand(ModuleCatalog.Interfaces, Enabled: false, ExpectedVersion: 0));
         Assert.Equal(0, await MakeDraftsAsync());
-        await Send(new SetAgencyModuleCommand(ModuleCatalog.Interfaces, Enabled: true, version));
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Interfaces, Enabled: true, version, ConfirmRestrictedAccess: true));
 
         var agencies = ((FixedAgencies)Provider.GetRequiredService<IAgencyDirectory>()).Agencies;
         var at = agencies.FindIndex(a => a.Id == AgencyA);
