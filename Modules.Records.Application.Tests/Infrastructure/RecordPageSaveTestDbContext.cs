@@ -43,7 +43,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<IncidentCitationLink> IncidentCitationLinks { get; set; } = null!;
     public DbSet<ArrestChargeLink> ArrestChargeLinks { get; set; } = null!;
     public DbSet<ArrestTracking> ArrestTrackings => throw new NotImplementedException();
-    // Read when an arrest is taken off an incident (roadmap 1.17): none is recorded here.
+    // Read when an arrest or a citation is taken off an incident (roadmap 1.17): none is recorded here.
     public DbSet<FieldContact> FieldContacts { get; set; } = null!;
     // As well (post-MVP item 6): none is recorded here.
     public DbSet<ArrestCustody> ArrestCustodies { get; set; } = null!;
