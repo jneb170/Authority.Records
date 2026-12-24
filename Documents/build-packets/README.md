@@ -450,12 +450,13 @@ Spec `Documents/specs/4.11-added-fields.md` (an agency's own fields on incidents
 (24 December 2026). Each PR's builder writes the next one's.
 
 Attacked before PR 2 (24 December), against PR 1 as merged and what 1.20, 1.12, 1.19 and the role editor changed since the spec was written:
-[4.11-attack-notes](4.11-attack-notes.md), with the spec's "Amendments of 24 December 2026" (A1 to A14), PR 2 in three parts and six questions
-open for the owner. It goes when the last 4.11 packet does.
+[4.11-attack-notes](4.11-attack-notes.md), with the spec's "Amendments of 24 December 2026" (A1 to A14), PR 2 in three parts and six questions,
+all closed as recommended on 24 December (three answered by the owner, three defaults: `Documents/rulings/4.11.md`). It goes when the last
+4.11 packet does.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [4.11-pr2](4.11-pr2.md) | answers on incidents | 2a L, 2b M, 2c M | Opus `xhigh` (2c `high`) | answers, then court orders, then the section | 1.20 finished (the attack's question 2 asks which of its PRs that is) |
+| [4.11-pr2](4.11-pr2.md) | answers on incidents | 2a L, 2b M, 2c M | Opus `xhigh` (2c `high`) | answers, then court orders, then the section | 1.20's PR 7b (every part), 7c, 4d and 10; not its PR 11 and 12 (the owner, 24 December) |
 
 ### 1.12 Location index upgrade
 

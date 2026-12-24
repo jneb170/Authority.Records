@@ -329,7 +329,8 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 - The 1G items except 1.6I, booking (1.22), the administrative modules (1.24), and tier 4 items other
   than 4.2, 4.10 and 4.11. These depend on a pilot agency's needs. 4.11 custom fields
   is scheduled because configurability is now a product rule (it builds on 1.26). Its page (PR 1) waits for nothing;
-  answers on a report (PR 2) are not started before 1.20 is finished.
+  answers on a report (PR 2) are not started before the 1.20 PRs that change how a court order is carried out are
+  merged (every part of its PR 7b, PR 7c, PR 4d and PR 10; the owner, 24 December, `Documents/rulings/4.11.md`).
 - 3.10 offline field reporting, which depends on the outcome of D1.
 - Tiers 5 and 6.
 
