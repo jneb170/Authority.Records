@@ -12,6 +12,7 @@ using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
@@ -508,6 +509,15 @@ public sealed partial class EvidenceHoldFlowTests
         }
         // A print's row has the type of what was printed.
         Assert.Equal(new[] { AuditSubjects.EvidenceDisposition, AuditSubjects.EvidenceHold, AuditSubjects.EvidenceItem }.Order(), types.Order());
+        // A search that found it behind another item is filed under that one.
+        var found = AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = AuditCategories.Search, ActionType = nameof(AuditKind.Search), EventType = nameof(FindEvidenceByTagQuery), Outcome = AuditOutcomes.Succeeded,
+            Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = JurisdictionId, AgencyId = AgencyA, UserId = Commander, Source = "Web",
+            Message = "Searched.", Subjects = [AuditSubject.ById(AuditSubjects.EvidenceItem, knife.Item), AuditSubject.ById(AuditSubjects.EvidenceItem, coat.Item)],
+        }, null);
+        await SaveAsync(db => db.AuditLogReadModels.Add(found));
+        rows.Add(found.Id);
 
         async Task<IReadOnlyList<AuditLogEntryDto>> ReadLogAsync(bool asSuper, AuditLogSearchRequest search) => (await Send(asSuper
             ? new GetSuperAuditLogsQuery(search with { PageSize = 200 })
@@ -537,7 +547,8 @@ public sealed partial class EvidenceHoldFlowTests
         }
 
         AsCommander();
-        Assert.Equal(rows.Count, (await ReadLogAsync(false, new())).Count(r => about.Contains(r.AggregateId)));
+        Assert.Equal(rows.Count - 1, (await ReadLogAsync(false, new())).Count(r => about.Contains(r.AggregateId)));
+        Assert.Contains(await ReadLogAsync(false, new()), r => r.Id == found.Id && r.AggregateId == knife.Item);
     }
 
     [Fact]
