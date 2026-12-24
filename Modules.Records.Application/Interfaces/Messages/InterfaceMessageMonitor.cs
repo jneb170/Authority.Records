@@ -253,8 +253,11 @@ internal static class InterfaceMessageReading
             && ((m.TestMode && testing.Contains(m.ConnectionId)) || (!m.TestMode && others.Contains(m.ConnectionId))));
     }
 
-    /// <summary>The types whose messages say something of a record of ours, as the other system's own calls about it (a custody status, PR 13b).</summary>
-    private static readonly IReadOnlyList<string> AboutOurRecords =
+    /// <summary>
+    /// The types whose messages say something of a record of ours, as the other system's own calls about it (a custody status, PR 13b). The audit log's
+    /// rows of them are kept from the same readers (<c>AuditLogInterfaceCalls</c>).
+    /// </summary>
+    internal static readonly IReadOnlyList<string> AboutOurRecords =
         InterfaceMessageTypes.All.Where(t => t is { Direction: InterfaceDirection.Inbound, ContentGoesWithOutcome: true }).Select(t => t.Key).Distinct().ToList();
 
     /// <summary>
