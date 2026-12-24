@@ -31,6 +31,19 @@ public static class InterfaceReleaseApiEndpoints
                 + "out and read the register: what would really go may be less. An arrest that carries a court's mark is then in no count at all, "
                 + "whether it would go or not. 422 interface.release.not-sent when the connection does not send that message.");
 
+        connections.MapGet("/{id:guid}/sent-against-due", (Guid id, DateOnly from, DateOnly to, ISender sender, CancellationToken ct) =>
+                sender.Send(new GetInterfaceSentAgainstDueQuery(id, from, to), ct))
+            .Produces<InterfaceSentAgainstDueDto>()
+            .ProducesValidationProblem()
+            .WithSummary("What a connection was sent, against what its live rule sends now")
+            .WithDescription("Needs interface.audit, court-order.carry-out and court-order.read: a record that is not as the other system has it can be one a court order "
+                + "holds back, and so can a count of them. Sends nothing and writes nothing. For up to 31 days of the agency's calendar: the arrests made on those days and "
+                + "those sent on them. differences counts, and records lists (at most 200, only those the caller may see; notListed counts the rest), each that differs: "
+                + "HeldBackNow (they have it, and it would be held back), OutOfDate (fields names what differs, never what it says; null when what was sent is not kept), NeverSent, "
+                + "NoLongerSent, NameRecordDiffers (the person's name record says something else than the arrest that was sent). standing says whether it waits "
+                + "to be sent, failed, or nothing is due. ruleNumber is null when no rule is live, and then nothing is compared. "
+                + "closedLeftOut says that records which carry a court's mark that closes them to the caller are in no count, whether or not there are any.");
+
         interfaces.MapGet("/ledger", (
                 Guid? connectionId, InterfaceLedgerOutcome? outcome, InterfaceWithheldReason? reason, DateOnly? from, DateOnly? to,
                 int? page, int? pageSize, bool? sentBefore, ISender sender, CancellationToken ct) =>

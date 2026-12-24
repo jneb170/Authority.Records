@@ -79,6 +79,9 @@ public static class InterfaceDeliveryApiEndpoints
     {
         options.Converters.Add(new JsonStringEnumConverter<InterfaceFailureCause>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceDeliveryView>());
+        // Sent against due (PR 15b).
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceSentDifference>());
+        options.Converters.Add(new JsonStringEnumConverter<InterfaceSendStanding>());
     }
 
     /// <summary>The body of <c>POST /interfaces/connections/{id}/send-again/record</c>.</summary>

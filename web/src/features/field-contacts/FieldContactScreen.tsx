@@ -10,12 +10,14 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { RestrictionsPanel } from '../../components/RestrictionsPanel';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 import {
   arrivalKey,
   fieldContactByNumberQuery,
+  fieldContactKeys,
   fieldContactOptionsQuery,
   fieldContactQuery,
   type Arrival,
@@ -83,7 +85,20 @@ export function FieldContactScreen({ id }: { id: string }) {
       <PageHeader
         eyebrow="Field contact"
         title={`Field contact #${contact.recordNumber}`}
-        meta={kindLabel(contact.kind)}
+        meta={
+          <>
+            <span>{kindLabel(contact.kind)}</span>
+            {/* A deleted contact has no restrictions to read (the route answers 404 for it). */}
+            {!contact.isDeleted && (
+              <RestrictionsPanel
+                type="field-contacts"
+                id={contact.id}
+                noun="field contact"
+                recordKey={fieldContactKeys.detail(contact.id)}
+              />
+            )}
+          </>
+        }
       />
       <div className={styles.stack}>
         {error ? (

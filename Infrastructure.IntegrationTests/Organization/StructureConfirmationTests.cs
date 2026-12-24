@@ -394,12 +394,12 @@ public sealed class StructureConfirmationTests : OrganizationHarness
         await LimitAsync(ModuleCatalog.Arrests, [_patrol]);
         var assignment = await PlaceAsync(OfficerA, _patrol, Today.AddDays(-5), Today.AddDays(5), confirm: true);
 
-        await RefusedAsync(Arrests, () => Send(new EndAssignmentCommand(assignment, Today.AddDays(20))));
+        await RefusedAsync(Arrests, () => EndAssignmentAsync(assignment, Today.AddDays(20)));
         Assert.Equal(Today.AddDays(5), (await Send(new GetUserAssignmentsQuery(OfficerA))).Single().EndsOn);
 
-        await Send(new EndAssignmentCommand(assignment, Today.AddDays(20), ConfirmRestrictedAccess: true));
+        await EndAssignmentAsync(assignment, Today.AddDays(20), confirm: true);
         Assert.Contains(AuditedAs, await LastAuditAsync("Assignment"));
-        await Send(new EndAssignmentCommand(assignment, Today.AddDays(1)));
+        await EndAssignmentAsync(assignment, Today.AddDays(1));
         Assert.DoesNotContain(AuditedAs, await LastAuditAsync("Assignment"));
     }
 

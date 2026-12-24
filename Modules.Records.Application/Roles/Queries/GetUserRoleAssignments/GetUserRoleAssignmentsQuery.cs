@@ -75,23 +75,33 @@ public sealed class GetUserRoleAssignmentsQueryValidator : AbstractValidator<Get
     public GetUserRoleAssignmentsQueryValidator() => RuleFor(q => q.UserId).NotEqual(Guid.Empty);
 }
 
-public sealed class GetUserRoleAssignmentsHandler(
-    ITenantProvider tenant,
-    RoleAssignmentRequests requests,
-    IRoleAssignments assignments,
-    IAgencyRolePermissions roles,
-    IUserOrganization organization,
-    IUserLookupService names)
+public sealed class GetUserRoleAssignmentsHandler(ITenantProvider tenant, RoleAssignmentRequests requests, UserRoleReading reading)
     : IRequestHandler<GetUserRoleAssignmentsQuery, UserRoleAssignmentsDto>
 {
     public async Task<UserRoleAssignmentsDto> Handle(GetUserRoleAssignmentsQuery request, CancellationToken cancellationToken)
     {
         var agencyId = tenant.GetAgencyId();
         var user = await requests.FindUserAsync(agencyId, request.UserId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
+        return await reading.ReadAsync(agencyId, user, cancellationToken);
+    }
+}
 
+/// <summary>
+/// A person's roles in an agency, standing and for dates, for whoever manages them (<see cref="GetUserRoleAssignmentsQuery"/>) and
+/// whoever reviews access (<c>GetReviewPersonRolesQuery</c>), who each find the person first.
+/// </summary>
+public sealed class UserRoleReading(
+    ITenantProvider tenant,
+    IRoleAssignments assignments,
+    IAgencyRolePermissions roles,
+    IUserOrganization organization,
+    IUserLookupService names)
+{
+    public async Task<UserRoleAssignmentsDto> ReadAsync(Guid agencyId, UserRoleAccount user, CancellationToken cancellationToken)
+    {
         var today = organization.TodayIn(agencyId);
         var active = roles.ActiveRoles(agencyId).ToHashSet(StringComparer.Ordinal);
-        var assigned = await assignments.OfUserAsync(agencyId, request.UserId, cancellationToken);
+        var assigned = await assignments.OfUserAsync(agencyId, user.UserId, cancellationToken);
         var people = await names.GetNamesInJurisdictionAsync(
             assigned.SelectMany(a => new[] { a.AssignedByUserId, ChangeOf(a).By ?? Guid.Empty }).Where(id => id != Guid.Empty).Distinct(),
             tenant.GetJurisdictionId(), cancellationToken);

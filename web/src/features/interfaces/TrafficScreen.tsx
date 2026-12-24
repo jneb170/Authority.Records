@@ -2,7 +2,7 @@
 // the other system says it sent; and, for a connection that brings calls, the gaps in its call numbers (PR 5a). Days without
 // a message are listed too: a day with none is what a person looks for. The gaps are checked only when asked for, because
 // each check is recorded.
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useAgencySettings } from '../../api/agency';
@@ -11,17 +11,17 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
-import { TextField } from '../../components/fields';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { formatDate, isCalendarDate, todayIn } from '../admin/dates';
+import { formatDate, todayIn } from '../admin/dates';
 import { connectionQuery, type Connection } from './api';
 import { ConnectionNotFound } from './ConnectionScreen';
+import { DaysForm } from './DaysForm';
 import { UnderConnection } from './InterfaceParts';
-import { callForService, daysBetween } from './labels';
+import { callForService } from './labels';
 import type { TrafficSearch } from './listSearch';
-import { count, numberingBreaksQuery, trafficQuery } from './messages';
+import { callsLeftOut, count, numberingBreaksQuery, trafficQuery } from './messages';
 import { ReadProblem } from './ReadProblem';
 import { addDays, everyDay, mostDays, type TrafficLine } from './traffic';
 import shared from './interfaces.module.css';
@@ -129,7 +129,14 @@ function Traffic({
           </Link>
         }
       />
-      <Days key={`days ${from} ${to}`} from={from} to={to} onShow={(a, b) => go({ from: a, to: b })} />
+      <DaysForm
+        key={`days ${from} ${to}`}
+        from={from}
+        to={to}
+        most={mostDays}
+        submitLabel="Show these days"
+        onShow={(a, b) => go({ from: a, to: b })}
+      />
 
       <section ref={results} tabIndex={-1} aria-labelledby="traffic-days" className={styles.listSection}>
         <h2 id="traffic-days">{from === to ? formatDate(from) : `${formatDate(from)} to ${formatDate(to)}`}</h2>
@@ -156,6 +163,7 @@ function Traffic({
             />
           </>
         )}
+        {query.data?.recordCallsLeftOut && <p className={styles.note}>{callsLeftOut}</p>}
         {from === to && (
           <div className={styles.actions}>
             <Button onPress={() => go({ from, to, ...(byHour ? {} : { hours: true }) })}>
@@ -176,31 +184,6 @@ function Traffic({
         <CallNumbers key={`numbers ${from} ${to}`} connectionId={connection.id} from={from} to={to} />
       )}
     </>
-  );
-}
-
-function Days({ from, to, onShow }: { from: string; to: string; onShow: (from: string, to: string) => void }) {
-  const [first, setFirst] = useState(from);
-  const [last, setLast] = useState(to);
-  const [problem, setProblem] = useState<string>();
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const days = isCalendarDate(first) && isCalendarDate(last) ? daysBetween(first, last) + 1 : 0;
-    if (days < 1) setProblem('Enter two days, the last on or after the first.');
-    else if (days > mostDays) setProblem(`Choose at most ${mostDays} days.`);
-    else {
-      setProblem(undefined);
-      onShow(first, last);
-    }
-  };
-  return (
-    <form aria-label="Days to show" className={styles.filters} onSubmit={submit} noValidate>
-      <TextField label="From" type="date" value={first} onChange={setFirst} />
-      <TextField label="To" type="date" value={last} onChange={setLast} error={problem} />
-      <div className={styles.actions}>
-        <Button type="submit">Show these days</Button>
-      </div>
-    </form>
   );
 }
 

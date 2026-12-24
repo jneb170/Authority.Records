@@ -36,6 +36,7 @@ import {
   groupTitle,
   messageCount,
   mostAtOnce,
+  callsLeftOut,
   messageGroupsQuery,
   messageListQuery,
   messageQuery,
@@ -364,7 +365,9 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
         {groups.data?.length === 0 && (
           <p className={styles.allWell}>
             <CheckCircle2 aria-hidden="true" />
-            Nothing that came in is held, failed or waiting.
+            {list.data?.recordCallsLeftOut
+              ? 'Nothing that came in is held or failed, and nothing you are told of waits.'
+              : 'Nothing that came in is held, failed or waiting.'}
           </p>
         )}
         {shownGroups.length > 0 && (
@@ -404,7 +407,12 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
         )}
       </section>
 
-      <DeliveriesSection connection={search.connection} mayReplay={mayReplay} when={when} />
+      <DeliveriesSection
+        connection={search.connection}
+        mayReplay={mayReplay}
+        mayAudit={hasPermission(user, Permissions.interfaceAudit)}
+        when={when}
+      />
 
       <section ref={listSection} tabIndex={-1} aria-labelledby="list-title" className={styles.listSection}>
         <h2 id="list-title">The messages</h2>
@@ -465,6 +473,9 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
               Messages of the last {list.data.days} days: as long as{' '}
               {isTesting ? 'test messages are kept' : 'your agency keeps what they carried'}.
             </p>
+          )}
+          {list.data?.recordCallsLeftOut && params.view !== 'NeedsPerson' && (
+            <p className={styles.note}>{callsLeftOut}</p>
           )}
         </Tabs>
       </section>

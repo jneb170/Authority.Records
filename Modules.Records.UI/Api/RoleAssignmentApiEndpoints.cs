@@ -18,7 +18,9 @@ public static class RoleAssignmentApiEndpoints
         + "check of an open session. One given from today counts at once, and the person signs in again. ";
 
     private const string WhoMayTake = "Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and "
-        + "for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. "
+        + "for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again; "
+        + "409, last-administrator, when it would leave the agency with no administrator on a day, today or later, on which it has one: date "
+        + "is the first such day. "
         + "404 for an assignment that is not of this agency, or of a person you don't manage.";
 
     public static RouteGroupBuilder MapRoleAssignmentApi(this RouteGroupBuilder api)

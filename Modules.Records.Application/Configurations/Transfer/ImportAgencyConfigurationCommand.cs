@@ -83,17 +83,20 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
     private readonly Roles.ISeparationOfDuties _separation;
+    private readonly Roles.LastAdministratorRule _administrators;
     private readonly IRoleAssignments _assignments;
     private readonly IAgencyModules? _modules;
 
     public ImportAgencyConfigurationHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        Roles.ISeparationOfDuties separation, IRoleAssignments assignments, ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
+        Roles.ISeparationOfDuties separation, Roles.LastAdministratorRule administrators, IRoleAssignments assignments,
+        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
         _separation = separation;
+        _administrators = administrators;
         _assignments = assignments;
         _currentUser = currentUser;
         _modules = modules;
@@ -105,10 +108,10 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         var agencyId = _tenantProvider.GetAgencyId();
         var userId = _tenantProvider.GetUserId();
 
-        // The check and the save run under the gate the role and user saves, the module changes and the change of a setting whose
+        // The check and the save run in the turn the role and user saves, the module changes and the change of a setting whose
         // move is checked share (roadmap 1.3 PR 7c, 1.3R PR 4a), so a user save at the same time cannot give someone the other
         // side of a conflict the import's roles were checked against, and nothing the plan opens changes before it is saved.
-        using var serialized = await Roles.LastAdministratorRule.SerializeAsync(cancellationToken);
+        await using var serialized = await _administrators.EnterAsync(agencyId, cancellationToken);
 
         // The same plan the preview showed, recomputed, so nothing the preview did not show is applied.
         var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments);
@@ -164,7 +167,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             .Where(r => r.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
 
-        await EnsureRolesMayChangeAsync(_separation, agencyId, changes, existing, cancellationToken);
+        await EnsureRolesMayChangeAsync(_separation, _administrators, agencyId, changes, existing, cancellationToken);
 
         foreach (var change in changes)
         {
@@ -211,17 +214,17 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
     /// <summary>
     /// The one place that refuses the role changes of an import taken together, whatever each row allows: a rule about the people who
     /// hold the roles, which no row can say alone. No role, nor anyone holding the roles, is left in a conflict the agency enforces that
-    /// the import adds to (roadmap 1.3 PR 7c, D27), as the agency's separation rules stand before the import. The rule that an agency
-    /// keeps an administrator (1.3R, R14, <see cref="Roles.LastAdministratorRule"/>) is asked here too once PR 5b holds a change of a
-    /// role's grants to it. The import and its preview (<see cref="RolesRefusalAsync"/>) both ask this.
+    /// the import adds to (roadmap 1.3 PR 7c, D27), as the agency's separation rules stand before the import; and the agency keeps an
+    /// administrator on every day from today on (1.3R, R14, <see cref="Roles.LastAdministratorRule"/>). The import and its preview (<see cref="RolesRefusalAsync"/>) both ask this.
     /// </summary>
     private static async Task EnsureRolesMayChangeAsync(
-        Roles.ISeparationOfDuties separation, Guid agencyId, IReadOnlyList<RoleChange> changes, IReadOnlyList<AgencyRole> existing,
-        CancellationToken cancellationToken)
+        Roles.ISeparationOfDuties separation, Roles.LastAdministratorRule administrators, Guid agencyId,
+        IReadOnlyList<RoleChange> changes, IReadOnlyList<AgencyRole> existing, CancellationToken cancellationToken)
     {
+        var held = PermissionChanges(changes, existing);
         try
         {
-            await separation.ThrowIfRoleChangesConflictAsync(agencyId, SeparationChanges(changes, existing), cancellationToken);
+            await separation.ThrowIfRoleChangesConflictAsync(agencyId, held, cancellationToken);
         }
         catch (Roles.SeparationOfDutiesRefusedException refused) when (changes.Any(c => c.New is not null))
         {
@@ -229,6 +232,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             throw new Roles.SeparationOfDutiesRefusedException(refused.Rule,
                 changes.Where(c => c.New is not null).Aggregate(refused.Message, (text, c) => text.Replace(c.Role, c.Name, StringComparison.Ordinal)));
         }
+        await administrators.ThrowIfRoleChangesLeaveWithoutAsync(agencyId, held, cancellationToken);
     }
 
     /// <summary>
@@ -236,8 +240,8 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
     /// show its role rows as refused rather than offer what the import refuses.
     /// </summary>
     internal static async Task<string?> RolesRefusalAsync(
-        IApplicationDbContext db, Roles.ISeparationOfDuties separation, Guid agencyId, IReadOnlyList<RoleChange> changes,
-        CancellationToken cancellationToken)
+        IApplicationDbContext db, Roles.ISeparationOfDuties separation, Roles.LastAdministratorRule administrators, Guid agencyId,
+        IReadOnlyList<RoleChange> changes, CancellationToken cancellationToken)
     {
         if (changes.Count == 0)
             return null;
@@ -246,17 +250,17 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             .ToListAsync(cancellationToken);
         try
         {
-            await EnsureRolesMayChangeAsync(separation, agencyId, changes, existing, cancellationToken);
+            await EnsureRolesMayChangeAsync(separation, administrators, agencyId, changes, existing, cancellationToken);
             return null;
         }
-        catch (Roles.SeparationOfDutiesRefusedException refused)
+        catch (Exception refused) when (refused is Roles.SeparationOfDutiesRefusedException or Roles.LastAdministratorRefusedException)
         {
             return refused.Message;
         }
     }
 
     /// <summary>Each role the import changes, with what it holds now (<paramref name="existing"/>, or its default) and after.</summary>
-    private static Dictionary<string, Roles.RolePermissionChange> SeparationChanges(
+    private static Dictionary<string, Roles.RolePermissionChange> PermissionChanges(
         IReadOnlyList<RoleChange> changes, IReadOnlyList<AgencyRole> existing) =>
         changes.ToDictionary(
             c => c.Role,

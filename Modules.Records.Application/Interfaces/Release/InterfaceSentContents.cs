@@ -72,6 +72,34 @@ public static class InterfaceSentContents
             type.Fields.Where(f => f.List == list && item.TryGetProperty(f.Key, out _))
                 .Select(f => new InterfaceSentValueDto(f.Name, item.GetProperty(f.Key).ToString())).ToList();
     }
+
+    /// <summary>
+    /// Which fields two messages of <paramref name="type"/> about one record say differently, by name and never by what they say; of a list with more or fewer
+    /// items, the list. None when they say the same; null when <paramref name="sent"/> is another kind of message.
+    /// </summary>
+    internal static IReadOnlyList<string>? DifferingFields(InterfaceMessageType type, ReadOnlyMemory<byte> sent, ReadOnlyMemory<byte> now)
+    {
+        using var before = JsonDocument.Parse(sent);
+        using var after = JsonDocument.Parse(now);
+        if (Text(before.RootElement, "message-type") != Text(after.RootElement, "message-type"))
+            return null;
+        var names = type.Fields.Where(f => f.List is null && Text(before.RootElement, f.Key) != Text(after.RootElement, f.Key)).Select(f => f.Name).ToList();
+        foreach (var list in type.Fields.Where(f => f.List is not null).Select(f => f.List!).Distinct())
+        {
+            var (these, those) = (Items(before.RootElement, list), Items(after.RootElement, list));
+            if (these.Count != those.Count)
+                names.Add(char.ToUpperInvariant(list[0]) + list[1..]);
+            else
+                names.AddRange(type.Fields.Where(f => f.List == list && these.Zip(those).Any(p => Text(p.First, f.Key) != Text(p.Second, f.Key))).Select(f => f.Name));
+        }
+        // What differs is in no field the type names (a version of it that this release does not write): something does.
+        return names.Count == 0 && !sent.Span.SequenceEqual(now.Span) ? null : names;
+
+        static string? Text(JsonElement item, string key) => item.TryGetProperty(key, out var value) ? value.GetRawText() : null;
+
+        static List<JsonElement> Items(JsonElement message, string list) =>
+            message.TryGetProperty(list, out var items) && items.ValueKind == JsonValueKind.Array ? items.EnumerateArray().ToList() : [];
+    }
 }
 
 public sealed class GetInterfaceSentContentHandler(IApplicationDbContext db, ITenantProvider tenant, IFieldProtector protector)

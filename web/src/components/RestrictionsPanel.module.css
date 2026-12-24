@@ -1,0 +1,146 @@
+/* A record's restrictions (RestrictionsPanel.tsx): the line in the page's header and what its dialog holds. Every value is
+   a token (web/src/theme/tokens.css). */
+
+.line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--status-radius);
+  background: var(--color-danger-subtle);
+  color: var(--color-danger);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mark svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+/* Reads as a link in the header's line of facts, so a page that says nothing of restrictions gives them no room. */
+.open {
+  min-height: var(--link-target);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.open[data-hovered] {
+  background: var(--color-surface-sunken);
+}
+
+.open[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.form p {
+  margin: 0;
+}
+
+.marks,
+.names,
+.listed,
+.past {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.marks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  margin-block: var(--space-2);
+}
+
+.marks p,
+.section p {
+  margin: 0;
+}
+
+.markHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* As it was typed, a long word broken rather than widening the box. */
+.reason {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-300);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.section h3 {
+  margin: 0;
+  font-size: var(--font-size-400);
+}
+
+.section summary {
+  min-height: var(--link-target);
+  cursor: pointer;
+}
+
+/* Names side by side, each in a box of its own: a list of a dozen people still takes a few lines. */
+.names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.names li {
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.listed li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.past li {
+  margin-top: var(--space-3);
+  overflow-wrap: anywhere;
+}

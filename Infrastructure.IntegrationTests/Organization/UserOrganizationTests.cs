@@ -98,7 +98,7 @@ public sealed class UserOrganizationTests : OrganizationHarness
         var future = await AssignAsync(OfficerA, patrol, Today.AddDays(3));
         Assert.Equal(patrol, Organization(o => o.For(AgencyA, OfficerA, Today.AddDays(3))).PrimaryUnitId);
 
-        await Send(new CancelAssignmentCommand(future));
+        await CancelAssignmentAsync(future);
 
         Assert.Null(Organization(o => o.For(AgencyA, OfficerA, Today.AddDays(3))).PrimaryUnitId);
     }
@@ -155,13 +155,13 @@ public sealed class UserOrganizationTests : OrganizationHarness
         Assert.Equal(patrol, Organization(o => o.For(AgencyA, OfficerA)).PrimaryUnitId);
         Assert.Equal(patrol, Organization(o => o.For(AgencyA, OfficerA, Today.AddDays(30))).PrimaryUnitId);
 
-        await Send(new EndAssignmentCommand(assignment, Today.AddDays(10)));
+        await EndAssignmentAsync(assignment, Today.AddDays(10));
         Assert.Null(Organization(o => o.For(AgencyA, OfficerA, Today.AddDays(30))).PrimaryUnitId);
 
         var acting = await AssignAsync(OfficerA, traffic, Today.AddDays(2), kind: AssignmentKind.Temporary, position: AssignmentPosition.Supervisor);
         Assert.Contains(traffic, Organization(o => o.For(AgencyA, OfficerA, Today.AddDays(2))).SupervisedUnits);
 
-        await Send(new CancelAssignmentCommand(acting));
+        await CancelAssignmentAsync(acting);
         Assert.Empty(Organization(o => o.For(AgencyA, OfficerA, Today.AddDays(2))).SupervisedUnits);
     }
 

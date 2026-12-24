@@ -1227,10 +1227,10 @@ public sealed record AssignUserRequest(
     bool ConfirmRestrictedAccess = false);
 
 /// <summary>
-/// Body of <c>POST /api/v1/assignments/{id}/end</c>. <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c>, which
+/// Body of <c>POST /api/v1/assignments/{id}/end</c>: the last day, and the version the assignments were read with. <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c>, which
 /// only a later last day can meet (roadmap 1.3R, R10).
 /// </summary>
-public sealed record EndAssignmentRequest(DateOnly? EndsOn, bool ConfirmRestrictedAccess = false);
+public sealed record EndAssignmentRequest(DateOnly? EndsOn, long ExpectedVersion, bool ConfirmRestrictedAccess = false);
 
 /// <summary>
 /// Body of <c>PUT /api/v1/modules/{key}/units</c>. <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c> (roadmap
@@ -2078,7 +2078,10 @@ public sealed record RestrictRecordRequest(string? Category, string? Reason);
 public sealed record LiftRecordRestrictionRequest(string? Reason);
 
 /// <summary>Body of <c>PUT /api/v1/records/{type}/{id}/access-list</c> (roadmap 1.3, PR 4c): the whole list.</summary>
-public sealed record SetRecordAccessListRequest(IReadOnlyList<Guid>? UserIds, IReadOnlyList<Guid>? UnitIds);
+/// <param name="FromUserIds">The users on the list as it was read; when given, a list changed since is refused (409).</param>
+/// <param name="FromUnitIds">The units on the list as it was read, the same way.</param>
+public sealed record SetRecordAccessListRequest(IReadOnlyList<Guid>? UserIds, IReadOnlyList<Guid>? UnitIds,
+    IReadOnlyList<Guid>? FromUserIds = null, IReadOnlyList<Guid>? FromUnitIds = null);
 
 /// <summary>Body of <c>PUT /api/v1/units/{unitId}/default-restriction</c> (roadmap 1.3, PR 4c).</summary>
 /// <param name="Category"><c>Sensitive</c> or <c>Internal</c>; null or empty clears the unit's default.</param>

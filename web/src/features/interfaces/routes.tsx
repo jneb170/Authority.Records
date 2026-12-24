@@ -1,6 +1,6 @@
 // The interface engine's routes (roadmap 1G.0 PR 6), under Admin, Interfaces: the agency's connections, the connector
-// catalog, one connection, and under it (PR 7) its fields, its codes and the sample test, and (PR 8) a test file and (PR 9) its messages
-// by day, (PR 11) the keys its system calls in with and (PR 14) the rule that says what it is sent; and the message monitor (PR 9) and what was sent (PR 14, for holders of interface.audit), of every connection or one. The import of a live connection's file is under Calls
+// catalog, one connection, and under it (PR 7) its fields, its codes and the sample test, (PR 15b) a version tried on recent messages and
+// what was sent against what is due, (PR 8) a test file and (PR 9) its messages by day, (PR 11) the keys its system calls in with and (PR 14) the rule that says what it is sent; and the message monitor (PR 9) and what was sent (PR 14, for holders of interface.audit), of every connection or one. The import of a live connection's file is under Calls
 // (calls/routes.tsx). For holders of interface.read; anyone else gets "Page not found", and where the agency has switched the
 // module off the page says so (requireRead with ModuleCatalog's key, layout/areas.ts). React only: there is no classic
 // interfaces page.
@@ -21,13 +21,16 @@ import {
   ledgerSearch,
   matchSearch,
   messagesSearch,
+  sentAgainstDueSearch,
   trafficSearch,
 } from './listSearch';
 import { MatchCodesScreen } from './MatchCodesScreen';
 import { MatchFieldsScreen } from './MatchFieldsScreen';
 import { MessagesScreen } from './MessagesScreen';
+import { RecentMessagesScreen } from './RecentMessagesScreen';
 import { RulesScreen } from './RulesScreen';
 import { SampleTestScreen } from './SampleTestScreen';
+import { SentAgainstDueScreen } from './SentAgainstDueScreen';
 import { TestFileScreen } from './TestFileScreen';
 import { TrafficScreen } from './TrafficScreen';
 
@@ -102,6 +105,19 @@ const sample = createRoute({
     const search = sample.useSearch();
     if (!z.guid().safeParse(connectionId).success) return <ConnectionNotFound />;
     return <SampleTestScreen key={connectionId} connectionId={connectionId} search={search} />;
+  },
+});
+
+const recent = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/admin/interfaces/connections/$connectionId/recent',
+  beforeLoad: readable,
+  validateSearch: matchSearch,
+  component: function RecentRoute() {
+    const { connectionId } = recent.useParams();
+    const search = recent.useSearch();
+    if (!z.guid().safeParse(connectionId).success) return <ConnectionNotFound />;
+    return <RecentMessagesScreen key={connectionId} connectionId={connectionId} search={search} />;
   },
 });
 
@@ -188,6 +204,23 @@ const deliveryRecords = createRoute({
   },
 });
 
+/** What was sent against what is due (PR 15b): interface.audit beside reading the connection. The server refuses who may not know of court orders. */
+const sentAgainstDue = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/admin/interfaces/connections/$connectionId/check',
+  beforeLoad: ({ context }) => {
+    requireRead(context.user, Permissions.interfaceRead, module);
+    requireRead(context.user, Permissions.interfaceAudit, module);
+  },
+  validateSearch: sentAgainstDueSearch,
+  component: function SentAgainstDueRoute() {
+    const { connectionId } = sentAgainstDue.useParams();
+    const search = sentAgainstDue.useSearch();
+    if (!z.guid().safeParse(connectionId).success) return <ConnectionNotFound />;
+    return <SentAgainstDueScreen key={connectionId} connectionId={connectionId} search={search} />;
+  },
+});
+
 export const interfaceRoutes = [
   home,
   catalog,
@@ -195,6 +228,7 @@ export const interfaceRoutes = [
   fields,
   codes,
   sample,
+  recent,
   keys,
   rules,
   testFile,
@@ -202,4 +236,5 @@ export const interfaceRoutes = [
   traffic,
   ledger,
   deliveryRecords,
+  sentAgainstDue,
 ] as const;

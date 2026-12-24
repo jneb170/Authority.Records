@@ -36,12 +36,11 @@ public sealed class SetUserRolesHandler(
     IUserAccountAdministration users,
     IUserRoleStore store,
     UserRoleAssignment assignment,
-    IAgencyRolePermissions roles,
-    IAgencyDirectory agencies) : IRequestHandler<SetUserRolesCommand, Unit>
+    LastAdministratorRule administrators) : IRequestHandler<SetUserRolesCommand, Unit>
 {
     public async Task<Unit> Handle(SetUserRolesCommand request, CancellationToken cancellationToken)
     {
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        await using var serialized = await administrators.EnterForUserAsync(request.UserId, [], cancellationToken);
 
         // Only a user the administrator manages: any other is "not found", before any refusal could say they exist.
         _ = await users.FindManageableAsync(request.UserId) ?? throw UserAccountRefusals.NotFound();
@@ -51,7 +50,7 @@ public sealed class SetUserRolesHandler(
         if (!change.IsChange)
             return Unit.Value;
 
-        await LastAdministratorRule.ThrowIfLeftWithoutAsync(store, roles, agencies, user, change.After, cancellationToken);
+        await administrators.ThrowIfLeftWithoutAsync(user, change.After, cancellationToken);
         await assignment.ApplyAsync(change, cancellationToken);
         return Unit.Value;
     }

@@ -1,10 +1,11 @@
 // The field mapper (roadmap 1G.0 PR 7; D37, "Mapping and crosswalks"): which field of theirs makes each of ours, and how. A
 // mapping is written as a draft, saved whole with the revision it was opened on, tried on a sample, and put live; the
-// versions before it are kept, and going back to one is a new draft that copies it. The server judges every line; this page
+// versions before it are kept, and going back to one is a new draft that copies it (PR 15b shows what differs, and tries a version on
+// the messages that came). The server judges every line; this page
 // only stops what it knows would be refused. With no draft open it shows the live version to read.
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { FlaskConical, WandSparkles } from 'lucide-react';
 import { isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -40,6 +41,7 @@ import { PutLiveButton, SecondPerson } from './PutLive';
 import { ReadProblem } from './ReadProblem';
 import { SamplePanel } from './SamplePanel';
 import { useMapping, type MappedType, type MatchSearch } from './useMapping';
+import { VersionChanges } from './VersionChanges';
 import styles from './matching.module.css';
 
 export function MatchFieldsScreen({ connectionId, search }: { connectionId: string; search: MatchSearch }) {
@@ -137,7 +139,11 @@ function MatchFields({ connection, when, search }: PageParts & { search: MatchSe
             canConfigure &&
             !isHeld && (
               <Button variant="primary" isPending={isStarting} onPress={() => void start(version)}>
-                {version.status === 'Live' ? 'Change the matches' : 'Copy into a new draft'}
+                {version.status === 'Live'
+                  ? 'Change the matches'
+                  : version.wentLiveUtc
+                    ? `Bring back version ${version.number}`
+                    : 'Copy into a new draft'}
               </Button>
             )
           ))
@@ -182,6 +188,7 @@ function MatchFields({ connection, when, search }: PageParts & { search: MatchSe
           connection={connection}
           type={type}
           mapping={mapping}
+          versions={versions}
           canConfigure={canConfigure}
           when={when}
           onOutcome={setOutcome}
@@ -198,6 +205,7 @@ function Editor({
   connection,
   type,
   mapping,
+  versions,
   canConfigure,
   when,
   onOutcome,
@@ -207,6 +215,8 @@ function Editor({
   connection: Connection;
   type: MappedType;
   mapping: Mapping;
+  /** Every version of the message type's mapping, the newest first. */
+  versions: readonly MappingVersion[];
   canConfigure: boolean;
   when: (utc: string) => string;
   onOutcome: (outcome: Outcome) => void;
@@ -333,6 +343,11 @@ function Editor({
     }
   };
 
+  // Of an ended version, what is not as it is now is what the reader came for, so it stands before the fields.
+  const hasEnded = mapping.version.status === 'Earlier' || mapping.version.status === 'Discarded';
+  const draft = versions.find((v) => v.status === 'Draft');
+  const changes = <VersionChanges connectionId={connection.id} mapping={mapping} lines={lines} versions={versions} />;
+
   return (
     <>
       {isDirty && isBehind && !busy && (
@@ -349,6 +364,18 @@ function Editor({
           <p>Nothing on this connection can be changed any more. This is the version as it was last saved.</p>
         </StatusMessage>
       )}
+      {hasEnded && canConfigure && (
+        <div className={styles.strip}>
+          {mapping.recentRefusal === null && <OnRecentLink connection={connection} mappingId={mapping.version.id} />}
+          {draft && (
+            <p className={styles.note}>
+              To bring version {mapping.version.number} back, first put version {draft.number} live or discard it: there
+              is one draft at a time.
+            </p>
+          )}
+        </div>
+      )}
+      {hasEnded && changes}
       {(isDraft || mapping.version.status === 'Live') && (canConfigure || sample) && (
         <SamplePanel connection={connection} type={type} sample={sample} canUpload={canConfigure} when={when} />
       )}
@@ -414,6 +441,8 @@ function Editor({
         )}
         <MatchPicture fields={fields} lines={lines} theirs={theirs} />
       </section>
+
+      {!hasEnded && changes}
 
       {isDraft && (
         <BeforeLive
@@ -505,6 +534,8 @@ function BeforeLive({
   canActivate: boolean;
   onOutcome: (outcome: Outcome) => void;
 }) {
+  // The server says who may run it on the messages that came: the ones who may open them.
+  const canTry = mapping.recentRefusal === null;
   return (
     <section aria-labelledby="live-title" className={styles.section}>
       <h2 id="live-title">Put it live</h2>
@@ -526,20 +557,36 @@ function BeforeLive({
         </p>
       )}
       <SecondPerson mapping={mapping} />
-      {canActivate && mapping.beforeLive.length === 0 && !isDirty && (
+      {!isDirty && (canTry || (canActivate && mapping.beforeLive.length === 0)) && (
         <div className={styles.actions}>
-          <PutLiveButton
-            connection={connection}
-            mapping={mapping}
-            onStart={() => onOutcome({})}
-            onDone={(live) =>
-              onOutcome({ notice: `Version ${live.version.number} is live. The next message is read with it.` })
-            }
-            onRefused={(error) => onOutcome({ problem: { error, action: 'Could not put it live' } })}
-          />
+          {canTry && <OnRecentLink connection={connection} mappingId={mapping.version.id} />}
+          {canActivate && mapping.beforeLive.length === 0 && (
+            <PutLiveButton
+              connection={connection}
+              mapping={mapping}
+              onStart={() => onOutcome({})}
+              onDone={(live) =>
+                onOutcome({ notice: `Version ${live.version.number} is live. The next message is read with it.` })
+              }
+              onRefused={(error) => onOutcome({ problem: { error, action: 'Could not put it live' } })}
+            />
+          )}
         </div>
       )}
     </section>
+  );
+}
+
+function OnRecentLink({ connection, mappingId }: { connection: Connection; mappingId: string }) {
+  return (
+    <Link
+      className={styles.secondaryLink}
+      to="/admin/interfaces/connections/$connectionId/recent"
+      params={{ connectionId: connection.id }}
+      search={{ mapping: mappingId }}
+    >
+      Try it on recent messages
+    </Link>
   );
 }
 

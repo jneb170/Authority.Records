@@ -38,9 +38,10 @@ public sealed class ResetAgencyRoleHandler(
     IAgencyRolePermissions roles,
     IAgencyModules modules,
     ICurrentUserContext currentUser,
-    ISeparationOfDuties separation) : IRequestHandler<ResetAgencyRoleCommand, long>
+    ISeparationOfDuties separation,
+    LastAdministratorRule administrators) : IRequestHandler<ResetAgencyRoleCommand, long>
 {
     public Task<long> Handle(ResetAgencyRoleCommand request, CancellationToken cancellationToken)
-        => AgencyRoleWriter.ResetAsync(db, tenant, roles, modules, currentUser, separation, request.RoleName,
+        => AgencyRoleWriter.ResetAsync(db, tenant, roles, modules, currentUser, separation, administrators, request.RoleName,
             request.ExpectedVersion, request.ConfirmRestrictedAccess, cancellationToken);
 }

@@ -52,19 +52,21 @@ public static class UserApiEndpoints
             .WithDescription("For user pickers and the account review: every user of this agency's jurisdiction whose home agency is "
                 + "this agency or who is a member of it, active or not, by name then id. Unlike GET /users, the users you manage, it lists only this agency's users, "
                 + "and includes a jurisdiction admin who is a member of it (hasHomeAgency false), whom only Super users manage. "
-                + "roles are the user's roles (a role is global to the user; what it grants is each agency's); primaryUnitId is the "
+                + "roles are the keys of the roles they hold here today, and heldRoles every one they hold here today or from a later day, with "
+                + "its first and last day (startsOn null: held for good, in every agency of theirs); primaryUnitId is the "
                 + "unit of their primary assignment today. Demo visitor accounts are left out. Needs admin.users.");
 
         users.MapGet("/{id:guid}/access", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetEffectiveAccessQuery(id), ct))
             .WithSummary("What a user of the agency may do here today, permission by permission, for the account review")
-            .WithDescription("Each permission the user's roles hold in this agency, with its scope and the roles it comes from; inEffect "
+            .WithDescription("heldRoles are the roles they hold here today or from a later day, with the first and last day of one given for "
+                + "dates. Each permission the user's roles hold in this agency, with its scope and the roles it comes from; inEffect "
                 + "is what the server's own check answers for them today by their roles, the modules and their units (a deactivated "
                 + "account, isActive false, signs in to nothing), effectiveScope the scope as it applies (unit and division "
                 + "reach the whole agency until the agency's OrganizationScope is Units), and notInEffect why not when it is not: "
                 + "requirement-missing (a permission it needs, D34, or incident.read for a case permission: a case is read only with "
                 + "its incident), module-switched-off, module-limited-to-units (its module, or one it needs, is limited to units the "
-                + "user is not in today; throughUnits names the units that cover them when they are), or refused (the agency's roles "
-                + "or modules changed during the read). units are "
+                + "user is not in today; throughUnits names the units that cover them when they are), not-started (only a role given to them "
+                + "from a later day holds it: laterRoles), or refused (the agency's roles or modules changed during the read). units are "
                 + "their assignments today; jurisdictionPowers the jurisdiction-level permissions their own roles give them. Needs "
                 + "admin.roles. 404 for a user who is not one of this agency's users (as GET /users/directory lists them: home agency "
                 + "or member, of this agency's jurisdiction).");
@@ -105,8 +107,8 @@ public static class UserApiEndpoints
                 + "the roles given to them there for dates end with it, and joining again gives none back. The roles are given and taken away as "
                 + "PUT /users/{id}/roles does, checked with the rest before anything "
                 + "is saved: 409 last-administrator when taking a role or an agency away or deactivating would leave one of the "
-                + "user's agencies with no administrator who holds the role for good. A change of roles, agencies or active ends "
-                + "the user's sessions. 404 as for GET.");
+                + "user's agencies with no administrator on a day, today or later, on which it has one; date is the first such day. "
+                + "A change of roles, agencies or active ends the user's sessions. 404 as for GET.");
 
         users.MapPut("/{id:guid}/roles", SetRolesAsync)
             .Produces(StatusCodes.Status204NoContent)
@@ -118,8 +120,8 @@ public static class UserApiEndpoints
                 + "(503 audit-unavailable when it could not be, and nothing changes). Taking a role away is refused (403 forbidden) "
                 + "from a user whose roles grant, in any of their agencies, a permission you do not hold there or who belongs to an "
                 + "agency where you do not hold admin.users (restricted access aside), and when it would leave one of the user's "
-                + "agencies with no administrator (an active user with a home agency who holds admin.users and admin.roles there): "
-                + "409 last-administrator. 403 DemoAccount for any change of a demo account's roles while the demo runs. 400 for an "
+                + "agencies with no administrator (an active user with a home agency who holds admin.users and admin.roles there) on a "
+                + "day, today or later, on which it has one: 409 last-administrator, with date, the first such day. 403 DemoAccount for any change of a demo account's roles while the demo runs. 400 for an "
                 + "empty list or a role that is not one of the agency roles, spelled exactly (roles). A change ends the user's "
                 + "sessions. 404 as for GET.");
 
@@ -174,8 +176,8 @@ public static class UserApiEndpoints
             })
             .WithSummary("Delete a user's account")
             .WithDescription("403 DemoAccount for a demo account while the demo runs; 403 forbidden for your own account and for a "
-                + "user whose roles grant more than you hold in their agencies; 409 last-administrator for the last administrator "
-                + "of one of their agencies. The narrative templates the person kept for themselves are deleted with it. 404 as for GET.");
+                + "user whose roles grant more than you hold in their agencies; 409 last-administrator, with date, for the last "
+                + "administrator of one of their agencies on a day, today or later. The narrative templates the person kept for themselves are deleted with it. 404 as for GET.");
 
         return users;
     }

@@ -34,6 +34,13 @@ export interface MessageListParams {
   size: number;
 }
 
+/**
+ * Said wherever the server left the calls about arrests out (recordCallsLeftOut), whether or not there are any: they are answers to what was
+ * sent, so who counts both could tell that a court order hides one.
+ */
+export const callsLeftOut =
+  'What a system says of an arrest it was sent, such as a jail’s booking number, is neither listed nor counted here unless it is held or failed, whether or not there is any: only who carries court orders out and reads the register of them is told.';
+
 export const messageKeys = {
   /** The groups and the lists, read again when a message goes back. */
   all: ['interface-messages'] as const,

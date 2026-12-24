@@ -45,13 +45,13 @@ public sealed class UserRolesRequestTests
         f.Permissions.Set(North, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.CaseSupervise).ToArray());
 
     private static SetUserRolesHandler SetRoles(UserAdministrationFakes f) =>
-        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
+        new(f.Users, f.Roles, f.Assignment(), f.Administrators());
 
     private static UpdateUserAccountHandler Update(UserAdministrationFakes f) =>
-        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.Days, f.AgencyNames);
+        new(f.Users, f.Roles, f.Assignment(), f.Days, f.Administrators());
 
     private static DeleteUserAccountHandler Delete(UserAdministrationFakes f) =>
-        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames, f.Templates);
+        new(f.Users, f.Roles, f.Assignment(), f.Administrators(), f.Templates);
 
     private static UpdateUserAccountCommand Save(Guid id, string[] roles, bool isActive = true, Guid[]? agencies = null) =>
         new(id, "Tara", "Get", "target@agency.example", isActive, North, roles, agencies ?? []);
@@ -359,7 +359,7 @@ public sealed class UserRolesRequestTests
         // account is missing): its second check refuses, and the account is removed again.
         f.Users.Calls.Clear();
         f.Users.OnCreate = id => f.Account(id, [], [North]);
-        var create = new CreateUserAccountHandler(f.Users, f.Roles, f.Assignment(), f.Tenant);
+        var create = new CreateUserAccountHandler(f.Users, f.Roles, f.Assignment(), f.Administrators(), f.Tenant);
         await Assert.ThrowsAsync<DemoAccountRefusedException>(() => create.Handle(
             new CreateUserAccountCommand("Demo", "Account", "demo@agency.example", North, [RoleNames.Officer], []), default));
         Assert.Equal(["Create", "Delete"], f.Users.Calls);
@@ -426,7 +426,7 @@ public sealed class UserRolesRequestTests
         var f = Fakes();
         var created = f.Users.CreatedId;
         f.Users.OnCreate = id => f.Account(id, [], [North]);
-        var handler = new CreateUserAccountHandler(f.Users, f.Roles, f.Assignment(), f.Tenant);
+        var handler = new CreateUserAccountHandler(f.Users, f.Roles, f.Assignment(), f.Administrators(), f.Tenant);
         var command = new CreateUserAccountCommand("Dana", "Rivera", "dana@agency.example", North, [RoleNames.InternalAffairs], []);
 
         // The warning row cannot be written: the account made is deleted again, and the refusal says nothing was made.

@@ -53,6 +53,7 @@ import {
   reviewIsComing,
   takesFiles,
 } from './labels';
+import { callsLeftOut } from './messages';
 import { rulesQuery, sendsByRule } from './rules';
 import { sendingQuery, signs } from './sending';
 import { SendingSection } from './SendingSection';
@@ -526,6 +527,7 @@ function Traffic({
           </div>
         ))}
       </dl>
+      {traffic.recordCallsLeftOut && <p className={styles.note}>{callsLeftOut}</p>}
       <div className={styles.actions}>
         <Link className={styles.secondaryLink} to="/admin/interfaces/messages" search={{ connection: connectionId }}>
           See its messages

@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
@@ -14,16 +15,18 @@ public sealed class DeleteAgencyConfigurationHandler : IRequestHandler<DeleteAge
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
     private readonly IAgencyModules? _modules;
+    private readonly LastAdministratorRule? _administrators;
 
     public DeleteAgencyConfigurationHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
+        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null, LastAdministratorRule? administrators = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
         _currentUser = currentUser;
         _modules = modules;
+        _administrators = administrators;
     }
 
     public async Task Handle(DeleteAgencyConfigurationCommand request, CancellationToken cancellationToken)
@@ -34,7 +37,9 @@ public sealed class DeleteAgencyConfigurationHandler : IRequestHandler<DeleteAge
             SetAgencyConfigurationHandler.EnsureMayChange(definition, _currentUser);
 
         var agencyId = _tenantProvider.GetAgencyId();
-        using var serialized = definition is null ? null : await SetAgencyConfigurationHandler.SerializeMoveAsync(definition, cancellationToken);
+        await using var serialized = definition is null
+            ? null
+            : await SetAgencyConfigurationHandler.SerializeMoveAsync(definition, _administrators, agencyId, cancellationToken);
         // This request carries no confirmation (roadmap 1.3R, R10), so a delete that needs one is refused: the reset asks it.
         if (definition is not null)
             await SetAgencyConfigurationHandler.EnsureMayResetAsync(
