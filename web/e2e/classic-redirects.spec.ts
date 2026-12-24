@@ -119,7 +119,8 @@ test('an administration page the host serves shows the same menu, whose links op
   await logs.click();
   await expect(page.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
   await expect(logs).toHaveAttribute('aria-current', 'page');
-  expect(await entries()).toEqual(ofTheApp);
+  // Asked again until it holds: the circuit draws the menu afresh once it starts, its entries when it knows what the user holds.
+  await expect.poll(entries).toEqual(ofTheApp);
   await expect(logs).toBeInViewport({ ratio: 1 });
 
   for (const name of ['Home', 'Incidents']) {
