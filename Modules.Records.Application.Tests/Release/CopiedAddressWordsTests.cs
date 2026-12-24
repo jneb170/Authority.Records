@@ -1,6 +1,12 @@
 using FluentValidation;
+using FluentValidation.Results;
+using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
+using Modules.Records.Application.Arrests.Validators;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Locations;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Tests.Common;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Tests.Release;
 
@@ -186,9 +192,30 @@ public sealed class CopiedAddressWordsTests
             Assert.Equal("AtTimeOfName.PrimaryAddress.Address",
                 Assert.Single(Assert.Throws<ValidationException>(() => Kept(stored, Sent(sent, Home))).Errors).PropertyName);
         // With no street in it, by its other words, however common they are.
-        // With no code of its own: the audit log lists an arrest's refused save to those who may not know that a name is hidden in it.
-        Assert.Null(Assert.Single(Assert.Throws<ValidationException>(
+        // Its code tells the audit log to leave the row out for those who may not know that a name is hidden there.
+        Assert.Equal(PseudonymScreens.TextWithheldCode, Assert.Single(Assert.Throws<ValidationException>(
             () => Kept(Copy("Quellinger's trailer, Plano", Home), Sent("Trailer, Plano", Home))).Errors).ErrorCode);
+    }
+
+    /// <summary>
+    /// The marks do not count toward a text's length, so one that is too long only with them passes the validator and is refused by the save, with the field and the
+    /// code that the audit log keeps of any other address that is too long.
+    /// </summary>
+    [Fact]
+    public async Task An_address_too_long_with_its_marks_is_refused_as_any_other_that_is_too_long()
+    {
+        static NameSnapshotInput With(string text) => new("Person", "Marblewick", "Rhea", PrimaryAddress: new(null, null, text));
+        var validator = new SaveArrestPageCommandValidator(TestAgencyClocks.Utc());
+        var marked = With(string.Join(' ', Enumerable.Repeat(PseudonymText.Withheld, 60)));
+        Assert.Empty(await RefusedAsync(marked));
+
+        var error = Assert.Single(Assert.Throws<ValidationException>(() => Kept(Copy("12 Harborview Ln, Plano"), marked)).Errors);
+        var ordinary = Assert.Single(await RefusedAsync(With(new string('x', LocationFieldRules.TextMaxLength + 1))));
+        Assert.Equal((ordinary.PropertyName, ordinary.ErrorCode), (error.PropertyName, error.ErrorCode));
+
+        async Task<IEnumerable<ValidationFailure>> RefusedAsync(NameSnapshotInput input) =>
+            (await validator.ValidateAsync(new SaveArrestPageCommand(Guid.NewGuid(), Person, new DateTime(2026, 12, 1), null, "AR-1", AtTimeOfName: input)))
+                .Errors.Where(e => e.PropertyName.EndsWith("Address.Address", StringComparison.Ordinal));
     }
 
     [Fact]

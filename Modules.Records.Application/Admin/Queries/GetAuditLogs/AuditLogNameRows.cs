@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtectedNames;
+using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
@@ -46,7 +47,8 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// <para>
 /// The same holds of the locations: every one's changes are withheld, whether or not a protected person is named there
 /// (<c>ProtectedNameAuditLogTests</c> puts two through the same work), and a save refused because it changed a text in which a name is hidden,
-/// or left no room for a hidden name, which only such a place refuses, is left out. A view of a location, or a download of a file on it, says its number and nothing it holds, and
+/// or left no room for a hidden name, which only such a place refuses, is left out. So is one of an arrest or a citation whose copied address hides a
+/// name: its other rows are listed as they are. A view of a location, or a download of a file on it, says its number and nothing it holds, and
 /// keeps its text.
 /// </para>
 /// </remarks>
@@ -111,11 +113,17 @@ internal static class AuditLogNameRows
     /// <summary>How the payload of a refused request says that its file was withheld for a protected victim.</summary>
     private const string RefusedAsWithheld = "\"" + nameof(AttachmentWithheldException) + "\"";
 
-    /// <summary>How the payload of a refused save of a location says that it changed a text in which something is hidden from whoever sent it.</summary>
+    /// <summary>
+    /// How the payload of a refused save says that it changed a text in which something is hidden from whoever sent it: a location's, or an address
+    /// that an arrest or a citation copied from one.
+    /// </summary>
     private const string RefusedForAHiddenText = "\"" + PseudonymScreens.TextWithheldCode + "\"";
 
     /// <summary>How it says that the names sent left no room for one that is hidden from whoever sent them.</summary>
     private const string RefusedForHiddenNames = "\"" + nameof(HiddenPlaceNamesException) + "\"";
+
+    /// <summary>What whoever lost a lock is told, whose row names no record but the pseudonym behind which it showed a name.</summary>
+    private const string TakeoverNotice = nameof(GetLockTakeoverNoticeQuery);
 
     /// <summary>A print, a download or an export handed over, typed as the record it is of: no change to one.</summary>
     private static readonly string OutputRecorded = AuditEventTypeFormatter.FromType(typeof(RecordOutputRecordedDomainEvent));
@@ -165,7 +173,10 @@ internal static class AuditLogNameRows
     /// <item>Only a file a pseudonym withholds is refused as one (<see cref="AttachmentWithheldException"/>), is cleared, or is
     /// refused that.</item>
     /// <item>Only a location that hides a name from whoever saves it refuses the change of a text that holds one, or a list of names that would fit
-    /// without it (<see cref="HiddenPlaceNamesException"/>); the same save of any other goes through.</item>
+    /// without it (<see cref="HiddenPlaceNamesException"/>), and only an arrest or a citation with such an address the change of that; the same save of
+    /// any other goes through.</item>
+    /// <item>Why a lock was taken over is asked right after a refusal that names its record, and is recorded where it showed a holder a protected
+    /// name. An agency that records every read has the row of each, and all go: were only those left out, a missing one would tell.</item>
     /// </list>
     /// Every page of the log runs this over every row its filters leave, so it asks for a row's own columns and the files on
     /// names (a set PostgreSQL reads once), never for the records each row lists.
@@ -176,8 +187,9 @@ internal static class AuditLogNameRows
         var nameTypes = NameTypes;
         var clearances = ClearancesOfProtectedNames;
         var files = FilesOnNames(db);
-        return query.Where(x => !(x.RecordType == AuditSubjects.Location && x.Category == AuditCategories.Command
+        return query.Where(x => !(x.Category == AuditCategories.Command
                 && (x.Payload.Contains(RefusedForAHiddenText) || x.Payload.Contains(RefusedForHiddenNames)))
+            && !(x.EventType == TakeoverNotice && x.Outcome == AuditOutcomes.Succeeded)
             && !(
             (clearances.Contains(x.EventType)
                 || (x.Category == AuditCategories.Command && x.Outcome == AuditOutcomes.Succeeded)
