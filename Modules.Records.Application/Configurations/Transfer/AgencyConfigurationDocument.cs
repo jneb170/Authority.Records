@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using FluentValidation;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Transfer;
@@ -15,7 +16,10 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// <param name="Sections">What the file holds. Only a listed section can be imported.</param>
 /// <param name="Settings">The agency's stored settings, the required ones always at their effective value. An optional setting that is absent means none of its own: its region's value, or the default.</param>
 /// <param name="Picklists">The agency's picklists, each with all its items, active or not. A picklist the file leaves out is left as it is.</param>
-/// <param name="Roles">The roles the agency changed from their default permissions. A role the file leaves out means its default.</param>
+/// <param name="Roles">
+/// The default roles the agency changed from their default permissions, and every role it made for itself (roadmap 1.3R, R17). A
+/// default role the file leaves out means its default; one of the agency's own it leaves out is left as it is.
+/// </param>
 /// <param name="Inherited">
 /// The values the agency had in use from its region (roadmap 3.11, D17). For the preview to compare, never imported, so it is
 /// no section of <paramref name="Sections"/>: an earlier version, which knows nothing of it, still reads the file. Null in a
@@ -52,7 +56,9 @@ public sealed record AgencyConfigurationDocument(
     /// <summary>Most picklists, items in one picklist, and roles a document may hold.</summary>
     public const int MaxPicklists = 200;
     public const int MaxPicklistItems = 2000;
-    public const int MaxRoles = 50;
+
+    /// <summary>Room for every default role and the most an agency may make for itself (roadmap 1.3R, R17 and R18).</summary>
+    public const int MaxRoles = 100;
 
     /// <summary>The longest value a file may carry before it is put in stored form (spaces around it included).</summary>
     public const int MaxRawValueLength = 2 * ConfigurationKeys.MaxValueLength;
@@ -79,8 +85,24 @@ public sealed record ExportedPicklist(string Type, bool? Required, bool Official
 
 public sealed record ExportedPicklistItem(string Value, string Label, int SortOrder, bool IsActive);
 
-/// <param name="Permissions">Every permission the role holds.</param>
-public sealed record ExportedRole(string Role, IReadOnlyList<string>? Permissions);
+/// <summary>
+/// One role in the file. A role the agency made for itself is named by <paramref name="Name"/>, which is what an import matches it by
+/// (roadmap 1.3R, R17): its key means nothing to another agency, except to the settings of the same file that name roles by key. A
+/// file from before an agency could make its own roles holds only default roles, without the fields after <paramref name="Permissions"/>.
+/// </summary>
+/// <param name="Role">The role's key: a default role's, or the key of a role the file's agency made.</param>
+/// <param name="Permissions">Every permission the role holds, each with its scope where that is narrower than the agency.</param>
+/// <param name="Name">What the file's agency calls the role: always for one of its own, and for a default role it renamed.</param>
+/// <param name="Description">The file's agency's own description of the role, if it wrote one.</param>
+/// <param name="BasedOn">For a role of the agency's own: the default role it was made from, if any.</param>
+/// <param name="Retired">True when the file's agency has retired the role; left out while it is in use.</param>
+public sealed record ExportedRole(
+    string Role,
+    IReadOnlyList<string>? Permissions,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BasedOn = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Retired = null);
 
 /// <summary>The sections a document may hold.</summary>
 public static class ConfigurationSections
@@ -185,6 +207,12 @@ public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<Age
             .Must(r => r!.Where(x => x?.Role is not null).Select(x => x.Role.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count()
                 == r!.Count(x => x?.Role is not null))
             .WithMessage("A role appears more than once in the file.")
+            // What a role may be called is the import's to say, row by row; this only bounds the file.
+            .Must(r => r!.All(x => x is null || (x.Name is not { Length: > 100 } && x.Description is not { Length: > 1000 } && x.BasedOn is not { Length: > 100 })))
+            .WithMessage("A role's name or the role it is based on is longer than 100 characters, or its description longer than 1000.")
+            .Must(r => r!.Where(x => x?.Role is not null && AgencyRoleNames.IsCustomKey(x.Role.Trim()) && !string.IsNullOrWhiteSpace(x.Name))
+                .GroupBy(x => x.Name!.Trim(), StringComparer.OrdinalIgnoreCase).All(g => g.Count() == 1))
+            .WithMessage("Two roles in the file have the same name.")
             .When(d => d.Roles is not null);
     }
 
