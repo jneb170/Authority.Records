@@ -55,10 +55,11 @@ public static class RoleApiEndpoints
                 + "under its module: state is on, off or limited (to the units limits names), with note saying why. notHeldBecause is why "
                 + "nobody holds the permission through this role in this agency; null when somebody with the role does (in a limited module, "
                 + "somebody in its units); a line's note, what stops it short of its scope. restricted is the restricted access among the "
-                + "grants and why it is kept apart; requirementsMissing what a save would refuse until it is added; separation the agency's separation rules the grants conflict with (mode Warn or "
-                + "Enforce); cannotGrant what you could not save, with the narrower scope you hold it at (youHold): of a set for a role, "
-                + "only what it widens. organizationScope is AgencyWide or Units: until Units, unit and division scope reach the whole "
-                + "agency. 404 for a key the agency does not have; 400 for a permission, or a scope it does not take, that is not one.");
+                + "grants and why it is kept apart; requirementsMissing what a save would refuse until it is added; separation the "
+                + "agency's separation rules the grants conflict with (mode Warn or Enforce); cannotGrant what you could not save, "
+                + "with the narrower scope you hold it at (youHold): of a set for a role, only what it widens. organizationScope is "
+                + "AgencyWide or Units: until Units, unit and division scope reach the whole agency. 404 for a key the "
+                + "agency does not have; 400 for a permission, or a scope it does not take, that is not one.");
 
         roles.MapPost("/", async (CreateAgencyRoleRequest request, ISender sender, CancellationToken ct) =>
                 {
@@ -128,11 +129,12 @@ public static class RoleApiEndpoints
             .WithDescription("permissions names some of the role's pending (GET /roles); each is given at the default's scope, beside what the "
                 + "role holds, and the others stay pending. You may accept one you hold at least at that scope. One you don't hold you may accept "
                 + "too, as the recommended default's own grant, which the change's audit row then says, unless it is restricted access, of the "
-                + "Administration or Audit module, or for a role you hold. Neither may switch on such a permission that the role keeps "
-                + "without what it needs and you don't hold (403, forbidden, naming each and why). One that is not pending, or that needs a permission the role neither holds nor "
-                + "accepts with it, is refused (422, refused). Restricted access, or a permission of a module limited to units, needs "
-                + "confirmRestrictedAccess: true (422, confirmation-required). 404 for a key the agency does not have; 422, "
-                + "role-retired, for a retired role. Answers the role's new version.");
+                + "Administration or Audit module, or for a role you hold. In no case may it switch on a permission that the "
+                + "role keeps without what it needs and you don't hold (403, forbidden, naming each and why). One that is not pending, or "
+                + "that needs a permission the role neither holds nor accepts with it, is refused (422, refused), and so is one that adds "
+                + "to a conflict the agency enforces, which canAccept does not look at. Restricted access, or a permission of a "
+                + "module limited to units, needs confirmRestrictedAccess: true (422, confirmation-required). 404 for a key the agency "
+                + "does not have; 422, role-retired, for a retired role. Answers the role's new version.");
 
         roles.MapPost("/{role}/reset", async (string role, ResetAgencyRoleRequest request, ISender sender, CancellationToken ct) =>
                 new AgencyRoleVersionResponse(role, await sender.Send(

@@ -170,22 +170,30 @@ public sealed class RoleGrantPreviewTests
     }
 
     [Fact]
-    public void Restricted_access_without_the_read_it_adds_to_says_it_opens_nothing_by_itself()
+    public void Restricted_access_without_a_read_it_adds_to_says_so_and_claims_no_more()
     {
+        const string closedReports = "It opens a closed report only where the role reads reports of that kind, and the role holds none of "
+            + "incident.read, arrest.read, citation.read and fieldcontact.read.";
         var alone = Notes(false, (Permissions.RestrictedJuvenile, PermissionScope.Agency), (Permissions.WarrantConfidential, PermissionScope.Agency),
             (Permissions.ProtectionOrderConfidential, PermissionScope.Agency), (Permissions.CallRemarks, PermissionScope.Agency));
-        Assert.Equal("By itself it opens nothing: a record is read with incident.read or arrest.read or citation.read or fieldcontact.read, which the role does not hold.",
-            alone[Permissions.RestrictedJuvenile]);
-        Assert.Contains("warrant.read", alone[Permissions.WarrantConfidential]);
-        Assert.Contains("protection-order.read", alone[Permissions.ProtectionOrderConfidential]);
-        Assert.Contains("call.read", alone[Permissions.CallRemarks]);
+        Assert.Equal(closedReports, alone[Permissions.RestrictedJuvenile]);
+        Assert.Equal("It adds to what warrant.read shows, which the role does not hold.", alone[Permissions.WarrantConfidential]);
+        Assert.Equal("It adds to what protection-order.read shows, which the role does not hold.", alone[Permissions.ProtectionOrderConfidential]);
+        Assert.Equal("It adds to what call.read shows, which the role does not hold.", alone[Permissions.CallRemarks]);
+
+        // Closed reports also show through a call, an order or an audit row: the note speaks of the reports alone. Marking a unit's
+        // reports restricted by default takes no read at all.
+        var elsewhere = Notes(false, (Permissions.RestrictedJuvenile, PermissionScope.Agency), (Permissions.CallRead, PermissionScope.Agency),
+            (Permissions.RecordRestrict, PermissionScope.Agency));
+        Assert.Equal(closedReports, elsewhere[Permissions.RestrictedJuvenile]);
+        Assert.Null(elsewhere[Permissions.RecordRestrict]);
 
         Assert.All(Notes(false, (Permissions.RestrictedJuvenile, PermissionScope.Agency), (Permissions.ArrestRead, PermissionScope.Own),
             (Permissions.WarrantConfidential, PermissionScope.Agency), (Permissions.WarrantRead, PermissionScope.Agency)).Values, Assert.Null);
 
         // The custodian of records reads no records by itself, as its description says.
         var custodian = RoleGrantPreview.Build(Source(new FakeModules(), RoleNames.CustodianOfRecords, [])).Modules.SelectMany(m => m.Lines);
-        Assert.StartsWith("By itself it opens nothing", custodian.Single(l => l.Permission == Permissions.RestrictedSealed).Note);
+        Assert.Equal(closedReports, custodian.Single(l => l.Permission == Permissions.RestrictedSealed).Note);
     }
 
     [Fact]

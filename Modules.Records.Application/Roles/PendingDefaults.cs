@@ -6,7 +6,8 @@ namespace Modules.Records.Application.Roles;
 /// <summary>
 /// The permissions a role's default gained since the role was last saved, and who may accept each into it (roadmap 1.3R, R9).
 /// One reading for the list (<c>GetAgencyRolesQuery</c>) and the acceptance (<c>AcceptDefaultPermissionsCommand</c>), so the
-/// screen offers exactly what the server takes.
+/// screen offers what the server takes. One rule only the save knows: a separation of duties the agency enforces can still refuse
+/// an acceptance, naming the two permissions.
 /// </summary>
 /// <remarks>
 /// Accepting is a grant under D37: the editor holds the permission at least at the default's scope. The owner's exception (1.3R,

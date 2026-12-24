@@ -44,13 +44,14 @@ internal static class RoleGrantPreview
         new HashSet<string>([Permissions.EvidenceManage, Permissions.FieldContactManage], StringComparer.Ordinal);
 
     /// <summary>
-    /// The reads of which a restricted-access permission needs one to open anything: it adds the closed records of a type to
-    /// those the role reads (<see cref="RecordAccess"/>). Empty for a permission that opens something by itself.
+    /// The reads a restricted-access permission adds to (<see cref="RecordAccess"/>): with none of them, the reports it is named
+    /// for stay closed to the role. It can still open something elsewhere (a call about a closed report, an audit row that names
+    /// one), so the note speaks of these alone. Empty for a permission that adds to no read.
     /// </summary>
-    private static IReadOnlyList<string> OpensOnlyWith(string permission) => permission switch
+    private static IReadOnlyList<string> AddsTo(string permission) => permission switch
     {
         Permissions.RestrictedJuvenile or Permissions.RestrictedSensitive or Permissions.RestrictedInternal
-            or Permissions.RestrictedNondisclosure or Permissions.RestrictedSealed or Permissions.RecordRestrict
+            or Permissions.RestrictedNondisclosure or Permissions.RestrictedSealed
             => [Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.FieldContactRead],
         Permissions.WarrantConfidential => [Permissions.WarrantRead],
         Permissions.ProtectionOrderConfidential => [Permissions.ProtectionOrderRead],
@@ -145,8 +146,10 @@ internal static class RoleGrantPreview
             var withCases = UserAccessReading.ReadOnlyWith(module);
             if (withCases is not null && !canHold.Contains(withCases))
                 notes.Add($"A case is read only with its incident: without {withCases}, which the role does not hold, it reaches no case.");
-            if (OpensOnlyWith(permission) is { Count: > 0 } reads && !reads.Any(canHold.Contains))
-                notes.Add($"By itself it opens nothing: a record is read with {string.Join(" or ", reads)}, which the role does not hold.");
+            if (AddsTo(permission) is { Count: > 0 } reads && !reads.Any(canHold.Contains))
+                notes.Add(reads.Count == 1
+                    ? $"It adds to what {reads[0]} shows, which the role does not hold."
+                    : $"It opens a closed report only where the role reads reports of that kind, and the role holds none of {string.Join(", ", reads.SkipLast(1))} and {reads[^1]}.");
             // An act, and a case, reach only what the role reads (the Visibility filter), so a narrower read is as far as they go.
             if (!NotAboutARecordRead.Contains(permission))
                 notes.AddRange(PermissionCatalog.Requires(permission).Order(StringComparer.Ordinal)
