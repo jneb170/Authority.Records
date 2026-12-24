@@ -90,8 +90,8 @@ to be up to date). GitHub enforces none of the rules below.
 
 Whoever orders the line (the conductor or coordinator) says which PR yours is behind; don't
 stack on your own. Stack only on a PR that is ready, reviewed and running or passing its
-checks, and keep at most two PRs stacked behind the front one (a full run is about 13 jobs at
-once, so more would mostly wait for runners). Don't stack a docs-only PR, or stack on one:
+checks, and keep at most two PRs stacked behind the front one (a full run is about 15 jobs at
+once, so three side by side can queue a few jobs and more would mostly wait for runners). Don't stack a docs-only PR, or stack on one:
 it merges before the line forms or after it clears. Never force-push a branch in the line.
 
 To stack PR B on PR A:

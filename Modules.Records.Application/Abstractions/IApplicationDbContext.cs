@@ -13,6 +13,10 @@ public interface IApplicationDbContext
     /// What the current user may see of the agency's records (roadmap 1.3). Every query over agency-owned records
     /// applies it with <c>WhereVisibleTo</c>; read it once per query.
     /// </summary>
+    /// <remarks>
+    /// Throws where nobody is signed in (a background service's scope), in system mode too: code that background work can reach asks
+    /// <see cref="SystemAccess.IsActive"/> first, on a line of its own.
+    /// </remarks>
     RecordAccess Access { get; }
 
     DbSet<Incident> Incidents { get; }
