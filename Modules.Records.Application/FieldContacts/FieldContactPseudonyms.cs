@@ -22,6 +22,10 @@ namespace Modules.Records.Application.FieldContacts;
 /// December 2026) is shown without its record, plate or VIN, and no search by them finds the contact. As on every screen, a holder of
 /// <see cref="Permissions.RecordsPseudonym"/> whose scope covers those incidents sees the true name, which is audited.
 /// </summary>
+/// <remarks>
+/// Whoever may change a contact may be unable to open the incident, and is then told of no pseudonym (1.27, D26). So what refuses a save of the
+/// contact speaks, as its screen does, of someone who is not shown, and never of a victim or a pseudonym.
+/// </remarks>
 internal static class FieldContactPseudonyms
 {
     /// <summary>
@@ -29,18 +33,22 @@ internal static class FieldContactPseudonyms
     /// answer whoever is named, so a guess at the hidden person is never confirmed.
     /// </summary>
     public const string PeopleWithheldMessage =
-        "Someone on this contact is a victim who has a pseudonym. Only a user who may see the victim's name can change which name records its people are linked to.";
+        "Someone on this contact is not shown to you. Only a user who may see their name can change which name records its people are linked to.";
 
     /// <summary>
     /// Why a change of which vehicle records are on the contact, or of a hidden vehicle's plate, is refused while a vehicle on it is
     /// hidden from the caller: the same answer whichever is sent.
     /// </summary>
     public const string VehiclesWithheldMessage =
-        "A vehicle on this contact leads back to a victim who has a pseudonym. Only a user who may see the victim's name can change the vehicle records on it, or that vehicle's plate.";
+        "A vehicle on this contact leads back to someone who is not shown to you. Only a user who may see their name can change the vehicle records on it, or that vehicle's plate.";
 
     /// <summary>Why a save is refused that leaves out a line holding what was hidden from the caller, or does not say which line is it.</summary>
     public const string LineHeldMessage =
-        "A victim on this contact has a pseudonym, and what is left out here holds details of theirs that you were not shown. Only a user who may see the victim's name can remove it.";
+        "What is left out here holds details of someone who is not shown to you. Only a user who may see their name can remove it.";
+
+    /// <summary>Why a change to a text shown with a victim's details replaced is refused.</summary>
+    public const string TextWithheldMessage =
+        "This text names someone who is not shown to you, so it is shown in part. Only a user who may see their name can change it.";
 
     /// <summary>The code of a refusal that a pseudonym is the reason for (<see cref="TieHeldMessage"/>, and a move of anyone on the contact).</summary>
     public const string HeldCode = "field-contact.pseudonym";
@@ -49,11 +57,11 @@ internal static class FieldContactPseudonyms
         "A victim on this incident has a pseudonym, which the contact shows because it is linked to it. Only a user who may see the victim's name can take the link away.";
 
     /// <summary>
-    /// As <see cref="TieHeldMessage"/>, for an arrest. The caller may read the arrest and not the incident, and is then told of no
-    /// pseudonym (1.27, D26), so it speaks of what the contact already says is kept from them, and never of a victim or a report.
+    /// As <see cref="TieHeldMessage"/>, for an arrest. The caller may read the arrest and not the incident, so it speaks of what the
+    /// contact already says is kept from them, whether a person, a vehicle or a detail in a text, and never of a report.
     /// </summary>
     public const string ArrestTieHeldMessage =
-        "Someone on this contact, or a detail of theirs, is kept from you, and this link is what keeps it so. Only a user who may see the name can take the link away.";
+        "Something on this contact is kept from you, and this link is what keeps it so. Only a user who may see it can take the link away.";
 
     /// <summary>
     /// The incidents whose pseudonyms the contact is shown under, whatever the caller can see: those it is linked to and those of the
@@ -245,7 +253,7 @@ internal static class FieldContactPseudonyms
         /// <summary>The text to save for <paramref name="submitted"/>, where <paramref name="stored"/> is what the same line holds.</summary>
         /// <param name="field">Its path in the entry, for a refusal.</param>
         public string? Text(string? stored, string? submitted, string field) =>
-            ScreenPseudonyms.TextToSave(screen, stored, submitted, $"{nameof(UpdateFieldContactCommand.Details)}.{field}");
+            ScreenPseudonyms.TextToSave(screen, stored, submitted, $"{nameof(UpdateFieldContactCommand.Details)}.{field}", TextWithheldMessage);
 
         /// <summary>
         /// Refuses a save that would lose what the caller was not shown: a hidden person or vehicle, or a person, vehicle or action
@@ -303,9 +311,9 @@ internal static class FieldContactPseudonyms
         return screen.IsNothing || screen.SeesTrueName ? sent : sent with
         {
             ContrabandDescription = ScreenPseudonyms.TextToSave(screen, contact.StopData?.ContrabandDescription, sent.ContrabandDescription,
-                $"{FieldContactStopData.Part}.{nameof(sent.ContrabandDescription)}"),
+                $"{FieldContactStopData.Part}.{nameof(sent.ContrabandDescription)}", TextWithheldMessage),
             OffenseText = ScreenPseudonyms.TextToSave(screen, contact.StopData?.OffenseText, sent.OffenseText,
-                $"{FieldContactStopData.Part}.{nameof(sent.OffenseText)}"),
+                $"{FieldContactStopData.Part}.{nameof(sent.OffenseText)}", TextWithheldMessage),
         };
     }
 

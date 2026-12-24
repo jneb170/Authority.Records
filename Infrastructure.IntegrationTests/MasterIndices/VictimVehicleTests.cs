@@ -10,6 +10,7 @@ using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
@@ -267,7 +268,7 @@ public sealed class VictimVehicleTests : FieldContactHarness
 
     public static TheoryData<string> Ties => ["link", "removed link", "driver", "owner", "contact", "property owner", "duplicate name", "merged name",
         "citation plate", "citation link", "role", "role on a linked arrest", "role on another report with a pseudonym", "role on an arrest of another report",
-        "role on another report of theirs", "same vin"];
+        "role on another report of theirs", "role on a report whose NIBRS victim they are", "same vin"];
 
     [Theory]
     [MemberData(nameof(Ties))]
@@ -345,6 +346,13 @@ public sealed class VictimVehicleTests : FieldContactHarness
             case "role on another report of theirs":
                 // A report that shows them by name, as its victim.
                 await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, elsewhere, held.Victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+                await OnReportAsync(elsewhere, held.Vehicle, role: VehicleInvolvementRoles.VictimVehicle);
+                break;
+            case "role on a report whose NIBRS victim they are":
+                // A report that has them as its complainant, and as the victim in its NIBRS section only.
+                await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, elsewhere, held.Victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "ReportingParty")));
+                await Send(new SaveIncidentOffenseCommand(elsewhere, null, "240", new IncidentOffenseDetails { AttemptedCompleted = "C", LocationType = "18", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"] }));
+                await Send(new SaveIncidentVictimCommand(elsewhere, null, new IncidentVictimDetails { VictimType = "I", NameId = held.Victim, OffenseCodes = ["240"], Age = "36", Sex = "F", Race = "W" }));
                 await OnReportAsync(elsewhere, held.Vehicle, role: VehicleInvolvementRoles.VictimVehicle);
                 break;
             case "same vin":

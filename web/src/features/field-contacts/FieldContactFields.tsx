@@ -13,7 +13,6 @@ import { ChoiceField } from '../../components/ChoiceField';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { FormDateTimeField, FormTextField, fieldId } from '../../components/form';
 import { LocationPicker } from '../../components/LocationPicker';
-import { vehicleWithheldHint } from '../../components/PseudonymNote';
 import { StatusMessage } from '../../components/StatusMessage';
 import { resolveLocal } from '../../time/zonedTime';
 import { NameSearch } from '../arrests/ArresteePicker';
@@ -33,7 +32,7 @@ import {
   type FormContext,
   type PersonLine,
 } from './fieldContactForm';
-import { kinds } from './labels';
+import { kinds, vehicleNotShown } from './labels';
 import styles from './field-contacts.module.css';
 
 type Form = UseFormReturn<FieldContactValues>;
@@ -379,7 +378,7 @@ function Vehicles({
               )}
             </div>
             {line.vehicleWithheld ? (
-              <p className={styles.note}>{vehicleWithheldHint} They are kept as recorded.</p>
+              <p className={styles.note}>{vehicleNotShown} They are kept as recorded.</p>
             ) : (
               <div className={styles.grid}>
                 <FormTextField

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using FluentValidation;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -8,6 +9,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests;
+using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.DTOs;
@@ -43,13 +45,16 @@ public sealed class FieldContactArrestPseudonymTests : FieldContactHarness
         services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_otherSaves));
     }
 
-    /// <summary>Other requests, answered while the next one that takes an arrest off an incident has asked everything and not yet saved.</summary>
-    private sealed class OtherSaves : SaveChangesInterceptor
+    /// <summary>
+    /// Other requests, answered while the next one that takes an arrest off an incident has asked everything and not yet saved. Before its save
+    /// opens a transaction (one that unlinks an arrest always does, to restamp who may see it), since the tests' one SQLite connection holds one at a time.
+    /// </summary>
+    private sealed class OtherSaves : DbTransactionInterceptor
     {
         public Func<Task>? Next { get; set; }
 
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result, CancellationToken cancellationToken = default)
         {
             if (Next is { } saves && eventData.Context!.ChangeTracker.Entries<IncidentArrestLink>().Any(e => e.State == EntityState.Deleted))
             {
@@ -281,10 +286,34 @@ public sealed class FieldContactArrestPseudonymTests : FieldContactHarness
         var view = await ViewAsync(held.Contact);
         Assert.Equal((null, true, "Name withheld"), (view.Persons[0].Pseudonym, view.Persons[0].NameWithheld, view.Persons[0].Snapshot!.LastOrBusinessName));
         var refused = await RefusedAsync(FieldContactPseudonyms.HeldCode, () => UnlinkAsync(held.Contact, InvolvementOwnerTypes.Arrest, held.Arrest));
-        foreach (var said in new[] { JsonSerializer.Serialize(view), refused.Message })
-            Assert.DoesNotContain("A.B.", said);
-        foreach (var told in new[] { "pseudonym", "victim" })
-            Assert.DoesNotContain(told, refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("A.B.", JsonSerializer.Serialize(view));
+
+        // Nor by what refuses a save: another record for someone, another plate, a text of theirs changed, their line left out, somebody moved.
+        var entry = await AsItIsAsync(held.Contact);
+        var shown = entry with
+        {
+            Narrative = view.Narrative,
+            Persons = [entry.Persons[0] with { NameId = null }, entry.Persons[1]],
+            Vehicles = [entry.Vehicles[0] with { VehicleId = null, PlateNumber = null, PlateStateCode = null, Description = view.Vehicles[0].Description }],
+        };
+        var messages = new List<string> { refused.Message };
+        foreach (var (field, sent) in new[]
+                 {
+                     ("Persons[1].NameId", shown with { Persons = [shown.Persons[0], shown.Persons[1] with { NameId = held.Vehicle }] }),
+                     ("Vehicles[0].PlateNumber", shown with { Vehicles = [shown.Vehicles[0] with { PlateNumber = "QRS4567" }] }),
+                     ("Narrative", shown with { Narrative = "Something else" }),
+                     ("Persons", shown with { Persons = [shown.Persons[1]] }),
+                 })
+        {
+            var error = Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(held.Contact, sent))).Errors);
+            Assert.Equal($"Details.{field}", error.PropertyName);
+            messages.Add(error.ErrorMessage);
+        }
+        messages.Add((await RefusedAsync(FieldContactPseudonyms.HeldCode, () => Send(new RelinkNameRecordCommand(
+            NameLinkRecordTypes.FieldContactPerson, view.Persons[1].LineId, held.Other, held.Victim, "Wrong person linked")))).Message);
+        Assert.Equal(5, messages.Distinct().Count()); // a move is refused in the words that refuse another record for someone
+        foreach (var told in new[] { "pseudonym", "victim", "incident", "report", "A.B." })
+            Assert.All(messages, said => Assert.DoesNotContain(told, said, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The tie says nothing of the incident by itself: a contact that keeps nothing from the reader is not held, whether or not they can open it.</summary>
@@ -372,6 +401,31 @@ public sealed class FieldContactArrestPseudonymTests : FieldContactHarness
         else
             await Send(new UnlinkArrestFromIncidentCommand(arrest, held.Incident));
         Assert.Equal(what is not null, await IsOnAsync(arrest, held.Incident));
+    }
+
+    /// <summary>The arrest's page takes it off an incident too: by the link, and by another primary incident in place of one with no link.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Nor_by_saving_the_arrests_page(bool primary)
+    {
+        var held = await CaseAsync(primary);
+        var another = await CreateIncidentAsync();
+        async Task SavePageAsync()
+        {
+            await using var db = CreateDb();
+            var arrest = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == held.Arrest);
+            await Send(new SaveArrestPageCommand(held.Arrest, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty,
+                PrimaryIncidentId: primary ? another : null, IncidentIdsToRemove: primary ? [] : [held.Incident], ExpectedVersion: arrest.ContentVersion));
+        }
+
+        AsReader();
+        Assert.Equal(ArrestPseudonyms.ContactHeldMessage, (await RefusedAsync(ArrestPseudonyms.HeldCode, SavePageAsync)).Message);
+        Assert.True((await ViewAsync(held.Contact)).Persons[0].NameWithheld);
+        AsHolder();
+        await SavePageAsync();
+        AsReader();
+        Assert.Equal((Guid?)held.Victim, (await ViewAsync(held.Contact)).Persons[0].NameId);
     }
 
     [Fact]

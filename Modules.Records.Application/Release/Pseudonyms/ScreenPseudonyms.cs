@@ -400,7 +400,9 @@ internal sealed partial class ScreenPseudonyms
     }
 
     /// <summary><see cref="TextToSaveAsync"/> under a screen already loaded, for a record with several texts.</summary>
-    public static string? TextToSave(ScreenSubstitution screen, string? stored, string? submitted, string field)
+    /// <param name="refusal">Why a change is refused, where the record's readers may not be told of a pseudonym.</param>
+    public static string? TextToSave(
+        ScreenSubstitution screen, string? stored, string? submitted, string field, string refusal = PseudonymScreens.TextWithheldMessage)
     {
         if (string.IsNullOrEmpty(stored) || screen.SeesTrueName)
             return submitted;
@@ -419,7 +421,7 @@ internal sealed partial class ScreenPseudonyms
         static string Plain(string? text) => (text ?? "").Replace("\r\n", "\n").Trim();
         if (Plain(shown) == Plain(submitted))
             return stored;
-        throw Refused(PseudonymScreens.TextWithheldMessage);
+        throw Refused(refusal);
 
         static int WithheldIn(string? text) => (text ?? "").Split(PseudonymText.Withheld).Length - 1;
         FluentValidation.ValidationException Refused(string message) => new([new FluentValidation.Results.ValidationFailure(field, message)]);
