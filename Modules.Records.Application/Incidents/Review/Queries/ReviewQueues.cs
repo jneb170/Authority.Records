@@ -135,9 +135,16 @@ public sealed class GetReportsAwaitingReviewHandler(
                   .Select(o => o.OwnerId)
                   .ToListAsync(cancellationToken)).ToHashSet()
             : [];
+        // Started for them from a dispatch call (D17) and worked on: theirs whatever came after, as a report they created is.
+        var startedForMe = policy.AllowsSelfApproval
+            ? (await db.InterfaceRecordSources.AsNoTracking()
+                  .Where(s => ids.Contains(s.RecordId) && s.MadeRecord && s.DraftedForUserId == me)
+                  .Select(s => s.RecordId)
+                  .ToListAsync(cancellationToken)).ToHashSet()
+            : [];
         bool Wrote(Domain.Entities.Incident i) =>
             i.CreatedBy == me || reporting.Contains(i.Id) ||
-            mine.Any(c => c.IncidentId == i.Id && (i.ApprovedAtUtc == null || c.LastChangedAtUtc > i.ApprovedAtUtc));
+            mine.Any(c => c.IncidentId == i.Id && (i.ApprovedAtUtc == null || c.LastChangedAtUtc > i.ApprovedAtUtc || startedForMe.Contains(i.Id)));
 
         var rows = candidates
             .Select(i => (Incident: i, Review: i.PendingReview))

@@ -7,6 +7,7 @@ using Modules.Records.Application.Calls;
 using Modules.Records.Application.Common.Queries.GetMyRecentWork;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
+using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
@@ -199,6 +200,33 @@ public sealed class CallDraftTests : SuggestionHarness
         await Assert.ThrowsAnyAsync<Exception>(() => Send(new ApproveIncidentReportCommand(report, again)));
         ActAs(Guid.NewGuid(), AgencyA);
         ActWith(null);
+        Assert.Equal(report, Assert.Single((await Send(new GetReportsAwaitingReviewQuery())).Items).IncidentId);
+        await Send(new ApproveIncidentReportCommand(report, again));
+    }
+
+    [Fact]
+    public async Task Where_writers_may_approve_their_own_the_queue_offers_the_officer_a_later_change_as_the_approval_does()
+    {
+        await SettingAsync(ConfigurationKeys.ReportApprovalMode, ReportApprovalModes.SelfApproval);
+        await SettingAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
+        var connection = await OnAsync();
+        await AnswerAsync(connection.Id, CallForServiceMessage.OfficerListKey, "500", InterfaceAgencyCodes.CodeOf(Supervisor));
+        await ImportAsync(connection, Needed("26-0001") with { Badge = "500" });
+        await MakeDraftsAsync();
+        var report = Assert.Single(await ReportsAsync()).Id;
+        As(Supervisor);
+        await WriteAsync(report);
+        var review = await SubmitAsync(report);
+        AsAdmin();
+        await Send(new ApproveIncidentReportCommand(report, review));
+
+        // Someone else changes it and has another officer answer for it; the first officer only submits that.
+        await Send(new StartIncidentAmendmentCommand(report, "Add the serial number."));
+        await WriteAsync(report, "Bicycle, serial 4410, taken from the porch.", new OfficerChoice(OfficerOfRecordRoles.Reporting, Officer));
+        await Send(new ReleaseIncidentLockCommand(report));
+        As(Supervisor);
+        var again = await Send(new SubmitIncidentForReviewCommand(report));
+
         Assert.Equal(report, Assert.Single((await Send(new GetReportsAwaitingReviewQuery())).Items).IncidentId);
         await Send(new ApproveIncidentReportCommand(report, again));
     }
@@ -492,6 +520,67 @@ public sealed class CallDraftTests : SuggestionHarness
 
         Assert.Equal(Supervisor, Assert.Single(await ReportsAsync()).CreatedBy);
         Assert.Equal(0, await MakeDraftsAsync());
+    }
+
+    /// <summary>
+    /// Dispatch sends the call again after the worker read it and before the draft is saved: with another officer first, which changes nothing
+    /// that is proposed, or saying that no report is needed.
+    /// </summary>
+    [Theory]
+    [InlineData("another officer")]
+    [InlineData("no report needed")]
+    public async Task What_dispatch_says_while_a_draft_is_being_made_ends_that_try(string says)
+    {
+        var connection = await OnAsync();
+        await AnswerAsync(connection.Id, CallForServiceMessage.OfficerListKey, "500", InterfaceAgencyCodes.CodeOf(Supervisor));
+        await ImportAsync(connection, Call("26-0001"));
+        var due = await StoredSuggestionAsync();
+        var admin = Acting;
+
+        await AsTheHost(async () =>
+        {
+            using var scope = Provider.CreateScope();
+            var services = scope.ServiceProvider;
+            services.GetRequiredService<ITenantProvider>().SetJurisdictionId(JurisdictionId);
+            await using var db = services.GetRequiredService<AppDbContext>();
+            var asked = false;
+            var maker = ActivatorUtilities.CreateInstance<CallDraftMaker>(services,
+                new AccessAfter(services.GetRequiredService<IUserRecordAccess>(), async () =>
+                {
+                    asked = true;
+                    ActAs(admin.UserId, admin.AgencyId);
+                    await ImportAsync(connection, Call("26-0001") with
+                    {
+                        Seq = "2", Badge = says == "another officer" ? "500" : "412", Dispo = says == "another officer" ? "RPT" : "NR",
+                    });
+                    ActAs(Guid.Empty, Guid.Empty);
+                }));
+            using (SystemAccess.Begin())
+            using (InterfaceEngineWork.Begin())
+                await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => maker.MakeAsync(db, due.Id, JurisdictionId, AgencyA, CancellationToken.None));
+            Assert.True(asked);
+            return 0;
+        });
+        Assert.Empty(await ReportsAsync());
+
+        await MakeDraftsAsync();
+        if (says == "another officer")
+            Assert.Equal(Supervisor, (await OfficerOfAsync(Assert.Single(await ReportsAsync()).Id)).UserId);
+        else
+        {
+            Assert.Empty(await ReportsAsync());
+            Assert.Equal(InterfaceSuggestionStatus.Withdrawn, (await StoredSuggestionAsync()).Status);
+        }
+    }
+
+    /// <summary>An officer's access, given once <paramref name="first"/> has happened.</summary>
+    private sealed class AccessAfter(IUserRecordAccess inner, Func<Task> first) : IUserRecordAccess
+    {
+        public async Task<RecordAccess> ForAsync(Guid agencyId, Guid userId, CancellationToken cancellationToken = default)
+        {
+            await first();
+            return await inner.ForAsync(agencyId, userId, cancellationToken);
+        }
     }
 
     [Fact]

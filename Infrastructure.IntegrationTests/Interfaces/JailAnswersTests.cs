@@ -349,6 +349,33 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
     }
 
     /// <summary>The jail says that it has the person: nobody tells it that nobody is coming. The agency's ledger says that the jail still has the arrest, as for one with no such message.</summary>
+    /// <summary>
+    /// After an order took a person off the arrest (the send state's mark, <c>CourtOrderExecutorRefusalTests</c>), a cancel message that the jail takes says nothing of who is on it now:
+    /// what the jail says is still of the person who went, until it takes the arrest itself.
+    /// </summary>
+    [Fact]
+    public async Task A_cancel_message_the_jail_took_does_not_have_it_heard_again_after_an_order()
+    {
+        var (connection, arrest) = await SentAsync("AR-26-0420");
+        await using (var db = CreateDb())
+        {
+            await db.InterfaceOutsideReferences.IgnoreQueryFilters().ExecuteDeleteAsync();
+            await db.InterfaceSendStates.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(x => x.UnheardUntilDelivered, true));
+        }
+
+        await Send(new SoftDeleteArrestCommand(arrest));
+        await DeliverAsync();
+        Assert.True(Assert.Single(Jail.Arrests(connection.Id)).IsCancelled);
+        await CallsInAsync(connection, Says(arrest));
+        Assert.Empty(await StoredAsync());
+
+        await Send(new RestoreArrestCommand(arrest));
+        await DeliverAsync();
+        Assert.False(Assert.Single(Jail.Arrests(connection.Id)).IsCancelled);
+        await CallsInAsync(connection, Says(arrest, "released"));
+        Assert.Equal("released", Assert.Single(await StoredAsync(), r => r.Kind == InterfaceReferenceKind.CustodyStatus).Value);
+    }
+
     [Fact]
     public async Task An_arrest_the_jail_booked_is_not_cancelled_and_the_ledger_says_that_the_jail_has_it()
     {
