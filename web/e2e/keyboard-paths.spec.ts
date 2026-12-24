@@ -112,22 +112,40 @@ test('Ctrl+K goes to a section of the report and to a screen, and the Sections m
   await expect(menu).toHaveCount(0);
   await expect(button).toBeFocused();
   await expect(page.getByRole('group', { name: 'Editing' })).toBeVisible();
-  const tops: number[] = [];
-  for (const [i, label] of labels.entries()) {
+  for (const label of labels) {
     await button.focus();
     await page.keyboard.press('Enter');
     await expect(menu.getByRole('menuitem').first()).toBeFocused();
-    for (let down = 0; down < i; down++) await page.keyboard.press('ArrowDown');
+    // Where it stands now: a folded part that has been gone to is in its own place since.
+    const down = (await menu.getByRole('menuitem').allTextContents()).indexOf(label);
+    for (let i = 0; i < down; i++) await page.keyboard.press('ArrowDown');
     await expect(menu.getByRole('menuitem', { name: label, exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(menu).toHaveCount(0);
     const heading = page.locator('h2:focus');
     await expect(heading).toContainText(label);
     expect((await focused(page)).covered, label).toBe('');
-    tops.push(await heading.evaluate((h) => h.getBoundingClientRect().top + window.scrollY));
   }
-  // The last, the Record card, stands beside the first section at this width; the rest run down the page.
-  expect(labels.at(-1)).toBe('Record');
+  // Going to a part that was folded into "Not on this report" (roadmap 4.13) opened it in its place, so the menu now
+  // lists every section where it stands. The last, the Record card, stands beside the first section at this width; the
+  // rest run down the page.
+  await button.focus();
+  await page.keyboard.press('Enter');
+  const now = await menu.getByRole('menuitem').allTextContents();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  expect(now).not.toContain('Not on this report');
+  expect(now.toSorted()).toEqual(labels.filter((l) => l !== 'Not on this report').toSorted());
+  expect(now.at(-1)).toBe('Record');
+  const tops: number[] = [];
+  for (const label of now)
+    tops.push(
+      await page
+        .getByRole('main')
+        .getByRole('heading', { level: 2, name: new RegExp(`^${label}`) })
+        .first()
+        .evaluate((h) => h.getBoundingClientRect().top + window.scrollY),
+    );
   expect(tops.slice(0, -1)).toEqual([...tops.slice(0, -1)].sort((a, b) => a - b));
 
   await page.keyboard.press('Control+K');

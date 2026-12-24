@@ -31,6 +31,16 @@ export function focusAfterDialog(target: () => HTMLElement | null | undefined) {
 }
 
 /**
+ * Focuses `target` once a dialog has closed, if the dialog had nothing to give the focus back to: what opened it has
+ * left the page.
+ */
+export function focusIfDialogLostIt(target: () => HTMLElement | null | undefined) {
+  afterDialog(() => {
+    if (document.activeElement === null || document.activeElement === document.body) focusWhenPresent(target);
+  });
+}
+
+/**
  * Moves the focus to `target` if the focused control goes (what it asked for has replaced it), and leaves it where the
  * person has it otherwise. Watches for about a second.
  */

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from './test';
-import { openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
+import { openFreeIncident, signInAsVisitor, watchForErrors, openPart } from './helpers';
 
 // Print and Export on the incident screens (roadmap 1.7): each is a POST the server logs, and the file is saved under
 // the server's name. The demo visitor holds records.print and records.export (the administrator's template).
@@ -115,7 +115,8 @@ test('a report lists its linked arrests and citations, and each row opens its re
   const table = arrests.getByRole('grid', { name: 'Arrests' });
   // Header row plus one row per linked arrest, as many as the report's own count.
   await expect(table.getByRole('row')).toHaveCount(top.arrestCount + 1);
-  const citations = page.getByRole('region', { name: 'Citations' });
+  // Folded away when the report has none (roadmap 4.13).
+  const citations = await openPart(page, 'Citations');
   if (top.citationCount)
     await expect(citations.getByRole('grid', { name: 'Citations' }).getByRole('row')).toHaveCount(
       top.citationCount + 1,

@@ -4,7 +4,7 @@
 // own, so no other test meets it, and a seeded approved report is never sent back for approval by this one.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { pressModify, signInAsVisitor, watchForErrors } from './helpers';
+import { pressModify, signInAsVisitor, watchForErrors, openPart } from './helpers';
 
 async function send(page: Page, method: 'post' | 'put' | 'delete', url: string, data?: object) {
   const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
@@ -68,7 +68,7 @@ test('a person is added from the name index in a role, their row saved and read 
   await signInAsVisitor(page);
   const id = await createIncident(page);
   await page.goto(`/app/incidents/${id}`);
-  const people = page.getByRole('region', { name: 'People' });
+  const people = await openPart(page, 'People');
   await expect(people.getByText('No people are recorded on this report.')).toBeVisible();
 
   // Add: the name index search, then a role. No lock on the report is needed.
@@ -124,8 +124,9 @@ test('someone not identified is added from Add person with how they looked, an e
   await signInAsVisitor(page);
   const id = await createIncident(page);
   await page.goto(`/app/incidents/${id}`);
+  // From the card of what is not on the report, which opens the part at its Add form.
+  await page.getByRole('region', { name: 'Not on this report' }).getByRole('button', { name: 'Add person' }).click();
   const people = page.getByRole('region', { name: 'People' });
-  await people.getByRole('button', { name: 'Add person' }).click();
   // A React Aria checkbox: Space on the box, as from the keyboard.
   const notIdentified = people.getByRole('checkbox', { name: 'Not identified (an unknown person)' });
   await notIdentified.focus();
@@ -167,7 +168,7 @@ test('on an approved report a person is added only in an amendment, which Modify
   await signInAsVisitor(page);
   const id = await createApprovedReport(page);
   await page.goto(`/app/incidents/${id}`);
-  const people = page.getByRole('region', { name: 'People' });
+  const people = await openPart(page, 'People');
   await expect(
     people.getByText(/This report is approved\. To change its people, press Modify and say why/),
   ).toBeVisible();

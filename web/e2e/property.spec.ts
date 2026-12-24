@@ -5,7 +5,7 @@
 // that find an item by its number add one of their own.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
+import { focusInView, signInAsVisitor, watchForErrors, openPart } from './helpers';
 
 /** Chooses an option of a React Aria select by the select's label and the option's name. */
 async function choose(page: Page, label: RegExp | string, option: RegExp | string) {
@@ -180,7 +180,7 @@ test('property on an incident: link an item in a role with its facts, edit the f
   await page.getByRole('button', { name: /Create report/ }).click();
   await expect(page.getByText('You are editing')).toBeVisible();
 
-  const section = page.getByRole('region', { name: 'Property', exact: true });
+  const section = await openPart(page, 'Property');
   await expect(section.getByText('No property is listed on this report.')).toBeVisible();
   await section.getByRole('button', { name: 'Add property' }).click();
   const add = section.getByRole('region', { name: 'Add property to the report' });

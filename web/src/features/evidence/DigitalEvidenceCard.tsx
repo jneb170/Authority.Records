@@ -5,7 +5,7 @@
 // An id that would name a victim with a pseudonym is withheld by the server, and the card says so. Part of the report, not of the
 // property room: records.read and records.write, whatever the evidence module's switch. Only a voided, archived or deleted
 // report takes no change.
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Plus } from 'lucide-react';
 import type { AgencySettings } from '../../api/agency';
@@ -38,7 +38,7 @@ const picklists = { system: 'DigitalEvidenceSystem', category: 'DigitalEvidenceC
 
 const keyOf = (incidentId: string) => ['incidents', 'digital-evidence', incidentId] as const;
 
-const referencesQuery = (incidentId: string, includeWithdrawn: boolean) =>
+export const digitalEvidenceQuery = (incidentId: string, includeWithdrawn: boolean) =>
   queryOptions({
     queryKey: [...keyOf(incidentId), { includeWithdrawn }],
     queryFn: ({ signal }) =>
@@ -61,31 +61,40 @@ const withdrawReference = (id: string, referenceId: string, reason: string) =>
     }),
   );
 
+/** Whether recordings may be named on the report and withdrawn from it, as far as the screen can tell. */
+export const mayChangeDigitalEvidence = (incident: Incident, user: CurrentUser) =>
+  hasPermission(user, Permissions.recordsWrite) &&
+  !incident.isDeleted &&
+  !incident.isVoided &&
+  incident.status !== 'Archived';
+
 export function DigitalEvidenceCard({
   incident,
   settings,
   user,
+  startAdding = false,
 }: {
   incident: Incident;
   settings: AgencySettings;
   user: CurrentUser;
+  /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
+  startAdding?: boolean | undefined;
 }) {
   const queryClient = useQueryClient();
   const [showWithdrawn, setShowWithdrawn] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(startAdding);
   const [withdrawing, setWithdrawing] = useState<Reference>();
   const [done, setDone] = useState<string>();
   const doneRef = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const { data, error } = useQuery({
-    ...referencesQuery(incident.id, showWithdrawn),
+    ...digitalEvidenceQuery(incident.id, showWithdrawn),
     enabled: unlessDeleted(queryClient, ['incidents', 'detail', incident.id]),
   });
   const canReadPicklists = hasPermission(user, Permissions.picklistRead);
   const systems = useQuery({ ...picklistQuery(picklists.system), enabled: canReadPicklists });
   const categories = useQuery({ ...picklistQuery(picklists.category), enabled: canReadPicklists });
-  const canChange =
-    hasPermission(user, Permissions.recordsWrite) && !incident.isVoided && incident.status !== 'Archived';
+  const canChange = mayChangeDigitalEvidence(incident, user);
   const systemLabel = codeLabel(systems.data);
   const categoryLabel = codeLabel(categories.data);
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
@@ -238,6 +247,8 @@ function AddForm({
   onCancel: () => void;
 }) {
   const formId = `digital-${useId().replace(/:/g, '')}`;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   const zone = settings.timeZoneId;
   const [v, setV] = useState<Record<string, string>>({});
   const [occurrence, setOccurrence] = useState<Occurrence>('');
@@ -292,7 +303,9 @@ function AddForm({
   const pick = (items: { value: string; label: string }[]) => items.map((i) => ({ id: i.value, label: i.label }));
   return (
     <Form id={formId} label="Add a recording" onSubmit={(e) => void submit(e)} className={styles.subform}>
-      <h3 className={styles.subformTitle}>Add a recording</h3>
+      <h3 ref={heading} tabIndex={-1} className={styles.subformTitle}>
+        Add a recording
+      </h3>
       <ErrorSummary
         formId={formId}
         errors={asFieldErrors(errors)}
