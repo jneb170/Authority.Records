@@ -1076,6 +1076,7 @@ it('says in one line that all is well with the reports to the state', async () =
 it.each([
   ['Preparing', 'its file is being made.'],
   ['NotPrepared', 'its file could not be made, so a person has to make it again. The build stopped.'],
+  ['NothingToSend', 'there is nothing in it to send, so a person has to look at it.'],
   ['ToSend', 'its file is made, and waits for a person to send it to the state.'],
 ] as const)('says of a report at %s what it waits for', async (step, words) => {
   stateReports.unfinished = [

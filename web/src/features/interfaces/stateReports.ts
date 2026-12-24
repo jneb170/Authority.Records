@@ -26,6 +26,8 @@ export function whatItWaitsFor(r: StateReport, when: (utc: string) => string): s
       return 'its file is being made.';
     case 'NotPrepared':
       return `its file could not be made, so a person has to make it again.${r.problem ? ` ${r.problem}` : ''}`;
+    case 'NothingToSend':
+      return 'there is nothing in it to send, so a person has to look at it.';
     case 'ToSend':
       return 'its file is made, and waits for a person to send it to the state.';
     case 'NotRecorded':
@@ -40,7 +42,7 @@ export function whatItWaitsFor(r: StateReport, when: (utc: string) => string): s
 }
 
 /** Whether a person at the agency has to do something, not only the server or the state. */
-export const waitsForAPerson = (r: StateReport) => r.step === 'NotPrepared' || r.step === 'NotRecorded';
+export const waitsForAPerson = (r: StateReport) => r.step === 'NotPrepared' || r.step === 'NothingToSend' || r.step === 'NotRecorded';
 
 const mostMonths = 3;
 

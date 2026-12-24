@@ -29,7 +29,7 @@ public static class InterfaceDeliveryApiEndpoints
             .Produces<StateReportsDto>()
             .WithSummary("How the monthly reports to the state stand")
             .WithDescription("Needs interface.read. The agency's NIBRS submissions, which a person sends and no connection does, read from their own store and naming no record. unfinished: "
-                + $"those being prepared, that could not be, that wait to be sent, and that the state has not answered all of, the newest first, at most {GetStateReportsHandler.MostListed} "
+                + $"those being prepared, that could not be, that have nothing in them to send, that wait to be sent, and that the state has not answered all of, the newest first, at most {GetStateReportsHandler.MostListed} "
                 + "(moreUnfinished counts the rest). lastSent: the last one recorded as sent. pastDueMonths: the months (YYYY-MM) whose due day has passed with none recorded as sent. "
                 + "reports and problem are null unless the caller holds nibrs.report, who may open the submissions themselves at /nibrs/submissions.");
 

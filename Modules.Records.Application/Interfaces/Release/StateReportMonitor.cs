@@ -18,7 +18,10 @@ public enum StateReportStep
     /// <summary>Its file could not be made. A person makes it again.</summary>
     NotPrepared,
 
-    /// <summary>It is made, and waits for a person to send it.</summary>
+    /// <summary>It has no file, since every report in it was kept out: a person has to put them right, or discard it.</summary>
+    NothingToSend,
+
+    /// <summary>Its file is made, and waits for a person to send it.</summary>
     ToSend,
 
     /// <summary>Its file was taken out to be sent, and nobody has recorded that it was.</summary>
@@ -88,6 +91,7 @@ public sealed class GetStateReportsHandler(IApplicationDbContext db, ITenantProv
     {
         NibrsSubmissionStatus.Preparing => StateReportStep.Preparing,
         NibrsSubmissionStatus.Failed => StateReportStep.NotPrepared,
+        NibrsSubmissionStatus.Prepared when !s.HasFile => StateReportStep.NothingToSend,
         NibrsSubmissionStatus.Prepared => s.FileDownloadedAtUtc is null ? StateReportStep.ToSend : StateReportStep.NotRecorded,
         NibrsSubmissionStatus.Sent => StateReportStep.AwaitingState,
         _ => StateReportStep.Answered,

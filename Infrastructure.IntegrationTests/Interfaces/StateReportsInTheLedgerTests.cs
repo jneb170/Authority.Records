@@ -224,6 +224,14 @@ public sealed class StateReportsInTheLedgerTests : InterfaceDeliveryHarness
         ActWith(null);
         await ChangeAsync(making, s => s.Discard(UserA, false, Now));
 
+        // Every report in it was kept out, so it has no file and nobody waits to send one.
+        var empty = await StateReportAsync(11, s => s.MarkPrepared(null, Now), made: false);
+        await StepIsAsync(empty, StateReportStep.NothingToSend);
+        AsAuditor();
+        Assert.Equal(0, (await LedgerAsync(from: Today, to: Today, source: InterfaceLedgerSource.StateReports)).Items.Count(i => i.Id == empty));
+        ActWith(null);
+        await ChangeAsync(empty, s => s.Discard(UserA, false, Now));
+
         var made = await StateReportAsync(3);
         await StepIsAsync(made, StateReportStep.ToSend);
         await ChangeAsync(made, s => s.RecordFileDownloaded(Now));
