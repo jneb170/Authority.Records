@@ -163,7 +163,7 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
 
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "NibrsLinkReportingChanged");
-        Assert.Contains("no longer reported", audit.Message);
+        Assert.Contains("not reported", audit.Message);
     }
 
     [Fact]
