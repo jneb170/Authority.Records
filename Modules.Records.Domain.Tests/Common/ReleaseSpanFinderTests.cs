@@ -83,10 +83,26 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("30.2672,-97.7431", "-97.7431,30.2672")] // longitude first
     [InlineData("30.27,-97.7431", "30.2700, -97.7431")]
     [InlineData("30,-97", "30.0, -97.0000")]
+    [InlineData("30.2672,-97.7431", "030.2672, -097.7431")] // with zeros before them
+    [InlineData("30.2672,-97.7431", "30.2672, -097.7431")]
+    [InlineData("30.2672,-97.7431", "30.26720 W097.74310")]
+    [InlineData("030.2672, -097.7431", "030.2672, -097.7431")] // recorded so, and not read into numbers yet
+    [InlineData("30.2672,-97.7431", "30.2672,\r\n                                                  -97.7431")] // a deep indent
+    [InlineData("30.2672,-97.7431", "30.2672 degrees North latitude and 97.7431")]
+    [InlineData("30.2672,-97.7431", "30.2672%2C-97.7431")] // a map link's
+    [InlineData("30.2672,-97.7431", "30.2672%2C%20-97.7431")]
+    [InlineData("30.2672,-97.7431", "30.2672!4d-97.7431")]
+    [InlineData("30.2672,-97.7431", "30.2672, \u221297.7431")] // a minus sign that is no hyphen
+    [InlineData("30.27,-97.74", "30.2700, -97.7400")] // round ones: the pair itself
+    [InlineData("30.27,-97.74", "30.27 N, -97.74")]
+    [InlineData("30.27,-97.74", "30.2700\u00b0 North, -97.7400")]
+    [InlineData("30.27,-97.74", "30.27. -97.74")]
+    [InlineData("30.27,-97.74", "30.27, , -97.74")]
     public void A_home_known_by_its_point_is_found_however_its_numbers_are_written(string recorded, string written)
     {
         Assert.Equal("Tent at [Withheld: Gov't Code 552.101], by the creek.", Redact($"Tent at {written}, by the creek.", [new(recorded, false, null)]));
-        Assert.Equal("Tent at [Withheld: Gov't Code 552.101].", Redact($"Tent at {written}.", [new(recorded, false, null)]));
+        // As with a street line, a full stop right after it can go with it.
+        Assert.Equal("Tent at [Withheld: Gov't Code 552.101]", Redact($"Tent at {written}.", [new(recorded, false, null)]).TrimEnd('.'));
     }
 
     [Theory]
@@ -94,11 +110,39 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("30.267153,-97.743061", "30.2675, -97.7431")]
     [InlineData("30.267153,-97.743061", "30.267, -97.743")] // the block, not the home
     [InlineData("30.267153,-97.743061", "230.2671, -97.7431")]
-    [InlineData("30.267153,-97.743061", "30.267153, -97.7430611234.5")]
+    [InlineData("30.267153,-97.743061", "30.267153, -97.74306612")]
+    [InlineData("30.27,-97.74", "30.27 miles, -97.74")]
+    [InlineData("30.27,-97.74", "30.275, -97.74")]
     [InlineData("30,-97", "30 days, 97 dollars")]
     [InlineData("30,-97", "30.5, -97.25")]
     public void Another_point_is_not_the_home(string recorded, string written) =>
         Assert.Equal($"At {written} there", Redact($"At {written} there", [new(recorded, false, null)]));
+
+    /// <summary>The full stops of the sentences around a point are not its numbers', and nor is what a link writes before it.</summary>
+    [Theory]
+    [InlineData("She went home.", "30.2672, -97.7431", " is the tent.")]
+    [InlineData("GPS..", "30.2672, -97.7431", "")]
+    [InlineData("Home: ", "30.2672, -97.7431", ".2 adults present")]
+    [InlineData("N", "30.2672, -97.7431", ",17z")]
+    [InlineData("https://maps.example/?q=loc%20", "30.2672%2C-97.7431", "&z=17")]
+    [InlineData("!3d", "30.2672!4d-97.7431", "!16s")]
+    public void A_point_is_found_against_the_words_around_it(string before, string written, string after) =>
+        Assert.Equal($"{before}[Withheld: Gov't Code 552.101]{after}", Redact(before + written + after, [new("30.2672,-97.7431", false, null)]));
+
+    /// <summary>A narrative is anybody's text: what looks like the beginning of the point over and over does not make the search slow.</summary>
+    [Theory]
+    [InlineData("30.2672%AB%AB%AB%AB%AB%AB%AB%AB")]
+    [InlineData("30.2672 , , , , , , , , ")]
+    [InlineData("30.2672                                 ")]
+    [InlineData("30.27N          ")]
+    [InlineData("00000000000000000000")]
+    [InlineData("          ")]
+    public void A_text_made_to_look_like_the_point_is_searched_in_one_pass(string repeated)
+    {
+        var text = string.Concat(Enumerable.Repeat(repeated, 20_000));
+        foreach (var recorded in new[] { "30.2672,-97.7431", "30.27,-97.74" })
+            Assert.All(ReleaseSpanFinder.TermPatterns(new(recorded, false, null)), pattern => Assert.Empty(pattern.Matches(text))); // or it times out
+    }
 
     [Fact]
     public void Social_security_numbers_e_mail_addresses_and_card_numbers_are_withheld_by_pattern()

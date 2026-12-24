@@ -221,6 +221,25 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         Assert.Equal((33.02, -96.699, CoordinateSources.Legacy, "33.02,-96.699", false), Point(await ReadAsync(id)));
     }
 
+    /// <summary>An older version of the program clears the text of a marked location: nothing is left for a person to look at.</summary>
+    [Fact]
+    public async Task A_marked_location_whose_text_was_cleared_since_loses_its_mark()
+    {
+        var id = await OldLocationAsync("past the 2nd gate");
+        var stays = await OldLocationAsync("behind the barn");
+        await FillAsync();
+        await SetTextAsync(id, null);
+        var version = (await RecordAsync(id)).ContentVersion;
+
+        var result = await FillAsync();
+
+        Assert.Equal((1, 1), (result.Unmarked, result.Changed));
+        Assert.Equal((null, null, null, null, false), Point(await ReadAsync(id)));
+        Assert.Equal(version, (await RecordAsync(id)).ContentVersion);
+        Assert.Equal((null, null, null, "behind the barn", true), Point(await ReadAsync(stays)));
+        Assert.Equal(0, (await FillAsync()).Changed);
+    }
+
     [Fact]
     public async Task The_fill_is_one_maintenance_row_and_no_change_of_anybodys()
     {

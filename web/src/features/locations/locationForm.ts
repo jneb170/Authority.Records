@@ -141,3 +141,23 @@ export function parseCoordinates(value: string | null | undefined): { lat: numbe
   if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
   return { lat, lng };
 }
+
+/**
+ * What to say under the coordinates while they are typed, or undefined when the server takes them. As it does, beyond what does not read:
+ * 0, 0 is a device with no position, and a point south and east (no US state or territory is there) is a pair typed longitude first.
+ */
+export function coordinatesHint(value: string): string | undefined {
+  if (!value.trim()) return undefined;
+  const point = parseCoordinates(value);
+  if (!point) {
+    return 'This does not read as latitude, longitude (for example 33.0198, -96.6989). Correct or clear it: new coordinates are saved only when they can be read.';
+  }
+  // Less than half of the sixth decimal, the last one that is kept, is 0.
+  if (Math.abs(point.lat) < 5e-7 && Math.abs(point.lng) < 5e-7) {
+    return '0, 0 is what a device gives when it has no position. Correct or clear it: it cannot be saved.';
+  }
+  if (point.lat < 0 && point.lng > 0) {
+    return 'These look swapped. Put the latitude first (for example 33.0198, -96.6989): new coordinates in this order cannot be saved.';
+  }
+  return undefined;
+}

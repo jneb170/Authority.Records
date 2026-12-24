@@ -71,6 +71,7 @@ public static class LocationCoordinatesBackfill
                         job = nameof(LocationCoordinatesBackfill),
                         filled = result.Filled,
                         unreadable = result.Unreadable,
+                        unmarked = result.Unmarked,
                         readModelsCopied = result.ReadModelsCopied,
                         disagreeing = result.Disagreeing,
                         skipped = result.Failed,
@@ -98,14 +99,31 @@ public static class LocationCoordinatesBackfill
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
+        result.Unmarked = await ClearEmptyMarksAsync(db, cancellationToken);
         await ReadTextAsync(db, result, logger, batchSize, cancellationToken);
         await CopyToReadModelsAsync(db, result, logger, batchSize, cancellationToken);
         await CountDisagreeingAsync(db, result, logger, batchSize, cancellationToken);
 
         if (result.Changed > 0 || result.Failed > 0)
             logger.LogInformation(
-                "Location coordinates backfill: {Filled} locations given numbers, {Unreadable} marked unreadable, {ReadModels} read-model rows brought into step; {Failed} skipped.",
-                result.Filled, result.Unreadable, result.ReadModelsCopied, result.Failed);
+                "Location coordinates backfill: {Filled} locations given numbers, {Unreadable} marked unreadable, {Unmarked} marks taken off, {ReadModels} read-model rows brought into step; {Failed} skipped.",
+                result.Filled, result.Unreadable, result.Unmarked, result.ReadModelsCopied, result.Failed);
+    }
+
+    /// <summary>
+    /// Takes the mark off the locations whose unreadable text a version of the program from before the mark has cleared since. No new
+    /// version: a save says nothing of the mark, and takes it off itself.
+    /// </summary>
+    private static async Task<int> ClearEmptyMarksAsync(AppDbContext db, CancellationToken ct)
+    {
+        var unmarked = await db.Locations.IgnoreQueryFilters()
+            .Where(l => l.CoordinatesUnreadable && (l.Coordinates == null || l.Coordinates.Trim() == ""))
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.CoordinatesUnreadable, false), ct);
+        await db.LocationReadModels.IgnoreQueryFilters()
+            .Where(r => r.CoordinatesUnreadable && (r.Coordinates == null || r.Coordinates.Trim() == "")
+                        && !db.Locations.IgnoreQueryFilters().Any(l => l.Id == r.Id && l.CoordinatesUnreadable))
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.CoordinatesUnreadable, false), ct);
+        return unmarked;
     }
 
     /// <summary>The locations with text and no numbers, until a pass misses none that somebody was saving meanwhile.</summary>
@@ -330,6 +348,9 @@ public sealed class LocationCoordinatesBackfillResult
     /// <summary>Locations whose text is not a point, marked this time.</summary>
     public int Unreadable { get; set; }
 
+    /// <summary>Marked locations that have no text any more, whose mark was taken off.</summary>
+    public int Unmarked { get; set; }
+
     /// <summary>Read-model rows brought into step with their record.</summary>
     public int ReadModelsCopied { get; set; }
 
@@ -339,5 +360,5 @@ public sealed class LocationCoordinatesBackfillResult
     /// <summary>Rows that could not be written.</summary>
     public int Failed { get; set; }
 
-    public int Changed => Filled + Unreadable + ReadModelsCopied;
+    public int Changed => Filled + Unreadable + Unmarked + ReadModelsCopied;
 }

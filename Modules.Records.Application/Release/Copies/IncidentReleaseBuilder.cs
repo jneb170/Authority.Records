@@ -1630,17 +1630,17 @@ internal static class ReleaseDecideReads
                 // With the direction and the street type its picklists give, as a print writes it: "100 N Larkspur Ln".
                 var written = LocationAddressFormatter.StreetLine(
                     l.StreetNumber, labelOf(l.PreDirectionId), l.StreetAddress, labelOf(l.StreetTypeId), labelOf(l.PostDirectionId));
+                // Its text and its numbers, which a version from before the numbers can have left saying two places.
+                string?[] point = [l.Coordinates, l is { Latitude: { } latitude, Longitude: { } longitude } ? GeoCoordinates.Text(latitude, longitude) : null];
                 IEnumerable<string?> lines = l.Kind switch
                 {
                     LocationKinds.Address => [street, written],
                     // Its one-line address, which the server writes, has the street types that the names alone lack.
                     LocationKinds.Intersection => [street, l.Address?.Split(',')[0]],
-                    LocationKinds.NamedPlace => [street, written, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City)],
+                    LocationKinds.NamedPlace => [street, written, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City), .. point.Where(IsPoint)],
                     LocationKinds.DescribedPlace =>
-                        [street, written, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City)],
-                    // Its text and its numbers, which a version from before the numbers can have left saying two places.
-                    _ => [l.Coordinates, l is { Latitude: { } latitude, Longitude: { } longitude } ? GeoCoordinates.Text(latitude, longitude) : null,
-                        .. OneLine(l.Address, l.City)],
+                        [street, written, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City), .. point.Where(IsPoint)],
+                    _ => [.. point, .. OneLine(l.Address, l.City)],
                 };
                 // "Trailer" finds nothing alone, and would be withheld wherever a text says it.
                 return lines.Where(line => !string.IsNullOrWhiteSpace(line))
@@ -1648,6 +1648,8 @@ internal static class ReleaseDecideReads
                     .Where(line => AddressLines.TellsAPlace(line)).Distinct().Select(line => (l.Id, line));
             })
             .ToList();
+
+        static bool IsPoint(string? text) => GeoCoordinates.TryRead(text, out _, out _);
 
         // The street of a place whose record gives it only in its one-line address; its city alone says nothing.
         static IEnumerable<string> OneLine(string? address, string city) => AddressLines.Of(address).Where(line =>

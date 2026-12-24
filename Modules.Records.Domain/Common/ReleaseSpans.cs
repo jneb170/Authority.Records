@@ -161,7 +161,7 @@ public static class ReleaseSpanFinder
         : term.IsDate ? DatePatterns(term.Text)
         : term.IsVehicleNumber ? VehicleNumberPatterns(term.Text)
         : term.IsExact ? ExactPattern(FoldApostrophes(term.Text))
-        : GeoCoordinates.TryRead(term.Text, out var latitude, out var longitude) ? PointPatterns(latitude, longitude)
+        : GeoCoordinates.TryRead(term.Text, out var latitude, out var longitude) ? PointPatterns(term.Text, latitude, longitude)
         : NamePatterns(FoldApostrophes(term.Text));
 
     /// <summary>A term word for word, as <see cref="ProtectedTerm.IsExact"/> says; nothing for a term too short to look for.</summary>
@@ -254,25 +254,34 @@ public static class ReleaseSpanFinder
     }
 
     /// <summary>
-    /// A home known by its point (roadmap 1.12), found by its numbers however many decimals they are written with: more than the point
-    /// is kept to ("30.2671531"), closing zeros ("30.26720"), or fewer, cut or rounded, down to four (about 11 m; a point recorded with
-    /// fewer is found as it was recorded). Either number can come first, and the signs, a degree sign, a letter for the hemisphere,
-    /// a label or a line end can stand between them ("Lat 30.2672\nLong -97.7431", "30.2672° N, 97.7431° W"): two such numbers are no
-    /// coincidence. Where they are so round that they could be ("30.5, -97"), only the pair itself is found.
+    /// A home known by its point (roadmap 1.12): the text itself, as any other line is found, and its numbers however many decimals they
+    /// are written with: more than the point is kept to ("30.2671531"), closing zeros ("30.26720"), or fewer, cut or rounded, down to four
+    /// (about 11 m; a point recorded with fewer is found as it was recorded). Either number can come first, with zeros before it
+    /// ("097.7431"), and the signs, a degree sign, a hemisphere, a label, a line end or a map link's "%2C" can stand between them
+    /// ("Lat 30.2672\nLong -97.7431", "30.2672° N, 97.7431° W"): two such numbers are no coincidence. Where they are so round that they
+    /// could be ("30.5, -97"), only the pair itself is found, a hemisphere after a number aside.
     /// </summary>
-    private static IEnumerable<Regex> PointPatterns(double latitude, double longitude)
+    private static IEnumerable<Regex> PointPatterns(string term, double latitude, double longitude)
     {
+        // A run of spaces counts as one, and nothing here can be read in two ways, so no text makes the search slow.
+        const string Near = @"(?>\s+|%[0-9A-F]{2}|![34]d|[^\d\s]){1,60}?";
+        const string Beside = @"(?:(?>\s*)\u00b0)?(?:(?>\s*)(?:NORTH|SOUTH|EAST|WEST|[NSEW])(?!\p{L}))?\.?(?>[\s,]+)";
+
+        foreach (var asWritten in NamePatterns(term))
+            yield return asWritten;
         var (lat, latDecimals) = DegreeForms(latitude);
         var (lng, lngDecimals) = DegreeForms(longitude);
         var isTelling = latDecimals + lngDecimals >= GeoCoordinates.Decimals;
         yield return Pair(latitude, lat, longitude, lng);
         yield return Pair(longitude, lng, latitude, lat);
 
+        // The digits before it are another number's, unless they end a link's "%20".
         Regex Pair(double first, string firstForms, double second, string secondForms) => new(
-            (isTelling ? $@"(?<![\d.])[-+]?{firstForms}\D{{1,25}}?{secondForms}" : $@"(?<![\d.]){Sign(first)}{firstForms}(?:\s*,\s*|\s+){Sign(second)}{secondForms}")
-            + @"(?!\.?\d)", RegexOptions.CultureInvariant, Timeout);
+            @"(?:(?<!\d)|(?<=%[0-9A-F]{2}))"
+            + (isTelling ? $"[-+]?0*{firstForms}{Near}0*{secondForms}" : $"{Sign(first)}0*{firstForms}{Beside}{Sign(second)}0*{secondForms}"),
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
 
-        static string Sign(double degrees) => degrees < 0 ? "-" : @"\+?";
+        static string Sign(double degrees) => degrees < 0 ? @"[-\u2212\u2013]" : @"\+?";
     }
 
     /// <summary>The ways one of a point's numbers is written, without its sign, and how many decimals it is recorded with.</summary>
@@ -296,7 +305,8 @@ public static class ReleaseSpanFinder
             forms.Add(Written(value / step * step, count));
             forms.Add(Written((value + step / 2) / step * step, count));
         }
-        return ($@"(?:{string.Join('|', forms.Distinct().Select(f => $@"{f}(?!\d)"))})", decimals);
+        // A full stop and a digit after a whole number are its decimals; after decimals they begin the next sentence ("-97.7431.2 adults").
+        return ($@"(?:{string.Join('|', forms.Distinct().Select(f => f + (f.Contains('.') ? @"(?!\d)" : @"(?!\.?\d)")))})", decimals);
 
         static string Written(long value, int count) =>
             count == 0 ? $"{value / One}" : $@"{value / One}\.{(value % One).ToString("D6", System.Globalization.CultureInfo.InvariantCulture)[..count]}";
