@@ -132,6 +132,7 @@ public static class PermissionCatalog
         new(Permissions.AdminAgencies, "Administration", "Manage agencies"),
         new(Permissions.AdminRoles, "Administration", "Change which permissions each role holds, and which modules the agency uses"),
         new(Permissions.AdminOrg, "Administration", "Manage units, shifts and who is assigned where"),
+        new(Permissions.AdminGeofile, "Administration", "Maintain beats, districts and reporting areas"),
         new(Permissions.AuditRead, "Administration", "Read the audit log"),
         new(Permissions.AuditManage, "Administration", "Manage the audit log: its retention and settings, and see who read the log and what its integrity checks found"),
     ];
@@ -168,7 +169,8 @@ public static class PermissionCatalog
     /// <c>incident.approve</c>, <c>incident.reopen</c>, <c>incident.archive</c>, <c>incident.void</c>, <c>incident.correct-number</c>, <c>arrest.approve</c>,
     /// <c>case.work</c>, <c>case.supervise</c> and every <c>evidence.*</c> and <c>fieldcontact.*</c> act require their area's <c>*.read</c>, and
     /// <c>admin.org</c> and <c>admin.roles</c> require <c>config.read</c>, which reads the units, shifts and settings their screens
-    /// work on (1.3R PR 4, the rulings of 9 and 13 December 2026). A permission is held only together with
+    /// work on (1.3R PR 4, the rulings of 9 and 13 December 2026), as <c>admin.geofile</c> does <c>location.read</c>, which reads
+    /// the layers its screen changes (roadmap 1.12 PR 5a). A permission is held only together with
     /// what it requires (<see cref="IAgencyRolePermissions.IsGranted(Guid, string, Func{string, bool})"/>), and a role is
     /// saved only with them; empty for a permission that requires nothing.
     /// </summary>
@@ -219,6 +221,7 @@ public static class PermissionCatalog
         }
         foreach (var structure in new[] { Permissions.AdminOrg, Permissions.AdminRoles })
             requires[structure] = new HashSet<string>([Permissions.ConfigRead], StringComparer.Ordinal);
+        requires[Permissions.AdminGeofile] = new HashSet<string>([Permissions.LocationRead], StringComparer.Ordinal);
         return requires;
     }
 

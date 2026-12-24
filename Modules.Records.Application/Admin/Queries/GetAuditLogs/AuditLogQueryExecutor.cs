@@ -145,7 +145,7 @@ internal static class AuditLogQueryExecutor
     /// <param name="Deleted">Its record was deleted and the reader may not see deleted records (D30).</param>
     /// <param name="Restricted">Its record is restricted and the reader does not qualify (PR 4c).</param>
     /// <param name="Pseudonym">It is tied to an incident whose victim's pseudonym the reader may not see past (1.27 PR 3).</param>
-    /// <param name="AboutName">It is about a name record, and the reader may not see every protected victim's true name
+    /// <param name="AboutName">It is about a name record or a change to a location, and the reader may not see every protected victim's true name
     /// (<see cref="AuditLogNameRows"/>).</param>
     /// <param name="Sealed">It names a record a court sealed and the reader is no custodian of records (3.3 D25): nothing of the
     /// record is shown, not even its type or number (<see cref="AsSealed"/>). For a search, any record it found; for a list or an export, any
@@ -288,7 +288,7 @@ internal static class AuditLogQueryExecutor
 
     /// <summary>
     /// What a search's row lists that <see cref="FindsAsync"/> does not ask about. The shared index records, which a search finds many of and no
-    /// rule withholds a row about. And a victim's pseudonym, which is on the row because the search showed the true name behind it
+    /// rule withholds the reading of (the changes to a location are withheld: <see cref="AuditLogNameRows"/>). And a victim's pseudonym, which is on the row because the search showed the true name behind it
     /// (<see cref="IAuditScope.ProtectedShown"/>) and not because it was found: its report may be one that the searcher and the reader cannot
     /// open, and a mark for that would tell them that the person they looked up is on such a report.
     /// </summary>

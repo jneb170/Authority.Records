@@ -92,7 +92,9 @@ a contact is a restrictable record like a report, and all but `.manage` take a s
 write contacts and change their own until the review (since PR 5 also record the stop a citation or an arrest they can read came from), `.review` changes any draft, reviews, returns, and changes a reviewed one
 with a reason, `.delete` deletes and restores, and nothing asks `.manage` before the retention queue), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
-`admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
+`admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles, and since 1.12 PR 5a
+`admin.geofile`: the agency's beats, districts and other area layers; Admin only by default, requires `location.read`, given once
+to edited Admin roles holding it by the start-up step `EditedAdminGeofileGrant`),
 `audit.read`, `audit.manage` (1.4 PR 5c: the audit settings, and the audit-read and integrity rows of the log; Admin
 only by default, not Command), `super.audit-read`, `super.audit-manage` (the same for the Super log)
 and `super.jurisdictions` for the Super role, and
