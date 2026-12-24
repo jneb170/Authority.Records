@@ -184,15 +184,21 @@ export const periodSentAgain = (records: number): { title: string; text: string 
         text: 'Each is taken as it is now, and what may not leave is held back. One that a court sealed or that is held for an order is never counted.',
       };
 
+/** The title once a record is sent again. It says nothing of what became of the record, and that it went only where something can go. */
+export const recordAgainTitle = (recordNumber: string | null, allHeldUp: boolean) =>
+  allHeldUp ? `${recordNumber} is to be sent again later` : `${recordNumber} is sent again`;
+
 export const recordAgainText = (allHeldUp: boolean) =>
   allHeldUp
     ? 'Nothing is sent to any system now, until the check that each start of the server makes has ended well. It is looked at again then, as it is then. What becomes of it shows on the page of what was sent.'
     : 'It is looked at again as it is now. What becomes of it shows on the page of what was sent.';
 
 /** Why no record can be sent again on a connection, or null. The server tells of none that is retired or that no rule sends on. */
-export const whyNotSentAgain = (delivery: Delivery | undefined, isRetired: boolean): string | null =>
+export const whyNotSentAgain = (delivery: Delivery | undefined, isRetired: boolean | undefined): string | null =>
   delivery
     ? delivery.sendAgainRefusal
     : isRetired
       ? 'The connection is retired, so nothing is sent on it any more.'
-      : 'No live rule sends records on this connection.';
+      : isRetired === undefined
+        ? 'The connection is retired, or no live rule sends records on it.'
+        : 'No live rule sends records on this connection.';

@@ -44,7 +44,9 @@ public static class InterfaceReleaseApiEndpoints
                 + "Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or "
                 + "that it is sealed; recordVoided that it was voided and has no page. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court "
                 + "orders are not among them, because the caller does not both carry orders out and read the register: for them "
-                + "a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back.");
+                + "a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back. "
+                + "tellsOfCourtOrders says that the caller reads the register, so a line can give a court order as its reason: both can be true, for who reads the register "
+                + "and carries no order out.");
 
         interfaces.MapPost("/ledger/print", async (PrintLedgerRequest? body, ISender sender, CancellationToken ct) =>
             {

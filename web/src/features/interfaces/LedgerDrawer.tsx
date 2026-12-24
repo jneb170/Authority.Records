@@ -18,6 +18,7 @@ import { deliveriesChanged, deliveriesQuery } from './deliveries';
 import {
   outcomeText,
   recordAgainText,
+  recordAgainTitle,
   sendRecordAgain,
   sentContentQuery,
   whyNotSentAgain,
@@ -41,8 +42,8 @@ export function LedgerDrawer({
   when: (utc: string) => string;
   /** They may read how the connections stand (interface.read), which says whether anything can be sent again. */
   mayRead: boolean;
-  /** The line's connection is retired. */
-  isRetired: boolean;
+  /** The line's connection is retired; undefined while that is not known. */
+  isRetired: boolean | undefined;
   courtOrdersLeftOut: boolean;
   onClose: () => void;
 }) {
@@ -123,7 +124,15 @@ export function LedgerDrawer({
   );
 }
 
-function SendAgain({ line, recordId, isRetired }: { line: LedgerLine; recordId: string; isRetired: boolean }) {
+function SendAgain({
+  line,
+  recordId,
+  isRetired,
+}: {
+  line: LedgerLine;
+  recordId: string;
+  isRetired: boolean | undefined;
+}) {
   const queryClient = useQueryClient();
   const stands = useQuery(deliveriesQuery(line.connectionId));
   const [asking, setAsking] = useState(false);
@@ -158,7 +167,10 @@ function SendAgain({ line, recordId, isRetired }: { line: LedgerLine; recordId: 
     <>
       <div ref={outcome} tabIndex={-1} className={styles.notices}>
         {ended === 'sent' && (
-          <StatusMessage kind="success" title={`${line.recordNumber} is sent again`}>
+          <StatusMessage
+            kind="success"
+            title={recordAgainTitle(line.recordNumber, stands.data.allHeldUpSinceUtc !== null)}
+          >
             <p>{recordAgainText(stands.data.allHeldUpSinceUtc !== null)}</p>
           </StatusMessage>
         )}

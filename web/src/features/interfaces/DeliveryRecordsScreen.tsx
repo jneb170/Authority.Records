@@ -26,6 +26,7 @@ import { UnderConnection } from './InterfaceParts';
 import {
   deliveryRecordsQuery,
   recordAgainText,
+  recordAgainTitle,
   sendRecordAgain,
   whyNotSentAgain,
   type DeliveryRecord,
@@ -182,7 +183,7 @@ export function DeliveryRecordsScreen({
           <StatusMessage
             key={ended.sent}
             kind="success"
-            title={`${ended.sent} is sent again`}
+            title={recordAgainTitle(ended.sent, stands.data?.allHeldUpSinceUtc != null)}
             dismissible
             onDismiss={() => setEnded(undefined)}
           >

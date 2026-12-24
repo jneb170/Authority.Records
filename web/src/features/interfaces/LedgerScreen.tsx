@@ -262,7 +262,7 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
           line={open}
           when={when}
           mayRead={mayRead}
-          isRetired={connections.data?.find((c) => c.id === open.connectionId)?.status === 'Retired'}
+          isRetired={connections.data && connections.data.find((c) => c.id === open.connectionId)?.status === 'Retired'}
           courtOrdersLeftOut={list.data?.courtOrdersLeftOut !== false}
           onClose={() => {
             // The line it was opened from may have left the page: the focus has nowhere to go back to then.

@@ -169,7 +169,7 @@ vi.mock('../../api/download', () => ({
 const { LedgerScreen } = await import('./LedgerScreen');
 const { DeliveryRecordsScreen } = await import('./DeliveryRecordsScreen');
 const { ledgerSearch, deliveryRecordsSearch } = await import('./listSearch');
-const { periodSentAgain } = await import('./ledger');
+const { periodSentAgain, whyNotSentAgain } = await import('./ledger');
 
 function Host({ start, children }: { start: Search; children: (search: Search) => ReactNode }) {
   const [search, set] = useState(start);
@@ -404,6 +404,8 @@ it('says that a retired connection is why nothing is sent again, on a line and i
   const first = ledger({ item: line().id });
   expect(await screen.findByText(/It cannot be sent again now. The connection is retired/)).toBeInTheDocument();
   first.unmount();
+  // While it is not known which it is, neither is claimed.
+  expect(whyNotSentAgain(undefined, undefined)).toBe('The connection is retired, or no live rule sends records on it.');
   notSent();
   expect(await screen.findByText(/The connection is retired, so nothing is sent on it/)).toBeInTheDocument();
 });
@@ -414,6 +416,8 @@ it('says that a record sent again waits while the check after a restore holds ev
   await userEvent.click(await screen.findByRole('button', { name: 'Send again: A-26-0003' }));
   await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Send again' }));
   expect(await screen.findByText(/Nothing is sent to any system now, until the check/)).toBeInTheDocument();
+  expect(screen.getByText('A-26-0003 is to be sent again later')).toBeInTheDocument();
+  expect(screen.queryByText(/is sent again/)).toBeNull();
 });
 
 it('says when it could not see whether the records can be sent again, instead of only leaving the button out', async () => {
