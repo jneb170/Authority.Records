@@ -20,7 +20,7 @@ namespace Modules.Records.Application.FieldContacts;
 /// <summary>
 /// Turns contacts the caller may see into what they are shown (roadmap 1.17): everyone on a contact only in its own view, one
 /// person in every row (D9), records of the other indices and the linked reports only as the caller may see those, and a
-/// pseudonym victim of a linked incident, or of a linked arrest's, by the pseudonym (<see cref="FieldContactPseudonyms"/>).
+/// pseudonym victim of a linked incident, or of a linked arrest's or citation's, by the pseudonym (<see cref="FieldContactPseudonyms"/>).
 /// </summary>
 public sealed class FieldContactPresenter(
     IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IUserLookupService users)

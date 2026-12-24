@@ -111,10 +111,10 @@ public sealed class ReadToDecideCoverageTests
                 + "holder's grant does not cover) and reduced in VictimNamesAsync's statement to name ids, and in "
                 + "PseudonymsProtectingAsync's to pseudonym, incident and name ids (roadmap 1.8, D12 b); nothing of them is shown."),
             ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (["whole rows: ToList"],
-                "The field contacts linked to an incident whose pseudonyms changed, or to an arrest on it, tracked so that their versions move with it (roadmap "
+                "The field contacts linked to an incident whose pseudonyms changed, or to an arrest or a citation on it, tracked so that their versions move with it (roadmap "
                 + "1.17 PR 4b): a form loaded before is then out of date. Only the version is written, and nothing of them is shown."),
             ["FieldContacts/FieldContactPseudonyms.cs"] = (["whole rows: ToList"],
-                "The field contacts linked to an arrest that leaves an incident with pseudonyms (the owner's ruling of 23 December 2026, 1.17): "
+                "The field contacts linked to an arrest or a citation that leaves an incident with pseudonyms (the owner's rulings of 23 and 24 December 2026, 1.17): "
                 + "whether one keeps something from the caller refuses the save, which says at most that there is one, and otherwise only their versions are written."),
             ["Printing/VictimVehicles.cs"] = (["whole rows: ToList", Open, "whole rows: ToList"],
                 "Reduced in the join's own result to a name's id and a vehicle's, and in SelectMany's to a vehicle's id and a plate; and the pseudonyms in "
@@ -293,9 +293,11 @@ public sealed class ReadToDecideCoverageTests
                 + "citation or arrest a stop is tied to, whose concurrency token alone is written."),
             ["FieldContacts/FieldContactPseudonyms.cs"] = (2,
                 "The arrests on an incident whose pseudonym hides someone, to find the contacts that show it through them; and the contacts "
-                + "linked to an arrest that leaves such an incident, whose versions move with it or which refuse it without being named."),
+                + "linked to an arrest or a citation that leaves such an incident, whose versions move with it or which refuse it without being named."),
             ["Arrests/ArrestPseudonyms.cs"] = (1,
                 "Whether a field contact is linked to an arrest that leaves an incident with pseudonyms: whether there is anything to check."),
+            ["Citations/CitationPseudonyms.cs"] = (1,
+                "Whether a field contact is linked to a citation that leaves an incident with pseudonyms: whether there is anything to check."),
 
             // Prints and exports.
             ["Interfaces/Suggestions/SuggestionScope.cs"] = (1,
@@ -309,7 +311,7 @@ public sealed class ReadToDecideCoverageTests
                 + "and which law; nothing for a reader who may not see such records."),
             ["Printing/PrintPseudonyms.cs"] = (10,
                 "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
-                + "records and field contacts have them, and the incidents a field contact's own links and arrests lead to: the terms a "
+                + "records and field contacts have them, and the incidents a field contact's own links, arrests and citations lead to: the terms a "
                 + "print or screen replaces, with the pseudonym shown only on incidents the reader sees; and which places are named or "
                 + "described in typed text, where the victims' names are replaced."),
             ["Printing/VictimVehicles.cs"] = (12,
@@ -335,7 +337,7 @@ public sealed class ReadToDecideCoverageTests
                 "Ages, roles, pseudonyms, identifiers and court orders of everyone on the incident and its linked records: the "
                 + "refusals, the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
-            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (8, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name; and the field contacts linked to an incident or to its arrests, whose versions move with its pseudonyms."),
+            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (8, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name; and the field contacts linked to an incident or to its arrests or citations, whose versions move with its pseudonyms."),
             ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = (5, "Ids only (pseudonyms in force, their involvements' names, merge links): which name records a name search leaves out (1.14, D12), and which pseudonyms withhold a protected name's files (1.8, D12 b)."),
             ["Release/Pseudonyms/VictimPseudonymRequests.cs"] = (1, "The victim's true names and aliases: a pseudonym that would reveal them is refused; and whether the name is an organization, which holds none."),
             ["Release/Requests/ReleaseRequestCommands.cs"] = (1, "Whether issued copies withheld under a ruling, and how much: the close is decided or refused."),

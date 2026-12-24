@@ -15,6 +15,7 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
     private readonly ILifecyclePolicy<Incident> _lifecyclePolicy;
     private readonly IncidentCloseDomainService _closeDomainService;
 
@@ -22,12 +23,14 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IModificationContext modificationContext,
+        ICurrentUserContext currentUser,
         ILifecyclePolicy<Incident> lifecyclePolicy,
         IncidentCloseDomainService closeDomainService)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
         _lifecyclePolicy = lifecyclePolicy;
         _closeDomainService = closeDomainService;
     }
@@ -62,7 +65,7 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
         {
             await IncidentReportReadiness.EnsureCompleteAsync(_dbContext, incident, "close", cancellationToken);
             await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(
-                _dbContext, incident.Id, cancellationToken);
+                _dbContext, _currentUser, incident.Id, cancellationToken);
             // A supplement waiting for review holds the close until it is decided or withdrawn (1.1 PR 6); force never skips it.
             await Review.Supplements.SupplementReviewSupport.EnsureNonePendingAsync(_dbContext, incident.Id, "closed", cancellationToken);
         }

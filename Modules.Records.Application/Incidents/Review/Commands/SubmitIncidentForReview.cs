@@ -74,7 +74,7 @@ public sealed class SubmitIncidentForReviewHandler(
         }
 
         await IncidentReportReadiness.EnsureCompleteAsync(db, incident, "submit", cancellationToken);
-        await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(db, incident.Id, cancellationToken);
+        await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(db, currentUser, incident.Id, cancellationToken);
 
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, tenantProvider.GetAgencyId(), cancellationToken);
         var (errors, warnings) = await IncidentReviewSupport.CountNibrsFindingsAsync(db, incident, cancellationToken);

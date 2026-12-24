@@ -249,7 +249,7 @@ internal static class RecordRestrictionStamper
                     touched.Citations.Add(snapshot.CitationId);
                     break;
                 case IncidentArrestLink link:
-                    touched.Add(RestrictableRecordTypes.Incident, link.IncidentId, hasUser);
+                    touched.Add(RestrictableRecordTypes.Incident, link.IncidentId, hasUser && !link.KeepsHiddenIncident); // Kept on one hidden from them: no part of theirs (D44).
                     touched.Add(RestrictableRecordTypes.Arrest, link.ArrestId, hasUser);
                     touched.CaseIncidents.Add(link.IncidentId);
                     break;

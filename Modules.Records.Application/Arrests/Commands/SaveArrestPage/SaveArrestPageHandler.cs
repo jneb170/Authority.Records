@@ -79,7 +79,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         // Which primary incident the arrest has after this save: kept for a reader who cannot see the one it has and
         // sends none, as the page shows them (ArrestPrimaryIncident).
-        var (primaryIncidentId, primaryChosen) =
+        var (primaryIncidentId, primaryChosen, storedPrimaryHidden) =
             await ArrestPrimaryIncident.ResolveAsync(_dbContext, arrest, request.PrimaryIncidentId, cancellationToken);
         // Unlinking touches the incident, so each must be one the user can see (roadmap 1.3), as for linking and as
         // UnlinkArrestFromIncident asks: an incident hidden by a restriction or deleted is not found, linked or not.
@@ -227,7 +227,20 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         var incidentsLeft = new List<Guid>();
         if (storedPrimaryIncidentId is { } was && was != primaryIncidentId && !incidentIdsToAdd.Contains(was)
             && !await _dbContext.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrest.Id && l.IncidentId == was, cancellationToken))
-            incidentsLeft.Add(was);
+        {
+            if (storedPrimaryHidden)
+            {
+                // One hidden from the user is not theirs to take the arrest off, and a refusal would tell them of it, and here that it
+                // protects a victim (roadmap 1.27). So the arrest stays on it by a link, whatever the incident is, as when it has one already.
+                _dbContext.IncidentArrestLinks.Add(IncidentArrestLink.KeptOnHiddenIncident(jurisdictionId, was, arrest.Id, userId));
+                besideChanged = true;
+                linksChanged = true;
+            }
+            else
+            {
+                incidentsLeft.Add(was);
+            }
+        }
 
         if (incidentIdsToRemove.Count > 0)
         {
@@ -250,7 +263,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             linksChanged |= linksToRemove.Count > 0;
         }
 
-        await ArrestPseudonyms.LeaveIncidentsAsync(_dbContext, _currentUser, arrest.Id, incidentsLeft, cancellationToken);
+        await ArrestPseudonyms.LeaveIncidentsAsync(_dbContext, _currentUser, arrest, incidentsLeft, cancellationToken);
 
         if (incidentIdsToAdd.Count > 0)
         {
@@ -318,7 +331,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             var copiedBirthChanged = createdSnapshot is { DateOfBirth: { } copied }
                 ? !canReadNames || copied != name.DateOfBirth
                 : birthBefore != snapshot?.DateOfBirth;
-            var juvenileFactsChanged = arrestDayMoved || nameChanged || linksChanged
+            // Another primary incident counts though its link is there already: this save may keep the arrest on a hidden one by a new link,
+            // and a refusal for that alone would tell of it.
+            var juvenileFactsChanged = arrestDayMoved || nameChanged || linksChanged || primaryChosen
                                        || charges.EarliestOffenseMoved || copiedBirthChanged;
             await _officers.SetAsync(_dbContext, arrest, officers, cancellationToken, mayBecomeJuvenile: juvenileFactsChanged);
         }
