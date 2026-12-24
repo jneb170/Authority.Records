@@ -1,6 +1,7 @@
-// A NIBRS offense, victim or offender editor holding input (web-incidents PR 6, review thread on IncidentScreen): the screen
-// must feed that draft to the leave guard (links inside the app), to beforeunload (closing the tab) and to the Submit hold.
-// The screen's own children are stood in for, so the test is about the wiring in IncidentScreen alone.
+// A NIBRS offense, victim or offender editor holding input (web-incidents PR 6, review thread on IncidentScreen), or the
+// family violence section (post-MVP item 7): the screen must feed that draft to the leave guard (links inside the app), to
+// beforeunload (closing the tab) and to the Submit hold. The screen's own children are stood in for, so the test is about
+// the wiring in IncidentScreen alone.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
@@ -74,6 +75,14 @@ vi.mock('./nibrs/NibrsSection', () => ({
     </>
   ),
 }));
+vi.mock('./FamilyViolenceSection', () => ({
+  FamilyViolenceSection: ({ onDraft }: { onDraft: (draft: boolean) => void }) => (
+    <>
+      <button onClick={() => onDraft(true)}>Answer the family violence section</button>
+      <button onClick={() => onDraft(false)}>Cancel the family violence section</button>
+    </>
+  ),
+}));
 vi.mock('./review/ReviewSlot', () => ({
   ReviewSlot: ({ hold }: { hold?: string }) => <p data-testid="submit-hold">{hold ?? 'none'}</p>,
 }));
@@ -108,21 +117,27 @@ async function mount() {
   await screen.findByTestId('submit-hold');
 }
 
-describe('a NIBRS entry being written on the incident screen', () => {
-  it('feeds the leave guard, beforeunload and the Submit hold, and releases all three when it is gone', async () => {
-    await mount();
-    expect(blocker?.shouldBlockFn()).toBe(false);
-    expect(blocker?.enableBeforeUnload()).toBe(false);
-    expect(screen.getByTestId('submit-hold')).toHaveTextContent('none');
+describe('a part of the incident screen that is saved by itself', () => {
+  it.each([
+    ['a NIBRS entry', 'Start a NIBRS entry', 'Discard the NIBRS entry'],
+    ['the family violence section', 'Answer the family violence section', 'Cancel the family violence section'],
+  ])(
+    'holds the leave guard, beforeunload and Submit while %s has input, and releases all three',
+    async (_, start, end) => {
+      await mount();
+      expect(blocker?.shouldBlockFn()).toBe(false);
+      expect(blocker?.enableBeforeUnload()).toBe(false);
+      expect(screen.getByTestId('submit-hold')).toHaveTextContent('none');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Start a NIBRS entry' }));
-    expect(blocker?.shouldBlockFn()).toBe(true);
-    expect(blocker?.enableBeforeUnload()).toBe(true);
-    expect(screen.getByTestId('submit-hold')).toHaveTextContent('adding');
+      await userEvent.click(screen.getByRole('button', { name: start }));
+      expect(blocker?.shouldBlockFn()).toBe(true);
+      expect(blocker?.enableBeforeUnload()).toBe(true);
+      expect(screen.getByTestId('submit-hold')).toHaveTextContent('adding');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Discard the NIBRS entry' }));
-    expect(blocker?.shouldBlockFn()).toBe(false);
-    expect(blocker?.enableBeforeUnload()).toBe(false);
-    expect(screen.getByTestId('submit-hold')).toHaveTextContent('none');
-  });
+      await userEvent.click(screen.getByRole('button', { name: end }));
+      expect(blocker?.shouldBlockFn()).toBe(false);
+      expect(blocker?.enableBeforeUnload()).toBe(false);
+      expect(screen.getByTestId('submit-hold')).toHaveTextContent('none');
+    },
+  );
 });

@@ -1,0 +1,140 @@
+/* The family violence section of the incident screen (FamilyViolenceSection.tsx). Tokens only. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.muted {
+  margin: 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.points {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.point {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+}
+
+.point > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.point p {
+  margin: 0;
+}
+
+.point svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.125rem;
+}
+
+/* The colors a warning and an error message have (StatusMessage.module.css); the words say it too. */
+.due {
+  border-color: var(--color-warning);
+  background: var(--color-warning-subtle);
+}
+
+.due svg {
+  color: var(--color-warning);
+}
+
+.past {
+  border-color: var(--color-danger);
+  background: var(--color-danger-subtle);
+}
+
+.past svg {
+  color: var(--color-danger);
+}
+
+/* The questions are longer than the answers: half the card at most, so an answer keeps its room on a phone. */
+.facts {
+  display: grid;
+  grid-template-columns: fit-content(55%) 1fr;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  font-size: var(--font-size-300);
+}
+
+.facts dt {
+  color: var(--color-text-muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.law {
+  font-size: var(--font-size-200);
+}
+
+.victims {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.victim {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.victimFields {
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.subTitle {
+  margin: 0;
+  font-size: var(--font-size-300);
+  overflow-wrap: anywhere;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.time {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+}
+
+.error {
+  margin: 0;
+  font-size: var(--font-size-200);
+  font-weight: 600;
+  color: var(--color-danger);
+}

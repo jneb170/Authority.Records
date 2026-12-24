@@ -20,7 +20,7 @@ public static class IncidentReportReadiness
         RequiredBy(await AgencySettings.ReadAsync(db, agencyId, cancellationToken));
 
     private static IReadOnlyList<string> RequiredBy(AgencySettings settings) =>
-        IncidentReportRequirements.FromSetting(settings.Effective(ConfigurationKeys.IncidentRequiredFields));
+        IncidentReportRequirements.FromSetting(settings.Effective(ConfigurationKeys.IncidentRequiredFields), settings.State);
 
     private static async Task<(IReadOnlyList<string> Required, IncidentReportFacts Facts)> ReadAsync(
         IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)

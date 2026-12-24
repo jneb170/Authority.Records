@@ -30,12 +30,19 @@ public static class IncidentReportRequirements
     /// <summary>
     /// Occurred time, location and a narrative. A charge is not required by default because
     /// agencies take reports with no offense (collisions, welfare checks, found property);
-    /// an agency that wants one switches it on. The family violence section is not required by default until
-    /// there is a screen to fill it in on (post-MVP item 7, its second PR).
+    /// an agency that wants one switches it on. This is every state's default; <see cref="DefaultFor"/> adds what one state's law asks.
     /// </summary>
     public static readonly IReadOnlyList<string> Default = [OccurredOn, Location, Narrative];
 
-    public static string DefaultValue => string.Join(",", Default);
+    private static readonly IReadOnlyList<string> DefaultWithFamilyViolence = [.. Default, FamilyViolence];
+
+    /// <summary>
+    /// The list of an agency in <paramref name="state"/> that has chosen none: the family violence section too where the state's law has an
+    /// officer write it (<see cref="StateProfile.RequiresFamilyViolenceSection"/>; the owner's ruling of 23 December 2026). It is owed only by
+    /// a report that shows signs of family violence.
+    /// </summary>
+    public static IReadOnlyList<string> DefaultFor(StateProfile state) =>
+        state.RequiresFamilyViolenceSection ? DefaultWithFamilyViolence : Default;
 
     public static string Label(string code) => code switch
     {
@@ -83,9 +90,9 @@ public static class IncidentReportRequirements
         return true;
     }
 
-    /// <summary>The agency's list, or <see cref="Default"/> when the value is unset or invalid.</summary>
-    public static IReadOnlyList<string> FromSetting(string? value) =>
-        value is not null && TryParse(value, out var codes, out _) ? codes : Default;
+    /// <summary>The agency's list, or its state's (<see cref="DefaultFor"/>) when the value is unset or invalid.</summary>
+    public static IReadOnlyList<string> FromSetting(string? value, StateProfile state) =>
+        value is not null && TryParse(value, out var codes, out _) ? codes : DefaultFor(state);
 
     public static IReadOnlyList<string> Missing(IEnumerable<string> required, IncidentReportFacts facts) =>
         required.Where(code => !IsPresent(code, facts)).ToList();

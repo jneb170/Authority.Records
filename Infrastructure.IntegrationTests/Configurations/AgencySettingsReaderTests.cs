@@ -169,7 +169,7 @@ public sealed class AgencySettingsReaderTests : IDisposable
         Assert.Equal((ConfigurationKeys.DefaultCaseStalledAfterDays, false), (small.StalledAfterDays, small.AllowsSelfApproval));
         Assert.Equal(("Police records", ConfigurationKeys.DefaultExportMaxRows), (small.PrintHeader, small.ExportMaxRows));
         Assert.Equal("AR-2026-000001", small.ArrestNumber);
-        Assert.Equal(IncidentReportRequirements.Default, small.RequiredFields);
+        Assert.Equal(IncidentReportRequirements.DefaultFor(StateProfile.Texas), small.RequiredFields);
         Assert.Equal(LockTakeoverRoles.Default, small.TakeoverRoles);
 
         var border = await ReadAsync(borderCity);
