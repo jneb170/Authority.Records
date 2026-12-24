@@ -103,7 +103,7 @@ public sealed record ReleaseElement(
         return this with
         {
             MandatorySpans = ReleaseSpanFinder.Merge(AlwaysWithheld.Concat(InOthersNames
-                .Where(find => !find.Names.Any(name => name.Givers.Give(includes) && IsWhole(name.Name))).Select(find => find.Span))),
+                .Where(find => !find.Names.All(name => name.Givers.Give(includes) && IsWhole(name.Name))).Select(find => find.Span))),
         };
     }
 
@@ -259,7 +259,12 @@ public sealed class IncidentReleaseBuilder(
         var narratives = p.Can(Permissions.RecordsRead)
             ? await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken)
             : [];
-        var writers = await StaffNamesAsync(narratives.Select(n => n.CreatedBy).Append(incident.CreatedBy), cancellationToken);
+        // Whoever wrote a narrative counts whether or not this caller may read it: what is withheld of a text, and so its fingerprint, is the same for all.
+        var narrativeWriters = await (from link in db.NarrativeLinkReadModels.AsNoTracking()
+                                      where link.OwnerType == NarrativeOwnerTypes.Incident && link.OwnerId == incident.Id
+                                      join narrative in db.NarrativeReadModels.AsNoTracking() on link.NarrativeId equals narrative.Id
+                                      select narrative.CreatedBy).Distinct().ToListAsync(cancellationToken);
+        var writers = await StaffNamesAsync(narratives.Select(n => n.CreatedBy).Concat(narrativeWriters).Append(incident.CreatedBy), cancellationToken);
         var protections = await ReleaseProtections.LoadAsync(db, incident.Id, p, writers.Values.ToList(), cancellationToken);
         var elements = new List<ReleaseElement>();
         var number = string.IsNullOrWhiteSpace(incident.Details.IncidentNum) ? $"#{incident.RecordNumber}" : incident.Details.IncidentNum;
@@ -337,7 +342,9 @@ public sealed class IncidentReleaseBuilder(
         var givenNames = elements.Where(e => e is { IsFreeText: false, Value: not null }
                 && (e.Key == "incident.officer" || e.Key.EndsWith(".name", StringComparison.Ordinal) || e.Key.EndsWith(".person", StringComparison.Ordinal)))
             .Select(e => (e.Key, Words: PrintPseudonyms.Words(e.Value).ToHashSet(StringComparer.Ordinal))).ToList();
-        ReleaseNameGivers GiversOf(string name)
+        var giversOf = new Dictionary<string, ReleaseNameGivers>(StringComparer.Ordinal);
+        ReleaseNameGivers GiversOf(string name) => giversOf.TryGetValue(name, out var givers) ? givers : giversOf[name] = FindGivers(name);
+        ReleaseNameGivers FindGivers(string name)
         {
             var words = PrintPseudonyms.Words(name).ToHashSet(StringComparer.Ordinal);
             IReadOnlyList<string> By(Func<HashSet<string>, bool> gives) => givenNames.Where(given => gives(given.Words)).Select(given => given.Key).ToList();
@@ -1184,9 +1191,12 @@ internal sealed class ReleaseProtections
 
         // Everybody else whose name is on the copy or can be in its text: by the entries that stand, and apart from them by the other records
         // read above. Not one who can be a protected person under another name record, nor the person of a record that is held, whose own names
-        // are withheld below.
+        // are withheld below. Nor the person of a sealed one, for anybody: no copy can be made while the seal stands, and a word marked as somebody
+        // else's too would tell a preparer whom the closed record is about (3.3 D25).
+        var sealedRecords = marks.Where(m => (m.Value & (int)RecordRestrictions.Sealed) != 0).Select(m => m.Key).ToHashSet();
         var standing = arrests.Where(a => !a.IsDeleted && arrestIds.Contains(a.Id)).Select(a => a.Id)
-            .Concat(citations.Where(c => !c.IsDeleted).Select(c => c.Id)).Except(held).ToHashSet();
+            .Concat(citations.Where(c => !c.IsDeleted).Select(c => c.Id)).Except(held).Except(sealedRecords).ToHashSet();
+        bool IsFormer(Guid id) => !standing.Contains(id) && !sealedRecords.Contains(id);
         var ofRecords = arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, NameId: c.DefendantNameId))).ToList();
         var ofHeld = ofRecords.Where(r => held.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>().Select(Person).ToHashSet();
         var guarded = guardOf.Where(g => g.Value != Guard.None).Select(g => Named(g.Key)).ToList();
@@ -1206,13 +1216,13 @@ internal sealed class ReleaseProtections
                 .Select(c => citationSnapshots.GetValueOrDefault(c.Id)).OfType<ReleaseDecideReads.SnapshotFacts>().Select(Copy))
             .ToList();
         result.AddOthers(Others(involvements.Select(x => x.NameId), standing.Contains).ToList(), result._wordsOfOthers, alsoWithheld);
-        result.AddOthers(Others([], id => !standing.Contains(id)).ToList(), result._wordsOfFormer, alsoWithheld);
+        result.AddOthers(Others([], IsFormer).ToList(), result._wordsOfFormer, alsoWithheld);
         if (writers is not null)
         {
             var officers = await db.OfficersOfRecord.AsNoTracking().Where(o => o.OwnerId == incidentId || recordIds.Contains(o.OwnerId))
                 .Select(o => new { o.OwnerId, o.Name }).ToListAsync(cancellationToken);
             result.AddOfficers(writers.Concat(officers.Where(o => o.OwnerId == incidentId || standing.Contains(o.OwnerId)).Select(o => o.Name)), result._wordsOfOthers);
-            result.AddOfficers(officers.Where(o => o.OwnerId != incidentId && !standing.Contains(o.OwnerId)).Select(o => o.Name), result._wordsOfFormer);
+            result.AddOfficers(officers.Where(o => o.OwnerId != incidentId && IsFormer(o.OwnerId)).Select(o => o.Name), result._wordsOfFormer);
         }
 
         // ---- The protection applied to every involvement of a protected person, whatever its role ----
@@ -1563,9 +1573,16 @@ internal sealed class ReleaseProtections
         {
             words.UnionWith(Printing.PrintPseudonyms.Words(name));
             _otherNames.Add(Printing.PrintPseudonyms.NameKey(name));
-            _others.Add(([WordsOf(name)], [name]));
+            _others.Add(([WordsOf(name)], [FirstNameFirst(name)]));
         }
     }
+
+    /// <summary>
+    /// A name that somebody typed whole, first name first: an officer of another agency entered as "Garcia, John". The other way round it would be found in "he struck
+    /// Ms. Garcia, John ran", where the surname is hers.
+    /// </summary>
+    private static string FirstNameFirst(string name) =>
+        name.IndexOf(',') is >= 0 and var comma ? $"{name[(comma + 1)..].Replace(',', ' ').Trim()} {name[..comma].Trim()}".Trim() : name;
 
     private static HashSet<string> WordsOf(string name) => Printing.PrintPseudonyms.Words(name).ToHashSet(StringComparer.Ordinal);
 
@@ -1573,7 +1590,7 @@ internal sealed class ReleaseProtections
     private static IEnumerable<string> AsWritten(string? last, string? first, string? middle)
     {
         if (string.IsNullOrWhiteSpace(last) || string.IsNullOrWhiteSpace(first))
-            return [(last ?? first ?? string.Empty).Trim()];
+            return [FirstNameFirst((last ?? first ?? string.Empty).Trim())];
         List<string> surnames = [last, .. Printing.PrintPseudonyms.WordsWithin(last)];
         if (surnames.Count > 1)
             surnames.AddRange([string.Join('-', Printing.PrintPseudonyms.Words(last)), string.Join(' ', Printing.PrintPseudonyms.Words(last))]);

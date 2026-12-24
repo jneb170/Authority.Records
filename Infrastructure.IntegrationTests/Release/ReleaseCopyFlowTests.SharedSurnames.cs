@@ -67,6 +67,10 @@ public sealed partial class ReleaseCopyFlowTests
     // Somebody whom only the text names: his name would tell the surname, and the pseudonym would tell that it is hers.
     [InlineData("Garcia, Maria", "Garcia, John", "Pedro Garcia and J. Garcia ran.", "Pedro [?] and J. [?] ran.")]
     [InlineData("Garcia, Maria", "Reyes, John", "Pedro Garcia ran.", "Pedro [A.B.] ran.")]
+    // A first name that is also an ordinary word.
+    [InlineData("Garcia, Maria", "Garcia, Chase", "He began to chase Garcia twice. Chase Garcia ran.", "He began to chase [?] twice. Chase Garcia ran.")]
+    // Her first name is in somebody else's name on the next sentence.
+    [InlineData("Garcia, Maria", "Reyes, Maria", "I met Garcia. Maria Reyes called.", "I met [A.B.] Maria Reyes called.")]
     public async Task Somebody_elses_whole_name_stays_on_a_copy_that_names_them(string victim, string other, string text, string printed)
     {
         static (string, string) Name(string name) => (name.Split(", ")[0], name.Split(", ")[1]);
@@ -122,6 +126,90 @@ public sealed partial class ReleaseCopyFlowTests
         await DecideNameAsync(copyId, $"person.{report.People[2]}.name", givesWitness);
 
         Assert.Equal(printed, await PrintedNarrativeAsync(copyId));
+    }
+
+    /// <summary>"Michael Garcia" stands in his father's name too, which the clerk withheld: only by itself is it the son, whom the copy names.</summary>
+    [Fact]
+    public async Task A_name_inside_a_longer_one_that_the_copy_does_not_give_does_not_keep_it()
+    {
+        var report = await ReportAsync(("Garcia", "Maria", Adult, "Victim"), ("Garcia", "John Michael", Adult, "Suspect"), ("Garcia", "Michael", Adult, "Witness"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", "John Michael Garcia struck Maria Garcia twice. Michael Garcia ran."));
+        var copyId = await CopyAsync(report);
+        await DecideNameAsync(copyId, $"person.{report.People[1]}.name", include: false);
+        await DecideNameAsync(copyId, $"person.{report.People[2]}.name", include: true);
+
+        Assert.Equal("John Michael [?] struck [A.B.] twice. Michael Garcia ran.", await PrintedNarrativeAsync(copyId));
+    }
+
+    /// <summary>
+    /// A deputy of another agency entered as "Garcia, John" is John Garcia: with the surname first he would keep it in a sentence where it is hers.
+    /// </summary>
+    [Fact]
+    public async Task An_officer_entered_surname_first_is_looked_for_first_name_first()
+    {
+        var report = await SharedAsync(("Garcia", "Maria"), ("Garcia", "John"), "He struck Ms. Garcia, John ran. John Garcia fell.");
+        await using (var db = CreateDb())
+        {
+            db.OfficersOfRecord.Add(OfficerOfRecord.FromOtherAgency(await db.Incidents.SingleAsync(i => i.Id == report.IncidentId),
+                "Garcia, John", "Travis County Sheriff", null, 0, UserA, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        var copyId = await CopyAsync(report);
+
+        await DecideNameAsync(copyId, $"person.{report.People[1]}.name", include: true);
+
+        Assert.Equal("He struck Ms. [?], John ran. John Garcia fell.", await PrintedNarrativeAsync(copyId));
+    }
+
+    /// <summary>
+    /// The writer of a narrative has the victim's surname, and a second preparer may not read narratives. The text of the description withholds the same for both, so
+    /// the second one's save takes nothing off what the first one read.
+    /// </summary>
+    [Fact]
+    public async Task A_text_withholds_the_same_for_a_preparer_who_cannot_read_the_narratives()
+    {
+        UserNames[UserA] = "Preparer Pat";
+        UserNames[UserB] = "Ana Garcia";
+        var report = await SharedAsync(("Garcia", "Maria"), ("Reyes", "John"), "Nothing more.");
+        ActAs(UserB, AgencyA);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Second", "Nothing else."));
+        ActAs(UserA, AgencyA);
+        await using (var db = CreateDb())
+            await db.Incidents.Where(i => i.Id == report.IncidentId).ExecuteUpdateAsync(s => s.SetProperty(i => i.Description, "Ms. Garcia left."));
+        await Send(new RebuildReadModelsCommand());
+        var copyId = await CopyAsync(report);
+        await DecideAsync(copyId, [Include("incident.description", reviewed: true)]);
+        Assert.Equal("Ms. [?] left.", Printed(Element(await WorkbenchAsync(copyId), "incident.description")));
+
+        ActWith(Clerk.Except([Permissions.RecordsRead]).ToHashSet());
+        await DecideAsync(copyId, [Include("incident.number")]);
+
+        var description = Element(await WorkbenchAsync(copyId), "incident.description");
+        Assert.Equal(("Ms. [?] left.", ReleaseCopies.Included, false), (Printed(description), description.Decision, description.ChangedSinceDecided));
+    }
+
+    /// <summary>
+    /// A linked arrest that is sealed: whether its person has the victim's surname changes nothing in a text, for the custodian of records either. The
+    /// seal stops every copy.
+    /// </summary>
+    [Theory]
+    [InlineData("Garcia")]
+    [InlineData("Reyes")]
+    public async Task A_text_does_not_tell_whom_a_sealed_arrest_is_of(string surname)
+    {
+        var report = await SharedAsync(("Garcia", "Maria"), ("Complainanta", "Rhea"), "Ms. Garcia left.");
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-REL43", surname, "John");
+        var copyId = await CopyAsync(report);
+        Assert.Equal(surname == "Garcia" ? "Ms. [?] left." : "Ms. [A.B.] left.", await PrintedNarrativeAsync(copyId));
+
+        await SealAsync(RestrictableRecordTypes.Arrest, arrestId);
+
+        foreach (var permissions in new[] { Clerk, Clerk.Except([Permissions.RestrictedSealed]).ToHashSet() })
+        {
+            ActWith(permissions);
+            Assert.Equal("Ms. [A.B.] left.", await PrintedNarrativeAsync(copyId));
+        }
     }
 
     /// <summary>
@@ -269,6 +357,8 @@ public sealed partial class ReleaseCopyFlowTests
     [InlineData("Garcia, Luis", "Garcia, John", "John Garcia struck his son, Luis John Garcia, twice.", "John Garcia struck his son, [A.B.] John [?], twice.")]
     [InlineData("Garcia, Maria", "Garcia, Elena", "Elena Garcia called her mother, Maria Elena Garcia, twice.", "Elena Garcia called her mother, [A.B.] Elena [?], twice.")]
     [InlineData("Lopez, Maria", "Garcia, Maria", "Maria Garcia met Maria Garcia Lopez there.", "Maria Garcia met [?] Garcia [A.B.] there.")]
+    [InlineData("Lopez, Maria", "Garcia, Maria", "Maria Garcia met Maria Garcia y Lopez there.", "Maria Garcia met [?] Garcia y [A.B.] there.")]
+    [InlineData("Garcia, Luis", "Garcia, John", "John Garcia struck Luis\u2011John Garcia twice.", "John Garcia struck [A.B.]\u2011John [?] twice.")]
     public async Task A_name_that_is_part_of_the_victims_longer_one_does_not_stay(string victim, string other, string text, string printed)
     {
         static (string, string) Name(string name) => (name.Split(", ")[0], name.Split(", ")[1]);

@@ -328,6 +328,12 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Maria and John Garcia ran.", "Garcia", "", "Maria")]
     [InlineData("Victim: Maria Garcia\nSuspect: John Garcia\nWitness: Maria Garcia", "Garcia", "", "Maria Garcia|Maria Garcia")]
     [InlineData("John Garcia's car.", "Garcia", "", "")]
+    [InlineData("JOHN GARCIA A 35 YEAR OLD MALE RAN.", "GARCIA", "", "")]
+    [InlineData("John Garcia (S) struck Maria Garcia (V).", "Garcia", "", "Maria Garcia")]
+    [InlineData("Maria Garcia (John Garcia's wife) ran.", "Garcia", "", "Maria Garcia")]
+    [InlineData("Listed:\n- Maria Garcia\n- John Garcia\n- Maria Garcia", "Garcia", "", "Maria Garcia|Maria Garcia")]
+    [InlineData("John Garcia, also known as JJ, ran to Maria.", "Garcia", "", "Maria.")]
+    [InlineData("John Garcia, 40, aka JJ, ran.", "Garcia", "", "")]
     [InlineData("He struck Ms. Garcia, John ran.", "", "Garcia", "")]
     [InlineData("Garcia, John ran.", "", "Garcia", "")]
     [InlineData("I spoke to John. Garcia left.", "", "Garcia", "")]
@@ -377,12 +383,99 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("John Garcia\nLopez ran.")]
     [InlineData("John Garcia L. ran.")]
     [InlineData("John Garcia Maria ran.")]
+    [InlineData("Luis y John Garcia ran.")]
+    [InlineData("John Garcia y Lopez ran.")]
+    [InlineData("John Garcia e Lopez ran.")]
+    [InlineData("John Garcia\u2011Lopez ran.")]
+    [InlineData("John Garcia\u2013Lopez ran.")]
+    [InlineData("John Garcia - Lopez ran.")]
+    [InlineData("John Garcia/Lopez ran.")]
+    [InlineData("John Garcia (Lopez) ran.")]
+    [InlineData("John Garcia (n\u00E9e Lopez) ran.")]
+    [InlineData("John Garcia St. Lopez ran.")]
+    [InlineData("John Garcia, also known as Luis, ran.")]
+    [InlineData("JOHN GARCIA A. RAN.")]
+    [InlineData("Luis\u2011John Garcia ran.")]
+    [InlineData("Luis\u2013John Garcia ran.")]
+    [InlineData("Luis\u00ADJohn Garcia ran.")]
+    [InlineData("Luis\u200B John Garcia ran.")]
+    [InlineData("Luis-\nJohn Garcia ran.")]
+    [InlineData("Luis/John Garcia ran.")]
+    [InlineData("Luis a/k/a John Garcia ran.")]
+    [InlineData("Luis A.K.A. John Garcia ran.")]
+    [InlineData("Luis, aka John Garcia, ran.")]
+    [InlineData("Luis Pablo, also known as \"John Garcia\", ran.")]
+    [InlineData("Luis goes by the name of John Garcia.")]
+    [InlineData("Luis St. John Garcia ran.")]
+    [InlineData("Luis (John Garcia) ran.")]
+    [InlineData("Luis [JJ] John Garcia ran.")]
     public void A_name_beside_a_word_of_a_protected_persons_is_nobody_elses(string text)
     {
         var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["John Garcia"], IsMarias).Settled();
 
         Assert.Empty(finds.InOthersNames);
         Assert.Contains(finds.Shared.Concat(finds.Theirs), s => text.Substring(s.Start, s.Length).StartsWith("garcia", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// A first name that is also an ordinary word: "chase Garcia" says what was done to her. Capitals tell which, and in a text that has only capitals, or
+    /// none, nothing does; a city or a month begins with one all the same.
+    /// </summary>
+    [Theory]
+    [InlineData("He began to chase Garcia down the street.", false)]
+    [InlineData("HE BEGAN TO CHASE GARCIA DOWN THE STREET.", false)]
+    [InlineData("he began to chase garcia down the street.", false)]
+    [InlineData("Chase garcia ran.", false)]
+    [InlineData("WILL GARCIA CALL?", false)]
+    [InlineData("In May Garcia moved out.", false)]
+    [InlineData("While in Austin Garcia was struck.", false)]
+    [InlineData("WHILE IN AUSTIN GARCIA WAS STRUCK.", false)]
+    [InlineData("Chase Garcia ran.", true)]
+    [InlineData("Officers saw Will Garcia run.", true)]
+    [InlineData("Then Austin Garcia ran.", true)]
+    [InlineData("AUSTIN GARCIA RAN.", true)]
+    [InlineData("austin garcia ran.", true)]
+    public void A_first_name_that_is_an_ordinary_word_is_told_from_one(string text, bool isName)
+    {
+        var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["Chase Garcia", "Will Garcia", "May Garcia", "Austin Garcia"], IsMarias).Settled();
+
+        Assert.Equal(isName ? (1, 0) : (0, 1), (finds.InOthersNames.Count, finds.Shared.Count));
+    }
+
+    /// <summary>"Michael Garcia" in "John Michael Garcia" is the father, not his son.</summary>
+    [Fact]
+    public void A_whole_name_inside_a_longer_one_that_is_known_is_not_found()
+    {
+        var finds = ReleaseSpanFinder.FindNames("John Michael Garcia ran from Michael Garcia.", Texas, MariaGarcia, ["Michael Garcia", "John Michael Garcia"], IsMarias).Settled();
+
+        Assert.Equal(["John Michael Garcia", "Michael Garcia"], finds.InOthersNames.Select(f => Assert.Single(f.Names).Name));
+    }
+
+    /// <summary>
+    /// A victim's names on both sides of a comma or a full stop, each in somebody else's name: neither is hers. What is left of such a find by itself is hers,
+    /// but for a word that somebody else has too.
+    /// </summary>
+    [Theory]
+    [InlineData("I met John Garcia. Maria Reyes called.", "Garcia|Garcia|Maria|Maria", "", "")]
+    [InlineData("I met John Garcia. Maria called.", "Garcia|Garcia", "", "Maria")]
+    [InlineData("I met Garcia. Maria Reyes called.", "Maria|Maria", "Garcia", "")]
+    public void A_find_that_is_partly_in_somebody_elses_name_is_cut(string text, string inOthers, string shared, string theirs)
+    {
+        var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["John Garcia", "Maria Reyes"], IsMarias).Settled();
+
+        string Words(IEnumerable<ReleaseSpan> spans) => string.Join('|', spans.OrderBy(s => s.Start).Select(s => text.Substring(s.Start, s.Length).TrimEnd('.')));
+        Assert.Equal((inOthers, shared, theirs), (Words(finds.InOthersNames.Select(f => f.Span)), Words(ReleaseSpanFinder.Merge(finds.Shared)), Words(ReleaseSpanFinder.Merge(finds.Theirs))));
+    }
+
+    /// <summary>Each find is compared with the names beside it, not with every name of the text: that took minutes for this one.</summary>
+    [Fact]
+    public async Task A_long_text_with_a_name_on_every_line_is_read_in_no_time()
+    {
+        var text = string.Concat(Enumerable.Repeat("John Garcia struck Maria Garcia. ", 60_000));
+
+        var finds = await Task.Run(() => ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["John Garcia"], IsMarias).Settled()).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(60_000, finds.InOthersNames.Count);
     }
 
     /// <summary>A victim's name inside a longer one is the longer one's; what is nobody else's is found as ever, and the names say whose it was.</summary>

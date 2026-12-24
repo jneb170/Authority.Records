@@ -73,7 +73,21 @@ public sealed record ReleaseNameFinds(
     /// <summary>Without what is only a part of a longer name of theirs: merged with it, it would take the pseudonym off that.</summary>
     public ReleaseNameFinds Settled()
     {
-        bool IsApart(ReleaseSpan word) => !Theirs.Any(name => name.Start <= word.Start && word.End <= name.End);
+        // By where each begins, how far the names that begin there or before reach: a text can hold a name ten thousand times.
+        var names = Theirs.OrderBy(name => name.Start).ToList();
+        var starts = names.Select(name => name.Start).ToArray();
+        var reach = new int[names.Count];
+        for (var i = 0; i < names.Count; i++)
+            reach[i] = Math.Max(names[i].End, i == 0 ? 0 : reach[i - 1]);
+        bool IsApart(ReleaseSpan word)
+        {
+            var last = Array.BinarySearch(starts, word.Start + 1);
+            if (last < 0)
+                last = ~last;
+            while (last > 0 && starts[last - 1] > word.Start)
+                last--;
+            return last == 0 || reach[last - 1] < word.End;
+        }
         return this with { Shared = Shared.Where(IsApart).ToList(), InOthersNames = InOthersNames.Where(find => IsApart(find.Span)).ToList() };
     }
 }
@@ -174,119 +188,53 @@ public static class ReleaseSpanFinder
             foreach (var pattern in TermPatterns(term))
                 foreach (Match m in pattern.Matches(search))
                     finds.Add((new ReleaseSpan(m.Index, m.Length, ReleaseReasons.SystemFor(state, term.WithheldUnder).Code, term.Replacement, Mandatory: true), term.IsShared));
-        var whole = finds.Count == 0 ? [] : others.Distinct(StringComparer.OrdinalIgnoreCase)
-            .SelectMany(name => FullNamePattern(name).Matches(search).Select(m => new ReleaseWholeName(m.Index, m.Index + m.Length, name)))
-            .Where(name => !IsInLongerName(search, name, isTheirs)).ToList();
+        var whole = finds.Count == 0 ? [] : ReleaseWholeNames.Find(search, others, isTheirs);
+        var sharedAt = finds.Where(find => find.IsShared).Select(find => find.Span.Start).ToHashSet();
 
         var (theirs, shared, inOthers) = (new List<ReleaseSpan>(), new List<ReleaseSpan>(), new List<(ReleaseSpan, IReadOnlyList<ReleaseWholeName>)>());
-        foreach (var (find, isShared) in finds)
+        foreach (var (span, isShared) in finds)
         {
-            var span = find;
             // A name's pattern takes the full stop behind it.
-            var end = span.Length > 1 && search[span.End - 1] == '.' ? span.End - 1 : span.End;
-            var around = whole.Where(name => name.Start <= span.Start && end <= name.End && name.End - name.Start > end - span.Start).ToList();
+            var (start, end) = (span.Start, span.Length > 1 && search[span.End - 1] == '.' ? span.End - 1 : span.End);
+            var over = ReleaseWholeNames.Over(whole, start, end);
+            var around = over.Where(name => name.Start <= start && end <= name.End && name.End - name.Start > end - start).ToList();
             if (around.Count > 0)
             {
                 inOthers.Add((span with { Replacement = null }, around));
                 continue;
             }
-            // "Garcia, Maria" that begins in "John Garcia": what is left of it is hers, and the surname is in his name. It is told here, since a word of
-            // a compound name of hers that he has too is not looked for by itself.
-            var begunIn = whole.Where(name => name.Start < span.Start && span.Start < name.End && name.End < end).ToList();
-            if (begunIn.Count > 0)
+            // "Garcia, Maria" that begins in "John Garcia", and "Garcia. Maria" that ends in "Maria Reyes": what is left of it is hers, and the rest is in
+            // the other's name. It is told here, since a word of a compound name of hers that they have too is not looked for by itself.
+            var before = over.LastOrDefault(name => name.Start < start && name.End < end);
+            var behind = over.FirstOrDefault(name => name.Start > start && name.End > end);
+            if (before is null && behind is null)
             {
-                var begun = begunIn.Max(name => name.End);
-                inOthers.Add((span with { Length = begun - span.Start, Replacement = null }, begunIn.Where(name => name.End == begun).ToList()));
-                while (begun < span.End && !char.IsLetterOrDigit(search[begun]))
-                    begun++;
-                if (begun >= end)
-                    continue;
-                span = span with { Start = begun, Length = span.End - begun };
+                (isShared ? shared : theirs).Add(span);
+                continue;
             }
-            (isShared ? shared : theirs).Add(span);
+            if (before is not null)
+            {
+                inOthers.Add((span with { Length = before.End - start, Replacement = null }, [before]));
+                for (start = before.End; start < end && !char.IsLetterOrDigit(search[start]);)
+                    start++;
+            }
+            if (behind is not null)
+            {
+                inOthers.Add((span with { Start = behind.Start, Length = end - behind.Start, Replacement = null }, [behind]));
+                for (end = behind.Start; end > start && !char.IsLetterOrDigit(search[end - 1]);)
+                    end--;
+            }
+            if (start >= end)
+                continue;
+            // Without the rest, a surname that somebody else has is only that.
+            var isWord = isShared || sharedAt.Contains(start);
+            (isWord ? shared : theirs).Add(span with
+            {
+                Start = start, Length = (behind is null ? span.End : end) - start, Replacement = isWord ? null : span.Replacement,
+            });
         }
         return new ReleaseNameFinds(theirs, shared, inOthers);
     }
-
-    /// <summary>
-    /// Somebody's whole name as it is given, any case, on one line with nothing but spaces between its words (and the full stop of an initial or
-    /// an abbreviation): what is found is left on a copy, so "I spoke to John. Garcia left" is not his name.
-    /// </summary>
-    private static Regex FullNamePattern(string name)
-    {
-        var words = FoldApostrophes(name).Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
-            .Select(word => word.TrimEnd('.') is var bare && (bare.Length == 1 || bare.Length < word.Length) ? Regex.Escape(bare) + @"\.?" : Regex.Escape(word));
-        return new Regex($@"(?<![\p{{L}}\p{{N}}]|\p{{L}}-){string.Join(@"\p{Zs}{1,3}", words)}(?![\p{{L}}\p{{N}}]|-\p{{L}})",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
-    }
-
-    /// <summary>
-    /// The name can be the end or the beginning of a protected person's own, longer than the record has it: "John Garcia" in "Luis John Garcia",
-    /// where Luis Garcia has no middle name on file. So it is where one of their words, or an initial, stands before or behind it, with no more
-    /// between than particles ("Maria del Carmen Garcia") and two other names. In a text all in capitals any word before it can be a name, and none
-    /// behind it but their own: "JOHN GARCIA STRUCK MARIA GARCIA".
-    /// </summary>
-    private static bool IsInLongerName(string text, ReleaseWholeName name, Func<string, bool> isTheirs)
-    {
-        var isSmall = char.IsLower(text[name.Start]);
-        var isMixed = !isSmall && text.AsSpan(name.Start, name.End - name.Start).ContainsAnyInRange('a', 'z');
-        return Reaches(-1, name.Start, word => isSmall || char.IsUpper(word[0])) || Reaches(1, name.End, word => isMixed && char.IsUpper(word[0]));
-
-        bool Reaches(int step, int at, Func<string, bool> canBeName)
-        {
-            for (var (names, any) = (0, false); NextWord(text, at, step, any) is var (word, next, hasStop); any = true)
-            {
-                if (word.Length == 1)
-                    return isSmall || hasStop || char.IsUpper(word[0]);
-                // "Maria's Uncle John Garcia"; "Maria Garcia Lopez's car" is one name.
-                var isPossessive = word.EndsWith("'s", StringComparison.OrdinalIgnoreCase);
-                if (step < 0 && (isPossessive || hasStop))
-                    return false;
-                if (isTheirs(isPossessive ? word[..^2] : word))
-                    return true;
-                if (hasStop || (!NameParticles.Contains(word) && (!canBeName(word) || ++names > 2)))
-                    return false;
-                at = next;
-            }
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// The word next to a place in the text, before it or behind it, over spaces, one line break and the quotation marks of a nickname (and, past the
-    /// first word, its brackets); null where anything else stands between. A full stop behind the word is told.
-    /// </summary>
-    private static (string Word, int Next, bool HasStop)? NextWord(string text, int at, int step, bool withBrackets)
-    {
-        bool Has(int i) => step > 0 ? i < text.Length : i > 0;
-        char At(int i) => step > 0 ? text[i] : text[i - 1];
-        var lines = 0;
-        var from = at;
-        while (Has(at) && (char.IsWhiteSpace(At(at)) || At(at) is '"' or '\u201C' or '\u201D' || (At(at) is '(' or ')' && (withBrackets || (step < 0 && At(at) == ')')))))
-        {
-            if (At(at) == '\n' && ++lines > 1)
-                return null;
-            at += step;
-        }
-        var hasStop = step < 0 && Has(at) && At(at) == '.';
-        if (hasStop)
-            at--;
-        if (at == from)
-            return null;
-        var end = at;
-        while (Has(at) && (char.IsLetter(At(at)) || char.GetUnicodeCategory(At(at)) == System.Globalization.UnicodeCategory.NonSpacingMark || At(at) is '\'' or '-'))
-            at += step;
-        var word = (step > 0 ? text[end..at] : text[at..end]).Trim('\'', '-');
-        return word.Length == 0 ? null : (word, at, hasStop || (step > 0 && Has(at) && At(at) == '.'));
-    }
-
-    // Small words inside a name, or between two of the same person's.
-    private static readonly HashSet<string> NameParticles = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "de", "del", "della", "la", "las", "le", "los", "el", "al", "da", "das", "do", "dos", "di", "du", "y", "e", "van", "von", "vander", "den", "der", "ter",
-        "ten", "san", "santa", "santo", "st", "bin", "binti", "ibn", "abu", "mc", "mac",
-        "aka", "alias", "nee", "n\u00E9e",
-    };
 
     /// <summary>
     /// The text has one of the recorded numbers in it, or a VIN: it is no plain value then, whatever it reads as. The other patterns do not
