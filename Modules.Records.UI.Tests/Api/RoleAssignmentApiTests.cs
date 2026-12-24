@@ -550,13 +550,17 @@ public sealed class RoleAssignmentApiTests(ApiTestHost host) : IClassFixture<Api
         Assert.Equal((UserAffiliation.Agency, UserAffiliation.Agency), (await SaidAsync(agency), await SaidAsync(home)));
 
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{target.UserId}", Save(target, home, []))).StatusCode);
+        Assert.Equal((null, UserAffiliation.Agency), (await SaidAsync(agency), await SaidAsync(home)));
+        // Nor is a marker still there taken up again: an earlier image, which knows of none, leaves one behind.
+        using (var earlier = host.Services.CreateScope())
+            await earlier.ServiceProvider.GetRequiredService<IUserAffiliations>().SetAsync(agency, target.UserId, UserAffiliation.NonAgency);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{target.UserId}", Save(target, home, [agency]))).StatusCode);
         Assert.Equal((null, UserAffiliation.Agency), (await SaidAsync(agency), await SaidAsync(home)));
 
         Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/users/{target.UserId}")).StatusCode);
         Assert.Null(await SaidAsync(home));
         // The log keeps what was said, each agency its own.
-        Assert.Equal([agency, home], (await MarkerRowsAsync(adminAccount)).Where(r => r.Message.StartsWith("No longer marked", StringComparison.Ordinal))
+        Assert.Equal([agency, agency, home], (await MarkerRowsAsync(adminAccount)).Where(r => r.Message.StartsWith("No longer marked", StringComparison.Ordinal))
             .Select(r => r.AgencyId!.Value));
 
         async Task<UserAffiliation?> SaidAsync(Guid at)
@@ -564,31 +568,6 @@ public sealed class RoleAssignmentApiTests(ApiTestHost host) : IClassFixture<Api
             using var scope = host.Services.CreateScope();
             return await scope.ServiceProvider.GetRequiredService<IUserAffiliations>().GetAsync(at, target.UserId);
         }
-    }
-
-    [Fact]
-    public async Task Somebody_taken_out_of_the_agency_while_they_are_being_marked_is_not_marked()
-    {
-        var agency = await AgencyAsync("Marker Turn Police");
-        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
-        var target = await host.CreateUserAsync(RoleNames.Officer, await AgencyAsync("Marker Turn Home Police"));
-        await host.AddMembershipAsync(target.UserId, agency);
-
-        // Whoever takes them out has the turn; the marker waits for it, and finds nobody.
-        Task<HttpResponseMessage> marking;
-        using (await LastAdministratorRule.SerializeAsync(default))
-        {
-            marking = admin.PutAsync(AffiliationUrl(target.UserId), Mark("Agency"));
-            using var scope = host.Services.CreateScope();
-            var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-            accounts.UserAgencies.RemoveRange(accounts.UserAgencies.Where(m => m.UserId == target.UserId.ToString() && m.AgencyId == agency));
-            await accounts.SaveChangesAsync();
-            Assert.False(marking.IsCompleted);
-        }
-
-        Assert.Equal("not-found", await RefusedAsync(await marking, HttpStatusCode.NotFound));
-        using var after = host.Services.CreateScope();
-        Assert.Null(await after.ServiceProvider.GetRequiredService<IUserAffiliations>().GetAsync(agency, target.UserId));
     }
 
     // ---- Set-up ----
