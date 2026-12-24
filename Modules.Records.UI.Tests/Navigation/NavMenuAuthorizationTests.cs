@@ -1,25 +1,25 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.UI.Authorization;
 using Modules.Records.UI.Endpoints;
+using Modules.Records.UI.Shared;
 using System.Reflection;
-using System.Text.RegularExpressions;
 
 namespace Modules.Records.UI.Tests.Navigation;
 
 /// <summary>
 /// Guards against sidebar links that lead straight to "access denied" (issue #97): every role that can see a
-/// <c>NavLink</c> (through its enclosing <c>AuthorizeView Policy="…"</c> blocks) must be allowed by the
-/// target page's <see cref="AuthorizeAttribute"/> policy. Policies are permission names (roadmap 1.3), turned
+/// menu entry (<see cref="HostMenu"/>, the React app's own menu) must be allowed by the target page's <see cref="AuthorizeAttribute"/> policy. Policies are permission names (roadmap 1.3), turned
 /// into roles with <see cref="RolePermissions"/>. A plain link to a React screen that replaced a classic page (classic
 /// retirement A1) is held to that page's policies, which its classic address keeps (<see cref="ClassicRedirects"/>).
 /// </summary>
-public sealed partial class NavMenuAuthorizationTests
+public sealed class NavMenuAuthorizationTests
 {
     [Fact]
     public void EveryNavLink_IsReachable_ByEveryRoleThatCanSeeIt()
     {
-        var links = ParseNavLinks(File.ReadAllText(FindNavMenuPath()));
+        var links = MenuLinks();
         Assert.NotEmpty(links);
 
         var routes = DiscoverPageRoles();
@@ -53,7 +53,7 @@ public sealed partial class NavMenuAuthorizationTests
     [Fact]
     public void EveryRoleAPageAdmits_SeesItsNavLink()
     {
-        var links = ParseNavLinks(File.ReadAllText(FindNavMenuPath()));
+        var links = MenuLinks();
         var routes = DiscoverPageRoles();
         var problems = new List<string>();
 
@@ -73,67 +73,46 @@ public sealed partial class NavMenuAuthorizationTests
     }
 
     /// <summary>
-    /// Returns each NavLink href with the roles allowed to see it (intersection of nested AuthorizeViews;
-    /// null when not inside any role-restricted AuthorizeView).
+    /// Each entry of the menu that a page's own policies can be asked about, with the roles that see it (null when everybody
+    /// does): the host's own pages, a removed page's React screen and Super's own screens. The rest are held to their routes'
+    /// permissions by the React app's tests.
     /// </summary>
-    private static List<(string Href, HashSet<string>? Roles)> ParseNavLinks(string razor)
+    private static List<(string Href, HashSet<string>? Roles)> MenuLinks() =>
+        HostMenu.Sections.SelectMany(s => s.Entries)
+            .Where(e => !e.IsAppScreen || RedirectTargets().ContainsKey(e.Address) || SupersScreens.Contains(e.Address))
+            .Select(e => (e.Address, e.Everyone
+                ? null
+                : Intersect(RolesHolding(e.AnyOf), e.AndAnyOf is null ? null : RolesHolding(e.AndAnyOf))))
+            .ToList();
+
+    private static HashSet<string> RolesHolding(IReadOnlyList<string> anyOf) =>
+        RolesFor(PermissionPolicyProvider.AnyOf([.. anyOf])).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    [Fact]
+    public void Every_entry_names_permissions_that_exist_and_an_address_of_its_own()
     {
-        var result = new List<(string, HashSet<string>?)>();
-        var stack = new Stack<HashSet<string>?>();
+        var entries = HostMenu.Sections.SelectMany(s => s.Entries).ToList();
 
-        foreach (Match m in TokenRegex().Matches(razor))
-        {
-            if (m.Groups["close"].Success)
-            {
-                if (stack.Count > 0) stack.Pop();
-                continue;
-            }
-
-            if (m.Groups["open"].Success)
-            {
-                var roles = m.Groups["policy"].Success
-                    ? RolesFor(ResolvePolicy(m.Groups["policy"].Value)).ToHashSet(StringComparer.OrdinalIgnoreCase)
-                    : null;
-                var parent = stack.Count > 0 ? stack.Peek() : null;
-                stack.Push(Intersect(parent, roles));
-                continue;
-            }
-
-            if (m.Groups["href"].Success)
-                result.Add((m.Groups["href"].Value, stack.Count > 0 ? stack.Peek() : null));
-            // A plain link to the React app counts when it is a removed page's screen or one of Super's own; the footer's "/app/" is no page's.
-            if (m.Groups["app"].Success && (RedirectTargets().ContainsKey(m.Groups["app"].Value) || SupersScreens.Contains(m.Groups["app"].Value)))
-                result.Add((m.Groups["app"].Value, stack.Count > 0 ? stack.Peek() : null));
-        }
-
-        return result;
+        Assert.All(entries, e => Assert.NotEqual(e.Everyone, e.AnyOf.Count > 0));
+        Assert.Empty(entries.SelectMany(e => e.AnyOf.Concat(e.AndAnyOf ?? [])).Except(Permissions.All));
+        Assert.Equal(entries.Count, entries.Select(e => e.Address).Distinct(StringComparer.OrdinalIgnoreCase).Count());
     }
 
-    /// <summary>
-    /// Turns a <c>Policy</c> attribute value into its policy name: <c>@Permissions.X</c> is read from that constant,
-    /// and <c>@Name</c> from the NavMenu's own static field (a section's any-of policy).
-    /// </summary>
-    private static string ResolvePolicy(string value)
+    [Fact]
+    public void Every_page_the_host_serves_shows_in_the_menu()
     {
-        Assert.True(value.StartsWith('@'), $"Unsupported Policy expression '{value}' in NavMenu.razor.");
-        var parts = value[1..].Trim('(', ')').Split('.');
-        if (parts is [nameof(Permissions), var name])
-        {
-            var constant = typeof(Permissions).GetField(name, BindingFlags.Public | BindingFlags.Static);
-            Assert.True(constant is { IsLiteral: true }, $"Unsupported Policy expression '{value}' in NavMenu.razor.");
-            return (string)constant!.GetRawConstantValue()!;
-        }
+        // A page left out would be reached from nowhere. The two that are reached otherwise: the not-found page, and a
+        // jurisdiction's administrators, from the list of jurisdictions.
+        var pages = typeof(NavMenu).Assembly.GetTypes()
+            .SelectMany(t => t.GetCustomAttributes<RouteAttribute>()).Select(r => r.Template)
+            .Except(["/Error/404", "/super/jurisdictions/{JurisdictionId:guid}/admins"]);
 
-        var field = parts.Length == 1
-            ? typeof(Modules.Records.UI.Shared.NavMenu).GetField(parts[0], BindingFlags.NonPublic | BindingFlags.Static)
-            : null;
-        Assert.True(field is not null, $"Unsupported Policy expression '{value}' in NavMenu.razor.");
-        return (string)field!.GetValue(null)!;
+        Assert.Equal(pages.Order(StringComparer.Ordinal), MenuLinks().Select(l => l.Href).Where(h => !h.StartsWith("/app/", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
     }
 
     /// <summary>The roles a permission policy admits: holders of any permission it names.</summary>
     private static IEnumerable<string> RolesFor(string policy) =>
-        policy.Split(Modules.Records.UI.Authorization.PermissionPolicyProvider.AnySeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        policy.Split(PermissionPolicyProvider.AnySeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .SelectMany(RolePermissions.RolesWith)
             .Distinct(StringComparer.OrdinalIgnoreCase);
 
@@ -147,7 +126,7 @@ public sealed partial class NavMenuAuthorizationTests
     private static Dictionary<string, string[]?> DiscoverPageRoles()
     {
         var map = new Dictionary<string, string[]?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var type in typeof(Modules.Records.UI.Shared.NavMenu).Assembly.GetTypes())
+        foreach (var type in typeof(NavMenu).Assembly.GetTypes())
         {
             var routes = type.GetCustomAttributes<RouteAttribute>().ToList();
             if (routes.Count == 0) continue;
@@ -196,7 +175,7 @@ public sealed partial class NavMenuAuthorizationTests
     [Fact]
     public void The_record_lists_are_linked_at_their_React_screens()
     {
-        var hrefs = ParseNavLinks(File.ReadAllText(FindNavMenuPath())).Select(l => l.Href).ToList();
+        var hrefs = MenuLinks().Select(l => l.Href).ToList();
 
         Assert.Contains("/app/incidents", hrefs);
         Assert.Contains("/app/arrests", hrefs);
@@ -209,7 +188,7 @@ public sealed partial class NavMenuAuthorizationTests
     [Fact]
     public void Supers_own_React_screens_are_offered_to_Super_alone()
     {
-        var links = ParseNavLinks(File.ReadAllText(FindNavMenuPath()));
+        var links = MenuLinks();
         foreach (var screen in SupersScreens)
             Assert.Equal([RoleNames.Super], Assert.Single(links, l => l.Href == screen).Roles!);
     }
@@ -217,29 +196,9 @@ public sealed partial class NavMenuAuthorizationTests
     [Fact]
     public void The_home_link_opens_the_React_home_and_only_for_readers_of_records()
     {
-        // Classic retirement A1b: the classic home went with its page, so its link is a plain link to the React home, which
-        // shows the home page to records.read (and sends any other role to the first screen it can read). The link stays
-        // where the classic home's was, inside the records.read view, and no NavLink points at the site's root (the brand
-        // is a plain link to it on purpose: the root decides, a Super user's to the Super pages).
-        var razor = File.ReadAllText(FindNavMenuPath());
+        var home = Assert.Single(HostMenu.Sections.SelectMany(s => s.Entries), e => e.Address == "/app/");
 
-        Assert.Matches(HomeLinkRegex(), razor);
-        Assert.DoesNotContain(ParseNavLinks(razor), l => l.Href is "" or "/");
+        Assert.Equal([Permissions.RecordsRead], home.AnyOf);
+        Assert.DoesNotContain(HostMenu.Sections.SelectMany(s => s.Entries), e => e.Address is "" or "/");
     }
-
-    private static string FindNavMenuPath()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Authority.Records.sln")))
-            dir = dir.Parent;
-
-        Assert.NotNull(dir);
-        return Path.Combine(dir!.FullName, "Modules.Records.UI", "Shared", "NavMenu.razor");
-    }
-
-    [GeneratedRegex("""(?<close></AuthorizeView>)|(?<open><AuthorizeView\b(?:[^>]*?\bPolicy="(?<policy>[^"]*)")?[^>]*>)|<NavLink\b[^>]*?\bhref="(?<href>[^"]*)"|<a\b[^>]*?\bhref="(?<app>/app/[^"]*)""", RegexOptions.Singleline)]
-    private static partial Regex TokenRegex();
-
-    [GeneratedRegex("""<AuthorizeView Policy="@Permissions\.RecordsRead"[^>]*>\s*<a href="/app/"[^>]*\btitle="Home"[^>]*>""", RegexOptions.Singleline)]
-    private static partial Regex HomeLinkRegex();
 }

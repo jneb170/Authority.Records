@@ -63,6 +63,12 @@ public sealed record ArrestDto(
     public Guid Version { get; init; }
 
     /// <summary>
+    /// The addresses on the arrest's copy of the person as they were shown, where a name of the place that names a protected person was left out of one
+    /// (roadmap 1.12, 1.27), so <see cref="Version"/> is <c>PlaceWords.VersionShown</c>'s; null where nothing was. Never part of an answer.
+    /// </summary>
+    internal string? AddressesShown { get; init; }
+
+    /// <summary>
     /// When the live lock lapses unless its holder renews it (1.25 PR 8), by the reader's agency timeout, the one a
     /// Modify of theirs would use; null when no live lock is held. Worked out at read time with the holder.
     /// </summary>

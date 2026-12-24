@@ -103,7 +103,7 @@ export function UnitScopeReadiness() {
         {canChange ? (
           <>
             The setting is “What unit and division scope cover” on the{' '}
-            <a href="/admin/configurations">Agency Settings page</a> (classic view). Setting it back to the whole agency
+            <a href="/admin/configurations">Agency Settings page</a>. Setting it back to the whole agency
             also needs the permission to manage roles.
           </>
         ) : (

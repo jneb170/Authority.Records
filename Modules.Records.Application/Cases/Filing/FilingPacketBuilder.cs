@@ -7,6 +7,7 @@ using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -151,7 +152,9 @@ public static class FilingPacketBuilder
         // An address leaves the agency with the stored code of its direction and street type, not the
         // label the agency shows on screen, which it may reword (issue #135).
         string? CodeOf(Guid? id) => id is { } x && labels.TryGetValue(x, out var l) ? l.Value : null;
-        string Address(Location l) => FormatLocation(l, CodeOf);
+        // The prosecutor of this case is told the name a place has for this case's own protected victim. For somebody else's, only that a name is withheld.
+        var words = await ScreenPseudonyms.ForFilingAsync(db, incident.Id, locations.Values, cancellationToken);
+        string Address(Location l) => FormatLocation(l, words, CodeOf);
 
         var activityTypes = await db.PicklistItems.AsNoTracking()
             .Where(p => p.AgencyId == caseRecord.AgencyId && p.PicklistType == PicklistTypes.CaseActivityType)
@@ -364,6 +367,36 @@ public static class FilingPacketBuilder
     }
 
     /// <summary>
+    /// What follows the street and city of a place whose name the packet leaves out (the owner's ruling of 24 December 2026): the prosecutor must be able to
+    /// tell the defense that something was withheld. It says neither why nor whose name it is.
+    /// </summary>
+    internal const string PlaceNameWithheld = "Place name withheld. Ask the records office.";
+
+    /// <summary>
+    /// The place as one line. One with a name or other words for somebody protected on another incident is its street and city alone, and <see cref="PlaceNameWithheld"/>;
+    /// one with no street its point and city where the point is all it is known by, and its point where it has no city.
+    /// </summary>
+    internal static string FormatLocation(Location l, PlaceWords words, Func<Guid?, string?>? codeOf = null)
+    {
+        var recorded = FormatLocation(l, codeOf);
+        if (words.AddressShown(l.Id, recorded).Shown == recorded)
+            return recorded;
+        return Plain() is { Length: > 0 } plain ? $"{plain} ({PlaceNameWithheld})" : PlaceNameWithheld;
+
+        string? Plain()
+        {
+            // The full address from the map, as it is used for any other place, where it has the street.
+            if (words.PlainAddress(l.Id, l.Address) is { } address && AddressLines.Parts(address).Any(p => p.IsStreet))
+                return address;
+            var (street, city) = StreetAndCity(l, codeOf);
+            // Text that is no point can hold a name.
+            var point = l.Latitude is not null ? l.Coordinates : null;
+            return string.Join(", ", new[] { l.Kind == LocationKinds.CoordinatesOnly ? point : null, street, city }.Where(s => !string.IsNullOrWhiteSpace(s)))
+                is { Length: > 0 } text ? text : point;
+        }
+    }
+
+    /// <summary>
     /// The address as one line. A full address from the map is used as it was returned; otherwise it
     /// is built from the parts, with the direction and street type written by <paramref name="codeOf"/>
     /// (the packet passes the stored picklist code). Without it they are left out.
@@ -374,6 +407,14 @@ public static class FilingPacketBuilder
         var place = LocationAddressFormatter.PlaceText(l.Kind, l.CommonPlaceName, l.PlaceDescription, l.Coordinates);
         if (!string.IsNullOrWhiteSpace(l.Address))
             return place is null || l.Address.StartsWith(place, StringComparison.OrdinalIgnoreCase) ? l.Address : $"{place}, {l.Address}";
+        var (street, city) = StreetAndCity(l, codeOf);
+        var parts = new[] { l.CommonPlaceName, l.Kind == LocationKinds.NamedPlace ? null : place, street, city }.Where(s => !string.IsNullOrWhiteSpace(s));
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>Its street or streets with the unit, and its city with the ZIP code, from the parts recorded.</summary>
+    private static (string Street, string City) StreetAndCity(Location l, Func<Guid?, string?>? codeOf)
+    {
         string? Code(Guid? id) => codeOf?.Invoke(id);
         var street = LocationAddressFormatter.Intersection(
             LocationAddressFormatter.StreetLine(l.StreetNumber, Code(l.PreDirectionId), l.StreetAddress, Code(l.StreetTypeId), Code(l.PostDirectionId)),
@@ -381,9 +422,7 @@ public static class FilingPacketBuilder
         var apt = string.IsNullOrWhiteSpace(l.AptSuite) ? ""
             : string.IsNullOrWhiteSpace(l.UnitType) ? $" #{l.AptSuite}"
             : $" {LocationAddressFormatter.Unit(l.UnitType, l.AptSuite)}";
-        var city = string.Join(" ", new[] { l.City, l.Zip }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        var parts = new[] { l.CommonPlaceName, l.Kind == LocationKinds.NamedPlace ? null : place, street + apt, city }.Where(s => !string.IsNullOrWhiteSpace(s));
-        return string.Join(", ", parts);
+        return (street + apt, string.Join(" ", new[] { l.City, l.Zip }.Where(s => !string.IsNullOrWhiteSpace(s))));
     }
 
     private static int AgeOn(DateTime dateOfBirth, DateTime on)
