@@ -510,3 +510,24 @@ describe('the lists', () => {
     expect(screen.queryByRole('heading', { name: 'Lists' })).toBeNull();
   });
 });
+
+describe('sign-in', () => {
+  const links = () => [
+    screen.getByRole('link', { name: 'Change your password' }).getAttribute('href'),
+    screen.getByRole('link', { name: 'Two-step sign-in' }).getAttribute('href'),
+  ];
+
+  it('links everyone to their password and two-step sign-in, with no permission', () => {
+    mock.permissions = [];
+    mock.read.mockReturnValue(new Promise<MySettings>(() => {}));
+    show();
+    expect(links()).toEqual(['/account/set-password', '/account/mfa']);
+  });
+
+  it('keeps the links where the settings do not load', async () => {
+    mock.read.mockRejectedValue(new ApiProblem(500, { status: 500, title: 'Failed' }));
+    show();
+    await screen.findByRole('alert');
+    expect(links()).toEqual(['/account/set-password', '/account/mfa']);
+  });
+});
