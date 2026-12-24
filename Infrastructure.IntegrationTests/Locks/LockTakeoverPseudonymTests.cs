@@ -1,7 +1,9 @@
+using System.Data.Common;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -18,6 +20,7 @@ using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
 using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -38,12 +41,30 @@ public sealed class LockTakeoverPseudonymTests : FieldContactHarness
 
     private readonly CapturingAuditWriter _audit = new();
     private readonly SavesDuringAnUnlink _otherSaves = new();
+    private readonly SavesBeforeNarrativesAreRead _earlierSaves = new();
 
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);
         services.AddSingleton<IAuditWriter>(_audit);
-        services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_otherSaves));
+        services.ConfigureDbContext<SqliteTestAppDbContext>(o => o.AddInterceptors(_otherSaves, _earlierSaves));
+    }
+
+    /// <summary>Other requests, answered just before the next query that reads narratives.</summary>
+    private sealed class SavesBeforeNarrativesAreRead : DbCommandInterceptor
+    {
+        public Func<Task>? Next { get; set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Next is { } saves && command.CommandText.Contains("FROM \"Narratives\"", StringComparison.Ordinal))
+            {
+                Next = null;
+                await saves();
+            }
+            return result;
+        }
     }
 
     /// <summary>
@@ -64,11 +85,19 @@ public sealed class LockTakeoverPseudonymTests : FieldContactHarness
             _ => await NarrativeAsync(NarrativeOwnerTypes.Incident, incident),
         };
         await Send(Acquire(type, id));
+        await SupervisorTakesOverAsync(type, id);
+        return (id, pseudonym);
+    }
+
+    /// <summary>The supervisor takes over the officer's lock for the reason <see cref="Written"/>, and does <paramref name="then"/>. The officer acts after.</summary>
+    private async Task SupervisorTakesOverAsync(LockableRecord type, Guid id, Func<Task>? then = null)
+    {
         ActAs(Supervisor, AgencyA);
         ActInRole(RoleNames.Supervisor, Holder);
         await Send(TakeOver(type, id));
+        if (then is not null)
+            await then();
         ActAs(Officer, AgencyA);
-        return (id, pseudonym);
     }
 
     private static IRequest Acquire(LockableRecord type, Guid id) => type switch
@@ -139,32 +168,82 @@ public sealed class LockTakeoverPseudonymTests : FieldContactHarness
         Assert.Single(RowsShowing(pseudonym));
     }
 
-    /// <summary>
-    /// The lock of a narrative that names nobody is taken over for a reason that does, once the unlink of its arrest has asked and before it saves:
-    /// the unlink is refused as out of date, and when sent again because of the reason. Between them they would tell the officer the name.
-    /// </summary>
+    /// <summary>A record on two incidents goes by both, whichever of them protects the victim.</summary>
     [Fact]
-    public async Task A_takeover_while_the_arrest_leaves_the_incident_is_not_missed()
+    public async Task An_arrest_on_two_incidents_goes_by_each_of_them()
+    {
+        var (_, incident, _, other, _) = await VictimAsync();
+        ActWith(Holder);
+        foreach (var protectingFirst in new[] { true, false })
+        {
+            var unprotected = await CreateIncidentAsync();
+            var arrest = await ArrestOnAsync(protectingFirst ? incident : unprotected, other);
+            await using (var db = CreateDb())
+            {
+                db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, protectingFirst ? unprotected : incident, arrest, Officer));
+                await db.SaveChangesAsync();
+            }
+            ActWith(Holder);
+            await Send(Acquire(LockableRecord.Arrest, arrest));
+            await SupervisorTakesOverAsync(LockableRecord.Arrest, arrest);
+
+            ActWith(NonHolder);
+            Assert.Equal(Shown, (await Send(new GetLockTakeoverNoticeQuery(arrest)))!.Reason);
+        }
+    }
+
+    /// <summary>Whoever may delete a narrative may restore it, so one that is deleted goes on holding its arrest on the incident.</summary>
+    [Fact]
+    public async Task The_reason_for_a_deleted_narratives_lock_holds_the_arrest_too()
     {
         var (_, incident, _, other, _) = await VictimAsync();
         ActWith(Holder);
         var arrest = await ArrestOnAsync(incident, other);
         var narrative = await NarrativeAsync(NarrativeOwnerTypes.Arrest, arrest);
         await Send(Acquire(LockableRecord.Narrative, narrative));
-        _otherSaves.Next = async () =>
-        {
-            ActAs(Supervisor, AgencyA);
-            ActInRole(RoleNames.Supervisor, Holder);
-            await Send(TakeOver(LockableRecord.Narrative, narrative));
-            ActAs(Officer, AgencyA);
-            ActWith(NonHolder);
-        };
+        await SupervisorTakesOverAsync(LockableRecord.Narrative, narrative, () => Send(new SoftDeleteNarrativeCommand(narrative)));
+        await using (var db = CreateDb())
+            Assert.False(await db.Narratives.AnyAsync(n => n.Id == narrative));
 
         ActWith(NonHolder);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => Send(new UnlinkArrestFromIncidentCommand(arrest, incident)));
-        Assert.Null(_otherSaves.Next);
-        Assert.Equal(Shown, (await Send(new GetLockTakeoverNoticeQuery(narrative)))!.Reason);
         await RefusedAsync(ArrestPseudonyms.HeldCode, () => Send(new UnlinkArrestFromIncidentCommand(arrest, incident)));
+    }
+
+    /// <summary>
+    /// The lock of a narrative that names nobody is taken over for a reason that does, while its arrest is being taken off the incident. Once the
+    /// unlink has asked and before it saves, it is refused as out of date, and when sent again because of the reason. Before it has read the
+    /// narrative, because of the reason at once. Missed, it would tell the officer the name.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_takeover_while_the_arrest_leaves_the_incident_is_not_missed(bool beforeTheNarrativeIsRead)
+    {
+        var (_, incident, _, other, _) = await VictimAsync();
+        ActWith(Holder);
+        var arrest = await ArrestOnAsync(incident, other);
+        var narrative = await NarrativeAsync(NarrativeOwnerTypes.Arrest, arrest);
+        await Send(Acquire(LockableRecord.Narrative, narrative));
+        async Task TakenOverMeanwhileAsync()
+        {
+            await SupervisorTakesOverAsync(LockableRecord.Narrative, narrative);
+            ActWith(NonHolder);
+        }
+
+        ActWith(NonHolder);
+        if (beforeTheNarrativeIsRead)
+        {
+            _earlierSaves.Next = TakenOverMeanwhileAsync;
+        }
+        else
+        {
+            _otherSaves.Next = TakenOverMeanwhileAsync;
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => Send(new UnlinkArrestFromIncidentCommand(arrest, incident)));
+        }
+        await RefusedAsync(ArrestPseudonyms.HeldCode, () => Send(new UnlinkArrestFromIncidentCommand(arrest, incident)));
+        Assert.Null(_otherSaves.Next);
+        Assert.Null(_earlierSaves.Next);
+        Assert.Equal(Shown, (await Send(new GetLockTakeoverNoticeQuery(narrative)))!.Reason);
     }
 
     /// <summary>A citation's own screens keep the true name (the owner's ruling of 6 December 2026), and so does its notice.</summary>

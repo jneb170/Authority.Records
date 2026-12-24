@@ -43,7 +43,7 @@ internal static class ArrestPseudonyms
         "A review comment, an amendment reason or the reason for a lock takeover on this arrest or a narrative of it holds the name or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     public const string ContactHeldMessage =
-        "A field contact linked to this arrest, or the reason for a lock takeover on it, holds the name, the vehicle or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+        "A field contact linked to this arrest, or the reason that contact's lock was taken over for, holds the name, the vehicle or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     /// <summary>As <see cref="ContactHeldMessage"/>, for a contact the caller cannot see: that there is one is not theirs to learn.</summary>
     public const string UnseenHeldMessage =
