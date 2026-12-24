@@ -348,6 +348,9 @@ else if (_view is not null)
             : listed;
     }
 
+    /// <summary>Another value chosen: what was asked was about the one before, and saving asks again.</summary>
+    private void ForgetConfirmation() => _confirmation = null;
+
     private void CancelEdit()
     {
         _confirmation = null;
@@ -531,7 +534,7 @@ else if (_view is not null)
         switch (s.Kind)
         {
             case SettingKind.Choice:
-                <select id="@InputId(s)" class="form-select form-select-sm" aria-label="@s.Title" @bind="_editValue"
+                <select id="@InputId(s)" class="form-select form-select-sm" aria-label="@s.Title" @bind="_editValue" @bind:after="ForgetConfirmation"
                         aria-invalid="@Invalid" aria-describedby="@DescribedBy(s)" @onkeydown="e => OnEditorKeyAsync(e, s)">
                     @foreach (var c in s.AllowedValues)
                     {

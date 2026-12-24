@@ -72,14 +72,21 @@ internal static class StructureConfirmation
     /// For a unit moved, the units newly above it, against itself and those above it before; for a person assigned, the
     /// unit and those above it, against where they are on every one of those days already.
     /// </summary>
+    /// <param name="elsewhere">
+    /// For a person assigned, where else they are on any of those days: a module and one it needs may be limited to different
+    /// units, and only somebody under both holds it, so the assignment that brings the second is the one that opens it. Null for
+    /// a unit moved, whose people may be anywhere else.
+    /// </param>
     public static IReadOnlyList<string> ForPlace(
-        IAgencyRolePermissions roles, IAgencyModules modules, Guid agencyId, IReadOnlySet<Guid> place, IReadOnlySet<Guid> already)
+        IAgencyRolePermissions roles, IAgencyModules modules, Guid agencyId, IReadOnlySet<Guid> place, IReadOnlySet<Guid> already,
+        IReadOnlySet<Guid>? elsewhere = null)
     {
         var opened = new List<string>();
         foreach (var module in ModuleCatalog.All.Where(m => modules.IsEnabled(agencyId, m.Key)))
         {
             var limits = LimitsOf(modules, agencyId, module.Key);
-            if (limits.All(l => l.Count > 0) && limits.Any(l => l.Overlaps(place) && !l.Overlaps(already)))
+            if (limits.Any(l => l.Overlaps(place) && !l.Overlaps(already))
+                && limits.All(l => l.Count > 0 && (elsewhere is null || l.Overlaps(place) || l.Overlaps(elsewhere))))
                 opened.AddRange(HeldOf(roles, agencyId, module.Key));
         }
         return Ordered(opened);
@@ -88,7 +95,8 @@ internal static class StructureConfirmation
     /// <summary>
     /// What moving <c>OrganizationScope</c> from <paramref name="from"/> to <paramref name="to"/> opens: back to the whole
     /// agency, every unit and division grant reaches all of it at once (1.3, D8), so each restricted permission, or one of a
-    /// module limited to units, that an active role holds at one of those scopes. Nothing for any other move.
+    /// module limited to units, that an active role holds at one of those scopes. Nothing for any other move, nor for a module
+    /// that is off or limited to no unit: nobody uses it, and opening it asks.
     /// </summary>
     /// <param name="modules">The agency's modules; without them every module counts as in use and unlimited.</param>
     public static IReadOnlyList<string> ForScopeMove(
@@ -100,7 +108,8 @@ internal static class StructureConfirmation
             .SelectMany(role => roles.GrantsFor(agencyId, role))
             .Where(g => g.Value is PermissionScope.Unit or PermissionScope.Division)
             .Select(g => g.Key)
-            .Where(p => ModuleCatalog.ForPermission(p) is not { } module || modules?.IsEnabled(agencyId, module.Key) != false)
+            .Where(p => ModuleCatalog.ForPermission(p) is not { } module || modules is null
+                || (modules.IsEnabled(agencyId, module.Key) && LimitsOf(modules, agencyId, module.Key).All(l => l.Count > 0)))
             .Where(p => RolePermissions.RestrictedAccess.Contains(p) || (modules is not null && IsLimited(modules, agencyId, p))));
     }
 

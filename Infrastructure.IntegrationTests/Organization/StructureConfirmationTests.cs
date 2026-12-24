@@ -291,6 +291,33 @@ public sealed class StructureConfirmationTests : OrganizationHarness
     }
 
     [Fact]
+    public async Task Where_a_module_and_one_it_needs_are_limited_to_different_units_the_second_assignment_is_confirmed()
+    {
+        await ArrangeAsync();
+        await LimitAsync(ModuleCatalog.Cases, [_investigations]);
+        await LimitAsync(ModuleCatalog.Incidents, [_patrol]);
+
+        // Cases need incidents, so Investigations alone opens nothing; nor does Patrol's half on days they share none of.
+        await PlaceAsync(OfficerA, _investigations, Today, Today.AddDays(10));
+        var refused = await Assert.ThrowsAsync<ConfirmationRequiredException>(() => PlaceAsync(OfficerA, _squad, Today.AddDays(11)));
+        Assert.Contains(Permissions.IncidentRead, refused.Permissions);
+        Assert.DoesNotContain(Permissions.CaseRead, refused.Permissions);
+
+        // One day under both is enough.
+        refused = await Assert.ThrowsAsync<ConfirmationRequiredException>(() => PlaceAsync(OfficerA, _squad, Today.AddDays(10)));
+        Assert.Contains(Permissions.IncidentRead, refused.Permissions);
+        Assert.Contains(Permissions.CaseRead, refused.Permissions);
+
+        // The other way round, and for a unit moved, whose people may be anywhere else.
+        await PlaceAsync(OfficerA2, _patrol, Today, confirm: true);
+        refused = await Assert.ThrowsAsync<ConfirmationRequiredException>(() => PlaceAsync(OfficerA2, _investigations, Today));
+        Assert.Contains(Permissions.CaseRead, refused.Permissions);
+        Assert.DoesNotContain(Permissions.IncidentRead, refused.Permissions);
+        refused = await Assert.ThrowsAsync<ConfirmationRequiredException>(() => MoveAsync(_squad, _investigations));
+        Assert.Contains(Permissions.CaseRead, refused.Permissions);
+    }
+
+    [Fact]
     public async Task A_later_last_day_is_confirmed_and_an_earlier_one_is_not()
     {
         await ArrangeAsync();
@@ -376,11 +403,17 @@ public sealed class StructureConfirmationTests : OrganizationHarness
         await SetScopeAsync(OrganizationScopes.Units);
         await LimitAsync(ModuleCatalog.Arrests, [_patrol]);
         await RefusedAsync([Permissions.ArrestRead], () => SetScopeAsync(OrganizationScopes.AgencyWide));
+
+        // Limited to no unit, nobody uses it, whatever the scope; giving it a unit again asks.
+        await LimitAsync(ModuleCatalog.Arrests, []);
+        await SetScopeAsync(OrganizationScopes.AgencyWide);
+        await RefusedAsync(Arrests, () => LimitAsync(ModuleCatalog.Arrests, [_patrol]));
     }
 
     [Fact]
     public async Task An_import_says_in_its_plan_what_it_opens_and_approving_the_plan_confirms_it()
     {
+        await ArrangeAsync();
         await JuvenileByUnitAsync();
         await SetRolePermissionsAsync(AgencyA, RoleNames.Officer, [Permissions.IncidentRead,
             PermissionScopes.Grant(Permissions.ArrestRead, PermissionScope.Unit), PermissionScopes.Grant(Permissions.RestrictedJuvenile, PermissionScope.Unit)]);
@@ -401,7 +434,7 @@ public sealed class StructureConfirmationTests : OrganizationHarness
 
         // A module limited since, which nothing in the agency's configuration tells: the plan would open arrests too, and
         // never said so.
-        await LimitAsync(ModuleCatalog.Arrests, []);
+        await LimitAsync(ModuleCatalog.Arrests, [_patrol]);
         var stale = await Assert.ThrowsAsync<DomainException>(
             () => Send(new ImportAgencyConfigurationCommand(document, ConfigurationSections.All, preview.BaseFingerprint)));
         Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
@@ -413,6 +446,27 @@ public sealed class StructureConfirmationTests : OrganizationHarness
         await using var db = CreateDb();
         Assert.Contains(await db.AuditLogReadModels.AsNoTracking().Where(a => a.RecordType == "Configuration").Select(a => a.Message).ToListAsync(),
             m => m!.Contains($"{ConfigurationKeys.OrganizationScope} ", StringComparison.Ordinal)
+                 && m.Contains($"({AuditedAs}{Permissions.RestrictedJuvenile})", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_import_that_leaves_unit_scope_out_resets_it_and_says_what_that_opens()
+    {
+        await JuvenileByUnitAsync();
+        await SetScopeAsync(OrganizationScopes.Units);
+        var exported = await Send(new ExportAgencyConfigurationQuery());
+        var document = exported with { Settings = [.. exported.Settings!.Where(s => s.Key != ConfigurationKeys.OrganizationScope)] };
+
+        var preview = await Send(new PreviewAgencyConfigurationImportQuery(document));
+        var row = preview.Rows.Single(r => r.Section == ConfigurationSections.Settings && r.Key == ConfigurationKeys.OrganizationScope);
+        Assert.Equal(ImportRowKind.ResetToDefault, row.Kind);
+        Assert.Contains("Importing it confirms restricted access", row.Reason);
+
+        await Send(new ImportAgencyConfigurationCommand(document, ConfigurationSections.All, preview.BaseFingerprint));
+        Assert.Equal(OrganizationScopes.AgencyWide, await ScopeAsync());
+        await using var db = CreateDb();
+        Assert.Contains(await db.AuditLogReadModels.AsNoTracking().Where(a => a.RecordType == "Configuration").Select(a => a.Message).ToListAsync(),
+            m => m!.StartsWith($"Configuration {ConfigurationKeys.OrganizationScope} reset", StringComparison.Ordinal)
                  && m.Contains($"({AuditedAs}{Permissions.RestrictedJuvenile})", StringComparison.Ordinal));
     }
 }

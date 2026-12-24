@@ -83,7 +83,8 @@ internal static class AssignmentRules
     /// <summary>
     /// What being in <paramref name="unit"/> from <paramref name="from"/> to <paramref name="to"/> (open-ended when null) opens to
     /// the person, for R10's confirmation (roadmap 1.3R): the modules limited to it or to a unit above it, but for those another
-    /// of their assignments opens on every one of those days. Days that have passed open nothing.
+    /// of their assignments opens on every one of those days, and those that also need a unit they are in on none of them. Days
+    /// that have passed open nothing.
     /// </summary>
     /// <param name="except">The assignment being changed, which is not another; null for a new one.</param>
     public static async Task<IReadOnlyList<string>> OpenedAsync(
@@ -98,11 +99,13 @@ internal static class AssignmentRules
             return [];
 
         var placeOf = await StructureConfirmation.PlacesAsync(db, personnel.AgencyId, cancellationToken);
-        var already = personnel.Assignments
-            .Where(a => a.Id != except && !a.IsCancelled && a.StartsOn <= first && (a.EndsOn is null || (to is not null && a.EndsOn >= to)))
-            .SelectMany(a => placeOf(a.UnitId))
-            .ToHashSet();
-        return StructureConfirmation.ForPlace(roles, modules, personnel.AgencyId, place, already);
+        var others = personnel.Assignments
+            .Where(a => a.Id != except && !a.IsCancelled && (to is null || a.StartsOn <= to) && (a.EndsOn is null || a.EndsOn >= first))
+            .ToList();
+        var already = others.Where(a => a.StartsOn <= first && (a.EndsOn is null || (to is not null && a.EndsOn >= to)));
+        return StructureConfirmation.ForPlace(roles, modules, personnel.AgencyId, place, PlacesOf(already), PlacesOf(others));
+
+        HashSet<Guid> PlacesOf(IEnumerable<UnitAssignment> assignments) => assignments.SelectMany(a => placeOf(a.UnitId)).ToHashSet();
     }
 
     public static void EnsureNotSelf(ITenantProvider tenant, Guid userId)
