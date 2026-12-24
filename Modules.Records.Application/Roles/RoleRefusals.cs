@@ -1,7 +1,7 @@
 namespace Modules.Records.Application.Roles;
 
 /// <summary>
-/// A role change that widens restricted access without saying so (roadmap 1.3R, R10): refused, naming each permission that
+/// A change to a role or to the agency's structure that widens restricted access without saying so (roadmap 1.3R, R10): refused, naming each permission that
 /// needs the confirmation, until the request carries <c>confirmRestrictedAccess</c>. A 422 <see cref="Code"/> over HTTP, with
 /// <see cref="Permissions"/>.
 /// </summary>

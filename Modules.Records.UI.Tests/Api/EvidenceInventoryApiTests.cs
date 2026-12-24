@@ -364,7 +364,7 @@ public sealed class EvidenceInventoryApiTests(ApiTestHost host) : IClassFixture<
         foreach (var response in await EveryRouteAsync(agency.Tech, id, agency.Locations["LOT"]))
             Assert.Equal("module-switched-off", await CodeAsync(response, HttpStatusCode.Forbidden));
         Assert.Equal(HttpStatusCode.OK,
-            (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version })).StatusCode);
+            (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version, confirmRestrictedAccess = true })).StatusCode);
         Assert.Equal("Open", (await JsonAsync(await agency.Tech.GetAsync($"{Route}/{id}"))).GetProperty("status").GetString());
     }
 

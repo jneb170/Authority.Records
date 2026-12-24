@@ -5,7 +5,7 @@
 // Dates are agency-local calendar dates (`yyyy-MM-dd`), an end date the assignment's last day; compared as text, which
 // orders them as the calendar does.
 import { z } from 'zod';
-import type { AssignUserRequest, EndAssignmentRequest, UnitAssignment } from './api';
+import type { AssignUserRequest, EndAssignmentRequest, UnitAssignment, Unconfirmed } from './api';
 import { formatDate, isCalendarDate } from './dates';
 import type { FieldErrors } from './structureForms';
 
@@ -75,7 +75,7 @@ export function assignmentValues(today: string): AssignmentValues {
   };
 }
 
-export function toAssignUser(v: AssignmentValues): AssignUserRequest {
+export function toAssignUser(v: AssignmentValues): Unconfirmed<AssignUserRequest> {
   return {
     unitId: v.unit,
     position: Number(v.position),
@@ -108,7 +108,7 @@ export function checkEnd(v: EndValues, assignment: Pick<UnitAssignment, 'startsO
   return {};
 }
 
-export const toEndAssignment = (v: EndValues): EndAssignmentRequest => ({ endsOn: v.endsOn });
+export const toEndAssignment = (v: EndValues): Unconfirmed<EndAssignmentRequest> => ({ endsOn: v.endsOn });
 
 /** The route's and the validator's names for the end date. */
 export const endServerFields: Record<string, keyof EndValues> = { endsOn: 'endsOn' };

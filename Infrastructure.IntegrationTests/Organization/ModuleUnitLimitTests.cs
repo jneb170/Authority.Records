@@ -43,14 +43,14 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
     {
         AsAdminA();
         var version = (await Send(new GetAgencyModulesQuery())).Single(m => m.Key == module).Version;
-        return await Send(new SetAgencyModuleUnitsCommand(module, Limited: true, units, version));
+        return await Send(new SetAgencyModuleUnitsCommand(module, Limited: true, units, version, ConfirmRestrictedAccess: true));
     }
 
     private async Task LiftAsync(string module)
     {
         AsAdminA();
         var version = (await Send(new GetAgencyModulesQuery())).Single(m => m.Key == module).Version;
-        await Send(new SetAgencyModuleUnitsCommand(module, Limited: false, [], version));
+        await Send(new SetAgencyModuleUnitsCommand(module, Limited: false, [], version, ConfirmRestrictedAccess: true));
     }
 
     private bool Holds(Guid user, string role, string permission)
@@ -135,7 +135,7 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
         ActAs(OfficerA, AgencyA, RoleNames.Admin);
         var renamed = await Send(new UpdateOrgUnitCommand(_squad, "Squad A1", squad.Code, squad.Kind, squad.TypeLabel, _patrol, squad.Version));
         AsAdminA();
-        await Send(new UpdateOrgUnitCommand(_squad, "Squad A1", squad.Code, squad.Kind, squad.TypeLabel, internalAffairs, renamed));
+        await Send(new UpdateOrgUnitCommand(_squad, "Squad A1", squad.Code, squad.Kind, squad.TypeLabel, internalAffairs, renamed, ConfirmRestrictedAccess: true));
         Assert.True(Holds(OfficerA, RoleNames.Officer, Permissions.ArrestRead));
     }
 
@@ -312,14 +312,15 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
 
         // The limit and the on/off switch share the module's version.
         var off = await Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, Enabled: false, ExpectedVersion: version));
-        await Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, Enabled: true, ExpectedVersion: off));
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, Enabled: true, ExpectedVersion: off, ConfirmRestrictedAccess: true));
         await LiftAsync(ModuleCatalog.Arrests);
 
         await using var db = CreateDb();
         var messages = await db.AuditLogReadModels.AsNoTracking()
             .Where(a => a.RecordType == "Module" && a.ActionType == "UnitsChanged")
             .OrderBy(a => a.OccurredOnUtc).Select(a => a.Message).ToListAsync();
-        Assert.Equal(["Module Arrests limited to 2 unit(s).", "Module Arrests no longer limited to units."], messages);
+        Assert.Equal(["Module Arrests limited to 2 unit(s).",
+            "Module Arrests no longer limited to units (confirmed as restricted access or limited to units: arrest.approve, arrest.delete, arrest.read, arrest.write)."], messages);
     }
 
     [Fact]

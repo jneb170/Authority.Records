@@ -90,8 +90,9 @@ public static class LastAdministratorRule
     /// Runs the checks and writes the rule covers one at a time in this process, until 1.3R PR 5b's lock in the accounts
     /// database: dispose the result when the write is done. The separation checks of roadmap 1.3 PR 7c share it: every role
     /// save (<c>AgencyRoleWriter</c>, the configuration import) and every user save that gives roles (the create, update and
-    /// role requests), so a role change and a user's roles never pass the check on each other's old state. Never taken twice
-    /// on one path: it is not re-entrant.
+    /// role requests), so a role change and a user's roles never pass the check on each other's old state; and the module
+    /// changes and the changes of a setting whose move is checked (1.3R PR 4a), so two modules switched on at once don't each miss
+    /// what the other opens. Never taken twice on one path: it is not re-entrant.
     /// </summary>
     public static async Task<IDisposable> SerializeAsync(CancellationToken cancellationToken)
     {

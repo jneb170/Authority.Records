@@ -82,7 +82,7 @@ public sealed class OrganizationScopeSettingTests : OrganizationHarness
         AsAdminA();
         Assert.Equal(OrganizationScopes.All.Order(), (await Send(new GetAgencySettingsQuery())).Areas.SelectMany(a => a.Settings)
             .Single(s => s.Key == ConfigurationKeys.OrganizationScope).AllowedValues.Select(c => c.Code).Order());
-        await Send(new ResetAgencySettingCommand(ConfigurationKeys.OrganizationScope));
+        await Send(new ResetAgencySettingCommand(ConfigurationKeys.OrganizationScope, ConfirmRestrictedAccess: true));
         Assert.Equal(OrganizationScopes.AgencyWide, await ScopeAsync());
     }
 

@@ -132,6 +132,8 @@ internal sealed partial class CourtOrderRemoval
         var set = new Dictionary<string, object?>(StringComparer.Ordinal);
         if (_tables[record.Table].Columns("ContentVersion").Count > 0)
             set[_tables[record.Table].Column("ContentVersion")] = Guid.NewGuid();
+        if (_tables[record.Table].Columns("SectionVersion").Count > 0)
+            set[_tables[record.Table].Column("SectionVersion")] = Guid.NewGuid();
         if (_tables[record.Table].Columns("RowVersion").Count > 0)
             set[_tables[record.Table].Column("RowVersion")] = Guid.NewGuid().ToByteArray();
         if (_tables[record.Table].VersionColumn is { } version)

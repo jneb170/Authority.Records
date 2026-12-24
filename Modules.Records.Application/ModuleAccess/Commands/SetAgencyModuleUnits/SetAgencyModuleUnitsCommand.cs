@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -15,10 +16,13 @@ namespace Modules.Records.Application.ModuleAccess.Commands.SetAgencyModuleUnits
 /// to no unit, the module is hidden from everyone. Only switchable modules can be limited, so administration can never
 /// be. Returns the module's new version.
 /// </summary>
+/// <param name="ConfirmRestrictedAccess">Confirms the access a wider limit, or none, gives (roadmap 1.3R, R10); without it such a
+/// change is refused (<see cref="ConfirmationRequiredException"/>). A limit that only narrows needs none.</param>
 [RequiresPermission(Permissions.AdminRoles)]
 [Audited(AuditKind.Admin)]
 public sealed record SetAgencyModuleUnitsCommand(
-    string ModuleKey, bool Limited, IReadOnlyList<Guid> UnitIds, long ExpectedVersion) : IRequest<long>;
+    string ModuleKey, bool Limited, IReadOnlyList<Guid> UnitIds, long ExpectedVersion,
+    bool ConfirmRestrictedAccess = false) : IRequest<long>;
 
 public sealed class SetAgencyModuleUnitsValidator : AbstractValidator<SetAgencyModuleUnitsCommand>
 {
@@ -46,7 +50,8 @@ public sealed class SetAgencyModuleUnitsValidator : AbstractValidator<SetAgencyM
 public sealed class SetAgencyModuleUnitsHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
-    IAgencyModules modules) : IRequestHandler<SetAgencyModuleUnitsCommand, long>
+    IAgencyModules modules,
+    IAgencyRolePermissions roles) : IRequestHandler<SetAgencyModuleUnitsCommand, long>
 {
     public async Task<long> Handle(SetAgencyModuleUnitsCommand request, CancellationToken cancellationToken)
     {
@@ -65,6 +70,8 @@ public sealed class SetAgencyModuleUnitsHandler(
                 throw new InvalidOperationException("Limit a module only to active units of the agency.");
         }
 
+        // One module change at a time: what one opens depends on the modules beside it.
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
         var row = await db.AgencyModules
             .FirstOrDefaultAsync(m => m.AgencyId == agencyId && m.ModuleKey == request.ModuleKey, cancellationToken);
         if ((row?.Version ?? 0) != request.ExpectedVersion)
@@ -79,7 +86,14 @@ public sealed class SetAgencyModuleUnitsHandler(
             db.AgencyModules.Add(row);
         }
 
-        row.LimitToUnits(request.Limited ? unitIds : null);
+        // Lifting the limit, or naming a unit outside it, opens the module to people it was closed to, now or when it is
+        // switched on again (1.3R, R10).
+        var confirmed = RestrictedAccessConfirmation.Require(
+            StructureConfirmation.ForLimit(roles, modules, agencyId, request.ModuleKey,
+                row.LimitedToUnitIds, request.Limited ? unitIds.ToHashSet() : null,
+                await StructureConfirmation.PlacesAsync(db, agencyId, cancellationToken)),
+            request.ConfirmRestrictedAccess);
+        row.LimitToUnits(request.Limited ? unitIds : null, confirmed);
 
         try
         {

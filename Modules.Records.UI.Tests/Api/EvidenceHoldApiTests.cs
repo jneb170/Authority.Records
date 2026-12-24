@@ -306,7 +306,7 @@ public sealed class EvidenceHoldApiTests(ApiTestHost host) : IClassFixture<ApiTe
         foreach (var response in await EveryRouteAsync(agency.Commander, agency.Item, agency.Incident, hold))
             Assert.Equal("module-switched-off", await CodeAsync(response, HttpStatusCode.Forbidden));
         Assert.Equal("module-switched-off", await CodeAsync(await agency.Commander.GetAsync("/api/v1/evidence/eligible"), HttpStatusCode.Forbidden));
-        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version, confirmRestrictedAccess = true })).StatusCode);
         Assert.Contains("LegalHold", Reasons(await HoldsAsync(agency.Commander, agency.ItemHolds)));
     }
 

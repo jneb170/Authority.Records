@@ -65,7 +65,7 @@ internal static class ReportLabels
 
     public static string FamilyViolenceRule(StateProfile state) => state.HasTexasNibrsAddendum
         ? "Family violence: the Texas NIBRS addendum's family violence indicator, for crimes against persons and robberies only."
-        : "Family violence: crimes against persons and robberies where a victim is the offender's family member or current or former intimate partner (the FBI's domestic violence definition).";
+        : "Family violence: crimes against persons and robberies that the report's family violence section says are family violence or, where it says neither yes nor no, where a victim is the offender's family member or current or former intimate partner (the FBI's domestic violence definition).";
 
     public static string AreaKey(Guid? locationId, string? area, IReadOnlySet<Guid> unreadable) =>
         locationId is not { } id ? NoLocation

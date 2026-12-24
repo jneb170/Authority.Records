@@ -429,6 +429,12 @@ public sealed record StateProfile(string Code)
     public string? JuvenileReferralAuthority => IsTexas ? "Family Code 58.001(c)" : null;
 
     /// <summary>
+    /// What the state's law asks of an officer on a family violence call (post-MVP item 7), as it is numbered on <paramref name="day"/>.
+    /// Null where none is on file: an agency there sees no citation, and is not asked what only that law asks.
+    /// </summary>
+    public FamilyViolenceLaw? FamilyViolenceLawOn(DateOnly day) => IsTexas ? FamilyViolenceLaw.TexasOn(day) : null;
+
+    /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
     /// <see cref="ConfigurationKeys.DefaultAgencyState"/> when it is missing or not a known state.
     /// </summary>

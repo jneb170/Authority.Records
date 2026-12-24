@@ -105,11 +105,11 @@ public sealed class PrintSectionsAsExclusionsTests
         Assert.Equal((ConfigurationKeys.IncidentPrintSectionsOff, "links"), Stored(database, bothNew));
 
         // The application prints what each list kept, Property, which no list could keep before #424, and the sections added
-        // since (Attachments, roadmap 1.8 PR 7a): a stored list says what is left out, so a later section prints.
+        // since (Attachments, roadmap 1.8 PR 7a; family violence, post-MVP item 7): a stored list says what is left out, so a later section prints.
         await using (var db = database.CreateAppContext())
         {
             var settings = await PrintSettings.ReadAsync(db, new NoDirectory(), agencyA, default);
-            Assert.Equal([PrintSections.Persons, PrintSections.Offenses, PrintSections.Property, PrintSections.Attachments],
+            Assert.Equal([PrintSections.Persons, PrintSections.Offenses, PrintSections.FamilyViolence, PrintSections.Property, PrintSections.Attachments],
                 settings.IncidentSections);
             Assert.Equal([PrintSections.Photo, PrintSections.Narratives, PrintSections.Attachments], settings.ArrestSections);
             Assert.Equal([PrintSections.Attachments], settings.CaseSections);

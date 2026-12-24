@@ -363,12 +363,12 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 
 ### 1.3R Role editor and unit setup
 
-Spec `Documents/specs/1.3R-role-editor-and-units.md`. PR 2 is built (2a #642, 2b #709) and PR 3a is built (3a-1 #710, 3a-2 #714), which deleted their packets; 10 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
+Spec `Documents/specs/1.3R-role-editor-and-units.md`. PR 2 is built (2a #642, 2b #709) and PR 3a is built (3a-1 #710, 3a-2 #714), which deleted their packets; PR 4a is built and its packet keeps 4b; 10 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.3R-pr3b](1.3R-pr3b.md) | custom roles wherever a role is named | M | Opus `xhigh` |  | 1.3R PR 3a |
-| [1.3R-pr4](1.3R-pr4.md) | preview, comparison, pending defaults, and confirmation on the structure | L | Opus `xhigh` | proposed | 1.3R PR 2 and 3a; 1.3 PR 7 (4a needs only 2 and 3a) |
+| [1.3R-pr4](1.3R-pr4.md) | 4b: preview, comparison, pending defaults (4a, confirmation on the structure, is built) | M | Opus `xhigh` | 4a built | 1.3R PR 3a; 1.3 PR 7 |
 | [1.3R-pr5a](1.3R-pr5a.md) | one answer to "which roles here today" | L | Opus `xhigh` |  | 1.3R PR 3a (best after 3b); 1.3 PR 7 |
 | [1.3R-pr5b](1.3R-pr5b.md) | role assignments with dates | L | Opus `xhigh` | proposed | 1.3R PR 5a; 1.3 PR 7 |
 | [1.3R-pr5c](1.3R-pr5c.md) | the agency or non-agency marker | S | Opus `xhigh` |  | 1.3R PR 5a (in practice after 5b) |

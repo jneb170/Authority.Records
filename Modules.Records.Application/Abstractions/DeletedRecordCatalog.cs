@@ -72,6 +72,7 @@ public static class DeletedRecordCatalog
         new("CaseFiling", Kind.PartOf, null, null, "Case", "A filing with the prosecutor on the case."),
         new("CaseFilingExport", Kind.PartOf, null, null, "Case", "A filing packet's export log."),
         new("IncidentChargeLink", Kind.PartOf, null, null, "Incident", "A charge on the incident."),
+        new("IncidentFamilyViolence", Kind.PartOf, null, null, "Incident", "The incident's family violence section: the notice to each victim, their injuries, the emergency order (post-MVP item 7)."),
         new("ArrestChargeLink", Kind.PartOf, null, null, "Arrest", "A charge on the arrest."),
         new("ArrestTracking", Kind.PartOf, null, null, "Arrest", "The arrest's booking and state tracking numbers (post-MVP item 5)."),
         new("ArrestCustody", Kind.PartOf, null, null, "Arrest", "Where the arrested person went, the magistrate, the release, and a juvenile's parent and referral (post-MVP items 5 and 6)."),

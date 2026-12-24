@@ -475,12 +475,61 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         }
         finally
         {
+            // Lifting it gives incidents and cases back to everyone, so it is asked first (roadmap 1.3R, R10).
+            var asked = await Problem.ReadAsync(await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Incidents}/units",
+                new { limited = false, unitIds = Array.Empty<Guid>(), expectedVersion = version }), (HttpStatusCode)422);
+            Assert.Equal("confirmation-required", Problem.Code(asked));
             var lifted = await JsonAsync(await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Incidents}/units",
-                new { limited = false, unitIds = Array.Empty<Guid>(), expectedVersion = version }));
+                new { limited = false, unitIds = Array.Empty<Guid>(), expectedVersion = version, confirmRestrictedAccess = true }));
             Assert.True(lifted.GetProperty("version").GetInt64() > version);
         }
 
         Assert.Equal(HttpStatusCode.OK, (await outsideClient.GetAsync("/api/v1/incidents")).StatusCode);
+    }
+
+    [Fact]
+    public async Task WhatOpensALimitedModule_Is422_UntilConfirmed_OnEveryStructureRoute()
+    {
+        // Roadmap 1.3R, R10 (PR 4a): the module's switch, a unit's move, an assignment and a later last day.
+        var (agency, admin) = await NewAgencyAsync();
+        using var adminScope = admin;
+        var investigations = await CreateUnitAsync(admin, "Investigations");
+        var squad = await CreateUnitAsync(admin, "Squad A");
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        await JsonAsync(await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Arrests}/units",
+            new { limited = true, unitIds = new[] { investigations }, expectedVersion = 0 }));
+
+        async Task AskedThenDoneAsync(Func<bool, Task<HttpResponseMessage>> send)
+        {
+            var asked = await Problem.ReadAsync(await send(false), (HttpStatusCode)422);
+            Assert.Equal("confirmation-required", Problem.Code(asked));
+            Assert.Contains(asked.GetProperty("permissions").EnumerateArray(), p => p.GetString() == Permissions.ArrestRead);
+            Assert.Contains(asked.GetProperty("opens").EnumerateArray(), o => o.GetProperty("permission").GetString() == Permissions.ArrestRead
+                && o.GetProperty("area").GetString() == "Arrests" && !string.IsNullOrWhiteSpace(o.GetProperty("description").GetString()));
+            Assert.True((await send(true)).IsSuccessStatusCode);
+        }
+
+        async Task<long> VersionAsync(string route, string idName, string id)
+            => (await JsonAsync(await admin.GetAsync(route))).EnumerateArray()
+                .Single(x => x.GetProperty(idName).GetString() == id).GetProperty("version").GetInt64();
+
+        await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Arrests}",
+            new { enabled = false, expectedVersion = await VersionAsync("/api/v1/modules", "key", ModuleCatalog.Arrests) });
+        var off = await VersionAsync("/api/v1/modules", "key", ModuleCatalog.Arrests);
+        await AskedThenDoneAsync(confirm => admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Arrests}",
+            new { enabled = true, expectedVersion = off, confirmRestrictedAccess = confirm }));
+
+        var version = await VersionAsync("/api/v1/units", "id", squad.ToString());
+        await AskedThenDoneAsync(confirm => admin.PutAsync($"/api/v1/units/{squad}",
+            new { name = "Squad A", kind = 0, parentId = investigations, expectedVersion = version, confirmRestrictedAccess = confirm }));
+
+        await AskedThenDoneAsync(confirm => admin.PostAsync($"/api/v1/personnel/{officer.UserId}/assignments",
+            new { unitId = squad, position = Member, kind = Primary, startsOn = Date(Today), endsOn = Date(Today.AddDays(3)), confirmRestrictedAccess = confirm }));
+
+        var assignment = (await JsonAsync(await admin.GetAsync($"/api/v1/personnel/{officer.UserId}/assignments")))
+            .EnumerateArray().Single().GetProperty("id").GetGuid();
+        await AskedThenDoneAsync(confirm => admin.PostAsync($"/api/v1/assignments/{assignment}/end",
+            new { endsOn = Date(Today.AddDays(30)), confirmRestrictedAccess = confirm }));
     }
 
     [Fact]

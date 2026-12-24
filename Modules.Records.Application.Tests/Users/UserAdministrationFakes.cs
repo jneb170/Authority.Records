@@ -152,7 +152,7 @@ internal sealed class UserAdministrationFakes
 
     /// <summary>
     /// Each agency's roles: the code's defaults unless a test changes one there, and always the permissions a role keeps
-    /// whatever the agency chooses (<see cref="RolePermissions.LockedFor"/>: Admin's admin.users and admin.roles).
+    /// whatever the agency chooses (<see cref="RolePermissions.LockedFor"/>: Admin's admin.users, admin.roles and config.read).
     /// </summary>
     internal sealed class PerAgencyRoles : IAgencyRolePermissions
     {

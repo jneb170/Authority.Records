@@ -63,7 +63,8 @@ internal static class DemoModules
         {
             var enabled = !disabled.Contains(module.Key);
             if (module.IsSwitchedOn != enabled && (enabled || switchOff))
-                await sender.Send(new SetAgencyModuleCommand(module.Key, enabled, module.Version), cancellationToken);
+                await sender.Send(new SetAgencyModuleCommand(
+                    module.Key, enabled, module.Version, ConfirmRestrictedAccess: true), cancellationToken);
         }
     }
 }

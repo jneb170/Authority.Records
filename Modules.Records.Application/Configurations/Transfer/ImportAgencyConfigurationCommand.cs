@@ -1,9 +1,12 @@
+using System.Security.Cryptography;
+using System.Text;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Evidence;
 using Modules.Records.Domain.Abstractions;
@@ -71,16 +74,18 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
     private readonly Roles.ISeparationOfDuties _separation;
+    private readonly IAgencyModules? _modules;
 
     public ImportAgencyConfigurationHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        Roles.ISeparationOfDuties separation, ICurrentUserContext? currentUser = null)
+        Roles.ISeparationOfDuties separation, ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
         _separation = separation;
         _currentUser = currentUser;
+        _modules = modules;
     }
 
     public async Task<ConfigurationImportResult> Handle(ImportAgencyConfigurationCommand request, CancellationToken cancellationToken)
@@ -89,10 +94,17 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         var agencyId = _tenantProvider.GetAgencyId();
         var userId = _tenantProvider.GetUserId();
 
+        // The check and the save run under the gate the role and user saves, the module changes and the change of a setting whose
+        // move is checked share (roadmap 1.3 PR 7c, 1.3R PR 4a), so a user save at the same time cannot give someone the other
+        // side of a conflict the import's roles were checked against, and nothing the plan opens changes before it is saved.
+        using var serialized = await Roles.LastAdministratorRule.SerializeAsync(cancellationToken);
+
         // The same plan the preview showed, recomputed, so nothing the preview did not show is applied.
         var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
-        if (!string.Equals(plan.Preview.BaseFingerprint, request.BaseFingerprint, StringComparison.Ordinal))
+        // Approving the plan, whose row says what it opens, is the confirmation (1.3R, R10): the preview must have said the same.
+        var opened = OpenedBy(plan.Preview.Rows, target, _agencyRoles, _modules, agencyId);
+        if (!string.Equals(FingerprintOf(plan.Preview, opened), request.BaseFingerprint, StringComparison.Ordinal))
             throw Changed();
 
         var rows = plan.Preview.Rows;
@@ -102,13 +114,10 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         if (refused.Count > 0)
             throw new ValidationException(refused);
 
-        // Roles first, then settings, then picklists, in one save: every change, or none. The roles' separation check and the
-        // save run under the gate the role and user saves share (roadmap 1.3 PR 7c), so a user save at the same time cannot
-        // give someone the other side of a conflict the import's roles were checked against.
-        using var serialized = await Roles.LastAdministratorRule.SerializeAsync(cancellationToken);
+        // Roles first, then settings, then picklists, in one save: every change, or none.
         await ApplyRolesAsync(plan.Roles, target, jurisdictionId, agencyId, cancellationToken);
         using var waits = await SettingWaits.SerializeAsync(cancellationToken);
-        await ApplySettingsAsync(rows, target, jurisdictionId, agencyId, userId, cancellationToken);
+        await ApplySettingsAsync(rows, opened, target, jurisdictionId, agencyId, userId, cancellationToken);
         await ApplyPicklistsAsync(plan, target, jurisdictionId, agencyId, cancellationToken);
         try
         {
@@ -275,8 +284,49 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         new(ImportAgencyConfigurationCommand.ConfigurationChangedCode,
             "The agency's configuration, its region's settings, the file or the choice of state and time zone changed after the preview. Preview the file again before importing it.");
 
+    /// <summary>
+    /// What the settings rows of an import open that a request would have to confirm (roadmap 1.3R, R10): <c>OrganizationScope</c>
+    /// back to the whole agency, read against the agency's roles as they are before the import.
+    /// </summary>
+    internal static IReadOnlyList<string> OpenedBy(
+        IReadOnlyList<ImportRow> rows, ConfigurationTarget target, IAgencyRolePermissions roles, IAgencyModules? modules, Guid agencyId)
+    {
+        if (rows.FirstOrDefault(IsScopeChange) is not { } row)
+            return [];
+        var definition = SettingsCatalog.Get(row.Key);
+        return SetAgencyConfigurationHandler.Opened(roles, modules, agencyId, definition, target.Settings.Effective(row.Key),
+            definition.Resolve(row.Kind == ImportRowKind.ResetToDefault ? null : row.IncomingValue, target.Settings.State));
+    }
+
+    /// <summary>
+    /// The plan's fingerprint with what it <paramref name="opened"/>, which the agency's modules, their limits and its roles
+    /// decide: a change of those since the preview asks for a new one, so nobody confirms what they were not shown.
+    /// </summary>
+    internal static string FingerprintOf(ConfigurationImportPreview plan, IReadOnlyList<string> opened)
+        => opened.Count == 0
+            ? plan.BaseFingerprint
+            : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{plan.BaseFingerprint}\n{string.Join(' ', opened)}")));
+
+    /// <summary>The preview, with its row that <paramref name="opened"/> permissions saying that importing it confirms them.</summary>
+    internal static ConfigurationImportPreview WithConfirmation(ConfigurationImportPreview plan, IReadOnlyList<string> opened)
+    {
+        if (opened.Count == 0)
+            return plan;
+        var said = "Importing it confirms restricted access: roles that hold these for a unit or division will hold them for the whole agency: "
+            + $"{string.Join("; ", opened.Select(p => PermissionCatalog.Describe(p).Description))}.";
+        return plan with
+        {
+            BaseFingerprint = FingerprintOf(plan, opened),
+            Rows = plan.Rows.Select(r => IsScopeChange(r) ? r with { Reason = r.Reason is null ? said : $"{r.Reason} {said}" } : r).ToList(),
+        };
+    }
+
+    private static bool IsScopeChange(ImportRow row)
+        => row.Section == ConfigurationSections.Settings && row.Key == ConfigurationKeys.OrganizationScope
+           && row.Kind is ImportRowKind.Add or ImportRowKind.Change or ImportRowKind.ResetToDefault;
+
     private async Task ApplySettingsAsync(
-        IReadOnlyList<ImportRow> rows, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
+        IReadOnlyList<ImportRow> rows, IReadOnlyList<string> opened, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
     {
         var changes = rows
             .Where(r => r.Section == ConfigurationSections.Settings
@@ -313,7 +363,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
                 throw Changed();
             var value = row.Kind == ImportRowKind.ResetToDefault ? null : row.IncomingValue!;
             if (stored is not null)
-                stored.ApplyImported(value, userId, row.Locked);
+                stored.ApplyImported(value, userId, row.Locked, IsScopeChange(row) ? opened : null);
             else if (value is not null)
                 _dbContext.AgencyConfigurations.Add(AgencyConfiguration.Imported(jurisdictionId, agencyId, row.Key, value, row.Locked == true));
         }
