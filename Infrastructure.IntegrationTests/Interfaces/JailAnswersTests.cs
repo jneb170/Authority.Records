@@ -297,7 +297,9 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
     {
         var (connection, arrest) = await SentAsync("AR-26-0421");
         Assert.StartsWith("BK-", Assert.Single(await StoredAsync()).Value);
-        await CallsInAsync(connection, Says(arrest, null, "26-008812"));
+        // By the jail's own clock from before we had its answer: the one it calls in with holds all the same.
+        await CallsInAsync(connection, Says(arrest, null, "26-008812", TimeSpan.FromMinutes(10)));
+        Assert.Equal(("26-008812", Now - TimeSpan.FromMinutes(10)), Assert.Single((await StoredAsync()).Select(r => (r.Value, r.AsOfUtc))));
 
         await CorrectAsync(arrest, 5);
         await DeliverAsync();
@@ -394,6 +396,14 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
             Assert.Equal(shown is null ? [] : [shown], failed.Items.Select(r => r.RecordNumber));
             Assert.Equal(shown is null, await Send(new GetInterfaceSentContentQuery((await LedgerAsync())[0].Id, RestrictableRecordTypes.Arrest, arrest)) is null);
         }
+
+        // Nor may anybody else send it again by its id; who may, has the jail asked once more.
+        var again = new SendInterfaceRecordAgainCommand(connection.Id, RestrictableRecordTypes.Arrest, arrest);
+        Assert.Equal("Arrest not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(again))).Message);
+        ActWith(new HashSet<string>(Permissions.Agency));
+        await Send(again);
+        await DeliverAsync();
+        Assert.Equal(2, (await LedgerAsync()).Count(l => l is { Outcome: InterfaceLedgerOutcome.Refused, MessageTypeKey: "arrest-cancelled" }));
     }
 
     /// <summary>

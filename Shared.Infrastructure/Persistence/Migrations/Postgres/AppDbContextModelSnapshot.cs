@@ -9624,6 +9624,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("UnansweredMessageId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("UnheardUntilDelivered")
+                        .HasColumnType("boolean");
+
                     b.Property<long>("Version")
                         .HasColumnType("bigint");
 

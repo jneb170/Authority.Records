@@ -66,6 +66,7 @@ public sealed record InterfaceMessageGroupDto(
     int SentBack);
 
 /// <summary>One message in the monitor's list.</summary>
+/// <param name="MessageTypeKey">Which type it is, for the words that tell what became of one of it; <paramref name="MessageType"/> is its name.</param>
 /// <param name="BatchPosition">Its place in the file it came in; null when it came by itself.</param>
 /// <param name="Retrying">It waits because its last try met a problem on our side, and is tried again at <paramref name="NextAttemptUtc"/>.</param>
 /// <param name="CallId">The call it added, updated or came too late for, when the reader may see that call.</param>
@@ -74,6 +75,7 @@ public sealed record InterfaceMessageListItemDto(
     Guid Id,
     Guid ConnectionId,
     string ConnectionName,
+    string MessageTypeKey,
     string MessageType,
     bool TestMode,
     DateTime ReceivedUtc,
@@ -288,7 +290,7 @@ internal static class InterfaceMessageReading
             var seen = records[m.Id].Where(calls.ContainsKey).Select(id => (Guid?)id).FirstOrDefault();
             return new InterfaceMessageListItemDto(
                 m.Id, m.ConnectionId, connections.GetValueOrDefault(m.ConnectionId)?.Name ?? string.Empty,
-                InterfaceMessageTypes.Find(m.MessageTypeKey, m.MessageTypeVersion)?.Name ?? m.MessageTypeKey, m.TestMode,
+                m.MessageTypeKey, InterfaceMessageTypes.Find(m.MessageTypeKey, m.MessageTypeVersion)?.Name ?? m.MessageTypeKey, m.TestMode,
                 m.ReceivedUtc, m.BatchPosition, m.Outcome, m.HeldCause == InterfaceHeldCause.None ? null : m.HeldCause, m.OutcomeReason,
                 m.Attempts, m.NextAttemptUtc, m.Outcome == InterfaceMessageOutcome.Waiting && m.Attempts > m.EarlierAttempts && m.ProcessingStartedUtc is null, seen, seen is { } callId ? calls[callId] : null,
                 RecordWithheld: records[m.Id].Any(id => !calls.ContainsKey(id)));

@@ -88,6 +88,7 @@ const item = (change: Partial<MessageItem> = {}): MessageItem => ({
   id: '0f0f0f0f-0000-4000-8000-0000000000a1',
   connectionId: connection.id,
   connectionName: 'County dispatch',
+  messageTypeKey: 'call-for-service',
   messageType: 'Call for service',
   testMode: false,
   receivedUtc: '2026-12-21T18:00:00',
@@ -396,11 +397,37 @@ it('opens a message with what happened, how it came and its tries, and names no 
   expect((await axe(drawer)).violations).toEqual([]);
 });
 
+it('says of a custody status that it was read, and never whether an arrest took it', async () => {
+  const custody = { messageTypeKey: 'custody-status', messageType: 'Custody status', heldCause: null, reason: null };
+  items = [item({ ...custody, outcome: 'Stored' })];
+  opened = message(
+    { tries: [{ ...message().tries[0]!, result: 'Stored', mappingVersion: null }] },
+    { ...custody, outcome: 'Stored' },
+  );
+  const { unmount } = monitor({ view: 'Done' });
+  expect(await screen.findByText('Read')).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole('link', { name: /12:00.*no\. 4$/ }));
+  const drawer = await screen.findByRole('dialog');
+  expect(drawer).toHaveTextContent('Anything new in it that could be used is on the page of the arrest it names.');
+  expect(within(drawer).getByRole('listitem')).toHaveTextContent('Read');
+  expect(document.body).not.toHaveTextContent(/added|call, or/i);
+  unmount();
+
+  opened = message({}, { ...custody, outcome: 'Duplicate' });
+  monitor({ item: item().id });
+  expect(await screen.findByText('It repeats a message received before.')).toBeInTheDocument();
+});
+
 it('sends nobody to match fields, or to process again, what only the other system can send again', async () => {
   // A jail's custody status: never matched and never kept. The connection is paused, which is not why it cannot be processed.
-  groups = [[group({ heldCause: 'ValueNotRead', isKept: false, canProcessAgain: 0, whyNot: 'The connection is paused.' })]];
+  groups = [
+    [group({ heldCause: 'ValueNotRead', isKept: false, canProcessAgain: 0, whyNot: 'The connection is paused.' })],
+  ];
   opened = message(
-    { contentKeptUntilUtc: null, processAgainRefusal: 'What it carried is no longer kept. Ask the other system to send it again.' },
+    {
+      contentKeptUntilUtc: null,
+      processAgainRefusal: 'What it carried is no longer kept. Ask the other system to send it again.',
+    },
     { heldCause: 'ValueNotRead' },
   );
   const { unmount } = monitor();

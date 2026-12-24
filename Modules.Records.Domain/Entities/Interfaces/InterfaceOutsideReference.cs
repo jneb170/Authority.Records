@@ -122,6 +122,12 @@ public sealed class InterfaceOutsideReference : AggregateRoot, IMultiTenant, IAg
     }
 
     /// <summary>
+    /// The other system calls in with it, over what came in the answer to a message of ours: that has our time and not theirs, so which is newer cannot be told by it, and what they call in
+    /// with holds.
+    /// </summary>
+    public void SayOverAnAnswer(string value, DateTime asOfUtc, Guid messageId, DateTime nowUtc) => Take(value, asOfUtc, messageId, nowUtc);
+
+    /// <summary>
     /// Whether <paramref name="text"/> has the form of a number of the other system's: letters, digits and the signs between them, with a digit and no
     /// space. A name, a sentence or anything else that could say something of a person is no number, and is not kept.
     /// </summary>

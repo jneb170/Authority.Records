@@ -273,6 +273,28 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         await CarryOutAsync(await ConfirmedAsync((CourtOrders.NameRecord, wrongly)));
 
         Assert.Equal(dropped ? null : "26-000002", await JailSaysAsync(connection, r.ArrestId, "26-000002"));
+        if (!dropped)
+            return;
+
+        // The arrest as it is now goes to it. While it has not said that it took that, and when all it took is that the arrest is off, it has the person who went still.
+        await HandsNowAsync("then not answered", s => s.TryFailed(InterfaceFailureCause.TimedOut, "Too late.", 9, TimeSpan.Zero, DateTime.UtcNow));
+        Assert.Null(await JailSaysAsync(connection, r.ArrestId, "26-000003"));
+        await HandsNowAsync("then cancelled", s => s.Delivered(1, "TX-2", DateTime.UtcNow, cancels: true));
+        Assert.Null(await JailSaysAsync(connection, r.ArrestId, "26-000004"));
+        await HandsNowAsync("then taken", s => s.Delivered(1, "TX-3", DateTime.UtcNow));
+        Assert.Equal("26-000005", await JailSaysAsync(connection, r.ArrestId, "26-000005"));
+
+        async Task HandsNowAsync(string digest, Action<InterfaceSendState> answered)
+        {
+            await using var db = CreateDb();
+            var now = await db.InterfaceSendStates.IgnoreQueryFilters().SingleAsync(s => s.Id == state.Id);
+            now.Raise(DateTime.UtcNow);
+            Assert.True(now.Claim(9, DateTime.UtcNow));
+            Assert.False(now.EndIfNothingNew(digest, DateTime.UtcNow));
+            now.HandOver(digest);
+            answered(now);
+            await db.SaveChangesAsync();
+        }
 
         // One message, with the ledger's line of it, as the delivery worker writes them; its answer null where it was lost.
         void Hands(string type, Guid? person, InterfaceLedgerOutcome? answer)

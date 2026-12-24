@@ -17,6 +17,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 type: "uuid",
                 nullable: true);
 
+            migrationBuilder.AddColumn<bool>(
+                name: "UnheardUntilDelivered",
+                table: "InterfaceSendStates",
+                type: "boolean",
+                nullable: false,
+                defaultValue: false);
+
             migrationBuilder.CreateTable(
                 name: "InterfaceOutsideReferences",
                 columns: table => new
@@ -71,6 +78,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
             migrationBuilder.DropColumn(
                 name: "UnansweredMessageId",
+                table: "InterfaceSendStates");
+
+            migrationBuilder.DropColumn(
+                name: "UnheardUntilDelivered",
                 table: "InterfaceSendStates");
         }
     }

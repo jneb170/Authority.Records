@@ -242,7 +242,13 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
       wraps: true,
       width: 13,
     },
-    { id: 'outcome', header: 'Outcome', cell: (m) => <OutcomeMark outcome={m.outcome} />, phone: 'badge', width: 10 },
+    {
+      id: 'outcome',
+      header: 'Outcome',
+      cell: (m) => <OutcomeMark outcome={m.outcome} messageTypeKey={m.messageTypeKey} />,
+      phone: 'badge',
+      width: 10,
+    },
     ...(search.connection
       ? []
       : [{ id: 'connection', header: 'Connection', cell: (m: MessageItem) => m.connectionName, width: 10 }]),
@@ -561,8 +567,7 @@ function GroupCard({
         </p>
         {!isWaiting && mayReplay && g.canProcessAgain === 0 && (
           <p className={styles.note}>
-            They cannot be processed again.{' '}
-            {g.isKept && g.whyNot ? g.whyNot : 'What they carried is no longer kept.'}
+            They cannot be processed again. {g.isKept && g.whyNot ? g.whyNot : 'What they carried is no longer kept.'}
           </p>
         )}
         <div className={styles.actions}>

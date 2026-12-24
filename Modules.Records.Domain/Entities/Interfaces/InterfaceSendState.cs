@@ -116,6 +116,12 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
     /// </summary>
     public Guid? UnansweredMessageId { get; private set; }
 
+    /// <summary>
+    /// What the other system says of the record is not heard until it takes a message of it: it may have another person under it still, who is off the record since. Set where that person is
+    /// taken off (3.3), whatever is handed over after it and not answered; a message that only cancels the record names nobody and ends nothing of it.
+    /// </summary>
+    public bool UnheardUntilDelivered { get; private set; }
+
     public Guid? SentMessageId { get; private set; }
 
     /// <summary>The record's version the last message that arrived was built from.</summary>
@@ -258,7 +264,8 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
     }
 
     /// <summary>The try ends with the message in the other system.</summary>
-    public void Delivered(long recordVersion, string? reference, DateTime nowUtc)
+    /// <param name="cancels">It only says that the record is off (<see cref="UnheardUntilDelivered"/>).</param>
+    public void Delivered(long recordVersion, string? reference, DateTime nowUtc, bool cancels = false)
     {
         EnsureTrying();
         SentMessageId = PendingMessageId ?? throw new InvalidOperationException("Nothing was handed over.");
@@ -267,6 +274,7 @@ public sealed class InterfaceSendState : AggregateRoot, IMultiTenant, IAgencyOwn
         SentUtc = nowUtc;
         SentReference = Cut(reference, ReferenceMaxLength);
         UnansweredMessageId = null;
+        UnheardUntilDelivered &= cancels;
         PendingMessageId = null;
         PendingDigest = null;
         RefusedDigest = null;

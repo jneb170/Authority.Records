@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261224014807_AddInterfaceOutsideReferences")]
+    [Migration("20261224025258_AddInterfaceOutsideReferences")]
     partial class AddInterfaceOutsideReferences
     {
         /// <inheritdoc />
@@ -9626,6 +9626,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("UnansweredMessageId")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("UnheardUntilDelivered")
+                        .HasColumnType("boolean");
 
                     b.Property<long>("Version")
                         .HasColumnType("bigint");

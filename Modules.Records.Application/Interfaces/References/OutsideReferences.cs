@@ -40,11 +40,13 @@ public static class OutsideReferences
     /// <summary>
     /// One thing the connection of <paramref name="state"/> says of its record, unless something newer is held. The send state is saved with it: an order that removes the
     /// record at the same moment removes the state too, so this save fails, and no row is left of a record that is gone. An order that takes a person off a record that
-    /// stays has the state forget what was sent, for the same reason: what they say is of that person until they have a message about the record as it is now.
+    /// stays has the state forget what was sent, for the same reason: what they say is of that person until they took a message about the record as it is now
+    /// (<see cref="InterfaceSendState.UnheardUntilDelivered"/>).
     /// </summary>
     /// <param name="asOfUtc">
     /// Since when it is so, by the other system; null for what comes in the answer to a message, which says no time. That is taken as now, but never where it only repeats what is held, nor in the
-    /// place of what they called in with: many a system answers each correction with the number it gave first, and that is no news.
+    /// place of what they called in with: many a system answers each correction with the number it gave first, and that is no news. What they call in with takes the place of what came in an
+    /// answer, whichever of the two times is later: the one is their clock's and the other ours.
     /// </param>
     /// <param name="again">See <see cref="ApplyAsync"/>.</param>
     public static async Task SayAsync(
@@ -53,7 +55,7 @@ public static class OutsideReferences
     {
         // Nothing is added to a record that a court closed, nor to one that a restored backup brought back.
         const int closed = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder);
-        if (!InterfaceHandedOver.Of(state).TheyMayHaveIt
+        if (state.UnheardUntilDelivered || !InterfaceHandedOver.Of(state).TheyMayHaveIt
             || await db.RestrictedRecords.AsNoTracking().AnyAsync(r => r.RecordId == state.RecordId && (r.Restrictions & closed) != 0, cancellationToken))
             return;
         var held = await db.InterfaceOutsideReferences.IgnoreQueryFilters([QueryFilterNames.Agency])
@@ -61,13 +63,20 @@ public static class OutsideReferences
                                        && r.RecordType == state.RecordType && r.RecordId == state.RecordId && r.Kind == kind, cancellationToken);
         if (held is null)
             db.InterfaceOutsideReferences.Add(InterfaceOutsideReference.Of(state, kind, value, asOfUtc ?? nowUtc, messageId, nowUtc));
-        else if (again && asOfUtc <= held.AsOfUtc)
-            return;
-        else if (asOfUtc is null && (held.Value == value || await CalledInAsync(db, held, cancellationToken)))
-            return;
-        else if (!held.Say(value, asOfUtc ?? nowUtc, messageId, nowUtc))
+        else if (!await SaysNewsAsync())
             return;
         db.TouchConcurrencyToken(state);
+
+        async Task<bool> SaysNewsAsync()
+        {
+            var calledIn = await CalledInAsync(db, held, cancellationToken);
+            if (asOfUtc is not { } theirs)
+                return !calledIn && held.Value != value && held.Say(value, nowUtc, messageId, nowUtc);
+            if (calledIn)
+                return !(again && theirs <= held.AsOfUtc) && held.Say(value, theirs, messageId, nowUtc);
+            held.SayOverAnAnswer(value, theirs, messageId, nowUtc);
+            return true;
+        }
     }
 
     /// <summary>Whether what is held came in a message of theirs, not in the answer to one of ours.</summary>

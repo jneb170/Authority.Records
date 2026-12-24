@@ -18,7 +18,7 @@ import {
   messageQuery,
   messagesChanged,
   nextStep,
-  tryLabels,
+  tryLabel,
   whatHappened,
   type Message,
   type MessageContent,
@@ -130,7 +130,7 @@ function Body({
       <section ref={happened} tabIndex={-1} aria-labelledby="message-outcome" className={styles.part}>
         <h3 id="message-outcome">What happened</h3>
         <p className={styles.outcomeLine}>
-          <OutcomeMark outcome={item.outcome} />
+          <OutcomeMark outcome={item.outcome} messageTypeKey={item.messageTypeKey} />
           {item.testMode && <span className={styles.testMark}>Test</span>}
         </p>
         {/* Announced when it changes under the reader: the message was processed again. */}
@@ -203,7 +203,7 @@ function Body({
           <ol className={styles.tries}>
             {m.tries.map((t) => (
               <li key={t.number} value={t.number}>
-                <strong>{tryLabels[t.result]}</strong>, {when(t.startedUtc)}
+                <strong>{tryLabel(t.result, item.messageTypeKey)}</strong>, {when(t.startedUtc)}
                 {t.mappingVersion !== null && `, with version ${t.mappingVersion} of the field matching`}
                 {t.reason && <span className={styles.tryReason}>{t.reason}</span>}
               </li>

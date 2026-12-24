@@ -15,8 +15,8 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>
     /// Has the send state of a record that stays forget the message the other system has, where that message named the person who goes: the last it said it took, or one since that it did
     /// not answer. One that only cancels the record names nobody, and does not count: they have the person from the message before it. The other system is not told of the
-    /// order (D23), so what it says of the record from now on is still of them, and nothing of it is put beside the record (<c>OutsideReferences</c>) until it has a message
-    /// about the record as it is then. A try on its way is let go: its answer is of them too. What it calls the message goes, because that can be what it calls them.
+    /// order (D23), so what it says of the record from now on is still of them, and nothing of it is put beside the record (<c>OutsideReferences</c>) until it took a message
+    /// about the record as it is then: one that is on its way to it, or that it has not answered, is not enough. A try on its way is let go: its answer is of them too. What it calls the message goes, because that can be what it calls them.
     /// </summary>
     private async Task ForgetSendsAsync(CancellationToken cancellationToken)
     {
@@ -52,6 +52,7 @@ internal sealed partial class CourtOrderRemoval
                     nameof(InterfaceSendState.UnansweredMessageId), nameof(InterfaceSendState.TryId), nameof(InterfaceSendState.TryingSinceUtc),
                 }
                 .ToDictionary(c => _tables[SendStates].Column(c), _ => (object?)null, StringComparer.Ordinal);
+            set[_tables[SendStates].Column(nameof(InterfaceSendState.UnheardUntilDelivered))] = true;
             set[_tables[SendStates].Column(nameof(InterfaceSendState.RowVersion))] = Guid.NewGuid().ToByteArray();
             _edits.Add(new CourtOrderEdit(SendStates, state.Id, line, [], set));
         }
