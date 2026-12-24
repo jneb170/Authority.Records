@@ -5,7 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Commands.ReleaseArrestLock;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
+using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Review;
@@ -97,6 +100,18 @@ public sealed class ArrestReviewPseudonymTests : ArrestCustodyHarness, IAsyncLif
         await Send(new ApproveArrestReportCommand(arrestId, reviewId, note));
         ActAs(UserA, AgencyA);
         await Send(new StartArrestAmendmentCommand(arrestId, reason));
+    }
+
+    /// <summary>UserB takes the open arrest's lock over from UserA, who sees true names, and gives it back. UserA acts after.</summary>
+    private async Task TakenOverAsync(Guid arrestId, string reason)
+    {
+        ActWith(Holder);
+        await Send(new AcquireArrestLockCommand(arrestId));
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Supervisor, Holder);
+        await Send(new TakeOverArrestLockCommand(arrestId, reason));
+        await Send(new ReleaseArrestLockCommand(arrestId));
+        ActAs(UserA, AgencyA);
     }
 
     private async Task<Guid> NarrativeAsync(string ownerType, Guid ownerId, string title)
@@ -193,18 +208,25 @@ public sealed class ArrestReviewPseudonymTests : ArrestCustodyHarness, IAsyncLif
         await UnlinkAsync(arrestId, byThePage: false);
     }
 
-    /// <summary>Off the incident the comment would be read as written, so it holds the arrest there, as a narrative does.</summary>
+    /// <summary>
+    /// Off the incident the comment would be read as written, so it holds the arrest there, as a narrative does. So would the reason of a lock
+    /// takeover on a report not approved yet, which only the audit log keeps, withheld while the arrest is on the incident.
+    /// </summary>
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task Only_one_who_may_see_the_name_takes_the_arrest_off_while_its_review_names_the_victim(bool amendment, bool byThePage)
+    [InlineData("comment", false)]
+    [InlineData("comment", true)]
+    [InlineData("amendment", true)]
+    [InlineData("takeover", false)]
+    [InlineData("takeover", true)]
+    public async Task Only_one_who_may_see_the_name_takes_the_arrest_off_while_its_review_names_the_victim(string typed, bool byThePage)
     {
         var (arrestId, _) = await OnTheReportAsync();
-        if (amendment)
-            await AmendedAsync(arrestId, "Checked.", Written);
-        else
-            await ReturnedAsync(arrestId, Written);
+        switch (typed)
+        {
+            case "comment": await ReturnedAsync(arrestId, Written); break;
+            case "amendment": await AmendedAsync(arrestId, "Checked.", Written); break;
+            default: await TakenOverAsync(arrestId, Written); break;
+        }
 
         ActWith(NonHolder);
         var refused = await Assert.ThrowsAsync<DomainException>(() => UnlinkAsync(arrestId, byThePage));
@@ -220,6 +242,7 @@ public sealed class ArrestReviewPseudonymTests : ArrestCustodyHarness, IAsyncLif
     public async Task A_review_that_does_not_name_the_victim_holds_nothing()
     {
         var (arrestId, _) = await OnTheReportAsync();
+        await TakenOverAsync(arrestId, "Off shift.");
         await ReturnedAsync(arrestId, "Add the arresting charge.");
         ActWith(NonHolder);
         await UnlinkAsync(arrestId, byThePage: true);

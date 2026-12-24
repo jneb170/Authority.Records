@@ -1255,7 +1255,7 @@ internal static partial class AuditLogEntryFactory
             case IncidentArrestLinkReportingChangedDomainEvent arrestLink:
                 return new AuditLogMetadata("Information", "Arrest", "NibrsLinkReportingChanged", arrestLink.ReportAsArrestee
                     ? "Arrest now reported as the linked incident's arrestee (NIBRS), which clears the incident."
-                    : "Arrest no longer reported as the linked incident's arrestee (NIBRS).");
+                    : "Arrest not reported as the linked incident's arrestee (NIBRS).");
             case IncidentCitationLinkReportingChangedDomainEvent citationLink:
                 return new AuditLogMetadata("Information", "Citation", "NibrsLinkReportingChanged", citationLink.ReportAsArrestee
                     ? "Citation now reported as the linked incident's arrestee (NIBRS), which clears the incident."

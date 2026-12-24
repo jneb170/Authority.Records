@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Printing;
@@ -15,7 +16,7 @@ namespace Modules.Records.Application.Arrests;
 /// <summary>
 /// Victim pseudonyms on an arrest that leaves an incident (roadmap 1.27). An arrest's narratives, files, juvenile's custody record, review
 /// comments and amendment reasons are shown under the pseudonyms of the incidents it is linked to: the texts with the victim's details
-/// replaced, the files not at all. So is a field contact linked to the arrest. Off the incident all of it is shown in full, so one from whom
+/// replaced, the files not at all. The audit log withholds the reason its lock was taken over for. So is a field contact linked to the arrest. Off the incident all of it is shown in full, so one from whom
 /// something is kept may not take it off, as with a field contact's own links (<see cref="FieldContactPseudonyms.EnsureMayUnlinkAsync"/>).
 /// Both requests that take an arrest off an incident ask here, the arrest's page and the unlink; a court order that removes the incident
 /// itself does not (roadmap 1.20).
@@ -38,7 +39,7 @@ internal static class ArrestPseudonyms
 
     /// <summary>Said to one who may not read the comments too: that there are some is told to every reader (<c>CommentsHidden</c>).</summary>
     public const string ReviewHeldMessage =
-        "A review comment or an amendment reason on this arrest holds the name or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+        "A review comment, an amendment reason or the reason for a lock takeover on this arrest holds the name or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     public const string ContactHeldMessage =
         "A field contact linked to this arrest holds the name, the vehicle or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
@@ -68,8 +69,11 @@ internal static class ArrestPseudonyms
         // A removed file too: whoever may remove one may restore it.
         var hasFiles = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
             .AnyAsync(a => a.OwnerType == AttachmentOwnerTypes.Arrest && a.OwnerId == arrestId, cancellationToken);
-        // What a reviewer wrote and why an approved report was changed. No form sends either back, so none is stale.
-        var reviewTexts = arrest.Reviews.Select(r => r.Comments).Concat(arrest.Amendments.Select(a => a.Reason)).OfType<string>().ToList();
+        // What a reviewer wrote, why an approved report was changed, and why the arrest's lock was taken over: that is an amendment's reason on an
+        // approved report alone, and on any other only the audit log holds it, whose viewers withhold it while the arrest is on the incident
+        // (AuditLogPseudonyms.ArrestReviewRows). No form sends any of them back, so none is stale.
+        var reviewTexts = arrest.Reviews.Select(r => r.Comments).Concat(arrest.Amendments.Select(a => a.Reason)).OfType<string>()
+            .Concat(await LockTakeoverRows.ReasonsAsync(db, arrestId, cancellationToken)).ToList();
         var hasContacts = await db.FieldContacts.AsNoTracking().ReadToDecide(db.Access)
             .AnyAsync(c => c.Links.Any(l => l.RecordType == InvolvementOwnerTypes.Arrest && l.RecordId == arrestId), cancellationToken);
         if (custodyNames is null && narrativeIds.Count == 0 && !hasFiles && reviewTexts.Count == 0 && !hasContacts)
