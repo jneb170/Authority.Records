@@ -10,6 +10,7 @@ using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
@@ -100,22 +101,6 @@ public sealed class VictimVehicleTests : FieldContactHarness
 
     private async Task<FieldContactDto> ViewAsync(Guid contact) =>
         await Send(new GetFieldContactByIdQuery(contact)) ?? throw new InvalidOperationException("The contact is not shown.");
-
-    private static FieldContactEntry SentBack(FieldContactDto view) => new()
-    {
-        Kind = view.Kind, ReasonId = view.ReasonId, ContactedAt = view.ContactedAt, EndedAt = view.EndedAt, LocationId = view.LocationId,
-        LocationDetail = view.LocationDetail, LegalBasis = view.LegalBasis, Narrative = view.Narrative,
-        Persons = view.Persons.Select(p => new FieldContactPersonEntry
-        {
-            LineId = p.LineId, Role = p.Role, NameId = p.NameId, EstimatedAgeLow = p.EstimatedAgeLow, EstimatedAgeHigh = p.EstimatedAgeHigh,
-            DescriptionAtTime = p.DescriptionAtTime, VehicleNumber = p.VehicleNumber,
-        }).ToList(),
-        Vehicles = view.Vehicles.Select(v => new FieldContactVehicleEntry
-        {
-            LineId = v.LineId, VehicleId = v.VehicleId, PlateNumber = v.PlateNumber, PlateStateCode = v.PlateStateCode, Description = v.Description,
-            VehicleWithheld = v.VehicleWithheld,
-        }).ToList(),
-    };
 
     private async Task<Guid> OnReportAsync(
         Guid report, Guid vehicle, ReportVehicleFactsInput? facts = null, string role = "SuspectVehicle", string type = InvolvementOwnerTypes.Incident) =>
@@ -351,6 +336,7 @@ public sealed class VictimVehicleTests : FieldContactHarness
             case "role on a report whose NIBRS victim they are":
                 // A report that has them as its complainant, and as the victim in its NIBRS section only.
                 await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, elsewhere, held.Victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "ReportingParty")));
+                await Send(new AcquireIncidentLockCommand(elsewhere));
                 await Send(new SaveIncidentOffenseCommand(elsewhere, null, "240", new IncidentOffenseDetails { AttemptedCompleted = "C", LocationType = "18", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"] }));
                 await Send(new SaveIncidentVictimCommand(elsewhere, null, new IncidentVictimDetails { VictimType = "I", NameId = held.Victim, OffenseCodes = ["240"], Age = "36", Sex = "F", Race = "W" }));
                 await OnReportAsync(elsewhere, held.Vehicle, role: VehicleInvolvementRoles.VictimVehicle);

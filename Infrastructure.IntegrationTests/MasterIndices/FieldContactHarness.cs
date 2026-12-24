@@ -138,6 +138,24 @@ public abstract class FieldContactHarness : MasterIndexHarness
     /// <summary>The people on the contact as stored, in their order.</summary>
     protected async Task<List<FieldContactPerson>> PersonsAsync(Guid id) => (await StoredAsync(id)).Persons.OrderBy(p => p.Sequence).ToList();
 
+    /// <summary>What a form that loaded <paramref name="view"/> sends back: every line, and nothing the view did not show.</summary>
+    protected static FieldContactEntry SentBack(FieldContactDto view) => new()
+    {
+        Kind = view.Kind, ReasonId = view.ReasonId, ContactedAt = view.ContactedAt, EndedAt = view.EndedAt, LocationId = view.LocationId,
+        LocationDetail = view.LocationDetail, LegalBasis = view.LegalBasis, Narrative = view.Narrative,
+        Persons = view.Persons.Select(p => new FieldContactPersonEntry
+        {
+            LineId = p.LineId, Role = p.Role, NameId = p.NameId, EstimatedAgeLow = p.EstimatedAgeLow, EstimatedAgeHigh = p.EstimatedAgeHigh,
+            DescriptionAtTime = p.DescriptionAtTime, VehicleNumber = p.VehicleNumber,
+        }).ToList(),
+        Vehicles = view.Vehicles.Select(v => new FieldContactVehicleEntry
+        {
+            LineId = v.LineId, VehicleId = v.VehicleId, PlateNumber = v.PlateNumber, PlateStateCode = v.PlateStateCode, Description = v.Description,
+            VehicleWithheld = v.VehicleWithheld,
+        }).ToList(),
+        Actions = view.Actions.Select(a => new FieldContactActionInput(a.ActionId, a.Basis)).ToList(),
+    };
+
     /// <summary>The entry that says what the contact says now, its lines kept, as a form that loaded it sends it back.</summary>
     protected async Task<FieldContactEntry> AsItIsAsync(Guid id)
     {

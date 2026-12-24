@@ -225,7 +225,8 @@ internal static class FieldContactPseudonyms
         ];
         return texts.Any(screen.MatchesText)
             || contact.Persons.Any(p => ShownAs(screen, p) is { Hide: true }
-                || screen.HidesAddress(null, p.Snapshot?.Address) || screen.HidesPhone(p.Snapshot?.Phone))
+                // As the copy is shown (GetReportPersonsHandler.Screen): an address that is not the victim's may be shown in part.
+                || !string.Equals(screen.Address(p.Snapshot?.Address), p.Snapshot?.Address, StringComparison.Ordinal) || screen.HidesPhone(p.Snapshot?.Phone))
             || contact.Vehicles.Any(v => HidesVehicle(screen, contact.Persons, v));
     }
 

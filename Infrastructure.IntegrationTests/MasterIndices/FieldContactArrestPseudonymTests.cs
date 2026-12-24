@@ -289,13 +289,7 @@ public sealed class FieldContactArrestPseudonymTests : FieldContactHarness
         Assert.DoesNotContain("A.B.", JsonSerializer.Serialize(view));
 
         // Nor by what refuses a save: another record for someone, another plate, a text of theirs changed, their line left out, somebody moved.
-        var entry = await AsItIsAsync(held.Contact);
-        var shown = entry with
-        {
-            Narrative = view.Narrative,
-            Persons = [entry.Persons[0] with { NameId = null }, entry.Persons[1]],
-            Vehicles = [entry.Vehicles[0] with { VehicleId = null, PlateNumber = null, PlateStateCode = null, Description = view.Vehicles[0].Description }],
-        };
+        var shown = SentBack(view);
         var messages = new List<string> { refused.Message };
         foreach (var (field, sent) in new[]
                  {
@@ -375,15 +369,16 @@ public sealed class FieldContactArrestPseudonymTests : FieldContactHarness
     [InlineData("vehicle")]
     [InlineData("text")]
     [InlineData("phone")]
+    [InlineData("address")]
     [InlineData(null)]
     public async Task Any_one_thing_of_the_victims_on_the_contact_keeps_the_arrest_there_and_nothing_does_not(string? what)
     {
         var held = await CaseAsync();
-        var housemate = await CreateNameAsync("Quarles", "Drew", dob: new DateTime(1979, 9, 9), phone: "9725550144");
+        var housemate = await CreateNameAsync("Quarles", "Drew", dob: new DateTime(1979, 9, 9), phone: what == "phone" ? "9725550144" : null);
         var entry = await EntryAsync(FieldContactKind.Consensual, null, what switch
         {
             "person" => Named(held.Victim),
-            "phone" => Named(housemate),
+            "phone" or "address" => Named(housemate),
             _ => Named(held.Other),
         });
         var contact = await CreateAsync(entry with
@@ -391,6 +386,14 @@ public sealed class FieldContactArrestPseudonymTests : FieldContactHarness
             Narrative = what == "text" ? "Asked after Alma Pseudovictim" : "Nothing to report",
             Vehicles = what == "vehicle" ? [new() { VehicleId = held.Vehicle }] : [],
         });
+        if (what == "address")
+            await using (var db = CreateDb())
+            {
+                // Not the victim's address: one whose words name them, which is shown in part.
+                var line = Assert.Single((await db.FieldContacts.SingleAsync(c => c.Id == contact.Id)).Persons);
+                db.Entry(line).Reference(p => p.Snapshot).TargetEntry!.Property(nameof(FieldContactPerson.Snapshot.Address)).CurrentValue = "c/o Alma Pseudovictim, 900 Elm St";
+                await db.SaveChangesAsync();
+            }
         var arrest = await ArrestAsync(held.Other);
         await PutOnAsync(arrest, held.Incident);
         await LinkAsync(contact.Id, InvolvementOwnerTypes.Arrest, arrest);
