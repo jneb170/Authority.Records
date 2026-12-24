@@ -196,6 +196,40 @@ public sealed class RoleAssignmentApiTests(ApiTestHost host) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task An_administrator_by_dates_takes_over_no_administrators_account_and_helps_everybody_else()
+    {
+        // Or two weeks would last: a permanent administrator's account, its password and app reset, gives any role for good.
+        var agency = await AgencyAsync("Takeover Assignment Police");
+        var today = await host.AgencyTodayAsync(agency);
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var actingAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        await GivenAsync(admin, actingAccount, Give(RoleNames.Admin, today, today.AddDays(14), confirm: true));
+        using var acting = await host.SignedInAsync(actingAccount);
+        var other = await host.CreateUserAsync(RoleNames.Admin, agency);
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        object Saved(bool isActive, string? email = null) => new
+        {
+            firstName = "Saved", lastName = "Tester", email = email ?? other.Email, isActive, primaryAgencyId = agency,
+            roles = new[] { RoleNames.Admin }, agencyIds = Array.Empty<Guid>(),
+        };
+
+        Assert.Equal(UserRoleAssignmentRule.AccountTakeover, await DetailAsync(
+            await acting.PostAsync($"/api/v1/users/{other.UserId}/password-reset"), HttpStatusCode.Forbidden));
+        Assert.Equal(UserRoleAssignmentRule.AccountTakeover, await DetailAsync(
+            await acting.PostAsync($"/api/v1/users/{other.UserId}/mfa-reset"), HttpStatusCode.Forbidden));
+        Assert.Equal(UserRoleAssignmentRule.AccountTakeover, await DetailAsync(
+            await acting.PutAsync($"/api/v1/users/{other.UserId}", Saved(true, $"mine-{Guid.NewGuid():N}@api-tests.example")), HttpStatusCode.Forbidden));
+        // Their account may be stopped, which gives nobody anything, but not given back.
+        Assert.Equal(HttpStatusCode.NoContent, (await acting.PutAsync($"/api/v1/users/{other.UserId}", Saved(false))).StatusCode);
+        Assert.Equal(UserRoleAssignmentRule.HoldsMoreReactivated, await DetailAsync(
+            await acting.PutAsync($"/api/v1/users/{other.UserId}", Saved(true)), HttpStatusCode.Forbidden));
+
+        Assert.Equal(HttpStatusCode.OK, (await acting.PostAsync($"/api/v1/users/{officer.UserId}/password-reset")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{other.UserId}", Saved(true))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/users/{other.UserId}/password-reset")).StatusCode);
+    }
+
+    [Fact]
     public async Task A_role_is_ended_revoked_or_cancelled_only_by_whoever_holds_what_the_person_holds_there()
     {
         // The owner's ruling of 13 December, about 16:09, Q2 (#706).

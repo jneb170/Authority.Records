@@ -84,7 +84,7 @@ public sealed class UserRoleAssignment(
         // A role taken away is held to Q2's comparison over every role the user holds now, in every agency they belong to now
         // (a role is global, so it stops acting in each): one the caller does not reach, or where the user's roles grant what
         // the caller's do not, refuses it, restricted access aside (D27) as for a deactivation.
-        if (remove.Count > 0 && UserRoleAssignmentRule.RefusesAccountTakeover(roles, organization, caller, reach, user))
+        if (remove.Count > 0 && UserRoleAssignmentRule.HoldsMoreThanCaller(roles, organization, caller, reach, user))
             Refuse(UserRoleAssignmentRule.HoldsMoreCode, UserRoleAssignmentRule.HoldsMoreRoleTakenAway);
 
         // The agency's separation rules (PR 7c): restricted access the caller does not hold is refused where the agency
@@ -113,16 +113,27 @@ public sealed class UserRoleAssignment(
     }
 
     /// <summary>
-    /// Refuses deactivating, deleting or reactivating <paramref name="user"/> with <paramref name="message"/> when their roles
-    /// grant more than the caller holds in their agencies (the owner's ruling of 13 December, Q2, #702, and for a reactivation
-    /// the ruling of about 14:29, #705): the comparison of the account-takeover rule, restricted access aside as there (D27),
-    /// so an administrator who does not hold restricted access can still end a records clerk's account.
+    /// Refuses deactivating or deleting <paramref name="user"/> with <paramref name="message"/> when their roles grant more than
+    /// the caller holds in their agencies (the owner's ruling of 13 December, Q2, #702), restricted access aside as in the
+    /// account-takeover rule (D27), so an administrator who does not hold restricted access can still end a records clerk's account.
     /// </summary>
     public async Task ThrowIfHoldsMoreAsync(UserRoleAccount user, string message, CancellationToken cancellationToken)
     {
         var (caller, reach) = await CallerAsync(cancellationToken);
-        if (UserRoleAssignmentRule.RefusesAccountTakeover(roles, organization, caller, reach, user))
+        if (UserRoleAssignmentRule.HoldsMoreThanCaller(roles, organization, caller, reach, user))
             Refuse(UserRoleAssignmentRule.HoldsMoreCode, message);
+    }
+
+    /// <summary>
+    /// Refuses reactivating <paramref name="user"/> as resetting their sign-in is (the owner's ruling of 13 December, about 14:29,
+    /// #705): it gives back everything their roles grant, so somebody who holds that only until a date does not give it back
+    /// to an administrator.
+    /// </summary>
+    public async Task ThrowIfReactivatesMoreAsync(UserRoleAccount user, CancellationToken cancellationToken)
+    {
+        var (caller, reach) = await CallerAsync(cancellationToken);
+        if (UserRoleAssignmentRule.RefusesAccountTakeover(roles, organization, caller, reach, user))
+            Refuse(UserRoleAssignmentRule.HoldsMoreCode, UserRoleAssignmentRule.HoldsMoreReactivated);
     }
 
     /// <summary>

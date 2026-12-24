@@ -90,7 +90,7 @@ public sealed class UpdateUserAccountHandler(
         {
             // Nor reactivated when their roles grant more (the owner's ruling of 13 December, about 14:29, #705): it would give
             // back everything those roles grant.
-            await assignment.ThrowIfHoldsMoreAsync(account, UserRoleAssignmentRule.HoldsMoreReactivated, cancellationToken);
+            await assignment.ThrowIfReactivatesMoreAsync(account, cancellationToken);
         }
 
         // The agencies the save takes the user out of, where every role they hold stops acting and one assigned to them ends (1.3R,

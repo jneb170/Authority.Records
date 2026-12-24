@@ -92,6 +92,42 @@ public sealed class DatedRolesTests
             [(Reaches.Wide, North)], _ => new RoleDays(Today, null), inOneAgency: true));
     }
 
+    [Fact]
+    public void An_administrators_account_is_not_taken_over_by_somebody_who_holds_as_much_only_until_a_date()
+    {
+        var f = new UserAdministrationFakes(Caller);
+        f.Days.Today = Today;
+        foreach (var role in new[] { RoleNames.Officer, RoleNames.Admin, Desk })
+            f.Permissions.Set(North, role, role switch
+            {
+                RoleNames.Admin => [Permissions.IncidentRead, Permissions.IncidentApprove, Permissions.AdminUsers, Permissions.AdminRoles],
+                // Whoever changes a role can make themselves an administrator.
+                Desk => [Permissions.AdminRoles],
+                _ => [Permissions.IncidentRead, Permissions.IncidentApprove],
+            });
+        UserRoleAccount Target(string[] standing, params AssignedRole[] assignments) =>
+            f.Account(DatedRolesTests.Target, standing, [North]) with { Assignments = assignments };
+        bool TakenOver(UserRoleAccount caller, UserRoleAccount target) =>
+            !UserRoleAssignmentRule.RefusesAccountTakeover(f.Permissions, f.Days, caller, new HashSet<Guid> { North }, target);
+        bool ActedOn(UserRoleAccount caller, UserRoleAccount target) =>
+            !UserRoleAssignmentRule.HoldsMoreThanCaller(f.Permissions, f.Days, caller, new HashSet<Guid> { North }, target);
+
+        var acting = Account([], For(RoleNames.Admin, 0, 14));
+        var standing = Account([RoleNames.Admin]);
+        var forGood = Account([], For(RoleNames.Admin, -3));
+        // Two weeks as an administrator are enough to help everybody else, and to take an administrator's access away.
+        Assert.True(TakenOver(acting, Target([RoleNames.Officer])));
+        Assert.True(ActedOn(acting, Target([RoleNames.Admin])));
+        foreach (var administrator in new[] { Target([RoleNames.Admin]), Target([Desk]), Target([RoleNames.Officer], For(RoleNames.Admin, 30)) })
+        {
+            Assert.False(TakenOver(acting, administrator));
+            Assert.True(TakenOver(standing, administrator));
+            Assert.True(TakenOver(forGood, administrator));
+        }
+        // One whose own time is over is nobody's way to stay an administrator.
+        Assert.True(TakenOver(acting, Target([RoleNames.Officer], For(RoleNames.Admin, -30, -1))));
+    }
+
     // ---- Kept apart ----
 
     [Fact]

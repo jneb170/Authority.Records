@@ -18,9 +18,10 @@ namespace Modules.Records.Application.Roles;
 /// about 14:29, #705, which narrows D37's "removing a role is allowed"), and refused when it leaves an agency with no
 /// administrator (<see cref="LastAdministratorRule"/>);</item>
 /// <item>resetting a user's password or authenticator app, or changing their email, lets the caller act as them, so it is
-/// refused unless the caller could give them every role they hold (<see cref="RefusesAccountTakeover"/>); deactivating or
-/// deleting them is held to the same comparison (<see cref="HoldsMore"/>; the owner's ruling of 13 December, Q2), and so is
-/// reactivating them (<see cref="HoldsMoreReactivated"/>; the ruling of about 14:29);</item>
+/// refused unless the caller could give them every role they hold (<see cref="RefusesAccountTakeover"/>), and so is
+/// reactivating them (<see cref="HoldsMoreReactivated"/>; the owner's ruling of 13 December, about 14:29): for good, where they
+/// can give roles or change them. Deactivating or deleting them is held to the comparison of what the caller holds today
+/// (<see cref="HoldsMoreThanCaller"/>, <see cref="HoldsMore"/>; the ruling of 13 December, Q2);</item>
 /// <item>only the default agency roles can be given as standing roles, spelled exactly (<see cref="UnknownRoles"/>);</item>
 /// <item>a role is given for days (<see cref="RoleDays"/>; roadmap 1.3R PR 5b, R13): a standing role for good, an assignment for its
 /// own. What the assigner holds is what they hold on every one of those days, so somebody who holds a role for two weeks gives it
@@ -61,7 +62,7 @@ public static class UserRoleAssignmentRule
 
     /// <summary>
     /// Deactivating or deleting a user whose roles grant more than the caller holds in that user's agencies (the owner's
-    /// ruling of 13 December, Q2, #702): the comparison of <see cref="RefusesAccountTakeover"/>. Unlocking is not held to it.
+    /// ruling of 13 December, Q2, #702): the comparison of <see cref="HoldsMoreThanCaller"/>. Unlocking is not held to it.
     /// The code is also that of a role taken away from, or a reactivation of, such a user (the ruling of about 14:29, #705),
     /// each with its own message.
     /// </summary>
@@ -82,11 +83,11 @@ public static class UserRoleAssignmentRule
 
     /// <summary>
     /// Reactivating a user whose roles grant more than the caller holds in that user's agencies (the owner's ruling of 13
-    /// December, about 14:29, #705): <see cref="HoldsMoreCode"/>, the comparison of <see cref="HoldsMore"/>.
+    /// December, about 14:29, #705): <see cref="HoldsMoreCode"/>, the comparison of <see cref="RefusesAccountTakeover"/>.
     /// </summary>
     public const string HoldsMoreReactivated =
-        "This user's roles grant permissions you don't hold in their agencies, so you can't reactivate their account. "
-        + "Ask an administrator who holds them.";
+        "This user's roles grant permissions you don't hold in their agencies, or hold only until a date, so you can't reactivate "
+        + "their account. Ask an administrator who holds them.";
 
     /// <summary>
     /// Deleting the narrative templates of somebody who has left, when their roles grant more than the caller holds in their
@@ -115,8 +116,8 @@ public static class UserRoleAssignmentRule
 
     public const string AccountTakeoverCode = "AccountTakeover";
     public const string AccountTakeover =
-        "This user's roles grant permissions you don't hold in their agencies, so you can't reset their password or "
-        + "authenticator app or change their email. Ask an administrator who holds them.";
+        "This user's roles grant permissions you don't hold in their agencies, or hold only until a date, so you can't reset their "
+        + "password or authenticator app or change their email. Ask an administrator who holds them.";
 
     /// <summary>
     /// The agencies of <paramref name="caller"/> where the roles they hold there grant <c>admin.users</c> (as stored, before
@@ -216,11 +217,29 @@ public static class UserRoleAssignmentRule
     }
 
     /// <summary>
+    /// Whether <paramref name="target"/>'s roles grant more than the caller holds today in any of the target's agencies (Q2's
+    /// comparison): a retired role counts for what it keeps, and one assigned from a later day for what it will grant (roadmap
+    /// 1.3R, R13). So is an agency the caller does not reach. Asked before access is taken from somebody.
+    /// </summary>
+    /// <param name="organization">Today in each agency.</param>
+    public static bool HoldsMoreThanCaller(
+        IAgencyRolePermissions roles,
+        IUserOrganization organization,
+        UserRoleAccount? caller,
+        IReadOnlySet<Guid> callerAgencies,
+        UserRoleAccount target)
+    {
+        var (notIn, unheld) = Check(roles, caller, callerAgencies, HeldBy(target, organization), RoleDays.Today(organization));
+        return notIn.Count > 0 || unheld.Count > 0;
+    }
+
+    /// <summary>
     /// Whether resetting the sign-in of <paramref name="target"/> (their password, their authenticator app, or the email a
-    /// reset goes to) is refused: it would let the caller act as them, so it is a grant of everything the roles they hold in each
-    /// of their agencies grant there (D37), a retired role for what it keeps, and one assigned from a later day for what it will
-    /// grant (roadmap 1.3R, R13). Refused unless the caller reaches each of the user's agencies and their roles grant there today
-    /// every permission the user's roles grant there.
+    /// reset goes to), or reactivating their account, is refused: it would let the caller act as them, or give back what they
+    /// held, so it is a grant of everything the roles they hold in each of their agencies grant there (D37).
+    /// <see cref="HoldsMoreThanCaller"/>'s comparison; and where the target can give roles or change them, the caller must hold
+    /// what the target does for good (roadmap 1.3R, R13), or an administrator for two weeks could stay one by way of the
+    /// account of somebody who is one for good.
     /// </summary>
     /// <param name="organization">Today in each agency.</param>
     public static bool RefusesAccountTakeover(
@@ -230,7 +249,13 @@ public static class UserRoleAssignmentRule
         IReadOnlySet<Guid> callerAgencies,
         UserRoleAccount target)
     {
-        var (notIn, unheld) = Check(roles, caller, callerAgencies, HeldBy(target, organization), RoleDays.Today(organization));
+        var held = HeldBy(target, organization);
+        var givesAccessIn = held
+            .Where(h => roles.KeptGrantsFor(h.AgencyId, h.Role).Keys.Any(p => p is Permissions.AdminUsers or Permissions.AdminRoles))
+            .Select(h => h.AgencyId)
+            .ToHashSet();
+        var (today, forGood) = (RoleDays.Today(organization), RoleDays.ForGood(organization));
+        var (notIn, unheld) = Check(roles, caller, callerAgencies, held, agency => givesAccessIn.Contains(agency) ? forGood(agency) : today(agency));
         return notIn.Count > 0 || unheld.Count > 0;
     }
 

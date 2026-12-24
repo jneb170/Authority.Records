@@ -98,7 +98,8 @@ public static class UserApiEndpoints
                 + "a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more "
                 + "than you hold, or 403 DemoAccount for deactivating a demo account or changing its e-mail address or its roles while "
                 + "the demo runs. Deactivating is refused (403 forbidden) for your own account and for a user whose roles grant more "
-                + "than you hold in their agencies, and so is reactivating such a user. The roles are given and taken away as "
+                + "than you hold in their agencies, and so is reactivating such a user; reactivating somebody whose roles hold admin.users or "
+                + "admin.roles, or changing their e-mail, also needs what they grant held for good, not until a date. The roles are given and taken away as "
                 + "PUT /users/{id}/roles does, checked with the rest before anything "
                 + "is saved: 409 last-administrator when taking a role away or deactivating would leave one of the user's agencies "
                 + "with no administrator. A change of roles, agencies or active ends "
@@ -124,7 +125,8 @@ public static class UserApiEndpoints
             .WithDescription("The user is signed out everywhere and sets their own password at the next sign-in, within 7 days. "
                 + "temporaryPassword is in this answer only. 403 own-password-reset for your own account (change it on "
                 + "setPasswordPath, /account/set-password, which checks your current password); 403 DemoAccount for a demo account "
-                + "while the demo runs; 403 forbidden for a user whose roles grant more than you hold. 404 as for GET.");
+                + "while the demo runs; 403 forbidden for a user whose roles grant more than you hold (for good, not until a date, when "
+                + "they hold admin.users or admin.roles). 404 as for GET.");
 
         users.MapPost("/{id:guid}/unlock", async (Guid id, ISender sender, CancellationToken ct) =>
             {
@@ -142,7 +144,8 @@ public static class UserApiEndpoints
             .WithSummary("Turn off a user's authenticator app, for a lost or replaced phone")
             .WithDescription("Its key and recovery codes stop working and the user's sessions end; at the next sign-in they choose a "
                 + "new password and set up a new app. 403 own-authenticator-reset for your own account (reset it on mfaPath, "
-                + "/account/mfa, which checks your second factor); 403 forbidden for a user whose roles grant more than you hold, or "
+                + "/account/mfa, which checks your second factor); 403 forbidden for a user whose roles grant more than you hold (as "
+                + "for the password), or "
                 + "403 DemoAccount for a demo account while the demo runs. 404 as for GET.");
 
         users.MapGet("/{id:guid}/narrative-templates", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetUserNarrativeTemplatesQuery(id), ct))
