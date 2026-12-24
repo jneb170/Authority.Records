@@ -8,6 +8,10 @@
 **Depends on:** nothing unmerged
 **Collides with:** nothing in `web/src/features/release/` is in 4.13 or the other three; shared files: the [index](README.md#post-mvp-items-11-12-14-and-17)
 
+## Scope
+Six letters to a requester, printed and kept, with the statements the law requires. Not: fees (PR 2), sending anything.
+
+## Owner rulings
 The owner answered every question about this item on 24 December: [rulings](../rulings/3.4.md). No question is open.
 
 ## What master has
@@ -26,7 +30,7 @@ The request log, its dates under Government Code chapter 552, release copies, an
 Also: 552.302, a late request to the Attorney General or a missing notice to the requester makes the information presumed public. 552.301(e-1), a copy of the written comments goes to the requester by the 15th business day. 552.3031, the request to the Attorney General itself goes through that office's electronic system, with exceptions (fewer than 16 full-time employees, a county under 150,000, impractical, or hand delivered). Attorney General forms and handbook: **not read** (the site was not reachable); nothing here claims to be their form.
 
 ## Decided for the builder
-1. **Six letters**, those of the table, "in use or in storage" being a choice within "more time". PR 2 adds the cost statements.
+1. **Six letters**, one per row of the table. PR 2 adds the cost statements.
 2. **Wording:** the supplied Texas text is in code behind `StateProfile`. A letter is: the agency's heading and address; date; the requester; the request's number, its date, and a short line about what was asked; an opening the agency may edit; the **required statements**, printed from code with their facts filled in, shown but not editable; a closing the agency may edit; the name and title of who signs, with a blank line above. Where a required fact is missing (no hour, no determination named, no enclosure confirmed) the letter cannot be printed as final.
 3. **The agency's own opening and closing** per letter are kept in one table; empty means the supplied text. The screen says, until an administrator marks it, "Your attorney has not reviewed this wording", and names who marked it and when. Changing the text removes the mark. It does not stop a letter: the deadline is ten days.
 4. **A letter belongs to a request:** draft, then final, then sent; a draft or an unsent final can be thrown away with a reason, kept as a row. Making it final draws the PDF and stores it with its SHA-256 and output number, as issuing a release copy does. A final letter never changes; a mistake is a new letter.
@@ -48,7 +52,7 @@ Also: 552.302, a late request to the Attorney General or a missing notice to the
 ## Must hold
 - **Nothing withheld leaks through a letter.** No field of an incident is ever filled in. The page warns if the text holds a name of a person on an incident linked to the request whom a copy would withhold, by the check the release copy uses for free text, and the final step asks for a tick; it says no more than the reader may see.
 - **A sealed, expunged or nondisclosed record is never acknowledged.** The "nothing found" letter is the clerk's statement; the screen never suggests or refuses it because of a record the clerk may not see.
-- **Court orders:** letters, their text and PDFs are in `CourtOrderStoreCatalog`: what was sent, going with the request as release copies do, with the typed text among those the review reads.
+- **Court orders:** letters, their text and PDFs are in `CourtOrderStoreCatalog`: what was sent, going with the **request** only (as `ReleaseRequestEntries`): a letter names no report, so an incident's expunction does not take it along; its typed text is among those the text review reads.
 - Every date on a letter comes from `ReleaseDeadlinePolicy` and `PublicRecordsCalendar`, never worked out twice. The hour is a wall-clock time in the agency's zone.
 - Closing a request with a final letter not marked sent warns, and does not refuse.
 

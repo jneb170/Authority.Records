@@ -8,6 +8,10 @@
 **Depends on:** nothing unmerged
 **Collides with:** post-MVP 12, 14 and 17 only in the shared files named in the [index](README.md#post-mvp-items-11-12-14-and-17); 4.13 PR 6 and PRs 10 to 13 call `ChargePicker`: its props do not change here, so either order works
 
+## Scope
+Finding a charge by shorthand, statute or value, in the agency's own order, in the picker every record uses. Not: loading charges, bond or fines.
+
+## Owner rulings
 The owner answered every question about this item on 24 December: [rulings](../rulings/charge-search.md). No question is open.
 
 ## What master has
@@ -22,7 +26,7 @@ One search serves every picker (offenses, arrest lines, citations, filings, warr
    - **Then the charges the agency moved up**, in its order, on the Charges screen. Nothing asks for it: the setup page's line about charges says it can be done, and skipping it is fine.
    - **Then the supplied starting order:** the Texas list's common codes (the value ladders and the first row of each shorthand), our judgment of what patrol charges most and not a statistic. Outside Texas there is none. These two also decide between charges on the same step of use.
 
-   **It moves gradually and never between two searches:** the 12 months are whole days ending yesterday in the agency's zone, worked out once per agency per day (kept in memory until its next day, by the first search that needs it), so every officer sees the same order all day and a restart gives the same one. A step takes a doubling to cross, so two charges used about as often do not swap back and forth.
+   **It moves gradually and never between two searches:** the 12 months are whole days ending yesterday in the agency's zone, worked out once per agency per day (kept in memory until its next day, by the first search that needs it), so officers see the same order all day. A restart or a second instance works it out afresh, and may differ by what was entered since about earlier days: accepted, no stored snapshot. Charges on one step never swap on their numbers; one near the edge of a step may change place, at most once a day.
 
    Use is counted from the agency's own incident, arrest and citation charge links, by DPS code, else by statute and name, **never by row id** (a new state list closes rows and adds others), and dated by the **record's** date (arrested, issued, occurred), **never by `LinkedAtUtc`**: that is the moment of saving, so an import would make ten years of old charges look like this year's. The numbers are never returned.
    *A new agency's old records:* **no import carries charges today.** The only ones are the DPS list (the catalog itself), and the dispatch import; the legacy import is specified, not built (`Documents/specs/3.2-legacy-import.md`, its PR 6). When it is, a charge it matches to the catalog is an ordinary link and counts, if its record is of the last 12 months; one it cannot match ("Legacy charge, see original") never counts, so its row must not either.
@@ -90,14 +94,14 @@ Both sections grade some cases without regard to value (a firearm, from a person
 
 ## Tests
 - `ChargeRankingTests` (new, pure): every row of the table above against the real DPS list and the seed together (a test, not a claim: a code this packet has wrong fails here); "31.03" without 31.035; "TC 545.351" and "545.352"; the ladder at $99.99, $100, $749.99, $750, $2,499.99, $2,500, $30,000, $150,000, $300,000; "theft 450" with a comma, a dollar sign and cents; a bare "450".
-- `Infrastructure.IntegrationTests/Charges/`: an agency with no records gets the starting order; a moved-up charge above it; 9 uses change nothing and 10 do; 41 against 38 changes nothing and 80 does; a record saved at noon does not move the list until the next day; two instances agree; use survives a new list version; an old arrest linked today does not count; another agency's use and rows never count; a non-Texas agency; a switched-off and a replaced shorthand; the citation picker; an old offense date. `ChargeSearchOrderTests.cs` and `ChargeSearchPatternTests.cs` pass, changed only where decision 2 or 3 says so.
+- `Infrastructure.IntegrationTests/Charges/`: an agency with no records gets the starting order; a moved-up charge above it; 9 uses change nothing and 10 do; 45 against 41 changes nothing (one step), 41 against 39 and 80 against 45 do; a record saved at noon does not move the list until the next day; use survives a new list version; an old arrest linked today does not count; another agency's use and rows never count; a non-Texas agency; a switched-off and a replaced shorthand; the citation picker; an old offense date. `ChargeSearchOrderTests.cs` and `ChargeSearchPatternTests.cs` pass, changed only where decision 2 or 3 says so.
 - `Modules.Records.UI.Tests/Api/ChargeAdminApiTests.cs`, `web/src/components/ChargePicker.test.tsx`, `web/e2e/charges.spec.ts`.
 
 ## Migration
 One records migration: `ChargeSearchEntries`. No change to `Charges`.
 
 ## Not in this PR
-Loading the 22 Class C seed rows for a real agency (today only the demo loads `Documents/charges.tx.json`): until that exists, PI, speeding, MIP, DWLI and the under-$100 rows find nothing unless the agency adds those charges. Tell the owner in the final report. Defaults for bond or fines. Any AI.
+Loading the seed's 33 Class C rows for a real agency (today only the demo loads `Documents/charges.tx.json`): until that exists, PI, speeding, MIP, DWLI and the under-$100 rows find nothing unless the agency adds those charges. Tell the owner in the final report. Defaults for bond or fines. Any AI.
 
 ## Also update
 Strike item 11 in the queue note; delete this packet and its index row.

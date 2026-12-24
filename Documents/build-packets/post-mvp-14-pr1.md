@@ -6,17 +6,21 @@
 **Review:** up to three rounds: round 1 Opus 5.6 `xhigh`, one round not on Opus; one reads only who sees and does what
 **Size:** M, one PR
 **Depends on:** nothing unmerged
-**Collides with:** `web/src/features/incidents/IncidentScreen.tsx` and `StateBanners.tsx`: 4.13 PR 1 (#974) puts an approved review box below the header and PR 4 lays the page out for reading: build on `master` as it is that day; `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs`: 1.3R PR 5c (#975), 1.17 PR 6 (#976). The rest: the [index](README.md#post-mvp-items-11-12-14-and-17)
+**Collides with:** `web/src/features/incidents/IncidentScreen.tsx` and `StateBanners.tsx`: 4.13 PR 1 (#974) puts an approved review box below the header and PR 4 lays the page out for reading: build on `master` as it is that day; 1.17 PR 6a (#976): `SettingsCatalog.cs`, `CourtOrderStoreCatalog.cs`, the records snapshot and `v1.json`. The rest: the [index](README.md#post-mvp-items-11-12-14-and-17)
 
+## Scope
+Records' own check of an approved incident report, and sending it back to the officer, off until an agency turns it on.
+
+## Owner rulings
 The owner answered every question about this item on 24 December: [rulings](../rulings/records-review.md). No question is open.
 
 ## What master has
 Officer writes, supervisor approves or returns (1.1), an approved report is fixed: a change needs an amendment with a reason, an addition is a supplement with its own approval. Records can amend, fix a NIBRS answer and correct a number. Not built: any step, list or mark for Records' own check after approval, and any way back to the officer that keeps the report approved.
 
 ## Decided for the builder
-1. **Setting `RecordsReviewFrom`:** a date, empty by default, which is off. Reports approved from that day (in the agency's zone) are listed; switching it on fills in today, and an agency that wants a few older ones may type an earlier day, which the description says. A date held as `ReportPeriodAnchorDate` is. Agency layer. With approval of incident reports off (`ReportApprovalRequired`), nothing is ever approved, so nothing is listed: the setting says so.
+1. **Setting `RecordsReviewFrom`:** a date, empty by default, which is off. Reports approved from that day (in the agency's zone) are listed; switching it on fills in today, and a day before today is refused: older reports are never listed. Switched off and on again, it starts from that day. A date held as `ReportPeriodAnchorDate` is. Agency layer. With approval of incident reports off (`ReportApprovalRequired`), nothing is ever approved, so nothing is listed: the setting says so.
 2. **A row beside the report, never a state of it.** `IncidentRecordsCheck`: incident, outcome (`Checked`, `SentBack`, `Answered`), by, at, note, and *basis*: how far the report's changes went when the person looked. Rows are added, never changed. The report's review state, lock, version, amendments and contributors do not move; the save-time freeze exempts this type by name.
-3. **The list is worked out, not stored.** A report is due when it is approved, open or closed (not a draft, archived, void or deleted), approved since the date, and its latest change is newer than the basis of its last row. A change is: an approval; a supplement approved, or added where supplements need no approval; an amendment that ended after changing something. A report being amended now is listed when that ends. So a supplement next month brings the report back, and the page says what is new since the last check.
+3. **The list is worked out, not stored.** A report is due when it is approved, open or closed (not a draft, archived, void or deleted), approved since the date, and its latest change is newer than the basis of its last row. A change is: an approval; a supplement approved, or, where supplements need no approval, added or its text changed later (the narrative's own last change); a change saved in an amendment. **Not "an amendment that ended":** `EndedAtUtc` stays null when a lock lapses and nobody takes the report again, and the same person may go on in that amendment days later. So `IncidentAmendment` gets a nullable `LastChangedAtUtc`, set by `NoteAmendmentChange` at every change (where null, `EndedAtUtc`, else `FirstChangedAtUtc`). While somebody holds a live lock under an amendment the report is not listed and cannot be checked. So a supplement next month brings the report back, and the page says what is new since the last check.
 4. **"Records checked"** needs no note. The screen sends the basis it showed; if something newer is on the report, the save is refused with `records-review.changed` and the page is read again.
 5. **"Send back for a correction"** needs a note (2,000). The report stays approved. It leaves Records' list, stands in "With the officer" there, and shows on the Home page of its reporting officer, its creator and whoever submitted it (the people `ReturnedReports` names), with the note. It comes back to Records by itself when a change of decision 3 is made, or when the officer answers "Nothing to change" or "Fixed" with a few words. A closed report is fixed by a supplement or a reopening, as today: the page says which. Records may take a request back by checking the report.
 6. **Records can still fix it themselves,** as today, by an amendment. The change brings the report back to the list, and the same person may then check it.
@@ -59,14 +63,14 @@ Officer writes, supervisor approves or returns (1.1), an approved report is fixe
 - `HomeScreen.tsx`, `IncidentScreen.tsx`, the incidents' routes, the navigation entry (then `npm run menu` in `web/`), the mark on the NIBRS queue and the release copy page
 
 ## Tests
-- `Infrastructure.IntegrationTests/Review/IncidentRecordsCheckFlowTests.cs` (new): each way a report becomes due, once each, and does not (approved the day before; draft; void; amendment that changed nothing); checked, then a supplement; sent back, then an amendment, a supplement, an answer; a change between reading and checking; writer, submitter, approver, self-approval agency; Records amends and then checks; the setting off, on, moved; approval turned off.
+- `Infrastructure.IntegrationTests/Review/IncidentRecordsCheckFlowTests.cs` (new): each way a report becomes due, once each, and does not (approved the day before; draft; void; amendment that changed nothing); an amendment whose lock lapsed with the page closed, and one continued after a check; checked, then a supplement; sent back, then an amendment, a supplement, an answer; a change between reading and checking; writer, submitter, approver, self-approval agency; Records amends and then checks; the setting off, on, off and on again, a past day refused; approval turned off.
 - The same list for: another agency, a unit scope, a restricted report, a sealed one, a report with a pseudonym in the note.
 - The report's version, review state and lock are the same before and after all three commands. A submission file and a release copy are the same with and without a check.
 - Migration, freeze coverage, court order catalog, role baseline and pending default suites; `Modules.Records.UI.Tests/Api/IncidentReviewApiTests.cs`; `web/e2e/incident-review.spec.ts`, `web/e2e/home.spec.ts`; entries in `scripts/demo-browser/a11y.js`.
 - The list with 100,000 approved reports answers in under half a second on PostgreSQL (`EXPLAIN` in the PR).
 
 ## Migration
-One records migration: `IncidentRecordsChecks`. No row for old reports. The demo keeps the setting off.
+One records migration: `IncidentRecordsChecks`, and `LastChangedAtUtc` (nullable) on `IncidentAmendments`. No row for old reports. The demo keeps the setting off.
 
 ## Not in this PR
 "Records work" on Home (queue item S1) waits for this and item 15. Checking arrests, citations or attachments. Measuring people by corrections.

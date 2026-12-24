@@ -8,6 +8,10 @@
 **Depends on:** nothing unmerged
 **Collides with:** `web/src/components/NarrativesSection.tsx`: 4.13 PR 4 (narratives as reading text) and PR 6 (editing); whichever comes second re-applies its lines. 1.12 PR 6 changes `ArrestScreen.tsx` and `IncidentScreen.tsx`, not the section. The rest: the [index](README.md#post-mvp-items-11-12-14-and-17)
 
+## Scope
+A kind on each narrative and the author on screen. Not: the affidavit (PR 2), signatures (PR 3).
+
+## Owner rulings
 The owner answered every question about this item on 24 December: [rulings](../rulings/narrative-kinds.md). No question is open.
 
 ## What master has
@@ -18,7 +22,7 @@ The incident and arrest prints already name each narrative's author. The screen 
 2. **Nullable, never guessed.** A narrative written before this shows no kind, and nobody is asked for one. No backfill, no reading of titles. A new one starts as "Report" on an incident and "Arrest narrative" on an arrest while those items are on, and as nothing on a citation or where they are off; the writer can change or clear it.
 3. A **supplement** may have a kind too and stays a supplement: badge "Supplement", then the kind.
 4. Kind is content: changing it needs the narrative's lock, is refused under review or after approval like its title (`ArrestReviewFreeze`, `IncidentReviewFreeze`), makes the editor a contributor and is a named change in history ("Kind: Report to Statement").
-5. A template may name a kind; using it fills an empty kind and never replaces one.
+5. A template may name a kind, **by the item's `Value`, never its id**: a region's template serves many agencies, and each has its own items. Using it fills an empty kind with this agency's active item of that value, never replaces one, and does nothing where the agency has none. A region's, role's and person's templates are rows of another table (`LayerNarrativeTemplate`), so both tables get the column.
 6. **Author on screen:** "Written by R. Morales (4127), 24 Dec 2026 14:05" and, where another person changed it last, "changed by …". The name as the prints read it today and the badge from the person's current assignment, as `OfficersOfRecordWriter` reads it. A person no longer in the agency still shows by name; with none on file, "Unknown". A narrative the engine or an import made says so, as other places word it.
 7. On prints and in filing packets the kind replaces the word "Narrative" in the heading ("Statement: …"); "Supplement" stays first. **Release copies stay as they are** ("Narrative 1"): a kind chosen from an agency's own list could say something about a person.
 
@@ -39,8 +43,8 @@ The incident and arrest prints already name each narrative's author. The screen 
 **Change**
 - `Narrative`, `NarrativeDto`, `Modules.Records.Application/Narratives/Commands/CreateNarrative/`, `Modules.Records.Application/Narratives/Commands/UpdateNarrativeContent/`, the two queries, `Modules.Records.Application/Narratives/DomainEventHandlers/` (the read model's writer)
 - `Shared.Infrastructure/Persistence/Configurations/NarrativeConfiguration.cs` and the read model's configuration beside it
-- `Modules.Records.Domain/Common/PicklistTypes.cs`, `PicklistDefaults.cs`, `Modules.Records.Application/Picklists/PicklistAdminMetadata.cs`, and the item's "in use" check, so an item on a narrative is switched off, not removed
-- the narrative templates' requests, `Modules.Records.Application/Narratives/Templates/`
+- `Modules.Records.Domain/Common/PicklistTypes.cs`, `PicklistDefaults.cs`, `Modules.Records.Application/Picklists/PicklistAdminMetadata.cs` (items are switched off, never removed, so there is no "in use" check; a narrative keeps showing an item that is off)
+- `NarrativeTemplate` and `LayerNarrativeTemplate`, their configurations and requests, `Modules.Records.Application/Narratives/Templates/`
 - the incident and arrest prints and `Modules.Records.Application/Cases/Filing/FilingPacketBuilder.cs` (headings; a stored packet is not rewritten, and its fingerprint must not change for a narrative with no kind)
 - `Modules.Records.UI/Api/NarrativeApiEndpoints.cs`, the three owners' "add a narrative" routes, `ApiContracts.cs`, `web/openapi/v1.json` (regenerated)
 - `NarrativesSection.tsx` and the narrative templates' screens
