@@ -326,6 +326,7 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
         var (used, held) = (await SendsAsync(key, good), await SendsAsync(key, """{"record":"Arrest:5d2c9a1077f44a0e9b432f1f6b1e0c33","as-of":"2026-12-01T23:05:00-06:00","status":"gone home"}"""));
         Assert.Equal(HttpStatusCode.Forbidden, (await host.HandInAsync(key, Json("{}"), path: "/api/v1/systems/messages/arrest-for-booking")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.CallAsync($"/api/v1/systems/messages/{Guid.NewGuid()}", key, host.NextAddress())).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.HandInAsync(key, Json(""), path: custody)).StatusCode);
 
         // A dispatch system's are about nothing of ours, refused ones too.
         var dispatch = await host.DispatchAsync(admin);
@@ -346,11 +347,16 @@ public sealed class SystemsMessageTests(SystemsMessageHost host) : IClassFixture
                 await host.ProcessInterfaceMessagesAsync();
             var (all, some) = (await LogAsync(told), await LogAsync(admin));
             Assert.Superset(new HashSet<Guid> { tested, used, held, call }, all.Select(r => r.Record).ToHashSet());
-            Assert.Equal(2, all.Count(r => r.Session == IdOf(key) && r.Outcome != AuditOutcomes.Succeeded));
+            // Refused: a type it does not take, a message that is not there, and a custody status with nothing in it.
+            Assert.Equal(3, all.Count(r => r.Session == IdOf(key) && r.Outcome != AuditOutcomes.Succeeded));
 
-            var ofJail = some.Where(r => r.Session == IdOf(key) && r.Category != AuditCategories.Authentication).Select(r => r.Record).ToList();
-            Assert.Equal(read ? [held] : [], ofJail); // what waits for a person is told to all, as on the messages page
-            var kept = all.Where(r => r.Record == used || (r.Session == IdOf(key) && r.Category != AuditCategories.Authentication && !(read && r.Record == held))).ToList();
+            var ofJail = some.Where(r => r.Session == IdOf(key) && r.Category != AuditCategories.Authentication).ToList();
+            // What waits for a person is told to all, as on the messages page.
+            Assert.Equal(read ? [held] : [], ofJail.Where(r => r.Outcome == AuditOutcomes.Succeeded).Select(r => r.Record));
+            // And what may say that its key is misused, which counts no arrest; not that a custody status was refused.
+            Assert.Equal([AuditOutcomes.NotFound, AuditOutcomes.Rejected], ofJail.Select(r => r.Outcome).Where(o => o != AuditOutcomes.Succeeded).Order());
+            var kept = all.Where(r => r.Session == IdOf(key) && r.Category != AuditCategories.Authentication && ofJail.All(told => told.Id != r.Id)).ToList();
+            Assert.Equal(read ? 2 : 3, kept.Count);
             Assert.Equal(all.Except(kept).Order(), some.Order());
             Assert.Contains(some, r => r.Session == IdOf(key) && r.Category == AuditCategories.Authentication); // that the key works
             Assert.Contains(some, r => r.Record == tested);

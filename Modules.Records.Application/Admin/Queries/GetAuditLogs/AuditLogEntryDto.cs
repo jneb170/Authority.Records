@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// PR 4c): its time, user, record type, action and number are shown; its message, payload and link are withheld. True as well
 /// when it is a search that found, beside the record it is filed under, one whose details the reader is not shown: its message
 /// and payload are withheld, and the number and link of the record it is filed under stay; and, the same way, when it says who may open a
-/// marked record that the reader opens only by a place on its access list.</param>
+/// marked record that the reader opens only by what others gave them (a place on its access list, its case or a task on the case).</param>
 /// <param name="VictimPseudonymWithheld">True when the row is tied to an incident with a victim pseudonym in force whose
 /// victim's name the reader may not see (roadmap 1.27 PR 3): its message and payload are withheld; its number and link stay.</param>
 /// <param name="NameDetailsWithheld">True when the row is about a name record, a file, photo, merge, possible duplicate or

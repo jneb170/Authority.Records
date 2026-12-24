@@ -20,9 +20,9 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// To them these rows are left out (<see cref="WithoutThoseOfTheirRecordsAsync"/>), not shown with something blanked: who and when are what is
 /// kept back, and a row found by its user, its time or its action would tell both. Everybody else keeps reading who marked which record and when
 /// (the rule of the log's readers, D17), so that somebody can look into who closes records; what such a row says is withheld from them
-/// while the record is closed to them, as every row about it is. Somebody who opens the record only by a place on its list is among them:
-/// whoever marks a record writes its list, so a place on it takes no row from a reader of the log. What the rows say is withheld from them as
-/// well (<see cref="OpenByTheListAloneAsync"/>).
+/// while the record is closed to them, as every row about it is. Somebody who opens the record only by what others gave them is among them, a
+/// place on its list, its case or a task on the case: whoever marks a record can give each of these, so none takes a row from a reader of
+/// the log. What the rows say is withheld from them as well (<see cref="OpenedByOthersAsync"/>).
 /// </remarks>
 internal static class AuditLogRestrictionRows
 {
@@ -43,7 +43,8 @@ internal static class AuditLogRestrictionRows
 
     /// <summary>
     /// The requests about who may open a record. One that changed something is told by its change rows; one refused, or that changed nothing, and
-    /// each opening of the dialog the marks are applied in, have a row of their own, which names the request.
+    /// each opening of the dialog the marks are applied in, have a row of their own, which names the request. Not the dialog's list of whom to choose
+    /// from (<see cref="GetAccessListChoicesQuery"/>), whose row names no record, nor the read of the marks that every visit to a record makes.
     /// </summary>
     private static readonly string[] Requests =
     [
@@ -56,7 +57,7 @@ internal static class AuditLogRestrictionRows
     /// </summary>
     private static readonly string[] OfMarkedAlone = [IRestrictedRecordAccessLog.Opened, IRestrictedRecordAccessLog.Refused];
 
-    /// <summary>The text shown instead of such a row's own to somebody who opens the record, but only by a place on its list.</summary>
+    /// <summary>The text shown instead of such a row's own to somebody who opens the record, but only by what others gave them.</summary>
     public const string WithheldMessage = "Who may open this record is shown only to those whose role opens such records.";
 
     /// <summary>
@@ -123,11 +124,12 @@ internal static class AuditLogRestrictionRows
     }
 
     /// <summary>
-    /// Those of <paramref name="rows"/> about who may open a record that <paramref name="reader"/> opens only by a place on its list, their own or a
-    /// unit's, while it carries a mark their role does not open: they read who did it and when, as everybody who took no part in it does, and not
-    /// what it says. Not what they marked, lifted, asked or opened themselves. Who took part in the record is not given these rows at all.
+    /// Those of <paramref name="rows"/> about who may open a record that <paramref name="reader"/> opens only by what others gave them (a place on its
+    /// list, their own or a unit's, its case, a task on the case), while it carries a mark their role does not open: they read who did it and when, as
+    /// everybody who took no part in it does, and not what it says. Not what they marked, lifted, asked or opened themselves. Who took part in the
+    /// record is not given these rows at all.
     /// </summary>
-    public static async Task<HashSet<Guid>> OpenByTheListAloneAsync(
+    public static async Task<HashSet<Guid>> OpenedByOthersAsync(
         IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, RecordAccess reader, CancellationToken cancellationToken)
     {
         var (kinds, me) = (KindsClosedTo(reader), reader.UserId);
@@ -150,10 +152,10 @@ internal static class AuditLogRestrictionRows
         var ids = about.Values.SelectMany(records => records).Distinct().ToList();
         var units = reader.CoveringUnitIds.ToList();
         var theirs = TakenPartIn(db, me);
-        var listed = db.RecordAccessGrants.Where(g => g.UserId == me && g.Reason == RecordAccessReason.AccessList).Select(g => g.RecordId)
+        var opened = db.RecordAccessGrants.Where(g => g.UserId == me).Select(g => g.RecordId)
             .Union(db.RecordAccessListEntries.Where(l => l.UnitId != null && units.Contains(l.UnitId.Value)).Select(l => l.RecordId));
         var marked = await db.RestrictedRecords.AsNoTracking()
-            .Where(r => ids.Contains(r.RecordId) && (r.Restrictions & kinds) != 0 && listed.Contains(r.RecordId) && !theirs.Contains(r.RecordId))
+            .Where(r => ids.Contains(r.RecordId) && (r.Restrictions & kinds) != 0 && opened.Contains(r.RecordId) && !theirs.Contains(r.RecordId))
             .Select(r => new { r.RecordId, r.RecordType, Marks = r.Restrictions & kinds })
             .ToListAsync(cancellationToken);
         if (marked.Count == 0)
@@ -164,11 +166,15 @@ internal static class AuditLogRestrictionRows
     }
 
     /// <summary>
-    /// The records <paramref name="userId"/> has a part in: wrote, worked on, investigates, has a task on or answers for. Not those whose list
-    /// names them: whoever marks a record writes its list.
+    /// The records <paramref name="userId"/> took part in: wrote, worked on, or answers for as their officer, whom a mark can be about. Not those that
+    /// others opened to them, by the list, the case or a task on it: whoever marks a record could give them any of these, and they could end a task
+    /// themselves.
     /// </summary>
     private static IQueryable<Guid> TakenPartIn(IApplicationDbContext db, Guid userId) =>
-        db.RecordAccessGrants.Where(g => g.UserId == userId && g.Reason != RecordAccessReason.AccessList).Select(g => g.RecordId);
+        db.RecordAccessGrants
+            .Where(g => g.UserId == userId
+                        && (g.Reason == RecordAccessReason.Author || g.Reason == RecordAccessReason.Contributor || g.Reason == RecordAccessReason.OfficerOfRecord))
+            .Select(g => g.RecordId);
 
     /// <summary>The kinds of mark that <paramref name="reader"/> does not open agency-wide.</summary>
     private static int KindsClosedTo(RecordAccess reader) =>

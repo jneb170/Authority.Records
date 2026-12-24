@@ -223,6 +223,55 @@ public sealed class AuditLogOfMarkedRecordsTests : AuditLogOfRecordsHarness
         As(Commander, RoleNames.Command);
         await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, byTheirUnit ? [Commander, Listed] : [Commander, Listed, Reader], byTheirUnit ? [unit] : []));
 
+        await AssertReadsWhoAndWhenAsync(incidentId);
+
+        // Once the last mark is lifted they read all of it, as everybody with no part in it does.
+        As(Commander, RoleNames.Command);
+        await LiftAsync(incidentId, RestrictionCategories.Internal);
+        await LiftAsync(incidentId, RestrictionCategories.Sensitive);
+        Assert.Contains(await ReadAsync(Reader, RoleNames.Admin), r => r.EventType == "RecordRestrictionApplied" && r.Payload.Contains("Internal", StringComparison.Ordinal));
+    }
+
+    /// <summary>The case and a task on it are given by others too, who can be whoever marked the record: they take no row either.</summary>
+    [Theory]
+    [InlineData(RecordAccessReason.Investigator)]
+    [InlineData(RecordAccessReason.TaskAssignee)]
+    public async Task Who_is_only_given_the_case_or_a_task_on_it_reads_the_same(RecordAccessReason given)
+    {
+        var incidentId = await ReportAsync();
+        await MarkListAndLookAsync(incidentId);
+        await GiveAsync(incidentId, given);
+
+        await AssertReadsWhoAndWhenAsync(incidentId);
+    }
+
+    /// <summary>What somebody did to the record, or answers for, is a part in it: a mark can be about them.</summary>
+    [Theory]
+    [InlineData(RecordAccessReason.Contributor)]
+    [InlineData(RecordAccessReason.OfficerOfRecord)]
+    public async Task Who_worked_on_the_record_or_answers_for_it_is_told_nothing_whatever_else_they_were_given(RecordAccessReason part)
+    {
+        var incidentId = await ReportAsync();
+        await MarkListAndLookAsync(incidentId);
+        await GiveAsync(incidentId, RecordAccessReason.TaskAssignee);
+        await GiveAsync(incidentId, part);
+
+        var rows = await ReadAsync(Reader, RoleNames.Admin);
+        Assert.Contains(rows, r => r.AggregateId == incidentId);
+        Assert.DoesNotContain(rows, r => AboutAccess.Contains(r.EventType) && !IsOfAPart(r));
+        Assert.DoesNotContain(rows, r => r.UserId == Commander && r.AggregateId == incidentId);
+    }
+
+    private async Task GiveAsync(Guid incidentId, RecordAccessReason reason)
+    {
+        await using var db = CreateDb();
+        db.Set<RecordAccessGrant>().Add(new RecordAccessGrant(JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, incidentId, Reader, reason, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>The reader opens the record, and reads who marked and listed it and when, and not what those entries say.</summary>
+    private async Task AssertReadsWhoAndWhenAsync(Guid incidentId)
+    {
         var stored = (await StoredAsync(incidentId)).ToDictionary(r => r.Id);
         // They open the record, so every other row about it is as they always read it: a grant for a part, the report's own.
         bool SaysWho(AuditLogEntryDto r) => (AboutAccess.Contains(r.EventType) && !IsOfAPart(r)) || r.EventType == nameof(GetRecordRestrictionsQuery) || r.EventType == nameof(RestrictRecordCommand);
@@ -257,12 +306,6 @@ public sealed class AuditLogOfMarkedRecordsTests : AuditLogOfRecordsHarness
         Assert.NotNull(await Send(new GetIncidentByIdQuery(incidentId)));
         var own = Assert.Single(await ReadAsync(Reader, RoleNames.Admin), r => r.EventType == IRestrictedRecordAccessLog.Opened && r.UserId == Reader);
         Assert.Equal(((await StoredAsync(incidentId)).Single(r => r.Id == own.Id).Message, false), (own.Message, own.RecordRestricted));
-
-        // Once the last mark is lifted they read all of it, as everybody with no part in it does.
-        As(Commander, RoleNames.Command);
-        await LiftAsync(incidentId, RestrictionCategories.Internal);
-        await LiftAsync(incidentId, RestrictionCategories.Sensitive);
-        Assert.Contains(await ReadAsync(Reader, RoleNames.Admin), r => r.EventType == "RecordRestrictionApplied" && r.Payload.Contains("Internal", StringComparison.Ordinal));
     }
 
     [Fact]

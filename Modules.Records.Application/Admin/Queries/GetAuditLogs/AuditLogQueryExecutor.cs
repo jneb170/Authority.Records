@@ -162,8 +162,8 @@ internal static class AuditLogQueryExecutor
     /// (<see cref="FilteredByOneOf"/>). Never for what the reader asked for themselves (<see cref="AskedBy"/>).</param>
     /// <param name="FoundWithheld">It is a search that found, beside the record it is filed under, one a row about which would have its text
     /// withheld (<see cref="FindsAsync"/>).</param>
-    /// <param name="WhoMayOpen">It says who may open a marked record that the reader opens by a place on its list alone
-    /// (<see cref="AuditLogRestrictionRows.OpenByTheListAloneAsync"/>).</param>
+    /// <param name="WhoMayOpen">It says who may open a marked record that the reader opens only by what others gave them
+    /// (<see cref="AuditLogRestrictionRows.OpenedByOthersAsync"/>).</param>
     private sealed record RowShown(
         bool Linked, RecordLink? Link, bool Deleted, bool Restricted, bool Pseudonym, bool AboutName, bool Sealed, bool FoundWithheld, bool WhoMayOpen)
     {
@@ -229,7 +229,7 @@ internal static class AuditLogQueryExecutor
         bool FiledUnderNone(AuditLogReadModel row) => asIfNone.Contains(row.Id) && sealedRecords.Contains(row.AggregateId);
         var onlyTheirOwn = rows.Where(r => nameRows.Contains(r.Id) && !FiledUnderNone(r)).ToDictionary(r => r.Id, r => new HashSet<Guid> { r.AggregateId });
         var restrictedNames = await RestrictedRowsAsync(db, AuditRowRecords.None with { Of = onlyTheirOwn }, reader, cancellationToken);
-        var whoMayOpen = await AuditLogRestrictionRows.OpenByTheListAloneAsync(db, rows, reader, cancellationToken);
+        var whoMayOpen = await AuditLogRestrictionRows.OpenedByOthersAsync(db, rows, reader, cancellationToken);
         var finds = await FindsAsync(db, rows, linkAccess, reader, pseudonyms, cancellationToken);
 
         var shown = new Dictionary<Guid, RowShown>(rows.Count);
