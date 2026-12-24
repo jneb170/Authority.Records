@@ -1,5 +1,6 @@
 using FluentValidation;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Locations.Commands;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
 
 namespace Modules.Records.Application.Locations.Validators;
@@ -13,5 +14,6 @@ public sealed class SaveLocationCommandValidator : AbstractValidator<SaveLocatio
         RuleFor(x => x.Kind).NotNull().WithMessage("Say what kind of location it is.");
         LocationFieldRules.AddLengths(this, isSave: true);
         LocationFieldRules.AddKindRules(this, isSave: true);
+        LocationDuplicateCheck.AddRules(this);
     }
 }

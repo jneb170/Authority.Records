@@ -427,14 +427,15 @@ internal static class AuditLogQueryExecutor
                 .SelectMany(r => r.Subjects).Where(Listing(recordNumber, ofTheirOwn)).Select(s => s.AuditEntryId);
             var listingRows = ofTheirOwn.Count == 0 ? ofAnyRow : ofOthers.Count == 0 ? ofOwnRow : ofAnyRow.Concat(ofOwnRow);
             var listed = seen.Count > 0;
+            var notByWhatTheyList = pseudonyms.WithholdsNameRows ? AuditLogNameRows.ListWhatTheyMatched : [];
             query = subjectType is null
                 ? query.Where(x => aggregateIds.Contains(x.AggregateId)
                                    || (x.RecordNumber == recordNumber && !withheldTypes.Contains(x.RecordType))
-                                   || (listed && listingRows.Contains(x.Id)))
+                                   || (listed && !notByWhatTheyList.Contains(x.EventType) && listingRows.Contains(x.Id)))
                 : query.Where(x => aggregateIds.Contains(x.AggregateId)
                                    || (x.RecordType == subjectType && x.RecordNumber == recordNumber
                                        && !withheldTypes.Contains(x.RecordType))
-                                   || (listed && listingRows.Contains(x.Id)));
+                                   || (listed && !notByWhatTheyList.Contains(x.EventType) && listingRows.Contains(x.Id)));
         }
 
         // Roadmap 1.4 PR 6b: how the attempt ended, where it came from, and the session, request and address it was made

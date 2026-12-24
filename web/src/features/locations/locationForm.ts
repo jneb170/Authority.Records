@@ -53,10 +53,10 @@ export function locationValues(location?: Location): LocationFormValues {
 }
 
 /**
- * What roadmap 1.12 PRs 2 and 3 added to the contract. This form does not show these fields yet (PR 8), so it sends none of
+ * What roadmap 1.12 PRs 2 to 4 added to the contract. This form does not show these fields yet (PR 8), so it sends none of
  * them, `kind` least of all: a PUT that says the kind saves the location whole, and would clear every field here that
- * the form does not know. Without `kind` the server keeps them, and reads the point from `coordinates` when that changed. PR 8
- * removes this list.
+ * the form does not know. Without `kind` the server keeps them, and reads the point from `coordinates` when that changed. It
+ * cannot ask about a location that may be there already either, so it says nothing of the check. PR 8 removes this list.
  */
 type FieldsNotShownYet =
   | 'kind'
@@ -74,7 +74,9 @@ type FieldsNotShownYet =
   | 'longitude'
   | 'coordinateSource'
   | 'coordinateAccuracyMeters'
-  | 'geocodeQuality';
+  | 'geocodeQuality'
+  | 'checkMatches'
+  | 'confirmedDifferentFrom';
 
 type LocationBody = Required<Omit<LocationRequest, FieldsNotShownYet>>;
 type UpdateLocationBody = Required<Omit<UpdateLocationRequest, FieldsNotShownYet>>;

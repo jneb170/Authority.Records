@@ -52,6 +52,7 @@ public sealed class SettingLayerRulesTests
             [ConfigurationKeys.MustCloseAllArrests] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
             // The region's agencies share the locations, so the region may say what each must carry (1.12, D2).
             [ConfigurationKeys.LocationRequiredFields] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
+            [ConfigurationKeys.LocationDuplicateOnCreate] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
             [ConfigurationKeys.MustCloseAllCitations] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
             [ConfigurationKeys.SessionAbsoluteLimitHours] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
             [ConfigurationKeys.SessionIdleLockMinutes] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
