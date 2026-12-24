@@ -1,5 +1,6 @@
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
+using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Locations.Validators;
 using Modules.Records.Domain.Common;
 
@@ -50,7 +51,6 @@ public sealed class SaveLocationCommandValidatorTests
         { "address with a cross street", Valid with { CrossStreetName = "15th" }, ["CrossStreetName"] },
         { "intersection", Valid with { Kind = LocationKinds.Intersection }, ["CrossStreetName"] },
         { "intersection with a number", Valid with { Kind = LocationKinds.Intersection, CrossStreetName = "15th", StreetNumber = "1" }, ["StreetNumber"] },
-        { "named place", Valid with { Kind = LocationKinds.NamedPlace, StreetAddress = "" }, ["PlaceNames"] },
         { "described place", Valid with { Kind = LocationKinds.DescribedPlace, StreetAddress = "", City = "" }, ["City", "PlaceDescription"] },
         { "point", Valid with { Kind = LocationKinds.CoordinatesOnly, StreetAddress = "", Coordinates = "95,10" }, ["Coordinates"] },
         { "point as numbers", Valid with { Kind = LocationKinds.CoordinatesOnly, StreetAddress = "", Latitude = 95, Longitude = 10 }, ["Latitude"] },
@@ -73,6 +73,35 @@ public sealed class SaveLocationCommandValidatorTests
     {
         Assert.Equal(fields, Fields(command));
         Assert.Equal(fields, CreateFields(command));
+    }
+
+    /// <summary>
+    /// A save names no name where its caller was shown none (a victim's pseudonym, roadmap 1.12): whether that is so, only the
+    /// handler can tell, so it refuses the others.
+    /// </summary>
+    [Fact]
+    public void A_named_place_without_a_name_is_refused_here_for_a_create_only()
+    {
+        var unnamed = Valid with { Kind = LocationKinds.NamedPlace, StreetAddress = "" };
+
+        Assert.Equal(["PlaceNames"], CreateFields(unnamed));
+        Assert.Empty(Fields(unnamed));
+        Assert.Equal(["City"], Fields(unnamed with { City = "" }));
+    }
+
+    /// <summary>A text comes back as it was shown, with a mark that can be longer than the name it stands for; only a save's was shown before.</summary>
+    [Fact]
+    public void A_text_shown_with_a_name_withheld_is_not_too_long_for_the_mark()
+    {
+        var marked = "[Withheld]" + new string('m', 500);
+        var save = Valid with { Comments = marked, Address = marked, PlaceDescription = marked };
+
+        Assert.Empty(Fields(save));
+        Assert.Equal(["Address", "Comments", "PlaceDescription"], CreateFields(save));
+        Assert.Equal(["Address", "Comments", "PlaceDescription"], Fields(save with { Comments = marked + "m", Address = marked + "m", PlaceDescription = marked + "m" }));
+        UpdateLocationDetailsCommand form = new(Guid.NewGuid(), "K", "Plano", Comments: marked, Address: marked, ExpectedVersion: Guid.NewGuid());
+        Assert.Empty(new UpdateLocationDetailsCommandValidator().Validate(form).Errors);
+        Assert.Equal("Comments", Assert.Single(new UpdateLocationDetailsCommandValidator().Validate(form with { Comments = marked + "m" }).Errors).PropertyName);
     }
 
     /// <summary>A new location's point may come as text; a full save's may not, so it is asked for the numbers (D10).</summary>

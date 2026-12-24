@@ -636,8 +636,13 @@ public sealed class RecordVisibilityCoverageTests
     public void A_places_names_are_searched_only_through_the_screen_for_protected_people()
     {
         var found = Sources().Where(s => PlaceNameTest.IsMatch(s.Code)).ToList();
-        Assert.Equal(["Locations/LocationMatchFinder.cs", "Locations/Queries/LocationFilters.cs", "Search/Sources/LocationSearchSource.cs"], found.Select(s => s.Path).Order(StringComparer.Ordinal));
-        Assert.All(found, s => Assert.Matches(@"\.(?:ByName|Names)\s*\(", s.Code));
+        const string finder = "Locations/LocationMatchFinder.cs";
+        Assert.Equal([finder, "Locations/Queries/LocationFilters.cs", "Search/Sources/LocationSearchSource.cs"], found.Select(s => s.Path).Order(StringComparer.Ordinal));
+        // The match finder compares whole names by their keys, which every name has a row of.
+        Assert.All(found.Where(s => s.Path != finder), s => Assert.Matches(@"\.ByFirstName\s*\(", s.Code));
+        // The rows of the names are read through the screen too, never from their table.
+        Assert.All(found, s => Assert.Matches(@"\.Names\(db\)", s.Code));
+        Assert.All(found, s => Assert.DoesNotContain("LocationPlaceNames", s.Code));
 
         Assert.Matches(PlaceNameTest, "l => l.CommonPlaceName != null && l.CommonPlaceName.ToLower().Contains(text)");
         Assert.Matches(PlaceNameTest, "l => l.CommonPlaceName == typed");

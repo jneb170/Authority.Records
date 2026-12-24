@@ -79,7 +79,8 @@ namespace Modules.Records.UI.Api;
 /// item create stopped by the duplicate check (<c>property.possible-duplicate</c>, roadmap 1.10), with the
 /// <c>matches</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, a vehicle create, VIN change or restore stopped by
 /// the duplicate check (<c>vehicle.possible-duplicate</c>, roadmap 1.9), with the <c>matches</c>, <c>blocked</c>,
-/// <c>vinIndexed</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, a configuration
+/// <c>vinIndexed</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, a location create or save stopped by the duplicate check it asked
+/// for (<c>location.possible-duplicate</c>, roadmap 1.12), with the <c>matches</c>, a configuration
 /// import whose agency, or its region's settings, changed after its preview (<c>configuration-changed</c>), or a request whose
 /// <c>X-Active-Agency</c> names another agency than its session's (<c>agency-changed</c>, classic B0, D12: nothing
 /// ran).</description></item>

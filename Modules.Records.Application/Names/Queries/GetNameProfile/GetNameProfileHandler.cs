@@ -124,6 +124,9 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
             .WhereVisibleTo(_dbContext.Access)
             .Where(l => locationIds.Contains(l.Id))
             .ToDictionaryAsync(l => l.Id, cancellationToken);
+        var placeWords = request.AsRecorded
+            ? PlaceWords.AsRecorded
+            : await ScreenPseudonyms.ForPlacesAsync(_dbContext, _currentUser, locations.Values, cancellationToken);
 
         var employerIds = employersList.Where(e => e.EmployerNameId.HasValue).Select(e => e.EmployerNameId!.Value).Distinct().ToList();
         var employers = await _dbContext.NameReadModels.AsNoTracking()
@@ -204,7 +207,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
                 .Select(a =>
                 {
                     locations.TryGetValue(a.LocationId, out var loc);
-                    return new NameAddressDto(a.Id, a.LocationId, loc?.RecordNumber, LocationAddressText.Format(loc),
+                    return new NameAddressDto(a.Id, a.LocationId, loc?.RecordNumber, LocationAddressText.Format(loc, placeWords),
                         a.AddressTypeId, Label(a.AddressTypeId), a.FromDate, a.ToDate, Of(a));
                 })
                 .ToList(),

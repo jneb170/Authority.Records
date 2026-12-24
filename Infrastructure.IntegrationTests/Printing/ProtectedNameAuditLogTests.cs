@@ -23,7 +23,10 @@ using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.Locations.Commands;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Queries.FindLocationMatches;
+using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
 using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
@@ -428,6 +431,53 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         await AssertNotFoundByWhatTheySayAsync(searches);
 
         static bool Says(AuditLogEntryDto row, string text) => (row.Message + row.Payload).Contains(text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_duplicate_check_of_a_place_says_nothing_of_what_it_found()
+    {
+        // The search for matches, and the create refused for them, are lookups of the index by a place's name too.
+        foreach (var (nameId, surname) in new[] { ((await VictimAsync()).NameId, Surname), (await CreateNameAsync("Bystanderson", "Lee", Adult), "Bystanderson") })
+        {
+            var place = new CreateLocationCommand("", "Plano", Kind: LocationKinds.NamedPlace, PlaceNames: [$"{surname} residence"]);
+            var number = await Send(place);
+            await using (var db = CreateDb())
+            {
+                var home = await db.Locations.Where(l => l.RecordNumber == number).Select(l => l.Id).SingleAsync();
+                await db.Names.Where(n => n.Id == nameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.PrimaryLocationId, home));
+            }
+            await Send(new FindLocationMatchesQuery(LocationKinds.NamedPlace, City: "Plano", PlaceNames: place.PlaceNames));
+            await Assert.ThrowsAsync<PossibleDuplicateLocationException>(() => Send(place with { CheckMatches = true }));
+        }
+
+        var checks = (await InFullAsync()).Values.Where(r => r.EventType == nameof(FindLocationMatchesQuery)
+            || (r.EventType == nameof(CreateLocationCommand) && r.Outcome != AuditOutcomes.Succeeded)).ToList();
+        Assert.Equal(4, checks.Count);
+
+        AsCommand();
+        var shown = await RowsAsync();
+        Assert.All(checks, r => AssertDetailsWithheld(r, shown[r.Id]));
+        await AssertNotFoundByWhatTheySayAsync(checks);
+    }
+
+    [Fact]
+    public async Task The_view_of_a_place_reads_the_same_whether_or_not_it_named_a_protected_person()
+    {
+        // A place's row is withheld from nobody, so it may not say that the place holds a name its reader may not know.
+        await HomeOfAsync((await VictimAsync()).NameId, Surname, "Harborview Ln");
+        await HomeOfAsync(await CreateNameAsync("Bystanderson", "Lee", Adult), "Bystanderson", "Lakeside Dr");
+        ActAs(UserA, AgencyA);
+        ActWith(Holder);
+        long[] numbers;
+        await using (var db = CreateDb())
+            numbers = await db.Locations.Where(l => l.StreetAddress == "Harborview Ln" || l.StreetAddress == "Lakeside Dr").Select(l => l.RecordNumber).ToArrayAsync();
+        foreach (var number in numbers)
+            await Send(new GetLocationByRecordNumberQuery(number));
+
+        AsCommand();
+        var views = (await RowsAsync()).Values.Where(r => r.EventType == nameof(GetLocationByRecordNumberQuery)).Select(r => r.Message).ToList();
+        Assert.Equal(numbers.Select(n => $"Viewed location {n} (GetLocationByRecordNumber).").Order(), views.Order());
+        Assert.DoesNotContain((await RowsAsync(Search(text: "1 more"))).Values, r => r.EventType == nameof(GetLocationByRecordNumberQuery));
     }
 
     [Fact]

@@ -557,7 +557,7 @@ public sealed record LocationRequest(
     string? CoordinateSource = null,
     int? CoordinateAccuracyMeters = null,
     string? GeocodeQuality = null,
-    bool CheckMatches = false,
+    bool? CheckMatches = null,
     IReadOnlyList<Guid>? ConfirmedDifferentFrom = null)
 {
     public CreateLocationCommand ToCommand() => new(
@@ -568,7 +568,7 @@ public sealed record LocationRequest(
         Kind, CrossPreDirectionId, CrossStreetName, CrossStreetTypeId, CrossPostDirectionId,
         UnitType, County, PlaceDescription, PlaceNames, PremiseTypeCode, Floors,
         Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality,
-        CheckMatches, ConfirmedDifferentFrom);
+        CheckMatches ?? false, ConfirmedDifferentFrom);
 }
 
 /// <summary>
@@ -632,7 +632,7 @@ public sealed record UpdateLocationRequest(
     string? CoordinateSource = null,
     int? CoordinateAccuracyMeters = null,
     string? GeocodeQuality = null,
-    bool CheckMatches = false,
+    bool? CheckMatches = null,
     IReadOnlyList<Guid>? ConfirmedDifferentFrom = null)
 {
     public UpdateLocationDetailsCommand ToCommand(Guid id) => new(
@@ -650,7 +650,7 @@ public sealed record UpdateLocationRequest(
         PlaceDescription, CommonPlaceName, PlaceNames, PremiseTypeCode, Floors,
         Comments, Address, ExpectedVersion,
         Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality,
-        CheckMatches, ConfirmedDifferentFrom);
+        CheckMatches ?? false, ConfirmedDifferentFrom);
 
     /// <summary>
     /// A field only <see cref="ToSaveCommand"/> carries was sent: without <see cref="Kind"/> the save would drop it and answer as if
@@ -661,7 +661,7 @@ public sealed record UpdateLocationRequest(
         || UnitType is not null || County is not null || PlaceDescription is not null || PlaceNames is not null
         || PremiseTypeCode is not null || Floors is not null
         || Latitude is not null || Longitude is not null || CoordinateSource is not null || CoordinateAccuracyMeters is not null || GeocodeQuality is not null
-        || CheckMatches || ConfirmedDifferentFrom is not null;
+        || CheckMatches is true || ConfirmedDifferentFrom is not null;
 }
 
 /// <summary>

@@ -12,8 +12,8 @@ public sealed class SaveLocationCommandValidator : AbstractValidator<SaveLocatio
     {
         RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
         RuleFor(x => x.Kind).NotNull().WithMessage("Say what kind of location it is.");
-        LocationFieldRules.AddLengths(this);
-        LocationFieldRules.AddKindRules(this);
+        LocationFieldRules.AddLengths(this, isSave: true);
+        LocationFieldRules.AddKindRules(this, isSave: true);
         LocationDuplicateCheck.AddRules(this);
     }
 }

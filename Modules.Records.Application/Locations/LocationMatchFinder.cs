@@ -48,7 +48,7 @@ internal sealed class LocationMatchFinder(
         var typedNames = keys.NameKeys.OfType<string>().Distinct().ToArray();
         // Only a named place is matched by a name, whichever of the two it is; addresses are not compared by theirs.
         var screen = typedNames.Length > 0 && !(strongOnly && content.Kind != LocationKinds.NamedPlace)
-            ? await ScreenPseudonyms.ForPlaceNameSearchAsync(db, user, cancellationToken)
+            ? await ScreenAsync(cancellationToken)
             : null;
         var names = screen?.Names(db).Where(n => n.NameKey != null && typedNames.Contains(n.NameKey));
 
@@ -119,6 +119,11 @@ internal sealed class LocationMatchFinder(
         return matches;
     }
 
+    private PlaceNameScreen? _screen;
+
+    private async Task<PlaceNameScreen> ScreenAsync(CancellationToken cancellationToken) =>
+        _screen ??= await ScreenPseudonyms.ForPlaceNameSearchAsync(db, user, cancellationToken);
+
     /// <summary>
     /// What is read, each lookup one that an index serves: first what can be a strong match, on its own, so that a building with hundreds of
     /// units cannot crowd it out; then what only supports.
@@ -166,9 +171,13 @@ internal sealed class LocationMatchFinder(
     public async Task<IReadOnlyList<LocationMatchDto>> ToDtosAsync(IReadOnlyList<LocationMatch> matches, CancellationToken cancellationToken)
     {
         var shown = matches.Take(MaxMatchesReturned).ToList();
+        if (shown.Count == 0)
+            return [];
+        var screen = await ScreenAsync(cancellationToken);
         // A deleted location has no row of its own in the read model.
         var locations = (await LocationAddressFormatter.ToDtosAsync(
-            db, jurisdictionId, [.. shown.Select(m => LocationReadModel.From(m.Location))], cancellationToken)).ToDictionary(l => l.Id);
+            db, user, jurisdictionId, [.. shown.Select(m => LocationReadModel.From(m.Location))], cancellationToken, screen.People)).ToDictionary(l => l.Id);
+        screen.Shown(locations.Keys);
         return [.. shown.Select(m => LocationMatchDto.From(locations[m.Location.Id], m.Location.IsDeleted, m.Result))];
     }
 }

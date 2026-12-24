@@ -132,11 +132,12 @@ public sealed class GetMyLocksHandler(
         {
             var at = locationLocks.ToDictionary(l => l.Id, l => l.AtUtc);
             var ids = at.Keys.ToList();
-            rows.AddRange((await db.LocationReadModels.AsNoTracking().WhereVisibleTo(access)
-                    .Where(r => r.JurisdictionId == jurisdictionId && ids.Contains(r.Id))
-                    .ToListAsync(cancellationToken))
-                .Select(r => Row("Location", r.Id, r.RecordNumber,
-                    LocationAddressText.PlaceLabel(r) ?? FirstText(r.Address, r.CommonPlaceName, r.StreetAddress) ?? $"#{r.RecordNumber}", null, null, at)));
+            var locations = await db.LocationReadModels.AsNoTracking().WhereVisibleTo(access)
+                .Where(r => r.JurisdictionId == jurisdictionId && ids.Contains(r.Id))
+                .ToListAsync(cancellationToken);
+            // A place that a protected person's name is in, without it for a caller who may not see it (roadmap 1.12).
+            var words = await ScreenPseudonyms.ForPlacesAsync(db, currentUser, locations, cancellationToken);
+            rows.AddRange(locations.Select(r => Row("Location", r.Id, r.RecordNumber, LocationAddressText.Identifier(r, words), null, null, at)));
         }
         if (narrativeLocks.Count > 0)
         {

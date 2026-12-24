@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Measures;
 using Modules.Records.Application.Reports.Running;
@@ -150,7 +151,7 @@ public sealed class GetDailyActivityHandler(
 
             var notIncluded = new List<ReportWithheld>();
             var incidents = access.CanReadIncidents
-                ? await IncidentsAsync(run, date, fromUtc, toUtc, cancellationToken)
+                ? await IncidentsAsync(run, date, fromUtc, toUtc, request.AsRecorded, cancellationToken)
                 : Withheld<DailyIncidentRow>(notIncluded, "Incidents", Permissions.IncidentRead);
             var arrests = access.CanReadArrests
                 ? await ArrestsAsync(run, date, fromUtc, toUtc, cancellationToken)
@@ -210,7 +211,7 @@ public sealed class GetDailyActivityHandler(
     }
 
     private async Task<List<DailyIncidentRow>> IncidentsAsync(
-        ReportRunContext run, DateOnly? date, DateTime? fromUtc, DateTime? toUtc, CancellationToken cancellationToken)
+        ReportRunContext run, DateOnly? date, DateTime? fromUtc, DateTime? toUtc, bool asRecorded, CancellationToken cancellationToken)
     {
         // incidents.approved (D3): the date the report first left Draft, so yesterday's briefing does not change once read.
         var query = db.IncidentFacts.AsNoTracking().WhereVisibleTo(db, run.Access);
@@ -228,7 +229,7 @@ public sealed class GetDailyActivityHandler(
                 .Select(o => new { o.IncidentId, o.OffenseCode, o.Attempted }).ToListAsync(cancellationToken))
             .Where(o => ReportLabels.IsGroupA(o.OffenseCode))
             .ToLookup(o => o.IncidentId, o => ReportLabels.OffenseLabel(o.OffenseCode) + (o.Attempted ? " (attempted)" : string.Empty));
-        var addresses = await AddressesAsync(run, facts.Select(f => f.LocationId), cancellationToken);
+        var addresses = await AddressesAsync(run, facts.Select(f => f.LocationId), asRecorded, cancellationToken);
         var units = await UnitNamesAsync(facts.Select(f => f.OwningUnitId), cancellationToken);
 
         return facts.Select(f => new DailyIncidentRow(
@@ -342,8 +343,12 @@ public sealed class GetDailyActivityHandler(
             drafts.Where(d => d.Status == ReviewStatuses.Pending).Sum(d => d.Count));
     }
 
-    /// <summary>Each location's address, for a reader of locations only (D11); none for anyone else.</summary>
-    private async Task<Dictionary<Guid, string>> AddressesAsync(ReportRunContext run, IEnumerable<Guid?> ids, CancellationToken cancellationToken)
+    /// <summary>
+    /// Each location's address, for a reader of locations only (D11); none for anyone else. On the screen without a protected person's name in
+    /// a place's words (roadmap 1.12); a file replaces it itself.
+    /// </summary>
+    private async Task<Dictionary<Guid, string>> AddressesAsync(
+        ReportRunContext run, IEnumerable<Guid?> ids, bool asRecorded, CancellationToken cancellationToken)
     {
         if (!run.Access.CanReadLocations)
             return [];
@@ -351,8 +356,9 @@ public sealed class GetDailyActivityHandler(
         if (wanted.Count == 0)
             return [];
         var locations = await db.Locations.AsNoTracking().Where(l => wanted.Contains(l.Id)).ToListAsync(cancellationToken);
+        var words = asRecorded ? PlaceWords.AsRecorded : await ScreenPseudonyms.ForPlacesAsync(db, user, locations, cancellationToken);
         return locations
-            .Select(l => (l.Id, Text: LocationAddressText.Format(l)))
+            .Select(l => (l.Id, Text: LocationAddressText.Format(l, words)))
             .Where(l => l.Text is not null)
             .ToDictionary(l => l.Id, l => l.Text!);
     }

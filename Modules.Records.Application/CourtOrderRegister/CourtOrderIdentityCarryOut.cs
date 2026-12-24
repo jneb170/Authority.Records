@@ -2,6 +2,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -62,5 +63,5 @@ public static class CourtOrderIdentityCarryOut
 
     /// <summary>What a report copies of somebody who is put on it now.</summary>
     public static ReportPersonSnapshot CopyOf(Name name, Location? primary, Guid byUserId) =>
-        ReportPersonSnapshot.Of(name, LocationAddressText.Format(primary), byUserId);
+        ReportPersonSnapshot.Of(name, LocationAddressText.Format(primary, PlaceWords.AsRecorded), byUserId);
 }
