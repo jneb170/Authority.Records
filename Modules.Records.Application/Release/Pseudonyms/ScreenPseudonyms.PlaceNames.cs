@@ -172,21 +172,21 @@ internal sealed partial class ScreenPseudonyms
         // Read to decide: whether the caller can open the person's record or their place's changes nothing about whose home it is.
         var unplaced = typed.Where(c => c.LocationId is null).ToList();
         var homes = await AddressesOfAsync(db, unplaced.Select(c => c.NameId).OfType<Guid>().Distinct().ToList(), cancellationToken);
-        var said = await PlacesSaidAsync(db, unplaced.Select(c => c.Text!).Distinct().ToList(), cancellationToken);
-        var placesOf = unplaced.SelectMany(c => (c.NameId is { } person ? homes[person] : []).Union(said[c.Text!]).Select(at => (Copy: c, At: at)))
+        var said = await PlacesSaidAsync(db, typed.Select(c => c.Text!).Distinct().ToList(), cancellationToken);
+        var placesOf = typed.SelectMany(c => (c is { LocationId: null, NameId: { } person } ? homes[person] : []).Union(said[c.Text!]).Select(at => (Copy: c, At: at)))
             .ToLookup(x => x.Copy, x => x.At);
         var ids = placesOf.SelectMany(p => p).Concat(typed.Select(c => c.LocationId).OfType<Guid>()).Distinct().ToList();
         var places = await db.Locations.AsNoTracking().ReadToDecide(db.Access).Where(l => ids.Contains(l.Id))
             .Select(l => new { l.Id, l.CommonPlaceName, l.StreetAddress, l.City }).ToDictionaryAsync(l => l.Id, cancellationToken);
         var words = await ForPlacesAsync(db, user,
-            typed.SelectMany(c => (c.LocationId is { } location ? [location] : placesOf[c]).Select(places.GetValueOrDefault).Where(l => l is not null)
+            typed.SelectMany(c => (c.LocationId is { } location ? placesOf[c].Prepend(location) : placesOf[c]).Select(places.GetValueOrDefault).Where(l => l is not null)
                 .Select(l => new PlaceTyped(l!.Id, l.CommonPlaceName, null, null, c.Text, l.StreetAddress, l.City))), cancellationToken);
         return new CopiedAddressWords(words, placesOf);
     }
 
     /// <summary>
-    /// For each address that says no location, the locations it plainly is: those on its street with its house number, and those that have a name it says. So
-    /// what it hides does not depend on whose copy it is, or on where that person's name record says they live now.
+    /// The locations that each address plainly is: those on its street with its house number, and those that have a name it says. So what it hides does not depend on
+    /// whose copy it is, on where that person's name record says they live now, or on the location that the page kept beside an address typed over with another one.
     /// </summary>
     private static async Task<ILookup<string, Guid>> PlacesSaidAsync(
         IApplicationDbContext db, IReadOnlyCollection<string> addresses, CancellationToken cancellationToken)

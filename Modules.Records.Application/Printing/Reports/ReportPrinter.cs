@@ -81,7 +81,8 @@ internal sealed class ReportPrinter(
         if (PlacesAsRecorded)
             return cell;
         var words = await ScreenPseudonyms.ForPlacesAsync(db, currentUser, [PlaceTyped.Of(place)], cancellationToken);
-        return cell == recorded.Text ? PrintedPlace.Of(LocationAddressFormatter.Shown(place, words)).Text : words.Address(id, cell);
+        // The place's next name, given where the first is hidden from whoever prints, can be that of somebody the report protects.
+        return cell == recorded.Text ? pseudonyms.PlaceCell(id, PrintedPlace.Of(LocationAddressFormatter.Shown(place, words))) : words.Address(id, cell);
     }
 
     /// <summary>The addresses copied with a report's people, likewise: what is left of one after the names its own incidents protect are replaced.</summary>

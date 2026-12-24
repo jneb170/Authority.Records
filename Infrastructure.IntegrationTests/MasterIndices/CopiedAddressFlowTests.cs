@@ -351,6 +351,34 @@ public sealed class CopiedAddressFlowTests : MasterIndexHarness
         Assert.Equal(Shown, Assert.Single((await Send(new GetFieldContactByIdQuery(stop.Contact.Id)))!.Persons).Snapshot!.Address);
     }
 
+    /// <summary>The page keeps the location beside an address that is typed over with another: the name of that other place is hidden as well.</summary>
+    [Theory]
+    [InlineData(Arrest)]
+    [InlineData(Citation)]
+    public async Task An_address_typed_over_with_her_home_hides_her_name_whatever_location_is_beside_it(string type)
+    {
+        await ProtectedHomeAsync();
+        var elm = await PlaceAsync(new CreateLocationCommand("Elm St", "Plano", "12", Kind: LocationKinds.Address));
+        var id = await RecordAsync(type, await PersonAsync("Marblewick", "Rhea", elm));
+        ActWith(NonHolder);
+        var page = await OpenAsync(type, id);
+        Assert.Equal((elm, "12 Elm St, Plano"), (page.Copy.PrimaryAddress!.LocationId, page.Copy.PrimaryAddress.Address));
+
+        foreach (var typed in new[] { Recorded, "Quellinger residence, Plano, TX 75074" })
+        {
+            await SaveAsync(type, id, page, With(page, typed));
+            Assert.Equal((elm, typed), await StoredAsync(type, id));
+            var shown = await OpenAsync(type, id);
+            Assert.Equal((elm, typed == Recorded ? Shown : "Plano, TX 75074"), (shown.Copy.PrimaryAddress!.LocationId, shown.Copy.PrimaryAddress.Address));
+            // And what comes back as shown takes nothing away.
+            await SaveAsync(type, id, shown, Back(shown.Copy) with { MiddleName = typed == Recorded ? "Ann" : "Bea" });
+            Assert.Equal((elm, typed), await StoredAsync(type, id));
+            page = await OpenAsync(type, id);
+        }
+        ActWith(Holder);
+        Assert.Equal("Quellinger residence, Plano, TX 75074", (await OpenAsync(type, id)).Copy.PrimaryAddress!.Address);
+    }
+
     /// <summary>The older save of a citation's details takes no version, so it takes a copy as it comes back alone.</summary>
     [Fact]
     public async Task The_older_save_of_a_citation_keeps_the_name_too()
@@ -404,6 +432,37 @@ public sealed class CopiedAddressFlowTests : MasterIndexHarness
         Assert.All(prints, text => Assert.Contains("Quellinger farm, Allen", text));
         Assert.Contains(Recorded, prints[0]);
         Assert.All(_audit.Entries.Where(e => e.EventType.StartsWith("Print", StringComparison.Ordinal)), e => Assert.Contains(hers, e.Subjects));
+    }
+
+    /// <summary>
+    /// A place called after two people, of whom whoever prints may know only the one that their own report protects: the other's name is left out, and the next, which is
+    /// then printed first, is given by the pseudonym as the first would have been.
+    /// </summary>
+    [Fact]
+    public async Task A_place_whose_next_name_is_of_the_reports_own_victim_is_printed_by_the_pseudonym()
+    {
+        await ProtectedHomeAsync();
+        var mill = await PlaceAsync(new CreateLocationCommand("", "Allen", Kind: LocationKinds.NamedPlace, PlaceNames: ["Quellinger farm", "Marblewick mill"]));
+        await Send(new AcquireNameLockCommand(_victim));
+        await Send(new SaveNameAddressCommand(_victim, null, mill, null, null, null));
+        await Send(new ReleaseNameLockCommand(_victim));
+        ActAs(UserB, AgencyA);
+        var own = await CreateIncidentAsync(open: true, NextIncidentNumber("26-CAN"));
+        await using (var db = CreateDb())
+        {
+            await db.Incidents.Where(i => i.Id == own).ExecuteUpdateAsync(s => s.SetProperty(i => i.LocationId, mill));
+            await db.IncidentReadModels.Where(i => i.Id == own).ExecuteUpdateAsync(s => s.SetProperty(i => i.LocationId, mill));
+        }
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, own, await CreateNameAsync("Marblewick", "Rhea", new DateTime(1990, 6, 1)),
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "C.D.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+
+        ActWith(Holder, new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own });
+        var text = string.Join("\n", RecordPrintFlowTests.AllText(await Send(new PrintIncidentReportCommand(own))));
+
+        Assert.Contains("[C.D.] mill, Allen", text);
+        Assert.DoesNotContain("Marblewick", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Surname, text, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>A known limit: the Texas citation form is filled as recorded, its place as its defendant's address, whoever prints it.</summary>

@@ -19,19 +19,20 @@ internal readonly record struct CopiedAddress(Guid? NameId, Guid? LocationId, st
 /// roadmap 1.12, 1.27). A copy begins with the name of the place, and somebody else can live in the home of a protected person: that
 /// person's name is left out of the copy as <see cref="PlaceWords"/> leaves it out of the place's own address. The person a copy is of keeps their own name.
 /// <para>
-/// A copy that says which location it was taken from is decided by that location alone: at another home of the person's, the city of this one could read as a
-/// name. One that does not is decided by every place it plainly is, whoever's copy it is, and by those the person's name record has as an address, now or before.
+/// A copy is decided by the location it says it was taken from and by every place it plainly is, whoever's copy it is: the page keeps the location beside an address
+/// that was typed over with another one. One that says no location is also decided by those the person's name record has as an address, now or before; for one that
+/// does, another home of the person's could take the city of this one for a name.
 /// </para>
 /// <para>A save from a copy so shown goes through <see cref="SaveOf"/>, which loses nothing that was not shown.</para>
 /// </summary>
-/// <param name="places">The places of each copy that says no location.</param>
+/// <param name="places">The places of each copy, beside the location that it says.</param>
 internal sealed class CopiedAddressWords(PlaceWords words, ILookup<CopiedAddress, Guid> places)
 {
     /// <summary>Every copy as it was taken: no copy names anybody protected, or the answer is not for a screen.</summary>
     public static readonly CopiedAddressWords AsRecorded = new(PlaceWords.AsRecorded, Array.Empty<Guid>().ToLookup(_ => default(CopiedAddress)));
 
     private IEnumerable<Guid> PlacesOf(CopiedAddress copy) =>
-        copy.LocationId is { } location ? [location] : places[copy];
+        copy.LocationId is { } location ? places[copy].Prepend(location).Distinct() : places[copy];
 
     /// <summary>The address as shown. Each protected person whom it names to a caller who may know them is recorded on the audit row.</summary>
     public string? Address(CopiedAddress copy) => Address(copy, copy.Text);
@@ -127,7 +128,7 @@ internal sealed class CopiedAddressWords(PlaceWords words, ILookup<CopiedAddress
             // The path the validator gives the same field (NameSnapshotInputValidator).
             var field = $"AtTimeOfName.{which}.{nameof(NameSnapshotAddressDto.Address)}";
             // An address of another location, or of none, is another address: all there is to say of it was sent.
-            var text = was is null || sent?.LocationId != was.LocationId || IsElsewhere(was.Address, sent?.Address)
+            var text = was is null || sent?.LocationId != was.LocationId || IsElsewhere(words.ShownOf(CopyOf(was), was.Address).Shown, sent?.Address)
                 ? _texts.AsSent(sent?.Address, field)
                 : _texts.Address(was.Address, sent?.Address, address => words.ShownOf(CopyOf(was), address), field);
             return sent is not null ? sent with { Address = text } : text is null ? null : was;
@@ -136,13 +137,21 @@ internal sealed class CopiedAddressWords(PlaceWords words, ILookup<CopiedAddress
         /// <summary>
         /// The address was typed over with one that says neither its street nor its number ("77 Oak St, Allen", "General Delivery, Plano"). The form keeps the
         /// location it came from beside it, but the name of that place in front of it would say something untrue. Where either is still there, it is taken for a correction.
+        /// One that had neither ("Allen, TX") is told by what it began with: behind it stands the city, which another address can have too.
         /// </summary>
-        private static bool IsElsewhere(string? was, string? sent)
+        /// <param name="shown">The address as the caller was shown it: what is hidden of it decides nothing that they could notice.</param>
+        private static bool IsElsewhere(string? shown, string? sent)
         {
-            var street = StreetWords(was);
-            return street.Count > 0 && !string.IsNullOrWhiteSpace(sent) && !street.Overlaps(LocationMatchKeyBuilder.Words(sent))
-                && !sent.Contains(PseudonymText.Withheld, StringComparison.Ordinal);
+            if (string.IsNullOrWhiteSpace(sent) || sent.Contains(PseudonymText.Withheld, StringComparison.Ordinal))
+                return false;
+            var street = StreetWords(shown);
+            return street.Count > 0
+                ? !street.Overlaps(LocationMatchKeyBuilder.Words(sent))
+                : !FirstWords(shown).Intersect(FirstWords(sent)).Any();
         }
+
+        private static IReadOnlyList<string> FirstWords(string? address) =>
+            AddressLines.Parts(address).FirstOrDefault() is { } first ? LocationMatchKeyBuilder.Words(address![first.Start..first.End]) : [];
 
         /// <summary>The numbers and names of its streets, without their directions and types.</summary>
         private static HashSet<string> StreetWords(string? address) => AddressLines.Parts(address).Where(p => p.IsStreet)

@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Tests.Release;
 /// </summary>
 public sealed class CopiedAddressWordsTests
 {
-    private static readonly Guid Person = Guid.NewGuid(), Home = Guid.NewGuid(), Farm = Guid.NewGuid(), Other = Guid.NewGuid(), Version = Guid.NewGuid();
+    private static readonly Guid Person = Guid.NewGuid(), Home = Guid.NewGuid(), Farm = Guid.NewGuid(), Other = Guid.NewGuid(), Lodge = Guid.NewGuid(), Version = Guid.NewGuid();
 
     private static PlaceWords.Place Place(string name, string hers, string street) =>
         new([name], [new ScreenPseudonyms.NamesAtPlace([hers], IsAddress: true)], [], street, "Plano");
@@ -21,13 +21,15 @@ public sealed class CopiedAddressWordsTests
         {
             [Home] = Place("Quellinger residence", "QUELLINGER", "Harborview"),
             [Farm] = Place("Zephyrine farm", "ZEPHYRINE", "Mill"),
+            [Lodge] = Place("Quellinger Place", "QUELLINGER", "Harborview"),
         }),
-        // The copies that say no location, each at both.
+        // The copies that say no location, each at both, and one that says another than the home that it plainly is.
         new[]
             {
                 "Quellinger residence", "Quellinger residence, 12 Harborview Ln, Plano", "Zephyrine farm, 9 Mill Rd, Plano", "The blue house, 12 Harborview Ln, Plano",
             }
-            .SelectMany(text => new[] { Home, Farm }.Select(at => (Copy: new CopiedAddress(Person, null, text), At: at))).ToLookup(x => x.Copy, x => x.At));
+            .SelectMany(text => new[] { Home, Farm }.Select(at => (Copy: new CopiedAddress(Person, null, text), At: at)))
+            .Append((Copy: new CopiedAddress(Person, Other, "Quellinger residence, 12 Harborview Ln, Plano"), At: Home)).ToLookup(x => x.Copy, x => x.At));
 
     private static NameSnapshotDto Copy(string? primary, Guid? at = null, string? secondary = null) => new(Person, 10001, "Person", "Marblewick",
         PrimaryAddress: primary is null ? null : new(at, null, primary), SecondaryAddress: secondary is null ? null : new(at, null, secondary));
@@ -36,15 +38,16 @@ public sealed class CopiedAddressWordsTests
         new("Person", "Marblewick", PrimaryAddress: primary is null && at is null ? null : new(at, null, primary));
 
     [Theory]
-    // The location it was copied from decides; without one, every place it can be.
-    [InlineData(true, "Quellinger residence, 12 Harborview Ln, Plano", "12 Harborview Ln, Plano")]
-    [InlineData(true, "Zephyrine farm, 12 Harborview Ln, Plano", "Zephyrine farm, 12 Harborview Ln, Plano")]
-    [InlineData(false, "Quellinger residence, 12 Harborview Ln, Plano", "12 Harborview Ln, Plano")]
-    [InlineData(false, "Zephyrine farm, 9 Mill Rd, Plano", "9 Mill Rd, Plano")]
-    [InlineData(false, "The blue house, 12 Harborview Ln, Plano", "The blue house, 12 Harborview Ln, Plano")]
-    public void A_copy_is_shown_without_the_names_of_the_place_it_is_of(bool saysWhere, string recorded, string shown)
+    // The location it was copied from decides, and every place it can be: the page keeps the location beside an address typed over with another.
+    [InlineData(nameof(Home), "Quellinger residence, 12 Harborview Ln, Plano", "12 Harborview Ln, Plano")]
+    [InlineData(nameof(Home), "Zephyrine farm, 12 Harborview Ln, Plano", "Zephyrine farm, 12 Harborview Ln, Plano")]
+    [InlineData(nameof(Other), "Quellinger residence, 12 Harborview Ln, Plano", "12 Harborview Ln, Plano")]
+    [InlineData(null, "Quellinger residence, 12 Harborview Ln, Plano", "12 Harborview Ln, Plano")]
+    [InlineData(null, "Zephyrine farm, 9 Mill Rd, Plano", "9 Mill Rd, Plano")]
+    [InlineData(null, "The blue house, 12 Harborview Ln, Plano", "The blue house, 12 Harborview Ln, Plano")]
+    public void A_copy_is_shown_without_the_names_of_the_place_it_is_of(string? says, string recorded, string shown)
     {
-        var copy = Copy(recorded, saysWhere ? Home : null);
+        var copy = Copy(recorded, says switch { nameof(Home) => Home, nameof(Other) => Other, _ => null });
         var (answer, addresses) = Words.Shown(copy);
         Assert.Equal(shown, answer!.PrimaryAddress!.Address);
         Assert.Equal(copy with { PrimaryAddress = answer.PrimaryAddress }, answer);
@@ -91,6 +94,23 @@ public sealed class CopiedAddressWordsTests
         // Of another location it is another address, whatever it says.
         Assert.Equal(new NameSnapshotAddressDto(Other, null, sent), Kept(stored, Sent(sent, Other)).PrimaryAddress);
     }
+
+    /// <summary>Of an address with no street only the city is shown, or nothing: another address can be in the same city, and is no correction of hers.</summary>
+    [Theory]
+    [InlineData("Quellinger residence, Plano", "Plano, TX 75074", "Quellinger residence, Plano, TX 75074")]
+    [InlineData("Quellinger residence, Plano", "Plano", "Quellinger residence, Plano")]
+    [InlineData("Quellinger residence, Plano", "77 Oak St, Plano", "77 Oak St, Plano")]
+    [InlineData("Quellinger residence, Plano", "General Delivery, Plano", "General Delivery, Plano")]
+    [InlineData("Quellinger residence, Plano", "Homeless", "Homeless")]
+    [InlineData("Quellinger residence, Harborview, Plano", "12 Harborview Ln, Plano", "Quellinger residence, 12 Harborview Ln, Plano")]
+    [InlineData("Quellinger residence", "77 Oak St, Plano", "77 Oak St, Plano")]
+    [InlineData("White trailer behind the Quellinger barn, Plano", "77 Oak St, Plano", "77 Oak St, Plano")]
+    public void An_address_without_a_street_is_told_from_another_by_what_it_begins_with(string recorded, string sent, string kept) =>
+        Assert.Equal(new NameSnapshotAddressDto(Home, null, kept), Kept(Copy(recorded, Home), Sent(sent, Home)).PrimaryAddress);
+
+    [Fact]
+    public void A_name_that_reads_as_a_street_is_no_street_the_caller_was_shown() => Assert.Equal(
+        new NameSnapshotAddressDto(Lodge, null, "Quellinger Place, Plano, TX"), Kept(Copy("Quellinger Place, Plano", Lodge), Sent("Plano, TX", Lodge)).PrimaryAddress);
 
     [Fact]
     public void The_two_addresses_are_kept_each_by_itself()

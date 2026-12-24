@@ -176,7 +176,7 @@ internal static partial class AddressLines
     /// The street of a house whose unit is written behind it with no comma ("12 Oak St" of "12 Oak St #4" or "12 Oak St 4", "Hwy 6 S" of
     /// "Hwy 6 S Apt B"); null when none is.
     /// </summary>
-    private static string? StreetBeforeUnit(string text)
+    internal static string? StreetBeforeUnit(string text)
     {
         // "100 Space Dr" ends in its street type, not in the unit "DR", and "4521 Avenue K" in its street's letter.
         if (EndsInStreetType(text) || NumberedRoad().IsMatch(text))

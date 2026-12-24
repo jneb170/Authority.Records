@@ -8,6 +8,7 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Search.Sources;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -185,7 +186,10 @@ internal sealed partial class PlaceWords
         var streetKey = LocationMatchKeyBuilder.Street(null, place.Street, null, null);
         bool IsOnIt(AddressLines.Part part) => part.IsStreet
             && IsOnStreet(LocationMatchKeyBuilder.Street(null, address[part.Start..part.End], null, null), place.Street);
-        var street = parts.FirstOrDefault(p => p.HasHouseNumber && IsOnIt(p)) ?? parts.LastOrDefault(IsOnIt)
+        // With no house number, only one that says no more than the street: "Rhea Harborview Place" is a home on Harborview Ln.
+        bool IsIt(AddressLines.Part part) => IsOnIt(part)
+            && Crossings(address[part.Start..part.End]).Any(crossing => IsStreetAlone(LocationMatchKeyBuilder.Street(null, crossing, null, null), streetKey));
+        var street = parts.FirstOrDefault(p => p.HasHouseNumber && IsOnIt(p)) ?? parts.LastOrDefault(IsIt)
             ?? parts.FirstOrDefault(p => p.IsStreet && p.HasHouseNumber);
         var city = parts.LastOrDefault(p => p != street && AddressLines.IsCityOf(address[p.Start..p.End], place.City));
 
@@ -201,6 +205,21 @@ internal sealed partial class PlaceWords
     /// <param name="street">The name of the place's street.</param>
     internal static bool IsOnStreet(string? key, string? street) =>
         LocationMatchKeyBuilder.Street(null, street, null, null) is { } its && $" {key} ".Contains($" {its} ", StringComparison.Ordinal);
+
+    /// <summary>The street without the unit on its end, and each of its streets where two cross ("15th St &amp; K Ave").</summary>
+    private static IEnumerable<string> Crossings(string text)
+    {
+        var street = AddressLines.StreetBeforeUnit(text) ?? text;
+        var words = LocationMatchKeyBuilder.Words(street);
+        var and = words.ToList().IndexOf("AND");
+        return and < 0 ? [street] : [street, string.Join(' ', words.Take(and)), string.Join(' ', words.Skip(and + 1))];
+    }
+
+    /// <summary>The street, with nothing before or behind its name but directions, street types and numbers.</summary>
+    private static bool IsStreetAlone(string? key, string? street) =>
+        street is not null && $" {key} ".Split($" {street} ", 2) is [var before, var behind]
+        && $"{before} {behind}".Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word =>
+            char.IsAsciiDigit(word[0]) || AddressWords.DirectionForms(word).Count > 0 || AddressWords.StreetTypeForms(word).Count > 0);
 
     /// <summary>The location as this caller is shown it.</summary>
     public LocationDto Shown(LocationDto location)
