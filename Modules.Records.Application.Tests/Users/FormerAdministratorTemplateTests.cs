@@ -25,10 +25,10 @@ public sealed class FormerAdministratorTemplateTests
     }
 
     private static async Task<IReadOnlyList<FormerAdministratorTemplatesDto>> List(UserAdministrationFakes f) =>
-        await new GetFormerAdministratorTemplatesHandler(f.Roles, f.Permissions, f.Templates).Handle(new GetFormerAdministratorTemplatesQuery(), default);
+        await new GetFormerAdministratorTemplatesHandler(f.Roles, f.Permissions, f.Days, f.Templates).Handle(new GetFormerAdministratorTemplatesQuery(), default);
 
     private static Task Delete(UserAdministrationFakes f) =>
-        new DeleteFormerAdministratorTemplatesHandler(f.Roles, f.Permissions, f.Templates)
+        new DeleteFormerAdministratorTemplatesHandler(f.Roles, f.Permissions, f.Days, f.Templates)
             .Handle(new DeleteFormerAdministratorTemplatesCommand(Person), default);
 
     [Theory]

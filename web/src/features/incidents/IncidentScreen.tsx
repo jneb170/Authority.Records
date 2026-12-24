@@ -24,11 +24,13 @@ import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRef
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { RestrictionsPanel } from '../../components/RestrictionsPanel';
+import { SectionNav } from '../../components/SectionNav';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { OfficersSection } from './OfficersSection';
 import { fromRecord, toOfficersRequest, type StagedOfficer } from './officers';
 import { AmendmentReasonDialog } from '../../locks/AmendmentReasonDialog';
+import { withErrors } from '../../layout/screenSections';
 import { LockBanner } from '../../locks/LockBanner';
 import { isTransient, useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
@@ -75,6 +77,7 @@ import { incidentNibrsQuery } from './nibrs/api';
 import { PeopleSection } from './PeopleSection';
 import { hasOpenAmendment, peopleRules } from './people';
 import { incidentApproval, reviewGates } from './review/approval';
+import { incidentSections } from './incidentSections';
 import { ReadinessPanel, type ReadinessTargets } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
 import { ReopenRequestSlot } from './review/ReopenRequestSlot';
@@ -638,6 +641,7 @@ function IncidentEditor({
           release: showBinding(bindings?.release),
         }}
       />
+      <SectionNav sections={withErrors(incidentSections, formState.errors)} />
       {/* Outside the editor's form: a submit inside the dialog's portal would reach it. */}
       <AmendmentReasonDialog isOpen={askAmendment} onCancel={() => setAskAmendment(false)} onConfirm={amend} />
       <CorrectNumberDialog
@@ -702,7 +706,7 @@ function IncidentEditor({
             className={styles.column}
           >
             <section className={styles.card} aria-labelledby="sec-numbers">
-              <h2 id="sec-numbers" className={styles.cardTitle}>
+              <h2 id="sec-numbers" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
                 Report numbers
               </h2>
               <div className={styles.grid3}>
@@ -757,7 +761,7 @@ function IncidentEditor({
             </section>
 
             <section className={styles.card} aria-labelledby="sec-when">
-              <h2 id="sec-when" className={styles.cardTitle}>
+              <h2 id="sec-when" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
                 When and where
               </h2>
               <div className={styles.grid2}>
@@ -839,7 +843,7 @@ function IncidentEditor({
             </section>
 
             <section className={styles.card} aria-labelledby="sec-desc">
-              <h2 id="sec-desc" className={styles.cardTitle}>
+              <h2 id="sec-desc" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
                 Description
               </h2>
               <FormTextField
@@ -1062,7 +1066,7 @@ function IncidentEditor({
         </div>
 
         <aside className={styles.card} aria-labelledby="facts-title">
-          <h2 id="facts-title" className={styles.cardTitle}>
+          <h2 id="facts-title" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
             Record
           </h2>
           <dl className={styles.facts}>

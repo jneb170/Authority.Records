@@ -47,7 +47,7 @@ internal sealed record ConfigurationTarget(
     /// <summary>What the agency calls the role.</summary>
     public string NameOf(string role) => AgencyRoleNames.NameShown(role, RoleRows.FirstOrDefault(r => r.RoleName == role));
 
-    /// <summary>Whether the agency has used the key, for a role deleted since included: a key is never used again (R1).</summary>
+    /// <summary>Whether the agency has used the key, for a role deleted since included, and one an assignment still names: a key is never used again (R1).</summary>
     public bool HasUsedKey(string key) => UsedRoleKeys?.Contains(key) == true || RoleRows.Any(r => r.RoleName == key);
 
     /// <summary>The picklists the agency's region has locked (roadmap 3.11, D31): an import changes none of their items.</summary>
@@ -59,7 +59,10 @@ internal sealed record ConfigurationTarget(
     /// </summary>
     public IReadOnlySet<string> Retired { get; } = RetiredRoles ?? new HashSet<string>(StringComparer.Ordinal);
 
-    public static async Task<ConfigurationTarget> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    /// <param name="assignments">The agency's dated role assignments, whose keys count as used (<see cref="HasUsedKey"/>): given by an
+    /// import and its preview, which may make roles; null for an export, which makes none.</param>
+    public static async Task<ConfigurationTarget> ReadAsync(
+        IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken, IRoleAssignments? assignments = null)
     {
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var items = await db.PicklistItems.AsNoTracking()
@@ -81,6 +84,10 @@ internal sealed record ConfigurationTarget(
         var roles = defaults.Where(r => r.IsCustomized || r.IsLegacy).ToList();
         var retired = defaults.Where(r => r.IsRetired).Select(r => r.RoleName).ToHashSet(StringComparer.Ordinal);
 
+        var usedKeys = stored.Select(r => r.RoleName).ToHashSet(StringComparer.Ordinal);
+        if (assignments is not null)
+            usedKeys.UnionWith(await assignments.KeysNamedAsync(agencyId, cancellationToken));
+
         return new ConfigurationTarget(
             settings,
             items.Select(i => new StoredPicklistItem(i.PicklistType, i.Value, i.Label, i.SortOrder, i.IsActive, i.CannotBeSwitchedOff))
@@ -97,7 +104,7 @@ internal sealed record ConfigurationTarget(
             await Evidence.EvidenceStateChange.HoldsEvidenceAsync(db, agencyId, cancellationToken),
             await RegionPicklists.LockedTypesAsync(db, cancellationToken),
             rows,
-            stored.Select(r => r.RoleName).ToHashSet(StringComparer.Ordinal));
+            usedKeys);
     }
 
     /// <summary>

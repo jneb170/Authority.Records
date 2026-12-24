@@ -3893,6 +3893,39 @@
         ],
         "type": "object"
       },
+      "AssignRoleRequest": {
+        "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
+          "endsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "role",
+          "startsOn"
+        ],
+        "type": "object"
+      },
       "AssignUserRequest": {
         "properties": {
           "confirmRestrictedAccess": {
@@ -13214,6 +13247,26 @@
         },
         "required": [
           "toDate"
+        ],
+        "type": "object"
+      },
+      "EndRoleAssignmentRequest": {
+        "properties": {
+          "endsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "endsOn",
+          "expectedVersion"
         ],
         "type": "object"
       },
@@ -46540,6 +46593,117 @@
         ],
         "type": "object"
       },
+      "RevokeRoleAssignmentRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "RoleAssignmentDto": {
+        "properties": {
+          "assignedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "assignedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "endsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isInactive": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string"
+          },
+          "startsOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RoleAssignmentState"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "displayName",
+          "isInactive",
+          "startsOn",
+          "endsOn",
+          "state",
+          "assignedBy",
+          "assignedAtUtc",
+          "changedBy",
+          "changedAtUtc",
+          "version"
+        ],
+        "type": "object"
+      },
+      "RoleAssignmentState": {
+        "enum": [
+          "Upcoming",
+          "Current",
+          "Ended",
+          "Revoked",
+          "Cancelled"
+        ]
+      },
+      "RoleAssignmentVersion": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
       "RoleGrantDto": {
         "properties": {
           "permission": {
@@ -46637,6 +46801,81 @@
         "required": [
           "permission",
           "scope"
+        ],
+        "type": "object"
+      },
+      "RoleHolderDto": {
+        "properties": {
+          "assignmentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "endsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "startsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "isActive",
+          "assignmentId",
+          "startsOn",
+          "endsOn"
+        ],
+        "type": "object"
+      },
+      "RoleHoldersDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "holders": {
+            "items": {
+              "$ref": "#/components/schemas/RoleHolderDto"
+            },
+            "type": "array"
+          },
+          "isRetired": {
+            "type": "boolean"
+          },
+          "on": {
+            "format": "date",
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "displayName",
+          "isRetired",
+          "on",
+          "holders"
         ],
         "type": "object"
       },
@@ -49193,6 +49432,25 @@
           "defaultGrouping",
           "takesAreas",
           "codesAre"
+        ],
+        "type": "object"
+      },
+      "StandingRoleDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "isRetired": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "displayName",
+          "isRetired"
         ],
         "type": "object"
       },
@@ -52877,6 +53135,37 @@
         },
         "required": [
           "count"
+        ],
+        "type": "object"
+      },
+      "UserRoleAssignmentsDto": {
+        "properties": {
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/RoleAssignmentDto"
+            },
+            "type": "array"
+          },
+          "standingRoles": {
+            "items": {
+              "$ref": "#/components/schemas/StandingRoleDto"
+            },
+            "type": "array"
+          },
+          "today": {
+            "format": "date",
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "today",
+          "standingRoles",
+          "assignments"
         ],
         "type": "object"
       },
@@ -82498,6 +82787,78 @@
         ]
       }
     },
+    "/api/v1/personnel/{userId}/roles": {
+      "get": {
+        "description": "standingRoles are held for good in every agency of theirs (PUT /users/{id}/roles changes them); assignments are the roles given in this agency for dates, latest start first, what is over, revoked or cancelled included. state is Upcoming, Current, Ended, Revoked or Cancelled by today's date in the agency (today). endsOn is the last day, null for good. isRetired and isInactive mark a role that grants nothing now. Send version back as expectedVersion to change an assignment. 404 for a person you don't manage or who is not of this agency.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRoleAssignmentsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A person's roles in the agency, with the dates of those given for a time",
+        "tags": [
+          "Role assignments"
+        ]
+      },
+      "post": {
+        "description": "Days are the agency's own: a role starts and ends at its midnight, and counts from then on at the next check of an open session. One given from today counts at once, and the person signs in again. role is a role's key, one of the agency's own included; startsOn is today or later; endsOn, its last day, is startsOn or later, or left out for good. The role is held in this agency alone, beside whatever they hold already. Refused (403) for yourself, for a demo account while the demo is on, and when it grants a permission you don't hold on every one of those days, at a scope as wide: a role you hold until a date can't be given for longer. A conflict of duties the agency enforces on any of the days is refused too (403, separation-of-duties). A change that opens restricted access, or a module limited to some units, is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true. 400 for a key that is not one of the agency's roles; 422, role-retired, for a retired one; 422 for days that can't be given (role-assignment.past-start) or on which they already have the role by an assignment (role-assignment.overlap). 404 for a person you don't manage or who is not of this agency.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleAssignmentVersion"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Give a person one of the agency's roles from a day, until a day or for good",
+        "tags": [
+          "Role assignments"
+        ]
+      }
+    },
     "/api/v1/picklist-items": {
       "get": {
         "description": "Repeat ids for each item (?ids=...&ids=...). Ids that are not a picklist item in your jurisdiction are left out.",
@@ -86773,6 +87134,124 @@
         ]
       }
     },
+    "/api/v1/role-assignments/{id}": {
+      "delete": {
+        "description": "It stays in the history as cancelled. Cancelled on the day it starts, the person signs in again. 422 for a role that started before today (revoke it or end it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedVersion",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Call off a role given to somebody, before it starts or on the day it does",
+        "tags": [
+          "Role assignments"
+        ]
+      }
+    },
+    "/api/v1/role-assignments/{id}/end": {
+      "post": {
+        "description": "endsOn is today or later and no later than its last day now: to give a role for longer, give it again from the day after, which is checked again. 422 for a day it can't end on, and for a role that is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndRoleAssignmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleAssignmentVersion"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set a nearer last day for a role given to somebody",
+        "tags": [
+          "Role assignments"
+        ]
+      }
+    },
+    "/api/v1/role-assignments/{id}/revoke": {
+      "post": {
+        "description": "It grants nothing from then on, and the person signs in again. 422 for a role that has not started (cancel it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again. 404 for an assignment that is not of this agency, or of a person you don't manage.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeRoleAssignmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleAssignmentVersion"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Stop a role given to somebody at once",
+        "tags": [
+          "Role assignments"
+        ]
+      }
+    },
     "/api/v1/roles": {
       "get": {
         "description": "grants is each permission the role holds with its scope (own, assigned, unit, division or agency); defaultPermissions are the default role's, some at a narrower scope (the default role set, roadmap 1.3 PR 6); displayName is what people read for the role, and basis is Legacy for a role an agency with data before the default role set keeps on what it held then together with its default (shown as changed until reset). name is the role's key, which never changes: a default role's code name, or custom- and twelve letters and digits for a role the agency made (kind Custom, with the default it is basedOn, whose grants are its defaultPermissions; it never follows them). displayName and description are the agency's where it gave them. The default roles come first, then the custom roles by name; a retired role (isRetired: it grants nothing) only with includeRetired=true. scopes lists, for every permission, the scopes a role may hold it at now: agency alone for most. Unit and division reach agency-wide until the agency sets OrganizationScope to Units. Send version back as expectedVersion when you change a role. defaultGrants is what a reset would give the role, with scopes, to compare it with. pending is what that default gained since the role was last saved: each with the scope it comes at, what it needs that the role does not hold, whether you may accept it (canAccept, and refusal in words when not) and whether that is without holding it yourself (withoutHolding). POST /roles/{role}/accept-defaults accepts them; a save that changes the role's grants, or a reset, leaves nothing pending.",
@@ -87043,6 +87522,45 @@
         ]
       }
     },
+    "/api/v1/roles/{role}/holders": {
+      "get": {
+        "description": "on is today in the agency when left out, and never an earlier day (400): the roles people hold for good keep no history. Each entry is one way somebody holds the role: for good (assignmentId null), or by a role given for dates, with its days (endsOn null for good); somebody with both is there twice. isActive false is a deactivated account, which signs in to nothing. A retired role lists who would hold it again once reinstated. By name; no email. 404 for a key the agency does not have.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "on",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleHoldersDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Who holds a role in the agency on a day",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
     "/api/v1/roles/{role}/reinstate": {
       "post": {
         "description": "The role grants again what it kept. When anyone holds it, that is a grant to them: you must hold everything it grants, at a scope at least as wide (403, forbidden), and restricted access, or a permission of a module limited to units, needs confirmRestrictedAccess: true (422, confirmation-required). Refused when it would add to a conflict the agency enforces (403, separation-of-duties, naming the rule), and for a role that is not retired (422, refused). Answers the role's new version. 404 for a key the agency does not have.",
@@ -87127,7 +87645,7 @@
     },
     "/api/v1/roles/{role}/retire": {
       "post": {
-        "description": "A retired role grants nothing, is offered nowhere, and keeps its grants and history until reinstated. Refused for Admin (422, refused), for a role already retired (422, role-retired), and while anyone holds it or a setting names it, the setting's default included (422, role-in-use, with holders and holderCount, or settings). Answers the role's new version. 404 for a key the agency does not have.",
+        "description": "A retired role grants nothing, is offered nowhere, and keeps its grants and history until reinstated. Refused for Admin (422, refused), for a role already retired (422, role-retired), and while anyone holds it, from a later day too, or a setting names it, the setting's default included (422, role-in-use, with holders and holderCount, or settings). Answers the role's new version. 404 for a key the agency does not have.",
         "parameters": [
           {
             "in": "path",
@@ -88084,7 +88602,7 @@
         ]
       },
       "post": {
-        "description": "In your jurisdiction, with a primaryAgencyId and agencyIds of your own agencies and at least one role. The application generates the password: temporaryPassword is in this answer only, never in a later read, so show it to the administrator now. The user replaces it at the first sign-in, within 7 days. 403 forbidden for an agency that is not yours, or a role whose permissions you do not hold in each of the user's agencies (the message says which); 400 for a missing field, an unknown role (roles) or an e-mail address already in use (email); 503 audit-unavailable when restricted access given could not be recorded first.",
+        "description": "In your jurisdiction, with a primaryAgencyId and agencyIds of your own agencies and at least one role. The application generates the password: temporaryPassword is in this answer only, never in a later read, so show it to the administrator now. The user replaces it at the first sign-in, within 7 days. 403 forbidden for an agency that is not yours, or a role whose permissions you do not hold for good, not until a date, in each of the user's agencies (the message says which); 400 for a missing field, an unknown role (roles) or an e-mail address already in use (email); 503 audit-unavailable when restricted access given could not be recorded first.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -88265,7 +88783,7 @@
         ]
       },
       "put": {
-        "description": "Every field is replaced, as the Users screen's Save does: send back what you read, changed. Agencies that are not yours are kept as they are (sent back or left out alike), and so is a home agency outside them. 403 forbidden (the message says which) for a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more than you hold, or 403 DemoAccount for deactivating a demo account or changing its e-mail address or its roles while the demo runs. Deactivating is refused (403 forbidden) for your own account and for a user whose roles grant more than you hold in their agencies, and so is reactivating such a user. The roles are given and taken away as PUT /users/{id}/roles does, checked with the rest before anything is saved: 409 last-administrator when taking a role away or deactivating would leave one of the user's agencies with no administrator. A change of roles, agencies or active ends the user's sessions. 404 as for GET.",
+        "description": "Every field is replaced, as the Users screen's Save does: send back what you read, changed. Agencies that are not yours are kept as they are (sent back or left out alike), and so is a home agency outside them. 403 forbidden (the message says which) for a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more than you hold, or 403 DemoAccount for deactivating a demo account or changing its e-mail address or its roles while the demo runs. Deactivating is refused (403 forbidden) for your own account and for a user whose roles grant more than you hold in their agencies, and so is reactivating such a user; reactivating somebody whose roles hold admin.users or admin.roles, or changing their e-mail, also needs what they grant held for good, not until a date. Taking an agency away is refused (403 forbidden) when the user's roles there, one that starts on a later day included, grant more than you hold there; the roles given to them there for dates end with it, and joining again gives none back. The roles are given and taken away as PUT /users/{id}/roles does, checked with the rest before anything is saved: 409 last-administrator when taking a role or an agency away or deactivating would leave one of the user's agencies with no administrator who holds the role for good. A change of roles, agencies or active ends the user's sessions. 404 as for GET.",
         "parameters": [
           {
             "in": "path",
@@ -88332,7 +88850,7 @@
     },
     "/api/v1/users/{id}/mfa-reset": {
       "post": {
-        "description": "Its key and recovery codes stop working and the user's sessions end; at the next sign-in they choose a new password and set up a new app. 403 own-authenticator-reset for your own account (reset it on mfaPath, /account/mfa, which checks your second factor); 403 forbidden for a user whose roles grant more than you hold, or 403 DemoAccount for a demo account while the demo runs. 404 as for GET.",
+        "description": "Its key and recovery codes stop working and the user's sessions end; at the next sign-in they choose a new password and set up a new app. 403 own-authenticator-reset for your own account (reset it on mfaPath, /account/mfa, which checks your second factor); 403 forbidden for a user whose roles grant more than you hold (as for the password), or 403 DemoAccount for a demo account while the demo runs. 404 as for GET.",
         "parameters": [
           {
             "in": "path",
@@ -88412,7 +88930,7 @@
     },
     "/api/v1/users/{id}/password-reset": {
       "post": {
-        "description": "The user is signed out everywhere and sets their own password at the next sign-in, within 7 days. temporaryPassword is in this answer only. 403 own-password-reset for your own account (change it on setPasswordPath, /account/set-password, which checks your current password); 403 DemoAccount for a demo account while the demo runs; 403 forbidden for a user whose roles grant more than you hold. 404 as for GET.",
+        "description": "The user is signed out everywhere and sets their own password at the next sign-in, within 7 days. temporaryPassword is in this answer only. 403 own-password-reset for your own account (change it on setPasswordPath, /account/set-password, which checks your current password); 403 DemoAccount for a demo account while the demo runs; 403 forbidden for a user whose roles grant more than you hold (for good, not until a date, when they hold admin.users or admin.roles). 404 as for GET.",
         "parameters": [
           {
             "in": "path",
@@ -88444,7 +88962,7 @@
     },
     "/api/v1/users/{id}/roles": {
       "put": {
-        "description": "Every role replaced: send the whole list (at least one). A role is global to the user while what it grants is each agency's, so a role added is a grant in each of the user's agencies: refused (403 forbidden, the message says which) unless you hold admin.users and every permission it grants, at a scope as wide, in each of them; and for your own roles. Restricted access you do not hold may be given: it is recorded first, as a warning (503 audit-unavailable when it could not be, and nothing changes). Taking a role away is refused (403 forbidden) from a user whose roles grant, in any of their agencies, a permission you do not hold there or who belongs to an agency where you do not hold admin.users (restricted access aside), and when it would leave one of the user's agencies with no administrator (an active user with a home agency who holds admin.users and admin.roles there): 409 last-administrator. 403 DemoAccount for any change of a demo account's roles while the demo runs. 400 for an empty list or a role that is not one of the agency roles, spelled exactly (roles). A change ends the user's sessions. 404 as for GET.",
+        "description": "Every role replaced: send the whole list (at least one). A role is global to the user while what it grants is each agency's, so a role added is a grant in each of the user's agencies: refused (403 forbidden, the message says which) unless you hold admin.users and, for good and not until a date, every permission it grants, at a scope as wide, in each of them; and for your own roles. Restricted access you do not hold may be given: it is recorded first, as a warning (503 audit-unavailable when it could not be, and nothing changes). Taking a role away is refused (403 forbidden) from a user whose roles grant, in any of their agencies, a permission you do not hold there or who belongs to an agency where you do not hold admin.users (restricted access aside), and when it would leave one of the user's agencies with no administrator (an active user with a home agency who holds admin.users and admin.roles there): 409 last-administrator. 403 DemoAccount for any change of a demo account's roles while the demo runs. 400 for an empty list or a role that is not one of the agency roles, spelled exactly (roles). A change ends the user's sessions. 404 as for GET.",
         "parameters": [
           {
             "in": "path",
@@ -91122,6 +91640,9 @@
     },
     {
       "name": "Users"
+    },
+    {
+      "name": "Role assignments"
     },
     {
       "name": "Permissions"

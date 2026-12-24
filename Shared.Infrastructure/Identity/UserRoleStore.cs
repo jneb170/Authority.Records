@@ -30,7 +30,9 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
 
         var roles = await RolesOfAsync(lease.Context, [user.Id], cancellationToken);
         var memberships = await MembershipsOfAsync(lease.Context, [user.Id], cancellationToken);
-        return Account(userId, user.JurisdictionId, user.AgencyId, user.IsActive, roles.GetValueOrDefault(user.Id), memberships.GetValueOrDefault(user.Id) ?? []);
+        var assignments = await AssignmentsOfAsync(lease.Context, [user.Id], cancellationToken);
+        return Account(userId, user.JurisdictionId, user.AgencyId, user.IsActive, roles.GetValueOrDefault(user.Id),
+            memberships.GetValueOrDefault(user.Id) ?? [], assignments[user.Id]);
     }
 
     public async Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default)
@@ -61,15 +63,17 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
         var ids = users.Select(u => u.Id).ToList();
         var roles = await RolesOfAsync(authDb, ids, cancellationToken);
         var memberships = await MembershipsOfAsync(authDb, ids, cancellationToken);
+        var assignments = await AssignmentsOfAsync(authDb, ids, cancellationToken);
 
         return users
             .Where(u => Guid.TryParse(u.Id, out _))
             .Select(u => Account(Guid.Parse(u.Id), u.JurisdictionId, u.AgencyId, u.IsActive, roles.GetValueOrDefault(u.Id),
-                memberships.GetValueOrDefault(u.Id) ?? []))
+                memberships.GetValueOrDefault(u.Id) ?? [], assignments[u.Id]))
             .ToList();
     }
 
-    public async Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(Guid agencyId, string role, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(
+        Guid agencyId, string role, DateOnly from, CancellationToken cancellationToken = default)
     {
         if (agencyId == Guid.Empty || string.IsNullOrEmpty(role))
             return [];
@@ -90,10 +94,14 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
             .Where(u => u.JurisdictionId == agency.JurisdictionId && (u.AgencyId == agencyId || memberIds.Contains(u.Id)))
             .Select(u => new { u.Id, u.FirstName, u.LastName })
             .ToListAsync(cancellationToken);
-        var roles = await RolesOfAsync(authDb, users.Select(u => u.Id).ToList(), cancellationToken);
+        var ids = users.Select(u => u.Id).ToList();
+        var roles = await RolesOfAsync(authDb, ids, cancellationToken);
+        var assignments = await AssignmentsOfAsync(authDb, ids, cancellationToken);
+        bool Holds(string userId) => roles.GetValueOrDefault(userId)?.Contains(role, StringComparer.Ordinal) == true
+            || assignments[userId].Any(a => a.AgencyId == agencyId && a.Role == role && a.LastsUntil(from));
 
         return users
-            .Where(u => Guid.TryParse(u.Id, out _) && roles.GetValueOrDefault(u.Id)?.Contains(role, StringComparer.Ordinal) == true)
+            .Where(u => Guid.TryParse(u.Id, out _) && Holds(u.Id))
             // The name only, never the user name, which is the email (only admin.users reads it).
             .Select(u => new RoleHolder(Guid.Parse(u.Id), $"{u.FirstName} {u.LastName}".Trim() is { Length: > 0 } name ? name : null))
             .ToList();
@@ -115,10 +123,12 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
         var ids = users.Select(u => u.Id).ToList();
         var roles = await RolesOfAsync(authDb, ids, cancellationToken);
         var memberships = await MembershipsOfAsync(authDb, ids, cancellationToken);
+        var assignments = await AssignmentsOfAsync(authDb, ids, cancellationToken);
         return users
             .Where(u => Guid.TryParse(u.Id, out _))
             .Select(u => new AccountWithoutHomeAgency(
-                Account(Guid.Parse(u.Id), u.JurisdictionId, u.AgencyId, u.IsActive, roles.GetValueOrDefault(u.Id), memberships.GetValueOrDefault(u.Id) ?? []),
+                Account(Guid.Parse(u.Id), u.JurisdictionId, u.AgencyId, u.IsActive, roles.GetValueOrDefault(u.Id),
+                    memberships.GetValueOrDefault(u.Id) ?? [], assignments[u.Id]),
                 $"{u.FirstName} {u.LastName}".Trim(), u.Email ?? "", u.Jurisdiction))
             .ToList();
     }
@@ -178,8 +188,22 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
         .GroupBy(m => m.UserId)
         .ToDictionary(g => g.Key, g => g.Select(m => m.AgencyId).ToList());
 
+    /// <summary>A role assigned to a user, unless it was cancelled or revoked: those grant nothing on any day (roadmap 1.3R, R11).</summary>
+    internal sealed record Assigned(string UserId, AssignedRole Role);
+
+    internal static IQueryable<Assigned> AssignmentsOf(AuthDbContext authDb, IReadOnlyCollection<string> userIds) =>
+        authDb.RoleAssignments.AsNoTracking()
+            .Where(a => userIds.Contains(a.UserId) && a.CancelledAtUtc == null && a.RevokedAtUtc == null)
+            .Select(a => new Assigned(a.UserId, new AssignedRole(a.AgencyId, a.RoleKey, a.StartsOn, a.EndsOn)));
+
+    private static async Task<ILookup<string, AssignedRole>> AssignmentsOfAsync(
+        AuthDbContext authDb, IReadOnlyCollection<string> userIds, CancellationToken cancellationToken) =>
+        (await AssignmentsOf(authDb, userIds).ToListAsync(cancellationToken))
+        .ToLookup(a => a.UserId, a => a.Role, StringComparer.Ordinal);
+
     internal static UserRoleAccount Account(
-        Guid userId, Guid jurisdictionId, Guid homeAgencyId, bool isActive, IEnumerable<string>? roles, IEnumerable<Guid> memberships)
+        Guid userId, Guid jurisdictionId, Guid homeAgencyId, bool isActive, IEnumerable<string>? roles, IEnumerable<Guid> memberships,
+        IEnumerable<AssignedRole> assignments)
     {
         var agencies = memberships.Where(a => a != Guid.Empty).ToHashSet();
         if (homeAgencyId != Guid.Empty)
@@ -190,6 +214,9 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
             .Concat(held.Where(r => !RoleNames.All.Contains(r, StringComparer.Ordinal)).Order(StringComparer.Ordinal))
             .ToList();
         return new UserRoleAccount(userId, jurisdictionId == Guid.Empty ? null : jurisdictionId, homeAgencyId, isActive, ordered,
-            agencies.Order().ToList());
+            agencies.Order().ToList())
+        {
+            Assignments = assignments.OrderBy(a => a.StartsOn).ThenBy(a => a.Role, StringComparer.Ordinal).ToList(),
+        };
     }
 }

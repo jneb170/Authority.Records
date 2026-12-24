@@ -131,6 +131,8 @@ const DEFAULT_PAGES = [
     // Roadmap 1.3R PR 10: the restrictions dialog, on a report with no mark, and on the seeded juvenile's arrest, which has one.
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:text-is("Restrict")'], waitFor: '[role="dialog"] textarea', as: 'incident restrict dialog' },
     { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]', 'button:has-text("Who can open this")'], waitFor: '[role="dialog"] h3', as: 'arrest restrictions dialog' },
+    // Roadmap 1.23 PR 6b: the Sections menu, open over the report (D18).
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")'], waitFor: '[role="menu"]', as: 'incident sections menu' },
     // Roadmap 1.8 PR 6: the attachments section and its upload dialog.
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
     // Roadmap 1.8 PR 8b: the seeded files (Demo/DemoAttachments.cs): the burglary's scene drawing, its preview, and the

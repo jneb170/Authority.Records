@@ -9,6 +9,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Roles;
+using Modules.Records.Application.Tests.Roles;
 using Modules.Records.Domain.Common;
 using Modules.Records.UI.Services;
 using Modules.Records.UI.Tests.Demo;
@@ -47,7 +48,7 @@ public sealed class UserRoleAssignmentTests : IDisposable
             services.AddScoped<IUserRoleStore, UserRoleStore>();
             services.AddScoped<IAgencyDirectory, AgencyDirectory>();
             // The separation checks of roadmap 1.3 PR 7c, over the modes a test sets (no records database here).
-            services.AddScoped<ISeparationOfDuties>(sp => new SeparationOfDuties(_grants, sp.GetRequiredService<IUserRoleStore>(),
+            services.AddScoped<ISeparationOfDuties>(sp => new SeparationOfDuties(_grants, sp.GetRequiredService<IUserRoleStore>(), new AgencyDays(),
                 (agency, _) => Task.FromResult(new AgencySeparation(agency,
                     [SeparationRules.UserAdminRestrictedIn(_restrictedModes.GetValueOrDefault(agency, SeparationModes.Warn))]))));
         });

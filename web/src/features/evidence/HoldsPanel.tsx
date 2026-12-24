@@ -217,7 +217,11 @@ function HoldsCard({
   const againId = `${headingId}-conclude-again`;
   return (
     <section className={styles.card} aria-labelledby={headingId}>
-      <h2 id={headingId} tabIndex={headingLevel === 'section' ? -1 : undefined} className={styles.cardTitle}>
+      <h2
+        id={headingId}
+        tabIndex={headingLevel === 'section' ? -1 : undefined}
+        className={`${styles.cardTitle} ${styles.anchorTarget}`}
+      >
         {title}
       </h2>
       <div ref={doneRef} tabIndex={-1}>

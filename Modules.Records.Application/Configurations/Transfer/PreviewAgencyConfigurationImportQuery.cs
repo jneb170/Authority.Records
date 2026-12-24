@@ -41,16 +41,18 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
     private readonly Roles.ISeparationOfDuties _separation;
+    private readonly IRoleAssignments _assignments;
     private readonly IAgencyModules? _modules;
 
     public PreviewAgencyConfigurationImportHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        Roles.ISeparationOfDuties separation, ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
+        Roles.ISeparationOfDuties separation, IRoleAssignments assignments, ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
         _separation = separation;
+        _assignments = assignments;
         _currentUser = currentUser;
         _modules = modules;
     }
@@ -58,7 +60,7 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
     public async Task<ConfigurationImportPreview> Handle(PreviewAgencyConfigurationImportQuery request, CancellationToken cancellationToken)
     {
         var agencyId = _tenantProvider.GetAgencyId();
-        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
 
         // A row that opens restricted access says so, since approving the plan confirms it (1.3R, R10).

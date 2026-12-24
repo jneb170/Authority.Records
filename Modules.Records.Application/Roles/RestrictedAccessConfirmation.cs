@@ -8,9 +8,9 @@ namespace Modules.Records.Application.Roles;
 /// Restricted access is confirmed in the request (roadmap 1.3R, R10). Of what a change widens, the permissions in
 /// <see cref="RolePermissions.RestrictedAccess"/> and those of a module the agency limited to units need the caller to say
 /// so (<c>confirmRestrictedAccess</c>); without it the change is refused (<see cref="ConfirmationRequiredException"/>), so an
-/// API client cannot skip what the screen asks. The role writes and the structure (<see cref="StructureConfirmation"/>) ask
-/// it. The configuration import has no such answer to give: its preview says on each row what importing it confirms, and the import
-/// is of that preview (PR 3b). Role assignments (PR 5b) will ask it through this as well.
+/// API client cannot skip what the screen asks. The role writes, a role given for dates (<see cref="RoleAssignmentRequests"/>) and the structure
+/// (<see cref="StructureConfirmation"/>) ask it. The configuration import has no such answer to give: its preview says on each row what importing it confirms, and the import
+/// is of that preview (PR 3b).
 /// </summary>
 public static class RestrictedAccessConfirmation
 {

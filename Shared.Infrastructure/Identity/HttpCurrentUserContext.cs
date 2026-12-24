@@ -31,6 +31,12 @@ public sealed class HttpCurrentUserContext : ICurrentUserContext
 
     public bool IsInRole(string roleName) => Roles.Contains(roleName, StringComparer.Ordinal);
 
+    public bool HoldsRoleForGood(string roleName) => _httpContextAccessor.HttpContext is { } http
+        && ActiveAgencyPermissions.RolesForGood(_userRoles, http.User, ActiveAgencyOf(http)).Contains(roleName, StringComparer.Ordinal);
+
+    public bool HoldsRoleNowOrLater(string roleName) => _httpContextAccessor.HttpContext is { } http
+        && ActiveAgencyPermissions.RolesNowOrLater(_userRoles, http.User, ActiveAgencyOf(http)).Contains(roleName, StringComparer.Ordinal);
+
     /// <summary>
     /// Asks the active agency's version of the roles the user holds there (roadmap 1.3; classic B0, D10), so an agency's changes
     /// to them apply and a role held in one agency is not held in another; a jurisdiction-level permission follows the user's own
@@ -55,6 +61,12 @@ public sealed class HttpCurrentUserContext : ICurrentUserContext
             ? ActiveAgencyPermissions.ScopeOf(_rolePermissions, _userRoles, user, ActiveAgencyOf(http!), permission)
             : null;
     }
+
+    /// <summary>As <see cref="ScopeOf"/>, by the roles the user holds for good (roadmap 1.3R PR 5b).</summary>
+    public PermissionScope? ScopeForGood(string permission)
+        => _httpContextAccessor.HttpContext is { User.Identity.IsAuthenticated: true } http
+            ? ActiveAgencyPermissions.ScopeForGood(_rolePermissions, _userRoles, http.User, ActiveAgencyOf(http), permission)
+            : null;
 
     /// <summary>
     /// The agency the request works in (<see cref="ActiveAgencyFeature"/>, classic B0, D4); <see cref="Guid.Empty"/>, which

@@ -22,15 +22,16 @@ public interface IUserRoleStore
     Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Everyone who holds <paramref name="role"/> in <paramref name="agencyId"/> (roadmap 1.3R, R5): an account of the agency's
-    /// jurisdiction whose home agency it is or who is a member, holding the role as a standing role, active or not, a demo
-    /// visitor's account and the shared demo account included (unlike <see cref="GetAgencyAccountsAsync"/>). Retiring a role is
-    /// refused while anyone does. The default reads <see cref="GetAgencyAccountsAsync"/>, for a store with no visitors and no
-    /// names.
+    /// Everyone who holds <paramref name="role"/> in <paramref name="agencyId"/> on <paramref name="from"/> or any later day
+    /// (roadmap 1.3R, R5): an account of the agency's jurisdiction whose home agency it is or who is a member, holding the role as
+    /// a standing role or by an assignment, active or not, a demo visitor's account and the shared demo account included (unlike
+    /// <see cref="GetAgencyAccountsAsync"/>). Retiring a role is refused while anyone does. The default reads
+    /// <see cref="GetAgencyAccountsAsync"/>, for a store with no visitors and no names.
     /// </summary>
-    async Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(Guid agencyId, string role, CancellationToken cancellationToken = default)
+    async Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(
+        Guid agencyId, string role, DateOnly from, CancellationToken cancellationToken = default)
         => (await GetAgencyAccountsAsync(agencyId, cancellationToken))
-            .Where(a => a.IsInRole(agencyId, role))
+            .Where(a => a.RolesFrom(agencyId, from).Contains(role, StringComparer.Ordinal))
             .Select(a => new RoleHolder(a.UserId, null))
             .ToList();
 
@@ -63,7 +64,7 @@ public sealed record AccountWithoutHomeAgency(UserRoleAccount Account, string Na
 
 /// <summary>A user's account as the role rules read it.</summary>
 /// <param name="HomeAgencyId">Their home agency; <see cref="Guid.Empty"/> for a user with none (a jurisdiction admin, or Super).</param>
-/// <param name="Roles">Their standing roles (Identity's), as stored: held in every agency they belong to.</param>
+/// <param name="Roles">Their standing roles (Identity's), as stored: held in every agency they belong to, on every day.</param>
 /// <param name="Agencies">Every agency they belong to: their home agency (when they have one) and their memberships.</param>
 public sealed record UserRoleAccount(
     Guid UserId,
@@ -74,14 +75,83 @@ public sealed record UserRoleAccount(
     IReadOnlyList<Guid> Agencies)
 {
     /// <summary>
-    /// The roles the account holds in <paramref name="agencyId"/>, one the agency retired included (roadmap 1.3R, R12): its
-    /// standing roles in an agency it belongs to, and none in any other. With no agency (<see cref="Guid.Empty"/>) its standing
-    /// roles, which a session that works in none goes by. The one statement of who holds a role where: what somebody may do
-    /// (<see cref="IUserAgencyRoles"/>, which leaves out the retired ones) and the rules on giving and taking roles both answer
-    /// from it.
+    /// The roles assigned to them in one agency for dates (roadmap 1.3R PR 5b, R11): past ones too, but none that was cancelled or
+    /// revoked, which grants nothing.
     /// </summary>
-    public IReadOnlyList<string> RolesIn(Guid agencyId) => agencyId == Guid.Empty || Agencies.Contains(agencyId) ? Roles : [];
+    public IReadOnlyList<AssignedRole> Assignments { get; init; } = [];
 
-    /// <summary>Whether <paramref name="role"/>, spelled exactly, is among <see cref="RolesIn"/> <paramref name="agencyId"/>.</summary>
-    public bool IsInRole(Guid agencyId, string role) => RolesIn(agencyId).Contains(role, StringComparer.Ordinal);
+    /// <summary>
+    /// The roles the account holds in <paramref name="agencyId"/> on the agency-local day <paramref name="on"/>, one the agency
+    /// retired included (roadmap 1.3R, R12): in an agency it belongs to, its standing roles and those assigned to it there that
+    /// day; none in any other. With no agency (<see cref="Guid.Empty"/>) its standing roles, which a session that works in none
+    /// goes by. The one statement of who holds a role where: what somebody may do (<see cref="IUserAgencyRoles"/>, which leaves
+    /// out the retired ones) and the rules on giving and taking roles both answer from it. Always for a day: there is no way to
+    /// ask that forgets the dates.
+    /// </summary>
+    public IReadOnlyList<string> RolesIn(Guid agencyId, DateOnly on) => Held(agencyId, a => a.Covers(on));
+
+    /// <summary>
+    /// The roles the account holds in <paramref name="agencyId"/> on <paramref name="from"/> or on any later day: what somebody
+    /// who can act as them gets in time (R13), and what keeps a role from being retired (R5).
+    /// </summary>
+    public IReadOnlyList<string> RolesFrom(Guid agencyId, DateOnly from) => Held(agencyId, a => a.LastsUntil(from));
+
+    /// <summary>
+    /// The roles the account holds in <paramref name="agencyId"/> on every day from <paramref name="from"/> to
+    /// <paramref name="to"/>, for good when that is null: what it can give for those days (R13).
+    /// </summary>
+    public IReadOnlyList<string> RolesThroughout(Guid agencyId, DateOnly from, DateOnly? to)
+    {
+        var days = ChangesIn(agencyId, from, to);
+        return RolesIn(agencyId, from).Where(role => days.All(day => IsInRole(agencyId, role, day))).ToList();
+    }
+
+    /// <summary>
+    /// <paramref name="from"/>, and each later day up to <paramref name="to"/> (for good when null) on which the roles the account
+    /// holds in <paramref name="agencyId"/> may change: an assignment there starts, or ended the day before. A rule that holds on
+    /// each of these holds on every day between them.
+    /// </summary>
+    public IReadOnlyList<DateOnly> ChangesIn(Guid agencyId, DateOnly from, DateOnly? to) =>
+        Assignments.Where(a => a.AgencyId == agencyId)
+            .SelectMany(a => a.EndsOn is { } last && last < DateOnly.MaxValue ? new[] { a.StartsOn, last.AddDays(1) } : [a.StartsOn])
+            .Where(day => day > from && (to is null || day <= to))
+            .Append(from)
+            .Distinct()
+            .Order()
+            .ToList();
+
+    /// <summary>Whether <paramref name="role"/>, spelled exactly, is among <see cref="RolesIn"/> <paramref name="agencyId"/> on <paramref name="on"/>.</summary>
+    public bool IsInRole(Guid agencyId, string role, DateOnly on) => RolesIn(agencyId, on).Contains(role, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether <paramref name="role"/> is a standing role of the account in <paramref name="agencyId"/>, whatever is assigned to
+    /// it: what the last-administrator rule counts until it follows dates (<c>LastAdministratorRule</c>).
+    /// </summary>
+    public bool IsInStandingRole(Guid agencyId, string role) =>
+        (agencyId == Guid.Empty || Agencies.Contains(agencyId)) && Roles.Contains(role, StringComparer.Ordinal);
+
+    private IReadOnlyList<string> Held(Guid agencyId, Func<AssignedRole, bool> counts)
+    {
+        if (agencyId == Guid.Empty)
+            return Roles;
+        if (!Agencies.Contains(agencyId))
+            return [];
+        // By name after the standing ones, so the order never depends on the query.
+        var assigned = Assignments.Where(a => a.AgencyId == agencyId && counts(a)).Select(a => a.Role)
+            .Except(Roles, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        return assigned.Count == 0 ? Roles : [.. Roles, .. assigned];
+    }
+}
+
+/// <summary>
+/// A role assigned to somebody in one agency from <paramref name="StartsOn"/> to <paramref name="EndsOn"/>, its last day, for good
+/// when null (roadmap 1.3R, R11): agency-local days.
+/// </summary>
+public sealed record AssignedRole(Guid AgencyId, string Role, DateOnly StartsOn, DateOnly? EndsOn)
+{
+    /// <summary>Whether <paramref name="day"/> is one of its days.</summary>
+    public bool Covers(DateOnly day) => StartsOn <= day && LastsUntil(day);
+
+    /// <summary>Whether it has not ended before <paramref name="day"/>: that day or a later one is one of its days.</summary>
+    public bool LastsUntil(DateOnly day) => EndsOn is null || EndsOn >= day;
 }

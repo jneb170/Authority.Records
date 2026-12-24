@@ -35,6 +35,8 @@
     <!-- The integration tests' leak check, as the domain tests link it: one helper for asserting an identifier is absent. -->
     <Compile Include="..\Infrastructure.IntegrationTests\TestInfrastructure\IdentifierLeakAssert.cs" Link="TestInfrastructure\IdentifierLeakAssert.cs" />
     <Compile Include="..\Infrastructure.IntegrationTests\TestInfrastructure\TestFieldContacts.cs" Link="TestInfrastructure\TestFieldContacts.cs" />
+    <!-- The agencies' days for tests of roles given for dates (roadmap 1.3R PR 5b), shared with the application tests. -->
+    <Compile Include="..\Modules.Records.Application.Tests\Roles\AgencyDays.cs" Link="TestInfrastructure\AgencyDays.cs" />
     <Compile Include="..\Infrastructure.IntegrationTests\TestInfrastructure\GivenUserAgencyRoles.cs" Link="TestInfrastructure\GivenUserAgencyRoles.cs" />
   </ItemGroup>
 

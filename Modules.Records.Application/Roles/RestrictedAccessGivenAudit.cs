@@ -60,20 +60,24 @@ public static class RestrictedAccessGivenAudit
     /// custodian of records given to a user is never refused (not a sign-in reset or a reactivation, which would hand over more).
     /// Writes nothing.
     /// </summary>
+    /// <param name="days">The days the caller must hold the access for in each agency: a role assigned for dates has its own, and
+    /// everything else is for good (<see cref="RoleDays.ForGood"/>). A sign-in reset and a reactivation are too: who can sign in as
+    /// somebody goes on having their access when a role of their own has ended.</param>
     public static async Task<SeparationOfDutiesRefusedException?> EnforcedRefusalAsync(
         IAgencyRolePermissions roles,
         ISeparationOfDuties separation,
         UserRoleAccount? assigner,
         IReadOnlyCollection<(string Role, Guid AgencyId)> grants,
         RestrictedAccessGrant kind,
+        Func<Guid, RoleDays> days,
         CancellationToken cancellationToken)
     {
         var enforced = new List<(IReadOnlyList<string> Roles, IReadOnlyList<string> Permissions)>();
         var refusable = grants.Where(g => !IsCustodianGiven(g.Role, kind)).ToList();
-        foreach (var given in ByAgency(roles, assigner, refusable))
+        foreach (var given in ByAgency(roles, assigner, refusable, days))
         {
             if ((await separation.ReadAsync(given.AgencyId, cancellationToken)).UserAdminRestrictedMode == SeparationModes.Enforce)
-                enforced.Add((given.Roles, given.Permissions));
+                enforced.Add((given.Roles.Select(r => UserRoleAssignmentRule.Named(roles, given.AgencyId, r)).ToList(), given.Permissions));
         }
         if (enforced.Count == 0)
             return null;
@@ -110,6 +114,7 @@ public static class RestrictedAccessGivenAudit
     /// not recorded as System, with no address or session (CJIS AU-3).</param>
     /// <param name="kind">How the access reaches the user: a role given, or the roles they already hold through a sign-in
     /// reset or a reactivation, each of which lets the caller act with that access or gives it back.</param>
+    /// <param name="days">As for <see cref="EnforcedRefusalAsync"/>.</param>
     public static async Task<Exception?> WriteAsync(
         IAuditWriter writer,
         IAgencyRolePermissions roles,
@@ -120,16 +125,17 @@ public static class RestrictedAccessGivenAudit
         string targetUserId,
         IReadOnlyCollection<(string Role, Guid AgencyId)> grants,
         RestrictedAccessGrant kind,
+        Func<Guid, RoleDays> days,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (grants.Count == 0)
             return null;
-        if (await EnforcedRefusalAsync(roles, separation, assigner, grants, kind, cancellationToken) is { } enforced)
+        if (await EnforcedRefusalAsync(roles, separation, assigner, grants, kind, days, cancellationToken) is { } enforced)
             return enforced;
 
         var byAgency = new List<(Guid AgencyId, IReadOnlyList<string> Roles, IReadOnlyList<string> Permissions, string Mode)>();
-        foreach (var given in ByAgency(roles, assigner, grants))
+        foreach (var given in ByAgency(roles, assigner, grants, days))
         {
             var mode = (await separation.ReadAsync(given.AgencyId, cancellationToken)).UserAdminRestrictedMode;
             if (mode == SeparationModes.Warn || given.Roles.Any(r => IsCustodianGiven(r, kind)))
@@ -142,6 +148,9 @@ public static class RestrictedAccessGivenAudit
         {
             foreach (var (agencyId, given, permissions, mode) in byAgency)
             {
+                // A role of the agency's own by its key and its name, as the assignment's own row names it (1.3R, R24).
+                var named = string.Join(", ", given.Select(r =>
+                    UserRoleAssignmentRule.Named(roles, agencyId, r) is var name && name == r ? r : $"{r} (\"{name}\")"));
                 await writer.WriteAsync(new AuditAccessEntry
                 {
                     Category = AuditCategories.Account,
@@ -172,13 +181,13 @@ public static class RestrictedAccessGivenAudit
                     Message = kind switch
                     {
                         RestrictedAccessGrant.SignInReset =>
-                            $"Sign-in reset for a user whose role {string.Join(", ", given)} holds restricted access the administrator "
+                            $"Sign-in reset for a user whose role {named} holds restricted access the administrator "
                             + $"does not hold ({string.Join(", ", permissions)}), under D27's Warn mode.",
                         RestrictedAccessGrant.Reactivation =>
-                            $"Account reactivated for a user whose role {string.Join(", ", given)} holds restricted access the "
+                            $"Account reactivated for a user whose role {named} holds restricted access the "
                             + $"administrator does not hold ({string.Join(", ", permissions)}), under D27's Warn mode.",
                         _ =>
-                            $"Role {string.Join(", ", given)} given with restricted access the administrator does not hold "
+                            $"Role {named} given with restricted access the administrator does not hold "
                             + $"({string.Join(", ", permissions)}), under D27's {mode} mode.",
                     },
                     Payload = JsonSerializer.Serialize(new { targetUserId, roles = given, permissions }),
@@ -204,12 +213,13 @@ public static class RestrictedAccessGivenAudit
 
     /// <summary>For each agency of <paramref name="grants"/>, the roles given there and the restricted access they give that the caller lacks.</summary>
     private static IEnumerable<(Guid AgencyId, IReadOnlyList<string> Roles, IReadOnlyList<string> Permissions)> ByAgency(
-        IAgencyRolePermissions roles, UserRoleAccount? assigner, IReadOnlyCollection<(string Role, Guid AgencyId)> grants) =>
+        IAgencyRolePermissions roles, UserRoleAccount? assigner, IReadOnlyCollection<(string Role, Guid AgencyId)> grants,
+        Func<Guid, RoleDays> days) =>
         grants
             .Where(g => g.AgencyId != Guid.Empty)
             .GroupBy(g => g.AgencyId)
             .Select(g => (AgencyId: g.Key, Roles: (IReadOnlyList<string>)g.Select(x => x.Role).Distinct().ToList(),
-                Permissions: UserRoleAssignmentRule.RestrictedAccessGiven(roles, assigner, g.ToList())))
+                Permissions: UserRoleAssignmentRule.RestrictedAccessGiven(roles, assigner, g.ToList(), days)))
             .Where(x => x.Permissions.Count > 0)
             .ToList();
 }

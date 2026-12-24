@@ -53,7 +53,7 @@ public sealed partial class RoleMembershipCoverageTests
         ["Modules.Records.Application/Roles/NamedRoles.cs"] = "Reads a role's name typed into a setting.",
         ["Modules.Records.Application/Roles/RoleOrder.cs"] = "The default order of roles.",
         ["Modules.Records.Application/Roles/SeparationOfDuties.cs"] = "The order a refusal names roles in.",
-        ["Modules.Records.Application/Roles/UserRoleAssignmentRule.cs"] = "Which names are no role a user can be given (an agency's own come with PR 5b).",
+        ["Modules.Records.Application/Roles/UserRoleAssignmentRule.cs"] = "Which names are no standing role: an agency's own is given for dates, in one agency.",
         ["Modules.Records.Application/Roles/Commands/ResetAgencyRoleAsSuper/ResetAgencyRoleAsSuperCommand.cs"] = "Only a default role has a default to go back to.",
         ["Modules.Records.Application/Roles/Queries/GetAgencyRoles/GetAgencyRolesHandler.cs"] = "Lists the agency's roles, default and own, retired ones too.",
         ["Modules.Records.Application/Reports/ReportSettings.cs"] = "Writes a setting's roles in the usual order.",
@@ -136,6 +136,7 @@ public sealed partial class RoleMembershipCoverageTests
     [InlineData("await db.UserRoles.Where(r => r.UserId == id).ExecuteDeleteAsync(ct);")]
     [InlineData("await db.UserAgencies\n    .Where(a => a.UserId == id)\n    .ExecuteUpdateAsync(s => s.SetProperty(a => a.AgencyId, x));")]
     [InlineData("db.Users.ExecuteUpdate(s => s)")]
+    [InlineData("db.RoleAssignments.Where(a => a.UserId == id).ExecuteDelete()")]
     [InlineData("db.Set<IdentityUserRole<string>>().Where(r => r.UserId == id).ExecuteDelete()")]
     public void The_scan_knows_a_bulk_write_of_accounts_when_it_sees_one(string code)
     {
@@ -158,7 +159,7 @@ public sealed partial class RoleMembershipCoverageTests
     [GeneratedRegex(@"\.Execute(Update|Delete|Sql|NonQuery)\w*\s*\(")]
     private static partial Regex BulkWrite();
 
-    [GeneratedRegex(@"(\.(Users|UserRoles|UserAgencies|Roles)|\bSet<(ApplicationUser|ApplicationUserAgency|Identity(User)?Role))\b[^;]*\.Execute(Update|Delete)\w*\s*\(")]
+    [GeneratedRegex(@"(\.(Users|UserRoles|UserAgencies|Roles|RoleAssignments)|\bSet<(ApplicationUser|ApplicationUserAgency|RoleAssignment|Identity(User)?Role))\b[^;]*\.Execute(Update|Delete)\w*\s*\(")]
     private static partial Regex BulkWriteOfAccounts();
 
     [GeneratedRegex(@"\bAuthDbContext\b|\bAccountsContextLease\b")]

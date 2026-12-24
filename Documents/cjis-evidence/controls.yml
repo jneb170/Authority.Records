@@ -141,7 +141,9 @@ controls:
     cloud: both
     hands: [application, agency]
     status: not-met
-    stops_at: An account cannot be marked temporary or given an end date, so nothing removes one.
+    stops_at: >-
+      A role can be given until a date and ends by itself, but an account cannot be marked temporary or given an end
+      date, so nothing removes one.
     closed_by: [1.3R PR 5b, unplanned, O15]
 
   - id: "AC-2(3)"
@@ -1385,12 +1387,15 @@ controls:
     hands: [application]
     status: partly
     stops_at: >-
-      A session ends after 12 hours and when the account's roles or credentials change. Privileged functions do not
-      ask for the password again.
+      A session ends after 12 hours and when a person changes the account's roles or credentials. A role given for
+      dates that starts or ends by its date changes what the session may do at once but waits for the 12 hours before
+      it asks for a sign-in; whether that is enough is a question for Texas DPS. Privileged functions do not ask
+      for the password again.
     closed_by: [1.5 PR 7b]
     evidence:
       - test: UserSessionTests.A_session_ends_at_its_absolute_limit_whatever_the_activity_with_one_row
       - test: UserAdministrationApiTests.A_change_of_roles_or_agencies_ends_the_users_sessions_and_a_rename_does_not
+      - test: RoleAssignmentTests.Changing_what_somebody_holds_today_ends_their_sessions_and_a_date_does_not
 
   # Identification and authentication (IA): authenticators and AAL2
 

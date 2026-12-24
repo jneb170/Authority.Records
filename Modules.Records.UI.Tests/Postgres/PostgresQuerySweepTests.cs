@@ -13,6 +13,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Admin.Queries.GetAuditSettings;
+using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByJurisdiction;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Commands.FileCase;
@@ -772,6 +774,16 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         var rows = await ReadAsync(db => db.AuditLogReadModels.IgnoreQueryFilters()
             .Where(x => x.AggregateId == arrest || x.RestrictedRecordId == arrest).Select(x => new { x.Id, x.CorrelationId }).ToListAsync());
         Assert.NotEmpty(rows);
+        // What the reader of the log did about it themselves, before the seal and after it.
+        var (admin, _, _) = await UserAsync(AdminEmail);
+        Assert.NotNull(await SendAsync(AdminEmail, new GetArrestByIdQuery(arrest)));
+        var theirChange = AuditLogReadModel.Create(Guid.NewGuid(), Guid.NewGuid(), "ArrestDetailsUpdated", "Information", DateTime.UtcNow, jurisdictionId, arrest, 2,
+            AuditSubjects.Arrest, "Update", admin, "Changed by the reader.", "{}", agencyId: agencyId);
+        await ReadAsync(async db =>
+        {
+            db.AuditLogReadModels.Add(theirChange);
+            return await db.SaveChangesAsync();
+        });
 
         await ReadAsync(async db =>
         {
@@ -801,6 +813,20 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                          new(SearchText: "arrest", FromUtc: from, ToUtc: to), new(RecordNumber: personNumber), new(SortField: AuditLogSortFields.RecordType),
                      })
                 Assert.Empty(await AuditAsync(request));
+
+            // The reader's own: what they asked for reads as if there were no such record, and what they changed of it is not there.
+            Assert.Null(await SendAsync(AdminEmail, new GetArrestByRecordNumberQuery(number)));
+            async Task<List<AuditLogEntryDto>> TheirsAsync(AuditLogSearchRequest request) =>
+                [.. (await SendAsync(AdminEmail, new GetJurisdictionAuditLogsQuery(request with { UserId = admin, FromUtc = from, ToUtc = to, PageSize = 200 }))).Items];
+            foreach (var request in new AuditLogSearchRequest[] { new(), new(RecordType: RestrictableRecordTypes.Arrest), new(SortField: AuditLogSortFields.RecordType, Category: nameof(AuditKind.View)) })
+            {
+                var theirs = await TheirsAsync(request);
+                Assert.DoesNotContain(theirs, i => i.Id == theirChange.Id);
+                var opened = theirs.First(i => i.EventType == nameof(GetArrestByIdQuery) && i.AggregateId == arrest);
+                Assert.Equal((RestrictableRecordTypes.Arrest, null, false), (opened.RecordType, opened.NavigationUrl, opened.RecordRestricted));
+                Assert.Contains(theirs, i => i.EventType == nameof(GetArrestByRecordNumberQuery) && i.RecordNumber == number && !i.RecordRestricted);
+            }
+            Assert.Equal(nameof(GetArrestByRecordNumberQuery), Assert.Single(await TheirsAsync(new(RecordNumber: number, Category: nameof(AuditKind.View)))).EventType);
 
             // A search that found it behind an open report, and a name behind both: every record a search lists is asked about, for a reader from
             // whom the rows about names are withheld as well.
