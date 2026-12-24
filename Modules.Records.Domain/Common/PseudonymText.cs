@@ -79,7 +79,7 @@ public static class PseudonymText
         List<(int Start, int End)>? keptSpans = null;
         if (kept is { Count: > 0 } && terms.Any(t => t.IsShared))
             keptSpans = kept.Distinct(StringComparer.OrdinalIgnoreCase)
-                .SelectMany(k => ReleaseSpanFinder.ExactPattern(ReleaseSpanFinder.FoldApostrophes(k)))
+                .SelectMany(k => ReleaseSpanFinder.ExactPattern(ReleaseSpanFinder.FoldApostrophes(k), isKept: true))
                 .SelectMany(p => p.Matches(search).Select(m => (m.Index, m.Index + m.Length)))
                 .ToList();
 

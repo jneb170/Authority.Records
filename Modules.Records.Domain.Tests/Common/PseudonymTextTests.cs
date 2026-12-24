@@ -86,6 +86,43 @@ public sealed class PseudonymTextTests
             $"John Q Smith struck [A.B.]. Ms. {PseudonymText.Withheld} called 911; SMITH, JOHN fled. [A.B.] was treated. [A.B.] left.", text);
     }
 
+    /// <summary>A figure typed onto a name hides neither the victim's nor the other person's.</summary>
+    [Theory]
+    [InlineData("Mary2 ran.", "[A.B.]2 ran.")]
+    [InlineData("12/01/26Mary Smith2 ran.", "12/01/26[A.B.]2 ran.")]
+    [InlineData("Mary2 Smith ran; Smith2, 2Mary fell.", "[A.B.] ran; [Withheld]2, 2[A.B.] fell.")]
+    [InlineData("John Smith2 struck Smith2.", "John Smith2 struck [Withheld]2.")]
+    [InlineData("12/01/26John Smith ran.", "12/01/26John [Withheld] ran.")]
+    [InlineData("Marys2 ran.", "Marys2 ran.")]
+    // Inside his name it can part two people's, or be a date's.
+    [InlineData("I spoke to John1 Smith then fell.", "I spoke to John1 [Withheld] then fell.")]
+    [InlineData("Ms. Smith, 2John ran.", "Ms. [Withheld], 2John ran.")]
+    [InlineData("Ms. Smith, John2 ran.", "Ms. [Withheld], John2 ran.")]
+    [InlineData("I met John Smith2, Mary called.", "I met John Smith2, [A.B.] called.")]
+    [InlineData("I told Unit 4John Smith fell.", "I told Unit 4John [Withheld] fell.")]
+    [InlineData("I met Smith, May2026.", "I met [Withheld], May2026.")]
+    [InlineData("I met Smith, May2.", "I met [Withheld], May2.")]
+    [InlineData("On 12May Smith ran.", "On 12May [Withheld] ran.")]
+    [InlineData("On 10-12May Smith ran.", "On 10-12May [Withheld] ran.")]
+    [InlineData("May Smith2 ran.", "May Smith2 ran.")]
+    public void A_figure_typed_onto_a_name_is_no_part_of_it(string text, string printed)
+    {
+        var terms = new ProtectedTerm[]
+        {
+            new("Mary Smith", IsPhone: false, "A.B.", IsExact: true),
+            new("Smith, Mary", IsPhone: false, "A.B.", IsExact: true),
+            new("Mary", IsPhone: false, "A.B.", IsExact: true),
+            new("Smith", IsPhone: false, null, IsExact: true, IsShared: true),
+        };
+
+        Assert.Equal(printed, PseudonymText.Substitute(text, terms, ["John Smith", "Smith, John", "May Smith", "Smith, May"]));
+    }
+
+    [Fact]
+    public void A_kept_name_that_ends_in_a_month_has_no_figure_typed_onto_it() =>
+        Assert.Equal("Ann [Withheld]2 left, then Ann June.",
+            PseudonymText.Substitute("Ann June2 left, then Ann June.", [new("June", IsPhone: false, null, IsExact: true, IsShared: true)], ["Ann June"]));
+
     [Fact]
     public void A_shared_word_with_no_kept_names_is_withheld_everywhere_and_never_given_the_pseudonym()
     {
@@ -127,6 +164,24 @@ public sealed class PseudonymTextTests
 
         Assert.Equal($"Between {PseudonymText.Withheld}-6/2/1980.", PseudonymText.Substitute("Between 6/1/1980-6/2/1980.", terms));
         Assert.Equal($"DOB {PseudonymText.Withheld}T00:00:00.", PseudonymText.Substitute("DOB 1980-06-01T00:00:00.", terms));
+    }
+
+    /// <summary>With a name or a label typed onto it.</summary>
+    [Theory]
+    [InlineData("06/01/1980Mary", "[Withheld]Mary")]
+    [InlineData("6-1-80Mary", "[Withheld]Mary")]
+    [InlineData("1980-06-01Mary", "[Withheld]Mary")]
+    [InlineData("June 1, 1980Mary", "[Withheld]Mary")]
+    [InlineData("01JUN1980Mary", "[Withheld]Mary")]
+    [InlineData("DOB06/01/1980", "DOB[Withheld]")]
+    [InlineData("DOBJune 1, 1980", "DOB[Withheld]")]
+    [InlineData("DOB1June1980", "DOB[Withheld]")]
+    [InlineData("DOB106/01/1980", "DOB106/01/1980")]
+    public void A_date_of_birth_with_letters_typed_onto_it_is_withheld(string text, string printed)
+    {
+        var terms = new[] { new ProtectedTerm("1980-06-01", IsPhone: false, null, IsDate: true) };
+
+        Assert.Equal(printed, PseudonymText.Substitute(text, terms));
     }
 
     [Theory]
