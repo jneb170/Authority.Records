@@ -106,6 +106,7 @@ function RoleList({ title, roles, none }: { title: string; roles: AgencyRole[]; 
                   </Link>
                 </h3>
                 {role.description && <p>{role.description}</p>}
+                {role.notice && <p className={styles.warning}>{role.notice}</p>}
               </div>
               <RoleBadges role={role} />
             </li>

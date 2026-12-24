@@ -4,6 +4,7 @@ using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
 using Modules.Records.Application.Locations.Commands.ReleaseLocationLock;
 using Modules.Records.Application.Locations.Commands.RenewLocationLock;
@@ -11,6 +12,7 @@ using Modules.Records.Application.Locations.Commands.RestoreLocation;
 using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 using Modules.Records.Application.Locations.Queries.FindLocationMatches;
+using Modules.Records.Application.Locations.Queries.GetLocationAreas;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Locations.Queries.GetLocationMapSettings;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
@@ -61,6 +63,13 @@ public static class LocationApiEndpoints
                 + "contact's own (namePhone), and dueForReviewSince under your agency's OrganizationContactReviewMonths. Names pass the name "
                 + "index's filter, so a role without name.read gets an empty page. "
                 + $"page is 1-based; pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
+        locations.MapGet("/{id:guid}/areas", GetAreasAsync).Produces<IReadOnlyList<LocationAreaDto>>()
+            .WithSummary("Which beat, district and other area of your agency's layers the location is in today")
+            .WithDescription("Roadmap 1.12. One entry for each of the agency's area layers with a version in force today, by the layer's name; none when it has "
+                + "no such layer. method says how it is known: AddressRange (the layer's table of streets has the address, and addressMatched is true), "
+                + "Polygon (the location's point is in the area), NoCoordinates (not known: the location has no point) or "
+                + "OutsideAreas (its point is in none). With the last two there is no area, and the table does not have the address, or has it in two areas "
+                + "and the location does not say which. Another agency that shares the location has areas of its own, which are not told here.");
         locations.MapGet("/map-settings", (ISender sender, CancellationToken ct) => sender.Send(new GetLocationMapSettingsQuery(), ct))
             .WithSummary("What a location map needs: the jurisdiction's Google Maps browser key (null: no map), and where the map starts")
             .WithDescription("For users who may read locations, as the location pages give it. The start point is the agency's MapStartCoordinates, else the center of the United States.");
@@ -118,6 +127,11 @@ public static class LocationApiEndpoints
     private static async Task<IResult> GetOrganizationsAsync(Guid id, int? page, int? pageSize, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetLocationOrganizationsQuery(id, page ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct) is { } organizations
             ? TypedResults.Ok(organizations.Page)
+            : ApiProblems.NotFound("location", "jurisdiction");
+
+    private static async Task<IResult> GetAreasAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetLocationAreasQuery(id), ct) is { } areas
+            ? TypedResults.Ok(areas)
             : ApiProblems.NotFound("location", "jurisdiction");
 
     private static async Task<IResult> GetByRecordNumberAsync(long recordNumber, ISender sender, CancellationToken ct) =>

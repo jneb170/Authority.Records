@@ -47,6 +47,9 @@ public abstract class OrganizationHarness : IDisposable
     private readonly Actor _actor = new();
     protected readonly FakeUserDirectory Directory = new();
 
+    /// <summary>How many custodians of records the agency has: none until a test says so.</summary>
+    protected readonly TestRecordsCustodians Custodians = new();
+
     protected OrganizationHarness()
     {
         _connection = new SqliteConnection("DataSource=:memory:");
@@ -62,6 +65,7 @@ public abstract class OrganizationHarness : IDisposable
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
         services.AddScoped<ICurrentUserContext, AgencyUser>();
         services.AddScoped<IUserLookupService, NoUserNames>();
+        services.AddSingleton<IRecordsCustodians>(Custodians);
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddScoped<IncidentFactory>();
         services.AddScoped<ArrestFactory>();
@@ -330,6 +334,10 @@ public abstract class OrganizationHarness : IDisposable
         /// <summary>An account with no name and no email, which the directory lists by its sign-in name.</summary>
         public void AddNameless(Guid userId, Guid agencyId, string signInName, string role)
             => _users.Add((userId, agencyId, new AgencyUserDto(userId, signInName, null, true, [role], HasName: false, JurisdictionId: JurisdictionId)));
+
+        /// <summary>A member of the agency whose account is switched off.</summary>
+        public void AddInactive(Guid userId, Guid agencyId, string name, string role)
+            => _users.Add((userId, agencyId, new AgencyUserDto(userId, name, null, false, [role], JurisdictionId: JurisdictionId)));
 
         /// <summary>A member of the agency whose account is of another jurisdiction, which cannot work in it.</summary>
         public void AddFromAnotherJurisdiction(Guid userId, Guid agencyId, string name, string role)

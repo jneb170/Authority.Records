@@ -11,6 +11,7 @@ using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.References;
 using Modules.Records.Application.Interfaces.Release;
@@ -361,6 +362,113 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
 
         Assert.Equal(2, Jail.Taken(connection.Id).Count);
         Assert.Equal("26-008812", Assert.Single(await StoredAsync()).Value);
+    }
+
+    /// <summary>
+    /// A restored backup forgot what the jail was sent since, so the jail keeps a later message than is known here: an order can have taken the person in it off the arrest, and what the
+    /// jail says is of them until it takes a message about the arrest as it is (PR 15b).
+    /// </summary>
+    [Fact]
+    public async Task What_the_jail_says_is_not_heard_while_it_keeps_a_message_a_restored_backup_forgot()
+    {
+        var (connection, arrest) = await SentAsync("AR-26-0453");
+        await CorrectAsync(arrest, 5);
+        await SayItChangedAsync(arrest);
+        await DeliverAsync();
+        Assert.Equal(2L, Assert.Single(Jail.Arrests(connection.Id)).Sequence);
+        await using (var db = CreateDb())
+        {
+            await db.InterfaceOutsideReferences.IgnoreQueryFilters().ExecuteDeleteAsync();
+            await db.InterfaceSentContents.IgnoreQueryFilters().ExecuteDeleteAsync();
+            await db.InterfaceSendStates.IgnoreQueryFilters().ExecuteDeleteAsync();
+        }
+
+        await SayItChangedAsync(arrest);
+        await DeliverAsync();
+        Assert.Equal(OutboundDeliveryWorker.KeptALaterOneReason, (await StateAsync(connection, arrest))!.LastReason);
+        await CallsInAsync(connection, Says(arrest, number: "26-004417"));
+        Assert.Empty(await StoredAsync());
+
+        ActWith(new HashSet<string>(Permissions.Agency));
+        await Send(new SendInterfaceRecordAgainCommand(connection.Id, RestrictableRecordTypes.Arrest, arrest));
+        await DeliverAsync();
+        Assert.Equal(InterfaceSendState.NumbersPastUnknown + 2, Assert.Single(Jail.Arrests(connection.Id)).Sequence);
+        await CallsInAsync(connection, Says(arrest, "released"));
+        Assert.Equal("released", Assert.Single(await StoredAsync(), r => r.Kind == InterfaceReferenceKind.CustodyStatus).Value);
+    }
+
+    // ---- Who is told that the jail called (PR 15b) ----
+
+    /// <summary>
+    /// The jail calls about each arrest it was sent, so a reader who counts its calls beside the lines of what was sent could tell that a line is kept from them for an order.
+    /// </summary>
+    [Theory]
+    [InlineData(Permissions.CourtOrderCarryOut)]
+    [InlineData(Permissions.CourtOrderRead)]
+    public async Task The_jails_calls_are_listed_and_counted_only_for_who_may_know_of_court_orders_unless_one_needs_a_person(string without)
+    {
+        var (connection, arrest) = await SentAsync("AR-26-0451");
+        var read = await CallsInAsync(connection, Says(arrest));
+        var held = await CallsInAsync(connection, Says(arrest, status: "gone-fishing"));
+        await ReceiveAsync(connection, Says(arrest, ago: TimeSpan.FromMinutes(1)), null, InterfaceMessageTypes.CustodyStatus);
+        Assert.Equal((InterfaceMessageOutcome.Stored, InterfaceMessageOutcome.Held), (read.Outcome, held.Outcome));
+
+        ActWith(new HashSet<string>(Permissions.Agency));
+        Assert.Equal((3, 3, false), await ToldAsync());
+        Assert.NotNull(await Send(new GetInterfaceMessageQuery(read.Id)));
+        Assert.Equal((3, 1, 1, false), await CountedAsync());
+        Assert.Equal([InterfaceMessageOutcome.Held, InterfaceMessageOutcome.Waiting], await GroupsAsync());
+        // Nor does the audit row of what this reader was shown tell its readers of the others.
+        Assert.Equal([held.Id], (await PageAsync()).GetAuditSubjects().Select(s => s.RecordId!.Value));
+
+        ActWith(Permissions.Agency.Except([without]).ToHashSet());
+        Assert.Equal((1, 1, true), await ToldAsync());
+        Assert.Equal(held.Id, Assert.Single((await PageAsync()).Items).Id);
+        Assert.Null(await Send(new GetInterfaceMessageQuery(read.Id)));
+        Assert.Equal("Message not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetInterfaceMessageContentQuery(read.Id)))).Message);
+        Assert.Equal("Message not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ProcessInterfaceMessageAgainCommand(read.Id)))).Message);
+        Assert.NotNull(await Send(new GetInterfaceMessageQuery(held.Id)));
+        Assert.Equal((1, 0, 1, true), await CountedAsync());
+        Assert.Equal([InterfaceMessageOutcome.Held], await GroupsAsync());
+
+        // They are told so before the jail ever called too, and never of a connection that takes no such call.
+        var quiet = await CountyAsync();
+        Assert.True((await Send(new GetInterfaceActivityQuery())).Single(a => a.ConnectionId == quiet.Id).RecordCallsLeftOut);
+        var other = await SendingAsync();
+        Assert.False((await Send(new GetInterfaceActivityQuery())).Single(a => a.ConnectionId == other.Id).RecordCallsLeftOut);
+        Assert.False((await Send(new GetInterfaceMessagesPageQuery(other.Id, InterfaceMessageView.All))).RecordCallsLeftOut);
+
+        Task<InterfaceMessagePageDto> PageAsync() => Send(new GetInterfaceMessagesPageQuery(connection.Id, InterfaceMessageView.All));
+
+        async Task<(int, int, bool)> ToldAsync()
+        {
+            var page = await PageAsync();
+            return (page.TotalCount, page.Items.Count, page.RecordCallsLeftOut);
+        }
+
+        async Task<(int, int, int, bool)> CountedAsync()
+        {
+            var today = DateOnly.FromDateTime(Now);
+            var activity = (await Send(new GetInterfaceActivityQuery())).Single(a => a.ConnectionId == connection.Id);
+            var traffic = await Send(new GetInterfaceTrafficQuery(connection.Id, today, today));
+            Assert.Equal((activity.Today, activity.RecordCallsLeftOut), (traffic.Rows.Sum(r => r.Received), traffic.RecordCallsLeftOut));
+            return (activity.Today, activity.Waiting, activity.Held, activity.RecordCallsLeftOut);
+        }
+
+        async Task<IReadOnlyList<InterfaceMessageOutcome>> GroupsAsync() =>
+            (await Send(new GetInterfaceMessageGroupsQuery(connection.Id))).Select(g => g.Outcome).ToList();
+    }
+
+    [Fact]
+    public async Task The_alert_still_tells_everybody_that_the_jails_calls_are_not_processed()
+    {
+        var (connection, arrest) = await SentAsync("AR-26-0452");
+        await ReceiveAsync(connection, Says(arrest), null, InterfaceMessageTypes.CustodyStatus);
+        Time.Advance(TimeSpan.FromHours(5));
+        ActWith(new HashSet<string> { Permissions.InterfaceRead });
+        Assert.Equal(1, Assert.Single((await Send(new GetInterfaceAlertQuery())).Problems, p => p.ConnectionId == connection.Id).NotProcessed);
     }
 
     // ---- The cancel message ----

@@ -27,6 +27,7 @@ import { ArresteeNibrsSection, type NibrsDraft } from '../nibrs/arrestee/Arreste
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { RestrictionsPanel } from '../../components/RestrictionsPanel';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { Form } from '../../components/form';
@@ -274,6 +275,12 @@ function CitationRecord({
             <StatusBadge status={citation.isIssued ? 'Issued' : 'Pending'} />
             {citation.needsCorrection && <span className={styles.flag}>Needs correction</span>}
             {citation.isLocked && <LockBadge isYou={citation.lockedByUserId === user.userId} holder={holderName} />}
+            <RestrictionsPanel
+              type="citations"
+              id={citation.id}
+              noun="citation"
+              recordKey={citationKeys.detail(citation.id)}
+            />
           </>
         }
         actions={

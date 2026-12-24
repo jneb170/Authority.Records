@@ -225,7 +225,7 @@ public static class AddressRangeCsvReader
         var (from, to) = (Math.Max(one.FromNumber, other.FromNumber), Math.Min(one.ToNumber, other.ToNumber));
         var side = one.Side == AddressRangeSides.Both ? other.Side : one.Side;
         // One number left of both, and it is on the other side of the street.
-        return from < to || (from == to && (side == AddressRangeSides.Both || from % 2 == 0 == (side == AddressRangeSides.Even)));
+        return from < to || (from == to && AddressRangeSides.Has(side, from));
     }
 
     /// <summary>

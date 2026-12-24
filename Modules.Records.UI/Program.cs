@@ -123,6 +123,12 @@ builder.Services.Configure<Shared.Infrastructure.Reports.ReportFactsWorkerOption
     builder.Configuration.GetSection(Shared.Infrastructure.Reports.ReportFactsWorkerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Reports.ReportFactsWorker>();
 
+// The areas of locations (roadmap 1.12, D18): which beat and district each agency's map puts each shared location in, worked out again when a
+// location is saved or another map comes into force. Here, in the one deployed host, so two processes never write one row at once.
+builder.Services.Configure<Shared.Infrastructure.Geofile.AreaWorkerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Geofile.AreaWorkerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Geofile.AreaWorker>();
+
 // NIBRS submissions (roadmap 1.15, D18): builds each month's submission an agency asks for, in system mode, one scope per
 // submission. Here, in the one deployed host, so two processes never build one submission at once.
 builder.Services.Configure<Shared.Infrastructure.Nibrs.NibrsSubmissionWorkerOptions>(

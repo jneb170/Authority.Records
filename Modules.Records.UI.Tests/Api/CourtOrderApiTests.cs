@@ -1,8 +1,11 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Domain.Common;
+using Shared.Infrastructure.Identity;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -280,6 +283,53 @@ public sealed class CourtOrderApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.Equal(JsonValueKind.Null, cancelled.GetProperty("proposedOutcome").ValueKind);
         var dated = await JsonAsync(await clerk.PostAsync($"/api/v1/court-orders/{notice}/due-date", new { dueOn = AgencyToday().AddDays(3), note = "The adviser asked for it sooner." }));
         Assert.True(dated.GetProperty("dueSetByHand").GetBoolean());
+    }
+
+    /// <summary>Roadmap 1.20 PR 7b-1a: an order to seal is a custodian of records' to confirm, who is shown first what closes with its reports.</summary>
+    [Fact]
+    public async Task An_order_to_seal_waits_for_a_custodian_who_reads_what_closes_with_it_and_confirms()
+    {
+        var agency = Guid.NewGuid();
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        using var second = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var last = $"Quillfeather{Unique()}";
+        var incident = await CreateIncidentAsync(clerk);
+        var arrest = await CreateArrestAsync(clerk, await CreatePersonAsync(clerk, last), incident);
+        var id = (await LogAsync(clerk, $"Pat {last}", CourtOrderKinds.TexasJuvenileSealing)).GetProperty("id").GetGuid();
+        foreach (var (recordType, recordId) in new[] { ("Arrest", arrest), ("Incident", incident) })
+            await JsonAsync(await clerk.PostAsync($"/api/v1/court-orders/{id}/scope", new { recordType, recordId, disposition = "Seal" }), HttpStatusCode.Created);
+        var scoped = await JsonAsync(await clerk.PostAsync($"/api/v1/court-orders/{id}/scope/complete"));
+        var scopeVersion = scoped.GetProperty("scopeVersion").GetString();
+
+        // Nobody holds the role: the order says that it waits, on the queue too.
+        Assert.False(scoped.GetProperty("confirmedByCustodian").GetBoolean());
+        Assert.True(scoped.GetProperty("needsCustodian").GetBoolean());
+        var queued = (await JsonAsync(await clerk.GetAsync("/api/v1/court-orders"))).GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetGuid() == id);
+        Assert.True(queued.GetProperty("needsCustodian").GetBoolean());
+
+        // Somebody does: a second clerk cannot confirm, and what closes with the report is not a clerk's to read.
+        // The custodian's role opens a sealed record and reads no kind of record by itself, so they are in the Records role too.
+        var custodianAccount = await host.CreateUserAsync(RoleNames.CustodianOfRecords, agency);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True((await users.AddToRoleAsync((await users.FindByIdAsync(custodianAccount.UserId.ToString()))!, RoleNames.Records)).Succeeded);
+        }
+        using var custodian = await host.SignedInAsync(custodianAccount);
+        Assert.True((await OrderAsync(clerk, id)).GetProperty("confirmedByCustodian").GetBoolean());
+        var notTheirs = await second.PostAsync($"/api/v1/court-orders/{id}/confirm", new { scopeVersion });
+        Assert.Equal("court-order.custodian", Problem.Code(await Problem.ReadAsync(notTheirs, HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal(HttpStatusCode.Forbidden, (await clerk.GetAsync($"/api/v1/court-orders/{id}/closes-with")).StatusCode);
+        await Problem.ReadAsync(await custodian.GetAsync($"/api/v1/court-orders/{Guid.NewGuid()}/closes-with"), HttpStatusCode.NotFound);
+
+        var closes = await JsonAsync(await custodian.GetAsync($"/api/v1/court-orders/{id}/closes-with"));
+        var report = Assert.Single(closes.GetProperty("reports").EnumerateArray());
+        Assert.Equal(incident, report.GetProperty("incidentId").GetGuid());
+        Assert.Empty(report.GetProperty("otherPeople").EnumerateArray());
+        Assert.Empty(report.GetProperty("loseTheirReport").EnumerateArray());
+        var confirmed = await JsonAsync(await custodian.PostAsync($"/api/v1/court-orders/{id}/confirm", new { scopeVersion }));
+        Assert.Equal("Confirmed", confirmed.GetProperty("status").GetString());
+        Assert.False(confirmed.GetProperty("needsCustodian").GetBoolean());
     }
 
     [Fact]

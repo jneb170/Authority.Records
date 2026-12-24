@@ -94,6 +94,9 @@ public sealed class DomainEventHandlerScopeTests
             + "with its links, charges, snapshots, location and case activity likewise, and its agency's settings read by "
             + "agency; the fact rows past the agency filter. The fan-outs read the record, charge or location past the agency "
             + "filter (a relabelled street direction or type: the jurisdiction's locations using it) and only add queue rows.",
+        [typeof(Modules.Records.Application.Geofile.DomainEventHandlers.AreaAssignmentProjectionHandler)] =
+            "The location past the soft-delete filter (no agency filter) and whether any agency has a version in use, past the agency filter; "
+            + "it only adds a queue row, which names the jurisdiction and no agency.",
         [typeof(Modules.Records.Application.Organization.OrganizationScopeChangedHandler)] =
             "Reads nothing: it drops the event's own agency's cached structure (by the agency the event names), whoever saved it.",
     };
