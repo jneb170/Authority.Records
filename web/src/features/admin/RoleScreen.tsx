@@ -11,6 +11,7 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { StickyActions } from '../../components/StickyActions';
 import { focusIfLost } from '../../components/focusAfterDialog';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
@@ -360,32 +361,34 @@ function RoleEditor({
                   }}
                 />
                 {dirty && (
-                  <div className={styles.saveBar}>
-                    <p role="status">
-                      {count(unsaved, 'change')} not saved.
-                      {role.pending.length > 0 && ' Accept what is new in the default first: saving takes it off that list.'}
-                    </p>
-                    <Button
-                      isDisabled={busy !== undefined}
-                      onPress={() => {
-                        change(role, {});
-                        focusIfLost(() => document.getElementById('role-grants'));
-                      }}
-                    >
-                      <Undo2 aria-hidden="true" />
-                      Discard
-                    </Button>
-                    <Button
-                      variant="primary"
-                      isPending={busy === 'save'}
-                      // Never over somebody else's change: the newest version is shown first.
-                      isDisabled={waits}
-                      onPress={save}
-                    >
-                      <Save aria-hidden="true" />
-                      Save
-                    </Button>
-                  </div>
+                  <StickyActions>
+                    <div className={styles.saveBar}>
+                      <p role="status">
+                        {count(unsaved, 'change')} not saved.
+                        {role.pending.length > 0 && ' Accept what is new in the default first: saving takes it off that list.'}
+                      </p>
+                      <Button
+                        isDisabled={busy !== undefined}
+                        onPress={() => {
+                          change(role, {});
+                          focusIfLost(() => document.getElementById('role-grants'));
+                        }}
+                      >
+                        <Undo2 aria-hidden="true" />
+                        Discard
+                      </Button>
+                      <Button
+                        variant="primary"
+                        isPending={busy === 'save'}
+                        // Never over somebody else's change: the newest version is shown first.
+                        isDisabled={waits}
+                        onPress={save}
+                      >
+                        <Save aria-hidden="true" />
+                        Save
+                      </Button>
+                    </div>
+                  </StickyActions>
                 )}
               </section>
             )}
@@ -476,8 +479,14 @@ function RoleEditor({
           onRefused={() => void refreshRoles(queryClient)}
           onSaved={async (done) => {
             setProblem(undefined);
-            await refreshRoles(queryClient);
-            keepEditing(done);
+            // As `run` does: until the role is read again it is behind, which is nobody else's doing.
+            setBusy('name');
+            try {
+              await refreshRoles(queryClient);
+              keepEditing(done);
+            } finally {
+              setBusy(undefined);
+            }
             setNaming(false);
             setNotice('The name and description are saved.');
           }}

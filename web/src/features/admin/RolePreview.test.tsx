@@ -127,6 +127,22 @@ describe('the preview of a role', () => {
     }
   });
 
+  it('never says of the role as saved, still shown while the first change is worked out, that it cannot be saved', async () => {
+    const queries = client();
+    let answer: (preview: Preview) => void = () => undefined;
+    mock.preview.mockImplementation((_role, _version, of) =>
+      of === null ? Promise.resolve(full) : new Promise((resolve) => (answer = resolve)),
+    );
+    const { rerender } = render(view(officer, null, queries));
+    await screen.findByRole('heading', { name: 'Cases' });
+    rerender(view(officer, grants, queries));
+    await waitFor(() => expect(mock.preview).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(screen.getByRole('heading', { name: 'Cases' })).toBeInTheDocument();
+    expect(screen.queryByText(/You cannot save this|not saved yet/)).toBeNull();
+    act(() => answer(preview({ ...full })));
+    expect(await screen.findByText(/You cannot save this/)).toBeInTheDocument();
+  });
+
   it('shows why there is none', async () => {
     mock.preview.mockRejectedValue(new ApiProblem(404, { status: 404, code: 'not-found', detail: 'Role not found.' }));
     render(view(officer, null));

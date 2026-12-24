@@ -1,7 +1,7 @@
 // What somebody with the role can see and do (roadmap 1.3R PR 6, R7), asked again as the grants are edited. Every sentence about
 // a permission, its reach, a module or a conflict is the server's: nothing here works out what a grant does.
-import { useMemo, type ReactNode } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useMemo, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { useDebounced } from '../../components/useDebounced';
@@ -34,22 +34,24 @@ export function RolePreview({
     useMemo(() => ({ version: role.version, grants }), [role.version, grants]),
     settleMs,
   );
-  const { data, error, isPlaceholderData } = useQuery({
-    ...rolePreviewQuery(role.name, asked.version, asked.grants),
-    placeholderData: keepPreviousData,
-  });
-  const behind = isPlaceholderData || asked.grants !== grants || asked.version !== role.version;
+  const { data, error } = useQuery(rolePreviewQuery(role.name, asked.version, asked.grants));
+  // The last answer stays while the next is worked out, with what it was about: what the editor may not give is true of changes
+  // not saved, and says nothing of the role as saved.
+  const unsaved = asked.grants !== null;
+  const [shown, setShown] = useState<{ preview: Preview; unsaved: boolean }>();
+  if (data && (shown?.preview !== data || shown.unsaved !== unsaved)) setShown({ preview: data, unsaved });
+  const behind = data === undefined || asked.grants !== grants || asked.version !== role.version;
 
   return (
     <section aria-labelledby="role-preview" aria-busy={behind} className={styles.panel}>
       <div className={styles.panelHead}>
         <h2 id="role-preview">What this role lets somebody do</h2>
-        {data && behind && !error && <span className={styles.count}>Updating…</span>}
+        {shown && behind && !error && <span className={styles.count}>Updating…</span>}
       </div>
       {error ? (
         <ProblemMessage error={error} action="Could not work out what the role does" />
-      ) : data ? (
-        <PreviewBody preview={data} catalog={catalog} unsaved={asked.grants !== null} />
+      ) : shown ? (
+        <PreviewBody preview={shown.preview} catalog={catalog} unsaved={shown.unsaved} />
       ) : (
         <p role="status">Working out what the role does…</p>
       )}

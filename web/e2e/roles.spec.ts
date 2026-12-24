@@ -108,6 +108,27 @@ test('a standard role is changed and follows the default again', async ({ page }
   await expect(page.getByText('This role follows the default')).toBeVisible();
   await page.getByRole('button', { name: 'Open all' }).click();
   await tick(page, 'citation.read');
+  // The bar with Save, stuck to the bottom from here on, never covers what the keyboard is on (1.23, R6).
+  await expect(save(page)).toBeInViewport();
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press('Tab');
+    // A frame later, once the page has scrolled to it.
+    const covered = await page.evaluate(
+      () =>
+        new Promise<string>((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const el = document.activeElement;
+              const bar = document.getElementById('main-actions');
+              if (!el || !bar || bar.contains(el)) return resolve('');
+              const [at, edge] = [el.getBoundingClientRect(), bar.getBoundingClientRect()];
+              resolve(at.bottom > edge.top + 0.5 && at.top < edge.bottom - 0.5 ? (el.closest('label')?.textContent ?? el.tagName) : '');
+            }),
+          ),
+        ),
+    );
+    expect(covered).toBe('');
+  }
   await save(page).click();
   await saved(page, 'Dispatcher is saved.');
   try {

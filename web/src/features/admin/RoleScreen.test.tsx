@@ -347,6 +347,19 @@ describe('a save', () => {
     expect(await within(ask).findByText(/Nobody else in the agency could\./)).toBeInTheDocument();
   });
 
+  it('says there may be others where the lookup did not hold everybody', async () => {
+    mock.roles = [role('Admin', { grants: { 'admin.roles': 'agency', 'incident.read': 'agency' } }), officer()];
+    mock.holders.mockImplementation((p) => Promise.resolve(holdersOf(p, [], p === 'admin.roles' ? 0 : 240)));
+    const u = userEvent.setup();
+    show();
+    await open(u);
+    await u.click(box(/Do incident\.write/));
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    const ask = await screen.findByRole('alertdialog');
+    expect(await within(ask).findByText(/Nobody was found who could .*; there may be others\.$/)).toBeInTheDocument();
+    expect(ask).not.toHaveTextContent('Nobody else in the agency');
+  });
+
   it('says that nobody could, and that a Super user’s reset would, only when it is so', async () => {
     mock.roles = [role('Admin', { grants: { 'admin.roles': 'agency' } }), officer()];
     const u = userEvent.setup();
@@ -445,6 +458,24 @@ describe('what is new in the default', () => {
         confirmRestrictedAccess: false,
       }),
     );
+  });
+
+  it('carries no unsaved change over somebody else’s save that landed beside it, unseen', async () => {
+    mock.roles = [admin, officer({ pending: [pending('case.read')] })];
+    const u = userEvent.setup();
+    show();
+    await open(u);
+    await u.click(box(/Do incident\.write/));
+    // Accepted as version 5; by the time the role is read again, somebody else saved version 6.
+    mock.accept.mockImplementation(() => {
+      savedAs(officer({ version: 6, grants: { 'incident.read': 'agency', 'incident.write': 'agency', 'case.read': 'assigned' } }));
+      return Promise.resolve({ role: 'Officer', version: 5 });
+    });
+    await u.click(screen.getByRole('button', { name: 'Accept “Do case.read”' }));
+    expect(await screen.findByText('Somebody else changed this role meanwhile')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    expect(screen.getByText(/They changed “Do incident\.write” too/)).toBeInTheDocument();
   });
 
   it('is accepted with what it needs, says when the editor does not hold it, and why one cannot be', async () => {
