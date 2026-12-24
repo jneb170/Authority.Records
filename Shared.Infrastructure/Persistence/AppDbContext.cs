@@ -162,6 +162,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Modules.Records.Domain.Entities.Areas.Area> Areas => Set<Modules.Records.Domain.Entities.Areas.Area>();
     public DbSet<Modules.Records.Domain.Entities.Areas.AreaAddressRange> AreaAddressRanges
         => Set<Modules.Records.Domain.Entities.Areas.AreaAddressRange>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.LocationAreaAssignment> LocationAreaAssignments
+        => Set<Modules.Records.Domain.Entities.Areas.LocationAreaAssignment>();
+    public DbSet<Modules.Records.Application.Geofile.AreaWorkQueueEntry> AreaWorkQueue
+        => Set<Modules.Records.Application.Geofile.AreaWorkQueueEntry>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage>();
@@ -1807,6 +1811,13 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, r => r.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.AreaAddressRange>()
             .HasQueryFilter(QueryFilterNames.Agency, r => !IsAgencyScoped || r.AgencyId == CurrentAgencyId);
+        // Which of them a location is in (D18): on a row of the agency's own, because the location is every agency's.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.LocationAreaAssignment>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, a => a.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.LocationAreaAssignment>()
+            .HasQueryFilter(QueryFilterNames.Agency, a => !IsAgencyScoped || a.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Application.Geofile.AreaWorkQueueEntry>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, q => q.JurisdictionId == CurrentTenantId);
 
         // The report facts, their queue and their state (roadmap 1.21): not AggregateRoots, so the jurisdiction and agency
         // filters by hand, named as theirs are, so a projection switches the agency filter off as it does for the records.
