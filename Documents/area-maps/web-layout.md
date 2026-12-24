@@ -125,7 +125,7 @@ What the 1.23 packets add (`Documents/build-packets/1.23-*.md`; PR 2's is built 
 - **PR 4** (built): the drawer as a modal with its own Close button; every modal fits the viewport, keeps its buttons in view and is a sheet on a phone (`components/dialog.module.css`); the scroll padding under the header was built in 6a.
 - **PR 5**: `DataTable` chooses table or cards from its own width and its columns' widths; a scroll region for two-dimensional report tables.
 - **PR 6**: an action slot at the end of `main`, stuck to the bottom; the lock banner's edit group, lapse warning and notices in it; a Sections menu, and sections in the command palette.
-- **PRs 7 to 9**: each feature folder brought under the rules, with three field tests on a tablet and a phone.
+- **PRs 7 to 9**: each feature folder brought under the rules, with three field tests on a tablet and a phone. PR 7 follows 4.13 (`Documents/specs/4.13-record-screens.md`), which lays out the incident, arrest and citation screens again.
 
 ## Review pack
 
