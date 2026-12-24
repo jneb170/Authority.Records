@@ -526,8 +526,10 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         Assert.Single(await Send(new GetNameMergesQuery(people.Juvenile)));
     }
 
-    [Fact]
-    public async Task An_administrators_duplicate_scan_keeps_a_hidden_names_pair_which_only_reviewers_who_may_see_it_are_shown()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_duplicate_scan_keeps_a_hidden_names_pair_which_only_reviewers_who_may_see_it_are_shown(bool scheduled)
     {
         var people = await ReportAsync();
 
@@ -536,9 +538,12 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         ActWith(RolePermissions.For(RoleNames.Admin));
         // Before any scan there are no counts to withhold: the queue says nothing that a hidden name exists.
         Assert.False((await Send(new GetNameDuplicateCandidatesQuery())).LastScanCountsWithheld);
-        var scan = await Send(new ScanNameDuplicatesCommand(FullScan: true));
-        // The counts the administrator is told leave the hidden pair out, so "scan now" is no probe for a hidden name.
-        Assert.Equal(0, scan.PairsFound);
+        // The counts the administrator is told leave the hidden pair out, so "scan now" is no probe for a hidden name. The host's own scan,
+        // with nobody signed in, tells nobody its counts.
+        if (scheduled)
+            await RunNameDuplicateScanAsync();
+        else
+            Assert.Equal(0, (await Send(new ScanNameDuplicatesCommand(FullScan: true))).PairsFound);
         var adminQueue = await Send(new GetNameDuplicateCandidatesQuery());
         Assert.Equal(0, adminQueue.LastPairsFound);
         // And says so, so the queue shows when the scan ran, never "0 pairs added" (classic retirement B9).
