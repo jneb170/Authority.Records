@@ -22231,6 +22231,13 @@
       },
       "InterfaceDeliveriesDto": {
         "properties": {
+          "allHeldUpSinceUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "connections": {
             "items": {
               "$ref": "#/components/schemas/InterfaceDeliveryDto"
@@ -22247,7 +22254,8 @@
         "required": [
           "connections",
           "courtOrdersLeftOut",
-          "mayListRecords"
+          "mayListRecords",
+          "allHeldUpSinceUtc"
         ],
         "type": "object"
       },
@@ -22336,6 +22344,12 @@
               }
             ]
           },
+          "causeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "messageType": {
             "type": "string"
           },
@@ -22362,6 +22376,9 @@
           "recordType": {
             "type": "string"
           },
+          "recordVoided": {
+            "type": "boolean"
+          },
           "sentUtc": {
             "format": "date-time",
             "type": [
@@ -22382,10 +22399,12 @@
           "recordType",
           "recordId",
           "recordNumber",
+          "recordVoided",
           "messageType",
           "sinceUtc",
           "tries",
           "cause",
+          "causeLabel",
           "reason",
           "nextTryUtc",
           "sentUtc"
@@ -22762,6 +22781,9 @@
           "recordType": {
             "type": "string"
           },
+          "recordVoided": {
+            "type": "boolean"
+          },
           "releaseTable": {
             "type": [
               "null",
@@ -22787,6 +22809,7 @@
           "recordId",
           "recordNumber",
           "recordNotShown",
+          "recordVoided",
           "reasons",
           "changes",
           "fields",
@@ -22823,6 +22846,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "tellsOfCourtOrders": {
+            "type": "boolean"
+          },
           "totalCount": {
             "format": "int32",
             "type": "integer"
@@ -22833,7 +22859,8 @@
           "totalCount",
           "pageNumber",
           "pageSize",
-          "courtOrdersLeftOut"
+          "courtOrdersLeftOut",
+          "tellsOfCourtOrders"
         ],
         "type": "object"
       },
@@ -36772,6 +36799,73 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "PrintLedgerRequest": {
+        "properties": {
+          "connectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "from": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceLedgerOutcome"
+              }
+            ]
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceWithheldReason"
+              }
+            ]
+          },
+          "recipient": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentBefore": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "to": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "connectionId",
+          "outcome",
+          "reason",
+          "from",
+          "to",
+          "sentBefore",
+          "recipient"
+        ],
         "type": "object"
       },
       "PrintReportRequest": {
@@ -74869,7 +74963,7 @@
     },
     "/api/v1/interfaces/deliveries": {
       "get": {
-        "description": "Needs interface.read. Every connection that sends records by a rule, a retired one never: problem while its other system is not answering or refuses us (its records wait, and one goes out at nextTryUtc), for the agency's days in the alert after the last try, how many records wait, how many are late though nothing holds them up, and how many could not be sent, by cause. Counts only. waiting, and a problem's failuresInRow and nextTryUtc, are null when the caller is not told: courtOrdersLeftOut says that they do not both carry court orders out and read the register, and that the monitor does not tell them everything of records that an order may hold. mayListRecords says whether they may ask for the records themselves, and with interface.replay send a record or a period again. sendAgainRefusal says why nothing can be sent again on a connection now, and is null when it can.",
+        "description": "Needs interface.read. Every connection that sends records by a rule, a retired one never: problem while its other system is not answering or refuses us (its records wait, and one goes out at nextTryUtc), for the agency's days in the alert after the last try, how many records wait, how many are late though nothing holds them up, and how many could not be sent, by cause. Counts only. waiting, and a problem's failuresInRow and nextTryUtc, are null when the caller is not told: courtOrdersLeftOut says that they do not both carry court orders out and read the register, and that the monitor does not tell them everything of records that an order may hold. mayListRecords says whether they may ask for the records themselves, and with interface.replay send a record or a period again. sendAgainRefusal says why nothing can be sent again on a connection now, and is null when it can. allHeldUpSinceUtc says since when nothing is sent to any system, because the check of the records after a restore has not ended well; null when it does not hold sending up.",
         "parameters": [
           {
             "in": "query",
@@ -74924,7 +75018,7 @@
     },
     "/api/v1/interfaces/ledger": {
       "get": {
-        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register: for them a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back.",
+        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed; recordVoided that it was voided and has no page. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register: for them a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back. tellsOfCourtOrders says that the caller reads the register, so a line can give a court order as its reason: both can be true, for who reads the register and carries no order out.",
         "parameters": [
           {
             "in": "query",
@@ -75011,6 +75105,53 @@
           }
         },
         "summary": "What was sent to other systems and what was held back, newest first",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/ledger/print": {
+      "post": {
+        "description": "Needs interface.audit. Every line of GET /interfaces/ledger for the same choices, as the caller is shown them, with the names of the fields that left and never what they said. recipient (up to 120 characters) is who the copy is for: printed and logged. The output log says that it was printed, not how many lines or which were asked for. 422 interface.ledger.too-many above 2000 lines, or the agency's ExportMaxRows if that is fewer.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintLedgerRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "Print what was sent to other systems and what was held back",
         "tags": [
           "Interfaces"
         ]
