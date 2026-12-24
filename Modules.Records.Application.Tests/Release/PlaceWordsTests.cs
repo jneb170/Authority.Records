@@ -64,9 +64,6 @@ public sealed class PlaceWordsTests
     // Nor is one that stands where its street should.
     [InlineData("Harborview Ln", "Plano", "Quellinger Court, Plano, TX", "[Withheld] Court, Plano, TX")]
     [InlineData("Harborview", "Plano", "Harborview Ln, Plano, TX", "Harborview Ln, Plano, TX")]
-    // A street named as a direction and a street type is its own beside a type too.
-    [InlineData("Quellinger Bend", "Plano", "Quellinger Bend, Plano, TX", "Quellinger Bend, Plano, TX")]
-    [InlineData("West Bend", "Plano", "West Bend Dr, Plano, TX", "West Bend Dr, Plano, TX")]
     // Of a place with no street recorded, a street that is none of its names stays.
     [InlineData("", "Plano", "Quellinger Rd, Plano, TX", "Quellinger Rd, Plano, TX")]
     // On a street and in a city of the same name, only the name goes.
@@ -87,7 +84,7 @@ public sealed class PlaceWordsTests
     {
         var words = new PlaceWords(new Dictionary<Guid, PlaceWords.Place>
         {
-            [Home] = new(["Quellinger Place", "Rhea's Farm, Quellinger Trail", "Blue house"], [Hers("QUELLINGER", "ALMA", "WEST")], [], street, city),
+            [Home] = new(["Quellinger Place", "Rhea's Farm, Quellinger Trail", "Blue house"], [Hers("QUELLINGER", "ALMA")], [], street, city),
         });
         Assert.Equal(shown, words.Address(Home, address));
     }

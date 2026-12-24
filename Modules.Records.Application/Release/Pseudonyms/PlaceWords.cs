@@ -164,11 +164,9 @@ internal sealed partial class PlaceWords
         var parts = AddressLines.Parts(address);
         string KeyAt(AddressLines.Part part) => KeyOf(address[part.Start..part.End]);
 
-        // In each form it can have beside a type of its own: "West Bend" is WEST BND, and in "West Bend Dr" W BEND.
-        var streetKeys = LocationMatchKeyBuilder.TypedStreet(place.Street);
-        bool IsOnIt(AddressLines.Part part) => part.IsStreet
-            && $" {LocationMatchKeyBuilder.Street(null, address[part.Start..part.End], null, null)} " is var written
-            && streetKeys.Any(key => written.Contains($" {key} ", StringComparison.Ordinal));
+        var streetKey = LocationMatchKeyBuilder.Street(null, place.Street, null, null);
+        bool IsOnIt(AddressLines.Part part) => part.IsStreet && streetKey is not null
+            && $" {LocationMatchKeyBuilder.Street(null, address[part.Start..part.End], null, null)} ".Contains($" {streetKey} ", StringComparison.Ordinal);
         var street = parts.FirstOrDefault(p => p.HasHouseNumber && IsOnIt(p)) ?? parts.LastOrDefault(IsOnIt)
             ?? parts.FirstOrDefault(p => p.IsStreet && p.HasHouseNumber);
         var city = parts.LastOrDefault(p => p != street && AddressLines.IsCityOf(address[p.Start..p.End], place.City));
@@ -176,7 +174,7 @@ internal sealed partial class PlaceWords
         // With no street or city of its own to tell it from, a part is a name only where the place has that name.
         var names = place.Names.SelectMany(name => name.Split(',')).Select(KeyOf).ToHashSet();
         return parts.Where(p => p != street && p != city && (p.IsTyped
-            || (p.IsStreet && (street is not null || streetKeys.Count > 0 || names.Contains(KeyAt(p))))
+            || (p.IsStreet && (street is not null || streetKey is not null || names.Contains(KeyAt(p))))
             || (p.IsCity && (!string.IsNullOrWhiteSpace(place.City) || names.Contains(KeyAt(p)))))).ToList();
     }
 
