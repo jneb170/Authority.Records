@@ -66,7 +66,7 @@ public sealed class RederiveAreaStampsHandler(
         var (from, to) = (request.FromDate!.Value, request.ToDate!.Value);
         var reports = await ReportAreaReader.CountVisibleAsync(
             db, db.ReportAreaStamps.Where(s => s.LayerId == layer.Id && s.EventDate >= from && s.EventDate <= to), cancellationToken);
-        db.AreaStampRuns.Add(AreaStampRun.Rederive(layer, from, to, request.Reason, reports, tenant.GetUserId(), clock.UtcNow));
+        db.AreaStampRuns.Add(AreaStampRun.Rederive(layer, from, to, request.Reason, tenant.GetUserId(), clock.UtcNow));
         try
         {
             await db.SaveChangesAsync(cancellationToken);

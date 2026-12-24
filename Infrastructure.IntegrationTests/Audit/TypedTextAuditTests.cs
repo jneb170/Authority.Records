@@ -354,10 +354,10 @@ public sealed class TypedTextAuditTests
 
         const string Masked = "Duplicate of a report for [SSN], called back on [PHONE]";
         var (id, agency) = (Guid.NewGuid(), Guid.NewGuid());
-        Assert.Equal($"The agency's reports were given their areas of layer \"{Masked}\" for the first time (1204 reports).",
-            Message(new ReportsFirstStampedDomainEvent(id, id, agency, Typed, 1204)));
-        Assert.Equal($"The areas of layer \"{Masked}\" are worked out again for the reports of 2026-01-01 to 2026-06-30 (17 that the user can see). Reason: {Masked}",
-            Message(new ReportAreasRederiveRequestedDomainEvent(id, id, agency, Typed, new(2026, 1, 1), new(2026, 6, 30), Typed, 17)));
+        Assert.Equal($"The agency's reports were given their areas of layer \"{Masked}\" for the first time.",
+            Message(new ReportsFirstStampedDomainEvent(id, id, agency, Typed)));
+        Assert.Equal($"The areas of layer \"{Masked}\" are worked out again for the reports of 2026-01-01 to 2026-06-30. Reason: {Masked}",
+            Message(new ReportAreasRederiveRequestedDomainEvent(id, id, agency, Typed, new(2026, 1, 1), new(2026, 6, 30), Typed)));
     }
 
     [Theory]

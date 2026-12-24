@@ -283,7 +283,7 @@ public sealed class ReportAreaStampFlowTests : AreaFlowHarness
         Assert.Equal(AreaAssignmentMethods.NoCoordinates, (await AreaAsync(second)).Method);
         // One restored has its area.
         Assert.Equal("101", Assert.Single(await StoredAsync(deleted)).AreaCode);
-        const string row = "The agency's reports were given their areas of layer \"Patrol beats\" for the first time (3 reports).";
+        const string row = "The agency's reports were given their areas of layer \"Patrol beats\" for the first time.";
         Assert.Equal([row], await AuditAsync("ReportsStamped"));
 
         // The next pass has nothing to do, and one after a restart goes over them and says nothing more.
@@ -316,7 +316,7 @@ public sealed class ReportAreaStampFlowTests : AreaFlowHarness
 
         await using var after = CreateDb();
         Assert.Equal(count, await after.ReportAreaStamps.CountAsync(s => s.AreaCode == "101"));
-        Assert.Contains($"({count} reports)", Assert.Single(await AuditAsync("ReportsStamped")), StringComparison.Ordinal);
+        Assert.Equal(count, await after.AreaStampRuns.Select(r => r.Reports!.Value).SingleAsync());
     }
 
     /// <summary>A layer prepared for next year says nothing of today's reports until its day, which begins at the agency's midnight.</summary>
@@ -407,7 +407,7 @@ public sealed class ReportAreaStampFlowTests : AreaFlowHarness
         Assert.Equal((AreaAssignmentMethods.Polygon, "101", false, right.Id), await AreaAsync(march));
         Assert.Equal((AreaAssignmentMethods.Polygon, "102", false, wrong), await AreaAsync(august));
         Assert.Equal(
-            [$"The areas of layer \"Patrol beats\" are worked out again for the reports of 2025-01-01 to 2025-07-31 (1 that the user can see). Reason: {Reason}"],
+            [$"The areas of layer \"Patrol beats\" are worked out again for the reports of 2025-01-01 to 2025-07-31. Reason: {Reason}"],
             await AuditAsync("ReportAreasRederived"));
 
         // Again, over both and by a third file: a row for each change, so the first answer is still there.
@@ -471,7 +471,11 @@ public sealed class ReportAreaStampFlowTests : AreaFlowHarness
         // Counted, the hidden one would say that there is one of those days, and give its area away to who tries one area after another.
         Assert.Equal(1, (await ActivatedAsync(layer, Later, Shapes(-96.8, "201"))).ReportsToRederive);
         Assert.Equal(1, (await Send(new RederiveAreaStampsCommand(layer, new(2025, 8, 1), new(2025, 8, 31), Reason))).Reports);
-        Assert.Contains("(1 that the user can see)", Assert.Single(await AuditAsync("ReportAreasRederived")), StringComparison.Ordinal);
+
+        // The trail names the layer and the days, and no number: of a single day it would say the same to whoever reads it.
+        Assert.Equal(
+            [$"The areas of layer \"Patrol beats\" are worked out again for the reports of 2025-08-01 to 2025-08-31. Reason: {Reason}"],
+            await AuditAsync("ReportAreasRederived"));
 
         // It is gone over all the same: a report opened again later has the right area.
         await RunWorkerAsync();

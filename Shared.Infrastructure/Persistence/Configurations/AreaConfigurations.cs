@@ -165,7 +165,6 @@ internal sealed class AreaStampRunConfiguration : IEntityTypeConfiguration<AreaS
         builder.ToTable("AreaStampRuns");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
-        builder.Property(x => x.Reason).HasMaxLength(AreaStampRun.ReasonMaxLength);
         builder.HasOne<AreaLayer>().WithMany().HasForeignKey(x => x.LayerId).OnDelete(DeleteBehavior.Restrict);
         // At most one re-derive of a layer waits or is under way, whoever asks at the same moment.
         builder.HasIndex(x => x.LayerId).IsUnique().HasDatabaseName("IX_AreaStampRuns_OneWaiting").HasFilter("\"CompletedAtUtc\" IS NULL");

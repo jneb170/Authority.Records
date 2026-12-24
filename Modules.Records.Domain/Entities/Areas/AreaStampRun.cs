@@ -8,7 +8,8 @@ namespace Modules.Records.Domain.Entities.Areas;
 
 /// <summary>
 /// A pass over an agency's reports that gave many of them their areas of one layer (roadmap 1.12): the first, once the layer has boundaries
-/// in force (D21), or a re-derive an administrator asked for (D22). Never deleted: it is what says why a report's area is not the one it was.
+/// in force (D21), or a re-derive an administrator asked for (D22). Never deleted: its row in the audit log is what says why a report's area is
+/// not the one it was.
 /// </summary>
 public sealed class AreaStampRun : AggregateRoot, IMultiTenant, IAgencyOwned
 {
@@ -29,9 +30,6 @@ public sealed class AreaStampRun : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <inheritdoc cref="FromDate"/>
     public DateOnly? ToDate { get; private set; }
 
-    /// <summary>Why it was asked for, as typed.</summary>
-    public string? Reason { get; private set; }
-
     public Guid? RequestedByUserId { get; private set; }
     public DateTime RequestedAtUtc { get; private set; }
 
@@ -39,8 +37,8 @@ public sealed class AreaStampRun : AggregateRoot, IMultiTenant, IAgencyOwned
     public DateTime? CompletedAtUtc { get; private set; }
 
     /// <summary>
-    /// How many reports it went over on the first pass, and changed on a re-derive. Of all the agency's, so it is shown to nobody who may
-    /// not see them all.
+    /// How many reports it went over on the first pass, and changed on a re-derive. Of all the agency's, so no event says it: beside how many
+    /// of them somebody can see, it would tell how many are kept from them.
     /// </summary>
     public int? Reports { get; private set; }
 
@@ -57,14 +55,16 @@ public sealed class AreaStampRun : AggregateRoot, IMultiTenant, IAgencyOwned
     public static AreaStampRun First(AreaLayer layer, int reports, DateTime startedAtUtc, DateTime nowUtc)
     {
         var run = new AreaStampRun(layer, startedAtUtc) { IsFirst = true, Reports = reports, CompletedAtUtc = nowUtc };
-        run.AddDomainEvent(new ReportsFirstStampedDomainEvent(run.Id, layer.Id, layer.AgencyId, layer.Name, reports));
+        run.AddDomainEvent(new ReportsFirstStampedDomainEvent(run.Id, layer.Id, layer.AgencyId, layer.Name));
         return run;
     }
 
     /// <summary>A re-derive, to be carried out (<see cref="Complete"/>).</summary>
-    /// <param name="reportsSeen">How many reports of those days whoever asks can see, as they are told.</param>
-    public static AreaStampRun Rederive(
-        AreaLayer layer, DateOnly from, DateOnly to, string? reason, int reportsSeen, Guid userId, DateTime nowUtc)
+    /// <param name="reason">
+    /// Typed, and kept by the event alone, which the audit log does: here it would be a text that nobody is shown, and that a court order about a
+    /// report it speaks of does not come upon.
+    /// </param>
+    public static AreaStampRun Rederive(AreaLayer layer, DateOnly from, DateOnly to, string? reason, Guid userId, DateTime nowUtc)
     {
         if (to < from)
             throw new DomainException(RangeCode, "The last day cannot be before the first.");
@@ -72,8 +72,8 @@ public sealed class AreaStampRun : AggregateRoot, IMultiTenant, IAgencyOwned
         if (string.IsNullOrEmpty(typed) || typed.Length > ReasonMaxLength)
             throw new DomainException(ReasonCode, $"Say why the areas are worked out again, in at most {ReasonMaxLength} characters.");
 
-        var run = new AreaStampRun(layer, nowUtc) { FromDate = from, ToDate = to, Reason = typed, RequestedByUserId = userId };
-        run.AddDomainEvent(new ReportAreasRederiveRequestedDomainEvent(run.Id, layer.Id, layer.AgencyId, layer.Name, from, to, typed, reportsSeen));
+        var run = new AreaStampRun(layer, nowUtc) { FromDate = from, ToDate = to, RequestedByUserId = userId };
+        run.AddDomainEvent(new ReportAreasRederiveRequestedDomainEvent(run.Id, layer.Id, layer.AgencyId, layer.Name, from, to, typed));
         return run;
     }
 

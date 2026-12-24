@@ -124,20 +124,19 @@ public sealed class ReportAreaStampTests
     }
 
     [Fact]
-    public void The_first_pass_says_how_many_reports_it_went_over_and_a_rederive_for_which_days_and_why()
+    public void No_event_says_how_many_reports_a_pass_went_over_and_a_rederives_says_for_which_days_and_why()
     {
         var layer = Layer();
         var first = AreaStampRun.First(layer, 1204, Now, Now.AddMinutes(2));
         Assert.Equal((true, 1204, Now, Now.AddMinutes(2)), (first.IsFirst, first.Reports!.Value, first.RequestedAtUtc, first.CompletedAtUtc!.Value));
         var stamped = Assert.IsType<ReportsFirstStampedDomainEvent>(Assert.Single(first.DomainEvents));
-        Assert.Equal((first.Id, layer.Id, Agency, "Patrol beats", 1204), (stamped.AreaStampRunId, stamped.AreaLayerId, stamped.AgencyId, stamped.LayerName, stamped.Reports));
+        Assert.Equal((first.Id, layer.Id, Agency, "Patrol beats"), (stamped.AreaStampRunId, stamped.AreaLayerId, stamped.AgencyId, stamped.LayerName));
 
-        var run = AreaStampRun.Rederive(layer, new(2026, 1, 1), new(2026, 6, 30), "  Two beats were swapped. ", 17, User, Now);
-        Assert.Equal((false, null, null, User, "Two beats were swapped."), (run.IsFirst, run.CompletedAtUtc, run.Reports, run.RequestedByUserId!.Value, run.Reason));
+        var run = AreaStampRun.Rederive(layer, new(2026, 1, 1), new(2026, 6, 30), "  Two beats were swapped. ", User, Now);
+        Assert.Equal((false, null, null, User), (run.IsFirst, run.CompletedAtUtc, run.Reports, run.RequestedByUserId!.Value));
         var asked = Assert.IsType<ReportAreasRederiveRequestedDomainEvent>(Assert.Single(run.DomainEvents));
-        Assert.Equal((new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30), "Two beats were swapped.", 17), (asked.FromDate, asked.ToDate, asked.RederiveReason, asked.Reports));
+        Assert.Equal((new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30), "Two beats were swapped."), (asked.FromDate, asked.ToDate, asked.RederiveReason));
 
-        // How many it changed counts reports hidden from whoever asked, so it is kept and not told: no event.
         run.Complete(20, Now.AddMinutes(1));
         Assert.Equal((20, Now.AddMinutes(1)), (run.Reports!.Value, run.CompletedAtUtc!.Value));
         Assert.Single(run.DomainEvents);
@@ -149,5 +148,5 @@ public sealed class ReportAreaStampTests
     [InlineData("2026-01-01", "2026-06-30", null, AreaStampRun.ReasonCode)]
     public void A_rederive_needs_its_days_in_order_and_a_reason(string from, string to, string? reason, string code) =>
         Assert.Equal(code, Assert.Throws<DomainException>(
-            () => AreaStampRun.Rederive(Layer(), DateOnly.Parse(from), DateOnly.Parse(to), reason, 0, User, Now)).Code);
+            () => AreaStampRun.Rederive(Layer(), DateOnly.Parse(from), DateOnly.Parse(to), reason, User, Now)).Code);
 }

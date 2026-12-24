@@ -236,13 +236,13 @@ public sealed class PostgresGeofileTests : IDisposable
     {
         var layer = await CreateAsync("Beats");
         await ActivateAsync(layer.Id, (await ImportAsync(layer.Id, Past)).Id);
-        RederiveAreaStampsCommand Request(string reason) => new(layer.Id, Past, Past, reason);
+        RederiveAreaStampsCommand Request(int days) => new(layer.Id, Past, Past.AddDays(days), "Two beats were swapped.");
 
         var refused = await Assert.ThrowsAsync<DomainException>(() => RaceAsync(
-            db => Rederiving(db).Handle(Request("The second"), default), () => RunAsync(db => Rederiving(db).Handle(Request("The first"), default))));
+            db => Rederiving(db).Handle(Request(2), default), () => RunAsync(db => Rederiving(db).Handle(Request(1), default))));
 
         Assert.Equal(RederiveAreaStampsHandler.WaitingCode, refused.Code);
-        Assert.Equal(["The first"], await RunAsync(db => db.AreaStampRuns.Select(r => r.Reason).ToListAsync()));
+        Assert.Equal([Past.AddDays(1)], await RunAsync(db => db.AreaStampRuns.Select(r => r.ToDate!.Value).ToListAsync()));
     }
 
     private RederiveAreaStampsHandler Rederiving(AppDbContext db) => new(db, Tenant, new TestCurrentUser(), Clock);
