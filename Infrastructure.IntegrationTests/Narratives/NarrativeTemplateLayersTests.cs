@@ -468,6 +468,8 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         }
         var templates = Provider.GetRequiredService<IPeoplesOwnTemplates>();
         Assert.Equal(3, await templates.CountAsync(UserA, default));
+        var nobody = Guid.NewGuid();
+        Assert.Equal(new Dictionary<Guid, int> { [UserA] = 3, [UserB] = 1 }, await templates.CountsAsync([UserA, UserB, nobody], default));
         await templates.DeleteAllAsync(UserA, default);
         await templates.DeleteAllAsync(UserA, default); // nothing left: no second row
         Assert.Equal(0, await templates.CountAsync(UserA, default));

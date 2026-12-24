@@ -421,6 +421,8 @@ Modules.Records.Application.Narratives.Templates.GetNarrativeTemplatesQuery	Admi
 Modules.Records.Application.Narratives.Templates.GetNarrativeTemplateRolesQuery	Admin,Supervisor	administration
 Modules.Records.Application.Narratives.Templates.GetUserNarrativeTemplatesQuery	Admin	administration
 Modules.Records.Application.Narratives.Templates.DeleteUserNarrativeTemplatesCommand	Admin	administration
+Modules.Records.Application.Narratives.Templates.GetFormerAdministratorTemplatesQuery	Super	-
+Modules.Records.Application.Narratives.Templates.DeleteFormerAdministratorTemplatesCommand	Super	-
 Modules.Records.Application.Narratives.Templates.SaveNarrativeTemplateCommand	Admin,Supervisor	administration
 Modules.Records.Application.Narratives.Templates.SetNarrativeTemplateActiveCommand	Admin,Supervisor	administration
 Modules.Records.Application.Narratives.Templates.SetNarrativeTemplateHiddenCommand	Admin,Supervisor	administration
