@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -393,7 +394,8 @@ internal static class RecordRestrictionStamper
     /// or loses sight of it through their part in it, and the part (author, contributor, investigator, task assignee, access
     /// list). The action that caused it (a save, an assignment, a link, a list change) has its own row; this one says who it
     /// let in or out. In system mode (the rebuild, the start-up backfill, the demo seeder), which restores grants rather than
-    /// gives them, one row per agency counts them by part instead, so a rebuild does not write a row for every record.
+    /// gives them, one row per agency counts them by part instead, so a rebuild does not write a row for every record. The draft the
+    /// interface engine starts for an officer (roadmap 1G.0, D17) is saved in system mode too and gives its grant, so it has the row.
     /// </summary>
     private static void AuditGrants(AppDbContext db, Guid? userId, DateTime now)
     {
@@ -404,7 +406,7 @@ internal static class RecordRestrictionStamper
         if (changed.Count == 0)
             return;
 
-        if (SystemAccess.IsActive)
+        if (SystemAccess.IsActive && InterfaceEngineWork.DraftId is null)
         {
             foreach (var agency in changed.GroupBy(c => (c.Grant.JurisdictionId, c.Grant.AgencyId)))
                 db.AuditLogReadModels.Add(GrantRow(

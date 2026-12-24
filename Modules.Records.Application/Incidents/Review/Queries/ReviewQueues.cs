@@ -98,11 +98,14 @@ public sealed class GetReportsAwaitingReviewHandler(
         if (!policy.AllowsSelfApproval)
         {
             // The report's authors may not decide it (IncidentReviewSupport.GetContributorsAsync): its creator, who changed
-            // it since its last approval, and its reporting officer (post-MVP item 1) whatever they changed.
+            // it since its last approval (or ever, who had it started for them, D17), and its reporting officer (post-MVP
+            // item 1) whatever they changed.
             pending = pending.Where(i =>
                 i.CreatedBy != me &&
                 !db.IncidentContributors.Any(c => c.IncidentId == i.Id && c.UserId == me &&
-                                                  (i.ApprovedAtUtc == null || c.LastChangedAtUtc > i.ApprovedAtUtc)) &&
+                                                  (i.ApprovedAtUtc == null || c.LastChangedAtUtc > i.ApprovedAtUtc ||
+                                                   (i.CreatedBy == Guid.Empty && db.InterfaceRecordSources.Any(s =>
+                                                       s.RecordId == i.Id && s.MadeRecord && s.DraftedForUserId == me)))) &&
                 !db.OfficersOfRecord.Any(o => o.OwnerType == RestrictableRecordTypes.Incident && o.OwnerId == i.Id &&
                                               o.Role == Domain.Entities.OfficerOfRecordRoles.Reporting && o.UserId == me));
         }

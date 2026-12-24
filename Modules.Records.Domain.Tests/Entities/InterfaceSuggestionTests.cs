@@ -188,4 +188,76 @@ public sealed class InterfaceSuggestionTests
         Assert.Equal("interface.source.never-deleted", Refusal(() => source.SoftDelete(Reviewer)));
         Assert.Throws<ArgumentException>(() => InterfaceRecordSource.Of(NewReport(), []));
     }
+
+    [Fact]
+    public void A_draft_is_the_answer_of_nobody_and_belongs_to_its_officer()
+    {
+        var officer = Guid.NewGuid();
+        var suggestion = NewReport();
+        Assert.False(suggestion.DraftIsDue(Now));
+        // Only in a try that began, and only for a new report.
+        Assert.Throws<InvalidOperationException>(() => suggestion.AcceptAsDraft(Report, officer, Now));
+        Assert.Throws<InvalidOperationException>(() => Change().AskForDraft(Now));
+
+        suggestion.AskForDraft(Now);
+        Assert.True(suggestion.DraftIsDue(Now));
+        Assert.True(suggestion.BeginDraftTry(Now));
+        Assert.Throws<ArgumentException>(() => suggestion.AcceptAsDraft(Report, Guid.Empty, Now));
+        suggestion.AcceptAsDraft(Report, officer, Now);
+
+        Assert.Equal((InterfaceSuggestionStatus.Accepted, (Guid?)Report, (Guid?)null, (DateTime?)Now, (Guid?)officer, (DateTime?)null),
+            (suggestion.Status, suggestion.RecordId, suggestion.AnsweredByUserId, suggestion.AnsweredUtc, suggestion.DraftedForUserId, suggestion.DraftDueUtc));
+        Assert.Throws<DomainException>(() => suggestion.Claim(Reviewer, Now));
+        var source = InterfaceRecordSource.Of(suggestion, []);
+        Assert.Equal((Guid.Empty, (Guid?)officer, true), (source.AcceptedByUserId, source.DraftedForUserId, source.MadeRecord));
+        var applied = Assert.IsType<InterfaceSuggestionAppliedDomainEvent>(Assert.Single(source.DomainEvents));
+        Assert.Equal((Guid.Empty, (Guid?)officer), (applied.AcceptedByUserId, applied.DraftedForUserId));
+        // It is undone as an accept is.
+        suggestion.Undo(Other, Now);
+        Assert.Equal(InterfaceSuggestionStatus.Undone, suggestion.Status);
+    }
+
+    [Fact]
+    public void A_draft_is_tried_three_times_a_minute_apart_and_then_left_to_a_person()
+    {
+        var suggestion = NewReport();
+        suggestion.AskForDraft(Now);
+        var at = Now;
+        for (var tries = 1; tries <= InterfaceSuggestion.MaxDraftTries; tries++)
+        {
+            Assert.True(suggestion.BeginDraftTry(at));
+            Assert.False(suggestion.DraftIsDue(at));
+            Assert.Throws<InvalidOperationException>(() => suggestion.BeginDraftTry(at));
+            at += InterfaceSuggestion.DraftTryWait;
+        }
+        Assert.False(suggestion.BeginDraftTry(at));
+        Assert.Equal((InterfaceSuggestionStatus.Waiting, InterfaceNoDraftReason.NotMade, null),
+            (suggestion.Status, suggestion.NoDraftReason, suggestion.DraftDueUtc));
+
+        // Dispatch says something new: it is tried afresh.
+        suggestion.AskForDraft(at);
+        Assert.Equal((0, null, true), (suggestion.DraftTries, suggestion.NoDraftReason, suggestion.DraftIsDue(at)));
+    }
+
+    [Fact]
+    public void No_draft_is_due_while_a_person_accepts_it_nor_once_it_is_answered()
+    {
+        var suggestion = NewReport();
+        suggestion.AskForDraft(Now);
+        suggestion.Claim(Reviewer, Now);
+        Assert.False(suggestion.DraftIsDue(Now));
+        // An accept that never ended gives way, as it does to another person's.
+        Assert.True(suggestion.DraftIsDue(Now + InterfaceSuggestion.AcceptTimeout));
+        suggestion.Accept(Reviewer, Report, Now);
+        Assert.Equal((null, null), (suggestion.DraftDueUtc, suggestion.DraftedForUserId));
+
+        var rejected = NewReport();
+        rejected.AskForDraft(Now);
+        rejected.Reject(Reviewer, InterfaceSuggestionRejection.NoReportNeeded, Now);
+        var withdrawn = NewReport();
+        withdrawn.AskForDraft(Now);
+        withdrawn.Withdraw(Now);
+        Assert.All([rejected, withdrawn], s => Assert.False(s.DraftIsDue(Now.AddDays(1))));
+        Assert.Throws<DomainException>(() => withdrawn.AskForDraft(Now));
+    }
 }
