@@ -441,6 +441,15 @@ Spec `Documents/specs/3.11-customization-layers.md`; attack notes [3.11-attack-n
 rule reader) wrote the packets for PRs 2, 3 and 4a at its base commit, because the specification's Progress section asks PR 1's builder for them;
 all three are built. The later PRs have no packet: each one's scope is its Progress line, with the notes in the "As built" sections.
 
+### 4.11 Added fields
+
+Spec `Documents/specs/4.11-added-fields.md` (an agency's own fields on incidents; not a core item). One packet, for PR 1, written at
+`2d608ed2` (24 December 2026) with the specification. PR 2 waits for 1.20 and gets its packet from PR 1's builder.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [4.11-pr1](4.11-pr1.md) | the Added fields page | M | Opus `xhigh` |  | nothing unmerged |
+
 ### 1.12 Location index upgrade
 
 Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.

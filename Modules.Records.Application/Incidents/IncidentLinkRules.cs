@@ -18,7 +18,8 @@ namespace Modules.Records.Application.Incidents;
 /// you are linking" from the record it is saving (the Arrests (web) review). Every path that adds or removes an
 /// <see cref="Domain.Entities.IncidentArrestLink"/> or <see cref="Domain.Entities.IncidentCitationLink"/> asks it (the
 /// arrest and citation creates and saves, which the pages and the API send, and the link and unlink commands, which
-/// nothing sends today), for only the links it actually adds or removes.
+/// nothing sends today), for only the links it actually adds or removes. Not the one an arrest's page save adds to keep the
+/// arrest on a primary incident hidden from its user (<see cref="Arrests.ArrestPrimaryIncident"/>): a refusal would tell of it.
 /// </summary>
 internal static class IncidentLinkRules
 {
