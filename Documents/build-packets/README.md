@@ -225,7 +225,8 @@ The Nightly run is off, so each of these waits for a deploy the owner asks for:
   #750 merged first.
 - **1.20 PR 11** only after PR 6a, PR 6b, PR 7a, the PRs built before 7b, PR 7b-1 to 7b-3 and PR 7c have been deployed (they can go out
   in one deploy): nothing puts a nondisclosure mark or a seal on a record before PR 11 gives carrying out a route, and the image a failed
-  deploy rolls back to must close what they close. PR 7b itself waits for no deploy: the owner moved the gate from PR 7b to PR 11 on
+  deploy rolls back to must close what they close. A deploy takes all of `master`, so PR 11's route (11a) and its demo orders (11c) are
+  not merged before that deploy has been live. PR 7b itself waits for no deploy: the owner moved the gate from PR 7b to PR 11 on
   24 December 2026 (`Documents/rulings/1.20.md`; the specification's B13).
 
 ### Shared files: what cannot run blind in parallel
@@ -386,14 +387,14 @@ Spec `Documents/specs/3.3-sealing-and-expunction.md` (the roadmap's 1.20 is buil
 
 Attacked before PR 4 (9 December), against 1.6, 1.6I, 1.4, 1.11 and 1.15: [1.20-attack-notes](1.20-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 9 December 2026"), the build order and the questions open for the owner. It goes when the last 1.20 packet does.
 
-Attacked again before PR 7b (24 December), against PR 7a, PR 6b, the restore check and the Family Code as it reads today: [1.20-pr7b-attack-notes](1.20-pr7b-attack-notes.md), with the spec's "Amendments of 24 December 2026" (B1 to B15), PR 7b in four parts and eleven questions open for the owner. It goes when the last 1.20 packet does.
+Attacked again before PR 7b (24 December), against PR 7a, PR 6b, the restore check and the Family Code as it reads today: [1.20-pr7b-attack-notes](1.20-pr7b-attack-notes.md), with the spec's "Amendments of 24 December 2026" (B1 to B15), PR 7b in four parts and eleven questions for the owner, one of them answered (the deploy gate). It goes when the last 1.20 packet does.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | no packet yet | 4d: Remove, chains of custody and evidence holds (4a, the copies that left and the return package, 4b, the executor, and 4c, the check after a restore, are built, and so are PR 5: 5a, the free-text review, and 5b, Obliterate, and PR 8, Re-identify) | M | Opus `xhigh` |  | 1.11 PR 4a (built); a packet |
-| [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a (built); 7b-1, 7b-2, 7b-3, 7b-4; 7c | 1.20 PR 4 (4b); 7a needs nothing; 7b-1 the PRs built before 7b; 7c 7b-1; 7b-4 PR 10 and 4d |
+| [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a (built); 7b-1, 7b-2, 7b-3, 7b-4; 7c | 1.20 PR 4 (4b); 7a needs nothing; 7b-1 the PRs built before 7b (#944, #945 and the small audit PR were still open on 24 December); 7c 7b-1; 7b-4 PR 10 and 4d |
 | [1.20-pr10](1.20-pr10.md) | the certificate and letters, verification and the reduction, the reach test suite and the restore check | L | Opus `xhigh` | proposed | 1.20 PR 4, 5 and 9 (6 to 8 for their lines) |
-| [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | L | Opus `xhigh` | 11a, 11c, 11b | 1.20 PR 4 to 10 |
+| [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | L | Opus `xhigh` | 11a, 11c, 11b | 1.20 PR 4 to 10; PR 6a to 7c (7b-4 apart) **deployed** in an earlier release |
 | [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |
 
 ### 1.20R Records retention and scheduled destruction
