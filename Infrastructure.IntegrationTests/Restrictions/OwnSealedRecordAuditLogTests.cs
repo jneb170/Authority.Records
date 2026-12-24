@@ -6,6 +6,8 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetCitationByRecordNumber;
 using Modules.Records.Application.Common.Audit;
@@ -13,6 +15,8 @@ using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Queries.GetNarrativeById;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.ReadModels;
@@ -184,6 +188,47 @@ public sealed class OwnSealedRecordAuditLogTests : AuditLogOfRecordsHarness
         if (!seesNames)
             lacking.Add(Permissions.RecordsPseudonym);
         await AssertReadsAsNoRecordAsync(AuditSubjects.Incident, (report, number), [.. lacking]);
+    }
+
+    /// <summary>A part of a sealed report is asked for by an id of its own, and its row is known for the report's by its stamp or by the page.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Opening_a_part_of_a_sealed_report_reads_to_who_tried_as_opening_an_id_nothing_has(bool seesNames)
+    {
+        var (_, report) = await PseudonymInForceAsync();
+        var file = await Send(new OpenCaseCommand(report));
+        var written = await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report, "Report", "The suspect was found at the scene."));
+        await using var db = CreateDb();
+        var narrative = await db.Narratives.IgnoreQueryFilters().Where(n => n.RecordNumber == written).Select(n => n.Id).SingleAsync();
+        await SealAsync(AuditSubjects.Incident, report);
+
+        void AsReader() => AsReaderWithout(seesNames ? [Permissions.RestrictedSealed] : [Permissions.RestrictedSealed, Permissions.RecordsPseudonym]);
+        AsReader();
+        foreach (var (part, openAsync) in (List<(Guid, Func<Guid, Task<object?>>)>)
+                 [
+                     (file, async id => await Send(new GetCaseByIdQuery(id))),
+                     (narrative, async id => await Send(new GetNarrativeByIdQuery(id))),
+                 ])
+        {
+            async Task<(Guid Row, string Reads)> AskAsync(Guid id)
+            {
+                Assert.Null(await openAsync(id));
+                await DrainRefusalChecksAsync();
+                var row = Assert.Single(await RowsAsync(new(UserId: Reader)), r => r.AggregateId == id);
+                Assert.False(row.RecordRestricted);
+                return (row.Id, Reads(row, (id, long.MaxValue))); // No number was typed.
+            }
+
+            var (_, ofNone) = await AskAsync(Guid.NewGuid());
+            var (row, ofPart) = await AskAsync(part);
+            Assert.Equal(ofNone, ofPart);
+            AsCustodian();
+            var full = Assert.Single(await RowsAsync(new(UserId: Reader)), r => r.Id == row);
+            AsAnother();
+            AssertSealed(full, Assert.Single(await RowsAsync(new(UserId: Reader)), r => r.Id == row));
+            AsReader();
+        }
     }
 
     /// <summary>
