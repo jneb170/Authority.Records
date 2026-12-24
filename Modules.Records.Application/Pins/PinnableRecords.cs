@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -38,7 +39,7 @@ internal static class PinnableRecords
 {
     /// <summary>The visible records among <paramref name="ids"/> of one type, by id.</summary>
     public static async Task<Dictionary<Guid, Visible>> VisibleAsync(
-        IApplicationDbContext db, ITenantProvider tenant, string recordType, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+        IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext user, string recordType, IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {
         var found = new Dictionary<Guid, Visible>();
         if (ids.Count == 0)
@@ -79,11 +80,13 @@ internal static class PinnableRecords
                     found[r.Id] = new Visible(r.RecordNumber, NameIdentifier(r.RecordNumber, r.LastOrBusinessName, r.FirstName, r.NameType), null);
                 break;
             case PinnedRecordTypes.Location:
-                foreach (var r in await db.LocationReadModels.AsNoTracking().WhereVisibleTo(access)
-                             .Where(r => r.JurisdictionId == jurisdictionId && ids.Contains(r.Id))
-                             .ToListAsync(ct))
-                    found[r.Id] = new Visible(r.RecordNumber,
-                        LocationAddressText.PlaceLabel(r) ?? FirstText(r.Address, r.CommonPlaceName, r.StreetAddress) ?? $"#{r.RecordNumber}", null);
+                var locations = await db.LocationReadModels.AsNoTracking().WhereVisibleTo(access)
+                    .Where(r => r.JurisdictionId == jurisdictionId && ids.Contains(r.Id))
+                    .ToListAsync(ct);
+                // Named without a protected person's name for a user who may not see it (roadmap 1.12).
+                var words = await ScreenPseudonyms.ForPlacesAsync(db, user, locations, ct);
+                foreach (var r in locations)
+                    found[r.Id] = new Visible(r.RecordNumber, () => LocationAddressText.Identifier(r, words), null);
                 break;
             // Property and vehicles are the jurisdiction's shared indices, read as their own pages read them (the aggregate, whose
             // soft-delete filter leaves out a deleted one), for a user who may read the index.
@@ -117,7 +120,13 @@ internal static class PinnableRecords
         _ => $"{recordType} not found.",
     };
 
-    internal sealed record Visible(long RecordNumber, string Identifier, string? Status);
+    /// <param name="Label">Asked for by the list alone: writing a place's records on the audit row whom it names.</param>
+    internal sealed record Visible(long RecordNumber, Func<string> Label, string? Status)
+    {
+        public Visible(long recordNumber, string identifier, string? status) : this(recordNumber, () => identifier, status) { }
+
+        public string Identifier => Label();
+    }
 
     private static string NumberOr(string? number, long recordNumber) =>
         string.IsNullOrWhiteSpace(number) ? $"#{recordNumber}" : number.Trim();

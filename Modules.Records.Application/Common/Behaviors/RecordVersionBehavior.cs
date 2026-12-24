@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common.Primitives;
 
 namespace Modules.Records.Application.Common.Behaviors;
@@ -84,9 +85,9 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
             IReadOnlyList<NameDto> many => await StampAsync(db.Names, many, n => n.Id, n => n.Version, (n, v) => n with { Version = v }, cancellationToken),
             PagedResult<NameDto> page => page with { Items = await StampAsync(db.Names, page.Items, n => n.Id, n => n.Version, (n, v) => n with { Version = v }, cancellationToken) },
 
-            LocationDto one => (await StampAsync(db.Locations, [one], l => l.Id, l => l.Version, (l, v) => l with { Version = v }, cancellationToken))[0],
-            IReadOnlyList<LocationDto> many => await StampAsync(db.Locations, many, l => l.Id, l => l.Version, (l, v) => l with { Version = v }, cancellationToken),
-            PagedResult<LocationDto> page => page with { Items = await StampAsync(db.Locations, page.Items, l => l.Id, l => l.Version, (l, v) => l with { Version = v }, cancellationToken) },
+            LocationDto one => (await StampAsync(db.Locations, [one], l => l.Id, l => l.Version, (l, v) => l with { Version = v }, cancellationToken, VersionShown))[0],
+            IReadOnlyList<LocationDto> many => await StampAsync(db.Locations, many, l => l.Id, l => l.Version, (l, v) => l with { Version = v }, cancellationToken, VersionShown),
+            PagedResult<LocationDto> page => page with { Items = await StampAsync(db.Locations, page.Items, l => l.Id, l => l.Version, (l, v) => l with { Version = v }, cancellationToken, VersionShown) },
 
             PropertyItemDto one => (await StampAsync(db.PropertyItems, [one], p => p.Id, p => p.Version, (p, v) => p with { Version = v }, cancellationToken))[0],
 
@@ -101,15 +102,20 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
         return stamped is null ? response : (TResponse)stamped;
     }
 
+    /// <summary>A location shown without the words that name a protected person carries a version that says so (roadmap 1.12, 1.27).</summary>
+    private static Guid VersionShown(LocationDto location, Guid contentVersion) =>
+        location.HidesWords ? PlaceWords.VersionShown(contentVersion, location) : contentVersion;
+
     /// <summary>
     /// Settles each item's version against its record's own, read now with the tenant filters (a deleted incident
     /// still reads, so deleted records count): kept where they agree, the record's where the item carries none, and
     /// one that matches nothing where the item's content is behind its record. An item whose record this context
     /// cannot read is left as it came.
     /// </summary>
+    /// <param name="versionShown">The version that stands for the record's in an item that does not show all of it; null where every item does.</param>
     private static async Task<IReadOnlyList<TDto>> StampAsync<TRecord, TDto>(
         IQueryable<TRecord> records, IReadOnlyList<TDto> items, Func<TDto, Guid> id, Func<TDto, Guid> version,
-        Func<TDto, Guid, TDto> stamp, CancellationToken cancellationToken)
+        Func<TDto, Guid, TDto> stamp, CancellationToken cancellationToken, Func<TDto, Guid, Guid>? versionShown = null)
         where TRecord : LockableAggregateRoot<TRecord>
     {
         if (items.Count == 0)
@@ -126,7 +132,10 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
         return items.Select(item =>
         {
             var carried = version(item);
-            if (!versions.TryGetValue(id(item), out var current) || carried == current)
+            if (!versions.TryGetValue(id(item), out var current))
+                return item;
+            current = versionShown?.Invoke(item, current) ?? current;
+            if (carried == current)
                 return item;
             return stamp(item, carried == Guid.Empty ? current : Guid.NewGuid());
         }).ToList();

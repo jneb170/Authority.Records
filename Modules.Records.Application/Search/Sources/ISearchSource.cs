@@ -40,6 +40,7 @@ internal interface ISearchSource
 /// </summary>
 internal sealed record SearchContext(
     IApplicationDbContext Db,
+    ICurrentUserContext User,
     RecordAccess Access,
     Guid JurisdictionId,
     SearchTerm Term,

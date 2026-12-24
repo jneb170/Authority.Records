@@ -67,7 +67,7 @@ internal static class ReportParts
     /// <summary>The street line and city of a place a record names; null when there is none, or none the caller may read.</summary>
     public static async Task<PrintedPlace?> PlaceAsync(ISender sender, ReportPrinter p, Guid? locationId, CancellationToken cancellationToken) =>
         locationId is { } id && p.Can(Permissions.LocationRead)
-        && await sender.Send(new GetLocationByIdQuery(id), cancellationToken) is { } place
+        && await sender.Send(new GetLocationByIdQuery(id) { AsRecorded = true }, cancellationToken) is { } place
             ? PrintedPlace.Of(place)
             : null;
 

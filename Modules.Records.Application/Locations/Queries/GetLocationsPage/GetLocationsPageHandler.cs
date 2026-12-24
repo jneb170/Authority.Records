@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -32,7 +33,9 @@ public sealed class GetLocationsPageHandler : IRequestHandler<GetLocationsPageQu
         // "1210 to 1250 Main" is about those numbers on that street, so its text is no place's name.
         var inRange = request.StreetNumberFrom is not null || request.StreetNumberTo is not null;
         var asksForName = !string.IsNullOrWhiteSpace(request.CommonPlaceName) || !string.IsNullOrWhiteSpace(request.PlaceName)
-            || (!string.IsNullOrWhiteSpace(request.AddressContains) && !inRange);
+            || (!string.IsNullOrWhiteSpace(request.AddressContains) && !inRange)
+            // Where a place stands among the others would tell its name's first letters.
+            || request.SortField == LocationListSortFields.CommonPlace;
         var screen = asksForName
             ? await ScreenPseudonyms.ForPlaceNameSearchAsync(_dbContext, _currentUser, cancellationToken)
             : PlaceNameScreen.NoPlaceName;
@@ -73,16 +76,17 @@ public sealed class GetLocationsPageHandler : IRequestHandler<GetLocationsPageQu
         if (!string.IsNullOrWhiteSpace(request.PlaceName))
             query = query.Where(LocationFilters.AnyName(_dbContext, request.PlaceName, screen));
 
-        var (rows, totalCount, page) = await Sort(query, request)
+        var (rows, totalCount, page) = await Sort(query, request, screen.Order(_dbContext))
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
-        screen.Shown(rows.Select(l => l.Id));
 
         // Fill StreetLine (street type and directions) the same way as the other location queries (#135).
-        var items = await LocationAddressFormatter.ToDtosAsync(_dbContext, jurisdictionId, rows, cancellationToken);
+        var items = await LocationAddressFormatter.ToDtosAsync(_dbContext, _currentUser, jurisdictionId, rows, cancellationToken, screen.People);
+        screen.Shown(rows.Select(l => l.Id));
         return new PagedResult<LocationDto>(items, totalCount, page, request.PageSize);
     }
 
-    private static IOrderedQueryable<LocationReadModel> Sort(IQueryable<LocationReadModel> query, GetLocationsPageQuery request)
+    private static IOrderedQueryable<LocationReadModel> Sort(
+        IQueryable<LocationReadModel> query, GetLocationsPageQuery request, Expression<Func<LocationReadModel, string?>>? placeName)
     {
         var descending = request.SortDescending;
         // The validator asks for the point with this sort.
@@ -97,8 +101,8 @@ public sealed class GetLocationsPageHandler : IRequestHandler<GetLocationsPageQu
             (LocationListSortFields.City,        true)  => query.OrderByDescending(l => l.City),
             (LocationListSortFields.Zip,         false) => query.OrderBy(l => l.Zip),
             (LocationListSortFields.Zip,         true)  => query.OrderByDescending(l => l.Zip),
-            (LocationListSortFields.CommonPlace, false) => query.OrderBy(l => l.CommonPlaceName),
-            (LocationListSortFields.CommonPlace, true)  => query.OrderByDescending(l => l.CommonPlaceName),
+            (LocationListSortFields.CommonPlace, false) when placeName is not null => query.OrderBy(placeName),
+            (LocationListSortFields.CommonPlace, true)  when placeName is not null => query.OrderByDescending(placeName),
             (_,                                  false) => query.OrderBy(l => l.RecordNumber),
             _                                           => query.OrderByDescending(l => l.RecordNumber),
         };

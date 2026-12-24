@@ -102,35 +102,22 @@ internal static class FieldContactPseudonyms
     /// lines hidden (roadmap 1.17 PR 4c). A lookup by who or what is on a contact takes it before it counts or pages: a contact
     /// found by the person it would then show by a pseudonym, or by the vehicle they were in, would say who the pseudonym stands for.
     /// </summary>
-    /// <param name="contacts">Contacts the caller may see (<c>WhereVisibleTo</c>).</param>
+    /// <param name="contacts">Contacts the caller may see (<c>WhereVisibleTo</c>), or could but that one is deleted (<c>WhereReadableDeletedOrNot</c>).</param>
     public static async Task<IReadOnlyDictionary<Guid, HiddenLines>> HiddenLinesAsync(
         IApplicationDbContext db, ICurrentUserContext user, IQueryable<FieldContact> contacts, CancellationToken cancellationToken)
     {
         var hidden = new Dictionary<Guid, HiddenLines>();
-        // Few contacts are tied to an incident that hides anyone from the caller, or to an arrest or a citation on one, so only those are read.
-        if (await ScreenPseudonyms.IncidentsHidingTextAsync(db, user, cancellationToken) is not { } hiding)
+        if (await TiedToHidingAsync(db, user, contacts, cancellationToken) is not { } held)
             return hidden;
-        var arrests = (await db.IncidentArrestLinks.AsNoTracking().Where(l => hiding.Contains(l.IncidentId))
-                .Select(l => l.ArrestId).ToListAsync(cancellationToken))
-            .Union(await db.Arrests.AsNoTracking().ReadToDecide(db.Access)
-                .Where(a => a.PrimaryIncidentId != null && hiding.Contains(a.PrimaryIncidentId.Value)).Select(a => a.Id).ToListAsync(cancellationToken))
-            .ToList();
-        var citations = await db.IncidentCitationLinks.AsNoTracking().Where(l => hiding.Contains(l.IncidentId))
-            .Select(l => l.CitationId).Distinct().ToListAsync(cancellationToken);
-        var held = contacts.Where(c => c.Links.Any(l => (l.RecordType == InvolvementOwnerTypes.Incident && hiding.Contains(l.RecordId))
-            || (l.RecordType == InvolvementOwnerTypes.Arrest && arrests.Contains(l.RecordId))
-            || (l.RecordType == InvolvementOwnerTypes.Citation && citations.Contains(l.RecordId))));
         var people = (await held.SelectMany(c => c.Persons, (c, p) => p).ToListAsync(cancellationToken)).ToLookup(p => p.FieldContactId);
         var vehicles = (await held.SelectMany(c => c.Vehicles, (c, v) => v).ToListAsync(cancellationToken)).ToLookup(v => v.FieldContactId);
         var ids = people.Select(p => p.Key).Union(vehicles.Select(v => v.Key)).ToList();
         if (ids.Count == 0)
             return hidden;
-        // Under every incident its own view and its row are shown under.
-        var incidents = await PrintPseudonyms.IncidentsOfContactsAsync(db, ids, cancellationToken);
-        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidents.Values.SelectMany(i => i).Cast<Guid?>(), cancellationToken);
+        var screens = await ScreensAsync(db, user, ids, cancellationToken);
         foreach (var contact in ids)
         {
-            var screen = screens.For(incidents[contact].Cast<Guid?>());
+            var screen = screens(contact);
             // A caller who sees the true names here hides nobody, and nothing is recorded as shown until a row shows it.
             if (screen.IsNothing || screen.SeesTrueName)
                 continue;
@@ -141,6 +128,54 @@ internal static class FieldContactPseudonyms
                 hidden[contact] = lines;
         }
         return hidden;
+    }
+
+    /// <summary>
+    /// Those of <paramref name="contacts"/> whose own page keeps anything from the caller (<see cref="Withholds"/>), a victim's details in a text included. For
+    /// an answer that says something of a contact beside a name, as a court order does: whichever part the page replaces, that name would say who it stands for.
+    /// </summary>
+    /// <param name="contacts">As <see cref="HiddenLinesAsync"/> has it.</param>
+    public static async Task<IReadOnlySet<Guid>> WithholdingAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IQueryable<FieldContact> contacts, CancellationToken cancellationToken)
+    {
+        if (await TiedToHidingAsync(db, user, contacts, cancellationToken) is not { } held)
+            return new HashSet<Guid>();
+        var found = await held.ToListAsync(cancellationToken);
+        if (found.Count == 0)
+            return new HashSet<Guid>();
+        var screens = await ScreensAsync(db, user, found.Select(c => c.Id).ToList(), cancellationToken);
+        // Why its lock was taken over is not on its page, so what that keeps back is not asked.
+        return found.Where(c => Withholds(screens(c.Id), c, [])).Select(c => c.Id).ToHashSet();
+    }
+
+    /// <summary>What each of <paramref name="contacts"/> is shown under: every incident its own view and its row are.</summary>
+    private static async Task<Func<Guid, ScreenSubstitution>> ScreensAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyList<Guid> contacts, CancellationToken cancellationToken)
+    {
+        var incidents = await PrintPseudonyms.IncidentsOfContactsAsync(db, contacts, cancellationToken);
+        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidents.Values.SelectMany(i => i).Cast<Guid?>(), cancellationToken);
+        return contact => screens.For(incidents[contact].Cast<Guid?>());
+    }
+
+    /// <summary>
+    /// Those of <paramref name="contacts"/> tied to an incident that hides anyone from the caller, or to an arrest or a citation on one: few are, so only
+    /// those are read. Null when no incident does.
+    /// </summary>
+    private static async Task<IQueryable<FieldContact>?> TiedToHidingAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IQueryable<FieldContact> contacts, CancellationToken cancellationToken)
+    {
+        if (await ScreenPseudonyms.IncidentsHidingTextAsync(db, user, cancellationToken) is not { } hiding)
+            return null;
+        var arrests = (await db.IncidentArrestLinks.AsNoTracking().Where(l => hiding.Contains(l.IncidentId))
+                .Select(l => l.ArrestId).ToListAsync(cancellationToken))
+            .Union(await db.Arrests.AsNoTracking().ReadToDecide(db.Access)
+                .Where(a => a.PrimaryIncidentId != null && hiding.Contains(a.PrimaryIncidentId.Value)).Select(a => a.Id).ToListAsync(cancellationToken))
+            .ToList();
+        var citations = await db.IncidentCitationLinks.AsNoTracking().Where(l => hiding.Contains(l.IncidentId))
+            .Select(l => l.CitationId).Distinct().ToListAsync(cancellationToken);
+        return contacts.Where(c => c.Links.Any(l => (l.RecordType == InvolvementOwnerTypes.Incident && hiding.Contains(l.RecordId))
+            || (l.RecordType == InvolvementOwnerTypes.Arrest && arrests.Contains(l.RecordId))
+            || (l.RecordType == InvolvementOwnerTypes.Citation && citations.Contains(l.RecordId))));
     }
 
     /// <summary>
