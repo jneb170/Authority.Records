@@ -116,8 +116,8 @@ public sealed class ReadToDecideCoverageTests
             ["FieldContacts/FieldContactPseudonyms.cs"] = (["whole rows: ToList"],
                 "The field contacts linked to an arrest or a citation that leaves an incident with pseudonyms (the owner's rulings of 23 and 24 December 2026, 1.17): "
                 + "whether one keeps something from the caller refuses the save, which says at most that there is one, and otherwise only their versions are written."),
-            ["Printing/VictimVehicles.cs"] = (["whole rows: ToList", Open, "whole rows: ToList"],
-                "Reduced in the join's own result to a name's id and a vehicle's, and in SelectMany's to a vehicle's id and a plate; and the pseudonyms in "
+            ["Printing/VictimVehicles.cs"] = (["whole rows: ToList", Open],
+                "Reduced in the join's own result to a name's id and a vehicle's; and the pseudonyms in "
                 + "force, kept as a query that VictimOnAsync reduces to Any and to a report's id and a name's: which vehicles lead back "
                 + "to a victim with a pseudonym (the owner's ruling of 23 December 2026, 1.17); nothing of them is shown."),
             ["Common/Scopes/RecordScopeCheck.cs"] = ([Open],
@@ -317,7 +317,8 @@ public sealed class ReadToDecideCoverageTests
             ["Printing/VictimVehicles.cs"] = (12,
                 "The vehicles any record ties to a victim with a pseudonym, the role Victim Vehicle on a report they are a victim on among them, and "
                 + "their plates, VINs and owner-applied numbers: which rows show a "
-                + "vehicle without its numbers and the terms replaced in text (the owner's ruling of 23 December 2026, 1.17); none is shown."),
+                + "vehicle without its numbers and the terms replaced in text (the owner's ruling of 23 December 2026, 1.17); and the plates and VINs of any "
+                + "vehicle on a report, which its release copies withhold (the ruling of 24 December 2026, 1.19); none is shown."),
             ["Printing/Reports/PrintCaseReportCommand.cs"] = (1, "A case found by its incident's number; the printed number comes from the case's own query."),
             ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (5,
                 "An arrestee's name and birth date, to tell a protected victim from a namesake: the pseudonym replaces the name. An "
@@ -333,8 +334,9 @@ public sealed class ReadToDecideCoverageTests
             ["Warrants/WarrantRules.cs"] = (2, "The subject's birth date (juvenile) and death date (an advisory)."),
 
             // Release (roadmap 1.19) and victim pseudonyms (1.27).
-            ["Release/Copies/IncidentReleaseBuilder.cs"] = (14,
-                "Ages, roles, pseudonyms, identifiers and court orders of everyone on the incident and its linked records: the "
+            ["Release/Copies/IncidentReleaseBuilder.cs"] = (17,
+                "Ages, roles, pseudonyms, identifiers and court orders of everyone on the incident and its linked records, and the plates and VINs of the "
+                + "vehicles on it, on them and on its field contacts (the owner's ruling of 24 December 2026, 1.19): the "
                 + "refusals, the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
             ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (8, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name; and the field contacts linked to an incident or to its arrests or citations, whose versions move with its pseudonyms."),

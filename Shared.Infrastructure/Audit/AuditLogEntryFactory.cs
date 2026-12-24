@@ -297,19 +297,29 @@ internal static partial class AuditLogEntryFactory
 
     // The restricted access a change to a role or to the structure confirmed (1.3R, R10), ahead of the lists so truncation never
     // cuts it; nothing when none needed it.
-    private static string Confirmed(string[]? confirmed)
+    private static string Confirmed(string[]? confirmed, int maxLength = ConfirmedMaxLength)
+        => confirmed is { Length: > 0 }
+            ? $" (confirmed as restricted access or limited to units: {Shortened(confirmed, maxLength)})"
+            : "";
+
+    // The permissions a change names: a long list is shortened by whole permissions, saying how many are left out; the row's
+    // payload has them all.
+    private static string Shortened(string[] permissions, int maxLength)
     {
-        if (confirmed is not { Length: > 0 })
-            return "";
-        // A long list is shortened by whole permissions, saying how many are left out; the row's payload has them all.
         var named = 1;
-        for (var length = confirmed[0].Length; named < confirmed.Length && length + confirmed[named].Length + 2 <= ConfirmedMaxLength; named++)
-            length += confirmed[named].Length + 2;
-        var more = named < confirmed.Length ? $" and {confirmed.Length - named} more" : "";
-        return $" (confirmed as restricted access or limited to units: {string.Join(", ", confirmed.Take(named))}{more})";
+        for (var length = permissions[0].Length; named < permissions.Length && length + permissions[named].Length + 2 <= maxLength; named++)
+            length += permissions[named].Length + 2;
+        var more = named < permissions.Length ? $" and {permissions.Length - named} more" : "";
+        return $"{string.Join(", ", permissions.Take(named))}{more}";
     }
 
+    // A change to a role the editor holds (1.3 D27; 1.3R, R24), ahead of the lists so truncation never cuts it.
+    private static string OwnAccess(bool changesEditorsOwnAccess) => changesEditorsOwnAccess ? " (changes the editor's own access)" : "";
+
     private const int ConfirmedMaxLength = 240;
+
+    // An acceptance from the default (1.3R, R9) names two lists ahead of what it added, so each is shorter.
+    private const int AcceptedMaxLength = 110;
 
     // A sentence that what was confirmed ends: the sentence is shortened for it, never the other way round.
     private static string WithConfirmed(string? description, string[]? confirmed)
@@ -726,12 +736,17 @@ internal static partial class AuditLogEntryFactory
             var change = parts.Count > 0 ? string.Join("; ", parts) : "no permissions changed";
             var reset = role.FollowsDefault ? " It now follows the default." : "";
             // A default role reset follows its default again; a custom role never does (R2), so its reset says, ahead of the
-            // lists, which default it was given as it is now (R8, the spec's request table: "reset to the default").
-            var changed = !role.Reset ? "changed"
+            // lists, which default it was given as it is now (R8, the spec's request table: "reset to the default"). An
+            // acceptance says so (R9), and names what the editor accepted without holding it, as the code's grant.
+            var changed = role.AcceptedFromDefault
+                ? role.AcceptedWithoutHolding is { Length: > 0 } withoutHolding
+                    ? $"changed, accepted from the default (beyond what the editor holds: {Shortened(withoutHolding, AcceptedMaxLength)})"
+                    : "changed, accepted from the default"
+                : !role.Reset ? "changed"
                 : role.BasedOn is null ? "reset to the default (none: it was made empty)"
                 : $"reset to the default (the {role.BasedOn} default as it is now, which it does not follow)";
             return new AuditLogMetadata("Warning", "Role", "PermissionsChanged",
-                Truncate($"Role {RoleShown(role.RoleName, role.RoleDisplayName, tokenizer)} {changed}{Confirmed(role.Confirmed)}: {change}.{reset}",
+                Truncate($"Role {RoleShown(role.RoleName, role.RoleDisplayName, tokenizer)} {changed}{OwnAccess(role.ChangesEditorsOwnAccess)}{Confirmed(role.Confirmed, role.AcceptedFromDefault ? AcceptedMaxLength : ConfirmedMaxLength)}: {change}.{reset}",
                     AuditMessageMaxLength));
         }
 
@@ -771,7 +786,7 @@ internal static partial class AuditLogEntryFactory
                     AuditMessageMaxLength));
         if (domainEvent is AgencyRoleReinstatedDomainEvent reinstated)
             return new AuditLogMetadata("Warning", "Role", "Reinstated",
-                Truncate($"Role {RoleShown(reinstated.RoleName, reinstated.RoleDisplayName, tokenizer)} reinstated{Confirmed(reinstated.Confirmed)}.",
+                Truncate($"Role {RoleShown(reinstated.RoleName, reinstated.RoleDisplayName, tokenizer)} reinstated{OwnAccess(reinstated.ChangesEditorsOwnAccess)}{Confirmed(reinstated.Confirmed)}.",
                     AuditMessageMaxLength));
 
         // What the agency gave the people of a role (roadmap 3.11, D22 and D28): how the product looks or starts, never access.

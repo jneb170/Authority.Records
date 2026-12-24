@@ -38,12 +38,16 @@ internal sealed record VictimVehicles(
     private static readonly HashSet<string> NoPlate = new(StringComparer.Ordinal)
     {
         "NONE", "NOPLATE", "NOPLATES", "NOTAG", "NOTAGS", "UNK", "UNKN", "UNKNOWN", "UNREADABLE", "MISSING", "TEMP", "TEMPTAG", "TEMPORARY",
-        "PAPER", "PAPERTAG", "PAPERPLATE", "DEALER",
+        "TEMPTAGS", "PAPER", "PAPERTAG", "PAPERTAGS", "PAPERPLATE", "DEALER", "DEALERTAG", "BUYERTAG", "BUYERSTAG", "STOLEN", "EXPIRED", "PARTIAL",
+        "NOTVISIBLE", "OBSCURED", "COVERED", "ILLEGIBLE", "NOTAPPLICABLE",
     };
 
     /// <summary>A plate in normal form; null when what was typed says there was none, in a vehicle record as on a contact or a citation.</summary>
-    private static string? SeenPlate(string? plate) =>
+    public static string? SeenPlate(string? plate) =>
         VehicleNumbers.NormalizePlate(plate) is { Length: >= VehicleNumbers.MinimumPlateMatchLength } number && !NoPlate.Contains(number) ? number : null;
+
+    /// <summary>A VIN in normal form; null when it has no digit, as every VIN does ("UNKNOWN" typed for one nobody could read).</summary>
+    public static string? SeenVin(string? vin) => VehicleNumbers.NormalizeVin(vin) is { } number && number.Any(char.IsAsciiDigit) ? number : null;
 
     /// <summary>
     /// An owner-applied number no other number in a text is taken for: six characters, or four with a letter and a digit among them. A
@@ -238,11 +242,18 @@ internal sealed record VictimVehicles(
             .Where(p => propertyItemIds.Contains(p.Id) && p.VehicleId != null)
             .ToDictionaryAsync(p => p.Id, p => p.VehicleId, cancellationToken);
 
-    /// <summary>The plates and VINs one vehicle is known by, to ask whether a report that has it shows it as a victim's.</summary>
-    public static async Task<(IReadOnlySet<string> Plates, IReadOnlySet<string> Vins)> NumbersOfAsync(
-        IApplicationDbContext db, Guid vehicleId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The plates and VINs that vehicles, a victim's or anybody's, are known by: to ask whether a report that has one shows it as a victim's,
+    /// and for what a release copy withholds.
+    /// </summary>
+    /// <param name="shownTo">
+    /// The agency somebody of which is shown where a number was found: a plate that another agency recorded and took off as an error is not
+    /// among them, since the mark would confirm it (<see cref="VehiclePlate.IsVisibleTo"/>). Null counts every plate, to hide a vehicle by.
+    /// </param>
+    public static async Task<(IReadOnlySet<string> Plates, IReadOnlySet<string> Vins)> PlatesAndVinsOfAsync(
+        IApplicationDbContext db, IReadOnlyList<Guid> vehicleIds, Guid? shownTo, CancellationToken cancellationToken)
     {
-        var numbers = await NumbersOfAsync(db, [vehicleId], cancellationToken);
+        var numbers = await NumbersOfAsync(db, vehicleIds, cancellationToken, shownTo);
         HashSet<string> Of(NumberKind kind) => numbers.Where(n => n.Kind == kind).Select(n => n.Number).ToHashSet(StringComparer.Ordinal);
         return (Of(NumberKind.Plate), Of(NumberKind.Vin));
     }
@@ -251,7 +262,7 @@ internal sealed record VictimVehicles(
 
     /// <summary>What the vehicles are recorded with now, and what the agency's reports and contacts copied or saw, which may differ.</summary>
     private static async Task<IReadOnlyList<(Guid VehicleId, NumberKind Kind, string Number)>> NumbersOfAsync(
-        IApplicationDbContext db, IReadOnlyList<Guid> vehicleIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, IReadOnlyList<Guid> vehicleIds, CancellationToken cancellationToken, Guid? shownTo = null)
     {
         var numbers = new List<(Guid, NumberKind, string)>();
         if (vehicleIds.Count == 0)
@@ -266,10 +277,13 @@ internal sealed record VictimVehicles(
         foreach (var v in await db.Vehicles.AsNoTracking().ReadToDecide(access).Where(v => vehicleIds.Contains(v.Id))
                      .Select(v => new { v.Id, v.Vin, v.OwnerAppliedNumber }).ToListAsync(cancellationToken))
         {
-            Add(v.Id, NumberKind.Vin, VehicleNumbers.NormalizeVin(v.Vin));
+            Add(v.Id, NumberKind.Vin, SeenVin(v.Vin));
             Add(v.Id, NumberKind.OwnerApplied, v.OwnerAppliedNumber);
         }
-        foreach (var p in await db.VehiclePlates.AsNoTracking().Where(p => vehicleIds.Contains(p.VehicleId))
+        var plates = db.VehiclePlates.AsNoTracking().Where(p => vehicleIds.Contains(p.VehicleId));
+        if (shownTo is { } agencyId)
+            plates = plates.Where(p => p.RemovedAtUtc == null || p.RecordedByAgencyId == agencyId);
+        foreach (var p in await plates
                      .Select(p => new { p.VehicleId, p.Number }).ToListAsync(cancellationToken))
             Add(p.VehicleId, NumberKind.Plate, SeenPlate(p.Number));
         foreach (var i in await db.VehicleInvolvements.AsNoTracking().ReadToDecide(access)
@@ -278,14 +292,18 @@ internal sealed record VictimVehicles(
                      .ToListAsync(cancellationToken))
         {
             Add(i.VehicleId, NumberKind.Plate, SeenPlate(i.PlateNumber));
-            Add(i.VehicleId, NumberKind.Vin, VehicleNumbers.NormalizeVin(i.Vin));
+            Add(i.VehicleId, NumberKind.Vin, SeenVin(i.Vin));
             Add(i.VehicleId, NumberKind.OwnerApplied, i.OwnerAppliedNumber);
         }
         foreach (var line in await db.FieldContacts.AsNoTracking().ReadToDecide(access)
-                     .SelectMany(c => c.Vehicles, (c, v) => new { v.VehicleId, v.PlateNumber })
-                     .Where(v => v.VehicleId != null && vehicleIds.Contains(v.VehicleId.Value) && v.PlateNumber != null)
+                     .SelectMany(c => c.Vehicles)
+                     .Where(v => v.VehicleId != null && vehicleIds.Contains(v.VehicleId.Value))
+                     .Select(v => new { v.VehicleId, v.PlateNumber, Vin = v.Snapshot == null ? null : v.Snapshot.Vin })
                      .ToListAsync(cancellationToken))
+        {
             Add(line.VehicleId!.Value, NumberKind.Plate, SeenPlate(line.PlateNumber));
+            Add(line.VehicleId.Value, NumberKind.Vin, SeenVin(line.Vin));
+        }
         return numbers;
     }
 }
