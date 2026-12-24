@@ -32,11 +32,15 @@ public sealed class SetUserAffiliationHandler(
     RoleAssignmentRequests people,
     IUserAccountAdministration users,
     UserRoleAssignment rules,
+    LastAdministratorRule administrators,
     IUserAffiliations affiliations) : IRequestHandler<SetUserAffiliationCommand>
 {
     public async Task Handle(SetUserAffiliationCommand request, CancellationToken cancellationToken)
     {
         var agencyId = AgencyRoleWriter.ActiveAgency(tenant);
+        // In the turn every save of a person's account takes: somebody taken out of the agency meanwhile is not marked there after all,
+        // and that save does not meet this one's change half way.
+        await using var serialized = await administrators.EnterAsync(agencyId, cancellationToken);
         if (await people.FindUserAsync(agencyId, request.UserId, cancellationToken) is null)
             throw UserAccountRefusals.NotFound();
         if (await users.IsProtectedDemoAccountAsync(request.UserId))
