@@ -26154,68 +26154,6 @@
         ],
         "type": "object"
       },
-      "LocationListParameters": {
-        "properties": {
-          "addressContains": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "city": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "commonPlaceName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "descending": {
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
-          "page": {
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "pageSize": {
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "sort": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "stateId": {
-            "format": "uuid",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "zip": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "type": "object"
-      },
       "LocationMapSettingsDto": {
         "properties": {
           "mapsApiKey": {
@@ -26573,6 +26511,121 @@
           "streetAddress",
           "city"
         ],
+        "type": "object"
+      },
+      "LocationSearchRequest": {
+        "properties": {
+          "addressContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "commonPlaceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nearLatitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "nearLongitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "placeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "radiusMeters": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streetNumberFrom": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "streetNumberTo": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "zip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "LockHolderResponse": {
@@ -75338,7 +75391,7 @@
     },
     "/api/v1/locations": {
       "get": {
-        "description": "Every filter is optional and ignores case: addressContains matches the street, \"number street\" or the common place name, city and commonPlaceName are contains, zip is starts-with. pageSize defaults to 50; over 200 is a 400.",
+        "description": "Every filter is optional and ignores case: addressContains matches the street (either street of an intersection, or both, \"15th St & K Ave\"), \"number street\" or any of the place's names, city and commonPlaceName are contains, zip is starts-with. pageSize defaults to 50; over 200 is a 400.",
         "parameters": [
           {
             "in": "query",
@@ -75531,7 +75584,7 @@
                     "type": "null"
                   },
                   {
-                    "$ref": "#/components/schemas/LocationListParameters"
+                    "$ref": "#/components/schemas/LocationSearchRequest"
                   }
                 ]
               }
@@ -75579,7 +75632,7 @@
     },
     "/api/v1/locations/search": {
       "post": {
-        "description": "The same filters, limits and answer as GET /locations. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "description": "The filters, limits and answer of GET /locations, and more filters, which only this takes. kind is a kind of location. streetNumberFrom and streetNumberTo are a range of street numbers, both included, on the street in addressContains, which then matches the street alone; a street number counts by the digits it begins with, so \"1234-1240\" is 1234, \"91-1030\" is 91 and \"N54W16164\" is in no range. crossStreetContains finds the intersections with that street. placeName matches any of a place's names. nearLatitude, nearLongitude and radiusMeters (10 to 5000), given together, find the locations with a point that near, nearest first unless sort says otherwise. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -75589,7 +75642,7 @@
                     "type": "null"
                   },
                   {
-                    "$ref": "#/components/schemas/LocationListParameters"
+                    "$ref": "#/components/schemas/LocationSearchRequest"
                   }
                 ]
               }

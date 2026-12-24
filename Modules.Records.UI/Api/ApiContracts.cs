@@ -12,6 +12,7 @@ using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement;
 using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
@@ -444,6 +445,60 @@ public sealed record FindNameMatchesRequest(
 
     /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
     public override string ToString() => $"{nameof(FindNameMatchesRequest)} {{ NameType = {NameType} }}";
+}
+
+/// <summary>
+/// The body of <c>POST /locations/search</c> and <c>POST /locations/export</c>: the Locations list's filters, sort and page. Every one
+/// is optional. Those of <see cref="LocationListParameters"/> mean the same here; the others (roadmap 1.12) are taken in a body
+/// only, so that a typed address or a point never travels in a URL.
+/// </summary>
+/// <param name="StateId">The state picklist item's id.</param>
+/// <param name="Sort">One of <see cref="LocationListSortFields"/>: num, address, city, zip, place, or distance, which needs the point. The
+/// default is distance with a point, and num without.</param>
+/// <param name="Descending">The default is false for distance (nearest first), and true otherwise.</param>
+/// <param name="Page">1-based. A page past the last returns the last page.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+/// <param name="Kind">Address, Intersection, NamedPlace, DescribedPlace or CoordinatesOnly.</param>
+/// <param name="StreetNumberFrom">The lowest street number of a range. Either end may be left out.</param>
+/// <param name="StreetNumberTo">The highest street number of a range.</param>
+/// <param name="PlaceName">Part of any of the place's names; commonPlaceName is part of the first.</param>
+/// <param name="CrossStreetContains">Intersections with this street as either of their two.</param>
+/// <param name="NearLatitude">The point to look around, with nearLongitude and radiusMeters: all three or none.</param>
+/// <param name="RadiusMeters">10 to 5,000.</param>
+public sealed record LocationSearchRequest(
+    string? AddressContains = null,
+    string? City = null,
+    Guid? StateId = null,
+    string? Zip = null,
+    string? CommonPlaceName = null,
+    string? Sort = null,
+    bool? Descending = null,
+    int? Page = null,
+    int? PageSize = null,
+    string? Kind = null,
+    int? StreetNumberFrom = null,
+    int? StreetNumberTo = null,
+    string? PlaceName = null,
+    string? CrossStreetContains = null,
+    double? NearLatitude = null,
+    double? NearLongitude = null,
+    int? RadiusMeters = null)
+{
+    internal GetLocationsPageQuery ToQuery()
+    {
+        var hasPoint = NearLatitude is not null || NearLongitude is not null || RadiusMeters is not null;
+        var sort = Sort ?? (hasPoint ? LocationListSortFields.Distance : LocationListSortFields.RecordNumber);
+        return new(
+            Blank(AddressContains), Blank(City), StateId, Blank(Zip), Blank(CommonPlaceName),
+            sort, Descending ?? sort != LocationListSortFields.Distance,
+            Page ?? 1, PageSize ?? ListPaging.DefaultPageSize,
+            Blank(Kind), StreetNumberFrom, StreetNumberTo, Blank(PlaceName), Blank(CrossStreetContains), NearLatitude, NearLongitude, RadiusMeters);
+
+        static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    /// <summary>Never prints what was typed or the point, so the request is safe in a log or exception message.</summary>
+    public override string ToString() => nameof(LocationSearchRequest);
 }
 
 /// <summary>
@@ -2194,7 +2249,7 @@ public sealed record FieldContactVehicleRequest(
 /// <param name="PlateStateCode">The plate's state (postal code). A plate recorded with its state unknown still fits.</param>
 /// <param name="VehicleId">A vehicle record.</param>
 /// <param name="LocationId">A location record.</param>
-/// <param name="AddressContains">Words of a street address, a city, a ZIP code or a place's common name, each of which has to fit.</param>
+/// <param name="AddressContains">Words of a street address or an intersection, a city, a ZIP code or any of a place's names, each of which has to fit.</param>
 /// <param name="From">On or after this day, in the agency's time zone.</param>
 /// <param name="To">On or before this day.</param>
 /// <param name="Purpose">Why the search is made, up to 200 characters; kept with it in the audit log.</param>

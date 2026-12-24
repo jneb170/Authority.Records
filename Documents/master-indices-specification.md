@@ -346,7 +346,7 @@ the geofile is still accepted, with the verified flag off.
 | Verification | None | Verified flag and source |
 | Geographic areas | None | Geofile and derived area fields |
 | Premise hazards | Free-text `Comments` | Reviewed, expiring flag rows |
-| Duplicate detection, merge | `SearchLocations` only | Standardised match on create; merge and unmerge |
+| Duplicate detection, merge | Match keys stored on every location (1.12 PR 4a), not yet compared on create | Standardised match on create; merge and unmerge |
 
 ## 8. Master Organization Index
 
