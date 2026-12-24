@@ -107,7 +107,8 @@ public sealed class JuvenileCustodyPseudonymTests : ArrestCustodyHarness
             async Task<string> RefusedAsync(SaveArrestCustodyCommand what)
             {
                 var failure = Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(arrestId, what))).Errors);
-                Assert.Equal(PseudonymScreens.TextWithheldMessage, failure.ErrorMessage);
+                // By the code its row is left out of what the audit log shows a reader who may not see the name.
+                Assert.Equal((PseudonymScreens.TextWithheldMessage, PseudonymScreens.TextWithheldCode), (failure.ErrorMessage, failure.ErrorCode));
                 return failure.PropertyName;
             }
             Assert.Equal("Juvenile.ParentName", await RefusedAsync(Home(guess, "Reached [A.B.] at work.", "[A.B.]")));

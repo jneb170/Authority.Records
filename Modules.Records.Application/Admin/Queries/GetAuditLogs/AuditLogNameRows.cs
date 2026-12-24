@@ -115,7 +115,7 @@ internal static class AuditLogNameRows
 
     /// <summary>
     /// How the payload of a refused save says that it changed a text in which something is hidden from whoever sent it: a location's, or an address
-    /// that an arrest or a citation copied from one.
+    /// that an arrest or a citation copied from one, or a name in the custody record of a juvenile's arrest.
     /// </summary>
     private const string RefusedForAHiddenText = "\"" + PseudonymScreens.TextWithheldCode + "\"";
 

@@ -295,7 +295,7 @@ internal static class JuvenileCustody
             return entry.Juvenile;
         var stands = recorded.Under(entry.Answer);
         string? Kept(string? stored, string? sent, string property) =>
-            ScreenPseudonyms.TextToSave(screen, stored, sent, $"{nameof(SaveArrestCustodyCommand.Juvenile)}.{property}");
+            ScreenPseudonyms.TextToSave(screen, stored, sent, $"{nameof(SaveArrestCustodyCommand.Juvenile)}.{property}", code: PseudonymScreens.TextWithheldCode);
         var juvenile = entry.Juvenile ?? JuvenileCustodyEntry.Empty;
         return juvenile with
         {
