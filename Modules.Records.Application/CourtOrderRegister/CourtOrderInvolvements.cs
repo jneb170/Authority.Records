@@ -124,8 +124,15 @@ public static class CourtOrderInvolvements
         throw new DomainException(CourtOrders.InvolvementCode, "The person named is not on this case or its report, as far as you can open them.");
     }
 
+    /// <summary>The cases of <paramref name="incidentIds"/>, read to decide.</summary>
+    public static async Task<IReadOnlyList<Guid>> CasesOfAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> incidentIds, CancellationToken cancellationToken) =>
+        incidentIds.Count == 0
+            ? []
+            : await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => incidentIds.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken);
+
     /// <summary>The report of each of <paramref name="caseIds"/>.</summary>
-    private static async Task<IReadOnlyDictionary<Guid, Guid>> IncidentsOfAsync(
+    public static async Task<IReadOnlyDictionary<Guid, Guid>> IncidentsOfAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> caseIds, CancellationToken cancellationToken) =>
         caseIds.Count == 0
             ? new Dictionary<Guid, Guid>()
