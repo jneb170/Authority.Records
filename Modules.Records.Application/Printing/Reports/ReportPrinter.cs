@@ -86,8 +86,10 @@ internal sealed class ReportPrinter(
 
     /// <summary>The addresses copied with a report's people, likewise: what is left of one after the names its own incidents protect are replaced.</summary>
     /// <param name="copies">Each person and the address their copy holds.</param>
-    public async Task<Func<Guid, string?, string?>> CopiedAddressesAsync(IEnumerable<(Guid NameId, string? Address)> copies, CancellationToken cancellationToken) =>
-        PlacesAsRecorded ? (_, address) => address : await ScreenPseudonyms.ForCopiedAddressesAsync(db, currentUser, copies, cancellationToken);
+    /// <returns>For a person and that address, what is printed of what is left of it.</returns>
+    public async Task<Func<Guid?, string?, string?, string?>> CopiedAddressesAsync(
+        IEnumerable<(Guid? NameId, string? Address)> copies, CancellationToken cancellationToken) =>
+        PlacesAsRecorded ? (_, _, left) => left : await ScreenPseudonyms.ForCopiedAddressesAsync(db, currentUser, copies, cancellationToken);
 
     /// <summary>
     /// The note a print carries when a victim's pseudonym replaced their name on it: the fixed line, then the agency's

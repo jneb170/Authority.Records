@@ -144,14 +144,14 @@ internal sealed partial class ScreenPseudonyms
     /// The addresses a report's or a field contact's copies of people hold, as this caller is shown them (<see cref="CopiedAddressWords"/>). These copies do not
     /// say which location they were taken from.
     /// </summary>
-    /// <param name="copies">Each copy's person and the address it holds.</param>
-    /// <returns>What a copy of the person's address shows, or any other text of it.</returns>
-    public static async Task<Func<Guid, string?, string?>> ForCopiedAddressesAsync(
-        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(Guid NameId, string? Address)> copies, CancellationToken cancellationToken)
+    /// <param name="copies">Each copy's person, if it names one, and the address it holds.</param>
+    /// <returns>For a copy's person and its address as recorded, what is shown of that address, or of what the record's own pseudonyms leave of it.</returns>
+    public static async Task<Func<Guid?, string?, string?, string?>> ForCopiedAddressesAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(Guid? NameId, string? Address)> copies, CancellationToken cancellationToken)
     {
         var words = await ForCopiedAddressesAsync(
             db, user, copies.Select(c => new CopiedAddress(c.NameId, LocationId: null, c.Address)), cancellationToken);
-        return (nameId, address) => words.Address(new CopiedAddress(nameId, LocationId: null, address));
+        return (nameId, recorded, left) => words.Address(new CopiedAddress(nameId, LocationId: null, recorded), left);
     }
 
     /// <summary>The addresses on arrests' and citations' copies of their people, as this caller is shown them.</summary>
@@ -166,18 +166,58 @@ internal sealed partial class ScreenPseudonyms
         IApplicationDbContext db, ICurrentUserContext user, IEnumerable<CopiedAddress> copies, CancellationToken cancellationToken)
     {
         // Of a copy's city nothing is recorded, so most addresses ask: where nobody is protected, one read answers.
-        var typed = copies.Where(c => (c.LocationId ?? c.NameId) is not null && AddressLines.MayHoldAPlaceName(c.Text, city: null)).ToList();
+        var typed = copies.Where(c => AddressLines.MayHoldAPlaceName(c.Text, city: null)).Distinct().ToList();
         if (typed.Count == 0 || (db.Access.AgencyId != Guid.Empty && !await InForce(db).AnyAsync(cancellationToken)))
             return CopiedAddressWords.AsRecorded;
         // Read to decide: whether the caller can open the person's record or their place's changes nothing about whose home it is.
-        var homes = await AddressesOfAsync(db, typed.Where(c => c.LocationId is null).Select(c => c.NameId!.Value).Distinct().ToList(), cancellationToken);
-        var ids = homes.SelectMany(h => h).Concat(typed.Select(c => c.LocationId).OfType<Guid>()).Distinct().ToList();
+        var unplaced = typed.Where(c => c.LocationId is null).ToList();
+        var homes = await AddressesOfAsync(db, unplaced.Select(c => c.NameId).OfType<Guid>().Distinct().ToList(), cancellationToken);
+        var said = await PlacesSaidAsync(db, unplaced.Select(c => c.Text!).Distinct().ToList(), cancellationToken);
+        var placesOf = unplaced.SelectMany(c => (c.NameId is { } person ? homes[person] : []).Union(said[c.Text!]).Select(at => (Copy: c, At: at)))
+            .ToLookup(x => x.Copy, x => x.At);
+        var ids = placesOf.SelectMany(p => p).Concat(typed.Select(c => c.LocationId).OfType<Guid>()).Distinct().ToList();
         var places = await db.Locations.AsNoTracking().ReadToDecide(db.Access).Where(l => ids.Contains(l.Id))
             .Select(l => new { l.Id, l.CommonPlaceName, l.StreetAddress, l.City }).ToDictionaryAsync(l => l.Id, cancellationToken);
         var words = await ForPlacesAsync(db, user,
-            typed.SelectMany(c => (c.LocationId is { } location ? [location] : homes[c.NameId!.Value]).Select(places.GetValueOrDefault).Where(l => l is not null)
+            typed.SelectMany(c => (c.LocationId is { } location ? [location] : placesOf[c]).Select(places.GetValueOrDefault).Where(l => l is not null)
                 .Select(l => new PlaceTyped(l!.Id, l.CommonPlaceName, null, null, c.Text, l.StreetAddress, l.City))), cancellationToken);
-        return new CopiedAddressWords(words, homes);
+        return new CopiedAddressWords(words, placesOf);
+    }
+
+    /// <summary>
+    /// For each address that says no location, the locations it plainly is: those on its street with its house number, and those that have a name it says. So
+    /// what it hides does not depend on whose copy it is, or on where that person's name record says they live now.
+    /// </summary>
+    private static async Task<ILookup<string, Guid>> PlacesSaidAsync(
+        IApplicationDbContext db, IReadOnlyCollection<string> addresses, CancellationToken cancellationToken)
+    {
+        var streets = addresses.SelectMany(address => AddressLines.Parts(address).Where(p => p.IsStreet && p.HasHouseNumber)
+                .Select(p => (Address: address, Street: address[p.Start..p.End])))
+            .Select(x => (x.Address, Number: LocationMatchKeyBuilder.StreetNumberValue(x.Street), Key: LocationMatchKeyBuilder.Street(null, x.Street, null, null)))
+            .Where(x => x.Number is not null).ToList();
+        // A name can hold a comma, and an address begins with it.
+        var names = addresses.SelectMany(address => AddressLines.Parts(address).SelectMany(p => new[] { address[p.Start..p.End], address[..p.End] })
+                .Select(LocationMatchKeyBuilder.Text).OfType<string>().Distinct().Select(key => (Address: address, Key: key))).ToList();
+        if (names.Count == 0)
+            return Array.Empty<string>().ToLookup(a => a, _ => Guid.Empty);
+
+        var numbers = streets.Select(s => s.Number!.Value).Distinct().ToList();
+        var numbered = numbers.Count == 0
+            ? []
+            : await db.Locations.AsNoTracking().ReadToDecide(db.Access)
+                .Where(l => l.StreetNumberValue != null && numbers.Contains(l.StreetNumberValue.Value))
+                .Select(l => new { l.Id, Number = l.StreetNumberValue!.Value, l.StreetAddress }).ToListAsync(cancellationToken);
+        var keys = names.Select(n => n.Key).Distinct().ToList();
+        var named = await db.LocationPlaceNames.AsNoTracking()
+            .Where(n => n.NameKey != null && keys.Contains(n.NameKey))
+            .Select(n => new { n.LocationId, n.NameKey }).ToListAsync(cancellationToken);
+
+        return (from s in streets
+                join l in numbered on s.Number equals l.Number
+                where PlaceWords.IsOnStreet(s.Key, l.StreetAddress)
+                select (s.Address, At: l.Id))
+            .Concat(from n in names join l in named on n.Key equals l.NameKey select (n.Address, At: l.LocationId))
+            .Distinct().ToLookup(x => x.Address, x => x.At);
     }
 
     /// <summary>The locations that each person's name record has as an address, now or before.</summary>
@@ -186,15 +226,16 @@ internal sealed partial class ScreenPseudonyms
     {
         if (nameIds.Count == 0)
             return Array.Empty<Guid>().ToLookup(id => id);
-        var primary = await db.Names.AsNoTracking().ReadToDecide(db.Access)
-            .Where(n => nameIds.Contains(n.Id) && n.PrimaryLocationId != null)
-            .Select(n => new { NameId = n.Id, LocationId = n.PrimaryLocationId!.Value }).ToListAsync(cancellationToken);
+        var current = await db.Names.AsNoTracking().ReadToDecide(db.Access)
+            .Where(n => nameIds.Contains(n.Id) && (n.PrimaryLocationId != null || n.SecondaryLocationId != null))
+            .Select(n => new { n.Id, n.PrimaryLocationId, n.SecondaryLocationId }).ToListAsync(cancellationToken);
         var addresses = await (
             from n in db.Names.AsNoTracking().ReadToDecide(db.Access)
             from a in n.Addresses
             where nameIds.Contains(n.Id)
             select new { NameId = n.Id, a.LocationId }).ToListAsync(cancellationToken);
-        return primary.Concat(addresses).Distinct().ToLookup(h => h.NameId, h => h.LocationId);
+        return current.SelectMany(n => new[] { n.PrimaryLocationId, n.SecondaryLocationId }.OfType<Guid>().Select(at => new { NameId = n.Id, LocationId = at }))
+            .Concat(addresses).Distinct().ToLookup(h => h.NameId, h => h.LocationId);
     }
 
     /// <summary>

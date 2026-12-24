@@ -20,21 +20,25 @@ internal readonly record struct CopiedAddress(Guid? NameId, Guid? LocationId, st
 /// person's name is left out of the copy as <see cref="PlaceWords"/> leaves it out of the place's own address. The person a copy is of keeps their own name.
 /// <para>
 /// A copy that says which location it was taken from is decided by that location alone: at another home of the person's, the city of this one could read as a
-/// name. One that does not is decided by every place the person's name record has as an address, now or before.
+/// name. One that does not is decided by every place it plainly is, whoever's copy it is, and by those the person's name record has as an address, now or before.
 /// </para>
 /// <para>A save from a copy so shown goes through <see cref="SaveOf"/>, which loses nothing that was not shown.</para>
 /// </summary>
-/// <param name="homes">The places of each person, for the copies that say no location.</param>
-internal sealed class CopiedAddressWords(PlaceWords words, ILookup<Guid, Guid> homes)
+/// <param name="places">The places of each copy that says no location.</param>
+internal sealed class CopiedAddressWords(PlaceWords words, ILookup<CopiedAddress, Guid> places)
 {
     /// <summary>Every copy as it was taken: no copy names anybody protected, or the answer is not for a screen.</summary>
-    public static readonly CopiedAddressWords AsRecorded = new(PlaceWords.AsRecorded, Array.Empty<Guid>().ToLookup(id => id));
+    public static readonly CopiedAddressWords AsRecorded = new(PlaceWords.AsRecorded, Array.Empty<Guid>().ToLookup(_ => default(CopiedAddress)));
 
     private IEnumerable<Guid> PlacesOf(CopiedAddress copy) =>
-        copy.LocationId is { } location ? [location] : copy.NameId is { } person ? homes[person] : [];
+        copy.LocationId is { } location ? [location] : places[copy];
 
     /// <summary>The address as shown. Each protected person whom it names to a caller who may know them is recorded on the audit row.</summary>
-    public string? Address(CopiedAddress copy) => PlacesOf(copy).Aggregate(copy.Text, (shown, place) => words.Address(place, shown));
+    public string? Address(CopiedAddress copy) => Address(copy, copy.Text);
+
+    /// <summary>The same for what a record's own pseudonyms leave of the address.</summary>
+    /// <param name="copy">The copy as it is recorded.</param>
+    public string? Address(CopiedAddress copy, string? left) => PlacesOf(copy).Aggregate(left, (shown, place) => words.Address(place, shown));
 
     /// <summary>An arrest's or a citation's copy of its person as shown.</summary>
     /// <returns>The copy, and what stands for its addresses in the version it is given (<see cref="PlaceWords.VersionShown(Guid, string)"/>); null where it hides nothing.</returns>
@@ -56,11 +60,11 @@ internal sealed class CopiedAddressWords(PlaceWords words, ILookup<Guid, Guid> h
 
     private static string InVersion(string? primary, string? secondary) => $"{primary}\u001f{secondary}";
 
-    /// <summary>An address as shown, and the hidden names it began with. Records nothing on the audit row.</summary>
-    private (string? Shown, string LeftOut) ShownOf(Guid? nameId, Guid? locationId, string? address)
+    /// <summary>An address as shown where the copy is, and the hidden names it began with. Records nothing on the audit row.</summary>
+    private (string? Shown, string LeftOut) ShownOf(CopiedAddress copy, string? address)
     {
         var (shown, leftOut) = (address, "");
-        foreach (var place in PlacesOf(new CopiedAddress(nameId, locationId, address)))
+        foreach (var place in PlacesOf(copy))
         {
             var (next, names) = words.AddressShown(place, shown);
             if (names.Length > 0)
@@ -97,7 +101,7 @@ internal sealed class CopiedAddressWords(PlaceWords words, ILookup<Guid, Guid> h
         /// </summary>
         public Guid? Version(Guid contentVersion, Guid? sent)
         {
-            string? Shown(NameSnapshotAddressDto? address) => words.ShownOf(stored?.SourceNameId, address?.LocationId, address?.Address).Shown;
+            string? Shown(NameSnapshotAddressDto? address) => words.ShownOf(CopyOf(address), address?.Address).Shown;
             var (primary, secondary) = (Shown(stored?.PrimaryAddress), Shown(stored?.SecondaryAddress));
             if (sent is null || (primary, secondary) == (stored?.PrimaryAddress?.Address, stored?.SecondaryAddress?.Address))
                 return sent;
@@ -116,6 +120,8 @@ internal sealed class CopiedAddressWords(PlaceWords words, ILookup<Guid, Guid> h
         /// <inheritdoc cref="PlaceWords.TextsSent.EnsureNoneRefused"/>
         public void EnsureNoneRefused() => _texts.EnsureNoneRefused();
 
+        private CopiedAddress CopyOf(NameSnapshotAddressDto? address) => new(stored?.SourceNameId, address?.LocationId, address?.Address);
+
         private NameSnapshotAddressDto? Address(NameSnapshotAddressDto? was, NameSnapshotAddressDto? sent, string which)
         {
             // The path the validator gives the same field (NameSnapshotInputValidator).
@@ -123,18 +129,19 @@ internal sealed class CopiedAddressWords(PlaceWords words, ILookup<Guid, Guid> h
             // An address of another location, or of none, is another address: all there is to say of it was sent.
             var text = was is null || sent?.LocationId != was.LocationId || IsElsewhere(was.Address, sent?.Address)
                 ? _texts.AsSent(sent?.Address, field)
-                : _texts.Address(was.Address, sent?.Address, address => words.ShownOf(stored?.SourceNameId, was.LocationId, address), field);
+                : _texts.Address(was.Address, sent?.Address, address => words.ShownOf(CopyOf(was), address), field);
             return sent is not null ? sent with { Address = text } : text is null ? null : was;
         }
 
         /// <summary>
-        /// The address was typed over with one on another street and with another number. The form keeps the location it came from beside it, but the
-        /// name of that place in front of it would say something untrue. Where the street or the number still agrees, it is taken for a correction.
+        /// The address was typed over with one that says neither its street nor its number ("77 Oak St, Allen", "General Delivery, Plano"). The form keeps the
+        /// location it came from beside it, but the name of that place in front of it would say something untrue. Where either is still there, it is taken for a correction.
         /// </summary>
         private static bool IsElsewhere(string? was, string? sent)
         {
-            var (before, now) = (StreetWords(was), StreetWords(sent));
-            return before.Count > 0 && now.Count > 0 && !before.Overlaps(now) && !sent!.Contains(PseudonymText.Withheld, StringComparison.Ordinal);
+            var street = StreetWords(was);
+            return street.Count > 0 && !string.IsNullOrWhiteSpace(sent) && !street.Overlaps(LocationMatchKeyBuilder.Words(sent))
+                && !sent.Contains(PseudonymText.Withheld, StringComparison.Ordinal);
         }
 
         /// <summary>The numbers and names of its streets, without their directions and types.</summary>

@@ -22,6 +22,8 @@ using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
 using Modules.Records.Application.Citations.Queries.GetCitationsByJurisdiction;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
@@ -312,6 +314,41 @@ public sealed class CopiedAddressFlowTests : MasterIndexHarness
         await Assert.ThrowsAsync<RecordVersionConflictException>(() => SaveAsync(type, id, hidden, Back(hidden.Copy)));
         Assert.Equal((_home, Recorded), await StoredAsync(type, id));
         await SaveAsync(type, id, await OpenAsync(type, id), Back((await OpenAsync(type, id)).Copy));
+    }
+
+    /// <summary>An address that was typed says no location: what it hides is told by what it says, not by whose copy it is.</summary>
+    [Theory]
+    [InlineData(Arrest)]
+    [InlineData(Citation)]
+    public async Task An_address_with_no_location_hides_her_name_whoever_it_is_of(string type)
+    {
+        await ProtectedHomeAsync();
+        var id = await LodgersAsync(type);
+        var other = await CreateNameAsync("Oakes", "Dana", new DateTime(1979, 6, 1));
+        ActWith(Holder);
+        var page = await OpenAsync(type, id);
+        await SaveAsync(type, id, page, Back(page.Copy) with { PrimaryAddress = new(null, null, Recorded) });
+        ActWith(NonHolder);
+
+        // Somebody else's record from now on, in one save with the address as it was shown.
+        page = await OpenAsync(type, id);
+        Assert.Equal(new NameSnapshotAddressDto(null, null, Shown), page.Copy.PrimaryAddress);
+        await SaveAsync(type, id, page with { Person = other }, Back(page.Copy));
+        Assert.Equal(((Guid?)null, Recorded), await StoredAsync(type, id));
+        page = await OpenAsync(type, id);
+        Assert.Equal((other, Shown), (page.Person, page.Copy.PrimaryAddress!.Address));
+        if (type == Arrest)
+            return;
+
+        // Nobody's: the defendant is taken off, and the stop made of the citation copies its address.
+        await Send(new SaveCitationPageCommand(id, null, "Speeding", page.At, null, page.Number, ExpectedVersion: page.Version));
+        var citation = (await Send(new GetCitationByIdQuery(id)))!;
+        Assert.Equal((null, Shown), (citation.DefendantNameId, citation.AtTimeOfName!.PrimaryAddress!.Address));
+        Assert.Equal(((Guid?)null, Recorded), await StoredAsync(type, id));
+        await using (var db = CreateDb())
+            await db.Citations.Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.FromMotorVehicleStop, true));
+        var stop = await Send(new RecordStopContactCommand(Citation, id, new() { LocationId = _home, StopData = new() { Result = "Citation" } }));
+        Assert.Equal(Shown, Assert.Single((await Send(new GetFieldContactByIdQuery(stop.Contact.Id)))!.Persons).Snapshot!.Address);
     }
 
     /// <summary>The older save of a citation's details takes no version, so it takes a copy as it comes back alone.</summary>

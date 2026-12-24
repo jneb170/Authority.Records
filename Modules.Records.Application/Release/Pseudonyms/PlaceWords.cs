@@ -182,8 +182,8 @@ internal sealed partial class PlaceWords
         string KeyAt(AddressLines.Part part) => KeyOf(address[part.Start..part.End]);
 
         var streetKey = LocationMatchKeyBuilder.Street(null, place.Street, null, null);
-        bool IsOnIt(AddressLines.Part part) => part.IsStreet && streetKey is not null
-            && $" {LocationMatchKeyBuilder.Street(null, address[part.Start..part.End], null, null)} ".Contains($" {streetKey} ", StringComparison.Ordinal);
+        bool IsOnIt(AddressLines.Part part) => part.IsStreet
+            && IsOnStreet(LocationMatchKeyBuilder.Street(null, address[part.Start..part.End], null, null), place.Street);
         var street = parts.FirstOrDefault(p => p.HasHouseNumber && IsOnIt(p)) ?? parts.LastOrDefault(IsOnIt)
             ?? parts.FirstOrDefault(p => p.IsStreet && p.HasHouseNumber);
         var city = parts.LastOrDefault(p => p != street && AddressLines.IsCityOf(address[p.Start..p.End], place.City));
@@ -194,6 +194,12 @@ internal sealed partial class PlaceWords
             || (p.IsStreet && (street is not null || streetKey is not null || names.Contains(KeyAt(p))))
             || (p.IsCity && (!string.IsNullOrWhiteSpace(place.City) || names.Contains(KeyAt(p)))))).ToList();
     }
+
+    /// <summary>A street, with its house number or without, is this place's: with a direction or type that the place's street says elsewhere, or not at all.</summary>
+    /// <param name="key"><see cref="LocationMatchKeyBuilder.Street"/> of the street as it is written in an address.</param>
+    /// <param name="street">The name of the place's street.</param>
+    internal static bool IsOnStreet(string? key, string? street) =>
+        LocationMatchKeyBuilder.Street(null, street, null, null) is { } its && $" {key} ".Contains($" {its} ", StringComparison.Ordinal);
 
     /// <summary>The location as this caller is shown it.</summary>
     public LocationDto Shown(LocationDto location)

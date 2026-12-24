@@ -22,7 +22,12 @@ public sealed class CopiedAddressWordsTests
             [Home] = Place("Quellinger residence", "QUELLINGER", "Harborview"),
             [Farm] = Place("Zephyrine farm", "ZEPHYRINE", "Mill"),
         }),
-        new[] { Home, Farm }.ToLookup(_ => Person));
+        // The copies that say no location, each at both.
+        new[]
+            {
+                "Quellinger residence", "Quellinger residence, 12 Harborview Ln, Plano", "Zephyrine farm, 9 Mill Rd, Plano", "The blue house, 12 Harborview Ln, Plano",
+            }
+            .SelectMany(text => new[] { Home, Farm }.Select(at => (Copy: new CopiedAddress(Person, null, text), At: at))).ToLookup(x => x.Copy, x => x.At));
 
     private static NameSnapshotDto Copy(string? primary, Guid? at = null, string? secondary = null) => new(Person, 10001, "Person", "Marblewick",
         PrimaryAddress: primary is null ? null : new(at, null, primary), SecondaryAddress: secondary is null ? null : new(at, null, secondary));
@@ -31,7 +36,7 @@ public sealed class CopiedAddressWordsTests
         new("Person", "Marblewick", PrimaryAddress: primary is null && at is null ? null : new(at, null, primary));
 
     [Theory]
-    // The location it was copied from decides; without one, every place of the person's.
+    // The location it was copied from decides; without one, every place it can be.
     [InlineData(true, "Quellinger residence, 12 Harborview Ln, Plano", "12 Harborview Ln, Plano")]
     [InlineData(true, "Zephyrine farm, 12 Harborview Ln, Plano", "Zephyrine farm, 12 Harborview Ln, Plano")]
     [InlineData(false, "Quellinger residence, 12 Harborview Ln, Plano", "12 Harborview Ln, Plano")]
@@ -73,8 +78,12 @@ public sealed class CopiedAddressWordsTests
     [InlineData("14 Harborview Ln, Plano", "Quellinger residence, 14 Harborview Ln, Plano")]
     [InlineData("12 Harbor View, Plano", "Quellinger residence, 12 Harbor View, Plano")]
     [InlineData("Quellinger residence, 14 Harborview Ln, Plano", "Quellinger residence, 14 Harborview Ln, Plano")]
-    // Another number on another street is no correction of hers.
+    [InlineData("Harborview, Plano", "Quellinger residence, Harborview, Plano")]
+    [InlineData("  ", "  ")]
+    // What says neither the street nor the number is no correction of hers.
     [InlineData("9 Mill Rd, Plano", "9 Mill Rd, Plano")]
+    [InlineData("General Delivery, Plano", "General Delivery, Plano")]
+    [InlineData("Homeless", "Homeless")]
     public void An_address_that_comes_back_keeps_the_name_it_was_shown_without(string sent, string kept)
     {
         var stored = Copy("Quellinger residence, 12 Harborview Ln, Plano", Home);

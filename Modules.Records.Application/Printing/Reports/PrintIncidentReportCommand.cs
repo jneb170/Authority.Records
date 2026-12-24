@@ -195,7 +195,7 @@ internal sealed class IncidentReportBuilder(
         {
             var persons = await sender.Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken);
             // Somebody protected on another report can live there too, and the copy begins with the name of the place (roadmap 1.12).
-            var address = await p.CopiedAddressesAsync(persons.People.Select(x => (x.NameId, x.Snapshot?.Address)), cancellationToken);
+            var address = await p.CopiedAddressesAsync(persons.People.Select(x => ((Guid?)x.NameId, x.Snapshot?.Address)), cancellationToken);
             // In the query's order (by role, then number within the role), as the incident page lists them.
             var rows = persons.People.Select(x =>
             {
@@ -216,7 +216,7 @@ internal sealed class IncidentReportBuilder(
                         + (isJuvenile ? " (JUVENILE)" : ""),
                     ReportPrinter.Date(s?.DateOfBirth), AgeText(x), s?.Sex, s?.Race,
                     // A household member's address or phone that is the victim's is withheld too.
-                    address(x.NameId, pseudonyms.AddressCell(null, s?.Address)),
+                    address(x.NameId, s?.Address, pseudonyms.AddressCell(null, s?.Address)),
                     s?.Phone is null ? null
                         : pseudonyms.IsVictimPhone(s.Phone) ? PseudonymSubstitution.WithheldCell
                         : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)];
