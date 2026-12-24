@@ -17,6 +17,7 @@ using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
+using Modules.Records.Domain.FieldContacts;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
@@ -647,6 +648,25 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public List<Guid> NameVisibilityUnitIds => NameVisibilityOff ? NoUnits : [.. VisibilityAccess().CoveringUnitIds];
 
     private static readonly List<string> NoTypes = [];
+
+    // Which of the agency's field contacts are expired (roadmap 1.17, D19), so that they open no name: the cut-offs of WhereNotExpired.
+
+    /// <summary>False in system mode, and where nobody in particular reads: no contact is then past its period.</summary>
+    public bool NameVisibilityContactsExpire => ContactCutoffs != FieldContactCutoffs.Never;
+
+    /// <summary>A contact made from this instant on is within the period every contact has.</summary>
+    public DateTime NameVisibilityContactsFrom => ContactCutoffs.BeforeUtc;
+
+    /// <summary>The same for a juvenile's contact.</summary>
+    public DateTime NameVisibilityJuvenileContactsFrom => ContactCutoffs.JuvenileBeforeUtc;
+
+    /// <summary>Today on the agency's calendar, by which a hold stands or is over.</summary>
+    public DateOnly NameVisibilityToday => ContactCutoffs.Today;
+
+    /// <summary>The user is shown expired contacts, in the retention queue (<see cref="RecordAccess.ManagesFieldContactRetention"/>), and so who is on them.</summary>
+    public bool NameVisibilityExpiredContacts => !NameVisibilityOff && VisibilityAccess().ManagesFieldContactRetention;
+
+    private FieldContactCutoffs ContactCutoffs => NameVisibilityOff ? FieldContactCutoffs.Never : VisibilityAccess().FieldContactCutoffs;
 
     /// <summary>
     /// The current user's access, or, when it cannot be read (no user in scope, outside system mode), one that qualifies

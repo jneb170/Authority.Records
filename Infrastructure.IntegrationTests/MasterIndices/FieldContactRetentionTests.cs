@@ -13,8 +13,11 @@ using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Application.Names.Queries.GetNameById;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
@@ -420,7 +423,11 @@ public sealed class FieldContactRetentionTests : FieldContactHarness
         ActWith(new HashSet<string>(Permissions.All));
         var queue = await QueueAsync();
         Assert.Equal((0, 0), (queue.Contacts.TotalCount, queue.RestrictedCount));
-        ActInRole(RoleNames.Records);
+        // Nor is a correction of its time refused as one that would expire it.
+        As(Officer);
+        ActWith(new HashSet<string>(Permissions.All));
+        await SaveAsync(contact.Id, await AsItIsAsync(contact.Id) with { ContactedAt = ContactedAt.AddMinutes(5) });
+        As(Clerk);
         queue = await QueueAsync();
         Assert.Equal((0, 0), (queue.Contacts.TotalCount, queue.RestrictedCount));
         Assert.Null(await Send(new GetFieldContactForRetentionQuery(contact.Id)));
@@ -472,6 +479,93 @@ public sealed class FieldContactRetentionTests : FieldContactHarness
         ActWith(Without(RoleNames.Records, Permissions.RestrictedJuvenile));
         var queue = await QueueAsync();
         Assert.Equal((0, 1), (queue.Contacts.TotalCount, queue.RestrictedCount));
+    }
+
+    // ---- The names on them (1.3 D15) ----
+
+    /// <summary>What the user acting finds of a name: by its id, in the index, and the contacts on its page.</summary>
+    private async Task<(bool ById, bool Listed, bool Contacts)> NameSeenAsync(Guid nameId) =>
+        (await Send(new GetNameByIdQuery(nameId)) is not null,
+         (await Send(new GetNamesPageQuery(PageSize: 200))).Items.Any(n => n.Id == nameId),
+         await Send(new GetFieldContactsForNameQuery(nameId)) is not null);
+
+    /// <summary>
+    /// A child whose only record is a contact is shown to whoever may see that contact. Expired, it is shown to nobody, and so opens the name
+    /// no more than a deleted one does, or its author would keep the child's name for good and learn from it that there was a contact.
+    /// </summary>
+    [Fact]
+    public async Task A_childs_name_closes_with_the_contact_that_opened_it()
+    {
+        As(Officer);
+        var child = await CreateNameAsync("Young", "Sam", dob: new DateTime(2012, 3, 3));
+        var contact = await CreateAsync(Named(child));
+        void AsAuthor()
+        {
+            As(Officer);
+            ActWith(Without(RoleNames.Officer, Permissions.RestrictedJuvenile));
+        }
+        AsAuthor();
+        ItIs(JuvenileLastDay);
+        Assert.Equal((true, true, true), await NameSeenAsync(child));
+        ItIs(JuvenileLastDay.AddDays(1));
+        Assert.Equal((false, false, false), await NameSeenAsync(child));
+
+        // Whoever sees every juvenile's records still finds the name; and the hold that brings the contact back brings it to its author.
+        As(Clerk);
+        Assert.Equal((true, true, true), await NameSeenAsync(child));
+        var hold = await HoldAsync(contact.Id, JuvenileLastDay.AddDays(31));
+        AsAuthor();
+        Assert.Equal((true, true, true), await NameSeenAsync(child));
+        ItIs(JuvenileLastDay.AddDays(32));
+        Assert.Equal((false, false, false), await NameSeenAsync(child));
+
+        // The author who also manages retention is shown the contact in the queue, and so who is on it.
+        ActWith(With(RoleNames.Officer, Permissions.FieldContactManage));
+        Assert.Equal([contact.Id], await QueuedAsync());
+        Assert.Equal((true, true, true), await NameSeenAsync(child));
+
+        As(Clerk);
+        await Send(new ReleaseFieldContactHoldCommand(contact.Id, hold.HoldId, "Over"));
+        AsAuthor();
+        Assert.Equal((false, false, false), await NameSeenAsync(child));
+    }
+
+    /// <summary>
+    /// A name on a report closed to the reader and on a contact that is not: open to them by the contact, until it expires. And a name on an
+    /// expired contact alone, which no mark closes to them, stays as open as one on a deleted contact.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_expired_contact_opens_a_name_no_more_than_a_deleted_one(bool deleted)
+    {
+        As(Supervisor);
+        var restricting = With(RoleNames.Supervisor, Permissions.RestrictedSensitive, Permissions.RestrictedInternal);
+        ActWith(restricting);
+        var (both, alone) = (await CreateNameAsync("Marlow", "Dexter", dob: new DateTime(1980, 1, 1)), await CreateNameAsync("Marlow", "Desmond", dob: new DateTime(1981, 1, 1)));
+        var incident = await CreateIncidentAsync();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, both, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incident, RestrictionCategories.Sensitive, "Informant."));
+        foreach (var name in new[] { both, alone })
+        {
+            var contact = await CreateAsync(Named(name));
+            await Send(new RestrictRecordCommand(RestrictableRecordTypes.FieldContact, contact.Id, RestrictionCategories.Internal, "Complaint."));
+            if (deleted)
+                await Send(new SoftDeleteFieldContactCommand(contact.Id, "Entered twice"));
+        }
+
+        void AsColleague() // who may open what is Internal, and nothing Sensitive
+        {
+            As(Colleague);
+            ActWith(With(RoleNames.Officer, Permissions.RestrictedInternal));
+        }
+        AsColleague();
+        Assert.Equal(!deleted, (await NameSeenAsync(both)).Listed);
+        ItIs(LastDay.AddDays(1));
+        Assert.Equal((false, false, false), await NameSeenAsync(both));
+        Assert.Equal((true, true, true), await NameSeenAsync(alone));
+        ActWith(Without(RoleNames.Officer, Permissions.RestrictedInternal, Permissions.RestrictedSensitive));
+        Assert.Equal((false, false, false), await NameSeenAsync(alone));
     }
 
     [Fact]

@@ -1003,18 +1003,21 @@ internal static class AgencyScopeExtensions
         var deleted = access.DeletedRestrictableTypesSeen.ToList();
         var restricted = access.RestrictedRecords!;
         var closing = access.NameClosingRestrictions;
+        var expiredToo = access.ManagesFieldContactRetention;
         Expression<Func<Guid, bool>> template = id => !names.Any(j => j.NameId == id)
-            || names.Any(j => j.NameId == id && !j.RecordDeleted
+            || names.Any(j => j.NameId == id && !j.RecordDeleted && RecordUnexpired(j.AgencyId, j.RecordType, j.RecordId)
                               && !restricted.Any(r => r.RecordId == j.RecordId && (r.Restrictions & closing) != 0))
             || !names.Any(j => j.NameId == id
-                               && (!j.RecordDeleted || restricted.Any(r => r.RecordId == j.RecordId && (r.Restrictions & closing) != 0)))
+                               && ((!j.RecordDeleted && RecordUnexpired(j.AgencyId, j.RecordType, j.RecordId))
+                                   || restricted.Any(r => r.RecordId == j.RecordId && (r.Restrictions & closing) != 0)))
             || names.Any(j => j.NameId == id
                               && j.AgencyId == agencyId
                               && types.Contains(j.RecordType)
                               && (!j.RecordDeleted || deleted.Contains(j.RecordType))
+                              && (expiredToo || RecordUnexpired(j.AgencyId, j.RecordType, j.RecordId))
                               && RecordSeen(j.RecordId)
                               && RecordInScope(j.RecordType, j.RecordId));
-        return (Expression<Func<Guid, bool>>)new InlineRecordSeen(RecordAllows(access), ReadScopeExtensions.ByTypeTest(access)).Visit(template);
+        return (Expression<Func<Guid, bool>>)new InlineRecordSeen(RecordAllows(access), ReadScopeExtensions.ByTypeTest(access), Unexpired(access)).Visit(template);
     }
 
     /// <summary>A marker in <see cref="NameAllows"/>'s template, replaced by the records' test before EF Core sees it.</summary>
@@ -1027,10 +1030,32 @@ internal static class AgencyScopeExtensions
     private static bool RecordInScope(string recordType, Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
 
     /// <summary>
-    /// Replaces <see cref="RecordSeen"/> with the records' test on its argument, and <see cref="RecordInScope"/> with the read
-    /// scope's (each true when it lets every record through).
+    /// A marker in <see cref="NameAllows"/>'s template, replaced by <see cref="Unexpired"/>'s test on a record's agency, type and id before
+    /// EF Core sees it: an expired field contact opens a name no more than a deleted one does.
     /// </summary>
-    private sealed class InlineRecordSeen(Expression<Func<Guid, bool>>? allows, Expression<Func<string, Guid, bool>>? inScope) : ExpressionVisitor
+    private static bool RecordUnexpired(Guid agencyId, string recordType, Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
+
+    /// <summary>
+    /// Whether a record, by its agency, type and id, is not one of the agency's expired field contacts (roadmap 1.17, D17), which nobody but
+    /// who manages retention is shown. Another agency's contact is not judged: its periods are its own. Null when nothing expires for this access.
+    /// </summary>
+    private static Expression<Func<Guid, string, Guid, bool>>? Unexpired(RecordAccess access)
+    {
+        if (FieldContactKept(access) is null)
+            return null;
+        var agencyId = access.AgencyId;
+        // Without the contacts to ask, none is known to be kept (fails closed).
+        if (access.RecordUnits?.FieldContacts.WhereNotExpired(access, c => c.Id, c => c.ContactedAtUtc) is not { } unexpired)
+            return (agency, type, _) => type != RestrictableRecordTypes.FieldContact || agency != agencyId;
+        return (agency, type, id) => type != RestrictableRecordTypes.FieldContact || agency != agencyId || unexpired.Any(c => c.Id == id);
+    }
+
+    /// <summary>
+    /// Replaces <see cref="RecordSeen"/> with the records' test on its argument, <see cref="RecordInScope"/> with the read
+    /// scope's and <see cref="RecordUnexpired"/> with the expiry's (each true when it lets every record through).
+    /// </summary>
+    private sealed class InlineRecordSeen(
+        Expression<Func<Guid, bool>>? allows, Expression<Func<string, Guid, bool>>? inScope, Expression<Func<Guid, string, Guid, bool>>? unexpired) : ExpressionVisitor
     {
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
@@ -1050,6 +1075,15 @@ internal static class AgencyScopeExtensions
                 return inScope is null
                     ? Expression.Constant(true)
                     : new ReplaceParameter(inScope.Parameters[1], id).Visit(new ReplaceParameter(inScope.Parameters[0], type).Visit(inScope.Body));
+            }
+            if (node.Method.Name == nameof(RecordUnexpired))
+            {
+                if (unexpired is null)
+                    return Expression.Constant(true);
+                var body = unexpired.Body;
+                for (var i = 0; i < unexpired.Parameters.Count; i++)
+                    body = new ReplaceParameter(unexpired.Parameters[i], Visit(node.Arguments[i])!).Visit(body);
+                return body;
             }
             return base.VisitMethodCall(node);
         }

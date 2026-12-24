@@ -155,6 +155,10 @@ internal static class FieldContactRules
         var access = db.Access;
         if (!access.FieldContactCutoffs.IsPast(contact.ContactedAtUtc, juvenile: false))
             return;
+        // A court order's mark keeps one too, as WhereNotExpired has it; only who may open such a contact gets here.
+        const int courts = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder);
+        if (await db.RestrictedRecords.AnyAsync(r => r.RecordId == contact.Id && (r.Restrictions & courts) != 0, cancellationToken))
+            return;
         var today = access.FieldContactCutoffs.Today;
         if (access.FieldContactKeeping is { } keeping
             && (await keeping.LiveLinks.AnyAsync(l => l.FieldContactId == contact.Id, cancellationToken)

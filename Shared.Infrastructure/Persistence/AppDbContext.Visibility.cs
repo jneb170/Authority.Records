@@ -60,21 +60,22 @@ public partial class AppDbContext
     /// each of them is, by a mark they do not qualify for (<see cref="RecordAccess.NameClosingRestrictions"/>), unless one of the
     /// records it is on is one they can see: of their agency, of a type they read, not deleted unless they may see deleted
     /// ones of its type, passing the records' own Visibility test (a grant, or a unit on its access list), and, from PR 5,
-    /// within their read scope for its type. The same test as <c>WhereVisibleTo</c> on the name read model. Off only in
-    /// system mode (D19).
+    /// within their read scope for its type. An expired field contact (roadmap 1.17, D17) opens a name no more than a deleted one
+    /// does. The same test as <c>WhereVisibleTo</c> on the name read model. Off only in system mode (D19).
     /// </summary>
     private void ApplyNameVisibilityFilter(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Name>().HasQueryFilter(QueryFilterNames.Visibility, Inline<Name>(n => !Held(n.Id) && (NameVisibilityOff
             || !Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id)
-            || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id && !j.RecordDeleted
+            || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id && !j.RecordDeleted && Unexpired(j)
                 && !Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & NameVisibilityClosing) != 0))
             || !Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id
-                && (!j.RecordDeleted || Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & NameVisibilityClosing) != 0)))
+                && ((!j.RecordDeleted && Unexpired(j)) || Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & NameVisibilityClosing) != 0)))
             || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id
                 && j.AgencyId == NameVisibilityAgencyId
                 && NameVisibilityTypes.Contains(j.RecordType)
                 && (!j.RecordDeleted || NameVisibilityDeletedTypes.Contains(j.RecordType))
+                && (NameVisibilityExpiredContacts || Unexpired(j))
                 && (!Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId
                         && Lacks(r, VisibilityUnqualified, WithinUnits(r), WithinDivisions(r)))
                     || ((Set<RecordAccessGrant>().Any(g => g.RecordId == j.RecordId && g.UserId == VisibilityUserId)
@@ -153,6 +154,24 @@ public partial class AppDbContext
         || (VisibilityFieldContactScope == (int)PermissionScope.Division && Set<FieldContactReadModel>().Any(r => r.Id == recordId
             && (r.OwningUnitId == null || VisibilityDivisionSubtree.Contains(r.OwningUnitId.Value))))
         || ScopeGrant(recordId, VisibilityFieldContactScope);
+
+    /// <summary>
+    /// A record a closed name is on is not an expired field contact of the user's agency (roadmap 1.17, D17, D19), which nobody but who
+    /// manages retention is shown. The same test as <c>AgencyScopeExtensions.WhereNotExpired</c>. Another agency's contact is not judged: its periods
+    /// are its own, and it shows the user nothing.
+    /// </summary>
+    private Expression<Func<JuvenileOnlyNameRecord, bool>> UnexpiredTemplate => j =>
+        !NameVisibilityContactsExpire
+        || j.RecordType != RestrictableRecordTypes.FieldContact
+        || j.AgencyId != NameVisibilityAgencyId
+        || Set<FieldContactReadModel>().Any(c => c.Id == j.RecordId
+            && (c.ContactedAtUtc >= NameVisibilityJuvenileContactsFrom
+                || (c.ContactedAtUtc >= NameVisibilityContactsFrom && !Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId
+                    && (r.Restrictions & (int)RecordRestrictions.Juvenile) != 0))))
+        || Set<FieldContactLiveLink>().Any(l => l.FieldContactId == j.RecordId)
+        || Set<FieldContactHold>().Any(h => h.FieldContactId == j.RecordId && h.ReleasedAtUtc == null && h.ReviewOn >= NameVisibilityToday)
+        || Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId
+            && (r.Restrictions & (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder)) != 0);
 
     /// <summary>
     /// The record carries a court's mark that hides it from the user whatever part they took in it
@@ -261,6 +280,7 @@ public partial class AppDbContext
     private static bool RestrictionsAllow(Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
     private static bool RestrictionsAllowOwned(Guid recordId, Guid? unit) => throw new InvalidOperationException("Replaced before translation.");
     private static bool CaseRestrictionsAllow(Guid incidentId, Guid? assignedUnit) => throw new InvalidOperationException("Replaced before translation.");
+    private static bool Unexpired(JuvenileOnlyNameRecord record) => throw new InvalidOperationException("Replaced before translation.");
     private static bool Held(Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
     private static bool Lacks(RestrictedRecord record, int mask, bool withinUnits, bool withinDivisions) => throw new InvalidOperationException("Replaced before translation.");
     private static bool WithinUnits(RestrictedRecord record) => throw new InvalidOperationException("Replaced before translation.");
@@ -285,6 +305,7 @@ public partial class AppDbContext
                 nameof(RestrictionsAllowOwned) => db.RestrictionsAllowOwnedTemplate,
                 nameof(CaseRestrictionsAllow) => db.CaseRestrictionsAllowTemplate,
                 nameof(Held) => db.HeldTemplate,
+                nameof(Unexpired) => db.UnexpiredTemplate,
                 nameof(Lacks) => db.LacksTemplate,
                 nameof(WithinUnits) => db.WithinUnitsTemplate,
                 nameof(WithinDivisions) => db.WithinDivisionsTemplate,
