@@ -803,6 +803,7 @@ Modules.Records.Application.Interfaces.Messages.GetInterfaceTrafficQuery	Admin,A
 Modules.Records.Application.Interfaces.Messages.GetInterfaceMessageContentQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Messages.ProcessInterfaceMessageAgainCommand	Admin	interfaces
 Modules.Records.Application.Interfaces.Messages.ProcessInterfaceMessageGroupAgainCommand	Admin	interfaces
+Modules.Records.Application.Interfaces.Release.GetArrestSendingQuery	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	arrests
 Modules.Records.Application.Interfaces.Release.GetWouldBeSentQuery	Admin	interfaces
 Modules.Records.Application.Interfaces.Release.GetInterfaceLedgerPageQuery	Admin,Auditor,Command,RecordsSupervisor	interfaces
 Modules.Records.Application.Interfaces.Release.DiscardInterfaceRuleDraftCommand	Admin	interfaces

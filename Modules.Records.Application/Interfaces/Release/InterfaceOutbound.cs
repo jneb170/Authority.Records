@@ -122,6 +122,67 @@ public static class InterfaceOutbound
             .ToList();
     }
 
+    /// <summary>
+    /// What each of <paramref name="rules"/> would make of one arrest, on the facts that <paramref name="told"/> leaves of it: for the arrest's own page
+    /// (PR 14), so whether or not the message is for the arrest yet. Null when it is not the agency's. Builds nothing.
+    /// </summary>
+    internal static async Task<(ArrestForBookingState Arrest, IReadOnlyList<InterfaceRelease> Releases)?> DecideOnAsync(
+        IApplicationDbContext db, Guid agencyId, AgencySettings settings, IReadOnlyList<(IInterfaceConnector Connector, InterfaceRule Rule)> rules, Guid arrestId,
+        Func<InterfaceReleaseFacts, InterfaceReleaseFacts> told, CancellationToken cancellationToken)
+    {
+        var type = InterfaceMessageTypes.ArrestForBooking;
+        foreach (var (connector, _) in rules)
+            RequireArrestForBooking(connector, type);
+        using var system = SystemAccess.Begin();
+        if ((await ArrestForBookingReader.StatesAsync(db, settings, agencyId, [arrestId], cancellationToken)).SingleOrDefault() is not { } state)
+            return null;
+        state = state with { Facts = told(state.Facts) };
+        return (state, rules.Select(r => Decide(r.Connector, type, settings.State, state.Facts, r.Rule.HeldBackFields)).ToList());
+    }
+
+    /// <summary>
+    /// What no rule of the agency can have sent through the connector: every reason that holds a record back by itself, asked of the decision about an approved
+    /// report on an adult with one thing changed at a time. For the rules' page (PR 14), so that what it says of the law is what the decision does.
+    /// </summary>
+    internal static IReadOnlyList<InterfaceWithheldReason> NeverSends(IInterfaceConnector connector, InterfaceMessageType messageType, StateProfile state)
+    {
+        var ordinary = new InterfaceReleaseFacts
+        {
+            RecordType = messageType.RecordKind!,
+            RecordId = Guid.Empty,
+            Deleted = false,
+            AboutAChild = false,
+            AgeKnown = true,
+            BirthDateTellsAChild = false,
+            NamesAnotherChild = false,
+            RestrictedByAgency = false,
+            Sealed = false,
+            HeldForCourtOrder = false,
+            OrderedAway = false,
+            UnderNondisclosure = false,
+            MarkedNondisclosed = false,
+            NamesVictimWithPseudonym = false,
+            NamesChildVictim = false,
+            Approved = true,
+        };
+        InterfaceReleaseFacts[] asked =
+        [
+            ordinary with { HeldForCourtOrder = true },
+            ordinary with { Sealed = true },
+            // As a system that keeps children's records apart could tell one.
+            ordinary with { AboutAChild = true, BirthDateTellsAChild = true },
+            ordinary with { AgeKnown = false },
+            ordinary with { RestrictedByAgency = true },
+            ordinary with { UnderNondisclosure = true, MarkedNondisclosed = true },
+            ordinary with { Approved = false },
+            // Of a message that names nobody but the person it is about, there is nothing to say of anyone else.
+            .. messageType.CarriesVictims
+                ? new[] { ordinary with { NamesAnotherChild = true }, ordinary with { NamesVictimWithPseudonym = true }, ordinary with { NamesChildVictim = true } }
+                : [],
+        ];
+        return asked.SelectMany(facts => Decide(connector, messageType, state, facts).Withheld).Distinct().Order().ToList();
+    }
+
     private static InterfaceRelease Decide(
         IInterfaceConnector connector, InterfaceMessageType messageType, StateProfile state, InterfaceReleaseFacts facts,
         IReadOnlySet<string>? heldBackFields = null) =>

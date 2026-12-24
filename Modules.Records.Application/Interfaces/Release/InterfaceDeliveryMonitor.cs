@@ -134,6 +134,8 @@ public sealed class InterfaceDeliveryWatch
 
     private volatile object? _startedUtc, _allHeldUpUtc;
 
+    private volatile bool _isAllHeldUp;
+
     /// <summary>Null where no worker runs.</summary>
     public DateTime? StartedUtc => (DateTime?)_startedUtc;
 
@@ -141,7 +143,13 @@ public sealed class InterfaceDeliveryWatch
 
     public void HeldUp(Guid connectionId, DateTime utc) => _heldUp[connectionId] = utc;
 
-    public void AllHeldUp(DateTime utc) => _allHeldUpUtc = utc;
+    public void AllHeldUp(DateTime utc) => (_allHeldUpUtc, _isAllHeldUp) = (utc, true);
+
+    /// <summary>The worker looks at what is due again.</summary>
+    public void NoLongerAllHeldUp() => _isAllHeldUp = false;
+
+    /// <summary>At its last look the worker sent nothing, for anybody: the check after a restore had not ended well.</summary>
+    public bool IsAllHeldUp => _isAllHeldUp;
 
     /// <summary>The worker has not had the time since <paramref name="utc"/> to itself, for any connection.</summary>
     public bool WasHeldUpAfter(DateTime utc) => StartedUtc > utc || (DateTime?)_allHeldUpUtc > utc;

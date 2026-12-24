@@ -1,6 +1,7 @@
 // The interface screens' test data: three connectors of this release, a connection and a key, as the API answers them.
 import type { Connection, ConnectionActivity, Connector, MappingVersion } from './api';
 import type { ConnectionKey } from './connectionKeys';
+import type { Rule, Rules, SentType } from './rules';
 import type { Sending } from './sending';
 
 export const loopback: Connector = {
@@ -21,7 +22,16 @@ export const loopback: Connector = {
   needsKey: true,
   signsRequests: false,
   state: null,
-  messageTypes: [{ key: 'loopback-note', version: 1, name: 'Practice note', description: 'A note', direction: 'Both' }],
+  messageTypes: [
+    {
+      key: 'loopback-note',
+      version: 1,
+      name: 'Practice note',
+      description: 'A note',
+      direction: 'Both',
+      sentByRule: false,
+    },
+  ],
 };
 
 /** Needs an agreement, as this release's dispatch file connector does not, so that every step shows. */
@@ -39,7 +49,14 @@ export const cadFile: Connector = {
   takesKeys: false,
   needsKey: false,
   messageTypes: [
-    { key: 'call-for-service', version: 1, name: 'Call for service', description: 'A call', direction: 'Inbound' },
+    {
+      key: 'call-for-service',
+      version: 1,
+      name: 'Call for service',
+      description: 'A call',
+      direction: 'Inbound',
+      sentByRule: false,
+    },
   ],
 };
 
@@ -74,6 +91,7 @@ export const countyJail: Connector = {
       name: 'Arrest for booking',
       description: 'An arrest',
       direction: 'Outbound',
+      sentByRule: true,
     },
     {
       key: 'arrest-cancelled',
@@ -81,6 +99,7 @@ export const countyJail: Connector = {
       name: 'Arrest cancelled',
       description: 'A voided arrest',
       direction: 'Outbound',
+      sentByRule: false,
     },
     {
       key: 'custody-status',
@@ -88,6 +107,7 @@ export const countyJail: Connector = {
       name: 'Booking number and custody status',
       description: 'What the jail says',
       direction: 'Inbound',
+      sentByRule: false,
     },
   ],
 };
@@ -215,4 +235,60 @@ export const mapping = (change: Partial<MappingVersion> = {}): MappingVersion =>
   wentLiveUtc: '2026-12-02T03:00:00Z',
   endedUtc: null,
   ...change,
+});
+
+export const jailId = 'aaaaaaaa-0000-4000-8000-000000000001';
+
+/** What a jail is sent, as the API answers it. */
+export const arrestForBooking: SentType = {
+  key: 'arrest-for-booking',
+  version: 1,
+  name: 'Arrest for booking',
+  description: 'The arrested person and the charges, for the jail that takes the person.',
+  triggers: [
+    {
+      key: 'Recorded',
+      name: 'an arrest is recorded with a charge and the person is being taken to the jail',
+      note: null,
+    },
+    { key: 'Approved', name: 'the report of such an arrest is approved', note: 'The jail waits for the approval.' },
+  ],
+  fields: [
+    { key: 'lastName', name: 'Last name', required: true },
+    { key: 'dateOfBirth', name: 'Date of birth', required: true },
+    { key: 'height', name: 'Height', required: false },
+    { key: 'weight', name: 'Weight', required: false },
+  ],
+  neverSent: [{ reason: 'RestrictedByAgency', label: 'Restricted by your agency' }],
+};
+
+export const aRule = (change: Partial<Rule> = {}): Rule => ({
+  id: 'r1',
+  messageTypeKey: 'arrest-for-booking',
+  messageTypeVersion: 1,
+  messageTypeName: 'Arrest for booking',
+  number: 1,
+  status: 'Live',
+  trigger: 'Recorded',
+  triggerName: 'an arrest is recorded with a charge and the person is being taken to the jail',
+  facilityId: null,
+  facilityName: null,
+  heldBackFields: [],
+  lastEditedBy: 'Ada Admin',
+  lastEditedUtc: '2026-12-01T15:00:00',
+  wentLiveBy: 'Sam Super',
+  wentLiveUtc: '2026-12-02T15:00:00',
+  endedBy: null,
+  endedUtc: null,
+  revision: 3,
+  ...change,
+});
+
+export const aDraftRule = (change: Partial<Rule> = {}): Rule =>
+  aRule({ id: 'r2', number: 2, status: 'Draft', wentLiveBy: null, wentLiveUtc: null, revision: 5, ...change });
+
+export const theRules = (...rules: Rule[]): Rules => ({
+  secondPersonRequired: false,
+  messageTypes: [arrestForBooking],
+  rules,
 });

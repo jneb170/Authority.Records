@@ -4,9 +4,11 @@ using System.Reflection;
 using System.Text.Json;
 using FluentValidation;
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
@@ -28,6 +30,7 @@ using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
+using Shared.Infrastructure.Interfaces;
 
 namespace Infrastructure.IntegrationTests.AgencyIsolation;
 
@@ -44,6 +47,22 @@ namespace Infrastructure.IntegrationTests.AgencyIsolation;
 /// </summary>
 public sealed class ParentIdQueryGuardTests : MasterIndexHarness
 {
+    private readonly TestFieldKeys _fieldKeys = new();
+
+    /// <summary>What GetArrestSendingQuery needs, which the harness has no use for: the connectors and the ring their secrets are under.</summary>
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        services.AddInterfaceConnectors();
+        services.AddSingleton(_fieldKeys.Protector);
+        services.TryAddSingleton(TimeProvider.System);
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        _fieldKeys.Dispose();
+    }
+
     private static readonly string[] ParentIdSuffixes = ["IncidentId", "ArrestId", "CitationId", "OwnerId", "CaseId", "FilingId"];
 
     /// <summary>
