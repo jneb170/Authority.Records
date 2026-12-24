@@ -13,6 +13,7 @@ using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Review;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
@@ -162,6 +163,25 @@ public sealed class ArrestReviewPseudonymTests : ArrestCustodyHarness, IAsyncLif
         review = await Send(new GetArrestReviewQuery(arrestId));
         Assert.Equal("Alma Pseudovictim was called.", Assert.Single(review.History).Comments);
         Assert.Equal(Written, Assert.Single(review.Amendments).Reason);
+    }
+
+    /// <summary>On an approved report the reason of a lock takeover is an amendment's, so whoever lost the lock is told it as the review shows it.</summary>
+    [Fact]
+    public async Task The_notice_of_a_lock_taken_over_on_an_approved_arrest_gives_the_amendments_reason_as_the_review_does()
+    {
+        var (arrestId, _) = await OnTheReportAsync();
+        await AmendedAsync(arrestId, "Checked.", "Wrong booking time.");
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Supervisor, Holder);
+        await Send(new TakeOverArrestLockCommand(arrestId, Written));
+        ActAs(UserA, AgencyA);
+
+        foreach (var (permissions, expected) in new[] { (NonHolder, Shown), (Holder, Written) })
+        {
+            ActWith(permissions);
+            Assert.Equal(expected, (await Send(new GetArrestReviewQuery(arrestId))).Amendments.Single(a => a.UserId == UserB).Reason);
+            Assert.Equal(expected, (await Send(new GetLockTakeoverNoticeQuery(arrestId)))!.Reason);
+        }
     }
 
     /// <summary>Each arrest of the returned list goes by its own incidents.</summary>

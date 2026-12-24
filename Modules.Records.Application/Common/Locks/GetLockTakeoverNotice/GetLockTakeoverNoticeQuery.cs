@@ -18,7 +18,9 @@ public sealed record GetLockTakeoverNoticeQuery(Guid RecordId) : IRequest<LockTa
 /// <param name="TakenByUserId">The user who took the lock over.</param>
 /// <param name="TakenByName">Their display name, when known.</param>
 /// <param name="TakenAtUtc">When the lock was taken over.</param>
-/// <param name="Reason">The reason they gave.</param>
+/// <param name="Reason">
+/// The reason they gave, with the details of a victim who has a pseudonym replaced for a user who may not see the name (roadmap 1.27).
+/// </param>
 public sealed record LockTakeoverNoticeDto(Guid TakenByUserId, string? TakenByName, DateTime TakenAtUtc, string Reason)
 {
     /// <summary>

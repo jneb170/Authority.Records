@@ -54,7 +54,8 @@ tighten or loosen that.
   opens, instead of waiting for a refusal. A record the caller cannot see is a 404.
 - **The former holder** meets a lock-loss refusal (`record.lock.ownership`,
   `record.lock.required`, `record.lock.release.denied`) on their next save, renew or
-  release; the 409 then carries `takenOver` (who, `takenAt` in UTC, the reason they gave)
+  release; the 409 then carries `takenOver` (who, `takenAt` in UTC, the reason they gave, with
+  a protected victim's details replaced for a caller who may not see them, roadmap 1.27)
   from `GetLockTakeoverNoticeQuery`, which answers only the user the lock was taken from,
   until they lock the record again by acquiring it or taking it over in turn. Their
   attempt to lock it again (`record.locked`) and the lock read carry `takenOver` too,
