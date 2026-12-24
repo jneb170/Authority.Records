@@ -98,12 +98,19 @@ public static class UserRoleAssignmentRule
         + "authenticator app or change their email. Ask an administrator who holds them.";
 
     /// <summary>
-    /// The agencies of <paramref name="agencies"/> where roles held as <paramref name="isInRole"/> says grant
-    /// <c>admin.users</c> (as stored, before module switches and unit limits, as D37 reads "holds"): the agencies user
-    /// administration reaches (the owner's ruling of 13 December, Q1, #702).
+    /// The agencies of <paramref name="caller"/> where the roles they hold there grant <c>admin.users</c> (as stored, before
+    /// module switches and unit limits, as D37 reads "holds"): the agencies user administration reaches (the owner's ruling of
+    /// 13 December, Q1, #702). None for a caller the store has no account for.
     /// </summary>
-    public static IReadOnlySet<Guid> Reach(IAgencyRolePermissions roles, Func<string, bool> isInRole, IEnumerable<Guid> agencies) =>
-        agencies.Where(a => a != Guid.Empty && roles.GrantedBy(a, isInRole).Contains(Permissions.AdminUsers)).ToHashSet();
+    public static IReadOnlySet<Guid> Reach(IAgencyRolePermissions roles, UserRoleAccount? caller) =>
+        (caller?.Agencies ?? [])
+            .Where(a => a != Guid.Empty && roles.GrantedBy(a, HeldIn(caller, a)).Contains(Permissions.AdminUsers))
+            .ToHashSet();
+
+    // The roles somebody holds in one agency (UserRoleAccount.RolesIn), read from the store for the check (never from their
+    // sign-in); none for no account.
+    private static Func<string, bool> HeldIn(UserRoleAccount? account, Guid agencyId) =>
+        role => account?.IsInRole(agencyId, role) == true;
 
     /// <summary>The roles in <paramref name="roles"/> that are not agency roles (<see cref="RoleNames.Agency"/>, exact).</summary>
     public static IReadOnlyList<string> UnknownRoles(IEnumerable<string> roles) =>
@@ -114,16 +121,16 @@ public static class UserRoleAssignmentRule
     /// or null when the assigner may make every one of them.
     /// </summary>
     /// <param name="roles">Each agency's roles.</param>
-    /// <param name="assignerIsInRole">The assigner's roles, as stored.</param>
+    /// <param name="assigner">The assigner as stored; null, who holds nothing, when the store has no account for them.</param>
     /// <param name="assignerAgencies">The agencies the assigner reaches (<see cref="Reach"/>).</param>
     /// <param name="grants">Each role the user would newly hold in each agency.</param>
     public static string? Refusal(
         IAgencyRolePermissions roles,
-        Func<string, bool> assignerIsInRole,
+        UserRoleAccount? assigner,
         IReadOnlySet<Guid> assignerAgencies,
         IEnumerable<(string Role, Guid AgencyId)> grants)
     {
-        var (notIn, unheld) = Check(roles, assignerIsInRole, assignerAgencies, grants);
+        var (notIn, unheld) = Check(roles, assigner, assignerAgencies, grants);
         if (notIn.Count > 0)
             return $"This user also belongs to an agency where you don't manage users, so you can't give them {Roles(notIn)} there. "
                    + "Ask an administrator who manages users in all of their agencies.";
@@ -141,13 +148,13 @@ public static class UserRoleAssignmentRule
     /// </summary>
     public static IReadOnlyList<string> RestrictedAccessGiven(
         IAgencyRolePermissions roles,
-        Func<string, bool> assignerIsInRole,
+        UserRoleAccount? assigner,
         IEnumerable<(string Role, Guid AgencyId)> grants)
     {
         var given = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var (role, agencyId) in grants.Distinct())
         {
-            var assignerHolds = roles.ScopesGrantedBy(agencyId, assignerIsInRole);
+            var assignerHolds = roles.ScopesGrantedBy(agencyId, HeldIn(assigner, agencyId));
             given.UnionWith(RoleGrants.NotHeldBy(
                 roles.KeptGrantsFor(agencyId, role).Where(g => RolePermissions.RestrictedAccess.Contains(g.Key)), assignerHolds));
         }
@@ -155,27 +162,30 @@ public static class UserRoleAssignmentRule
     }
 
     /// <summary>
-    /// Whether resetting the sign-in of a user who holds <paramref name="targetRoles"/> in <paramref name="targetAgencies"/>
-    /// (their password, their authenticator app, or the email a reset goes to) is refused: it would let the caller act as
-    /// them, so it is a grant of everything their roles grant (D37). Refused unless the caller belongs to each of the
+    /// Whether resetting the sign-in of <paramref name="target"/> (their password, their authenticator app, or the email a
+    /// reset goes to) is refused: it would let the caller act as them, so it is a grant of everything the roles they hold in each
+    /// of their agencies grant there (D37), a retired role for what it keeps. Refused unless the caller reaches each of the
     /// user's agencies and their roles grant there every permission the user's roles grant there.
     /// </summary>
     public static bool RefusesAccountTakeover(
         IAgencyRolePermissions roles,
-        Func<string, bool> callerIsInRole,
+        UserRoleAccount? caller,
         IReadOnlySet<Guid> callerAgencies,
-        IEnumerable<string> targetRoles,
-        IEnumerable<Guid> targetAgencies)
+        UserRoleAccount target)
     {
-        var agencies = targetAgencies.Where(a => a != Guid.Empty).Distinct().ToList();
-        var (notIn, unheld) = Check(roles, callerIsInRole, callerAgencies,
-            targetRoles.SelectMany(role => agencies.Select(agency => (role, agency))));
+        var (notIn, unheld) = Check(roles, caller, callerAgencies, HeldBy(target));
         return notIn.Count > 0 || unheld.Count > 0;
     }
 
+    /// <summary>Each role <paramref name="account"/> holds, in each agency it belongs to where it holds it.</summary>
+    public static IReadOnlyList<(string Role, Guid AgencyId)> HeldBy(UserRoleAccount account) =>
+        account.Agencies.Where(a => a != Guid.Empty).Distinct()
+            .SelectMany(agency => account.RolesIn(agency).Select(role => (role, agency)))
+            .ToList();
+
     private static (SortedSet<string> NotIn, SortedDictionary<string, SortedSet<string>> Unheld) Check(
         IAgencyRolePermissions roles,
-        Func<string, bool> assignerIsInRole,
+        UserRoleAccount? assigner,
         IReadOnlySet<Guid> assignerAgencies,
         IEnumerable<(string Role, Guid AgencyId)> grants)
     {
@@ -194,7 +204,7 @@ public static class UserRoleAssignmentRule
             // What the assigner's roles grant there, each at the widest scope they hold it (roadmap 1.3, PR 5): a role that reaches
             // further than the assigner, even only by scope, is a grant they cannot make (D37).
             if (!held.TryGetValue(agencyId, out var assignerHolds))
-                held[agencyId] = assignerHolds = roles.ScopesGrantedBy(agencyId, assignerIsInRole);
+                held[agencyId] = assignerHolds = roles.ScopesGrantedBy(agencyId, HeldIn(assigner, agencyId));
 
             // A restricted-access permission (D27) the assigner lacks does not stop the grant: user administration and
             // restricted access are separate duties, so the administrator who gives a records clerk their role need not

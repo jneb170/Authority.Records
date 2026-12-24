@@ -76,11 +76,11 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
     {
         var fromRoles = new List<RoleSourceDto>();
         PermissionScope? widest = null;
-        foreach (var role in RoleNames.All.Where(userRoles.Contains))
+        foreach (var role in HeldIn(agencyId, userRoles))
         {
             if (!roles.GrantsFor(agencyId, role).TryGetValue(permission, out var scope))
                 continue;
-            fromRoles.Add(new RoleSourceDto(role, RoleNames.DisplayName(role), PermissionScopes.NameOf(scope)));
+            fromRoles.Add(new RoleSourceDto(role, roles.NameOf(agencyId, role), PermissionScopes.NameOf(scope)));
             if (widest is null || scope > widest)
                 widest = scope;
         }
@@ -135,19 +135,23 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
             .Select(l => (l.Module!, l.Units!))
             .ToList();
 
+    // The roles a check of the user walks (IAgencyRolePermissions.IsGranted): Super and the agency's active roles, of those held.
+    private IEnumerable<string> HeldIn(Guid agencyId, IReadOnlySet<string> userRoles)
+        => roles.ActiveRoles(agencyId).Prepend(RoleNames.Super).Where(userRoles.Contains);
+
     private (string Reason, string Note) WhyNot(
         Guid agencyId, Guid userId, IReadOnlySet<string> userRoles, string permission, ModuleInfo? module,
         IReadOnlyList<(ModuleInfo Module, IReadOnlySet<Guid> Units)> limits)
     {
         var missing = PermissionCatalog.Requires(permission)
-            .Where(required => !RoleNames.All.Any(role => userRoles.Contains(role) && roles.For(agencyId, role).Contains(required)))
+            .Where(required => !HeldIn(agencyId, userRoles).Any(role => roles.For(agencyId, role).Contains(required)))
             .Order(StringComparer.Ordinal)
             .ToList();
         if (missing.Count > 0)
             return (NotInEffectReasons.RequirementMissing,
                 $"It needs {string.Join(" and ", missing)}, which none of the user's roles holds.");
         if (ReadOnlyWith(module) is { } alsoNeeds
-            && !RoleNames.All.Any(role => userRoles.Contains(role) && roles.For(agencyId, role).Contains(alsoNeeds)))
+            && !HeldIn(agencyId, userRoles).Any(role => roles.For(agencyId, role).Contains(alsoNeeds)))
             return (NotInEffectReasons.RequirementMissing,
                 $"A case is read only with its incident: it needs {alsoNeeds}, which none of the user's roles holds.");
 

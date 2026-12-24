@@ -41,7 +41,7 @@ public sealed class UserRoleAssignment(
     public async Task<(UserRoleAccount? Caller, IReadOnlySet<Guid> Reach)> CallerAsync(CancellationToken cancellationToken)
     {
         var caller = await store.FindAsync(tenant.GetUserId(), cancellationToken);
-        return (caller, caller is null ? new HashSet<Guid>() : UserRoleAssignmentRule.Reach(roles, caller.IsInRole, caller.Agencies));
+        return (caller, UserRoleAssignmentRule.Reach(roles, caller));
     }
 
     /// <summary>
@@ -76,14 +76,13 @@ public sealed class UserRoleAssignment(
         var (caller, reach) = await CallerAsync(cancellationToken);
         var agencies = agenciesAfter.Where(a => a != Guid.Empty).Distinct().ToList();
         var grants = add.SelectMany(role => agencies.Select(agency => (role, agency))).ToList();
-        if (UserRoleAssignmentRule.Refusal(roles, IsInRole(caller), reach, grants) is { } refusal)
+        if (UserRoleAssignmentRule.Refusal(roles, caller, reach, grants) is { } refusal)
             Refuse(UserRoleAssignmentRule.RoleNotHeldCode, refusal);
 
         // A role taken away is held to Q2's comparison over every role the user holds now, in every agency they belong to now
         // (a role is global, so it stops acting in each): one the caller does not reach, or where the user's roles grant what
         // the caller's do not, refuses it, restricted access aside (D27) as for a deactivation.
-        if (remove.Count > 0
-            && UserRoleAssignmentRule.RefusesAccountTakeover(roles, IsInRole(caller), reach, user.Roles, user.Agencies))
+        if (remove.Count > 0 && UserRoleAssignmentRule.RefusesAccountTakeover(roles, caller, reach, user))
             Refuse(UserRoleAssignmentRule.HoldsMoreCode, UserRoleAssignmentRule.HoldsMoreRoleTakenAway);
 
         // The agency's separation rules (PR 7c): restricted access the caller does not hold is refused where the agency
@@ -120,7 +119,7 @@ public sealed class UserRoleAssignment(
     public async Task ThrowIfHoldsMoreAsync(UserRoleAccount user, string message, CancellationToken cancellationToken)
     {
         var (caller, reach) = await CallerAsync(cancellationToken);
-        if (UserRoleAssignmentRule.RefusesAccountTakeover(roles, IsInRole(caller), reach, user.Roles, user.Agencies))
+        if (UserRoleAssignmentRule.RefusesAccountTakeover(roles, caller, reach, user))
             Refuse(UserRoleAssignmentRule.HoldsMoreCode, message);
     }
 
@@ -134,7 +133,7 @@ public sealed class UserRoleAssignment(
         UserRoleAccount? caller, IReadOnlyCollection<(string Role, Guid AgencyId)> grants, RestrictedAccessGrant kind,
         CancellationToken cancellationToken)
     {
-        if (await RestrictedAccessGivenAudit.EnforcedRefusalAsync(roles, separation, IsInRole(caller), grants, kind, cancellationToken)
+        if (await RestrictedAccessGivenAudit.EnforcedRefusalAsync(roles, separation, caller, grants, kind, cancellationToken)
             is { } refused)
             throw refused;
     }
@@ -149,7 +148,7 @@ public sealed class UserRoleAssignment(
         CancellationToken cancellationToken)
     {
         if (await RestrictedAccessGivenAudit.WriteAsync(
-                auditWriter, roles, separation, IsInRole(caller), (tenant.GetJurisdictionId(), tenant.GetUserId()), origin,
+                auditWriter, roles, separation, caller, (tenant.GetJurisdictionId(), tenant.GetUserId()), origin,
                 userId.ToString("D"), grants, kind, logger, cancellationToken) is { } refused)
             throw refused;
     }
@@ -167,8 +166,6 @@ public sealed class UserRoleAssignment(
         if (userId == tenant.GetUserId())
             throw new UnauthorizedAccessException(message);
     }
-
-    private static Func<string, bool> IsInRole(UserRoleAccount? caller) => caller is null ? _ => false : caller.IsInRole;
 
     private static void Refuse(string code, string message) =>
         UserAccountRefusals.ThrowIfAny([new UserAccountRefusal(code, message)], UserAccountRefusals.OutsideAgency.IsTheBodys);

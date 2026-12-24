@@ -22,7 +22,7 @@ namespace Shared.Infrastructure.Identity;
 /// <para>Each call reads on an accounts context of its own (see <see cref="AccountsContextLease"/>).</para>
 /// </summary>
 public sealed class CaseAssigneeDirectory(
-    IServiceScopeFactory scopes, IAgencyRolePermissions agencyRoles, IConfiguration configuration) : ICaseAssigneeDirectory
+    IServiceScopeFactory scopes, IAgencyRolePermissions agencyRoles, IUserAgencyRoles userRoles, IConfiguration configuration) : ICaseAssigneeDirectory
 {
     private readonly string _demoEmail =
         DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
@@ -84,8 +84,7 @@ public sealed class CaseAssigneeDirectory(
     private async Task<List<(ApplicationUser User, IReadOnlyList<string> Roles)>> QueryAsync(
         AuthDbContext authDb, Guid agencyId, string? userId, CancellationToken cancellationToken)
     {
-        var active = agencyRoles.ActiveRoles(agencyId);
-        var workCases = active.Where(r => agencyRoles.For(agencyId, r).Contains(Permissions.CaseWork)).ToList();
+        var workCases = agencyRoles.ActiveRoles(agencyId).Where(r => agencyRoles.For(agencyId, r).Contains(Permissions.CaseWork)).ToList();
         if (workCases.Count == 0)
             return [];
 
@@ -93,27 +92,22 @@ public sealed class CaseAssigneeDirectory(
             .Where(m => m.AgencyId == agencyId)
             .Select(m => m.UserId);
 
-        var query =
-            from user in authDb.Users
-            join userRole in authDb.UserRoles on user.Id equals userRole.UserId
-            join role in authDb.Roles on userRole.RoleId equals role.Id
-            where user.IsActive
-                  && active.Contains(role.Name!)
-                  && (user.AgencyId == agencyId || memberIds.Contains(user.Id))
-            select new { user, RoleName = role.Name! };
+        var query = authDb.Users.AsNoTracking()
+            .Where(user => user.IsActive && (user.AgencyId == agencyId || memberIds.Contains(user.Id)));
 
         if (userId is not null)
-            query = query.Where(x => x.user.Id == userId);
+            query = query.Where(user => user.Id == userId);
 
-        var rows = await query.AsNoTracking().ToListAsync(cancellationToken);
+        var users = (await query.ToListAsync(cancellationToken))
+            .Select(user => (User: user, Id: Guid.TryParse(user.Id, out var id) ? id : Guid.Empty))
+            .Where(p => p.Id != Guid.Empty)
+            .ToList();
+        var held = userRoles.RolesOf(agencyId, users.Select(p => p.Id).ToList());
         // Only people who hold case work themselves (roadmap 1.3): with the cases module limited to units, an investigator
         // outside them could not open the case they were given.
-        return rows
-            .GroupBy(r => r.user.Id)
-            .Select(g => (User: g.First().user, Held: g.Select(r => r.RoleName).ToHashSet(StringComparer.Ordinal)))
-            .Where(p => Guid.TryParse(p.User.Id, out var id)
-                        && agencyRoles.IsGranted(agencyId, id, Permissions.CaseWork, p.Held.Contains))
-            .Select(p => (p.User, (IReadOnlyList<string>)workCases.Where(p.Held.Contains).ToList()))
+        return users
+            .Where(p => agencyRoles.IsGranted(agencyId, p.Id, Permissions.CaseWork, held[p.Id].Contains))
+            .Select(p => (p.User, (IReadOnlyList<string>)workCases.Where(held[p.Id].Contains).ToList()))
             .ToList();
     }
 }

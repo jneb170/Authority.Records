@@ -63,14 +63,14 @@ public static class RestrictedAccessGivenAudit
     public static async Task<SeparationOfDutiesRefusedException?> EnforcedRefusalAsync(
         IAgencyRolePermissions roles,
         ISeparationOfDuties separation,
-        Func<string, bool> callerIsInRole,
+        UserRoleAccount? assigner,
         IReadOnlyCollection<(string Role, Guid AgencyId)> grants,
         RestrictedAccessGrant kind,
         CancellationToken cancellationToken)
     {
         var enforced = new List<(IReadOnlyList<string> Roles, IReadOnlyList<string> Permissions)>();
         var refusable = grants.Where(g => !IsCustodianGiven(g.Role, kind)).ToList();
-        foreach (var given in ByAgency(roles, callerIsInRole, refusable))
+        foreach (var given in ByAgency(roles, assigner, refusable))
         {
             if ((await separation.ReadAsync(given.AgencyId, cancellationToken)).UserAdminRestrictedMode == SeparationModes.Enforce)
                 enforced.Add((given.Roles, given.Permissions));
@@ -104,7 +104,7 @@ public static class RestrictedAccessGivenAudit
     /// be written. The rows are written one agency at a time, so a failure part-way leaves the rows already written: a
     /// warning about a grant that was then refused, which errs on the side of the record.
     /// </summary>
-    /// <param name="callerIsInRole">The caller's roles, as stored.</param>
+    /// <param name="assigner">The caller as stored; null, who holds nothing, when the store has no account for them.</param>
     /// <param name="caller">The caller's jurisdiction and id, for the row.</param>
     /// <param name="origin">The caller's own origin (the circuit's or the request's), so a person's grant over the web is
     /// not recorded as System, with no address or session (CJIS AU-3).</param>
@@ -114,7 +114,7 @@ public static class RestrictedAccessGivenAudit
         IAuditWriter writer,
         IAgencyRolePermissions roles,
         ISeparationOfDuties separation,
-        Func<string, bool> callerIsInRole,
+        UserRoleAccount? assigner,
         (Guid? JurisdictionId, Guid? UserId) caller,
         IAuditOrigin origin,
         string targetUserId,
@@ -125,11 +125,11 @@ public static class RestrictedAccessGivenAudit
     {
         if (grants.Count == 0)
             return null;
-        if (await EnforcedRefusalAsync(roles, separation, callerIsInRole, grants, kind, cancellationToken) is { } enforced)
+        if (await EnforcedRefusalAsync(roles, separation, assigner, grants, kind, cancellationToken) is { } enforced)
             return enforced;
 
         var byAgency = new List<(Guid AgencyId, IReadOnlyList<string> Roles, IReadOnlyList<string> Permissions, string Mode)>();
-        foreach (var given in ByAgency(roles, callerIsInRole, grants))
+        foreach (var given in ByAgency(roles, assigner, grants))
         {
             var mode = (await separation.ReadAsync(given.AgencyId, cancellationToken)).UserAdminRestrictedMode;
             if (mode == SeparationModes.Warn || given.Roles.Any(r => IsCustodianGiven(r, kind)))
@@ -204,12 +204,12 @@ public static class RestrictedAccessGivenAudit
 
     /// <summary>For each agency of <paramref name="grants"/>, the roles given there and the restricted access they give that the caller lacks.</summary>
     private static IEnumerable<(Guid AgencyId, IReadOnlyList<string> Roles, IReadOnlyList<string> Permissions)> ByAgency(
-        IAgencyRolePermissions roles, Func<string, bool> callerIsInRole, IReadOnlyCollection<(string Role, Guid AgencyId)> grants) =>
+        IAgencyRolePermissions roles, UserRoleAccount? assigner, IReadOnlyCollection<(string Role, Guid AgencyId)> grants) =>
         grants
             .Where(g => g.AgencyId != Guid.Empty)
             .GroupBy(g => g.AgencyId)
             .Select(g => (AgencyId: g.Key, Roles: (IReadOnlyList<string>)g.Select(x => x.Role).Distinct().ToList(),
-                Permissions: UserRoleAssignmentRule.RestrictedAccessGiven(roles, callerIsInRole, g.ToList())))
+                Permissions: UserRoleAssignmentRule.RestrictedAccessGiven(roles, assigner, g.ToList())))
             .Where(x => x.Permissions.Count > 0)
             .ToList();
 }
