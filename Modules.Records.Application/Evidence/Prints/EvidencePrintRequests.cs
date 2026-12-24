@@ -26,8 +26,8 @@ namespace Modules.Records.Application.Evidence.Prints;
 /// Prints barcode labels for evidence items (roadmap 1.11, D20), one a label in the order named, each item once: the agency, the tag
 /// in text and as a barcode, the report's number and the item's number on it when the caller may see that report, the category and
 /// the intake date. Never a person, an owner, a value or an offense. The items are named by id (<paramref name="ItemIds"/>) or tag
-/// (<paramref name="Tags"/>, typed or scanned); one the caller may not see is not found. One output of the log, whatever the number
-/// of labels, naming every item.
+/// (<paramref name="Tags"/>, typed or scanned); one the caller may not see is not found, and the label of one they are told of by its tag alone
+/// (<see cref="EvidenceItemDto.TagOnly"/>) says the tag and nothing else. One output of the log, whatever the number of labels, naming every item.
 /// </summary>
 /// <remarks>Needs <c>evidence.custody</c> or <c>evidence.intake</c> besides <c>records.print</c>: whoever bags or stores the item.</remarks>
 [RequiresPermission(Permissions.RecordsPrint)]
@@ -100,7 +100,10 @@ public sealed record EvidenceLabelPrint(
 /// <param name="Agency">The agency's name, on an item's label only.</param>
 /// <param name="Text">The tag, or the location's code, as printed for people to read.</param>
 /// <param name="Barcode">What the barcode says: the tag and nothing else, or <c>LOC:</c> and the location's code.</param>
-/// <param name="Lines">What else it says: the report and item number when the printer may see the report, the category and the intake date; or the location's name.</param>
+/// <param name="Lines">
+/// What else it says: the report and item number when the printer may see the report, the category and the intake date; or the location's name.
+/// Nothing, of an item they are told of by its tag alone.
+/// </param>
 public sealed record EvidenceLabel(string? Agency, string Text, string Barcode, IReadOnlyList<string> Lines);
 
 public sealed class PrintEvidenceLabelsValidator : AbstractValidator<PrintEvidenceLabelsCommand>
@@ -333,7 +336,7 @@ internal static class EvidencePrintRules
         var ids = itemIds.Where(id => !exempt.Contains(id)).ToList();
         if (ids.Count == 0)
             return;
-        var covered = await EvidenceItemRules.Visible(db, agencyId).WhereScopeCovers(db.Access, Permissions.RecordsPrint)
+        var covered = await EvidenceItemRules.VisibleOrTagOnly(db, agencyId).WhereScopeCovers(db.Access, Permissions.RecordsPrint)
             .CountAsync(i => ids.Contains(i.Id), cancellationToken);
         if (covered != ids.Count)
             throw new EvidencePrintScopeException(itemIds);
@@ -391,7 +394,7 @@ public sealed class PrintEvidenceLabelsHandler(
 
         var ids = request.ItemIds ?? [];
         var tags = (request.Tags ?? []).Select(t => EvidenceTags.NormalizePrePrinted(t)!).ToList();
-        var found = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking()
+        var found = await EvidenceItemRules.VisibleOrTagOnly(db, agencyId).AsNoTracking()
             .Where(i => ids.Contains(i.Id) || tags.Contains(i.TagNumber))
             .ToListAsync(cancellationToken);
         // In the order named, an item named twice once: one label an item.
@@ -400,20 +403,21 @@ public sealed class PrintEvidenceLabelsHandler(
             .Select(i => i ?? throw new InvalidOperationException(EvidenceItemRules.NotFoundMessage))
             .Distinct()
             .ToList();
-        await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, items.Select(i => i.Id).ToList(), new HashSet<Guid>(), cancellationToken);
+        var itemIds = items.Select(i => i.Id).ToList();
+        await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, itemIds, new HashSet<Guid>(), cancellationToken);
+        var tagOnly = await EvidenceItemRules.TagOnlyAmongAsync(db, agencyId, itemIds, cancellationToken);
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        var reports = await EvidencePrintRules.ReportsAsync(db, items, cancellationToken);
+        var reports = await EvidencePrintRules.ReportsAsync(db, items.Where(i => !tagOnly.Contains(i.Id)).ToList(), cancellationToken);
         var words = await EvidencePrintRules.WordsAsync(db, agencyId, cancellationToken);
-        var itemIds = items.Select(i => i.Id).ToList();
         // When the item was taken in, as its first event says: the item keeps the server's time of recording it, which is later when
         // the intake was entered late (D8).
         var takenIn = await db.EvidenceCustodyEvents.AsNoTracking()
             .Where(e => e.AgencyId == agencyId && itemIds.Contains(e.EvidenceItemId) && e.Kind == EvidenceCustodyKind.Submitted)
             .ToDictionaryAsync(e => e.EvidenceItemId, e => e.OccurredAtUtc, cancellationToken);
-        var labels = items.Select(i => new EvidenceLabel(printer.Settings.HeaderText, i.TagNumber, i.TagNumber,
+        var labels = items.Select(i => new EvidenceLabel(printer.Settings.HeaderText, i.TagNumber, i.TagNumber, tagOnly.Contains(i.Id) ? [] :
         [
             .. reports.TryGetValue(i.Id, out var report) ? [report] : Array.Empty<string>(),
             words(PicklistTypes.EvidenceCategory, i.CategoryCode),
@@ -509,7 +513,7 @@ public sealed class PrintEvidenceReceiptHandler(
         var seen = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToListAsync(cancellationToken);
         var items = given.Concat(seen).DistinctBy(i => i.Id).ToDictionary(i => i.Id);
         if (items.Count != itemIds.Count)
-            throw new InvalidOperationException(EvidenceItemRules.NotFoundMessage);
+            throw await EvidenceItemRules.NotFoundAsync(db, agencyId, itemIds, cancellationToken);
         await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, itemIds, gave, cancellationToken);
         if (!currentUser.HasPermission(Permissions.EvidenceCustody) && items.Values.Any(i => i.HolderUserId != me && !gave.Contains(i.Id)))
             throw new UnauthorizedAccessException(
@@ -563,7 +567,8 @@ public sealed class PrintEvidenceReceiptHandler(
     /// name index's screens show by one, is printed by it to everyone, whatever the agency's screens show, as on every print (1.27): the receipt
     /// names the report beside them. Whoever took it for them is then not named, and what was typed of the order says it neither. Nor does what was
     /// typed name such a victim the request gave the items back to before it was changed. Of anyone else the caller may not see in the name index,
-    /// the recipient or one before, they print no receipt.
+    /// the recipient or one before, they print no receipt; nor of a request with an item from a report sealed to them (1.20), whose order,
+    /// condition and taker may be that item's too.
     /// </summary>
     private async Task<Return> ReturnedAsync(
         Guid agencyId, EvidenceCustodyEvent release, IReadOnlyCollection<EvidenceItem> items, CancellationToken cancellationToken)
@@ -577,7 +582,8 @@ public sealed class PrintEvidenceReceiptHandler(
         var pseudonyms = await EvidencePrintRules.PseudonymsAsync(db, currentUser, items, everNamed, cancellationToken);
         var taker = release.ReceivedByName is { } name ? EvidencePrintRules.OneLine(name) : null;
         var (orderSaid, conditionSaid, takerSaid) = (pseudonyms.Text(order), pseudonyms.Text(condition), pseudonyms.Text(taker));
-        if ((await EvidenceRecipients.UnseenAsync(db, currentUser, request.JurisdictionId, everNamed, cancellationToken)).Any(id => pseudonyms.VictimOf(id) is null))
+        if ((await EvidenceRecipients.WithSealedItemAsync(db, agencyId, [request.Id], cancellationToken)).Count > 0
+            || (await EvidenceRecipients.UnseenAsync(db, currentUser, request.JurisdictionId, everNamed, cancellationToken)).Any(id => pseudonyms.VictimOf(id) is null))
             throw new DomainException(EvidenceDispositionAccess.UnseenCode, EvidenceDispositionAccess.UnseenMessage);
         DateTime? born = null;
         if (request.RecipientNameId is { } recipientId)

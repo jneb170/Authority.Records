@@ -221,7 +221,7 @@ internal static class EvidenceCaseOfficers
 
     /// <summary>
     /// The open requests with an item whose case officer is <paramref name="userId"/>, each with those items: they may read the request, and
-    /// sign for the item, whether or not they may see the item otherwise.
+    /// sign for the item, whether or not they may see the item otherwise. Not an item from a report sealed to them, whatever their part in it.
     /// </summary>
     public static async Task<ILookup<Guid, Guid>> OpenRequestsOfAsync(IApplicationDbContext db, Guid agencyId, Guid userId, CancellationToken cancellationToken)
     {
@@ -237,8 +237,9 @@ internal static class EvidenceCaseOfficers
             .Concat(db.Incidents.ReadToDecide(access).Where(r => r.CreatedBy == userId).Select(r => r.Id))
             .Concat(db.Arrests.ReadToDecide(access).Where(r => r.CreatedBy == userId).Select(r => r.Id))
             .Concat(db.Citations.ReadToDecide(access).Where(r => r.CreatedBy == userId).Select(r => r.Id));
+        var sealedToThem = EvidenceItemRules.SealedToCaller(db, agencyId).Select(i => i.Id);
         var open = await db.EvidenceDispositionItems.AsNoTracking()
-            .Where(i => i.AgencyId == agencyId && i.State == EvidenceDispositionItemState.Open)
+            .Where(i => i.AgencyId == agencyId && i.State == EvidenceDispositionItemState.Open && !sealedToThem.Contains(i.EvidenceItemId))
             .Join(db.EvidenceItems.Where(i => i.AgencyId == agencyId && part.Contains(i.OwnerId)), i => i.EvidenceItemId, e => e.Id,
                 (i, e) => new { i.EvidenceDispositionRequestId, i.EvidenceItemId, e.OwnerType, e.OwnerId })
             .ToListAsync(cancellationToken);

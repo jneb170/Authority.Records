@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
@@ -322,12 +323,19 @@ internal static class EvidenceHoldFacts
     /// The whole query it becomes part of loses the soft-delete and visibility filters (see the class): whatever else that query reads
     /// of a report must ask <c>WhereVisibleTo</c> and <c>!IsDeleted</c> by name, or it would tell the caller what they may not see.
     /// </remarks>
-    internal static IQueryable<EvidenceItem> WhereOnHold(IApplicationDbContext db, IQueryable<EvidenceItem> items)
+    /// <param name="tagOnly">
+    /// The items the caller is told of by their tag alone (<see cref="EvidenceItemRules.TagOnly"/>), if any: each is said to be on hold, and so is
+    /// kept, whatever holds it and whether or not its custody has ended, which is not told.
+    /// </param>
+    internal static IQueryable<EvidenceItem> WhereOnHold(IApplicationDbContext db, IQueryable<EvidenceItem> items, IQueryable<Guid>? tagOnly = null)
     {
         var held = HeldProperty(db);
         var inForce = InForce(db);
-        return items.Where(i => i.Status != EvidenceStatus.Disposed
-            && (held.Contains(i.PropertyItemId) || inForce.Any(h => h.EvidenceItemId == i.Id)));
+        return tagOnly is null
+            ? items.Where(i => i.Status != EvidenceStatus.Disposed
+                && (held.Contains(i.PropertyItemId) || inForce.Any(h => h.EvidenceItemId == i.Id)))
+            : items.Where(i => tagOnly.Contains(i.Id) || (i.Status != EvidenceStatus.Disposed
+                && (held.Contains(i.PropertyItemId) || inForce.Any(h => h.EvidenceItemId == i.Id))));
     }
 
     /// <summary>

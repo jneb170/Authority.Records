@@ -452,7 +452,8 @@ internal sealed class IncidentReportBuilder(
     {
         { Status: EvidenceStatus.InStorage, DisposedKind: not null } => $"recorded as destroyed, {EvidencePaper.NotConfirmedYet}",
         { Status: EvidenceStatus.Disposed } => "no longer in custody",
-        _ => EvidencePaper.StatusWord(item.Status).ToLowerInvariant(),
+        // None is told by its tag alone here: the list leaves those out where it is asked for a report's.
+        _ => EvidencePaper.StatusWord(item.Status!.Value).ToLowerInvariant(),
     }, item.PendingMissingEventId is not null);
 
     /// <summary>

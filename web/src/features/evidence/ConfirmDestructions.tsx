@@ -44,7 +44,9 @@ export function ConfirmDestructions({ rows, when }: { rows: EvidenceListItem[]; 
     try {
       const { events } = await queryClient.fetchQuery({ ...chainQuery(row.id), staleTime: 0 });
       const item = await queryClient.fetchQuery({ ...evidenceQuery(row.id), staleTime: 0 });
-      const event = events.find((e) => e.id === item.pendingWitnessEventId && e.kind === 'Destroyed');
+      const event = item.tagOnly
+        ? undefined
+        : events.find((e) => e.id === item.pendingWitnessEventId && e.kind === 'Destroyed');
       shown = event ? { event } : { isGone: true };
     } catch (error) {
       shown = { error };
@@ -63,7 +65,8 @@ export function ConfirmDestructions({ rows, when }: { rows: EvidenceListItem[]; 
         // The act that was shown, and no other: it may have been set aside and recorded again since.
         const eventId = seen.get(row.id)?.event?.id;
         const item = await queryClient.fetchQuery({ ...evidenceQuery(row.id), staleTime: 0 });
-        if (!item.pendingWitnessEventId) throw new Error('Nothing on this item waits for a witness any more.');
+        if (item.tagOnly || !item.pendingWitnessEventId)
+          throw new Error('Nothing on this item waits for a witness any more.');
         if (!eventId || item.pendingWitnessEventId !== eventId)
           throw new Error('What was recorded has changed since you read it. Tick it again to read it as it is now.');
         await confirmAct(row.id, eventId);
