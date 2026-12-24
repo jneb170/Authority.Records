@@ -111,7 +111,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
 
         // Field contacts (roadmap 1.17, D22): those of the reader's agency they can see, each line by what this person was to it and
         // nobody else on it (D9). A contact linked to an incident on which
-        // the person has a pseudonym, or to an arrest on one, is withheld as a report is, since its own view shows them by it.
+        // the person has a pseudonym, or to an arrest or a citation on one, is withheld as a report is, since its own view shows them by it.
         var onContacts = await _db.FieldContacts
             .AsNoTracking()
             .WhereVisibleTo(access)
