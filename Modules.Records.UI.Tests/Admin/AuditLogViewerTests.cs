@@ -92,6 +92,17 @@ public sealed class AuditLogViewerTests : IDisposable
             RecordRestricted: restricted, Category: category, Outcome: outcome, Source: source, ClientAddress: address,
             SessionId: session, CorrelationId: correlation ?? Request, AccessOutcome: accessOutcome);
 
+    /// <summary>Said whether or not anything was left out, so it tells nobody that something was.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void It_says_that_some_entries_are_not_listed_to_every_reader(bool any)
+    {
+        _entries = any ? [Entry()] : [];
+
+        Assert.Contains("Not every entry is listed to every reader.", Render().Find(".audit-log-left-out").TextContent, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_new_filters_reach_the_request()
     {
