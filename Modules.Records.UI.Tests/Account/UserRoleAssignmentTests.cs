@@ -290,6 +290,40 @@ public sealed class UserRoleAssignmentTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Super_users_save_or_delete_keeps_the_last_administrator_of_each_of_the_persons_agencies()
+    {
+        // 1.3R, R14: not by a role alone. The person is the second agency's only administrator, and one of two in their home agency.
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            auth.Agencies.AddRange(Agency.CreateWithId(AgencyA, JurisdictionId, "Alpha Police", "ALP"), Agency.CreateWithId(AgencyB, JurisdictionId, "Bravo Police", "BRV"));
+            await auth.SaveChangesAsync();
+        }
+        var super = await HomelessUserAsync("super@platform.test", RoleNames.Super);
+        var last = await UserAsync("admin@ab.test", [RoleNames.Admin], AgencyA, AgencyB);
+        await UserAsync("admin2@a.test", [RoleNames.Admin], AgencyA);
+
+        foreach (var refused in new[]
+                 {
+                     await UpdateAsync(super, last, [RoleNames.Admin], agencies: [AgencyA]),
+                     await Service(super).UpdateAsync(last.Id, last.FirstName, last.LastName, last.Email!, isActive: false, last.AgencyId,
+                         [RoleNames.Admin], [AgencyA, AgencyB]),
+                     await Service(super).DeleteAsync(last.Id),
+                 })
+        {
+            var error = Assert.Single(refused.Errors);
+            Assert.Equal(LastAdministratorRule.Code, error.Code);
+            Assert.StartsWith("Bravo Police would be left with no administrator", error.Description);
+        }
+        Assert.Equal(new[] { AgencyA, AgencyB }.Order(), (await AgenciesOfAsync(last)).Order());
+
+        await UserAsync("admin@b.test", [RoleNames.Admin], AgencyB);
+        Assert.True((await UpdateAsync(super, last, [RoleNames.Admin], agencies: [AgencyA])).Succeeded);
+        Assert.Equal([AgencyA], await AgenciesOfAsync(last));
+        Assert.True((await Service(super).DeleteAsync(last.Id)).Succeeded);
+    }
+
+    [Fact]
     public async Task A_Super_user_does_not_change_a_demo_accounts_roles_while_the_demo_is_on()
     {
         // The owner's ruling of 13 December, about 14:29 (#705): as the role writer refuses an agency administrator's change, the
