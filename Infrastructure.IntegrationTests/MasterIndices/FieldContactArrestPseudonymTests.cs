@@ -179,7 +179,7 @@ public sealed class FieldContactArrestPseudonymTests : FieldContactHarness
         Assert.Empty((await ViewAsync(contact.Id)).Links);
     }
 
-    /// <summary>What everyone else on the contact is called is kept apart from the victim's name, and what its copy calls the victim is found on the incident too.</summary>
+    /// <summary>What everyone else on the contact is called is kept apart from the victim's name, and what its copy calls the victim is replaced on all the incident shows.</summary>
     [Fact]
     public async Task The_contacts_own_people_count_in_what_the_pseudonym_replaces()
     {
@@ -193,6 +193,23 @@ public sealed class FieldContactArrestPseudonymTests : FieldContactHarness
 
         AsReader();
         Assert.Equal("John Pseudovictim said he pushed [A.B.]. Ms. [Withheld] left.", (await ViewAsync(contact.Id)).Narrative);
+
+        // A name only that contact's copy has for them, in a text of another contact, on the incident itself.
+        await SetCopyAsync(held.Contact, 0, nameof(FieldContactPerson.Snapshot.FirstName), "Almira");
+        AsHolder();
+        var onIncident = await CreateAsync((await EntryAsync(FieldContactKind.Consensual, null, Named(held.Other))) with { Narrative = "Almira Pseudovictim called." });
+        await LinkAsync(onIncident.Id, InvolvementOwnerTypes.Incident, held.Incident);
+        AsReader();
+        Assert.Equal("[A.B.] called.", (await ViewAsync(onIncident.Id)).Narrative);
+    }
+
+    /// <summary>Changes what the contact's copy says of the person at <paramref name="index"/>, as if it had been taken so.</summary>
+    private async Task SetCopyAsync(Guid contact, int index, string field, string value)
+    {
+        await using var db = CreateDb();
+        var line = (await db.FieldContacts.SingleAsync(c => c.Id == contact)).Persons.OrderBy(p => p.Sequence).ElementAt(index);
+        db.Entry(line).Reference(p => p.Snapshot).TargetEntry!.Property(field).CurrentValue = value;
+        await db.SaveChangesAsync();
     }
 
     [Fact]
@@ -387,13 +404,8 @@ public sealed class FieldContactArrestPseudonymTests : FieldContactHarness
             Vehicles = what == "vehicle" ? [new() { VehicleId = held.Vehicle }] : [],
         });
         if (what == "address")
-            await using (var db = CreateDb())
-            {
-                // Not the victim's address: one whose words name them, which is shown in part.
-                var line = Assert.Single((await db.FieldContacts.SingleAsync(c => c.Id == contact.Id)).Persons);
-                db.Entry(line).Reference(p => p.Snapshot).TargetEntry!.Property(nameof(FieldContactPerson.Snapshot.Address)).CurrentValue = "c/o Alma Pseudovictim, 900 Elm St";
-                await db.SaveChangesAsync();
-            }
+            // Not the victim's address: one whose words name them, which is shown in part.
+            await SetCopyAsync(contact.Id, 0, nameof(FieldContactPerson.Snapshot.Address), "c/o Alma Pseudovictim, 900 Elm St");
         var arrest = await ArrestAsync(held.Other);
         await PutOnAsync(arrest, held.Incident);
         await LinkAsync(contact.Id, InvolvementOwnerTypes.Arrest, arrest);
@@ -446,20 +458,26 @@ public sealed class FieldContactArrestPseudonymTests : FieldContactHarness
     }
 
     /// <summary>
-    /// No one of the three is refused: the contact is not linked to the second arrest when its unlink asks, and is by the time its other tie
-    /// goes. Between them they would show the name.
+    /// No one of them is refused: the contact is not linked to the second arrest when its unlink asks, or has another tie then, and by the time
+    /// it saves the other tie is gone. Between them they would show the name.
     /// </summary>
-    [Fact]
-    public async Task An_arrest_a_contact_is_linked_to_meanwhile_is_not_taken_off_the_incident()
+    /// <param name="linkedMeanwhile">The contact is linked to the second arrest at that moment too, and not before.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_last_of_two_ties_is_not_lost_to_two_requests_at_once(bool linkedMeanwhile)
     {
         var held = await CaseAsync();
         var second = await ArrestAsync(held.Other);
         await PutOnAsync(second, held.Incident);
 
         AsReader();
+        if (!linkedMeanwhile)
+            await LinkAsync(held.Contact, InvolvementOwnerTypes.Arrest, second);
         _otherSaves.Next = async () =>
         {
-            await LinkAsync(held.Contact, InvolvementOwnerTypes.Arrest, second);
+            if (linkedMeanwhile)
+                await LinkAsync(held.Contact, InvolvementOwnerTypes.Arrest, second);
             await UnlinkAsync(held.Contact, InvolvementOwnerTypes.Arrest, held.Arrest);
         };
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => Send(new UnlinkArrestFromIncidentCommand(second, held.Incident)));

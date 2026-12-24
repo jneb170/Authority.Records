@@ -71,7 +71,7 @@ public sealed class UpdateFieldContactHandler(FieldContactServices services, Off
         var (contact, authority) = await services.FindAsync(request.FieldContactId, request.ExpectedVersion, cancellationToken);
         authority.EnsureMayChange(request.Reason);
         var settings = await services.SettingsAsync(contact, cancellationToken);
-        // What a victim's pseudonym on a linked incident hid from this caller comes back as they were shown it, and is kept (1.27).
+        // What a victim's pseudonym on a linked incident, or on a linked arrest's, hid from this caller comes back as they were shown it, and is kept (1.27).
         var kept = await FieldContactPseudonyms.KeepHiddenAsync(services.Db, services.CurrentUser, contact, request.Details, cancellationToken);
         var details = await FieldContactRules.ResolveAsync(services.Db, services.Tenant, settings, request.Details, contact, cancellationToken, kept);
 
