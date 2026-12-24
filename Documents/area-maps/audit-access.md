@@ -82,6 +82,7 @@ Under `Modules.Records.Application/`:
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
 | `Abstractions/RecordAccess.cs` | 467-588 | `For` (467) | The only map from permissions to flags. Digest. |
 | `Common/Extensions/AgencyScopeExtensions.cs` | 935-1087 | `ReadToDecide` (935) | And `WhereVisibleTo`. Digest. |
+| `Common/SealedRecords.cs`, `Incidents/SealedBesideReports.cs`, `Cases/Filing/CaseArrestTimes.cs`, `Vehicles/VehicleStatusSeals.cs` | What stands beside a sealed record (roadmap 1.20; 3.3 D25), two questions never mixed: what one reader is shown asks `SealsClosedTo(access)`; what is one for everybody (a stored count, an alert, a check, a page for the public) leaves it out whoever asks (`SealedRecords.Ids`). The report's counts and its case's clock are stored, and worked out again in the save that seals or lifts (`SealedBesideReports.RefreshAsync`, called by the stamper); the case's arrest times are per reader, for every kind of mark. As built: `Documents/specs/3.3-sealing-and-expunction.md`, Progress, "Before PR 7b, what stands beside a sealed record". |
 | `Common/Extensions/CallScopeExtensions.cs` | 17-75 | `WhereVisibleTo` for `CallForService` (1G.0, D11): `call.read`, not a child's call unless juvenile records are seen, and never past a linked report the reader may not see. Detail: `interfaces.md`. |
 
 Under `Shared.Infrastructure/`:
@@ -91,7 +92,7 @@ Under `Shared.Infrastructure/`:
 | `Persistence/AppDbContext.cs` | 764-913 | `SaveChangesAsync` (764), `Collect` (892), `ApplyAsync` (908) | The save stamps restrictions in its transaction. Digest. |
 | `Persistence/AppDbContext.cs` | 1570-1621 | `ApplyGlobalFilters` (1570) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-65 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
-| `Persistence/RecordRestrictionStamper.cs` | 161-341 | `Collect` (161), `ApplyAsync` (341) | Digest. |
+| `Persistence/RecordRestrictionStamper.cs` | 165-345 | `Collect` (165), `ApplyAsync` (345) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
 | `Identity/HttpTenantProvider.cs`, `Identity/HttpCurrentUserContext.cs` | Tenant and user for `/api`: the jurisdiction claim and the session's agency (`ActiveAgencyFeature`); the home agency (the `agency` claim) only for a jurisdiction-level permission. |
 | `Identity/ActiveAgency.cs`, `Identity/ActiveAgencySwitcher.cs` | Classic B0: `ActiveAgency.Resolve` (D4), `AccountAgencies`, the feature; `ResolveAsync` (D5's reset), `CurrentAsync` (a circuit's agency, from the session, D19) and `SwitchAsync` (D6 to D8, rows in both agencies first; the API's `PUT` and the classic header both call it). |

@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
 import { isCalendarDate } from '../admin/dates';
+import { outcomeLabels, reasonLabels, type FailureCause, type LedgerOutcome, type WithheldReason } from './ledger';
 import { heldCauses, type HeldCause, type MessageView, type Outcome } from './messages';
 
 /** The list of connections: whether retired ones are listed too. */
@@ -16,6 +17,18 @@ export const matchSearch = z.object({
     .catch(undefined),
   mapping: z.guid().optional().catch(undefined),
 });
+
+const page = z.number().int().min(1).optional().catch(undefined);
+const size = z
+  .number()
+  .refine((n) => (pageSizes as readonly number[]).includes(n))
+  .optional()
+  .catch(undefined);
+const reasonKey = z
+  .string()
+  .regex(/^[0-9a-f]{16}$/)
+  .optional()
+  .catch(undefined);
 
 const day = z
   .string()
@@ -41,18 +54,10 @@ export const messagesSearch = z.object({
     .enum(heldCauses as [HeldCause, ...HeldCause[]])
     .optional()
     .catch(undefined),
-  reason: z
-    .string()
-    .regex(/^[0-9a-f]{16}$/)
-    .optional()
-    .catch(undefined),
+  reason: reasonKey,
   day,
-  page: z.number().int().min(1).optional().catch(undefined),
-  size: z
-    .number()
-    .refine((n) => (pageSizes as readonly number[]).includes(n))
-    .optional()
-    .catch(undefined),
+  page,
+  size,
   item: z.guid().optional().catch(undefined),
 });
 export type MessagesSearch = z.infer<typeof messagesSearch>;
@@ -60,3 +65,41 @@ export type MessagesSearch = z.infer<typeof messagesSearch>;
 /** A connection's messages by day: the days, both or neither, and whether one day is shown by the hour. */
 export const trafficSearch = z.object({ from: day, to: day, hours: z.literal(true).optional().catch(undefined) });
 export type TrafficSearch = z.infer<typeof trafficSearch>;
+
+const keysOf = <K extends string>(labels: Record<K, unknown>) => Object.keys(labels) as [K, ...K[]];
+
+/** What was sent and held back (PR 14): codes, ids and days, never a record's number. `item`: the line that is open. */
+export const ledgerSearch = z.object({
+  connection: z.guid().optional().catch(undefined),
+  outcome: z.enum(keysOf<LedgerOutcome>(outcomeLabels)).optional().catch(undefined),
+  reason: z.enum(keysOf<WithheldReason>(reasonLabels)).optional().catch(undefined),
+  from: day,
+  to: day,
+  /** Only what was held back after something about it went. */
+  before: z.literal(true).optional().catch(undefined),
+  page,
+  size,
+  item: z.guid().optional().catch(undefined),
+});
+export type LedgerSearch = z.infer<typeof ledgerSearch>;
+
+/** A connection's records that could not be sent, or wait (PR 14): one cause of the failed ones, as the monitor names it. */
+export const deliveryRecordsSearch = z.object({
+  view: z.literal('Waiting').optional().catch(undefined),
+  cause: z
+    .enum([
+      'NoAnswer',
+      'TimedOut',
+      'ServerError',
+      'CredentialRefused',
+      'SlowDown',
+      'RecordRefused',
+      'OurError',
+    ] satisfies FailureCause[])
+    .optional()
+    .catch(undefined),
+  reason: reasonKey,
+  page,
+  size,
+});
+export type DeliveryRecordsSearch = z.infer<typeof deliveryRecordsSearch>;

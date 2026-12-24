@@ -26,6 +26,9 @@ public static class RequiredConfigurationKeys
 /// </summary>
 public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<SetAgencyConfigurationCommand>
 {
+    // As long as naming every role an agency can have by its name takes: 50 of its own and the defaults, 60 characters each.
+    private const int MaxRoleNamesLength = 5000;
+
     public SetAgencyConfigurationCommandValidator()
     {
         RuleFor(x => x.Key).NotEmpty().WithMessage("Key is required.");
@@ -53,9 +56,11 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .WithMessage(x => SettingWrites.NotTheAgencysRefusal(x.Key));
 
         // The column holds 500 characters (AgencyConfigurationEntityConfiguration). SQLite does not
-        // enforce it, PostgreSQL does, so refuse a longer value here for every key, measured as it is stored.
+        // enforce it, PostgreSQL does, so refuse a longer value here for every key, measured as it is stored. A setting that names
+        // roles is stored by their keys, which the names given for them may outgrow: the handler measures it, and this bounds it.
         RuleFor(x => x.Value)
-            .Must((cmd, v) => v is null || SetAgencyConfigurationHandler.Canonical(cmd.Key ?? string.Empty, v).Length <= ConfigurationKeys.MaxValueLength)
+            .Must((cmd, v) => v is null || SetAgencyConfigurationHandler.Canonical(cmd.Key ?? string.Empty, v).Length
+                <= (SettingsCatalog.Find(cmd.Key)?.NamesRoles == true ? MaxRoleNamesLength : ConfigurationKeys.MaxValueLength))
             .WithMessage($"A setting's value can be at most {ConfigurationKeys.MaxValueLength} characters.");
 
         // Roadmap 3.11, D20: a lock needs a layer below it that could hold a value.
@@ -69,7 +74,7 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
                 var definition = SettingsCatalog.Find(context.InstanceToValidate.Key);
                 if (definition is null || value is null)
                     return;
-                if (definition.Validate(value) is { } error)
+                if (definition.ValidateGiven(value) is { } error)
                     context.AddFailure(nameof(SetAgencyConfigurationCommand.Value), error);
             });
     }

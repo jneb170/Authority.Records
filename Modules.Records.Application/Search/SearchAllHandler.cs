@@ -104,7 +104,7 @@ public sealed class SearchAllHandler(
             ? await ScreenPseudonyms.ForPlaceNameSearchAsync(db, names, cancellationToken)
             : PlaceNameScreen.NoPlaceName;
         // The type as stored, whatever its letter case (the validator refused one that is no type).
-        var context = new SearchContext(db, access, jurisdictionId, term, settings, today, names, placeNames,
+        var context = new SearchContext(db, user, access, jurisdictionId, term, settings, today, names, placeNames,
             OrganizationTypes.Find(request.OrganizationType), request.OrganizationTypeNotRecorded,
             sources.Any(s => s is NameSearchSource)
                 ? await ClosedNameDetails.IdsAsync(db, jurisdictionId, nameIds: null, cancellationToken)

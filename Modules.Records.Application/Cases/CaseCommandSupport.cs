@@ -55,7 +55,7 @@ internal static class CaseCommandSupport
     {
         if (!await directory.CanHoldCasesAsync(userId, agencyId, cancellationToken))
             throw new InvalidOperationException(
-                "That user can't hold cases. Choose an active investigator, officer or supervisor in this agency.");
+                "That user can't hold cases. Choose somebody active in this agency whose role can work cases.");
     }
 
     public static async Task EnsureUnitAsync(

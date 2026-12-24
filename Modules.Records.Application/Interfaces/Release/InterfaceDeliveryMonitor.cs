@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Configurations.Settings;
@@ -62,7 +63,12 @@ public sealed record InterfaceDeliveryDto(
 /// <param name="MayListRecords">
 /// They may see which records wait and failed (<see cref="GetInterfaceDeliveryRecordsPageQuery"/>), and with <c>interface.replay</c> send a record or a period again.
 /// </param>
-public sealed record InterfaceDeliveriesDto(IReadOnlyList<InterfaceDeliveryDto> Connections, bool CourtOrdersLeftOut, bool MayListRecords);
+/// <param name="AllHeldUpSinceUtc">
+/// Since when nothing is sent to any system, because the check of the records after a restore has not ended well (1.20, D29); null while it does not hold
+/// sending up. Of the whole server, so it says nothing of the agency's records.
+/// </param>
+public sealed record InterfaceDeliveriesDto(
+    IReadOnlyList<InterfaceDeliveryDto> Connections, bool CourtOrdersLeftOut, bool MayListRecords, DateTime? AllHeldUpSinceUtc);
 
 /// <summary>How sending stands on each connection that sends by rule, or on one. A retired connection is left out: nobody can do anything about it.</summary>
 [RequiresPermission(Permissions.InterfaceRead)]
@@ -83,8 +89,9 @@ public enum InterfaceDeliveryView
 /// <param name="Tries">Failed tries since it last changed.</param>
 /// <param name="NextTryUtc">When it is tried again, where a try failed; the connection may wait longer for its other system.</param>
 /// <param name="SentUtc">When it last arrived there, if it did.</param>
+/// <param name="RecordVoided">The record was voided, so it has no page to open.</param>
 public sealed record InterfaceDeliveryRecordDto(
-    string RecordType, Guid RecordId, string RecordNumber, string MessageType, DateTime SinceUtc, int Tries, InterfaceFailureCause? Cause, string? Reason,
+    string RecordType, Guid RecordId, string RecordNumber, bool RecordVoided, string MessageType, DateTime SinceUtc, int Tries, InterfaceFailureCause? Cause, string? CauseLabel, string? Reason,
     DateTime? NextTryUtc, DateTime? SentUtc);
 
 /// <summary>One page of them.</summary>
@@ -132,9 +139,7 @@ public sealed class InterfaceDeliveryWatch
 {
     private readonly ConcurrentDictionary<Guid, DateTime> _heldUp = new();
 
-    private volatile object? _startedUtc, _allHeldUpUtc;
-
-    private volatile bool _isAllHeldUp;
+    private volatile object? _startedUtc, _allHeldUpUtc, _allHeldUpSinceUtc;
 
     /// <summary>Null where no worker runs.</summary>
     public DateTime? StartedUtc => (DateTime?)_startedUtc;
@@ -143,13 +148,23 @@ public sealed class InterfaceDeliveryWatch
 
     public void HeldUp(Guid connectionId, DateTime utc) => _heldUp[connectionId] = utc;
 
-    public void AllHeldUp(DateTime utc) => (_allHeldUpUtc, _isAllHeldUp) = (utc, true);
+    public void AllHeldUp(DateTime utc)
+    {
+        _allHeldUpUtc = utc;
+        _allHeldUpSinceUtc ??= utc;
+    }
 
     /// <summary>The worker looks at what is due again.</summary>
-    public void NoLongerAllHeldUp() => _isAllHeldUp = false;
+    public void NoLongerAllHeldUp() => _allHeldUpSinceUtc = null;
 
     /// <summary>At its last look the worker sent nothing, for anybody: the check after a restore had not ended well.</summary>
-    public bool IsAllHeldUp => _isAllHeldUp;
+    public bool IsAllHeldUp => _allHeldUpSinceUtc is not null;
+
+    /// <summary>
+    /// Since when that is so, as far as this server knows; null while it is not, and when the worker has not looked after <paramref name="utc"/>: then what is wrong
+    /// is that nobody looks, which is told as late (<see cref="InterfaceSendReading.LateSince"/>), and the check may have ended well meanwhile.
+    /// </summary>
+    public DateTime? AllHeldUpSince(DateTime utc) => (DateTime?)_allHeldUpUtc > utc ? (DateTime?)_allHeldUpSinceUtc : null;
 
     /// <summary>The worker has not had the time since <paramref name="utc"/> to itself, for any connection.</summary>
     public bool WasHeldUpAfter(DateTime utc) => StartedUtc > utc || (DateTime?)_allHeldUpUtc > utc;
@@ -184,6 +199,29 @@ internal static class InterfaceSendReading
         }
         return stopped;
     }
+
+    /// <summary>What every connection lacks while the check after a restore holds all sending up, in words that finish "Nothing can be sent now:".</summary>
+    public const string RestoreCheckNeeded = "the check of the records after a restore must end well first";
+
+    /// <summary>
+    /// <paramref name="stopped"/>, and every one of <paramref name="connections"/> once the check after a restore has held all sending up since <paramref name="byUtc"/> or longer:
+    /// one that ends as a matter of course after a start is no news. For the alert, which then tells of those that a live rule sends on.
+    /// </summary>
+    public static IReadOnlyDictionary<Guid, Stop> WithTheRestoreHold(
+        IReadOnlyDictionary<Guid, Stop> stopped, IEnumerable<InterfaceMessageReading.Connection> connections, InterfaceDeliveryWatch watch, DateTime byUtc) =>
+        watch.AllHeldUpSince(byUtc) is { } since && since <= byUtc
+            ? connections.ToDictionary(c => c.Id, c => stopped.GetValueOrDefault(c.Id) is { } lacks
+                ? new Stop([RestoreCheckNeeded, .. lacks.Needs], lacks.SinceUtc ?? since)
+                : new Stop([RestoreCheckNeeded], since))
+            : stopped;
+
+    /// <summary>
+    /// The states less those of records in <paramref name="sealedRecords"/>: a number of what waits, failed or was sent tells of a sealed record to nobody it
+    /// is closed to (roadmap 1.20; 3.3 D25), as the list of them does not. What is counted for one reader takes the seals closed to them, and what is said once
+    /// for everybody takes them all.
+    /// </summary>
+    public static IQueryable<InterfaceSendState> WithoutSealed(this IQueryable<InterfaceSendState> states, IQueryable<Guid> sealedRecords) =>
+        states.Where(s => !sealedRecords.Contains(s.RecordId));
 
     /// <summary>Those that could not be sent and wait for a person: one that changed since is due again, and is not among them.</summary>
     public static IQueryable<InterfaceSendState> Failed(this IQueryable<InterfaceSendState> states) =>
@@ -227,7 +265,8 @@ internal static class InterfaceSendReading
     public static async Task<IReadOnlyDictionary<Guid, Problem>> ProblemsAsync(
         IApplicationDbContext db, InterfaceDeliveryWatch watch, Guid agencyId, IReadOnlyDictionary<Guid, Stop> stopped, DateTime byUtc, DateTime recentUtc, CancellationToken cancellationToken)
     {
-        var states = db.InterfaceSendStates.AsNoTracking().Where(s => s.AgencyId == agencyId);
+        // One alert for everybody it goes to, so no sealed record is in its numbers for anybody.
+        var states = db.InterfaceSendStates.AsNoTracking().Where(s => s.AgencyId == agencyId).WithoutSealed(SealedRecords.Ids(db));
         var health = await db.InterfaceConnectionHealth.AsNoTracking()
             .Where(h => h.AgencyId == agencyId && h.FailingSinceUtc <= byUtc).NotAnswering(db, recentUtc)
             .Select(h => new { h.ConnectionId, h.Cause, Since = h.FailingSinceUtc!.Value })
@@ -282,7 +321,8 @@ public sealed class GetInterfaceDeliveriesHandler(
         var connections = (await InterfaceMessageReading.ConnectionsAsync(db, agencyId, cancellationToken)).Values
             .Where(c => c.Status != InterfaceConnectionStatus.Retired && (request.ConnectionId is not { } only || c.Id == only)).ToList();
         var ids = connections.Select(c => c.Id).ToList();
-        var states = db.InterfaceSendStates.AsNoTracking().Where(s => s.AgencyId == agencyId && ids.Contains(s.ConnectionId));
+        var states = db.InterfaceSendStates.AsNoTracking().Where(s => s.AgencyId == agencyId && ids.Contains(s.ConnectionId))
+            .WithoutSealed(db.RestrictedRecords.SealsClosedTo(db.Access));
 
         var ruled = (await db.InterfaceRules.AsNoTracking().Where(r => r.AgencyId == agencyId && r.Status == InterfaceRuleStatus.Live && ids.Contains(r.ConnectionId))
             .Select(r => r.ConnectionId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
@@ -319,7 +359,7 @@ public sealed class GetInterfaceDeliveriesHandler(
                         InterfaceSendAgain.Refusal(c.Status, ruled.Contains(c.Id), needs),
                         needs);
                 }).ToList(),
-            leavesOut, MayListRecords: !leavesOut);
+            leavesOut, MayListRecords: !leavesOut, watch.AllHeldUpSince(by));
     }
 }
 
@@ -350,13 +390,14 @@ public sealed class GetInterfaceDeliveryRecordsPageHandler(IApplicationDbContext
 
         // A voided one too, for who may see those: a cancel message that the jail refused is about one, and a person must call about it (PR 13b).
         var visible = db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().WhereVisibleTo(access);
-        var (rows, total, page) = await states.Join(visible, s => s.RecordId, a => a.Id, (s, a) => new { State = s, a.ArrestNum })
+        var (rows, total, page) = await states.Join(visible, s => s.RecordId, a => a.Id, (s, a) => new { State = s, a.ArrestNum, a.IsDeleted })
             .OrderBy(r => r.State.DueSinceUtc ?? r.State.OutcomeUtc).ThenBy(r => r.State.Id)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
         return new InterfaceDeliveryRecordPageDto(
             rows.Select(r => new InterfaceDeliveryRecordDto(
-                r.State.RecordType, r.State.RecordId, r.ArrestNum, InterfaceMessageTypes.All.LastOrDefault(t => t.Key == r.State.MessageTypeKey)?.Name ?? r.State.MessageTypeKey,
+                r.State.RecordType, r.State.RecordId, r.ArrestNum, r.IsDeleted, InterfaceMessageTypes.All.LastOrDefault(t => t.Key == r.State.MessageTypeKey)?.Name ?? r.State.MessageTypeKey,
                 (r.State.DueSinceUtc ?? r.State.OutcomeUtc)!.Value, r.State.Tries, r.State.LastCause == InterfaceFailureCause.None ? null : r.State.LastCause,
+                r.State.LastCause == InterfaceFailureCause.None ? null : InterfaceKindLabels.Of(r.State.LastCause),
                 r.State.LastReason, r.State.NextTryUtc, r.State.SentUtc)).ToList(),
             total, page, request.PageSize);
     }

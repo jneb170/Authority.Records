@@ -78,7 +78,8 @@ public static class CourtOrderApiEndpoints
             .WithDescription("Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order "
                 + "(its type's read, the record in your reach, and the read of name records where a line names a person), or that names a "
                 + "person on an incident, its case or its arrest with a victim whose name a pseudonym keeps from you, or somebody in a wrongly named "
-                + "person's place whose name record is closed to you, has readable false and nothing of it but its id and who added it. canBeConfirmedByCaller and "
+                + "person's place whose name record is closed to you, or a set-aside of a field contact that keeps something from you, "
+                + "has readable false and nothing of it but its id (of a line, when and by whom it was added too). canBeConfirmedByCaller and "
                 + "closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do "
                 + "not say whether you hold court-order.confirm. Audited as a view of the order.");
 
@@ -126,7 +127,8 @@ public static class CourtOrderApiEndpoints
                 + "(Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it "
                 + "(suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, "
                 + "Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim "
-                + "whose name a pseudonym keeps from you, unless the order shows you what was decided on it; a sealed record is neither shown "
+                + "whose name a pseudonym keeps from you, unless the order shows you what was decided on it, and a field contact that keeps something from you "
+                + "(someone on it, their vehicle, or their details in a text or on somebody else's copy), whatever was decided on it; a sealed record is neither shown "
                 + "nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be "
                 + "declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read "
                 + "every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record "
@@ -199,23 +201,25 @@ public static class CourtOrderApiEndpoints
                 + "search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). "
                 + "reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a "
                 + "warrant, a protection order or a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by "
-                + "whom it is dealt with outside the register. A record in the scope is refused until it is taken out. It opens "
+                + "whom it is dealt with outside the register. An incident or a case (for mistaken identity an arrest too) with a victim whose name a "
+                + "pseudonym keeps from you, or a field contact that keeps something from you, is not yours to decide on: 422 "
+                + "court-order.pseudonym, whether or not the search proposes it. A record in the scope is refused until it is taken out. It opens "
                 + "a declared or confirmed scope again, as a change to the scope does.");
 
         orders.MapDelete("/{id:guid}/set-aside/{setAsideId:guid}", RemoveSetAsideAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a set-aside back, so its record is undecided again; 200 with the order")
-            .WithDescription("Needs court-order.write and the record readable by you, unless it no longer exists. expectedVersion "
-                + "(query) is the version you read.");
+            .WithDescription("Needs court-order.write and, unless the record no longer exists, a set-aside the order shows you (otherwise a 422). "
+                + "expectedVersion (query) is the version you read.");
 
         orders.MapPost("/{id:guid}/scope/complete", DeclareScopeCompleteAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Declare the scope complete; 200 with the order")
             .WithDescription("Needs court-order.write. The order is Received, has at least one line (or a warrant or protection "
                 + "order set aside as HandledByHand) and one matter, and every "
-                + "candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided), "
+                + "candidate is in the scope or set aside, those not shown to you included (422 court-order.candidates-undecided), "
                 + "and no line lacks the adviser's instruction it needs now (422 court-order.instruction). Of a ReIdentify line the basis is said (422 "
                 + "court-order.identity), the person is still on the arrest or the citation (422 court-order.person), the substitute's name record still stands (422 court-order.substitute) and every detail learned from the "
                 + "record is decided, those you cannot read included (422 court-order.rows). With no line, every "
-                + "set-aside must be one you can open (422 court-order.scope.unreadable).");
+                + "set-aside must be one the order shows you (422 court-order.scope.unreadable).");
 
         orders.MapPost("/{id:guid}/scope/reopen", ReopenScopeAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Open a scope that was declared complete or confirmed; 200 with the order");
@@ -225,7 +229,7 @@ public static class CourtOrderApiEndpoints
             .WithDescription("Needs court-order.confirm and court-order.read. scopeVersion (required) is the order's scopeVersion "
                 + "as you read it; a scope changed since is a 422 court-order.scope.stale. Refused while the order is on hold, "
                 + "for the person who declared it complete unless the agency allows the same user to confirm "
-                + "(court-order.second-person), when the scope holds a record you cannot open, in it or set aside, or decides a detail you cannot read "
+                + "(court-order.second-person), when the scope holds a record that is not shown to you, in it or set aside, or decides a detail you cannot read "
                 + "(court-order.scope.unreadable), and while a candidate or a detail entered since is undecided.");
 
         orders.MapPost("/{id:guid}/hold", HoldAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
@@ -239,7 +243,7 @@ public static class CourtOrderApiEndpoints
             .WithSummary("Propose closing the order without an effect; a second person confirms it; 200 with the order")
             .WithDescription($"Needs court-order.write. outcome is one of {List(CourtOrders.ClosingOutcomes)}. NoRecords and "
                 + "CannotIdentify need a received order with no line in its scope and every candidate set aside "
-                + "(court-order.candidates-undecided), each one you can open (court-order.scope.unreadable), none of them "
+                + "(court-order.candidates-undecided), each one the order shows you (court-order.scope.unreadable), none of them "
                 + "HandledByHand (court-order.scope); Withdrawn needs a note and nothing carried out, and a petition notice that "
                 + "never became an order is withdrawn at once.");
 
@@ -247,7 +251,7 @@ public static class CourtOrderApiEndpoints
             .WithSummary("Confirm the proposed close as read: the second person; 200 with the order")
             .WithDescription("Needs court-order.confirm and court-order.read. outcome is the proposed outcome as you read it and "
                 + "version the order's version (both required): a proposal made again since is refused. Refused for the "
-                + "proposer unless the agency allows it, when the order holds a record you cannot open, and while a candidate "
+                + "proposer unless the agency allows it, when the order holds a record that is not shown to you, and while a candidate "
                 + "entered since the proposal is undecided.");
 
         orders.MapPost("/{id:guid}/close/cancel", CancelCloseAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)

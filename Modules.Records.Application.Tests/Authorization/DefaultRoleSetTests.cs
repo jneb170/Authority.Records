@@ -154,7 +154,9 @@ public sealed class DefaultRoleSetTests
         // Cases are screened, assigned and supervised by the investigations supervisor.
         Assert.DoesNotContain(Permissions.CaseSupervise, RolePermissions.For(RoleNames.Supervisor));
         Assert.Equal(PermissionScope.Unit, RolePermissions.ScopeFor(RoleNames.InvestigationsSupervisor, Permissions.CaseSupervise));
-        Assert.Contains(RoleNames.InvestigationsSupervisor, RoleNames.CaseHolders);
+        // Who works cases, and so may be given one (1.3R, R16): administrators among them by default.
+        Assert.Equal([RoleNames.Admin, RoleNames.Supervisor, RoleNames.Officer, RoleNames.Investigator, RoleNames.InvestigationsSupervisor],
+            RolePermissions.RolesWith(Permissions.CaseWork));
     }
 
     [Fact]

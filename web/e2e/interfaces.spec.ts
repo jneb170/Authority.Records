@@ -3,10 +3,12 @@
 // matters; a dispatch connection that cannot be tested until its set-up is done, with its agreement recorded; and (PR 7) one
 // whose fields and codes are matched from a sample, tested and put live; and (PR 11) a key made for a practice connection, which
 // a program calls in with until it is revoked; and (PR 13) a simulated jail given a signing secret and (PR 14) a rule for what
-// it is sent, which an arrest's page then tells. A demo visitor holds interface.read alone (PR 10): they look and change
-// nothing. Each test makes its own connection and retires it, so a run leaves on only the ones the demo is seeded with.
+// it is sent, which an arrest's page then tells, and an arrest it was sent, in the list of what was sent. A demo visitor reads the interfaces and what was sent: they look
+// and change nothing. Each test makes its own connection and retires it, so a run leaves on only the ones the demo is seeded with.
 import { randomBytes } from 'node:crypto';
+import type { Page } from '@playwright/test';
 import { expect, test } from './test';
+import { antiforgery } from './evidenceHelpers';
 import { answer, keepsLayoutRules, matchDispatchFile, retire, setUp } from './interfaceHelpers';
 import { createArrest, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
@@ -171,6 +173,8 @@ test.describe('on a touch screen', () => {
   test('gives a simulated jail its signing secret, checks that it answers, and only then turns it on', async ({
     page,
   }) => {
+    // An arrest is sent once nobody has changed it for half a minute, and the test waits for one.
+    test.setTimeout(150_000);
     const noErrors = watchForErrors(page);
     await signInAsAdmin(page);
     const name = `Jail ${Date.now()}`;
@@ -220,6 +224,7 @@ test.describe('on a touch screen', () => {
     await answer(page, 'Turn on', `Turn on ${name}?`);
     await expect(page.getByText(`${name} is on.`)).toBeVisible();
     await expect(sending).not.toContainText('Nothing can be sent now');
+    const sent = await createBookedArrest(page);
 
     // It has no key and lacks nothing: one is only for what the jail sends back.
     const steps = page.getByRole('region', { name: 'Set-up' });
@@ -241,11 +246,59 @@ test.describe('on a touch screen', () => {
     // The arrest's own links to a name or an incident are a known debt (layout-baseline.json), and the card has no link.
     await keepsLayoutRules(page, 'where an arrest is sent', /^(?!a ")/);
 
+    // The one that was booked is in the list of what was sent, with the fields that left and not the one left out.
+    await page.goto('/app/admin/interfaces');
+    await page.getByRole('link', { name: 'What was sent' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'What was sent' })).toBeVisible();
+    await page.goto(`/app/admin/interfaces/ledger?connection=${connectionId}`);
+    const line = page.getByRole('row').filter({ hasText: sent.arrestNum });
+    await expect(async () => {
+      await page.reload();
+      await expect(line).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 70_000 });
+    await expect(line).toContainText('Sent');
+    await expect(page.getByText('Lines about court orders are left out here', { exact: false })).toBeVisible();
+    await keepsLayoutRules(page, 'what was sent');
+    await line.getByRole('rowheader').getByRole('link').click();
+    const opened = page.getByRole('dialog');
+    await expect(opened).toContainText('These fields:');
+    await expect(opened).not.toContainText('Weight');
+    // The demo's administrator may not know of court orders, so no named record is theirs to send again.
+    await expect(opened.getByRole('button', { name: 'Send again' })).toHaveCount(0);
+    await opened.getByRole('button', { name: 'Show what it said' }).click();
+    await expect(opened.getByRole('button', { name: 'Hide what it said' })).toBeVisible();
+    await expect(opened.getByRole('term').filter({ hasText: 'Last name' })).toBeVisible();
+    await keepsLayoutRules(page, 'what a message said');
+    await opened.getByRole('button', { name: 'Close the line' }).click();
+
+    await page.getByRole('button', { name: 'Print the list' }).click();
+    const print = page.getByRole('dialog', { name: 'Print the list' });
+    await print.getByLabel('Copy for').fill('City auditor');
+    await keepsLayoutRules(page, 'the print of what was sent');
+    const download = page.waitForEvent('download');
+    await print.getByRole('button', { name: 'Print (PDF)' }).click();
+    expect((await download).suggestedFilename()).toMatch(/^Interface-ledger-P-.*\.pdf$/);
+    await print.getByRole('button', { name: 'Close' }).click();
+
     await page.goto(`/app/admin/interfaces/connections/${connectionId}`);
     await retire(page, name);
     noErrors();
   });
 });
+
+/** An arrest with a charge, of a person who was taken to the county's jail: one the rule is for. */
+async function createBookedArrest(page: Page): Promise<{ id: string; arrestNum: string }> {
+  const charges = (await (await page.request.get('/api/v1/charges')).json()) as { id: string }[];
+  const jails = (await (await page.request.get('/api/v1/picklists/BookingFacility')).json()) as { id: string }[];
+  const arrest = await createArrest(page, { chargeIds: [charges[0]?.id] });
+  const saved = await page.request.put(`/api/v1/arrests/${arrest.id}/custody`, {
+    headers: await antiforgery(page),
+    data: { answer: 'Jail', facilityId: jails[0]?.id },
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const read = (await (await page.request.get(`/api/v1/arrests/${arrest.id}`)).json()) as { arrestNum: string };
+  return { id: arrest.id, arrestNum: read.arrestNum };
+}
 
 test('shows a demo visitor how the connections do, and lets them change nothing', async ({ page }) => {
   const noErrors = watchForErrors(page);
@@ -258,5 +311,8 @@ test('shows a demo visitor how the connections do, and lets them change nothing'
   for (const act of ['Turn on', 'Pause', 'Retire', 'Rename']) {
     await expect(page.getByRole('button', { name: act })).toHaveCount(0);
   }
+  // They see what was sent, as an auditor does.
+  await page.goto('/app/admin/interfaces/ledger');
+  await expect(page.getByRole('grid', { name: /^What was sent and held back/ })).toBeVisible();
   noErrors();
 });

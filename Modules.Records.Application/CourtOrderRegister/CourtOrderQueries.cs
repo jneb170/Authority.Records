@@ -102,7 +102,7 @@ public sealed record CourtOrderScopeLineDto(
 
 /// <summary>A candidate set aside: the record is not covered by the order (D8).</summary>
 /// <param name="Readable">
-/// False when the caller cannot open the record: counted, and nothing of it shown but its id, not even when or by whom,
+/// False when the caller cannot open the record, or it is a field contact that keeps something of a victim from them: counted, and nothing of it shown but its id, not even when or by whom,
 /// since set-asides made together share both and would give its reason and note away. Listed after the readable ones.
 /// </param>
 /// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact.</param>
@@ -123,7 +123,7 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 
 /// <param name="Authority">The law the order rests on: the kind's, or the one the clerk typed for a generic kind.</param>
 /// <param name="ScopeVersion">Sent back when confirming, so the confirmation names the scope that was read (D32).</param>
-/// <param name="SetAsides">The candidates set aside (D8); one the caller cannot open is counted, nothing of it shown.</param>
+/// <param name="SetAsides">The candidates set aside (D8); one not shown to the caller is counted, nothing of it shown.</param>
 /// <param name="UndecidedCandidates">
 /// While the scope waits for confirmation, or a close as no records or cannot identify waits for it: how many records
 /// the candidate search finds now that are neither in the scope nor set aside, those the caller cannot open included
@@ -224,8 +224,8 @@ public sealed record GetCourtOrderCandidatesQuery(Guid Id) : IRequest<CourtOrder
 /// Each is decided by a set-aside (<c>HandledByHand</c> where the order reaches it and the agency deals with it outside the
 /// register); those handled by hand the certificate lists as not covered.
 /// </param>
-/// <param name="UndecidedCount">Candidates and other records neither in the scope nor set aside, those the caller cannot open included: the scope cannot be declared complete, nor the order closed as no records or cannot identify, while it is above nought.</param>
-/// <param name="HiddenCount">Candidates and other records the caller cannot open: they need someone who can.</param>
+/// <param name="UndecidedCount">Candidates and other records neither in the scope nor set aside, those not shown to the caller included: the scope cannot be declared complete, nor the order closed as no records or cannot identify, while it is above nought.</param>
+/// <param name="HiddenCount">Candidates and other records not shown to the caller: they cannot open the record or read name records, or something of a protected victim on it is kept from them. They need someone it is shown to.</param>
 /// <param name="HiddenUndecidedCount">Of those, the ones still undecided.</param>
 public sealed record CourtOrderCandidatesDto(
     Guid OrderId,
@@ -414,7 +414,7 @@ public sealed class GetCourtOrderHandler(
         var callerId = tenant.GetUserId();
         var access = db.Access;
         var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
-        var readableSetAsides = await CourtOrderRules.ReadableSetAsidesAsync(db, access, order, cancellationToken);
+        var readableSetAsides = await CourtOrderRules.ReadableSetAsidesAsync(db, currentUser, access, order, cancellationToken);
         var allReadable = readable.Count == order.ScopeLines.Count && readableSetAsides.Count == order.SetAsides.Count;
         var hidesDetail = order.Status == CourtOrders.Scoped && allReadable
             && await CourtOrderLineRowReading.HidesAnyAsync(db, currentUser, access, order, cancellationToken);
@@ -513,12 +513,13 @@ public sealed class GetCourtOrderCandidatesHandler(
         // (their name, their date of birth, the reports they are on), which a reader without name.read is never shown.
         // Without it every candidate is counted (D8), and so, too, the record of a line that names a person, which the
         // order page hides from such a reader. A report with a victim whose name is kept from the caller is counted as well, unless the order
-        // page shows them what was decided on it: that a hidden line is on it, or that none is, is not told here either.
+        // page shows them what was decided on it: that a hidden line is on it, or that none is, is not told here either. A field contact that keeps
+        // something of a victim from the caller is counted whatever was decided, since the page hides its set-aside too: its row says who is on it, and as what.
         var withheld = await CourtOrderInvolvements.WithheldAsync(
             db, currentUser, access, found.Candidates.Select(c => (c.RecordType, c.RecordId)), CourtOrderRules.WithholdsArrests(order), cancellationToken);
         bool IsDecisionShown(CourtOrderCandidate c) =>
             order.ScopeLines.Any(l => l.RecordType == c.RecordType && l.RecordId == c.RecordId && l.PersonNameId is null)
-            || order.SetAsides.Any(a => a.RecordType == c.RecordType && a.RecordId == c.RecordId);
+            || (c.RecordType != CourtOrders.FieldContactRecord && order.SetAsides.Any(a => a.RecordType == c.RecordType && a.RecordId == c.RecordId));
         bool Shown(CourtOrderCandidate c) => access.CanReadNames && readable.Contains((c.RecordType, c.RecordId))
                                              && (!withheld.Contains(c.RecordId) || IsDecisionShown(c));
         var shownAll = found.Candidates.Where(Shown).ToList();

@@ -34,16 +34,6 @@ public static class RoleOrder
         Keys(value).Where(k => !roles.HasRole(agencyId, k)).ToList();
 
     /// <summary>
-    /// The order without the custom roles this agency does not have, for a file from another agency; null where that leaves
-    /// nothing.
-    /// </summary>
-    public static string? KnownHere(string value, IAgencyRolePermissions roles, Guid agencyId)
-    {
-        var known = Keys(value).Where(k => !AgencyRoleNames.IsCustomKey(k) || roles.HasRole(agencyId, k)).ToList();
-        return known.Count == 0 ? null : Write(known);
-    }
-
-    /// <summary>
     /// The agency's active roles, highest-ranked first: those <paramref name="order"/> names, in its order, then the rest in the
     /// order of <paramref name="active"/> (the default roles as the code lists them, then the custom ones as they were created).
     /// A retired role it names is not active, so it is not here.

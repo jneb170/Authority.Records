@@ -320,7 +320,7 @@ public sealed class ReadToDecideCoverageTests
                 + "vehicle without its numbers and the terms replaced in text (the owner's ruling of 23 December 2026, 1.17); and the plates and VINs of any "
                 + "vehicle on a report, which its release copies withhold (the ruling of 24 December 2026, 1.19); none is shown."),
             ["Printing/Reports/PrintCaseReportCommand.cs"] = (1, "A case found by its incident's number; the printed number comes from the case's own query."),
-            ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (5,
+            ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (6,
                 "An arrestee's name and birth date, to tell a protected victim from a namesake: the pseudonym replaces the name. An "
                 + "incident's location id, to tell a victim's home, which is withheld."),
             ["Reports/Outputs/ExportJuveniles.cs"] = (6, "NIBRS ages, birth dates and victims' ages: the juvenile and child ids whose rows are withheld or marked."),
@@ -341,7 +341,7 @@ public sealed class ReadToDecideCoverageTests
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
             ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (8, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name; and the field contacts linked to an incident or to its arrests or citations, whose versions move with its pseudonyms."),
             ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = (5, "Ids only (pseudonyms in force, their involvements' names, merge links): which name records a name search leaves out (1.14, D12), and which pseudonyms withhold a protected name's files (1.8, D12 b)."),
-            ["Release/Pseudonyms/ScreenPseudonyms.PlaceNames.cs"] = (11, "Merge links, where the protected people's addresses and records are (ids of locations), and their names: which locations a search by a place's name leaves out (1.12 PR 4), and whether the audit row keeps what a holder typed."),
+            ["Release/Pseudonyms/ScreenPseudonyms.PlaceNames.cs"] = (17, "Merge links, where the protected people's addresses and records are (ids of locations), and their names: which of a place's names are left out of a screen, a list and a search, and what of its other words is replaced (1.12), and whether the audit row keeps what a holder typed. And where a person on a report or a field contact lives, with that place's name: the same for the copy of their address, which the caller is shown."),
             ["Release/Pseudonyms/VictimPseudonymRequests.cs"] = (1, "The victim's true names and aliases: a pseudonym that would reveal them is refused; and whether the name is an organization, which holds none."),
             ["Release/Requests/ReleaseRequestCommands.cs"] = (1, "Whether issued copies withheld under a ruling, and how much: the close is decided or refused."),
             ["Release/Requests/ReleaseRequestQueries.cs"] = (1, "Whether an issued copy withholds under an exception that needs a ruling: a warning."),

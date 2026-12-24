@@ -59,7 +59,28 @@ internal static class DailyActivityPseudonyms
         };
     }
 
-    public static async Task<DailyActivityDto> ApplyAsync(IApplicationDbContext db, DailyActivityDto report, CancellationToken cancellationToken)
+    /// <summary>The report as a file gives it: the pseudonyms of each row's own record, then the places as this caller is shown them (roadmap 1.12).</summary>
+    public static async Task<DailyActivityDto> ApplyAsync(
+        IApplicationDbContext db, ICurrentUserContext user, DailyActivityDto recorded, CancellationToken cancellationToken)
+    {
+        var report = await ApplyAsync(db, recorded, cancellationToken);
+        if (recorded.Incidents is not { Count: > 0 } incidents)
+            return report;
+        var incidentIds = incidents.Where(i => i.Address is not null).Select(i => i.IncidentId).ToList();
+        var placeOf = await db.Incidents.AsNoTracking().ReadToDecide(db.Access)
+            .Where(i => incidentIds.Contains(i.Id))
+            .Select(i => new { i.Id, i.LocationId })
+            .ToDictionaryAsync(i => i.Id, i => i.LocationId, cancellationToken);
+        var place = await ScreenPseudonyms.ForPlaceCellsAsync(db, user, placeOf.Values, cancellationToken);
+        return report with
+        {
+            Incidents = report.Incidents!.Zip(incidents, (i, asRecorded) => asRecorded.Address is { } text
+                ? i with { Address = place(placeOf.GetValueOrDefault(i.IncidentId), text, i.Address) }
+                : i).ToList(),
+        };
+    }
+
+    private static async Task<DailyActivityDto> ApplyAsync(IApplicationDbContext db, DailyActivityDto report, CancellationToken cancellationToken)
     {
         var arrests = report.Arrests ?? [];
         var citations = report.Citations ?? [];

@@ -10,6 +10,7 @@ using Modules.Records.Application.Cases.Commands.FileCase;
 using Modules.Records.Application.Cases.Commands.StartCaseFiling;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
@@ -380,5 +381,33 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
         // By the person it named, where the order is about the name and not the arrest.
         var ofPerson = await OrderAsync((CourtOrders.NameRecord, other.NameId));
         Assert.Equal($"Message {aboutAnother.MessageId:D}", Assert.Single((await CopiesAsync(ofPerson)).Copies).Reference);
+    }
+
+    /// <summary>Roadmap 1G.0 PR 14b: the print of that ledger names the record on paper, though its subject in the output log is the agency.</summary>
+    [Fact]
+    public async Task A_print_of_what_was_sent_to_other_systems_is_a_copy_of_each_record_it_names_and_of_no_other()
+    {
+        var r = await ArrestAsync();
+        var other = await ArrestAsync("AR-26-OTHER", "Bystander", "Ollie", new DateTime(1971, 2, 3));
+        var connection = InterfaceConnection.Create(JurisdictionId, AgencyA, "loopback", "Jail booking", UserA, DateTime.UtcNow);
+        var county = new InterfaceLedgerDestination("Example County Sheriff", "TX0570000", InterfaceDestinationKind.Jail);
+        await using (var db = CreateDb())
+        {
+            db.InterfaceConnections.Add(connection);
+            db.InterfaceLedgerEntries.AddRange(new[] { r.ArrestId, other.ArrestId }.Select((id, i) => InterfaceLedgerEntry.Withheld(connection, county, "arrest-for-booking", 1,
+                RestrictableRecordTypes.Arrest, id, 4, "TX-1", [i == 0 ? InterfaceWithheldReason.NotApproved : InterfaceWithheldReason.AgeNotKnown], DateTime.UtcNow)));
+            await db.SaveChangesAsync();
+        }
+        await Send(new PrintInterfaceLedgerCommand(Recipient: "County auditor"));
+        await Send(new PrintInterfaceLedgerCommand(Reason: InterfaceWithheldReason.AgeNotKnown, Recipient: "Someone else"));
+
+        var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var copy = Assert.Single((await CopiesAsync(orderId)).Copies);
+        Assert.Equal((CourtOrders.PrintedListCopy, "County auditor", (Guid?)UserA), (copy.Kind, copy.Recipient, copy.ByUserId));
+        Assert.Equal([await LineOfAsync(orderId, r.ArrestId)], copy.LineIds);
+
+        // A paper that names one record alone, which the trail keeps on the row itself.
+        var ofOther = await OrderAsync((CourtOrders.ArrestRecord, other.ArrestId));
+        Assert.Equal(["County auditor", "Someone else"], (await CopiesAsync(ofOther)).Copies.Select(c => c.Recipient).Order());
     }
 }

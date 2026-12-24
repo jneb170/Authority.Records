@@ -65,6 +65,12 @@ describe('location form', () => {
     }
   });
 
+  it('takes back a text shown with a name withheld, whose mark is longer than the name', () => {
+    const shown = { ...locationValues(stored), comments: `[Withheld]${'x'.repeat(500)}` };
+    expect(locationFormSchema.safeParse(shown).success).toBe(true);
+    expect(locationFormSchema.safeParse({ ...shown, comments: `${shown.comments}x` }).success).toBe(false);
+  });
+
   it('round-trips a stored location: what the user did not touch goes back as loaded', () => {
     const body = toLocationRequest(locationValues(stored), stored, () => false);
     expect(body).toEqual({

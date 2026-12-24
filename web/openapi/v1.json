@@ -16196,6 +16196,24 @@
       },
       "ExportedRole": {
         "properties": {
+          "basedOn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "permissions": {
             "items": {
               "type": "string"
@@ -16203,6 +16221,12 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "retired": {
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "role": {
@@ -19412,7 +19436,19 @@
       },
       "ImportRow": {
         "properties": {
+          "currentNames": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "currentValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incomingNames": {
             "type": [
               "null",
               "string"
@@ -22188,6 +22224,13 @@
       },
       "InterfaceDeliveriesDto": {
         "properties": {
+          "allHeldUpSinceUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "connections": {
             "items": {
               "$ref": "#/components/schemas/InterfaceDeliveryDto"
@@ -22204,7 +22247,8 @@
         "required": [
           "connections",
           "courtOrdersLeftOut",
-          "mayListRecords"
+          "mayListRecords",
+          "allHeldUpSinceUtc"
         ],
         "type": "object"
       },
@@ -22293,6 +22337,12 @@
               }
             ]
           },
+          "causeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "messageType": {
             "type": "string"
           },
@@ -22319,6 +22369,9 @@
           "recordType": {
             "type": "string"
           },
+          "recordVoided": {
+            "type": "boolean"
+          },
           "sentUtc": {
             "format": "date-time",
             "type": [
@@ -22339,10 +22392,12 @@
           "recordType",
           "recordId",
           "recordNumber",
+          "recordVoided",
           "messageType",
           "sinceUtc",
           "tries",
           "cause",
+          "causeLabel",
           "reason",
           "nextTryUtc",
           "sentUtc"
@@ -22719,6 +22774,9 @@
           "recordType": {
             "type": "string"
           },
+          "recordVoided": {
+            "type": "boolean"
+          },
           "releaseTable": {
             "type": [
               "null",
@@ -22744,6 +22802,7 @@
           "recordId",
           "recordNumber",
           "recordNotShown",
+          "recordVoided",
           "reasons",
           "changes",
           "fields",
@@ -22780,6 +22839,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "tellsOfCourtOrders": {
+            "type": "boolean"
+          },
           "totalCount": {
             "format": "int32",
             "type": "integer"
@@ -22790,7 +22852,8 @@
           "totalCount",
           "pageNumber",
           "pageSize",
-          "courtOrdersLeftOut"
+          "courtOrdersLeftOut",
+          "tellsOfCourtOrders"
         ],
         "type": "object"
       },
@@ -36729,6 +36792,73 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "PrintLedgerRequest": {
+        "properties": {
+          "connectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "from": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceLedgerOutcome"
+              }
+            ]
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceWithheldReason"
+              }
+            ]
+          },
+          "recipient": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentBefore": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "to": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "connectionId",
+          "outcome",
+          "reason",
+          "from",
+          "to",
+          "sentBefore",
+          "recipient"
+        ],
         "type": "object"
       },
       "PrintReportRequest": {
@@ -63660,7 +63790,7 @@
     },
     "/api/v1/configuration/export": {
       "get": {
-        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the roles the agency changed from their defaults. sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
+        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the default roles the agency changed and every role it made for itself (name, description, basedOn, and retired where it is). sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
         "responses": {
           "200": {
             "content": {
@@ -63712,7 +63842,7 @@
     },
     "/api/v1/configuration/import/preview": {
       "post": {
-        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock is placed, lifted or removed, and when the role order loses roles the file's agency made for itself. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
+        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a default role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock is placed, lifted or removed, and when a setting that names roles loses some the file's agency made for itself. A role the file's agency made for itself is this agency's own role of the same name, or a new one (Add); one of this agency's own that the file leaves out has no row, and none is ever retired, reinstated or deleted. Settings of the file that name such a role name this agency's, and currentNames and incomingNames give those settings' roles by name. A reason also says what restricted access a role or the organization scope would open: importing the preview confirms it. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -63858,7 +63988,7 @@
         ]
       },
       "put": {
-        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is; for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. The change is audited with the old and new value. Taking OrganizationScope back to AgencyWide while a role holds restricted access, or a module limited to units, at unit or division scope is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
+        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is; for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. A setting that names roles (LockTakeoverRoles, PublicOutputPreparerRoles) takes any active role of the agency, by key or by its name, and stores the key. The change is audited with the old and new value. Taking OrganizationScope back to AgencyWide while a role holds restricted access, or a module limited to units, at unit or division scope is refused (422 confirmation-required; permissions names what it opens and opens describes each) until it is sent again with confirmRestrictedAccess true.",
         "parameters": [
           {
             "in": "path",
@@ -63994,7 +64124,7 @@
     },
     "/api/v1/court-orders/{id}": {
       "get": {
-        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person), or that names a person on an incident, its case or its arrest with a victim whose name a pseudonym keeps from you, or somebody in a wrongly named person's place whose name record is closed to you, has readable false and nothing of it but its id and who added it. canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. Audited as a view of the order.",
+        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person), or that names a person on an incident, its case or its arrest with a victim whose name a pseudonym keeps from you, or somebody in a wrongly named person's place whose name record is closed to you, or a set-aside of a field contact that keeps something from you, has readable false and nothing of it but its id (of a line, when and by whom it was added too). canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. Audited as a view of the order.",
         "operationId": "api.v1.court-orders.get",
         "parameters": [
           {
@@ -64070,7 +64200,7 @@
     },
     "/api/v1/court-orders/{id}/candidates": {
       "get": {
-        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role. Deleted records are proposed too. Beside them, otherRecords lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, or by the name recorded on the contact), which no scope line can carry: each is shown to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order reaches it and the agency deals with it outside the register). Each candidate has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, unless the order shows you what was decided on it; a sealed record is neither shown nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote. Audited as a view of the order; the records are not named in the trail.",
+        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role. Deleted records are proposed too. Beside them, otherRecords lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, or by the name recorded on the contact), which no scope line can carry: each is shown to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order reaches it and the agency deals with it outside the register). Each candidate has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, unless the order shows you what was decided on it, and a field contact that keeps something from you (someone on it, their vehicle, or their details in a text or on somebody else's copy), whatever was decided on it; a sealed record is neither shown nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote. Audited as a view of the order; the records are not named in the trail.",
         "parameters": [
           {
             "in": "path",
@@ -64102,7 +64232,7 @@
     },
     "/api/v1/court-orders/{id}/close": {
       "post": {
-        "description": "Needs court-order.write. outcome is one of NoRecords, CannotIdentify, Withdrawn. NoRecords and CannotIdentify need a received order with no line in its scope and every candidate set aside (court-order.candidates-undecided), each one you can open (court-order.scope.unreadable), none of them HandledByHand (court-order.scope); Withdrawn needs a note and nothing carried out, and a petition notice that never became an order is withdrawn at once.",
+        "description": "Needs court-order.write. outcome is one of NoRecords, CannotIdentify, Withdrawn. NoRecords and CannotIdentify need a received order with no line in its scope and every candidate set aside (court-order.candidates-undecided), each one the order shows you (court-order.scope.unreadable), none of them HandledByHand (court-order.scope); Withdrawn needs a note and nothing carried out, and a petition notice that never became an order is withdrawn at once.",
         "parameters": [
           {
             "in": "path",
@@ -64197,7 +64327,7 @@
     },
     "/api/v1/court-orders/{id}/close/confirm": {
       "post": {
-        "description": "Needs court-order.confirm and court-order.read. outcome is the proposed outcome as you read it and version the order's version (both required): a proposal made again since is refused. Refused for the proposer unless the agency allows it, when the order holds a record you cannot open, and while a candidate entered since the proposal is undecided.",
+        "description": "Needs court-order.confirm and court-order.read. outcome is the proposed outcome as you read it and version the order's version (both required): a proposal made again since is refused. Refused for the proposer unless the agency allows it, when the order holds a record that is not shown to you, and while a candidate entered since the proposal is undecided.",
         "parameters": [
           {
             "in": "path",
@@ -64242,7 +64372,7 @@
     },
     "/api/v1/court-orders/{id}/confirm": {
       "post": {
-        "description": "Needs court-order.confirm and court-order.read. scopeVersion (required) is the order's scopeVersion as you read it; a scope changed since is a 422 court-order.scope.stale. Refused while the order is on hold, for the person who declared it complete unless the agency allows the same user to confirm (court-order.second-person), when the scope holds a record you cannot open, in it or set aside, or decides a detail you cannot read (court-order.scope.unreadable), and while a candidate or a detail entered since is undecided.",
+        "description": "Needs court-order.confirm and court-order.read. scopeVersion (required) is the order's scopeVersion as you read it; a scope changed since is a 422 court-order.scope.stale. Refused while the order is on hold, for the person who declared it complete unless the agency allows the same user to confirm (court-order.second-person), when the scope holds a record that is not shown to you, in it or set aside, or decides a detail you cannot read (court-order.scope.unreadable), and while a candidate or a detail entered since is undecided.",
         "parameters": [
           {
             "in": "path",
@@ -64608,7 +64738,7 @@
     },
     "/api/v1/court-orders/{id}/scope/complete": {
       "post": {
-        "description": "Needs court-order.write. The order is Received, has at least one line (or a warrant or protection order set aside as HandledByHand) and one matter, and every candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided), and no line lacks the adviser's instruction it needs now (422 court-order.instruction). Of a ReIdentify line the basis is said (422 court-order.identity), the person is still on the arrest or the citation (422 court-order.person), the substitute's name record still stands (422 court-order.substitute) and every detail learned from the record is decided, those you cannot read included (422 court-order.rows). With no line, every set-aside must be one you can open (422 court-order.scope.unreadable).",
+        "description": "Needs court-order.write. The order is Received, has at least one line (or a warrant or protection order set aside as HandledByHand) and one matter, and every candidate is in the scope or set aside, those not shown to you included (422 court-order.candidates-undecided), and no line lacks the adviser's instruction it needs now (422 court-order.instruction). Of a ReIdentify line the basis is said (422 court-order.identity), the person is still on the arrest or the citation (422 court-order.person), the substitute's name record still stands (422 court-order.substitute) and every detail learned from the record is decided, those you cannot read included (422 court-order.rows). With no line, every set-aside must be one the order shows you (422 court-order.scope.unreadable).",
         "parameters": [
           {
             "in": "path",
@@ -64906,7 +65036,7 @@
     },
     "/api/v1/court-orders/{id}/set-aside": {
       "post": {
-        "description": "Needs court-order.write. records are up to 500 candidates or other records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a warrant, a protection order or a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by whom it is dealt with outside the register. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
+        "description": "Needs court-order.write. records are up to 500 candidates or other records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a warrant, a protection order or a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by whom it is dealt with outside the register. An incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, or a field contact that keeps something from you, is not yours to decide on: 422 court-order.pseudonym, whether or not the search proposes it. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
         "parameters": [
           {
             "in": "path",
@@ -64951,7 +65081,7 @@
     },
     "/api/v1/court-orders/{id}/set-aside/{setAsideId}": {
       "delete": {
-        "description": "Needs court-order.write and the record readable by you, unless it no longer exists. expectedVersion (query) is the version you read.",
+        "description": "Needs court-order.write and, unless the record no longer exists, a set-aside the order shows you (otherwise a 422). expectedVersion (query) is the version you read.",
         "parameters": [
           {
             "in": "path",
@@ -74826,7 +74956,7 @@
     },
     "/api/v1/interfaces/deliveries": {
       "get": {
-        "description": "Needs interface.read. Every connection that sends records by a rule, a retired one never: problem while its other system is not answering or refuses us (its records wait, and one goes out at nextTryUtc), for the agency's days in the alert after the last try, how many records wait, how many are late though nothing holds them up, and how many could not be sent, by cause. Counts only. waiting, and a problem's failuresInRow and nextTryUtc, are null when the caller is not told: courtOrdersLeftOut says that they do not both carry court orders out and read the register, and that the monitor does not tell them everything of records that an order may hold. mayListRecords says whether they may ask for the records themselves, and with interface.replay send a record or a period again. sendAgainRefusal says why nothing can be sent again on a connection now, and is null when it can.",
+        "description": "Needs interface.read. Every connection that sends records by a rule, a retired one never: problem while its other system is not answering or refuses us (its records wait, and one goes out at nextTryUtc), for the agency's days in the alert after the last try, how many records wait, how many are late though nothing holds them up, and how many could not be sent, by cause. Counts only. waiting, and a problem's failuresInRow and nextTryUtc, are null when the caller is not told: courtOrdersLeftOut says that they do not both carry court orders out and read the register, and that the monitor does not tell them everything of records that an order may hold. mayListRecords says whether they may ask for the records themselves, and with interface.replay send a record or a period again. sendAgainRefusal says why nothing can be sent again on a connection now, and is null when it can. allHeldUpSinceUtc says since when nothing is sent to any system, because the check of the records after a restore has not ended well; null when it does not hold sending up.",
         "parameters": [
           {
             "in": "query",
@@ -74881,7 +75011,7 @@
     },
     "/api/v1/interfaces/ledger": {
       "get": {
-        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register: for them a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back.",
+        "description": "Needs interface.audit. One line per record sent or held back: to whom, when, which message and, for one held back, why. Never what a record says. outcome is Sent once the other system said that it has it, NotConfirmed while it has not (it may), Refused or Withheld; sentBefore=true keeps the records held back after something of them went. recordId and recordNumber only while the caller may see the record; recordNotShown says they may not, or that it is sealed; recordVoided that it was voided and has no page. from and to are days of the agency's calendar. courtOrdersLeftOut says that some or all lines about court orders are not among them, because the caller does not both carry orders out and read the register: for them a record that is not on the list may be waiting, may have failed, may be one no rule sends, or may be held back. tellsOfCourtOrders says that the caller reads the register, so a line can give a court order as its reason: both can be true, for who reads the register and carries no order out.",
         "parameters": [
           {
             "in": "query",
@@ -74968,6 +75098,53 @@
           }
         },
         "summary": "What was sent to other systems and what was held back, newest first",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/ledger/print": {
+      "post": {
+        "description": "Needs interface.audit. Every line of GET /interfaces/ledger for the same choices, as the caller is shown them, with the names of the fields that left and never what they said. recipient (up to 120 characters) is who the copy is for: printed and logged. The output log says that it was printed, not how many lines or which were asked for. 422 interface.ledger.too-many above 2000 lines, or the agency's ExportMaxRows if that is fewer.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintLedgerRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "Print what was sent to other systems and what was held back",
         "tags": [
           "Interfaces"
         ]

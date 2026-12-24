@@ -58,7 +58,9 @@ internal static partial class LocationFilters
     public static Expression<Func<LocationReadModel, bool>> FirstName(string typed, PlaceNameScreen screen)
     {
         var text = SearchText.Lower(typed.Trim());
-        return screen.ByName(l => l.CommonPlaceName != null && l.CommonPlaceName.ToLower().Contains(text));
+        return screen.ByFirstName(
+            l => l.CommonPlaceName != null && l.CommonPlaceName.ToLower().Contains(text),
+            shownFirst => SearchText.Lower(shownFirst).Contains(text, StringComparison.Ordinal));
     }
 
     /// <summary>The text in any of the place's names, whatever their punctuation and accents.</summary>
@@ -67,11 +69,8 @@ internal static partial class LocationFilters
         var first = FirstName(typed, screen);
         if (LocationMatchKeyBuilder.Text(typed) is not { } key)
             return first;
-        return SearchPredicates.Any(
-        [
-            first,
-            screen.ByName(l => db.LocationPlaceNames.Any(n => n.LocationId == l.Id && n.NameKey != null && n.NameKey.Contains(key))),
-        ]);
+        var names = screen.Names(db).Where(n => n.NameKey != null && n.NameKey.Contains(key));
+        return SearchPredicates.Any([first, l => names.Any(n => n.LocationId == l.Id)]);
     }
 
     /// <summary>

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -24,7 +25,7 @@ internal static class ReportPersonRules
             return null;
 
         var location = await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Id == locationId, cancellationToken);
-        return LocationAddressText.Format(location);
+        return LocationAddressText.Format(location, PlaceWords.AsRecorded);
     }
 
     /// <summary>

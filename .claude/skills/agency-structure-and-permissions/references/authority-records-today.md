@@ -430,11 +430,11 @@ every records query, their own theme, density, shortcuts, starting screen and li
 role name in a component or handler: case handlers ask `HasPermission(Permissions.CaseSupervise)`.
 
 Role names remain where a role, not a permission, is the subject: assigning users, the
-`LockTakeoverRoles` setting, `RoleNames.CaseHolders` (who can be made primary investigator), and the
-Super checks that choose the tenant context. Each is still bounded by the agency's roles: the takeover
-setting can only be saved with roles that hold `records.write` in the agency and the "Take over lock"
-button also needs the record's write permission; a case holder role offers its members as assignees
-only while it holds `case.work` in the agency.
+`LockTakeoverRoles` and `PublicOutputPreparerRoles` settings, and the Super checks that choose the tenant
+context. A setting names any active role of the agency, its own included, by key, shown by name (1.3R PR 3b),
+and is still bounded by the agency's roles: the takeover setting can only be saved with roles that hold
+`records.write` in the agency and the "Take over lock" button also needs the record's write permission.
+Who can be made primary investigator is no role name: anyone active in the agency who holds `case.work` there.
 
 **Aggregate policies (lifecycle, not identity).** `DefaultAuthorizationPolicy<T>` and its
 per-aggregate subclasses check lock ownership and record status. `IModificationContext`

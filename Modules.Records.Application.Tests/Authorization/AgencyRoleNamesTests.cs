@@ -178,7 +178,9 @@ public sealed class AgencyRoleNamesTests
     [InlineData(" A ")]
     [InlineData("Reserve \"officer\"")]
     [InlineData("Reserve\u202Eofficer")]
-    public void A_name_is_two_to_sixty_characters_trimmed_with_no_quote_nor_control_character(string? name)
+    [InlineData("none")] // what a setting that lists roles reads as no role, and as a key (1.3R, R16)
+    [InlineData("custom-abcdef123456")]
+    public void A_name_is_two_to_sixty_characters_trimmed_with_no_quote_nor_control_character_and_reads_as_no_other_thing(string? name)
         => Assert.NotNull(AgencyRoleNames.NameRefusal(name, key: null, []));
 
     [Fact]
