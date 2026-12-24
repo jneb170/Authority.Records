@@ -108,7 +108,8 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
         Assert.True(connectors[2].CanGoLive); // the agency uploads its own file: nothing reaches another system (D3)
         Assert.False(connectors[3].CanGoLive); // a real system, while the host allows no real traffic (D5)
         Assert.False(connectors[4].CanGoLive);
-        Assert.Equal([true, false, false, true, false, false], connectors.Select(c => c.TakesKeys)); // whose set-up has a step for a key
+        Assert.Equal([true, false, false, true, true, true], connectors.Select(c => c.TakesKeys)); // whose set-up has a step for a key
+        Assert.Equal([true, false, false, true, false, false], connectors.Select(c => c.NeedsKey)); // and whose cannot do without one (PR 13b)
         Assert.Equal([false, false, false, false, true, true], connectors.Select(c => c.SignsRequests)); // and whose has one for a signing secret
 
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));

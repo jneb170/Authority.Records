@@ -94,6 +94,38 @@ public sealed class InterfaceSendStateConfiguration : IEntityTypeConfiguration<I
 }
 
 /// <summary>
+/// What another system says of a record it was sent (roadmap 1G.0 PR 13b, D24): one row per connection, record and kind (unique), read with its record. It names
+/// the record by type and id and no foreign key, as the send state does.
+/// </summary>
+public sealed class InterfaceOutsideReferenceConfiguration : IEntityTypeConfiguration<InterfaceOutsideReference>
+{
+    public void Configure(EntityTypeBuilder<InterfaceOutsideReference> builder)
+    {
+        builder.ToTable("InterfaceOutsideReferences");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.Property(x => x.RecordType).HasMaxLength(InterfaceOutsideReference.RecordTypeMaxLength).IsRequired();
+        builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(InterfaceOutsideReference.KindMaxLength).IsRequired();
+        builder.Property(x => x.Value).HasMaxLength(InterfaceOutsideReference.ValueMaxLength).IsRequired();
+
+        builder.HasOne<InterfaceConnection>()
+               .WithMany()
+               .HasForeignKey(x => x.ConnectionId)
+               .OnDelete(DeleteBehavior.Restrict);
+
+        // The record first: its page reads all that is said of it, and an order that removes it finds its rows by it (3.3).
+        builder.HasIndex(x => new { x.RecordId, x.ConnectionId, x.Kind })
+               .IsUnique()
+               .HasDatabaseName("IX_InterfaceOutsideReferences_Record_Connection_Kind");
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+    }
+}
+
+/// <summary>
 /// Whether each connection's other system answers (roadmap 1G.0 PR 12b, D27): one row per connection, made by its first failure. Its own count of
 /// changes decides between two tries that end at once.
 /// </summary>

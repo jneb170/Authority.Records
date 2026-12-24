@@ -2525,6 +2525,30 @@
         },
         "type": "object"
       },
+      "ArrestOutsideReferenceDto": {
+        "properties": {
+          "asOfUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InterfaceReferenceKind"
+          },
+          "source": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "kind",
+          "value",
+          "asOfUtc"
+        ],
+        "type": "object"
+      },
       "ArrestReadinessDto": {
         "properties": {
           "isComplete": {
@@ -2933,6 +2957,12 @@
               "string"
             ]
           },
+          "saidByOthers": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestOutsideReferenceDto"
+            },
+            "type": "array"
+          },
           "sameNumber": {
             "items": {
               "$ref": "#/components/schemas/ArrestSameNumberDto"
@@ -2967,7 +2997,8 @@
           "version",
           "labels",
           "sameNumber",
-          "missingDueOn"
+          "missingDueOn",
+          "saidByOthers"
         ],
         "type": "object"
       },
@@ -21470,6 +21501,9 @@
           "needsAgreement": {
             "type": "boolean"
           },
+          "needsKey": {
+            "type": "boolean"
+          },
           "reachesRealSystem": {
             "type": "boolean"
           },
@@ -21509,6 +21543,7 @@
           "carries",
           "mapped",
           "takesKeys",
+          "needsKey",
           "signsRequests"
         ],
         "type": "object"
@@ -23429,6 +23464,12 @@
           "label"
         ],
         "type": "object"
+      },
+      "InterfaceReferenceKind": {
+        "enum": [
+          "BookingNumber",
+          "CustodyStatus"
+        ]
       },
       "InterfaceReportField": {
         "enum": [
@@ -57807,7 +57848,7 @@
     },
     "/api/v1/arrests/{id}/tracking": {
       "get": {
-        "description": "labels holds the agency's state's names for them. chargeNumbers is null without charge.read. sameNumber lists other arrests you may see with the same state tracking number: one arrest has one, so it is worth a look.",
+        "description": "labels holds the agency's state's names for them. chargeNumbers is null without charge.read. sameNumber lists other arrests you may see with the same state tracking number: one arrest has one, so it is worth a look. saidByOthers is what connected systems, such as the jail's, say of the arrest, each with its source: it is never copied into the arrest's own numbers.",
         "parameters": [
           {
             "in": "path",

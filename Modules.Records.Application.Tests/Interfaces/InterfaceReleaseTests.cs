@@ -348,7 +348,7 @@ public sealed class InterfaceReleaseTests
     {
         string[] dates = [ArrestForBookingMessage.ArrestedOn, ArrestForBookingMessage.DateOfBirth, ArrestForBookingMessage.OffenseDate];
         var contract = File.ReadAllText(Path.Combine(RepositoryRoot(), "Documents", "interface-contracts", "signed-https.md")).ReplaceLineEndings("\n");
-        var section = contract[contract.IndexOf("## The booking message", StringComparison.Ordinal)..contract.IndexOf("## Knowing that it is ours", StringComparison.Ordinal)];
+        var section = contract[contract.IndexOf("## The booking message", StringComparison.Ordinal)..contract.IndexOf("## The cancel message", StringComparison.Ordinal)];
         Assert.Equal(
             Booking.Fields.Select(f => $"| `{(f.List is null ? "" : f.List + "[].")}{f.Key}` | {(f.Required ? "yes" : "no")} | {HoldsOf(f)} | {f.Name} |"),
             section.Split('\n').Where(l => l.StartsWith("| `", StringComparison.Ordinal)));

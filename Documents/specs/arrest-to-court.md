@@ -165,6 +165,8 @@ on any arrest that is not archived, without Modify, also while the arrest is bei
 called and looks like comes from the answer's `labels` (three hints were added to it), so no Texas word reaches another
 state. A stale save keeps what was typed, read only, until "Show the newest numbers". A charge added in Modify has its
 TRS field once the report is saved. Other arrests with the same TRN are linked (D8).
+What a connected jail says of the arrest (its booking number, the custody status) stands under them as "From other systems",
+with its source and never copied into these numbers ([1G.0, PR 13b](1G.0-interface-engine.md#as-built-pr-13b)).
 
 **Tracking number missing.** `ArrestsLackingNumber` is the one rule: not archived, no TRN, and a charge that is Class B or
 above, or is answered yes on family violence. A misdemeanor whose class is not on file counts, so it is looked at. It is

@@ -1,8 +1,8 @@
 # Signed HTTPS: how Authority.Records calls another system
 
 For the other party's vendor (a jail's, first). It says what arrives at your address, how to know that it is ours, and what
-each of your answers does. Version 1, roadmap 1G.0 PR 13. The simulated jail (`Shared.Infrastructure/Interfaces/Simulators/CountyJail.cs`)
-is written from this document. Tests hold it to what is sent: `SignedHttpsClientTests` the signature's example, `InterfaceReleaseTests` the booking message.
+each of your answers does, and how you tell us the booking number and custody status. Version 1, roadmap 1G.0 PR 13. The simulated jail (`Shared.Infrastructure/Interfaces/Simulators/CountyJail.cs`)
+is written from this document. Tests hold it to what is sent: `SignedHttpsClientTests` the signature's example, `InterfaceReleaseTests` the booking message and the cancel message, `CustodyStatusMessageTests` what you send back.
 
 ## Before the first message
 
@@ -22,7 +22,7 @@ A `POST` with the message as JSON (`Content-Type: application/json; charset=utf-
 | --- | --- |
 | `Interface-Connection` | Our id of this connection, the same in every message |
 | `Idempotency-Key` | The message's id. The same message sent again has the same one |
-| `Interface-Message-Type` | `arrest-for-booking`, or `connection-check` |
+| `Interface-Message-Type` | `arrest-for-booking`, `arrest-cancelled`, or `connection-check` |
 | `Interface-Message-Version` | `1` |
 | `Interface-Record` | Names the record the message is about, the same in every message about it. Not sent with a check |
 | `Interface-Sequence` | A whole number, higher in each later message about the record. Not sent with a check |
@@ -31,6 +31,8 @@ A `POST` with the message as JSON (`Content-Type: application/json; charset=utf-
 
 `arrest-for-booking` carries one arrest whole, never only what changed: [its fields](#the-booking-message) are below. A field with no value is left out, so
 a field you had and now do not get is empty now.
+
+`arrest-cancelled` says that an arrest you were sent is void: [see below](#the-cancel-message).
 
 `connection-check` is `{"message-type":"connection-check","message-version":1}`. It is sent when a person asks whether you are there. Check
 its signature as any other's, answer `204` within 10 seconds, and keep nothing.
@@ -124,6 +126,34 @@ A made-up arrest with every field. It is laid out here to be read; it comes with
 }
 ```
 
+## The cancel message
+
+`arrest-cancelled`, version 1, comes when the agency voids an arrest that you were sent, or may have been sent, and that you have not told us you booked. Book nobody under it. If your intake holds
+a record for it, close that record.
+
+| Field | Always there | What it holds | What it is |
+| --- | --- | --- | --- |
+| `agency` | yes | text | Arresting agency |
+| `agency-ori` | no | text | Arresting agency's ORI |
+| `arrest-number` | yes | text | Arrest number |
+
+```json
+{
+  "message-type": "arrest-cancelled",
+  "message-version": 1,
+  "agency": "Pecan Grove Police Department",
+  "agency-ori": "TX0570100",
+  "arrest-number": "AR-26-0007"
+}
+```
+
+- It names nobody. `Interface-Record` says which arrest: the same as in the messages before it. Its `Interface-Sequence` is higher than theirs, so an older `arrest-for-booking` that comes after it
+  is ignored as any older message is.
+- **You have booked the person already:** answer `422` with `{"code":"already-booked"}`, and change nothing. The agency's staff read that they must call you.
+- **You do not know the arrest:** answer `204`. Keep the number in `Interface-Sequence`, so that an older message that comes late does not open it.
+- An `arrest-for-booking` with a higher `Interface-Sequence` can follow: the arrest was put back. Take it as a new one.
+- No cancel message is a promise that an arrest stands. Some arrests are withdrawn by telephone or on paper: the agency tells you.
+
 ## Knowing that it is ours
 
 Do this before reading anything else of the message, and refuse it with `401` if any step fails.
@@ -194,7 +224,7 @@ Answer within 30 seconds (a check, 10), and only once you have the message safe.
 
 | You answer | What we do |
 | --- | --- |
-| Any `2xx` | It arrived. With `{"reference":"..."}` we keep the number you gave it: up to 64 letters, digits and `-`, `.`, `_`, `/`, `:`, `#`, a digit among them, and never a name. Anything else is not kept |
+| Any `2xx` | It arrived. With `{"reference":"..."}` we keep the number you gave it: up to 64 letters, digits and `-`, `.`, `_`, `/`, `:`, `#`, a digit among them, and never a name. Anything else is not kept. With `{"booking-number":"..."}` beside it we show that number on the arrest, with your name: the same signs. Give it if your system makes one as the arrest arrives; otherwise [send it later](#telling-us-the-booking-number-and-custody-status) |
 | `208` | You had it already, and it is safe with you. It is not sent again |
 | `401`, `403` | You do not take our signature. Everything for you waits, one message at a time is tried to see, and the agency is told |
 | `429` | You ask us to slow down. Everything for you waits, at least as long as `Retry-After` says, up to an hour. Then one message goes to see |
@@ -215,5 +245,46 @@ With a refusal of a record, say why in `{"code":"..."}`. The agency's staff then
 | `record-closed` | The other system has closed its own record and takes no change to it. |
 | `message-not-readable` | The other system could not read the message. |
 | `message-type-not-known` | The other system does not take this kind of message. |
+| `already-booked` | The jail has booked the person already, so it did not cancel the arrest. Tell the jail yourself. |
 
 Any other code, and any text you write, is not shown or kept: it could repeat what the message says of a person.
+
+## Telling us the booking number and custody status
+
+You call us for this. It is optional: arrests are sent to you without it. The agency makes a key for the connection, on the page "Its keys", and gives it to you. The address, the key, the limits and every
+answer are in the document that the key opens, `GET /api/v1/systems/openapi.json` at the agency's address; this is what is special to a jail.
+
+`POST /api/v1/systems/messages/custody-status`, with `Authorization: Bearer <key>`, and as JSON (or XML, one element for each field):
+
+| Field | Always there | What it holds | What it is |
+| --- | --- | --- | --- |
+| `record` | yes | text | The arrest, exactly as the header Interface-Record of the message about it named it |
+| `as-of` | yes | date and time | When what this message says became so |
+| `booking-number` | no | text | The number the jail has the person under |
+| `status` | no | code | Where the person stands with the jail |
+
+```json
+{
+  "record": "Arrest:5d2c9a1077f44a0e9b432f1f6b1e0c33",
+  "as-of": "2026-12-20T23:40:00-06:00",
+  "booking-number": "26-008812",
+  "status": "in-custody"
+}
+```
+
+| `status` | What the agency reads |
+| --- | --- |
+| `in-custody` | In custody |
+| `temporarily-out` | Out for now (court, hospital) |
+| `transferred` | Transferred to another jail |
+| `released` | Released |
+| `not-accepted` | Not accepted by the jail |
+
+- Give `booking-number`, `status` or both. The number is up to 64 letters, digits and `-`, `.`, `_`, `/`, `:`, `#`, a digit among them, with no space.
+- `as-of` always has its offset from UTC, or `Z`. More than ten minutes ahead of our clock is refused.
+- Send one when you book the person and one at each change. Of two, the one with the later `as-of` holds, whichever comes last. A field you leave out stays as you last gave it.
+- **A `status` other than `not-accepted` says that you have taken the person in.** From then on we send you no `arrest-cancelled` of that arrest. A booking number alone does not say so.
+- Each message has an `Idempotency-Key` of its own. Make it from no booking number and no name: it is kept.
+- We answer `202` before we read it. `GET /api/v1/systems/messages/{id}` says what became of it. `stored` says that the message was good. It never says whether the agency still has the arrest, and neither does anything else:
+  do not take it as a sign either way. `held` or `failed` with `sendAgain` means that nothing was used and nothing is kept: send it again, with a new `Idempotency-Key`.
+- What you send is shown on the arrest with your name, and changes none of the agency's own fields. Nothing else of the message is kept. Send nothing more about the person: a field that is not in this table is not read.

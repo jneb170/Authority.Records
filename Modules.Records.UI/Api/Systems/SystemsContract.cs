@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Microsoft.OpenApi;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.References;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.UI.Api.Systems;
@@ -18,7 +19,7 @@ namespace Modules.Records.UI.Api.Systems;
 /// </remarks>
 internal static class SystemsContract
 {
-    public const string CallSchema = "CallForServiceMessage";
+    public const string CallSchema = "CallForServiceMessage", CustodySchema = "CustodyStatusMessage";
 
     /// <summary>One code, which the agency matches to its own unit and officer: other names of the call's, so "suggest matches" pairs them.</summary>
     public const string PrimaryUnit = "primary-unit", PrimaryOfficer = "primary-officer";
@@ -57,16 +58,35 @@ internal static class SystemsContract
         (PrimaryOfficer, "4471"),
     ];
 
-    public static JsonObject ExampleJson() => new(Example.Select(e => KeyValuePair.Create<string, JsonNode?>(e.Field, e.Value.DeepClone())));
+    /// <summary>A made-up custody status, as a jail sends it when it has booked the person of an arrest it was sent (PR 13b).</summary>
+    public static readonly IReadOnlyList<(string Field, JsonNode Value)> CustodyExample =
+    [
+        (CustodyStatusMessage.Record, "Arrest:5d2c9a1077f44a0e9b432f1f6b1e0c33"),
+        (CustodyStatusMessage.AsOf, "2026-12-01T23:05:00-06:00"),
+        (CustodyStatusMessage.BookingNumber, "26-008812"),
+        (CustodyStatusMessage.Status, JailCustodyStatuses.InCustody),
+    ];
 
-    public static string ExampleXml() =>
-        "<call>" + string.Concat(Example.Select(e => $"<{e.Field}>{System.Security.SecurityElement.Escape(e.Value.ToString())}</{e.Field}>")) + "</call>";
+    public static JsonObject ExampleJson() => JsonOf(Example);
 
-    /// <summary>Puts the contract in the document: the message's schema, and what the message route takes: its body and the header.</summary>
+    public static string ExampleXml() => XmlOf("call", Example);
+
+    public static JsonObject CustodyExampleJson() => JsonOf(CustodyExample);
+
+    public static string CustodyExampleXml() => XmlOf(CustodyStatusMessage.Key, CustodyExample);
+
+    private static JsonObject JsonOf(IReadOnlyList<(string Field, JsonNode Value)> example) =>
+        new(example.Select(e => KeyValuePair.Create<string, JsonNode?>(e.Field, e.Value.DeepClone())));
+
+    private static string XmlOf(string root, IReadOnlyList<(string Field, JsonNode Value)> example) =>
+        $"<{root}>" + string.Concat(example.Select(e => $"<{e.Field}>{System.Security.SecurityElement.Escape(e.Value.ToString())}</{e.Field}>")) + $"</{root}>";
+
+    /// <summary>Puts the contract in the document: each message's schema, and what the message route takes: its body and the header.</summary>
     public static void Describe(OpenApiDocument document)
     {
         var schemas = document.Components!.Schemas ??= new Dictionary<string, IOpenApiSchema>();
         schemas[CallSchema] = SchemaOfCall();
+        schemas[CustodySchema] = SchemaOfCustodyStatus();
 
         if (document.Paths.FirstOrDefault(p => p.Key.EndsWith("/messages/{type}", StringComparison.Ordinal)).Value
                 ?.Operations?.GetValueOrDefault(HttpMethod.Post) is not { } receive)
@@ -84,15 +104,57 @@ internal static class SystemsContract
         receive.RequestBody = new OpenApiRequestBody
         {
             Required = true,
-            Description = $"For call-for-service: one call as {CallSchema} has it. As JSON, one object. As XML, a root element holding one "
-                + "element for each field.",
+            Description = $"For {CallForServiceMessage.Key}: one call as {CallSchema} has it. For {CustodyStatusMessage.Key}: one arrest as {CustodySchema} "
+                + "has it. As JSON, one object. As XML, a root element holding one element for each field.",
             Content = new Dictionary<string, OpenApiMediaType>
             {
-                ["application/json"] = new() { Schema = new OpenApiSchemaReference(CallSchema, document), Example = ExampleJson() },
-                ["application/xml"] = new() { Schema = new OpenApiSchema { Type = JsonSchemaType.String }, Example = ExampleXml() },
+                ["application/json"] = new()
+                {
+                    Schema = new OpenApiSchema
+                    {
+                        AnyOf = [new OpenApiSchemaReference(CallSchema, document), new OpenApiSchemaReference(CustodySchema, document)],
+                    },
+                    Examples = Examples(ExampleJson(), CustodyExampleJson()),
+                },
+                ["application/xml"] = new()
+                {
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+                    Examples = Examples(ExampleXml(), CustodyExampleXml()),
+                },
             },
         };
     }
+
+    private static Dictionary<string, IOpenApiExample> Examples(JsonNode call, JsonNode custody) => new()
+    {
+        [CallForServiceMessage.Key] = new OpenApiExample { Value = call },
+        [CustodyStatusMessage.Key] = new OpenApiExample { Value = custody },
+    };
+
+    private static OpenApiSchema SchemaOfCustodyStatus() => new()
+    {
+        Type = JsonSchemaType.Object,
+        Description = "What a jail says of one arrest it was sent (message type arrest-for-booking): the booking number, where the person stands with the "
+            + "jail, or both. Send one when the person is booked and one at each change. It is shown on the arrest beside the jail's name and changes nothing else. Of two, "
+            + "the one with the later as-of holds, whichever comes last. A status of stored says that the message was good, not that the agency "
+            + "still has the arrest. Do not put the person's name anywhere in it, nor the booking number in Idempotency-Key.",
+        Required = CustodyStatusMessage.Type.Fields.Where(f => f.Required).Select(f => f.Key).ToHashSet(StringComparer.Ordinal),
+        Properties = CustodyStatusMessage.Type.Fields.ToDictionary(f => f.Key, f => f.Key switch
+        {
+            CustodyStatusMessage.AsOf => new OpenApiSchema
+            {
+                Type = JsonSchemaType.String, Format = "date-time",
+                Description = $"{f.Name}: ISO 8601 with its offset, which it cannot be without.",
+            },
+            CustodyStatusMessage.Status => new OpenApiSchema
+            {
+                Type = JsonSchemaType.String,
+                Enum = [.. JailCustodyStatuses.All.Select(s => (JsonNode)s.Code)],
+                Description = $"{f.Name}. {string.Join(". ", JailCustodyStatuses.All.Select(s => $"{s.Code}: {s.Label}"))}.",
+            },
+            _ => SchemaOf(f),
+        }, StringComparer.Ordinal),
+    };
 
     private static OpenApiSchema SchemaOfCall() => new()
     {

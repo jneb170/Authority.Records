@@ -157,6 +157,8 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
             // What it said goes with the record too (PR 12b-2).
             db.InterfaceSentContents.Add(InterfaceSentContent.For(
                 InterfaceSendState.Due(connection, "arrest-for-booking", RestrictableRecordTypes.Arrest, r.ArrestId, DateTime.UtcNow), Guid.NewGuid(), [1, 2, 3], DateTime.UtcNow));
+            // And so does what the jail said back of it (PR 13b).
+            db.InterfaceOutsideReferences.Add(OutsideReference(connection, r.ArrestId));
             await db.SaveChangesAsync();
         }
         await CarryOutAsync(orderId);
@@ -164,11 +166,12 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.Single(await after.CourtOrderCopiesLeft.IgnoreQueryFilters().Where(c => c.Kind == CourtOrders.InterfaceMessageCopy).ToListAsync());
         Assert.Empty(await after.InterfaceLedgerEntries.IgnoreQueryFilters().ToListAsync());
         Assert.Empty(await after.InterfaceSentContents.IgnoreQueryFilters().ToListAsync());
+        Assert.Empty(await after.InterfaceOutsideReferences.IgnoreQueryFilters().ToListAsync());
     }
 
     /// <summary>
     /// An arrest that was sent under the wrong person and put right stays when that person's name record is removed. What the message said names them, and goes with
-    /// the line's own mention of them (roadmap 1G.0 PR 12b, D32); what was sent of it since stays.
+    /// the line's own mention of them (roadmap 1G.0 PR 12b, D32); what was sent of it since stays. What that jail said back leads to them there, and goes; another's stays.
     /// </summary>
     [Fact]
     public async Task What_was_sent_of_a_record_that_stays_goes_with_the_person_it_named()
@@ -183,18 +186,39 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         InterfaceLedgerEntry before = Left(wrongly), since = Left(r.NameId);
         await using (var db = CreateDb())
         {
-            db.InterfaceConnections.Add(connection);
+            var another = InterfaceConnection.Create(JurisdictionId, AgencyA, "loopback", "Another jail", UserA, DateTime.UtcNow);
+            db.InterfaceConnections.AddRange(connection, another);
             db.InterfaceLedgerEntries.AddRange(before, since);
             db.InterfaceSentContents.AddRange(Said(before), Said(since));
+            // One jail has the message that named the person, on its way still; the other was sent the arrest since it was put right.
+            InterfaceSendState told = HandedOver(connection, r.ArrestId), toldSince = HandedOver(another, r.ArrestId, "TX-9");
+            db.Entry(told).Property(s => s.PendingMessageId).CurrentValue = before.MessageId;
+            db.InterfaceSendStates.AddRange(told, toldSince);
+            db.InterfaceOutsideReferences.AddRange(OutsideReference(told), OutsideReference(toldSince, "26-000002"));
             await db.SaveChangesAsync();
         }
-        await CarryOutAsync(await ConfirmedAsync((CourtOrders.NameRecord, wrongly)));
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, wrongly));
+        // The jail says something more while the order is carried out: nothing is, and it goes with the rest the next time.
+        Executor.BeforeCommit = async db =>
+        {
+            db.InterfaceOutsideReferences.Add(OutsideReference(connection, r.ArrestId, "26-000005"));
+            await db.SaveChangesAsync();
+        };
+        Assert.Equal("court-order.busy", (await RefusedAsync(orderId)).Code);
+        Executor.BeforeCommit = null;
+        await CarryOutAsync(orderId);
 
         await using var after = CreateDb();
         Assert.Equal(since.MessageId, (await after.InterfaceSentContents.IgnoreQueryFilters().AsNoTracking().SingleAsync()).MessageId);
         var lines = await after.InterfaceLedgerEntries.IgnoreQueryFilters().AsNoTracking().Include(e => e.People).ToListAsync();
         Assert.Equal(2, lines.Count);
         Assert.Equal(r.NameId, Assert.Single(lines.SelectMany(l => l.People)).NameId);
+        Assert.Equal("26-000002", (await after.InterfaceOutsideReferences.IgnoreQueryFilters().AsNoTracking().SingleAsync()).Value);
+        // The try that was on its way is let go, and what the jail says of the arrest is of that person until it is told of it again. The other jail is heard.
+        var forgotten = await after.InterfaceSendStates.IgnoreQueryFilters().AsNoTracking().SingleAsync(s => s.ConnectionId == connection.Id);
+        Assert.Equal((1L, null, null, null), (forgotten.Messages, forgotten.PendingMessageId, forgotten.PendingDigest, forgotten.TryId));
+        Assert.Null(await JailSaysAsync(connection, r.ArrestId, "26-000001"));
+        Assert.Equal("26-000003", await JailSaysAsync(await after.InterfaceConnections.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id != connection.Id), r.ArrestId, "26-000003"));
     }
 
     [Fact]

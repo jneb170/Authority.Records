@@ -163,6 +163,8 @@ public static class DeletedRecordCatalog
             "A version of what a connection is sent (1G.0 PR 12b, D26): never deleted (its delete refuses); a draft is discarded, a live version gives way to a later one or is turned off."),
         new("InterfaceSendState", Kind.NotARecord, null, null, null,
             "Where a record stands with a connection (1G.0 PR 12b, D21): the delivery worker's own, never deleted by a person (its delete refuses); it goes when a court order removes its record."),
+        new("InterfaceOutsideReference", Kind.NotARecord, null, null, null,
+            "What a jail's system says of an arrest it was sent (1G.0 PR 13b, D24): never deleted by a person (its delete refuses); it goes when a court order removes its record."),
         new("InterfaceCrosswalkEntry", Kind.NotARecord, null, null, null,
             "A value of theirs in a connection's crosswalk and its answer (1G.0 PR 4, D9): never deleted (its delete refuses), answered instead."),
         new("CallForService", Kind.NotARecord, null, null, null,
