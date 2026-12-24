@@ -215,18 +215,13 @@ public static class ReleaseSpanFinder
             if (before is not null)
             {
                 inOthers.Add((span with { Length = before.End - start, Replacement = null }, [before]));
-                // Not with a figure typed onto the other's name: "John Garcia2, Maria".
-                for (start = before.End; start < end && char.IsNumber(search[start]);)
-                    start++;
-                while (start < end && !char.IsLetterOrDigit(search[start]))
+                for (start = before.End; start < end && !char.IsLetterOrDigit(search[start]);)
                     start++;
             }
             if (behind is not null)
             {
                 inOthers.Add((span with { Start = behind.Start, Length = end - behind.Start, Replacement = null }, [behind]));
-                for (end = behind.Start; end > start && char.IsNumber(search[end - 1]);)
-                    end--;
-                while (end > start && !char.IsLetterOrDigit(search[end - 1]))
+                for (end = behind.Start; end > start && !char.IsLetterOrDigit(search[end - 1]);)
                     end--;
             }
             if (start >= end)
@@ -321,7 +316,7 @@ public static class ReleaseSpanFinder
     /// A term word for word, as <see cref="ProtectedTerm.IsExact"/> says, a figure typed onto a word or not (<see cref="Phrase"/>); nothing for a
     /// term too short to look for.
     /// </summary>
-    /// <param name="isKept">The term is somebody else's whole name, which stays: a figure inside it can part two people's ("Ms. Garcia, 2John ran").</param>
+    /// <param name="isKept">The term is somebody else's whole name, which stays (<see cref="Phrase"/>).</param>
     public static IEnumerable<Regex> ExactPattern(string term, bool isKept = false)
     {
         var parts = term.Split(',').Select(p => p.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
@@ -329,7 +324,7 @@ public static class ReleaseSpanFinder
         // A lone initial ("J." or "J") is too short to look for: it would match every other initial.
         if (parts.Length == 0 || (parts.Length == 1 && parts[0].Length == 1 && parts[0][0].Trim('.').Length < 2))
             yield break;
-        yield return Phrase(parts.SelectMany(words => words.Select((word, i) => (i == 0 ? @"\s*,\s*" : @"\s+", word))).ToList(), isKept: isKept);
+        yield return Phrase(parts.SelectMany(words => words.Select((word, i) => (i == 0 ? Comma : @"\s+", word))).ToList(), isKept: isKept);
     }
 
     /// <summary>Curly and modifier apostrophes as straight ones, character for character, so positions are unchanged.</summary>
@@ -552,55 +547,68 @@ public static class ReleaseSpanFinder
 
     private static Regex WholeWords(IEnumerable<string> words) => Phrase(words.Select(word => (@"\.?[\s,]+", word)).ToList(), @"\.?");
 
+    private const string Comma = @"\s*,\s*";
+
     /// <summary>
     /// The words, each with what stands between it and the one before, where no letter is beside them. A figure typed onto a letter is no part of the
     /// word, which is found without it ("Garcia2", "12/01/26Luis", "Luis2 Garcia"), unless it makes something else of the word (<see cref="NoFigureBefore"/>,
-    /// <see cref="NoFigureBehind"/>).
+    /// <see cref="NoFigureBehind"/>) or stands beside a comma or a full stop, which can part two people
+    /// ("John Garcia2, Maria"): each word is then found by itself.
     /// </summary>
     /// <param name="end">What the last word can take with it.</param>
-    /// <param name="isKept">The words are somebody else's whole name, which stays: a figure can be typed onto either end of it, and not where the next word follows.</param>
+    /// <param name="isKept">
+    /// The words are somebody else's whole name, which stays. A figure can only be typed onto the end of it ("John Garcia2"): before it or inside it, it can be
+    /// a call sign, a day or a list's ("told 2John Garcia ran"). Nor at the end where that is a first name ("Ms. Garcia, John2 ran") or a month.
+    /// </param>
     private static Regex Phrase(IReadOnlyList<(string Between, string Word)> words, string end = "", bool isKept = false)
     {
-        string Figures(char beside) => isKept || char.IsNumber(beside) ? "" : @"\p{N}*";
-        var body = new StringBuilder();
+        string Join(string between, char left, char right)
+        {
+            if (isKept || between == Comma)
+                return between;
+            var (behind, before) = (!char.IsNumber(left), !char.IsNumber(right));
+            return $"(?:{between}{(behind ? @"|\p{N}+\s+" + (before ? @"\p{N}*" : "") : "")}{(before ? @"|\s+\p{N}+" : "")})";
+        }
+        var body = new StringBuilder(isKept ? @"(?<!\p{N})" : "");
         for (var i = 0; i < words.Count; i++)
         {
             var (between, word) = words[i];
             if (i > 0)
-                body.Append(Figures(words[i - 1].Word[^1])).Append(between).Append(Figures(word[0]));
-            body.Append(NoFigureBefore(word, isKept)).Append(Regex.Escape(word)).Append(NoFigureBehind(word, isKept));
+                body.Append(Join(between, words[i - 1].Word[^1], word[0]));
+            body.Append(isKept ? Regex.Escape(word) : NoFigureBefore(word) + Regex.Escape(word) + NoFigureBehind(word));
         }
+        if (isKept && (IsMonth(words[^1].Word) || words.Skip(1).Any(word => word.Between == Comma)))
+            body.Append(@"(?!\p{N})");
         return new Regex($@"(?<!\p{{L}}){body}{end}(?!\p{{L}})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     }
 
     /// <summary>
     /// The figure that may not stand right before a word, since the two are something else than the word: any before one that begins with a figure itself
-    /// ("4418" in "14418"); the day before a month ("12MAY2026"), but not the end of a date or a time ("12/01/26May", "0200May", "14:00May"); and any before
-    /// what a figure counts (<see cref="Counted"/>: "5miles", "15MIN"), unless that is written as a name ("26Miles") or stands behind a whole date
-    /// ("12/01/26MIN").
+    /// ("4418" in "14418"); the day before a month ("12MAY2026"), but not the end of a date or a time ("12/01/26May", "0200May", "14:00May") or a label
+    /// ("V1May"); and any before what a figure counts (<see cref="Counted"/>: "5miles", "15MIN"), unless that is written as a name ("26Miles") or stands
+    /// behind a whole date ("12/01/26MIN").
     /// </summary>
-    /// <param name="isKept">The word is of somebody else's whole name, which stays: a month or a measure is none with any figure on it ("10-12May Garcia").</param>
-    internal static string NoFigureBefore(string word, bool isKept) =>
-        char.IsNumber(word[0]) || (isKept && (IsMonth(word) || Counted.Contains(word))) ? @"(?<!\p{N})"
-        : IsMonth(word) ? @"(?<!(?<!\p{N}|\p{N}[/.\-:])\p{N}{1,2})"
+    private static string NoFigureBefore(string word) =>
+        char.IsNumber(word[0]) ? @"(?<!\p{N})"
+        : IsMonth(word) ? @"(?<!(?<![\p{L}\p{N}#]|\p{N}[/.\-:])\p{N}{1,2})"
         : Counted.Contains(word) ? @"(?:(?<!\p{N})|(?<=\p{N}[/.\-]\p{N}{1,2}[/.\-]\p{N}{2,4})|(?=(?-i:\p{Lu}\p{Ll})))"
         : "";
 
     /// <summary>
-    /// The same right behind a word: any behind one that ends with a figure ("FM 544" in "FM 5441"), and the year or the counted day behind a month
-    /// ("May2026", "May5th").
+    /// The same right behind a word: any behind one that ends with a figure ("FM 544" in "FM 5441"); and behind a month the year, a counted day or a day with
+    /// its year ("May2026", "May5th", "May5, 2026").
     /// </summary>
-    internal static string NoFigureBehind(string word, bool isKept) =>
-        char.IsNumber(word[^1]) || (isKept && IsMonth(word)) ? @"(?!\p{N})"
-        : IsMonth(word) ? @"(?!(?:19|20)\d\d(?!\p{N})|\d{1,2}(?:st|nd|rd|th)(?!\p{L}))"
+    private static string NoFigureBehind(string word) =>
+        char.IsNumber(word[^1]) ? @"(?!\p{N})"
+        : IsMonth(word) ? @"(?!(?:19|20)\d\d(?!\p{N})|\d{1,2}(?:(?:st|nd|rd|th)(?!\p{L})|(?:\s*,\s*|\s+)(?:19|20)\d\d(?!\p{N})))"
         : "";
 
-    private static bool IsMonth(string word) => MonthNames.Any(names => names.Contains(word, StringComparer.OrdinalIgnoreCase));
+    internal static bool IsMonth(string word) => MonthNames.Any(names => names.Contains(word, StringComparer.OrdinalIgnoreCase));
 
-    /// <summary>What is written right behind a figure and is also a name, or a part of one with a hyphen ("St-Pierre"): "1st", "8oz", "18wheeler".</summary>
+    /// <summary>What is written right behind a figure and is also a name, or a part of one with a hyphen ("St-Pierre"): "1st", "8oz", "5.2ng", "18wheeler".</summary>
     private static readonly HashSet<string> Counted = new((
         "st nd rd th am pm min mins sec secs hr hrs mo mos yr yrs yo day days week weeks in ft foot yd yard yards mi mile miles mm cm km oz lb lbs pound pounds " +
-        "gal cal ga gr mg kg ml pack packs round rounds door way story lane lanes block blocks wheeler wheelers").Split(' '), StringComparer.OrdinalIgnoreCase);
+        "gal cal ga gr mg kg ml pack packs round rounds door way story lane lanes block blocks page pages man ton tons gauge ball ng wheeler wheelers").Split(' '), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// A phone number by its digits, with any spaces, hyphens, dots, slashes or brackets between them: as recorded, without

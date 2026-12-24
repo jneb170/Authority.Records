@@ -75,7 +75,7 @@ public sealed partial class ReleaseCopyFlowTests
     [InlineData("Garcia, Maria", "Reyes, John", "Garcia2 ran. 12/01/26Maria fell. Maria2 Garcia left.", "[A.B.]2 ran. 12/01/26[A.B.] fell. [A.B.] left.")]
     [InlineData("Garcia, Maria", "Garcia, John", "John Garcia2 struck Maria2 Garcia. Ms. Garcia2 left. Maria2 John Garcia fell.",
         "John Garcia2 struck [A.B.] Ms. [?]2 left. [A.B.]2 John [?] fell.")]
-    [InlineData("Garcia Lopez, Maria", "Garcia, John", "Maria2 Garcia ran from 2John Garcia.", "[A.B.] ran from 2John Garcia.")]
+    [InlineData("Garcia Lopez, Maria", "Garcia, John", "Maria2 Garcia ran from John Garcia2.", "[A.B.] ran from John Garcia2.")]
     public async Task Somebody_elses_whole_name_stays_on_a_copy_that_names_them(string victim, string other, string text, string printed)
     {
         static (string, string) Name(string name) => (name.Split(", ")[0], name.Split(", ")[1]);

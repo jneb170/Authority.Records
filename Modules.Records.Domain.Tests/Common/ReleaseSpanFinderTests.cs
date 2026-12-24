@@ -55,6 +55,9 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("May", "At 0200May ran.", 1)]
     [InlineData("May", "At 14:00May ran.", 1)]
     [InlineData("May", "Date:12May. It was quiet.", 0)]
+    [InlineData("May", "V1May, W2May and #3May ran.", 3)]
+    [InlineData("June", "June15, 2026 and JUNE3 2026.", 0)]
+    [InlineData("June", "June15, 20 Main St.", 1)]
     [InlineData("June", "Court date June5th or JUNE21ST.", 0)]
     [InlineData("June", "June1stabbed him.", 1)]
     [InlineData("May", "May2 ran.", 1)]
@@ -64,6 +67,9 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Min", "It took 10-15min or 1.5MIN.", 0)]
     [InlineData("Min", "Min2 ran.", 1)]
     [InlineData("Lane", "A 4lane road.", 0)]
+    [InlineData("Ng", "Delta-9-THC 5.2ng/mL.", 0)]
+    [InlineData("Ng", "26Ng ran from Ng2.", 2)]
+    [InlineData("Ball", "He had an 8ball of cocaine.", 0)]
     [InlineData("Block", "In the 4400block of Main and the 100BLOCK of Elm.", 0)]
     [InlineData("Block", "Block2 ran, then 2Block.", 2)]
     [InlineData("Wheeler", "An 18wheeler passed.", 0)]
@@ -447,10 +453,10 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Johnny Garcia left.", "", "Garcia", "")]
     // A figure typed onto a name.
     [InlineData("John Garcia2 struck Maria2 Garcia.", "Garcia", "", "Maria2 Garcia.")]
-    [InlineData("12/01/26John Garcia ran.", "Garcia", "", "")]
+    [InlineData("12/01/26John Garcia ran.", "", "Garcia", "")]
     [InlineData("John2 Garcia ran. Garcia2 fell.", "", "Garcia|Garcia", "")]
     [InlineData("John Garcia2, Maria's husband, ran.", "Garcia", "", "Maria")]
-    [InlineData("Garcia. 2John Garcia ran.", "Garcia", "Garcia.", "")]
+    [InlineData("Garcia. 2John Garcia ran.", "", "Garcia.|Garcia", "")]
     [InlineData("Suspect1 John Garcia ran.", "Garcia", "", "")]
     [InlineData("John Garcia 35yo ran.", "Garcia", "", "")]
     public void A_name_that_somebody_else_has_too_is_theirs_only_in_their_whole_name(string text, string inOthers, string shared, string theirs)
@@ -564,9 +570,10 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Then Austin Garcia ran.", true)]
     [InlineData("AUSTIN GARCIA RAN.", true)]
     [InlineData("austin garcia ran.", true)]
-    // With a figure typed onto it: a month or a measure is then never his name.
+    // With a figure typed onto it: a call sign, a day's month, a measure or a list's number.
+    [InlineData("I advised Unit 4Will Garcia was hurt.", false)]
     [InlineData("In 2026Austin Garcia was struck.", false)]
-    [InlineData("12/01/26Austin Garcia ran.", true)]
+    [InlineData("12/01/26Austin Garcia ran.", false)]
     [InlineData("On 12May Garcia was struck.", false)]
     [InlineData("On 10-12May Garcia was struck.", false)]
     [InlineData("On 5/12May Garcia was struck.", false)]
@@ -574,7 +581,6 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("He waited 15min Garcia left.", false)]
     [InlineData("HE WAITED 15MIN GARCIA LEFT.", false)]
     [InlineData("He waited 15Min Garcia left.", false)]
-    [InlineData("12/01/26Will Garcia ran.", true)]
     public void A_first_name_that_is_an_ordinary_word_is_told_from_one(string text, bool isName)
     {
         var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["Chase Garcia", "Will Garcia", "May Garcia", "Austin Garcia", "Van Garcia", "Min Garcia"], IsMarias).Settled();
@@ -599,9 +605,10 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("I met John Garcia. Maria Reyes called.", "Garcia|Garcia|Maria|Maria", "", "")]
     [InlineData("I met John Garcia. Maria called.", "Garcia|Garcia", "", "Maria")]
     [InlineData("I met Garcia. Maria Reyes called.", "Maria|Maria", "Garcia", "")]
-    [InlineData("I met John Garcia2. Maria called.", "Garcia|Garcia", "", "Maria")]
-    [InlineData("I met John Garcia2, Maria called.", "Garcia|Garcia", "", "Maria")]
-    [InlineData("I met Garcia, 2Maria Reyes called.", "Maria|Maria", "Garcia", "")]
+    [InlineData("I met John Garcia2. Maria called.", "Garcia", "", "Maria")]
+    [InlineData("I met John Garcia2, Maria called.", "Garcia", "", "Maria")]
+    [InlineData("I met John Garcia, 2Maria called.", "Garcia", "", "Maria")]
+    [InlineData("I met Garcia, 2Maria called.", "", "Garcia", "Maria")]
     public void A_find_that_is_partly_in_somebody_elses_name_is_cut(string text, string inOthers, string shared, string theirs)
     {
         var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["John Garcia", "Maria Reyes"], IsMarias).Settled();

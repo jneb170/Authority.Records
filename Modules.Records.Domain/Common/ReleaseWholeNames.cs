@@ -52,20 +52,21 @@ internal static class ReleaseWholeNames
 
     /// <summary>
     /// The name as it is given, any case, on one line with nothing but spaces between its words (and the full stop of an initial or an abbreviation): "I
-    /// spoke to John. Garcia left" is not his name. A figure typed onto its end is no part of it ("John Garcia2"), as in the search for a protected person's, and "12May Garcia"
-    /// and "15MIN GARCIA" are a date and a time before the surname.
+    /// spoke to John. Garcia left" is not his name. A figure typed onto its end is no part of it ("John Garcia2"). With one before it the first
+    /// word can be something else: a call sign ("told 2John Garcia ran"), a day's month or a measure.
     /// </summary>
     private static Regex Pattern(string name)
     {
         var parts = ReleaseSpanFinder.FoldApostrophes(name).Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        var yearBehind = ReleaseSpanFinder.IsMonth(parts[^1]) ? @"(?!\p{N})" : "";
         var words = parts.Select(word => word.TrimEnd('.') is var bare && (bare.Length == 1 || bare.Length < word.Length) ? Regex.Escape(bare) + @"\.?" : Regex.Escape(word));
-        return new Regex($@"(?<![\p{{L}}\p{{M}}]|\p{{L}}-){ReleaseSpanFinder.NoFigureBefore(parts[0], isKept: true)}{string.Join(@"\p{Zs}{1,3}", words)}"
-            + $@"{ReleaseSpanFinder.NoFigureBehind(parts[^1], isKept: true)}(?![\p{{L}}\p{{M}}]|-\p{{L}})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+        return new Regex($@"(?<![\p{{L}}\p{{M}}\p{{N}}]|\p{{L}}-){string.Join(@"\p{Zs}{1,3}", words)}{yearBehind}(?![\p{{L}}\p{{M}}]|-\p{{L}})",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     }
 
-    // A preposition before a place or a month, in which "Austin Garcia" can be the city and somebody else ("in 2026Austin Garcia was struck").
+    // A preposition before a place or a month, in which "Austin Garcia" can be the city and somebody else.
     private static readonly Regex BeforePlaceOrTime = new(
-        @"(?<!\p{L})(?:in|near|around|outside|from|to|toward|towards|through|at|of|for|leaving|visiting|since|until|till|by|before|after|during|last|next|this|early|late|mid|every)\s+\p{N}*$",
+        @"(?<!\p{L})(?:in|near|around|outside|from|to|toward|towards|through|at|of|for|leaving|visiting|since|until|till|by|before|after|during|last|next|this|early|late|mid|every)\s+$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
 
     /// <summary>
@@ -107,8 +108,6 @@ internal static class ReleaseWholeNames
         var isSmall = char.IsLower(text[name.Start]);
         var isMixed = IsMixed(text, name);
         var (start, end) = (name.Start, name.End);
-        while (start > 0 && char.IsNumber(text[start - 1]))
-            start--;
         while (end < text.Length && char.IsNumber(text[end]))
             end++;
         // "Luis (John Garcia)": all that the brackets hold.
