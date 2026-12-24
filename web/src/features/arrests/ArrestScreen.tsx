@@ -83,6 +83,7 @@ import { hasLinkChanges, noLinks, reconcileLinks, stageCharges, type StagedLinks
 import { ArrestActions } from './ArrestActions';
 import { ArrestReadiness } from './ArrestReadiness';
 import { ArrestReviewPanel } from './ArrestReview';
+import { ArrestSending } from './ArrestSending';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { OfficersSection } from '../incidents/OfficersSection';
 import {
@@ -1287,6 +1288,8 @@ function ArrestEditor({
               onSaved={() => setCustodyUnsaved(false)}
             />
           )}
+          {/* Where the agency's rules send it (roadmap 1G.0 PR 14): nothing where none is for it. */}
+          {unlessDeleted(queryClient, arrest.id)() && <ArrestSending arrestId={arrest.id} />}
           {/* The motor vehicle stop it came from (roadmap 1.17, A5), where the agency's state asks for a stop's data. */}
           {unlessDeleted(queryClient, arrest.id)() && (
             <StopOnRecord

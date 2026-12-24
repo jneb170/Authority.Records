@@ -2,13 +2,13 @@
 // practice connection set up, tested, turned on, paused, turned on again and retired, each step asked first where it
 // matters; a dispatch connection that cannot be tested until its set-up is done, with its agreement recorded; and (PR 7) one
 // whose fields and codes are matched from a sample, tested and put live; and (PR 11) a key made for a practice connection, which
-// a program calls in with until it is revoked; and (PR 13) a simulated jail given a signing secret. A demo
-// visitor holds interface.read alone (PR 10): they look and change nothing. Each test makes its own connection and
-// retires it, so a run leaves on only the ones the demo is seeded with.
+// a program calls in with until it is revoked; and (PR 13) a simulated jail given a signing secret and (PR 14) a rule for what
+// it is sent, which an arrest's page then tells. A demo visitor holds interface.read alone (PR 10): they look and change
+// nothing. Each test makes its own connection and retires it, so a run leaves on only the ones the demo is seeded with.
 import { randomBytes } from 'node:crypto';
 import { expect, test } from './test';
 import { answer, keepsLayoutRules, matchDispatchFile, retire, setUp } from './interfaceHelpers';
-import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
+import { createArrest, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
 test('sets up a practice connection, tests it, turns it on, pauses it and retires it', async ({ page }) => {
   const noErrors = watchForErrors(page);
@@ -175,6 +175,7 @@ test.describe('on a touch screen', () => {
     await signInAsAdmin(page);
     const name = `Jail ${Date.now()}`;
     await setUp(page, 'County Jail (simulated)', name);
+    const connectionId = new URL(page.url()).pathname.split('/').at(-1);
     const sending = page.getByRole('region', { name: 'How records are sent' });
     await expect(sending).toContainText('It cannot be checked now.');
     await page.getByRole('button', { name: 'Start testing' }).click();
@@ -196,6 +197,25 @@ test.describe('on a touch screen', () => {
     await expect(sending).toContainText('It answered, and takes our signature');
     await keepsLayoutRules(page, 'how records are sent');
 
+    // The rule that says what it is sent: a draft, tried on past arrests, then live (1G.0 PR 14).
+    const main = page.getByRole('region', { name: 'Set-up' });
+    await expect(main).toContainText('Nothing is sent until a rule is live');
+    await main.getByRole('link', { name: 'Choose what is sent' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'What is sent' })).toBeVisible();
+    await expect(page.getByText('Never sent, whatever the rule says')).toBeVisible();
+    await page.getByText(/^All \d+ fields go/).click();
+    await page.getByRole('checkbox', { name: 'Weight' }).click();
+    await keepsLayoutRules(page, 'what is sent, a new rule');
+    await page.getByRole('button', { name: 'Save the draft' }).click();
+    await expect(page.getByText('Version 1 is saved as a draft.', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Try it' }).click();
+    await expect(page.getByText(/this rule would have sent|no arrest is one this rule is for/)).toBeVisible();
+    await answer(page, 'Put version 1 live', 'Put version 1 live?', 'Put it live');
+    await expect(page.getByText('It sends nothing until the connection is turned on.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'What is sent now' })).toContainText('Weight');
+    await keepsLayoutRules(page, 'what is sent, live');
+    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name }).click();
+
     await answer(page, 'Turn on', `Turn on ${name}?`);
     await expect(page.getByText(`${name} is on.`)).toBeVisible();
     await expect(sending).not.toContainText('Nothing can be sent now');
@@ -208,7 +228,17 @@ test.describe('on a touch screen', () => {
     await steps.getByRole('link', { name: 'Manage its keys' }).click();
     await expect(page.getByText('It has no live key, and works without one')).toBeVisible();
     await keepsLayoutRules(page, 'keys, of a jail that needs none');
-    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name }).click();
+
+    // An arrest of the agency says that it goes there, once it has what the jail needs.
+    const arrest = await createArrest(page);
+    await page.goto(`/app/arrests/${arrest.id}`);
+    const card = page.getByRole('region', { name: 'Sent to other systems' });
+    await expect(card.getByRole('listitem').filter({ hasText: name })).toContainText(
+      `Goes to ${name} once it has a charge and the custody record says that the person was taken to jail.`,
+    );
+    await keepsLayoutRules(page, 'where an arrest is sent');
+
+    await page.goto(`/app/admin/interfaces/connections/${connectionId}`);
     await retire(page, name);
     noErrors();
   });
