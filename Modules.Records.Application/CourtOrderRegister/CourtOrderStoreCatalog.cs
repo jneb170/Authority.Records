@@ -256,6 +256,7 @@ public static class CourtOrderStoreCatalog
         Row("NameMergeEntries", CourtOrderStoreClass.PartOf, Names, "PreviousValue", "MergedValue")
             .GoesWith("MergeId", "NameMerges").GoesWith("ItemId", NameDetails),
         Row("NameProposedUpdates", CourtOrderStoreClass.PartOf, Names, "Values").GoesWith("NameId"),
+        // Of names that stay, a pair a removed detail made goes too, and the merges forget what they were matched on (MatchesOfRemovedDetails).
         Row("NameDuplicateCandidates", CourtOrderStoreClass.PartOf, Names).GoesWith("FirstNameId").GoesWith("SecondNameId"),
 
         // ---- Part of the report it states (its source kind and id) ----

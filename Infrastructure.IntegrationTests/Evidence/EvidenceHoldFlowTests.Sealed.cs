@@ -509,15 +509,23 @@ public sealed partial class EvidenceHoldFlowTests
         }
         // A print's row has the type of what was printed.
         Assert.Equal(new[] { AuditSubjects.EvidenceDisposition, AuditSubjects.EvidenceHold, AuditSubjects.EvidenceItem }.Order(), types.Order());
-        // A search that found it behind another item is filed under that one.
-        var found = AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        // A search that found it behind another item is filed under that one, and so is a list that had it, or a hold on it, or its request.
+        // Somebody else's than the reader's: a reader's own lists stay as they are.
+        var somebody = Guid.NewGuid();
+        AuditLogReadModel Behind(AuditKind kind, string type, Guid id) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
         {
-            Category = AuditCategories.Search, ActionType = nameof(AuditKind.Search), EventType = nameof(FindEvidenceByTagQuery), Outcome = AuditOutcomes.Succeeded,
-            Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = JurisdictionId, AgencyId = AgencyA, UserId = Commander, Source = "Web",
-            Message = "Searched.", Subjects = [AuditSubject.ById(AuditSubjects.EvidenceItem, knife.Item), AuditSubject.ById(AuditSubjects.EvidenceItem, coat.Item)],
+            Category = AuditCategories.Of(kind), ActionType = kind.ToString(), EventType = nameof(FindEvidenceByTagQuery), Outcome = AuditOutcomes.Succeeded,
+            Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = JurisdictionId, AgencyId = AgencyA, UserId = somebody, Source = "Web",
+            Message = "Searched.", Subjects = [AuditSubject.ById(AuditSubjects.EvidenceItem, knife.Item), AuditSubject.ById(type, id)],
         }, null);
-        await SaveAsync(db => db.AuditLogReadModels.Add(found));
-        rows.Add(found.Id);
+        List<AuditLogReadModel> behind =
+        [
+            Behind(AuditKind.Search, AuditSubjects.EvidenceItem, coat.Item), Behind(AuditKind.List, AuditSubjects.EvidenceItem, coat.Item),
+            Behind(AuditKind.List, AuditSubjects.EvidenceHold, ofReport), Behind(AuditKind.List, AuditSubjects.EvidenceHold, ofItem),
+            Behind(AuditKind.Export, AuditSubjects.EvidenceDisposition, asked),
+        ];
+        await SaveAsync(db => db.AuditLogReadModels.AddRange(behind));
+        rows.AddRange(behind.Select(b => b.Id));
 
         async Task<IReadOnlyList<AuditLogEntryDto>> ReadLogAsync(bool asSuper, AuditLogSearchRequest search) => (await Send(asSuper
             ? new GetSuperAuditLogsQuery(search with { PageSize = 200 })
@@ -547,8 +555,9 @@ public sealed partial class EvidenceHoldFlowTests
         }
 
         AsCommander();
-        Assert.Equal(rows.Count - 1, (await ReadLogAsync(false, new())).Count(r => about.Contains(r.AggregateId)));
-        Assert.Contains(await ReadLogAsync(false, new()), r => r.Id == found.Id && r.AggregateId == knife.Item);
+        Assert.Equal(rows.Count - behind.Count, (await ReadLogAsync(false, new())).Count(r => about.Contains(r.AggregateId)));
+        var full = await ReadLogAsync(false, new());
+        Assert.All(behind, b => Assert.Contains(full, r => r.Id == b.Id && r.AggregateId == knife.Item));
     }
 
     [Fact]

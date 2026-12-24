@@ -951,6 +951,25 @@ public static class SettingsCatalog
             Check = v => LocationRequiredFields.TryParse(v, out _, out var error) ? null : $"LocationRequiredFields: {error}",
             ResolveWith = (stored, _state) => JoinOrNone(LocationRequiredFields.FromSetting(stored), LocationRequiredFields.None),
         },
+        new()
+        {
+            Key = ConfigurationKeys.LocationDuplicateOnCreate,
+            Area = SettingAreas.Locations,
+            Title = "New location matching an existing one",
+            Description = "What saving a new location does when the index already has one with the same address and unit, the same two streets, " +
+                          "or, for a named place, the same name in the same city. Confirm saves once the user has said that it is a different " +
+                          "place; Advise saves, and the matches are only shown. It is asked of a changed address too. Two units of one " +
+                          "building are never the same place, and a scanned license's address uses the location that is there. Until the " +
+                          "location form can ask, only an API client that says it can is stopped.",
+            Kind = SettingKind.Choice,
+            // The agencies of a region share one location index, so the region may say it for them.
+            Layers = SettingLayers.Region | SettingLayers.Agency,
+            AllowedValues = Choices((LocationDuplicateOnCreateModes.Advise, "Save and only show the matches"),
+                                    (LocationDuplicateOnCreateModes.Confirm, "Save once each match is confirmed as a different place")),
+            DefaultFor = _ => LocationDuplicateOnCreateModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.LocationDuplicateOnCreate, LocationDuplicateOnCreateModes.All),
+        },
 
         // ---- Property (1.10) ----
         new()

@@ -329,6 +329,9 @@ public sealed class RecordVisibilityCoverageTests
         // A name a record already holds and keeps unchanged (a protection order's party, a warrant's subject) is found past
         // D15 when the record is saved again, restored or reactivated: keeping it shows the caller nothing of the name.
         ["Names/Merging/ActiveNames.cs"] = 1,
+        // The numbers of the records sealed to whoever reads the audit log, to know which rows say one of them (roadmap 1.20): those rows are
+        // shown as a sealed record's, and no number is.
+        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 1,
         // Closing an incident counts linked arrests and citations hidden from the closer, and names neither (WithheldLinkedRecords).
         ["Incidents/Commands/CloseIncident/CloseIncidentHandler.cs"] = 2,
         // The incident print's clearance says "Not shown" rather than "Not cleared" when an arrest hidden from the printer is
@@ -419,6 +422,9 @@ public sealed class RecordVisibilityCoverageTests
         // The duplicate scan keeps the jurisdiction's queue in system mode, over the whole index; each reviewer's queue is
         // read through WhereNameAllows.
         ["Names/Duplicates/Commands/ScanNameDuplicates/ScanNameDuplicatesHandler.cs"] = 2,
+        // A court order took a detail off a name, in system mode: that name's pairs are matched again on what is left, as the scan
+        // matches them, and each reviewer's queue is still read through WhereNameAllows (roadmap 1.20).
+        ["Names/Duplicates/MatchesOfRemovedDetails.cs"] = 2,
         // The pairs between two names the merge, its undoing or its preview loaded through the Visibility filter on names,
         // and, on a merge, every open pair of the retired name, which closes whoever may see the other name.
         ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 2,
@@ -633,15 +639,17 @@ public sealed class RecordVisibilityCoverageTests
 
     /// <summary>
     /// Roadmap 1.12 PR 4: a protected person's home that is named for them would answer who lives there to a caller who typed their name,
-    /// so a search by a place's name passes its test through <c>PlaceNameScreen</c>. The two files below are the only ones that make such
-    /// a test, and hand none on without the screen; every search of locations takes its tests from them.
+    /// so a search by a place's name passes its test through <c>PlaceNameScreen</c>. The three files below are the only ones that make such
+    /// a test, and hand none on without the screen; every search of locations, and every match of one by a name, takes its tests from them.
     /// </summary>
     [Fact]
     public void A_places_names_are_searched_only_through_the_screen_for_protected_people()
     {
         var found = Sources().Where(s => PlaceNameTest.IsMatch(s.Code)).ToList();
-        Assert.Equal(["Locations/Queries/LocationFilters.cs", "Search/Sources/LocationSearchSource.cs"], found.Select(s => s.Path).Order(StringComparer.Ordinal));
-        Assert.All(found, s => Assert.Matches(@"\.ByFirstName\s*\(", s.Code));
+        const string finder = "Locations/LocationMatchFinder.cs";
+        Assert.Equal([finder, "Locations/Queries/LocationFilters.cs", "Search/Sources/LocationSearchSource.cs"], found.Select(s => s.Path).Order(StringComparer.Ordinal));
+        // The match finder compares whole names by their keys, which every name has a row of.
+        Assert.All(found.Where(s => s.Path != finder), s => Assert.Matches(@"\.ByFirstName\s*\(", s.Code));
         // The rows of the names are read through the screen too, never from their table.
         Assert.All(found, s => Assert.Matches(@"\.Names\(db\)", s.Code));
         Assert.All(found, s => Assert.DoesNotContain("LocationPlaceNames", s.Code));
