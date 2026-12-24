@@ -104,7 +104,7 @@ test('a signed-out visit to the site root signs in and lands on the React home',
 
 test('an administration page the host serves shows the same menu, whose links open the React screens', async ({ page }) => {
   // The administration pages are the last classic pages (the arrest page, the last record page, went in B11b). They draw
-  // the app's own menu (Shared/menu.json): the same entries in the same order, at the same place. Clicked once the circuit
+  // the app's own menu (Shared/menu.json): the same entries in the same order, with the page's own in view. Clicked once the circuit
   // is live (the filter card folds), as a user would.
   const noErrors = watchForErrors(page);
   await signInAsAdmin(page);
@@ -114,14 +114,13 @@ test('an administration page the host serves shows the same menu, whose links op
   await expect(menu.getByRole('link', { name: 'Roles', exact: true })).toHaveAttribute('aria-current', 'page');
   const ofTheApp = await entries();
   const logs = menu.getByRole('link', { name: 'Logs', exact: true });
-  await logs.scrollIntoViewIfNeeded();
-  const before = (await logs.boundingBox())?.y ?? 0;
+  await expect(logs).not.toBeInViewport();
 
   await logs.click();
   await expect(page.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
   await expect(logs).toHaveAttribute('aria-current', 'page');
   expect(await entries()).toEqual(ofTheApp);
-  await expect.poll(async () => Math.abs(((await logs.boundingBox())?.y ?? Infinity) - before)).toBeLessThan(3);
+  await expect(logs).toBeInViewport({ ratio: 1 });
 
   for (const name of ['Home', 'Incidents']) {
     await page.goto('/admin/logs');

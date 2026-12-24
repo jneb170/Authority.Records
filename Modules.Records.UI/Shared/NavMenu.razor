@@ -12,7 +12,7 @@
 @implements IDisposable
 
 @* The React app's menu, on the pages the host still serves: the same sections, entries, icons and permissions (HostMenu), in
-   the same look (css/frame.css), so opening one of these pages does not change the menu. js/menu.js keeps where it was scrolled. *@
+   the same look (css/frame.css), so opening one of these pages does not change the menu. js/menu.js starts it at the page's entry. *@
 <div class="menu-head">
     <div class="menu-brand">
         <span class="menu-brand-mark" aria-hidden="true">AR</span>
@@ -104,6 +104,11 @@
     {
         if (AuthenticationState is null) return;
         var user = (await AuthenticationState).User;
+        if (user.Identity?.IsAuthenticated != true)
+        {
+            _sections = [];
+            return;
+        }
         var demoOffered = DemoSignIn.IsOffered(Configuration);
         var sections = new List<HostMenuSection>();
         foreach (var section in HostMenu.Sections)
@@ -131,7 +136,7 @@
             _wasOpen = IsOpen;
             if (IsOpen) await _close.FocusAsync();
         }
-        if (_countsReadAt is null && _sections.Count > 0)
+        if (_countsReadAt is null)
             await ReadCountsAsync();
     }
 
@@ -141,7 +146,7 @@
     private async Task ReadCountsAsync()
     {
         var now = Time.GetUtcNow();
-        if (!_rendered || _disposed || now - _countsReadAt < CountsFor) return;
+        if (!_rendered || _disposed || _sections.Count == 0 || now - _countsReadAt < CountsFor) return;
         _countsReadAt = now;
         var shown = _sections.SelectMany(s => s.Entries).Select(e => e.Count).ToHashSet();
         if (shown.Contains("incoming"))

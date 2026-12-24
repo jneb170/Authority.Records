@@ -273,7 +273,7 @@ All of it goes through the existing API and pages; the shell adds no authenticat
 - The host draws the same menu and header around the pages it still serves (`NavMenu.razor`, `MainLayout.razor`), so
   opening one does not look like leaving the app: the entries come from `Modules.Records.UI/Shared/menu.json` and the
   colours from `wwwroot/css/tokens.css`, both written from `web/` by `npm run menu`, and `hostFrame.test.tsx` fails when
-  either is behind. Both menus keep where they were scrolled to in the same `sessionStorage` key.
+  either is behind. Both menus start with the page's own entry in view.
 - A demo banner (`role="status"`) for demo users, as in Blazor.
 
 ## Shared components
