@@ -102,6 +102,8 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames, UserAgencies));
         services.AddSingleton<IRecordsCustodians>(Custodians);
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
+        // Everybody here belongs to an agency as their home one (UserAgencies): nobody is a member of a second.
+        services.AddSingleton<IUserDirectory>(new Infrastructure.IntegrationTests.TestInfrastructure.EmptyUserDirectory());
         services.AddScoped<IUserRecordAccess>(sp => new RoleMapRecordAccess(UserRoles, sp.GetService<IUserOrganization>()));
         services.AddSingleton<IAgencyDirectory>(new Configurations.FixedAgencies(JurisdictionId, (AgencyA, "Alder Police"), (AgencyB, "Birch Police")));
         services.AddSingleton<IMugshotStorageService>(StoredFiles); // the record prints read the agency's logo

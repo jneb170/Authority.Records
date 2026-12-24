@@ -115,6 +115,12 @@ public interface IApplicationDbContext
     DbSet<Modules.Records.Domain.Entities.Areas.Area> Areas => throw new NotSupportedException("This context has no area layers.");
 
     DbSet<Modules.Records.Domain.Entities.Areas.AreaAddressRange> AreaAddressRanges => throw new NotSupportedException("This context has no area layers.");
+
+    /// <summary>Which area of each agency's layers each location is in today (roadmap 1.12, D18), written by <c>AreaWork</c> alone.</summary>
+    DbSet<Modules.Records.Domain.Entities.Areas.LocationAreaAssignment> LocationAreaAssignments => throw new NotSupportedException("This context has no area layers.");
+
+    /// <summary>The saved locations whose areas are to be worked out again; ids only, deleted once they are.</summary>
+    DbSet<Modules.Records.Application.Geofile.AreaWorkQueueEntry> AreaWorkQueue => throw new NotSupportedException("This context has no area layers.");
     /// <summary>The interface engine's connections (roadmap 1G.0, D2). The default is for the application tests' contexts.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => throw new NotSupportedException("This context has no interface connections.");
     /// <summary>Each connection's history (D2), written only by the connection's own methods.</summary>

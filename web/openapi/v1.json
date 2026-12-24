@@ -134,6 +134,73 @@
         ],
         "type": "object"
       },
+      "AccessListChoicesDto": {
+        "properties": {
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/AccessListUnitChoiceDto"
+            },
+            "type": "array"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/AccessListUserChoiceDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "users",
+          "units"
+        ],
+        "type": "object"
+      },
+      "AccessListUnitChoiceDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "unitId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "within": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "unitId",
+          "name",
+          "within"
+        ],
+        "type": "object"
+      },
+      "AccessListUserChoiceDto": {
+        "properties": {
+          "badgeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "badgeNumber"
+        ],
+        "type": "object"
+      },
       "AcknowledgeAuditAlertBody": {
         "properties": {
           "reason": {
@@ -27231,6 +27298,65 @@
         ],
         "type": "object"
       },
+      "LocationAreaDto": {
+        "properties": {
+          "addressMatched": {
+            "type": "boolean"
+          },
+          "areaCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "areaName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "layerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "layerKind": {
+            "type": "string"
+          },
+          "layerName": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "parentCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "layerId",
+          "layerKind",
+          "layerName",
+          "versionId",
+          "effectiveOn",
+          "method",
+          "addressMatched",
+          "areaCode",
+          "areaName",
+          "parentCode"
+        ],
+        "type": "object"
+      },
       "LocationDto": {
         "properties": {
           "address": {
@@ -42377,6 +42503,24 @@
         ],
         "type": "object"
       },
+      "RecordRestrictionMarksDto": {
+        "properties": {
+          "canRestrict": {
+            "type": "boolean"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "categories",
+          "canRestrict"
+        ],
+        "type": "object"
+      },
       "RecordRestrictionsDto": {
         "properties": {
           "canLift": {
@@ -42394,9 +42538,18 @@
             },
             "type": "array"
           },
+          "detailsWithheld": {
+            "type": "boolean"
+          },
           "ledger": {
             "items": {
               "$ref": "#/components/schemas/RecordRestrictionEntryDto"
+            },
+            "type": "array"
+          },
+          "opensByRole": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -42436,7 +42589,9 @@
           "users",
           "units",
           "canRestrict",
-          "canLift"
+          "canLift",
+          "detailsWithheld",
+          "opensByRole"
         ],
         "type": "object"
       },
@@ -49430,6 +49585,26 @@
       },
       "SetRecordAccessListRequest": {
         "properties": {
+          "fromUnitIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "fromUserIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "unitIds": {
             "items": {
               "format": "uuid",
@@ -78207,6 +78382,41 @@
         ]
       }
     },
+    "/api/v1/locations/{id}/areas": {
+      "get": {
+        "description": "Roadmap 1.12. One entry for each of the agency's area layers with a version in force today, by the layer's name; none when it has no such layer. method says how it is known: AddressRange (the layer's table of streets has the address, and addressMatched is true), Polygon (the location's point is in the area), NoCoordinates (not known: the location has no point) or OutsideAreas (its point is in none). With the last two there is no area, and the table does not have the address, or has it in two areas and the location does not say which. Another agency that shares the location has areas of its own, which are not told here.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LocationAreaDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Which beat, district and other area of your agency's layers the location is in today",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
     "/api/v1/locations/{id}/attachments": {
       "get": {
         "description": "Needs records.read and the location; one you may not see is a 404. Your agency's files only. A file that may name a protected victim is listed as withheld (its id, sequence, reference, type and date added; every other value null) when your records.pseudonym does not cover its report. includeRemoved lists removed files too, for a holder of records.delete. newFilesWithheld says that a file you add here now would be withheld from you at once: the upload dialog says so before the file is sent.",
@@ -85599,9 +85809,30 @@
         ]
       }
     },
+    "/api/v1/records/access-list-choices": {
+      "get": {
+        "description": "The agency's active users, by name, with their badge or ID number, demo visitor accounts left out, and its active units in tree order. Needs record.restrict.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessListChoicesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The users and units a record's access list may name",
+        "tags": [
+          "Restrictions"
+        ]
+      }
+    },
     "/api/v1/records/{type}/{id}/access-list": {
       "put": {
-        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look. An entry with limitedTo in the read lets its user or unit past those categories only: a unit's default restriction wrote it, or it came with a field contact from the record that was made from. It stays as it is while the user or unit stays on the list; to let them past everything the record carries, take them off in one request and name them again in another.",
+        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look. An entry with limitedTo in the read lets its user or unit past those categories only: a unit's default restriction wrote it, or it came with a field contact from the record that was made from. It stays as it is while the user or unit stays on the list; to let them past everything the record carries, take them off in one request and name them again in another. Send fromUserIds and fromUnitIds, the list as it was read: if somebody changed it since, nothing is saved (409, record.access-list.changed).",
         "parameters": [
           {
             "in": "path",
@@ -85685,8 +85916,49 @@
         ]
       }
     },
+    "/api/v1/records/{type}/{id}/restriction-marks": {
+      "get": {
+        "description": "For the top of the record's own page. No reason, name or list: GET restrictions has those, and is recorded as a view of the record.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRestrictionMarksDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Which restrictions a record carries, and whether you may mark it",
+        "tags": [
+          "Restrictions"
+        ]
+      }
+    },
     "/api/v1/records/{type}/{id}/restrictions": {
       "get": {
+        "description": "Every reader of the record is given its categories. A ledger entry (the reason, who and when) is given to those whose role opens its category and to whoever applied or lifted it; the list to those whose role opens every category a person put on the record. detailsWithheld says that a mark the record carries now has more to it than this reader is given.",
         "parameters": [
           {
             "in": "path",
