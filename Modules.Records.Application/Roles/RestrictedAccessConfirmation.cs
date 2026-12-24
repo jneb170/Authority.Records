@@ -9,7 +9,8 @@ namespace Modules.Records.Application.Roles;
 /// <see cref="RolePermissions.RestrictedAccess"/> and those of a module the agency limited to units need the caller to say
 /// so (<c>confirmRestrictedAccess</c>); without it the change is refused (<see cref="ConfirmationRequiredException"/>), so an
 /// API client cannot skip what the screen asks. The role writes and the structure (<see cref="StructureConfirmation"/>) ask
-/// it; the import (PR 3b) and role assignments (PR 5b) will ask it through this as well.
+/// it. The configuration import has no such answer to give: its preview says on each row what importing it confirms, and the import
+/// is of that preview (PR 3b). Role assignments (PR 5b) will ask it through this as well.
 /// </summary>
 public static class RestrictedAccessConfirmation
 {
@@ -17,10 +18,11 @@ public static class RestrictedAccessConfirmation
     /// The permissions of <paramref name="widened"/> (a permission given, or held at a wider scope) that need the confirmation,
     /// in order: restricted access, or of a module <paramref name="agencyId"/> limited to units, itself or through a module it needs.
     /// </summary>
+    /// <param name="modules">The agency's modules; without them no module counts as limited.</param>
     public static IReadOnlyList<string> Needed(
-        IAgencyModules modules, Guid agencyId, IEnumerable<KeyValuePair<string, PermissionScope>> widened)
+        IAgencyModules? modules, Guid agencyId, IEnumerable<KeyValuePair<string, PermissionScope>> widened)
         => widened.Select(g => g.Key)
-            .Where(p => RolePermissions.RestrictedAccess.Contains(p) || StructureConfirmation.IsLimited(modules, agencyId, p))
+            .Where(p => RolePermissions.RestrictedAccess.Contains(p) || (modules is not null && StructureConfirmation.IsLimited(modules, agencyId, p)))
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToList();

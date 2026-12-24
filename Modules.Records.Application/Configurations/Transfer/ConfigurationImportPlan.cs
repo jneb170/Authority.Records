@@ -54,6 +54,8 @@ public enum ImportRowKind
 /// <param name="Locked">
 /// Whether the import locks the value against the agency's roles and people (roadmap 3.11, D20); null where it leaves the lock as it is.
 /// </param>
+/// <param name="CurrentNames">For a setting that names roles by key (roadmap 1.3R, R16): <paramref name="CurrentValue"/> by the roles' names. Null for any other row.</param>
+/// <param name="IncomingNames">As <paramref name="CurrentNames"/>, for <paramref name="IncomingValue"/>.</param>
 public sealed record ImportRow(
     string Section,
     string Key,
@@ -63,7 +65,9 @@ public sealed record ImportRow(
     string? IncomingValue,
     string? Reason,
     string? RegionValue = null,
-    bool? Locked = null);
+    bool? Locked = null,
+    string? CurrentNames = null,
+    string? IncomingNames = null);
 
 /// <summary>
 /// What importing a file would change in the caller's agency, without changing it (roadmap 1.26). Pass
@@ -121,14 +125,19 @@ internal static partial class ConfigurationImportPlan
         var rows = new List<ImportRow>();
 
         // Roles first: the settings are checked against the roles the agency will have (LockTakeoverRoles may name only
-        // roles that edit records).
-        var plannedRoles = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+        // roles that edit records), and name the file's own roles by the keys they have here (roadmap 1.3R, R17).
+        var plannedRoles = new Dictionary<string, RoleChange>(StringComparer.Ordinal);
+        var roleKeys = KeysHere(document.Roles, configuration);
         if (chosen.Contains(ConfigurationSections.Roles))
             rows.AddRange(MaySection(ConfigurationSections.Roles, currentUser)
-                ?? PlanRoles(document.Roles ?? [], configuration, currentUser, plannedRoles));
+                ?? PlanRoles(document.Roles ?? [], configuration, agencyId, currentUser, plannedRoles, roleKeys));
         var rolesAfter = plannedRoles.Count == 0 ? roles : new ProjectedRoles(roles, plannedRoles);
 
-        var fileSettings = Upgraded(document.Settings, out var convertedFrom);
+        var fileSettings = Upgraded(document.Settings, out var convertedFrom)?
+            .Select(s => SettingsCatalog.Find(s.Key)?.NamesRoles == true
+                ? s with { Value = Roles.NamedRoles.Keyed(Roles.NamedRoles.Mapped(s.Value, roleKeys), rolesAfter, agencyId) }
+                : s)
+            .ToList();
         var incoming = (fileSettings ?? []).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal);
         string? Incoming(string key) => incoming.TryGetValue(key, out var v) ? v : null;
 
@@ -168,12 +177,15 @@ internal static partial class ConfigurationImportPlan
 
         // The takeover roles after the import must still edit records once the roles change: the file's value was checked
         // against the new roles above, but a value the file leaves out (the default, after a reset) or the agency keeps
-        // (settings not imported) is checked here.
+        // (settings not imported, or a value of the file's that is) is checked here.
         var takeover = SettingsCatalog.Get(ConfigurationKeys.LockTakeoverRoles);
         var settingsChosen = fileSettings is not null && chosen.Contains(ConfigurationSections.Settings);
-        if (plannedRoles.Count > 0 && !(settingsChosen && incoming.ContainsKey(takeover.Key)))
+        var takeoverFromFile = settingsChosen && incoming.ContainsKey(takeover.Key);
+        var takeoverKept = !settingsChosen
+            || rows.Exists(r => r.Section == ConfigurationSections.Settings && r.Key == takeover.Key && r.Kind == ImportRowKind.Skipped);
+        if (plannedRoles.Count > 0 && (takeoverKept || !takeoverFromFile))
         {
-            var after = settingsChosen ? takeover.Default(state) : target.Effective(takeover.Key);
+            var after = takeoverKept ? target.Effective(takeover.Key) : takeover.Default(state);
             if (takeover.CheckForAgency?.Invoke(after ?? string.Empty, context) is { } kept)
             {
                 rows.RemoveAll(r => r.Section == ConfigurationSections.Settings && r.Key == takeover.Key);
@@ -181,6 +193,12 @@ internal static partial class ConfigurationImportPlan
                     target.StoredValue(takeover.Key), after, $"{kept} Name the takeover roles in the file's settings, or keep records.write on those roles."));
             }
         }
+
+        // Roles are stored by key and read by name: those the agency has now by their names now, the file's by theirs after it.
+        var contextNow = context with { Roles = roles };
+        for (var i = 0; i < rows.Count; i++)
+            if (rows[i].Section == ConfigurationSections.Settings && SettingsCatalog.Find(rows[i].Key) is { NamesRoles: true } naming)
+                rows[i] = rows[i] with { CurrentNames = naming.Shown(rows[i].CurrentValue, contextNow), IncomingNames = naming.Shown(rows[i].IncomingValue, context) };
 
         var picklistChanges = (Items: new List<PicklistChange>(), Required: new List<PicklistRequiredChange>());
         if (chosen.Contains(ConfigurationSections.Picklists))
@@ -219,7 +237,8 @@ internal static partial class ConfigurationImportPlan
             rows.All(r => r.Kind != ImportRowKind.Refused));
         return new ConfigurationPlan(
             preview,
-            plannedRoles.Select(r => new RoleChange(r.Key, r.Value)).ToList(),
+            rolesAfter,
+            plannedRoles.Values.ToList(),
             picklistChanges.Items,
             picklistChanges.Required);
     }
@@ -324,9 +343,9 @@ internal static partial class ConfigurationImportPlan
         var value = definition.Canonical(setting.Value);
         // What of the value means something here: another agency's own roles do not (roadmap 3.11, D21).
         string? leftOut = null;
-        if (definition.PartUsableHere is { } usable && definition.Validate(setting.Value) is null)
+        if (definition.Validate(setting.Value) is null)
         {
-            if (usable(value, context) is not { } part)
+            if (definition.PartUsableHere(value, context) is not { } part)
                 return Row(ImportRowKind.Skipped, value, "It names only roles the file's agency made for itself, which your agency doesn't have.");
             leftOut = part == value ? null : "The roles the file's agency made for itself are left out: your agency doesn't have them.";
             value = part;

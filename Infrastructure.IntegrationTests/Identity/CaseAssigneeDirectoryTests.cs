@@ -42,13 +42,14 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
     }
 
     [Fact]
-    public async Task Lists_active_case_holders_of_the_agency_investigators_first()
+    public async Task Lists_the_agencys_active_people_whose_roles_work_cases_by_name()
     {
         var detective = await CreateUserAsync("Dana", "Whitfield", AgencyA, RoleNames.Investigator);
         var officer   = await CreateUserAsync("Alex", "Moreno", AgencyA, RoleNames.Officer);
         var sergeant  = await CreateUserAsync("Pat", "Lee", AgencyA, RoleNames.Supervisor);
         await CreateUserAsync("Dee", "Dispatch", AgencyA, RoleNames.Dispatcher);
-        await CreateUserAsync("Ann", "Admin", AgencyA, RoleNames.Admin);
+        // An administrator holds case.work by default, so holds cases as anyone who does (1.3R, R16).
+        var admin = await CreateUserAsync("Ann", "Admin", AgencyA, RoleNames.Admin);
         await CreateUserAsync("Ina", "Active", AgencyA, RoleNames.Investigator, isActive: false);
         await CreateUserAsync("Bob", "Other", AgencyB, RoleNames.Investigator);
 
@@ -57,9 +58,43 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
 
         var list = await directory.GetAssigneesAsync(AgencyA);
 
-        Assert.Equal([detective, officer, sergeant], list.Select(a => a.UserId));
-        Assert.Equal("Dana Whitfield", list[0].DisplayName);
-        Assert.Equal(RoleNames.Investigator, list[0].Role);
+        Assert.Equal([officer, admin, detective, sergeant], list.Select(a => a.UserId));
+        Assert.Equal("Dana Whitfield", list[2].DisplayName);
+        Assert.Equal(["Patrol officer", "Agency administrator", "Investigator", "Patrol supervisor"], list.Select(a => a.Role));
+    }
+
+    [Fact]
+    public async Task A_role_of_the_agencys_own_that_works_cases_holds_them_there_and_nowhere_else()
+    {
+        // Roadmap 1.3R, R16: case.work decides, whoever made the role. Nobody can be given such a role before PR 5b; the read is ready.
+        var reserve = await CreateUserAsync("Rae", "Reserve", AgencyA, ReserveDetective);
+        var elsewhere = await CreateUserAsync("Eli", "Elsewhere", AgencyB, ReserveDetective);
+        var dispatcher = await CreateUserAsync("Dee", "Dispatch", AgencyA, RoleNames.Dispatcher);
+        _roles.Agency = AgencyA;
+
+        using var scope = _provider.CreateScope();
+        var directory = scope.ServiceProvider.GetRequiredService<ICaseAssigneeDirectory>();
+
+        var held = Assert.Single(await directory.GetAssigneesAsync(AgencyA));
+        Assert.Equal((reserve, "Reserve detective"), (held.UserId, held.Role));
+        Assert.True(await directory.CanHoldCasesAsync(reserve, AgencyA));
+        Assert.False(await directory.CanHoldCasesAsync(elsewhere, AgencyB));
+        Assert.False(await directory.CanHoldCasesAsync(dispatcher, AgencyA));
+    }
+
+    [Fact]
+    public async Task Someone_with_several_roles_is_listed_once_with_those_that_work_cases()
+    {
+        var both = await CreateUserAsync("Dana", "Whitfield", AgencyA, RoleNames.Investigator);
+        await AddToRoleAsync(both, RoleNames.Supervisor);
+        await AddToRoleAsync(both, RoleNames.InternalAffairs);
+        Assert.DoesNotContain(Permissions.CaseWork, RolePermissions.For(RoleNames.InternalAffairs));
+
+        using var scope = _provider.CreateScope();
+        var held = Assert.Single(await scope.ServiceProvider.GetRequiredService<ICaseAssigneeDirectory>().GetAssigneesAsync(AgencyA));
+
+        // Not every role: whoever may give a colleague a task reads this, and need not learn who works in internal affairs.
+        Assert.Equal((both, "Patrol supervisor, Investigator"), (held.UserId, held.Role));
     }
 
     [Fact]
@@ -137,13 +172,25 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
         Assert.False(await directory.CanHoldCasesAsync(officer, AgencyA));
     }
 
-    /// <summary>Default roles, except that officers in <see cref="Agency"/> may not work cases.</summary>
+    private const string ReserveDetective = "custom-abcdef123456";
+
+    /// <summary>
+    /// Default roles, except that officers in <see cref="Agency"/> may not work cases and it has a role of its own that may
+    /// (<see cref="ReserveDetective"/>).
+    /// </summary>
     private sealed class OfficersWithoutCaseWork : IAgencyRolePermissions
     {
         public Guid Agency { get; set; }
 
+        public IReadOnlyList<string> ActiveRoles(Guid agencyId) =>
+            agencyId == Agency ? [.. RoleNames.Agency, ReserveDetective] : RoleNames.Agency;
+
+        public string NameOf(Guid agencyId, string role) => role == ReserveDetective ? "Reserve detective" : RoleNames.DisplayName(role);
+
         public IReadOnlySet<string> For(Guid agencyId, string role) =>
-            agencyId == Agency && role == RoleNames.Officer
+            role == ReserveDetective
+                ? agencyId == Agency ? new HashSet<string> { Permissions.CaseRead, Permissions.CaseWork } : new HashSet<string>()
+                : agencyId == Agency && role == RoleNames.Officer
                 ? RolePermissions.For(role).Where(p => p != Permissions.CaseWork).ToHashSet()
                 : RolePermissions.For(role);
 
@@ -151,7 +198,7 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
 
 
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) =>
-            RoleNames.All.Any(r => isInRole(r) && For(agencyId, r).Contains(permission));
+            ActiveRoles(agencyId).Any(r => isInRole(r) && For(agencyId, r).Contains(permission));
 
         public void Invalidate(Guid agencyId) { }
     }
@@ -179,6 +226,16 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
         Assert.True(created.Succeeded, string.Join("; ", created.Errors.Select(e => e.Description)));
         await users.AddToRoleAsync(user, role);
         return Guid.Parse(user.Id);
+    }
+
+    private async Task AddToRoleAsync(Guid userId, string role)
+    {
+        using var scope = _provider.CreateScope();
+        var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        if (!await roles.RoleExistsAsync(role))
+            await roles.CreateAsync(new IdentityRole(role));
+        Assert.True((await users.AddToRoleAsync((await users.FindByIdAsync(userId.ToString()))!, role)).Succeeded);
     }
 
     public void Dispose()

@@ -63,17 +63,17 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
 
         // A row that opens restricted access says so, since approving the plan confirms it (1.3R, R10).
         var preview = ImportAgencyConfigurationHandler.WithConfirmation(plan.Preview,
-            ImportAgencyConfigurationHandler.OpenedBy(plan.Preview.Rows, target, _agencyRoles, _modules, agencyId));
+            ImportAgencyConfigurationHandler.OpenedBy(plan, target, _modules, agencyId));
 
-        // A role change a separation rule the agency enforces refuses (roadmap 1.3 PR 7c) is shown refused, with the rule's
-        // words, on each role row the import would change, as the import refuses them all (it checks them together).
-        if (await ImportAgencyConfigurationHandler.SeparationRefusalAsync(_dbContext, _separation, agencyId, plan.Roles, cancellationToken)
+        // Role changes the agency's rules refuse together (a separation rule it enforces, roadmap 1.3 PR 7c) are shown refused, with
+        // the rule's words, on each role row the import would change, as the import refuses them all.
+        if (await ImportAgencyConfigurationHandler.RolesRefusalAsync(_dbContext, _separation, agencyId, plan.Roles, cancellationToken)
             is not { } refused)
             return preview;
         var changed = plan.Roles.Select(r => r.Role).ToHashSet(StringComparer.Ordinal);
         var rows = preview.Rows
             .Select(r => r.Section == ConfigurationSections.Roles && changed.Contains(r.Key) && r.Kind != ImportRowKind.Refused
-                ? r with { Kind = ImportRowKind.Refused, Reason = refused.Message }
+                ? r with { Kind = ImportRowKind.Refused, Reason = refused }
                 : r)
             .ToList();
         return preview with { Rows = rows, CanImport = false };

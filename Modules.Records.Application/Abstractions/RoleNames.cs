@@ -65,14 +65,6 @@ public static class RoleNames
     /// </summary>
     public const string CustodianOfRecords = "CustodianOfRecords";
 
-    /// <summary>
-    /// Roles whose members can be made primary investigator on a case. Officers are included
-    /// because a sergeant can assign follow-up back to the reporting officer, and at a small
-    /// agency that is the normal path; supervisors are included because they work cases too, and investigations
-    /// supervisors because they work their unit's cases (1.3 PR 6).
-    /// </summary>
-    public static readonly IReadOnlyList<string> CaseHolders = [Investigator, Officer, Supervisor, InvestigationsSupervisor];
-
     /// <summary>Every role, in the order they are seeded and listed in the admin UI.</summary>
     public static readonly IReadOnlyList<string> All =
     [

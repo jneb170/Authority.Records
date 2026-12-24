@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -53,6 +54,26 @@ public static partial class AgencyRoleNames
     /// </summary>
     public static string NewCustomKey()
         => CustomPrefix + RandomNumberGenerator.GetString(KeyAlphabet, 12);
+
+    /// <summary>
+    /// The key of a custom role a configuration file brings to <paramref name="agencyId"/> under <paramref name="name"/> (R17): a new
+    /// one of the agency's, the same each time it is asked while <paramref name="taken"/> answers the same, so the preview shows the
+    /// key the import then makes. <paramref name="taken"/> says which keys the agency has used, a deleted role's included (R1).
+    /// </summary>
+    public static string NewCustomKeyFor(Guid agencyId, string name, Func<string, bool> taken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{agencyId:N}\n{name.Trim().ToUpperInvariant()}\n{attempt}"));
+            var key = CustomPrefix + string.Concat(hash.Take(12).Select(b => KeyAlphabet[b % KeyAlphabet.Length]));
+            if (!taken(key))
+                return key;
+        }
+    }
+
+    /// <summary>What an agency that has <see cref="MaxCustomRoles"/> custom roles is told when it would make another (R18).</summary>
+    internal static readonly string NoMoreRoles =
+        $"An agency has at most {MaxCustomRoles} roles of its own, retired ones included. Reuse a retired role instead.";
 
     /// <summary>
     /// The names no role may be given but its own (R4), case ignored: every default role's key and its code display name, and

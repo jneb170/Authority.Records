@@ -160,6 +160,30 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         Assert.Equal(["Left out: photo", "weather"], Cells(ConfigurationKeys.ArrestPrintSectionsOff)[3..5]);
     }
 
+    /// <summary>A setting that names roles stores their keys (roadmap 1.3R, R16), and the preview's table reads them by name.</summary>
+    [Fact]
+    public void The_import_preview_reads_the_roles_a_setting_names_by_their_names()
+    {
+        _context.JSInterop.Mode = JSRuntimeMode.Loose;
+        _settings.Preview = new ConfigurationImportPreview("fingerprint", new ConfigurationSource("Source PD", "TX"), [ConfigurationSections.Settings],
+            "TX", "TX", "America/Chicago", "America/Chicago", false, false,
+            [
+                new ImportRow(ConfigurationSections.Settings, ConfigurationKeys.LockTakeoverRoles, "Who may take over a lock",
+                    ImportRowKind.Change, "Supervisor", "Supervisor,custom-abcdef123456", null,
+                    CurrentNames: "Patrol supervisor", IncomingNames: "Patrol supervisor, Night sergeant"),
+            ],
+            true);
+        var panel = _context.Render<Modules.Records.UI.Components.ConfigurationTransferPanel>();
+        panel.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(
+            InputFileContent.CreateFromText(
+                """{"format":"authority-records.agency-configuration","version":1,"exportedAtUtc":"2026-11-01T00:00:00Z","source":{"agencyName":"Source PD","state":"TX"},"sections":["settings"],"settings":[]}""",
+                "configuration.json"));
+
+        panel.WaitForAssertion(() => Assert.Single(panel.FindAll("tbody tr")));
+        var cells = panel.Find("tbody tr").QuerySelectorAll("td").Select(c => c.TextContent.Trim()).ToArray();
+        Assert.Equal(["Patrol supervisor", "Patrol supervisor, Night sergeant"], cells[3..5]);
+    }
+
     /// <summary>
     /// The region's layer in the preview (roadmap 3.11, D17): a reset goes back to the region's value and says so, a value
     /// the region's lock keeps out of use is shown with the reason although nothing changes, and a file that changes

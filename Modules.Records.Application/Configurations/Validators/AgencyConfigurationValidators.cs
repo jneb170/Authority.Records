@@ -69,7 +69,7 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
                 var definition = SettingsCatalog.Find(context.InstanceToValidate.Key);
                 if (definition is null || value is null)
                     return;
-                if (definition.Validate(value) is { } error)
+                if (definition.ValidateGiven(value) is { } error)
                     context.AddFailure(nameof(SetAgencyConfigurationCommand.Value), error);
             });
     }
