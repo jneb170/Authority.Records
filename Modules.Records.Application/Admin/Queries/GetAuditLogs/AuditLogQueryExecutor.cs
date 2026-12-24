@@ -739,8 +739,10 @@ internal static class AuditLogQueryExecutor
         {
             if (OfTheirs(row) && byNumberIds.TryGetValue((row.RecordType, row.RecordNumber!.Value), out var found))
                 Candidate(row.Id, found);
-            else if (row.AgencyId is not null && row.AgencyId != access.AgencyId)
-                undecided.Add(row.Id); // another agency's record by number: cannot be decided here, so closed
+            // Another agency's record by number: cannot be decided here, so closed. Not what the reader asked for, which a sealed record's
+            // number, stamped on its row, would stand out from.
+            else if (row.AgencyId is not null && row.AgencyId != access.AgencyId && !IsAskedBy(access.UserId, row))
+                undecided.Add(row.Id);
         }
 
         // Rows about a part of a record, resolved to their record, one query per kind of part, by the part's id past the
@@ -1036,18 +1038,23 @@ internal static class AuditLogQueryExecutor
     private static Expression<Func<AuditLogReadModel, bool>> NotTheReaders(Guid reader) => r => r.UserId == null || r.UserId != reader;
 
     /// <summary>
-    /// What <paramref name="reader"/> asked for themselves: each of their rows but a change's, and the output log's of what they printed or
-    /// exported, which is written as one. Such a row says what they typed and were answered. Were it to read as a sealed record's, whoever is
-    /// told that a number is no record's would learn from their own row that it is a sealed one (3.3 D25), so it reads as if there were no such
-    /// record. To every other reader it is a sealed record's row. A change says what the record says, so theirs are left out
-    /// (<see cref="WithoutTheReadersChangesOfAsync"/>).
+    /// What <paramref name="reader"/> asked for themselves: each of their rows but a change's and those that only a restricted record gets
+    /// (<see cref="OfRestrictedAlone"/>), and the output log's of what they printed or exported, which is written as a change's. Such a row says
+    /// what they typed and were answered. Were it to read as a sealed record's, whoever is told that a number is no record's would learn from
+    /// their own row that it is a sealed one (3.3 D25), so it reads as if there were no such record. To every other reader it is a sealed
+    /// record's row. A change says what the record says, so theirs are left out (<see cref="WithoutTheReadersChangesOfAsync"/>).
     /// </summary>
     private static Expression<Func<AuditLogReadModel, bool>> AskedBy(Guid reader) =>
-        r => r.UserId != null && r.UserId == reader && (r.Category != AuditCategories.Change || r.EventType == OutputRecorded);
+        r => r.UserId != null && r.UserId == reader && r.UserId != Guid.Empty && !OfRestrictedAlone.Contains(r.EventType)
+             && (r.Category != AuditCategories.Change || r.EventType == OutputRecorded);
 
     /// <summary><see cref="AskedBy"/>, of a row already read.</summary>
     private static bool IsAskedBy(Guid reader, AuditLogReadModel row) =>
-        row.UserId is { } by && by == reader && (row.Category != AuditCategories.Change || row.EventType == OutputRecorded);
+        row.UserId is { } by && by == reader && by != Guid.Empty && !OfRestrictedAlone.Contains(row.EventType)
+        && (row.Category != AuditCategories.Change || row.EventType == OutputRecorded);
+
+    /// <summary>The rows only a restricted record gets, beside the request's own: that somebody opened it, and that they were refused it.</summary>
+    private static readonly string[] OfRestrictedAlone = [IRestrictedRecordAccessLog.Opened, IRestrictedRecordAccessLog.Refused];
 
     /// <summary>The event type of the output log's row of a print or an export.</summary>
     private static readonly string OutputRecorded = AuditEventTypeFormatter.FromType(typeof(RecordOutputRecordedDomainEvent));
@@ -1059,9 +1066,8 @@ internal static class AuditLogQueryExecutor
     /// Withheld or not, that such a row is there would say that a record is sealed: a number that is no record's has none.
     /// </summary>
     private static IQueryable<AuditLogReadModel> WithoutTheReadersOpensOf(List<Guid> seals, IQueryable<AuditLogReadModel> query, Guid reader) =>
-        seals.Count == 0 ? query : query.Where(x => (x.EventType != IRestrictedRecordAccessLog.Opened && x.EventType != IRestrictedRecordAccessLog.Refused)
-            || x.UserId == null || x.UserId != reader
-            || !((x.RestrictedRecordId != null && seals.Contains(x.RestrictedRecordId.Value))
+        seals.Count == 0 ? query : query.Where(x => !OfRestrictedAlone.Contains(x.EventType) || x.UserId == null || x.UserId != reader
+            || !(seals.Contains(x.AggregateId) || (x.RestrictedRecordId != null && seals.Contains(x.RestrictedRecordId.Value))
                  || x.Subjects.Any(s => (s.RecordType == AuditSubjects.SealedRecord || x.EventType == IRestrictedRecordAccessLog.Refused)
                                         && s.RecordId != null && seals.Contains(s.RecordId.Value))));
 

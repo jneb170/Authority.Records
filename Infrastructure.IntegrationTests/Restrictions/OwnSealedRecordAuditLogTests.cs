@@ -15,6 +15,7 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -275,13 +276,23 @@ public sealed class OwnSealedRecordAuditLogTests : AuditLogOfRecordsHarness
 
         await SealAsync(AuditSubjects.Arrest, closed.Id);
         Assert.Empty(await RefusedAsync());
+        // Nor one from before rows were stamped with their record, which names it alone.
+        await using (var db = CreateDb())
+        {
+            await db.Set<AuditEntrySubjectReadModel>().IgnoreQueryFilters().Where(s => s.AuditEntryId == refused.Id).ExecuteDeleteAsync();
+            await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.Id == refused.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.RestrictedRecordId, (Guid?)null).SetProperty(r => r.AggregateId, closed.Id));
+        }
+        Assert.Empty(await RefusedAsync());
         AsAnother();
         Assert.Equal(refused.Id, Assert.Single(await RowsAsync(new(UserId: Reader)), r => r.EventType == AuditLogQueryExecutor.SealedRecordType && r.Id == refused.Id).Id);
         AsCustodian();
         Assert.Equal((refused.Id, closed.Number), Assert.Single((await RefusedAsync()).Select(r => (r.Id, r.RecordNumber!.Value))));
     }
 
-    /// <summary>A platform administrator is no agency's custodian, and opens a record of any agency: their own rows say no more to them than anybody's do.</summary>
+    /// <summary>
+    /// A platform administrator reads every agency's log, and there the rows they wrote as somebody of an agency, before. Another agency's record
+    /// cannot be looked up by its number from there: a sealed one's is known by its row's stamp alone, and must not stand out for it.
+    /// </summary>
     [Fact]
     public async Task A_platform_administrators_own_view_of_a_sealed_record_reads_as_of_no_record()
     {
@@ -289,11 +300,21 @@ public sealed class OwnSealedRecordAuditLogTests : AuditLogOfRecordsHarness
         await SealAsync(AuditSubjects.Citation, closed.Id);
         AsAnother();
         ActAs(Reader, AgencyA);
-        await OpenAsync(AuditSubjects.Citation, closed.Id);
+        var none = (Id: Guid.NewGuid(), Number: closed.Number + 4000);
+        foreach (var asked in new[] { closed, none })
+        {
+            await OpenAsync(AuditSubjects.Citation, asked.Id);
+            await OpenAsync(AuditSubjects.Citation, asked.Number);
+        }
         await DrainRefusalChecksAsync();
+        ActAs(Reader, Guid.Empty);
         ActInRole(RoleNames.Super);
         var rows = (await Send(new GetSuperAuditLogsQuery(Asked(new(UserId: Reader))))).Items.Where(r => r.Category != AuditCategories.AuditRead).ToList();
-        var view = Assert.Single(rows);
-        Assert.Equal((AuditSubjects.Citation, null, null, false, nameof(GetCitationByIdQuery)), (view.RecordType, view.RecordNumber, view.NavigationUrl, view.RecordRestricted, view.EventType));
+        Assert.Equal(4, rows.Count);
+        Assert.All(rows, r => Assert.Equal((AuditSubjects.Citation, null, false), (r.RecordType, r.NavigationUrl, r.RecordRestricted)));
+        List<string> OfAsked((Guid Id, long Number) asked) =>
+            rows.Where(r => r.RecordNumber == asked.Number || r.AggregateId == asked.Id).Select(r => Reads(r, asked)).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(2, OfAsked(none).Count);
+        Assert.Equal(OfAsked(none), OfAsked(closed));
     }
 }
