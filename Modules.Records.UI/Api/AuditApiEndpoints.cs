@@ -123,14 +123,20 @@ public static class AuditApiEndpoints
                 + "change's accessOutcome is the outcome of the access entry its request wrote, so a print's or export's "
                 + "\"prepared\" entry says whether the copy was handed over (Succeeded) or not. An entry about a record the caller "
                 + "may not see (restricted, deleted, or tied to a victim's pseudonym they may not read) keeps who did what to which "
-                + "record and when; its message and payload are withheld, and the flags say why. Where a pseudonym is in force, a "
+                + "record and when; its message and payload are withheld, and the flags say why. An entry of a search is withheld for "
+                + "any record the search found, not only for the one it names (recordRestricted). An entry about a sealed record, or of a "
+                + "search that found one, says to anybody but a custodian of records only who, when, from where and the kind of act: its "
+                + "recordType is \"Sealed record\", its actionType the category, it has no number, link or "
+                + "correlationId, and no recordType, actionType, recordNumber or correlationId finds it (one that names the record in its "
+                + "content alone is still found by the recordType and actionType it is filed under, and counts for the available* lists). Where a pseudonym is in force, a "
                 + "caller who may not see every victim's name gets every entry about a name record (the name, a file, photo, merge, "
                 + "possible duplicate or proposed update of it, protected or not) and every search or list of names with "
                 + "nameDetailsWithheld true, its message, payload and correlationId withheld, and no searchText, correlationId or "
                 + "identifier finds one; a name's recordNumber finds the entries that have it and none that lists it, the "
                 + "entry of a merge, a possible duplicate, a photo or a file does not say which name it is on, and a search or list of "
                 + "names shows no record and is found by no recordNumber. Entries only a protected name gets are not listed to that "
-                + "caller. The available* lists name the severities, record types and actions the caller's rows hold, for a picker.");
+                + "caller. The available* lists name the severities, record types and actions the caller's rows hold, for a picker, but no type or "
+                + "action that only a sealed record's rows have.");
 
         audit.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetAuditSettingsQuery(), ct))
             .WithSummary("The agency's audit settings, each with its range or choices, its default, the stored value and the value used")
