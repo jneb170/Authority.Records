@@ -219,7 +219,10 @@ public sealed class LocationAreaFlowTests : MasterIndexHarness
         await InForceAsync(await LayerAsync("Streets", AreaLayerKinds.Zone), Past, "Main,St,1,199,Both,Plano,,Z1\nMain,St,200,299,Both,Plano,,Z2\n");
         Assert.Equal((2, 0, 2, 0), Counts(await RunWorkerAsync()));
 
+        // Whoever adds it: this agency has no layer of its own.
+        ActAs(UserB, AgencyB);
         var added = await PlaceAsync("150", -96.75);
+        ActAs(UserA, AgencyA);
         Assert.Equal((0, 1, 2, 0), Counts(await RunWorkerAsync()));
         Assert.Equal(["101", "Z1"], (await StoredAsync(added)).Select(a => a.Code).Order());
 
