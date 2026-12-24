@@ -44,6 +44,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<ArrestTracking> ArrestTrackings => throw new NotImplementedException();
     // Read when an arrest is taken off an incident (post-MVP item 6): none is recorded here.
     public DbSet<ArrestCustody> ArrestCustodies { get; set; } = null!;
+    public DbSet<IncidentFamilyViolence> IncidentFamilyViolences { get; set; } = null!;
     public DbSet<CitationChargeLink> CitationChargeLinks { get; set; } = null!;
     public DbSet<IncidentChargeLink> IncidentChargeLinks { get; set; } = null!;
     public DbSet<Case> Cases => throw new NotImplementedException();

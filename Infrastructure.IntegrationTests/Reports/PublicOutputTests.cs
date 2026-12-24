@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents.FamilyViolence;
 using System.Text;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
@@ -256,6 +257,16 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var family = await IncidentAsync("26-400005", main, ("13B", Plain(weapon: "40")));
         await Send(new SetTexasFamilyViolenceCommand(family, true));
         await OpenAsync(family);
+        // Only the family violence section says so (post-MVP item 7): Yes, or Possible while nobody has settled it.
+        var answered = await IncidentAsync("26-400007", main, ("13B", Plain(weapon: "40")));
+        await Send(new SaveFamilyViolenceCommand(answered, null, new("Yes", Victims: [])));
+        await OpenAsync(answered);
+        var possible = await IncidentAsync("26-400008", main, ("13B", Plain(weapon: "40")));
+        await Send(new SaveFamilyViolenceCommand(possible, null, new("Possible", Victims: [])));
+        await OpenAsync(possible);
+        var answeredNo = await IncidentAsync("26-400009", main, ("13B", Plain(weapon: "40")));
+        await Send(new SaveFamilyViolenceCommand(answeredNo, null, new("No", Victims: [])));
+        await OpenAsync(answeredNo);
         // An arrest for a sensitive charge whose incident is still a draft: reduced, by its own charge.
         var draft = await IncidentAsync("26-400006", main, ("220", Plain()));
         var sexualAssault = await ChargeAsync("11990001", "SEXUAL ASSAULT", "11A", OffenseLevel.SecondDegreeFelony);
@@ -263,7 +274,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
 
         var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(withRape));
 
-        foreach (var id in new[] { withRape, unfoundedRape, hate, childWitness, family, arrest })
+        foreach (var id in new[] { withRape, unfoundedRape, hate, childWitness, family, answered, possible, arrest })
         {
             var row = Row(blotter, id);
             Assert.Equal(BlotterTreatment.Reduced, row.Treatment);
@@ -279,6 +290,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         // An unfounded offense prints nowhere, but still reduces its incident's row (D39(b)).
         Assert.Equal("Crime against property", Row(blotter, unfoundedRape).Printed.What);
         Assert.Equal("Crime against a person", Row(blotter, arrest).Printed.What);
+        Assert.Equal(BlotterTreatment.Full, Row(blotter, answeredNo).Treatment);
         // The draft itself is not on the blotter.
         Assert.DoesNotContain(blotter.Rows, r => r.RecordId == draft);
     }

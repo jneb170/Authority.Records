@@ -1404,6 +1404,37 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     }
 
     /// <summary>
+    /// Post-MVP item 7: the family violence section saved and read, the check before the report is submitted, and the report's print, through
+    /// the API on PostgreSQL.
+    /// </summary>
+    [PostgresFact]
+    public async Task AFamilyViolenceSection_IsSavedReadAndPrinted_ThroughTheApi()
+    {
+        using var client = await SignedInAsync(OfficerEmail);
+        var incident = (await ReadOkAsync(await client.PostAsync("/api/v1/incidents", new { description = "Family violence sweep" }),
+            "incident", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var role = (await SendAsync(OfficerEmail, new GetPicklistItemsQuery(PicklistTypes.NameInvolvementRole))).Single(r => r.Value == "Victim").Id;
+        var victim = (await ReadOkAsync(await client.PostAsync($"/api/v1/incidents/{incident}/persons", new
+        {
+            nameId = await CreateNameAsync(client, "Familysweep"),
+            roleId = role,
+        }), "person", HttpStatusCode.Created)).GetProperty("involvementId").GetGuid();
+
+        var path = $"/api/v1/incidents/{incident}/family-violence";
+        await GetOkAsync(client, path);
+        await ReadOkAsync(await client.PutAsync(path, new
+        {
+            answer = "Yes", deadlyWeapon = true, militaryNoticeAt = (object?)null,
+            victims = new[] { new { involvementId = victim, noticeNotGiven = "Refused", breathingImpeded = true, injury = "Serious" } },
+        }), "section");
+        var read = await GetOkAsync(client, path);
+        Assert.Equal((true, "Serious"), (read.GetProperty("orderMandatory").GetBoolean(), read.GetProperty("victims")[0].GetProperty("injury").GetString()));
+        await GetOkAsync(client, $"/api/v1/incidents/{incident}/readiness");
+        var print = await client.PostAsync($"/api/v1/incidents/{incident}/report", new { });
+        Assert.True(print.IsSuccessStatusCode, await print.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
     /// The arrests list's custody filters (post-MVP item 5), alone and together, over the read model as the page asks them:
     /// <c>PostgresArrestCustodyTests</c> says whom they find.
     /// </summary>

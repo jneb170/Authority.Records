@@ -128,6 +128,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ArrestChargeLink> ArrestChargeLinks => Set<ArrestChargeLink>();
     public DbSet<ArrestTracking> ArrestTrackings => Set<ArrestTracking>();
     public DbSet<ArrestCustody> ArrestCustodies => Set<ArrestCustody>();
+    public DbSet<IncidentFamilyViolence> IncidentFamilyViolences => Set<IncidentFamilyViolence>();
     public DbSet<CitationChargeLink> CitationChargeLinks => Set<CitationChargeLink>();
     public DbSet<IncidentChargeLink> IncidentChargeLinks => Set<IncidentChargeLink>();
     public DbSet<Case> Cases => Set<Case>();
@@ -462,6 +463,19 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     };
 
     private static readonly string[] ArrestTrackingTables = ["ArrestTrackings", "ArrestChargeSuffixes", "ArrestCustodies"];
+
+    /// <summary>
+    /// True for two first saves of one incident's family violence section at once (post-MVP item 7): EF writes the row before the incident's
+    /// own update, so the second shows as this collision rather than the incident's stale row version, as <see cref="IsArrestTrackingRace"/> does.
+    /// </summary>
+    internal static bool IsFamilyViolenceRace(DbUpdateException ex) => IsUniqueViolation(ex.InnerException) && ex.InnerException switch
+    {
+        Npgsql.PostgresException { TableName: { } table } => table == FamilyViolenceTable,
+        Microsoft.Data.Sqlite.SqliteException lite => lite.Message.Contains($"failed: {FamilyViolenceTable}.", StringComparison.Ordinal),
+        _ => false,
+    };
+
+    private const string FamilyViolenceTable = "IncidentFamilyViolences";
 
     /// <summary>
     /// True for two changes to one interface connection saved at once (roadmap 1G.0, D2): both passed the version check, and
@@ -910,6 +924,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsArrestTrackingRace(ex))
         {
             throw new DbUpdateConcurrencyException("Someone else changed this arrest's numbers, charges or custody record at the same moment. Read them again and retry.", ex);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsFamilyViolenceRace(ex))
+        {
+            throw new DbUpdateConcurrencyException("Someone else saved this incident's family violence section at the same moment. Read it again and retry.", ex);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsInterfaceHistoryRace(ex))
         {

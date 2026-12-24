@@ -1,5 +1,6 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Involvements.ReportPersons;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
@@ -51,6 +52,7 @@ public sealed class UpdateReportPersonHandler : IRequestHandler<UpdateReportPers
 
             target = (NameInvolvement)involvement.MoveToRole(request.RoleId, sequenceNumber, involvement.InvolvedOn, userId);
             InvolvementRules.Add(_dbContext, target);
+            await FamilyViolenceSections.FollowAsync(_dbContext, involvement, target, cancellationToken);
         }
 
         // Refused details throw here, before anything is saved, so a role change is not left half done.

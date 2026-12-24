@@ -420,6 +420,17 @@ internal sealed partial class CourtOrderRemoval
                 found.Edits.Add(("IncidentVictims", victim.Id, new Dictionary<string, object?> { ["Relationships"] = left }));
         }
 
+        // What the family violence section says of whoever the suspect was (post-MVP item 7): of the person taken out, or, on a report of
+        // several, perhaps of them. Nothing there says whose it is, so it goes with either.
+        if (report.WasOffender)
+        {
+            var section = _tables["IncidentFamilyViolences"];
+            string[] ofSuspect = [nameof(IncidentFamilyViolence.EarlierViolence), nameof(IncidentFamilyViolence.SuspectMilitary), nameof(IncidentFamilyViolence.MilitaryNoticeAtUtc)];
+            foreach (var row in await _tables.SelectAsync(section, section.Column("IncidentId"), [report.Incident], [.. ofSuspect.Select(section.Column)], cancellationToken))
+                if (row.Skip(1).Any(v => v is not null))
+                    found.Edits.Add((section.Name, CourtOrderTables.ToGuid(row[0]), ofSuspect.ToDictionary(c => c, _ => (object?)null)));
+        }
+
         var texas = _tables["IncidentTexasSexOffenses"];
         string[] offender = ["OffenderAge", "OffenderSex", "OffenderRace", "OffenderEthnicity", "Relationship"];
         foreach (var row in await _tables.SelectAsync(texas, texas.Column("IncidentId"), [report.Incident],

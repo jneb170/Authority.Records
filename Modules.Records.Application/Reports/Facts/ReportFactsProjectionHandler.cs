@@ -33,6 +33,7 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<IncidentSoftDeletedDomainEvent>,
     INotificationHandler<IncidentRestoredDomainEvent>,
     INotificationHandler<IncidentNibrsSegmentChangedDomainEvent>,
+    INotificationHandler<IncidentFamilyViolenceUpdatedDomainEvent>,
     INotificationHandler<IncidentExceptionalClearanceChangedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
     INotificationHandler<ArrestDetailsUpdatedDomainEvent>,
@@ -137,6 +138,10 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
         => IncidentAsync(notification.IncidentId, cancellationToken);
 
     public Task Handle(IncidentNibrsSegmentChangedDomainEvent notification, CancellationToken cancellationToken)
+        => IncidentAsync(notification.IncidentId, cancellationToken);
+
+    // The family violence section's answer is what the figures count by (post-MVP item 7).
+    public Task Handle(IncidentFamilyViolenceUpdatedDomainEvent notification, CancellationToken cancellationToken)
         => IncidentAsync(notification.IncidentId, cancellationToken);
 
     // DE 4 and DE 5 are saved apart from the incident's content, so they raise no content notice.

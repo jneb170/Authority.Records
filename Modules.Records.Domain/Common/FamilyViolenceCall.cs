@@ -1,0 +1,49 @@
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Domain.Common;
+
+/// <summary>
+/// Whether a report shows signs of family violence, so that its section is put to the officer and a finished report needs it (post-MVP
+/// item 7, D9): a victim's relationship to an offender, a charge that is family violence by its own statute, or the officer's own answer
+/// in the NIBRS section. A report without any of them can have the section answered all the same.
+/// </summary>
+public static class FamilyViolenceCall
+{
+    /// <summary>
+    /// Texas offenses against a family or household member, or against an order that protects one, by section of the Penal Code: 22.01(b)(2)
+    /// and (b-3) assault with a prior or by impeding breath, 22.02(b)(1) aggravated assault, 25.07 and 25.072 violating an order, and 25.11
+    /// continuous violence. Read on the statute text on 2026-12-23.
+    /// </summary>
+    private static readonly string[] TexasSections = ["22.01(b)(2)", "22.01(b-3)", "22.02(b)(1)", "25.07", "25.072", "25.11"];
+
+    public static bool IsSignaled(Incident incident, IEnumerable<StatuteSection> charges, StateProfile state) =>
+        incident.TexasFamilyViolenceOverride == true
+        || incident.Victims.SelectMany(v => v.RelationshipList).Any(r => IsFamilyOrHousehold(r.Code, state))
+        || charges.Any(IsFamilyViolence);
+
+    /// <summary>
+    /// A relationship that is, or may be, family, dating or household: in Texas the addendum's (its two that need the officer's word
+    /// among them), elsewhere the FBI's family and partner values, and a cohabitant.
+    /// </summary>
+    public static bool IsFamilyOrHousehold(string relationship, StateProfile state) => IsFamily(relationship, state)
+        || (state.HasTexasNibrsAddendum ? TexasNibrsCodes.ChoiceRelationships.Contains(relationship) : relationship == "CO");
+
+    /// <summary>A family relationship by the agency's own rule for the figures and the state's indicator, needing nobody's word.</summary>
+    public static bool IsFamily(string relationship, StateProfile state) => state.HasTexasNibrsAddendum
+        ? TexasNibrsCodes.FamilyRelationships.Contains(relationship)
+        : NibrsOffenseGroups.FamilyRelationships.Contains(relationship);
+
+    /// <summary>A charge whose own statute is one of <see cref="TexasSections"/>, by the charge's state, not the agency's.</summary>
+    public static bool IsFamilyViolence(StatuteSection charge)
+    {
+        if (charge.State != UsStates.Texas || !string.Equals(charge.Code?.Trim(), "PC", StringComparison.OrdinalIgnoreCase) || charge.Citation is null)
+            return false;
+        var citation = string.Concat(charge.Citation.Where(c => !char.IsWhiteSpace(c))).ToLowerInvariant();
+        return TexasSections.Any(s => citation.StartsWith(s, StringComparison.Ordinal)
+                                      && (citation.Length == s.Length || !char.IsAsciiDigit(citation[s.Length])));
+    }
+}
+
+/// <summary>A charge's place in the law: the state, the code ("PC") and the section ("22.01(b)(2)(B)").</summary>
+public readonly record struct StatuteSection(string State, string? Code, string? Citation);

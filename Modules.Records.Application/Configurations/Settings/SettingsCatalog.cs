@@ -712,6 +712,20 @@ public static class SettingsCatalog
 
         new()
         {
+            Key = ConfigurationKeys.FamilyViolenceLethality,
+            Area = SettingAreas.Incidents,
+            Title = "Lethality assessment in the family violence section",
+            Description = "On: the family violence section asks for the result of a lethality assessment of each victim, and points out one that " +
+                          "is not recorded. Off: it is not asked, and those already recorded are kept. It is never required to submit a report.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: ask for each victim"), (AttachmentSettingValues.Off, "Off: not asked for")),
+            DefaultFor = _ => ConfigurationKeys.DefaultFamilyViolenceLethality,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.FamilyViolenceLethality, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+        },
+
+        new()
+        {
             Key = ConfigurationKeys.MustCloseAllArrests,
             Area = SettingAreas.Incidents,
             Title = "Arrests closed before the incident",

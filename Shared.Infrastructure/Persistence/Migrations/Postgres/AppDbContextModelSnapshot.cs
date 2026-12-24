@@ -7739,6 +7739,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<DateOnly?>("ExceptionalClearanceDate")
                         .HasColumnType("date");
 
+                    b.Property<string>("FamilyViolenceAnswer")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<DateTime?>("FirstOpenedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -8104,6 +8108,81 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("JurisdictionId", "AgencyId");
 
                     b.ToTable("IncidentContributors", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.IncidentFamilyViolence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("ChildrenPresent")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("DeadlyWeapon")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("EarlierViolence")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool?>("FosterHome")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("FosterHomeReportedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("MilitaryNoticeAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OrderRequestedBy")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("SectionVersion")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("SuspectMilitary")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncidentId")
+                        .IsUnique();
+
+                    b.ToTable("IncidentFamilyViolences", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.CallForService", b =>
@@ -17355,6 +17434,62 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasForeignKey("IncidentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.IncidentFamilyViolence", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Incident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentFamilyViolenceVictim", "Victims", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<bool?>("BreathingImpeded")
+                                .HasColumnType("boolean");
+
+                            b1.Property<bool?>("InjuriesPhotographed")
+                                .HasColumnType("boolean");
+
+                            b1.Property<string>("Injury")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<Guid>("InvolvementId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Lethality")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<DateTime?>("NoticeGivenAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<string>("NoticeNotGiven")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<Guid>("SectionId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("InvolvementId");
+
+                            b1.HasIndex("SectionId", "InvolvementId")
+                                .IsUnique();
+
+                            b1.ToTable("IncidentFamilyViolenceVictims", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("SectionId");
+                        });
+
+                    b.Navigation("Victims");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.CallForService", b =>
