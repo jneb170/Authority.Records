@@ -22,8 +22,10 @@ internal static class SealedMugshots
     public static async Task<HashSet<Guid>> HiddenAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> mugshotIds, CancellationToken cancellationToken)
     {
+        if (SystemAccess.IsActive || mugshotIds.Count == 0)
+            return [];
         var access = db.Access;
-        if (SystemAccess.IsActive || access.SeesEverySeal || mugshotIds.Count == 0)
+        if (access.SeesEverySeal)
             return [];
         var closed = db.RestrictedRecords.SealsClosedTo(access);
         return await db.MugshotLinks.Where(l => mugshotIds.Contains(l.MugshotId) && closed.Contains(l.OwnerId))
