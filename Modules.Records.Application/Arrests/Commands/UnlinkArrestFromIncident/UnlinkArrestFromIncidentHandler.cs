@@ -54,11 +54,11 @@ public sealed class UnlinkArrestFromIncidentHandler : IRequestHandler<UnlinkArre
         // A link to a voided or archived incident stays as it is (1.25 PR 8), as the incident's own records do.
         await IncidentLinkRules.EndLinksAsync(
             _dbContext, _linkHolds, InvolvementOwnerTypes.Arrest, arrest.Id, [request.IncidentId], cancellationToken);
-        // The primary incident stays the arrest's without its link, and its pseudonyms with it. The arrest is held as it was read, so a
-        // save at the same moment that makes another primary, and asks nothing since it sees the link, conflicts with this one.
-        if (arrest.PrimaryIncidentId == request.IncidentId)
-            _dbContext.TouchConcurrencyToken(arrest);
-        else
+        // The arrest is held as it was read. A save at the same moment that makes another incident primary, and asks nothing since it sees the
+        // link, conflicts with this one, and so does one that links a field contact to the arrest, which is not asked about below.
+        _dbContext.TouchConcurrencyToken(arrest);
+        // The primary incident stays the arrest's without its link, and its pseudonyms with it.
+        if (arrest.PrimaryIncidentId != request.IncidentId)
             await ArrestPseudonyms.LeaveIncidentsAsync(_dbContext, _currentUser, arrest, [request.IncidentId], cancellationToken);
 
         link.Unlink(userId);

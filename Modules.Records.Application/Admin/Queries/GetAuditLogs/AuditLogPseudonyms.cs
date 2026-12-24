@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
@@ -44,8 +45,8 @@ internal sealed record AuditRowRecords(
 /// A row is tied to an incident when it names it (as its subject, stamped on it, or by id in its payload), is about a part of
 /// it (a case, a filing, a narrative, a person on it, a photo, a release copy of it, a victim's pseudonym on it), is about
 /// a part of an arrest linked to it (a person, a narrative or a vehicle on the arrest), which the screens show under the
-/// arrest's incidents, or names a field contact linked to it (roadmap 1.17), whose own screen shows its texts and the reasons
-/// typed on it under the incident's pseudonyms. An arrest's and a citation's own rows keep their text unless they name the
+/// arrest's incidents, or names a field contact linked to it or to such an arrest (roadmap 1.17), whose own screen shows its texts and
+/// the reasons typed on it under the incident's pseudonyms. An arrest's and a citation's own rows keep their text unless they name the
 /// incident (an arrest created for it, a link to it), as their own screens keep the true name (the owner's rulings of
 /// 7 December 2026), but for an arrest's that hold an amendment reason (<see cref="ArrestReviewRows"/>), which its screens
 /// show under those incidents since the ruling of 24 December. The rows about name records are withheld together,
@@ -248,14 +249,22 @@ internal sealed class AuditLogPseudonyms
         return result;
     }
 
-    /// <summary>As <see cref="IncidentsOfArrestsAsync"/>, for the incidents each id is linked to as a field contact.</summary>
+    /// <summary>
+    /// As <see cref="IncidentsOfArrestsAsync"/>, for the incidents each id is shown under as a field contact: those it is linked to, and
+    /// those of the arrests it is linked to (<see cref="PrintPseudonyms.IncidentsOfContactsAsync"/>).
+    /// </summary>
     private static async Task<ILookup<Guid, Guid>> IncidentsOfFieldContactsAsync(
-        IApplicationDbContext db, IReadOnlyList<Guid> ids, CancellationToken cancellationToken) =>
-        (await db.FieldContacts.AsNoTracking()
+        IApplicationDbContext db, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+    {
+        var links = await db.FieldContacts.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
             .Where(c => ids.Contains(c.Id))
             .SelectMany(c => c.Links, (c, l) => new { c.Id, l.RecordType, l.RecordId })
-            .Where(l => l.RecordType == InvolvementOwnerTypes.Incident)
-            .ToListAsync(cancellationToken))
-        .ToLookup(l => l.Id, l => l.RecordId);
+            .Where(l => l.RecordType == InvolvementOwnerTypes.Incident || l.RecordType == InvolvementOwnerTypes.Arrest)
+            .ToListAsync(cancellationToken);
+        var arrests = await IncidentsOfArrestsAsync(
+            db, links.Where(l => l.RecordType == InvolvementOwnerTypes.Arrest).Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
+        return links.SelectMany(l => l.RecordType == InvolvementOwnerTypes.Arrest ? arrests[l.RecordId] : [l.RecordId], (l, incident) => (l.Id, incident))
+            .ToLookup(l => l.Id, l => l.incident);
+    }
 }

@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
@@ -13,18 +15,22 @@ namespace Modules.Records.Application.Arrests;
 /// <summary>
 /// Victim pseudonyms on an arrest that leaves an incident (roadmap 1.27). An arrest's narratives, files, juvenile's custody record, review
 /// comments and amendment reasons are shown under the pseudonyms of the incidents it is linked to: the texts with the victim's details
-/// replaced, the files not at all. Off the incident it is shown in full, so one from whom something is kept may not take it off, as with a
-/// field contact (<c>FieldContactPseudonyms.EnsureMayUnlinkAsync</c>). Both requests that take an arrest off an incident ask here, the
-/// arrest's page and the unlink; a court order that removes the incident itself does not (roadmap 1.20).
+/// replaced, the files not at all. So is a field contact linked to the arrest. Off the incident all of it is shown in full, so one from whom
+/// something is kept may not take it off, as with a field contact's own links (<see cref="FieldContactPseudonyms.EnsureMayUnlinkAsync"/>).
+/// Both requests that take an arrest off an incident ask here, the arrest's page and the unlink; a court order that removes the incident
+/// itself does not (roadmap 1.20).
 /// </summary>
 /// <remarks>
-/// Asked of what the arrest holds, not of the incident alone: with no file, and texts this caller was shown that hold nothing of the
-/// victim's, it is taken off by whoever may change it. Its people, vehicles and property are screened too, but no route puts any on an arrest
+/// Asked of what the arrest holds, not of the incident alone: with no file, and texts and field contacts that keep nothing of the
+/// victim's from this caller, it is taken off by whoever may change it. Its people, vehicles and property are screened too, but no route puts any on an arrest
 /// (<see cref="IncidentEntryVersions"/>); before one does, they are asked about here as well.
 /// </remarks>
 internal static class ArrestPseudonyms
 {
-    /// <summary>The code of <see cref="NarrativeHeldMessage"/>, <see cref="ReviewHeldMessage"/> and <see cref="FileHeldMessage"/>.</summary>
+    /// <summary>
+    /// The code of <see cref="NarrativeHeldMessage"/>, <see cref="ReviewHeldMessage"/>, <see cref="ContactHeldMessage"/>,
+    /// <see cref="UnseenHeldMessage"/> and <see cref="FileHeldMessage"/>.
+    /// </summary>
     public const string HeldCode = "arrest.pseudonym";
 
     public const string NarrativeHeldMessage =
@@ -33,6 +39,13 @@ internal static class ArrestPseudonyms
     /// <summary>Said to one who may not read the comments too: that there are some is told to every reader (<c>CommentsHidden</c>).</summary>
     public const string ReviewHeldMessage =
         "A review comment or an amendment reason on this arrest holds the name or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+
+    public const string ContactHeldMessage =
+        "A field contact linked to this arrest holds the name, the vehicle or a detail, such as the address, of a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
+
+    /// <summary>As <see cref="ContactHeldMessage"/>, for a contact the caller cannot see: that there is one is not theirs to learn.</summary>
+    public const string UnseenHeldMessage =
+        "Something linked to this arrest that you cannot see could show a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
 
     public const string FileHeldMessage =
         "This arrest has a file (it may be a removed one) that could name or show a victim who has a pseudonym on the incident. Only a user who may see the victim's name can take the arrest off it.";
@@ -57,7 +70,9 @@ internal static class ArrestPseudonyms
             .AnyAsync(a => a.OwnerType == AttachmentOwnerTypes.Arrest && a.OwnerId == arrestId, cancellationToken);
         // What a reviewer wrote and why an approved report was changed. No form sends either back, so none is stale.
         var reviewTexts = arrest.Reviews.Select(r => r.Comments).Concat(arrest.Amendments.Select(a => a.Reason)).OfType<string>().ToList();
-        if (custodyNames is null && narrativeIds.Count == 0 && !hasFiles && reviewTexts.Count == 0)
+        var hasContacts = await db.FieldContacts.AsNoTracking().ReadToDecide(db.Access)
+            .AnyAsync(c => c.Links.Any(l => l.RecordType == InvolvementOwnerTypes.Arrest && l.RecordId == arrestId), cancellationToken);
+        if (custodyNames is null && narrativeIds.Count == 0 && !hasFiles && reviewTexts.Count == 0 && !hasContacts)
             return;
 
         var caller = user ?? throw new InvalidOperationException("Who takes the arrest off the incident is not known.");
@@ -76,6 +91,9 @@ internal static class ArrestPseudonyms
             await LeaveNarrativesAsync(db, hiding, left, screens.For(before), narrativeIds, cancellationToken);
             if (reviewTexts.Exists(text => hiding.Any(screen => screen.MatchesText(text))))
                 throw new DomainException(HeldCode, ReviewHeldMessage);
+            if (hasContacts && await FieldContactPseudonyms.LeaveIncidentsAsync(db, screens, arrestId, incidentIds, cancellationToken) is { Count: > 0 } holding)
+                throw new DomainException(HeldCode, await db.FieldContacts.AsNoTracking().WhereVisibleTo(db.Access)
+                    .AnyAsync(c => holding.Contains(c.Id) && !c.IsDeleted, cancellationToken) ? ContactHeldMessage : UnseenHeldMessage);
         }
 
         // No code reads a name in a file, so each is withheld while an incident has a pseudonym: what would withhold one added to the
