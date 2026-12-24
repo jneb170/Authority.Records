@@ -40,6 +40,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - charges
 - agency settings (1.26) and the settings and user names the React screens read
 - the notice for every agency (1.6 PR 5: `/installation/maintenance-notice`, and Super's `/installation/maintenance-notice/setting`)
+- the fields an agency adds to its incident reports (4.11 PR 1: `/admin/added-fields`, with `order`, `check` (a value typed in the preview; keeps nothing) and `{id}/active`; 404 `added-fields.unavailable` where the switch is off, 422 `added-field.built-in-name` until `confirmBuiltInName`; definitions only, no answer)
 - the narrative templates of jurisdiction administrators who have left (3.11 PR 13c: Super's `/installation/former-administrators/narrative-templates`, a list of counts, and a delete per person, 422 `narrative-template.still-writes`)
 - the region's settings (3.11 PR 5: `/region/settings`, `/region/settings/{key}` and its `/preview`) and its picklists (3.11 PR 12: `/region/picklists`, `/region/picklists/{type}` and its `/preview`; an agency's change to a list the region locked is a 422 `picklist.region-locked`); a jurisdiction admin only
 - the agency's modules (`/modules`; switching one on, and widening its unit limit, can need `confirmRestrictedAccess`, 1.3R PR 4a)

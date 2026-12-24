@@ -142,10 +142,11 @@ internal static partial class AuditLogEntryFactory
     /// of an event is typed text when it holds text and its name ends in one of these: a description or a title too (an
     /// incident's or a citation's description, a narrative's title, a role's, an attachment's), and the name of a file a user
     /// chose (a mugshot's), a location's place names, apartment, county and place description. A custom report's or a code group's name (1.28, D25) is <c>ReportName</c> or <c>GroupName</c>, a
-    /// narrative template's (2.4) <c>TemplateName</c>, the name an agency gives a role (1.3R, R4) <c>RoleDisplayName</c>, and
-    /// the name it gives an interface connection (1G.0, D2) <c>ConnectionName</c>.
+    /// narrative template's (2.4) <c>TemplateName</c>, the name an agency gives a role (1.3R, R4) <c>RoleDisplayName</c>,
+    /// the name it gives an interface connection (1G.0, D2) <c>ConnectionName</c>, and the name of a field it adds to its
+    /// reports (4.11, D12) <c>FieldName</c>, with the code of the role that field is about, <c>AboutRole</c>.
     /// </summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|Description|Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|PlaceNames?|AptSuite|County)$",
+    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|Description|Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|FieldName|AboutRole|PlaceNames?|AptSuite|County)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex TypedTextName();
 
@@ -716,6 +717,24 @@ internal static partial class AuditLogEntryFactory
             return new AuditLogMetadata("Information", "NarrativeTemplate", templateActive.IsActive ? "Activated" : "Deactivated", Truncate(
                 $"Narrative template \"{Scrubbed(templateActive.TemplateName, tokenizer)}\" switched {(templateActive.IsActive ? "on" : "off")}.",
                 AuditMessageMaxLength));
+
+        // The fields an agency added to its reports (roadmap 4.11, D12): the name, scrubbed as typed text, and what changed of them.
+        switch (domainEvent)
+        {
+            case AddedFieldSavedDomainEvent field:
+                return new AuditLogMetadata(
+                    ChangesAccess(field) ? "Warning" : "Information", AddedFieldRecordType, field.Created ? "Created" : "Updated",
+                    Truncate($"Added field \"{Scrubbed(field.FieldName, tokenizer)}\" {DescribeAddedField(field, tokenizer)}.", AuditMessageMaxLength));
+            case AddedFieldActiveChangedDomainEvent fieldActive:
+                return new AuditLogMetadata("Information", AddedFieldRecordType, fieldActive.IsActive ? "Activated" : "Deactivated", Truncate(
+                    $"Added field \"{Scrubbed(fieldActive.FieldName, tokenizer)}\" switched {(fieldActive.IsActive ? "on" : "off")}.", AuditMessageMaxLength));
+            case AddedFieldMovedDomainEvent moved:
+                return new AuditLogMetadata("Information", AddedFieldRecordType, "Moved", Truncate(
+                    $"Added field \"{Scrubbed(moved.FieldName, tokenizer)}\" moved from place {moved.From} to {moved.To}.", AuditMessageMaxLength));
+            case AddedFieldDeletedDomainEvent fieldDeleted:
+                return new AuditLogMetadata("Warning", AddedFieldRecordType, "Deleted", Truncate(
+                    $"Added field \"{Scrubbed(fieldDeleted.FieldName, tokenizer)}\" deleted.", AuditMessageMaxLength));
+        }
 
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
         {
@@ -1799,6 +1818,55 @@ internal static partial class AuditLogEntryFactory
     private const string SavedReportRecordType = "SavedReport";
     private const string InterfaceConnectionRecordType = "InterfaceConnection";
     private const string ReportCodeGroupRecordType = "ReportCodeGroup";
+
+    /// <summary>The audit record type of a field an agency added to its reports (roadmap 4.11).</summary>
+    private const string AddedFieldRecordType = "AddedField";
+
+    /// <summary>Whether a change moved who can change or see the field's answers.</summary>
+    private static bool ChangesAccess(AddedFieldSavedDomainEvent field) =>
+        field.PreviousRules is { } before && (before.IsLocked != field.Rules.IsLocked || before.IsRestricted != field.Rules.IsRestricted);
+
+    /// <summary>
+    /// What a new field asks, or what a change made of it, each rule by what it was and is. Who can change and see it comes first, so
+    /// that no name, however long its tokens make it, cuts that off the message.
+    /// </summary>
+    private static string DescribeAddedField(AddedFieldSavedDomainEvent field, IAuditIdentifierTokenizer tokenizer)
+    {
+        if (field.Created)
+            return $"added, switched off ({string.Join("; ", Access(field.Rules).Concat(Others(field.Rules)))})";
+        var changes = new List<string>();
+        if (field.PreviousRules is { } was)
+            changes.AddRange(Changed(Access(was), Access(field.Rules)));
+        if (field.PreviousFieldName is { } name)
+            changes.Add($"renamed from \"{Scrubbed(name, tokenizer)}\"");
+        if (field.HelpChanged)
+            changes.Add("help changed");
+        if (field.PreviousRules is { } before)
+            changes.AddRange(Changed(Others(before), Others(field.Rules)));
+        return "changed: " + string.Join("; ", changes);
+
+        static IEnumerable<string> Changed(string[] before, string[] now) =>
+            before.Zip(now).Where(r => r.First != r.Second).Select(r => $"{r.First}, now {r.Second}");
+
+        static string[] Access(AddedFieldRules rules) =>
+        [
+            rules.IsLocked ? "locked" : "anyone can change it",
+            rules.IsRestricted ? "restricted" : "anyone can see it",
+        ];
+
+        string[] Others(AddedFieldRules rules) =>
+        [
+            AddedFieldKinds.Label(rules.Kind),
+            rules.AboutRole is { } role ? $"about \"{Scrubbed(Quotable(role), tokenizer)}\"" : "about the event",
+            rules.IsRequired ? "required" : "not required",
+            rules.Prints ? "prints" : "does not print",
+        ];
+
+        // The role is a code of the agency's own list, typed by whoever keeps it, with no rule on its characters: one that could end
+        // the quotes, or hide what follows, is shown as "?".
+        static string Quotable(string code) =>
+            string.Concat(code.EnumerateRunes().Select(r => AgencyRole.UnsafeCharacter(r.ToString()) is null ? r.ToString() : "?"));
+    }
 
     private static string LowerFirst(string text) => char.ToLowerInvariant(text[0]) + text[1..];
 

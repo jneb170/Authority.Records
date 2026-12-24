@@ -98,6 +98,7 @@ public static class RecordsApi
             NibrsSubmissionApiEndpoints.AddJsonConverters(options.SerializerOptions);
             EvidenceApiEndpoints.AddJsonConverters(options.SerializerOptions);
             FieldContactApiEndpoints.AddJsonConverters(options.SerializerOptions);
+            AddedFieldApiEndpoints.AddJsonConverters(options.SerializerOptions);
         });
 
         services.AddOpenApi(ApiRoutes.DocumentName, options =>
@@ -288,6 +289,7 @@ public static class RecordsApi
         api.MapIncidentApi();
         api.MapNarrativeApi();
         api.MapNarrativeTemplateApi();
+        api.MapAddedFieldApi();
         api.MapArrestApi();
         api.MapCitationApi();
         api.MapCaseApi();

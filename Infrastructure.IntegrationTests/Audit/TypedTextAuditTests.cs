@@ -295,6 +295,64 @@ public sealed class TypedTextAuditTests
     }
 
     [Fact]
+    public void The_name_an_agency_gives_a_field_it_adds_is_masked_in_its_rows()
+    {
+        // Roadmap 4.11, D12: typed by the agency's administrator, and so is the code of the role a field is about.
+        foreach (var type in new[]
+                 {
+                     typeof(AddedFieldSavedDomainEvent), typeof(AddedFieldActiveChangedDomainEvent), typeof(AddedFieldMovedDomainEvent),
+                     typeof(AddedFieldDeletedDomainEvent),
+                 })
+            Assert.Contains("FieldName", AuditLogEntryFactory.TypedTextProperties(type));
+        Assert.Contains("PreviousFieldName", AuditLogEntryFactory.TypedTextProperties(typeof(AddedFieldSavedDomainEvent)));
+
+        const string Masked = "Duplicate of a report for [SSN], called back on [PHONE]";
+        var (id, agency) = (Guid.NewGuid(), Guid.NewGuid());
+        var (was, now) = (new AddedFieldRules(AddedFieldKind.Number, Typed), new AddedFieldRules(AddedFieldKind.Date));
+        Assert.Equal($"Added field \"{Masked}\" changed: renamed from \"{Masked}\"; number, now date; about \"{Masked}\", now about the event.",
+            Message(new AddedFieldSavedDomainEvent(id, agency, Typed, Typed, false, now, was, false)), ignoreCase: true);
+        // The role stands a level down in the payload, in the rules as they were and in those there are.
+        var saved = AuditLogEntryFactory.CreateFromDomainEvent(
+            new AddedFieldSavedDomainEvent(id, agency, "Portal report", null, false, was, was with { Prints = false }, false), Guid.NewGuid(), Guid.NewGuid());
+        Assert.Contains("AboutRole", saved.Payload, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Ssn, saved.Message + saved.Payload);
+        Assert.DoesNotContain(Phone, saved.Message + saved.Payload);
+        Assert.Equal($"Added field \"{Masked}\" switched off.", Message(new AddedFieldActiveChangedDomainEvent(id, agency, Typed, false)));
+        Assert.Equal($"Added field \"{Masked}\" moved from place 3 to 1.", Message(new AddedFieldMovedDomainEvent(id, agency, Typed, 3, 1)));
+        Assert.Equal($"Added field \"{Masked}\" deleted.", Message(new AddedFieldDeletedDomainEvent(id, agency, Typed)));
+    }
+
+    [Theory]
+    [InlineData(true, false, "Warning")]
+    [InlineData(false, true, "Warning")]
+    [InlineData(false, false, "Information")]
+    public void A_change_of_who_can_change_or_see_an_added_field_is_a_warning_both_ways(bool locked, bool restricted, string severity)
+    {
+        var (open, now) = (new AddedFieldRules(AddedFieldKind.Number), new AddedFieldRules(AddedFieldKind.Number, IsLocked: locked, IsRestricted: restricted, Prints: false));
+        string Severity(AddedFieldRules rules, AddedFieldRules previous) => AuditLogEntryFactory.CreateFromDomainEvent(
+            new AddedFieldSavedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), "Portal report", null, false, rules, previous, false), Guid.NewGuid(), Guid.NewGuid()).Severity;
+
+        Assert.Equal((severity, severity), (Severity(now, open), Severity(open, now)));
+    }
+
+    [Fact]
+    public void Who_can_see_an_added_field_is_never_cut_off_its_row_and_a_role_cannot_imitate_it()
+    {
+        // Names whose masked runs make them far longer than what was typed.
+        var name = string.Concat(Enumerable.Repeat("123456789 ", 40));
+        AddedFieldRules Rules(bool restricted, string? role = null) => new(AddedFieldKind.Number, role, IsRestricted: restricted);
+        AddedFieldSavedDomainEvent Saved(AddedFieldRules rules, AddedFieldRules? previous) =>
+            new(Guid.NewGuid(), Guid.NewGuid(), "Portal report", name, false, rules, previous, Created: previous is null);
+
+        Assert.StartsWith("Added field \"Portal report\" changed: restricted, now anyone can see it; renamed from ", Message(Saved(Rules(false), Rules(true))));
+
+        // A role's code has no rule on its characters: quotes and a line break in one do not read as the row's own words.
+        var imitating = Message(Saved(Rules(false, "the event\"; locked;\nrestricted"), null));
+        Assert.Contains("anyone can change it; anyone can see it; ", imitating);
+        Assert.Contains("about \"the event?; locked;?restricted\"", imitating);
+    }
+
+    [Fact]
     public void A_long_confirmation_is_shortened_by_whole_permissions_and_an_assignments_sentence_for_it()
     {
         // Roadmap 1.3R PR 4a: a unit several modules are limited to can open more permissions than the message holds.
@@ -356,7 +414,7 @@ public sealed class TypedTextAuditTests
         // Any reason the factory puts in a message goes through Scrubbed(...). A new message that interpolates one
         // directly fails here, whichever event it is for.
         var source = File.ReadAllText(Path.Combine(SolutionRoot(), "Shared.Infrastructure", "Audit", "AuditLogEntryFactory.cs"));
-        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|\\w*Description|\\w*Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|\\w*PlaceName|AptSuite";
+        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|\\w*Description|\\w*Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|\\w*FieldName|AboutRole|\\w*PlaceName|AptSuite";
 
         var direct = Regex.Matches(source, @"\{[A-Za-z_][\w.]*\.(" + names + @")\}")
             .Concat(Regex.Matches(source, @"\+\s*[A-Za-z_][\w.]*\.(" + names + @")\b"))
