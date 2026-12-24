@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Configurations.Settings;
@@ -185,6 +186,14 @@ internal static class InterfaceSendReading
         return stopped;
     }
 
+    /// <summary>
+    /// The states less those of records in <paramref name="sealedRecords"/>: a number of what waits, failed or was sent tells of a sealed record to nobody it
+    /// is closed to (roadmap 1.20; 3.3 D25), as the list of them does not. What is counted for one reader takes the seals closed to them, and what is said once
+    /// for everybody takes them all.
+    /// </summary>
+    public static IQueryable<InterfaceSendState> WithoutSealed(this IQueryable<InterfaceSendState> states, IQueryable<Guid> sealedRecords) =>
+        states.Where(s => !sealedRecords.Contains(s.RecordId));
+
     /// <summary>Those that could not be sent and wait for a person: one that changed since is due again, and is not among them.</summary>
     public static IQueryable<InterfaceSendState> Failed(this IQueryable<InterfaceSendState> states) =>
         states.Where(s => s.Outcome == InterfaceSendOutcome.Failed && s.DueSinceUtc == null);
@@ -227,7 +236,8 @@ internal static class InterfaceSendReading
     public static async Task<IReadOnlyDictionary<Guid, Problem>> ProblemsAsync(
         IApplicationDbContext db, InterfaceDeliveryWatch watch, Guid agencyId, IReadOnlyDictionary<Guid, Stop> stopped, DateTime byUtc, DateTime recentUtc, CancellationToken cancellationToken)
     {
-        var states = db.InterfaceSendStates.AsNoTracking().Where(s => s.AgencyId == agencyId);
+        // One alert for everybody it goes to, so no sealed record is in its numbers for anybody.
+        var states = db.InterfaceSendStates.AsNoTracking().Where(s => s.AgencyId == agencyId).WithoutSealed(SealedRecords.Ids(db));
         var health = await db.InterfaceConnectionHealth.AsNoTracking()
             .Where(h => h.AgencyId == agencyId && h.FailingSinceUtc <= byUtc).NotAnswering(db, recentUtc)
             .Select(h => new { h.ConnectionId, h.Cause, Since = h.FailingSinceUtc!.Value })
@@ -282,7 +292,8 @@ public sealed class GetInterfaceDeliveriesHandler(
         var connections = (await InterfaceMessageReading.ConnectionsAsync(db, agencyId, cancellationToken)).Values
             .Where(c => c.Status != InterfaceConnectionStatus.Retired && (request.ConnectionId is not { } only || c.Id == only)).ToList();
         var ids = connections.Select(c => c.Id).ToList();
-        var states = db.InterfaceSendStates.AsNoTracking().Where(s => s.AgencyId == agencyId && ids.Contains(s.ConnectionId));
+        var states = db.InterfaceSendStates.AsNoTracking().Where(s => s.AgencyId == agencyId && ids.Contains(s.ConnectionId))
+            .WithoutSealed(db.RestrictedRecords.SealsClosedTo(db.Access));
 
         var ruled = (await db.InterfaceRules.AsNoTracking().Where(r => r.AgencyId == agencyId && r.Status == InterfaceRuleStatus.Live && ids.Contains(r.ConnectionId))
             .Select(r => r.ConnectionId).Distinct().ToListAsync(cancellationToken)).ToHashSet();

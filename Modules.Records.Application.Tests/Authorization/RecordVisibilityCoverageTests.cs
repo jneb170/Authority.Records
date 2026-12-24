@@ -184,6 +184,9 @@ public sealed class RecordVisibilityCoverageTests
         // The merge preview counts links per agency the way NameMergeLinkView does (D35): through WhereRestrictionsAllow
         // in a helper, and the record ids it reads come from rows filtered by it.
         ["Names/Merging/Queries/GetNameMergePreview/GetNameMergePreviewHandler.cs"] = 5,
+        // The reports a sealed arrest or citation is linked to, and their cases, whoever may see them (roadmap 1.20; 3.3 D25): their rows are
+        // written again in the save that seals, as the projections write them. Ids, counts and arrest times go from row to row; nothing is shown.
+        ["Incidents/SealedBesideReports.cs"] = 2,
         // D22's access log resolves a filing an export asked for to its incident, to record the open or the refusal; what it
         // reads goes to the audit trail only.
         ["Common/Audit/RestrictedRecordAccessLog.cs"] = 1,

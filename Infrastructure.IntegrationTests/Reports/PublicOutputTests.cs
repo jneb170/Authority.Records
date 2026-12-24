@@ -642,6 +642,139 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal(2, (await Send(new GetIssuedPublicOutputsQuery())).Count);
     }
 
+    /// <summary>
+    /// Roadmap 1.20 (3.3 D25): a blotter issued with a record on it that was sealed since is kept as it left, and is the custodian of records' alone: to
+    /// anybody else it is one that does not exist, in the list, behind a correction and by its address. A blotter with none on it stays everybody's.
+    /// </summary>
+    [Fact]
+    public async Task A_blotter_issued_before_a_record_on_it_was_sealed_is_the_custodians_alone()
+    {
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var incident = await IncidentAsync("26-805001", null, ("220", Plain()));
+        await OpenAsync(incident);
+        var arrest = await ArrestAsync(await CreateNameAsync("ARRESTED", "LEE", new DateTime(1980, 1, 1)), "AR-SB1", null, [theft], incident);
+        var date = await ApprovedDateAsync(incident);
+
+        async Task<IssuedPublicOutputDto> IssuedAsync()
+        {
+            var prepared = await PrepareBlotterAsync(date);
+            AsIssuer(custodian: false);
+            return await Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version)));
+        }
+        var first = await IssuedAsync();
+        Assert.Contains(first.Records, r => r.RecordId == arrest);
+        var content = (await Send(new GetIssuedPublicOutputFileQuery(first.Id))).Content;
+
+        await RestrictAsync(arrest, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed);
+        var correction = await IssuedAsync();
+        Assert.Equal([incident], correction.Records.Select(r => r.RecordId!.Value));
+        // Neither the answer nor the page that leaves says that there was another; the register keeps it.
+        Assert.Null(correction.ReplacesId);
+        Assert.DoesNotContain("Replaces output", Encoding.UTF8.GetString((await Send(new GetIssuedPublicOutputFileQuery(correction.Id))).Content));
+        Guid preparedFirst;
+        await using (var db = CreateDb())
+            preparedFirst = await db.IssuedPublicOutputs.Where(o => o.Id == first.Id).Select(o => o.PreparedOutputId).SingleAsync();
+        Assert.Null(await Send(new GetPreparedPublicOutputQuery(preparedFirst)));
+        Assert.Equal("Prepared output not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new IssuePublicOutputCommand(preparedFirst, Guid.NewGuid())))).Message);
+        var listed = Assert.Single(await Send(new GetIssuedPublicOutputsQuery()));
+        Assert.Equal((correction.Id, (Guid?)null), (listed.Id, listed.ReplacesId));
+        Assert.Equal("Issued output not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetIssuedPublicOutputFileQuery(first.Id)))).Message);
+        Assert.NotEmpty((await Send(new GetIssuedPublicOutputFileQuery(correction.Id))).Content);
+
+        AsIssuer(custodian: true);
+        Assert.Equal([(correction.Id, first.Id), (first.Id, (Guid?)null)], (await Send(new GetIssuedPublicOutputsQuery())).Select(o => (o.Id, o.ReplacesId)));
+        Assert.Equal(content, (await Send(new GetIssuedPublicOutputFileQuery(first.Id))).Content);
+        Assert.NotNull(await Send(new GetPreparedPublicOutputQuery(preparedFirst)));
+    }
+
+    /// <summary>
+    /// The same of a blotter that was prepared and not issued: the sealed record's row, its number on the arrest's row, and both in the counts are left out,
+    /// so the reader sees the blotter as it would be prepared now. One held row less, and it can be issued.
+    /// </summary>
+    [Fact]
+    public async Task A_prepared_blotter_shows_no_row_of_a_record_sealed_since()
+    {
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var printed = await IncidentAsync("26-806001", null, ("220", Plain()));
+        await OpenAsync(printed);
+        var arrest = await ArrestAsync(await CreateNameAsync("ARRESTED", "LEE", new DateTime(1980, 1, 1)), "AR-SB2", null, [theft], printed);
+        var other = await IncidentAsync("26-806002", null, ("220", Plain()));
+        await OpenAsync(other);
+        var held = await IncidentAsync("26-806003", null, ("220", Plain()));
+        await LinkAsync(held, await CreateNameAsync("NOAGE", "VICTIM"), "Victim");
+        await OpenAsync(held);
+        var prepared = await PrepareBlotterAsync(await ApprovedDateAsync(printed));
+        Assert.Equal((3, 1, "26-806001"), (prepared.Entries, prepared.Held, Row(prepared, arrest).Printed.LinkedIncident));
+
+        async Task<PreparedBlotterDto> ReadAsync()
+        {
+            var blotter = (await Send(new GetPreparedPublicOutputQuery(prepared.Id)))!.Blotter!;
+            var listed = Assert.Single(await Send(new GetPreparedPublicOutputsQuery()));
+            Assert.Equal((blotter.Entries, blotter.Held, blotter.MayIssue), (listed.Entries, listed.Held, listed.MayIssue));
+            return blotter;
+        }
+        await RestrictAsync(held, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed);
+        AsIssuer(custodian: false);
+        var shown = await ReadAsync();
+        Assert.Equal(new[] { printed, arrest, other }.Order(), shown.Rows.Select(r => r.RecordId).Order());
+        Assert.Equal((3, 0, true), (shown.Entries, shown.Held, shown.MayIssue));
+
+        await RestrictAsync(printed, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed);
+        shown = await ReadAsync();
+        Assert.Equal(new[] { arrest, other }.Order(), shown.Rows.Select(r => r.RecordId).Order());
+        Assert.Equal((2, 0, (string?)null), (shown.Entries, shown.Held, Row(shown, arrest).Printed.LinkedIncident));
+        Assert.DoesNotContain(shown.GetAuditSubjects(), s => s.RecordId == printed || s.RecordId == held);
+        Assert.Equal(PublicOutputCodes.Changed,
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version))))).Code);
+
+        AsIssuer(custodian: true);
+        Assert.Equal((3, 1, 4), ((await ReadAsync()).Entries, (await ReadAsync()).Held, (await ReadAsync()).Rows.Count));
+    }
+
+    /// <summary>
+    /// An incident's row waits for the age of somebody arrested on it. Once that arrest is sealed the question names nobody and no arrest, on a
+    /// blotter prepared before and on a new one: the row is one that could not be read, and is left out or waits for the custodian of records.
+    /// </summary>
+    [Fact]
+    public async Task A_blotter_asks_no_age_of_a_person_on_a_sealed_arrest()
+    {
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var incident = await IncidentAsync("26-807001", null, ("220", Plain()));
+        await OpenAsync(incident);
+        var arrest = await ArrestAsync(await CreateNameAsync("NOAGE", "ARRESTED"), "AR-SB3", null, [theft], incident);
+        var date = await ApprovedDateAsync(incident);
+        var before = await PrepareBlotterAsync(date);
+        var question = Assert.Single(Row(before, incident).HeldPeople);
+        Assert.Contains(arrest.ToString(), question.Key);
+        var confirmed = await PrepareBlotterAsync(date, confirmed: [question.Key]);
+        Assert.Equal((2, 0), (confirmed.Entries, confirmed.Held));
+
+        await RestrictAsync(arrest, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed);
+        void AssertNobodyAsked(PreparedBlotterDto blotter)
+        {
+            var row = Assert.Single(blotter.Rows);
+            Assert.Equal((incident, BlotterTreatment.Held, true, 0), (row.RecordId, row.Treatment, row.Unreadable, row.HeldPeople.Count));
+            Assert.Equal((0, 1, false), (blotter.Entries, blotter.Held, blotter.MayIssue));
+        }
+        AsIssuer(custodian: false);
+        foreach (var prepared in new[] { before, confirmed })
+            AssertNobodyAsked((await Send(new GetPreparedPublicOutputQuery(prepared.Id)))!.Blotter!);
+        AssertNobodyAsked(await PrepareBlotterAsync(date));
+        Assert.Equal(BlotterTreatment.LeftOut, Row(await PrepareBlotterAsync(date, leftOut: [$"incident.{incident}"]), incident).Treatment);
+
+        AsIssuer(custodian: true);
+        Assert.Equal(2, (await Send(new GetPreparedPublicOutputQuery(before.Id)))!.Blotter!.Rows.Count);
+    }
+
+    /// <summary>A second person who may issue, and with it the custodian of records' own permission or not.</summary>
+    private void AsIssuer(bool custodian)
+    {
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command, custodian ? RolePermissions.For(RoleNames.Command).Append(Permissions.RestrictedSealed).ToHashSet() : null);
+    }
+
     [Fact]
     public async Task An_issue_whose_audit_row_was_not_written_is_confirmed_only_by_an_issuer_who_holds_what_issuing_needs()
     {

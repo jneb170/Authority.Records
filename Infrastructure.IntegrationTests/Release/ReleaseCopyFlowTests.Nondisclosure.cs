@@ -382,6 +382,86 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.DoesNotContain("arrest", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Roadmap 1.20 (3.3 D25): a copy issued before an arrest on it was sealed is kept as it left, and is the custodian of records' alone from then on,
+    /// whether it printed the arrest or said that something of it was withheld. To anybody else it is a copy that does not exist.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_copy_issued_before_an_arrest_on_it_was_sealed_is_the_custodians_alone(bool withheld)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var before = await CopyAsync(report);
+        await DecideAllAsync(before);
+        ActAs(UserB, AgencyA);
+        await IssueAsync(before);
+        ActAs(UserA, AgencyA);
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-ND5", last: "Sealedson");
+        var copyId = await CopyAsync(report);
+        await DecideAllAsync(copyId, withheld
+            ? [.. Of(await WorkbenchAsync(copyId), $"arrest.{arrestId}.").Select(e => (e.Key, ReleaseReasons.TexasLawEnforcementInterference))]
+            : []);
+        ActAs(UserB, AgencyA);
+        await IssueAsync(copyId);
+        var draft = await CopyAsync(report);
+        var left = await IssuedTextAsync(copyId);
+        Assert.Equal(!withheld, left.Contains("Sealedson", StringComparison.OrdinalIgnoreCase));
+        async Task<Guid[]> CopiesAsync() => [.. (await Send(new GetReleaseRequestQuery(report.RequestId)))!.Copies!.Select(c => c.Id)];
+        Assert.Equal([before, copyId, draft], await CopiesAsync());
+        async Task<int> IssuesNotedAsync() =>
+            (await Send(new GetReleaseRequestQuery(report.RequestId)))!.Entries.Count(e => e.Kind == ReleaseRequests.CopyIssued);
+        Assert.Equal(2, await IssuesNotedAsync());
+
+        await SealAsync(RestrictableRecordTypes.Arrest, arrestId);
+        ActWith(Permissions.Agency.Except([Permissions.RestrictedSealed]).ToHashSet());
+        Assert.Equal([before, draft], await CopiesAsync());
+        Assert.Equal(1, await IssuesNotedAsync());
+        Assert.Null(await Send(new GetReleaseCopyQuery(copyId)));
+        // The draft has no part for the arrest, not even one that cannot be read, and no copy can be made of the report (D26).
+        var open = await WorkbenchAsync(draft);
+        Assert.Equal(ReleaseRefusals.Restricted, open.Refusal);
+        Assert.DoesNotContain(open.Sections.SelectMany(s => s.Elements), e => e.Key.StartsWith("arrest", StringComparison.Ordinal));
+        foreach (var refused in new Func<Task>[]
+                 {
+                     () => Send(new GetReleaseCopyFileQuery(copyId)),
+                     () => Send(new IssueReleaseCopyCommand(copyId, Guid.NewGuid())),
+                     () => Send(new DiscardReleaseCopyCommand(copyId, null, "Entered in error")),
+                 })
+            Assert.Equal(CopyNotFound, (await Assert.ThrowsAsync<InvalidOperationException>(refused)).Message);
+        // One that left before the arrest was made says nothing of it.
+        Assert.DoesNotContain("Sealedson", await IssuedTextAsync(before), StringComparison.OrdinalIgnoreCase);
+
+        // The custodian of records has it, as it left.
+        ActWith(Permissions.All.ToHashSet());
+        Assert.Equal([before, copyId, draft], await CopiesAsync());
+        Assert.Equal(2, await IssuesNotedAsync());
+        Assert.Equal(left, await IssuedTextAsync(copyId));
+
+        // With the seal lifted it is everybody's again, and a new copy can start from it.
+        await SealAsync(RestrictableRecordTypes.Arrest, arrestId, sealedNow: false);
+        ActWith(Permissions.Agency.Except([Permissions.RestrictedSealed]).ToHashSet());
+        Assert.Equal(left, await IssuedTextAsync(copyId));
+        await Send(new CreateReleaseCopyCommand(report.RequestId, report.IncidentId, ReleaseCopies.Report, copyId));
+    }
+
+    [Fact]
+    public async Task A_draft_asks_no_age_of_a_person_on_a_sealed_arrest()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, null, "AR-26-ND6");
+        var copyId = await CopyAsync(report);
+        ActWith(Permissions.Agency.Except([Permissions.RestrictedSealed]).ToHashSet());
+        Assert.Contains((await WorkbenchAsync(copyId)).RequiredConfirmations, c => c.Key.Contains(arrestId.ToString(), StringComparison.Ordinal));
+
+        await SealAsync(RestrictableRecordTypes.Arrest, arrestId);
+        var open = await WorkbenchAsync(copyId);
+        Assert.Equal((ReleaseRefusals.Restricted, "unreadable"), (open.Refusal, Assert.Single(open.RequiredConfirmations).Key));
+        Assert.DoesNotContain(open.Sections.SelectMany(s => s.Elements), e => e.Key.StartsWith("arrest", StringComparison.Ordinal));
+    }
+
+    private const string CopyNotFound = "Copy record not found.";
+
     private async Task MarkAsync(string recordType, Guid recordId, RecordRestrictions restriction)
     {
         await using var db = CreateDb();

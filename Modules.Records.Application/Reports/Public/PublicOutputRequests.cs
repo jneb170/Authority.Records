@@ -5,6 +5,8 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Abstractions;
@@ -161,7 +163,8 @@ public sealed class PrepareMediaBlotterHandler(
         await db.SaveChangesAsync(cancellationToken);
 
         var name = await users.GetDisplayNameAsync(userId, cancellationToken);
-        return PublicOutputRules.Blotter(prepared, build.Content, name, PublicOutputRules.MayIssue(prepared, currentUser, modules, agencyId, settings, userId), build.LeftOut);
+        return PublicOutputRules.Blotter(prepared, new ShownBlotter(build.Content, prepared.RowCount, prepared.HeldCount), name,
+            PublicOutputRules.MayIssue(prepared, currentUser, modules, agencyId, settings, userId, prepared.HeldCount), build.LeftOut);
     }
 }
 
@@ -197,7 +200,8 @@ public sealed class PreparePublicStatisticsHandler(
         await db.SaveChangesAsync(cancellationToken);
 
         var name = await users.GetDisplayNameAsync(userId, cancellationToken);
-        return PublicOutputRules.Statistics(prepared, content, name, PublicOutputRules.MayIssue(prepared, currentUser, modules, agencyId, settings, userId));
+        return PublicOutputRules.Statistics(prepared, content, name,
+            PublicOutputRules.MayIssue(prepared, currentUser, modules, agencyId, settings, userId, prepared.HeldCount));
     }
 }
 
@@ -232,18 +236,19 @@ public sealed class GetPreparedPublicOutputHandler(
     public async Task<PreparedPublicOutputDto?> Handle(GetPreparedPublicOutputQuery request, CancellationToken cancellationToken)
     {
         var agencyId = PublicOutputRules.RequireAgency(tenant);
-        var prepared = await db.PreparedPublicOutputs.AsNoTracking().FirstOrDefaultAsync(p => p.Id == request.Id, cancellationToken);
+        var prepared = await PublicOutputRules.Prepared(db).AsNoTracking().FirstOrDefaultAsync(p => p.Id == request.Id, cancellationToken);
         if (prepared is null)
             return null;
         var settings = await ReportSettings.ReadAsync(db, agencyId, cancellationToken);
         var name = await users.GetDisplayNameAsync(prepared.PreparedByUserId, cancellationToken);
-        var mayIssue = PublicOutputRules.MayIssue(prepared, currentUser, modules, agencyId, settings, tenant.GetUserId());
         if (prepared.Kind == PublicOutputs.MediaBlotter)
         {
             PublicOutputRules.BlotterReads(currentUser, modules, agencyId);
-            var content = PublicOutputContent.Deserialize<BlotterContent>(prepared.ContentJson);
-            return new(prepared.Kind, PublicOutputRules.Blotter(prepared, content, name, mayIssue, leftOut: null), null);
+            var shown = (await PublicOutputRules.ShownAsync(db, [prepared], cancellationToken))[prepared.Id];
+            return new(prepared.Kind, PublicOutputRules.Blotter(prepared, shown, name,
+                PublicOutputRules.MayIssue(prepared, currentUser, modules, agencyId, settings, tenant.GetUserId(), shown.Held), leftOut: null), null);
         }
+        var mayIssue = PublicOutputRules.MayIssue(prepared, currentUser, modules, agencyId, settings, tenant.GetUserId(), prepared.HeldCount);
         if (PublicTables.Find(prepared.Table) is { } table)
             PublicOutputRules.RequireTableReads(currentUser, modules, agencyId, table);
         var statistics = PublicOutputContent.Deserialize<PublicTableContent>(prepared.ContentJson);
@@ -278,10 +283,14 @@ public sealed class GetPreparedPublicOutputsHandler(
             .ToListAsync(cancellationToken);
         var names = await users.GetDisplayNamesAsync(prepared.Select(p => p.PreparedByUserId).Distinct(), cancellationToken);
         var userId = tenant.GetUserId();
-        return prepared.Select(p => new PreparedPublicOutputSummary(p.Id, p.Kind, p.ContentVersion.ToString(), p.BlotterDate, p.Table, p.Period,
-                p.PeriodStart, p.PeriodEnd, p.RowCount, p.HeldCount, p.PreparedAtUtc, names.GetValueOrDefault(p.PreparedByUserId),
-                p.PreparedByUserId == userId, PublicOutputRules.MayIssue(p, currentUser, modules, agencyId, settings, userId)))
-            .ToList();
+        var shown = await PublicOutputRules.ShownAsync(db, prepared.Where(p => p.Kind == PublicOutputs.MediaBlotter).ToList(), cancellationToken);
+        return prepared.Select(p =>
+        {
+            var (entries, held) = shown.TryGetValue(p.Id, out var blotter) ? (blotter.Entries, blotter.Held) : (p.RowCount, p.HeldCount);
+            return new PreparedPublicOutputSummary(p.Id, p.Kind, p.ContentVersion.ToString(), p.BlotterDate, p.Table, p.Period,
+                p.PeriodStart, p.PeriodEnd, entries, held, p.PreparedAtUtc, names.GetValueOrDefault(p.PreparedByUserId),
+                p.PreparedByUserId == userId, PublicOutputRules.MayIssue(p, currentUser, modules, agencyId, settings, userId, held));
+        }).ToList();
     }
 }
 
@@ -331,7 +340,7 @@ public sealed class IssuePublicOutputHandler(
     public async Task<IssuedPublicOutputDto> Handle(IssuePublicOutputCommand request, CancellationToken cancellationToken)
     {
         var agencyId = PublicOutputRules.RequireAgency(tenant);
-        var prepared = await db.PreparedPublicOutputs.FirstOrDefaultAsync(p => p.Id == request.Id, cancellationToken)
+        var prepared = await PublicOutputRules.Prepared(db).FirstOrDefaultAsync(p => p.Id == request.Id, cancellationToken)
             ?? throw new InvalidOperationException("Prepared output not found.");
         var settings = await ReportSettings.ReadAsync(db, agencyId, cancellationToken);
 
@@ -352,12 +361,12 @@ public sealed class IssuePublicOutputHandler(
         // issuing again confirms it with this request's row. Nothing is built or stored again.
         if (prepared.IsIssued && prepared.IssuedOutputId is { } issuedId)
         {
-            var issued = await db.IssuedPublicOutputs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == issuedId, cancellationToken);
+            var issued = await PublicOutputRules.Issued(db).FirstOrDefaultAsync(o => o.Id == issuedId, cancellationToken);
             if (issued is not null
                 && await db.RecordOutputs.FirstOrDefaultAsync(o => o.Id == issued.OutputId, cancellationToken) is { Outcome: RecordOutputs.Prepared } unconfirmed)
             {
                 AuditScope.Current?.ConfirmOutput(unconfirmed.Id);
-                return PublicOutputRules.Issued(issued);
+                return await PublicOutputRules.IssuedAsync(db, issued, cancellationToken);
             }
             throw new DomainException("public-output.issued", "This output was already issued. Prepare it again to issue a correction.");
         }
@@ -404,7 +413,11 @@ public sealed class IssuePublicOutputHandler(
         var log = new RecordOutputLog(db, tenant, timeZones);
         var reservation = await log.ReserveAsync(cancellationToken);
         var header = await printer.PublicHeaderAsync(reservation, PublicOutputDocument.Marking(settings.BlotterMarking), "Issued for the public", cancellationToken);
-        var replacesLine = replaces is null ? null : $"Replaces output {replaces.OutputNumber}, issued {printer.Time(replaces.IssuedAtUtc)}.";
+        // One with a record on it that was sealed since is told of to nobody outside the agency: the new blotter does not name it, and the
+        // register keeps what it replaces for the custodian of records.
+        var replacesLine = replaces is null || await PublicOutputRules.HoldsSealedAsync(db, replaces.Id, cancellationToken)
+            ? null
+            : $"Replaces output {replaces.OutputNumber}, issued {printer.Time(replaces.IssuedAtUtc)}.";
         var document = blotter is not null
             ? PublicOutputDocument.Blotter(blotter, header, replacesLine)
             : PublicOutputDocument.Statistics(statistics!, header, replacesLine);
@@ -421,11 +434,14 @@ public sealed class IssuePublicOutputHandler(
         db.IssuedPublicOutputFiles.Add(IssuedPublicOutputFile.For(issuedOutput, content, now));
         prepared.MarkIssued(issuedOutput.Id);
         await db.SaveChangesAsync(cancellationToken);
-        return PublicOutputRules.Issued(issuedOutput);
+        return await PublicOutputRules.IssuedAsync(db, issuedOutput, cancellationToken);
     }
 }
 
-/// <summary>The issued outputs, newest first (at most 200). Names no record: a reference read.</summary>
+/// <summary>
+/// The issued outputs, newest first (at most 200), less a media blotter with a record on it that was sealed since (<see cref="PublicOutputRules.Issued(IApplicationDbContext)"/>).
+/// Names no record: a reference read.
+/// </summary>
 [RequiresPermission(Permissions.ReportsPublic)]
 [Audited(AuditKind.Reference)]
 public sealed record GetIssuedPublicOutputsQuery : IRequest<IReadOnlyList<IssuedPublicOutputSummary>>;
@@ -445,7 +461,7 @@ public sealed class GetIssuedPublicOutputsHandler(IApplicationDbContext db, ITen
     public async Task<IReadOnlyList<IssuedPublicOutputSummary>> Handle(GetIssuedPublicOutputsQuery request, CancellationToken cancellationToken)
     {
         PublicOutputRules.RequireAgency(tenant);
-        var issued = await db.IssuedPublicOutputs.AsNoTracking()
+        var issued = await PublicOutputRules.Issued(db)
             .OrderByDescending(o => o.IssuedAtUtc)
             .Take(Max)
             .Select(o => new
@@ -455,9 +471,12 @@ public sealed class GetIssuedPublicOutputsHandler(IApplicationDbContext db, ITen
             })
             .ToListAsync(cancellationToken);
         var names = await users.GetDisplayNamesAsync(issued.SelectMany(o => new[] { o.IssuedByUserId, o.PreparedByUserId }).Distinct(), cancellationToken);
+        // What a correction replaced is named only to who is shown it: one with a sealed record on it was corrected by the day's next blotter.
+        var replaced = issued.Select(o => o.ReplacesId).OfType<Guid>().Distinct().ToList();
+        var shown = replaced.Count == 0 ? [] : await PublicOutputRules.Issued(db).Where(o => replaced.Contains(o.Id)).Select(o => o.Id).ToHashSetAsync(cancellationToken);
         return issued.Select(o => new IssuedPublicOutputSummary(o.Id, o.Kind, o.BlotterDate, o.Table, o.Period, o.PeriodStart, o.PeriodEnd, o.OutputNumber,
-                o.Sha256, o.RowCount, o.IssuedAtUtc, names.GetValueOrDefault(o.IssuedByUserId), names.GetValueOrDefault(o.PreparedByUserId), o.ReplacesId,
-                o.PreparedOutputId))
+                o.Sha256, o.RowCount, o.IssuedAtUtc, names.GetValueOrDefault(o.IssuedByUserId), names.GetValueOrDefault(o.PreparedByUserId),
+                o.ReplacesId is { } earlier && shown.Contains(earlier) ? earlier : null, o.PreparedOutputId))
             .ToList();
     }
 }
@@ -466,8 +485,8 @@ public sealed class GetIssuedPublicOutputsHandler(IApplicationDbContext db, ITen
 /// The stored file of an issued output, exactly as it left the agency (D40, as 1.19 D21), whatever the records or settings
 /// say since, to a reader of what it holds (the read permission of each type it reads, as 1.19's copies). Audited as an
 /// Export naming the output and the records the blotter holds (none for statistics). Handed over only once its issue was
-/// confirmed by the issuing request's audit row. One that does not exist, or another agency's, is not found (thrown, so the
-/// audit row says NotFound and names the output asked for, as a refusal's does, never a successful export of nothing).
+/// confirmed by the issuing request's audit row. One that does not exist, another agency's, or a blotter with a record on it that
+/// was sealed since (to anybody but the custodian of records), is not found (thrown, so the audit row says NotFound and names the output asked for, as a refusal's does, never a successful export of nothing).
 /// </summary>
 [RequiresPermission(Permissions.ReportsPublic)]
 [Audited(AuditKind.Export, Subject = AuditSubjects.PublicOutput, SubjectKey = nameof(Id))]
@@ -491,7 +510,7 @@ public sealed class GetIssuedPublicOutputFileHandler(IApplicationDbContext db, I
     public async Task<IssuedPublicOutputFileDto> Handle(GetIssuedPublicOutputFileQuery request, CancellationToken cancellationToken)
     {
         var agencyId = PublicOutputRules.RequireAgency(tenant);
-        var issued = await db.IssuedPublicOutputs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken)
+        var issued = await PublicOutputRules.Issued(db).FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken)
             ?? throw new InvalidOperationException(PublicOutputRules.IssuedNotFound);
         // Handed out, and audited as an export of the records it holds, only to a reader of what it holds, as 1.19's copies
         // are: the read permission of each type it reads, its module on. Not the restricted permissions: it holds no juvenile
@@ -540,6 +559,9 @@ public sealed class GetPublicTablesHandler(ITenantProvider tenant, IAgencyModule
 // Shared
 // ---------------------------------------------------------------------------------------------
 
+/// <summary>A prepared blotter as one reader is shown it, with how many of its rows print and how many are held.</summary>
+internal sealed record ShownBlotter(BlotterContent Content, int Entries, int Held);
+
 internal static class PublicOutputRules
 {
     /// <summary>An issued output that does not exist, or another agency's: a NotFound audit row naming it, and a 404.</summary>
@@ -578,9 +600,10 @@ internal static class PublicOutputRules
     /// each read, its module on, as <see cref="IssuePublicOutputHandler"/> requires), and not barred by the agency's
     /// separation (D40). What a screen offers; the issue checks each again.
     /// </summary>
+    /// <param name="held">The held rows that wait, of those the reader is shown (<see cref="ShownAsync"/>).</param>
     public static bool MayIssue(
-        PreparedPublicOutput prepared, ICurrentUserContext user, IAgencyModules modules, Guid agencyId, ReportSettings settings, Guid userId) =>
-        !prepared.IsIssued && prepared.HeldCount == 0 && user.HasPermission(Permissions.ReportsPublic)
+        PreparedPublicOutput prepared, ICurrentUserContext user, IAgencyModules modules, Guid agencyId, ReportSettings settings, Guid userId, int held) =>
+        !prepared.IsIssued && held == 0 && user.HasPermission(Permissions.ReportsPublic)
         && HoldsIssueReads(prepared, user, modules, agencyId)
         && (!settings.RequiresAnotherIssuer || !prepared.WasPreparedOrDecidedBy(userId));
 
@@ -633,15 +656,82 @@ internal static class PublicOutputRules
             ? $"Media blotter for {prepared.BlotterDate!.Value.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture)}"
             : statistics?.Title ?? $"{prepared.Table}, {prepared.Period}";
 
-    public static PreparedBlotterDto Blotter(PreparedPublicOutput prepared, BlotterContent content, string? preparedBy, bool mayIssue, int? leftOut) =>
-        new(prepared.Id, prepared.ContentVersion.ToString(), content.Date, prepared.Fingerprint, prepared.Status, prepared.PreparedAtUtc, preparedBy,
-            mayIssue, leftOut, prepared.HeldCount, prepared.RowCount, content.Marking, content.Notes, content.Rows);
+    public static PreparedBlotterDto Blotter(PreparedPublicOutput prepared, ShownBlotter blotter, string? preparedBy, bool mayIssue, int? leftOut) =>
+        new(prepared.Id, prepared.ContentVersion.ToString(), blotter.Content.Date, prepared.Fingerprint, prepared.Status, prepared.PreparedAtUtc, preparedBy,
+            mayIssue, leftOut, blotter.Held, blotter.Entries, blotter.Content.Marking, blotter.Content.Notes, blotter.Content.Rows);
+
+    /// <summary>
+    /// The agency's issued outputs that the reader may know of (roadmap 1.20; 3.3 D25): not a media blotter with a record on it whose seal is
+    /// closed to them. It is kept as it left the agency, with the sealed record on it, so to anybody but the custodian of records it is one that
+    /// does not exist. Statistics hold no record.
+    /// </summary>
+    public static IQueryable<IssuedPublicOutput> Issued(IApplicationDbContext db)
+    {
+        var closed = db.RestrictedRecords.SealsClosedTo(db.Access);
+        return db.IssuedPublicOutputs.AsNoTracking().Where(o => !o.Records.Any(r => closed.Contains(r.RecordId)));
+    }
+
+    /// <summary>
+    /// The agency's prepared outputs that the reader may know of: not one that was issued as an output they may not know of (<see cref="Issued(IApplicationDbContext)"/>).
+    /// </summary>
+    public static IQueryable<PreparedPublicOutput> Prepared(IApplicationDbContext db)
+    {
+        var closed = db.RestrictedRecords.SealsClosedTo(db.Access);
+        return db.PreparedPublicOutputs.Where(p => !db.IssuedPublicOutputs.Any(o => o.PreparedOutputId == p.Id && o.Records.Any(r => closed.Contains(r.RecordId))));
+    }
+
+    /// <summary>Whether a record on an issued output is sealed, whoever asks.</summary>
+    public static Task<bool> HoldsSealedAsync(IApplicationDbContext db, Guid issuedId, CancellationToken cancellationToken)
+    {
+        var sealedRecords = SealedRecords.Ids(db);
+        return db.IssuedPublicOutputs.AsNoTracking().AnyAsync(o => o.Id == issuedId && o.Records.Any(r => sealedRecords.Contains(r.RecordId)), cancellationToken);
+    }
+
+    /// <summary>
+    /// The prepared blotters as the reader is shown them: a row whose record was sealed since, and is closed to them, is not on it nor in its
+    /// numbers, nor is its number on an arrest's row. A row that asks for the age of somebody on such a record asks for nobody's: it is one
+    /// that could not be read, held until it is left out. Prepared again, the blotter reads so (D37), and as it was it is not issued.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, ShownBlotter>> ShownAsync(
+        IApplicationDbContext db, IReadOnlyCollection<PreparedPublicOutput> blotters, CancellationToken cancellationToken)
+    {
+        var contents = blotters.ToDictionary(p => p.Id, p => PublicOutputContent.Deserialize<BlotterContent>(p.ContentJson));
+        var records = contents.Values.SelectMany(c => c.Rows).SelectMany(r => r.HeldPeople.SelectMany(p => IdsIn(p.Key)).Prepend(r.RecordId)).Distinct().ToList();
+        var closed = records.Count == 0
+            ? []
+            : await db.RestrictedRecords.SealsClosedTo(db.Access).Where(id => records.Contains(id)).ToHashSetAsync(cancellationToken);
+        return blotters.ToDictionary(p => p.Id, p =>
+        {
+            var content = contents[p.Id];
+            var left = content.Rows.Where(r => closed.Contains(r.RecordId)).ToList();
+            var numbers = left.Select(r => r.Reference).ToHashSet(StringComparer.Ordinal);
+            BlotterRowContent Shown(BlotterRowContent row)
+            {
+                if (row.Printed.LinkedIncident is { } linked && numbers.Contains(linked))
+                    row = row with { Printed = row.Printed with { LinkedIncident = null } };
+                return !row.HeldPeople.Any(person => IdsIn(person.Key).Any(closed.Contains)) ? row : row with
+                {
+                    HeldPeople = [],
+                    Unreadable = true,
+                    Treatment = row.Treatment == BlotterTreatment.LeftOut ? BlotterTreatment.LeftOut : BlotterTreatment.Held,
+                };
+            }
+            var rows = content.Rows.Except(left).Select(Shown).ToList();
+            return new ShownBlotter(content with { Rows = rows }, rows.Count(r => r.Prints), rows.Count(r => r.Treatment == BlotterTreatment.Held));
+        });
+    }
+
+    /// <summary>The ids in a held person's key: <c>arrest.{id}.name.{id}</c>, <c>citation.{id}.involvement.{id}</c>, <c>name.{id}.child</c>.</summary>
+    private static IEnumerable<Guid> IdsIn(string key) =>
+        key.Split('.').Select(part => Guid.TryParse(part, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty);
 
     public static PreparedStatisticsDto Statistics(PreparedPublicOutput prepared, PublicTableContent content, string? preparedBy, bool mayIssue) =>
         new(prepared.Id, prepared.ContentVersion.ToString(), prepared.Fingerprint, prepared.Status, prepared.PreparedAtUtc, preparedBy, mayIssue,
             PublicTableDto.Of(content), content.RecordsCounted);
 
-    public static IssuedPublicOutputDto Issued(IssuedPublicOutput issued) =>
-        new(issued.Id, issued.Kind, issued.OutputNumber, issued.Sha256, issued.RowCount, issued.ReplacesId, issued.IssuedAtUtc,
+    /// <summary>The answer to an issue. What it replaces is named only to who may know of it (<see cref="Issued(IApplicationDbContext)"/>).</summary>
+    public static async Task<IssuedPublicOutputDto> IssuedAsync(IApplicationDbContext db, IssuedPublicOutput issued, CancellationToken cancellationToken) =>
+        new(issued.Id, issued.Kind, issued.OutputNumber, issued.Sha256, issued.RowCount,
+            issued.ReplacesId is { } earlier && await Issued(db).AnyAsync(o => o.Id == earlier, cancellationToken) ? earlier : null, issued.IssuedAtUtc,
             issued.Records.Select(r => AuditSubject.ById(r.RecordType, r.RecordId)).ToList());
 }

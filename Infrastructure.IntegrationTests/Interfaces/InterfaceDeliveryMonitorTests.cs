@@ -393,6 +393,51 @@ public sealed class InterfaceDeliveryMonitorTests : InterfaceDeliveryHarness
         });
     }
 
+    /// <summary>
+    /// Roadmap 1.20 (3.3 D25): what waits, is late, failed or was sent last is counted without a sealed arrest for whoever is no custodian of records, as the
+    /// list of the records leaves it out; the alert, one for everybody, counts it for nobody; and what is sent again is what was counted.
+    /// </summary>
+    [Fact]
+    public async Task A_sealed_arrest_is_in_no_number_of_the_monitor_but_the_custodians()
+    {
+        await SetSettingAsync(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "15");
+        var connection = await SendingAsync();
+        await ArrestAsync("AR-26-0695");
+        var sealedAndFailed = await ArrestAsync("AR-26-0696", last: "Second");
+        Loopback.Script(connection.Id, LoopbackStep.Refuse("Not one of our codes."), LoopbackStep.Refuse("Not one of our codes."));
+        await DeliverAsync();
+        var sealedAndWaiting = await ArrestAsync("AR-26-0697", last: "Third");
+        Time.Advance(TimeSpan.FromMinutes(16));
+
+        async Task<(int? Waiting, int Late, int Failed)> ToldAsync()
+        {
+            var stands = await StandsAsync(connection);
+            return (stands.Waiting, stands.Late, stands.Failures.Sum(f => f.Records));
+        }
+        async Task<(int NotSent, int Late)> AlertAsync() => await AlertedAsync(connection) is { } alert ? (alert.NotSent, alert.SendLate) : (0, 0);
+        ActAs(UserB, AgencyA);
+        ActWithout(Permissions.RestrictedSealed);
+        Assert.Equal((1, 1, 2), await ToldAsync());
+        Assert.Equal((2, 1), await AlertAsync());
+
+        await SealAsync(RestrictableRecordTypes.Arrest, sealedAndFailed);
+        await SealAsync(RestrictableRecordTypes.Arrest, sealedAndWaiting);
+        Assert.Equal((0, 0, 1), await ToldAsync());
+        Assert.Equal((1, 0), await AlertAsync());
+        var failure = Assert.Single((await StandsAsync(connection)).Failures);
+        Assert.Equal(1, (await Send(new GetInterfaceDeliveryRecordsPageQuery(connection.Id, Cause: failure.Cause, ReasonKey: failure.ReasonKey))).TotalCount);
+
+        ActAs(UserB, AgencyA);
+        ActWith(Permissions.All.ToHashSet());
+        Assert.Equal(2, (await ToldAsync()).Failed);
+        Assert.Equal((1, 0), await AlertAsync());
+
+        ActWithout(Permissions.RestrictedSealed);
+        var again = await Send(new SendInterfaceFailuresAgainCommand(connection.Id, failure.Cause, failure.ReasonKey));
+        Assert.Equal((1, 0), (again.Records, again.Left));
+        Assert.Equal((1, 0, 0), await ToldAsync());
+    }
+
     [Fact]
     public async Task A_connection_that_sends_nothing_by_rule_is_not_in_the_monitor_and_another_agencys_never_is()
     {

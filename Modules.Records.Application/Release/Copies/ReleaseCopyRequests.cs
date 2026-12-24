@@ -269,8 +269,50 @@ internal static class CopyRules
         return db.ReleaseCopies.WhereVisibleTo(access).Where(c => incidents.Contains(c.RecordId));
     }
 
+    /// <summary>One of them, but not an issued one that tells of a sealed arrest (<see cref="ClosedBySealsAsync"/>).</summary>
     public static async Task<ReleaseCopy> FindAsync(IApplicationDbContext db, Guid id, CancellationToken cancellationToken) =>
-        await Visible(db).FirstOrDefaultAsync(c => c.Id == id, cancellationToken) ?? throw new InvalidOperationException(NotFound);
+        await Visible(db).FirstOrDefaultAsync(c => c.Id == id, cancellationToken) is { } copy && !await IsClosedBySealAsync(db, id, cancellationToken)
+            ? copy
+            : throw new InvalidOperationException(NotFound);
+
+    /// <summary>
+    /// Of <paramref name="copies"/>, the issued ones that tell of a report or an arrest whose seal is closed to the caller (roadmap 1.20; 3.3
+    /// D25): the arrest was on the report when the copy left, printed or withheld from it, and was sealed since. To them such a copy is one that
+    /// does not exist; the custodian of records still has it. A draft is not among them: it shows the report as the caller sees it now, with no
+    /// word of a sealed arrest, and none can be issued of a report that has one (D26).
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> ClosedBySealsAsync(
+        IApplicationDbContext db, IQueryable<ReleaseCopy> copies, CancellationToken cancellationToken)
+    {
+        var issued = copies.AsNoTracking().Where(c => c.Status == ReleaseCopies.Issued);
+        var reports = await issued.Select(c => new { c.Id, c.RecordId }).ToListAsync(cancellationToken);
+        if (reports.Count == 0)
+            return new HashSet<Guid>();
+        // The keys are read and taken apart here: how a database writes an id as text is its own.
+        var arrests = await issued
+            .SelectMany(c => c.Decisions.Where(d => d.ElementKey.StartsWith(ArrestKeyPrefix)), (c, d) => new { c.Id, d.ElementKey })
+            .ToListAsync(cancellationToken);
+        var told = arrests.Select(d => (CopyId: d.Id, RecordId: ArrestOf(d.ElementKey)))
+            .Concat(reports.Select(r => (CopyId: r.Id, RecordId: (Guid?)r.RecordId)))
+            .Distinct().ToList();
+        var records = told.Select(t => t.RecordId).OfType<Guid>().Distinct().ToList();
+        var closed = await db.RestrictedRecords.SealsClosedTo(db.Access).Where(id => records.Contains(id)).ToHashSetAsync(cancellationToken);
+        return told.Where(t => t.RecordId is { } id && closed.Contains(id)).Select(t => t.CopyId).ToHashSet();
+    }
+
+    /// <summary><see cref="ClosedBySealsAsync"/>, of one copy.</summary>
+    public static async Task<bool> IsClosedBySealAsync(IApplicationDbContext db, Guid id, CancellationToken cancellationToken) =>
+        (await ClosedBySealsAsync(db, Visible(db).Where(c => c.Id == id), cancellationToken)).Count > 0;
+
+    private const string ArrestKeyPrefix = "arrest.";
+
+    /// <summary>The arrest an arrest's element is about: its key is <c>arrest.{id}</c> and what of the arrest it is.</summary>
+    private static Guid? ArrestOf(string key)
+    {
+        var id = key.AsSpan(ArrestKeyPrefix.Length);
+        var end = id.IndexOf('.');
+        return Guid.TryParse(end < 0 ? id : id[..end], out var arrest) ? arrest : null;
+    }
 
     /// <summary>A closed request's copies are not changed until it is reopened with a reason (D7).</summary>
     public static async Task EnsureRequestOpenAsync(IApplicationDbContext db, ReleaseCopy copy, CancellationToken cancellationToken)
@@ -285,8 +327,8 @@ internal static class CopyRules
     /// <summary>
     /// The age confirmations the caller sees and may make: a person on the report's only with <c>records.read</c>, a
     /// linked arrest's or citation's only with that record type's read permission and while its module is on, so nobody
-    /// attests to the age of a person they cannot see (D22); one on a linked record under an order of nondisclosure only when
-    /// the caller may see such records (3.3 D25). Without it the copy still needs the confirmation (issue
+    /// attests to the age of a person they cannot see (D22); one on a linked record that is sealed or under an order of nondisclosure only
+    /// when the caller may see such records (3.3 D25). Without it the copy still needs the confirmation (issue
     /// checks it), but the caller is told only that a person they cannot read needs one, never which.
     /// </summary>
     public static IReadOnlyList<ReleaseAgeConfirmation> ConfirmationsShown(ReleaseBuild build, ICurrentUserContext currentUser) =>
@@ -358,6 +400,8 @@ public sealed class CreateReleaseCopyHandler(
             var from = await CopyRules.Visible(db).AsNoTracking()
                 .FirstOrDefaultAsync(c => c.Id == fromId && c.RecordId == request.IncidentId && c.Status == ReleaseCopies.Issued, cancellationToken)
                 ?? throw new InvalidOperationException(CopyRules.NotFound);
+            if (await CopyRules.IsClosedBySealAsync(db, from.Id, cancellationToken))
+                throw new InvalidOperationException(CopyRules.NotFound);
             initial = from.Decisions
                 .Select(d => (d.ElementKey, ReleaseReasons.Find(state, d.ReasonCode), d.Fingerprint, d.IsIncluded))
                 .ToList();
@@ -467,7 +511,7 @@ public sealed class GetReleaseCopyHandler(
         var agencyId = RequestRules.RequireAgency(tenant);
         CopyRules.RequireIncidentRead(currentUser);
         var copy = await CopyRules.Visible(db).AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.Id, cancellationToken);
-        if (copy is null)
+        if (copy is null || await CopyRules.IsClosedBySealAsync(db, copy.Id, cancellationToken))
             return null;
         var number = await db.ReleaseRequests.AsNoTracking().WhereVisibleTo(db.Access)
             .Where(r => r.Id == copy.RequestId).Select(r => new { r.Year, r.Number }).FirstOrDefaultAsync(cancellationToken);

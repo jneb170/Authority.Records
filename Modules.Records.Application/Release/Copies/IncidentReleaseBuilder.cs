@@ -89,7 +89,7 @@ public sealed record ReleaseElement(
 /// that record, so nobody can confirm the age until it is switched on again, and the copy cannot be issued (fails closed).
 /// </param>
 /// <param name="IsHidden">
-/// The record the person is on is under an order of nondisclosure and the caller may not see such records (roadmap 1.20; 3.3 D25):
+/// The record the person is on is under an order of nondisclosure, or sealed, and the caller may not see such records (roadmap 1.20; 3.3 D25):
 /// they are told that somebody they cannot read about needs it, not of a record that has it.
 /// </param>
 public sealed record ReleaseAgeConfirmation(string Key, string Label, ModuleInfo? SwitchedOffModule = null, bool IsHidden = false);
@@ -584,7 +584,7 @@ internal sealed class ReleaseProtections
     /// <summary>How many people are on the report, whatever the preparer can read.</summary>
     public int PersonCount { get; private set; }
 
-    /// <summary>The linked arrests that are not deleted, whatever the preparer can read.</summary>
+    /// <summary>The linked arrests that are not deleted, whatever the preparer can read, but for those whose seal is closed to them (3.3 D25).</summary>
     public List<Guid> ArrestIds { get; } = [];
 
     /// <summary>
@@ -593,7 +593,10 @@ internal sealed class ReleaseProtections
     /// </summary>
     public List<Guid> ArrestsUnderOrder { get; } = [];
 
-    /// <summary>The arrests on the report now, whatever the caller can open, but for those that are held for a court order.</summary>
+    /// <summary>
+    /// The arrests on the report now, whatever the caller can open, but for those that are held for a court order and those whose seal is closed
+    /// to the caller (3.3 D25).
+    /// </summary>
     public List<Guid> ArrestsOnReport { get; } = [];
     public List<ProtectedTerm> Terms { get; } = [];
 
@@ -904,7 +907,11 @@ internal sealed class ReleaseProtections
         // Which of them the caller can open: another mark, their scope or their permissions can close one that the order's own mark does not.
         reportsUnderOrder.UnionWith(nondisclosedRecords);
         var openable = await OpenableAsync(db, access, reportsUnderOrder, cancellationToken);
-        bool IsHidden(Guid recordId) => nondisclosedRecords.Contains(recordId) && !openable.Contains(recordId);
+        // And the sealed ones, for everybody but the custodian of records: no copy can be made then (D26), and no question or part of it may
+        // say which record is why.
+        HashSet<Guid> closedBySeal = marks.Values.All(m => (m & (int)RecordRestrictions.Sealed) == 0) ? []
+            : await db.RestrictedRecords.SealsClosedTo(access).Where(id => recordIds.Contains(id)).ToHashSetAsync(cancellationToken);
+        bool IsHidden(Guid recordId) => closedBySeal.Contains(recordId) || (nondisclosedRecords.Contains(recordId) && !openable.Contains(recordId));
         result.NamesOrders = access.Qualifies.HasFlag(RecordRestrictions.Nondisclosed) && reportsUnderOrder.All(openable.Contains);
 
         // ---- Each person's protection, decided from every involvement that is not an offender's ----
@@ -1185,9 +1192,10 @@ internal sealed class ReleaseProtections
             var snapshot = arrestSnapshots.GetValueOrDefault(arrest.Id);
             var births = BirthsOf(arrest.NameId, snapshot?.DateOfBirth);
             result._readArrests.Add(arrest.Id);
-            if (!arrest.IsDeleted)
+            var isTold = !arrest.IsDeleted && !closedBySeal.Contains(arrest.Id);
+            if (isTold)
                 result.ArrestIds.Add(arrest.Id);
-            if (!arrest.IsDeleted && arrestIds.Contains(arrest.Id))
+            if (isTold && arrestIds.Contains(arrest.Id))
                 result.ArrestsOnReport.Add(arrest.Id);
             var guard = arrest.NameId is { } id ? guardOf.GetValueOrDefault(Person(id)) : Guard.None;
             // Whatever the arrest is of, a business's too.
