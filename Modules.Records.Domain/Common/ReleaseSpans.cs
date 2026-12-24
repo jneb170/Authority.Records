@@ -30,7 +30,7 @@ public sealed record ReleaseSpan(int Start, int Length, string ReasonCode, strin
 /// replaced by <see cref="PseudonymText.Withheld"/>, never the pseudonym, so the other person's acts are not put on the
 /// pseudonym, and it is kept where it is part of one of that person's full names (<see cref="PseudonymText.Substitute"/>'s
 /// kept phrases). Roadmap 1.27, the owner's ruling on #508. A release copy withholds it without the pseudonym too, but for one inside a longer
-/// name of the victim's, and keeps nobody's full name.
+/// name of the victim's, and leaves it in somebody else's full name only where the copy gives that name anyway (<see cref="ReleaseNameFinds"/>).
 /// </param>
 /// <param name="WithheldUnder">
 /// The code of the reason a release copy withholds it under when that is not a protected person's (an order of nondisclosure,
@@ -43,6 +43,36 @@ public sealed record ReleaseSpan(int Start, int Length, string ReasonCode, strin
 public sealed record ProtectedTerm(
     string Text, bool IsPhone, string? Replacement, bool IsExact = false, bool IsDate = false, bool IsShared = false, string? WithheldUnder = null,
     bool IsVehicleNumber = false);
+
+/// <summary>
+/// Where a text has the names of protected persons (<see cref="ReleaseSpanFinder.FindNames"/>). A word that is theirs and somebody else's too says
+/// whose it is only inside a whole name, so each is told apart from the others.
+/// </summary>
+/// <param name="Theirs">Their names, with the pseudonym where they have one.</param>
+/// <param name="Shared">A word that somebody else has too, standing by itself (<see cref="ProtectedTerm.IsShared"/>).</param>
+/// <param name="InOthersNames">What stands in somebody else's whole name ("Garcia" in "John Garcia"), with each such name as it was looked for.</param>
+public sealed record ReleaseNameFinds(
+    IReadOnlyList<ReleaseSpan> Theirs, IReadOnlyList<ReleaseSpan> Shared, IReadOnlyList<(ReleaseSpan Span, IReadOnlyList<string> Names)> InOthersNames)
+{
+    /// <summary>These and others of the same text.</summary>
+    public ReleaseNameFinds With(ReleaseNameFinds more) =>
+        new([.. Theirs, .. more.Theirs], [.. Shared, .. more.Shared], [.. InOthersNames, .. more.InOthersNames]);
+
+    /// <summary>Only the finds that <paramref name="counts"/> says yes to, each moved on by <paramref name="by"/> characters.</summary>
+    public ReleaseNameFinds Where(Func<ReleaseSpan, bool> counts, int by = 0)
+    {
+        ReleaseSpan Moved(ReleaseSpan span) => span with { Start = span.Start + by };
+        return new(Theirs.Where(counts).Select(Moved).ToList(), Shared.Where(counts).Select(Moved).ToList(),
+            InOthersNames.Where(find => counts(find.Span)).Select(find => (Moved(find.Span), find.Names)).ToList());
+    }
+
+    /// <summary>Without what is only a part of a longer name of theirs: merged with it, it would take the pseudonym off that.</summary>
+    public ReleaseNameFinds Settled()
+    {
+        bool IsApart(ReleaseSpan word) => !Theirs.Any(name => name.Start <= word.Start && word.End <= name.End);
+        return this with { Shared = Shared.Where(IsApart).ToList(), InOthersNames = InOthersNames.Where(find => IsApart(find.Span)).ToList() };
+    }
+}
 
 /// <summary>
 /// Finds what a release copy must withhold from a free text whatever the clerk decides (D15): every whole-word,
@@ -68,8 +98,10 @@ public static class ReleaseSpanFinder
     // NormalizeVin and the check digit decide.
     private static readonly Regex VinPattern = new(@"(?<=(?<![A-Za-z0-9])(?:VIN)?)I?[A-HJ-NPR-Z0-9](?:[\p{Pd}\p{Cf}]?[A-HJ-NPR-Z0-9]){16}(?![A-Za-z0-9])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
-    // A run of digits with up to two spaces, hyphens or dots between them; card numbers are looked for inside it (CardSpans).
-    private static readonly Regex DigitRun = new(@"(?<!\d)\d(?:[ .\-]{0,2}\d)*(?!\d)", RegexOptions.CultureInvariant, Timeout);
+    // A run of digits with up to two spaces, dots, dashes or minuses of any kind or characters nobody sees between them, or a dash with a space
+    // on each side ("4111 \u2013 1111", as a word processor leaves it); card numbers are looked for inside it (CardSpans).
+    private static readonly Regex DigitRun = new(
+        @"(?<!\d)\d(?:(?:[\p{Zs}\p{Pd}\p{Cf}\u2212.]{0,2}|\p{Zs}[\p{Pd}\u2212]\p{Zs})\d)*(?!\d)", RegexOptions.CultureInvariant, Timeout);
 
     /// <param name="identifiers">
     /// Recorded licence, state ID and social security numbers of anyone on the record, and the plates and VINs of its vehicles, each with
@@ -84,18 +116,13 @@ public static class ReleaseSpanFinder
         if (text.Length == 0)
             return found;
 
+        // Nobody else's names are known here: a word that is somebody else's too is withheld wherever it is.
+        var names = FindNames(text, state, protectedTerms, []).Settled();
+        found.AddRange(names.Theirs.Concat(names.Shared));
+
         // Curly and modifier apostrophes read as straight ones, character for character, so a span found in the folded
         // text has the same start and length in the text itself.
         var search = FoldApostrophes(text);
-        var shared = new List<ReleaseSpan>();
-        foreach (var term in protectedTerms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.Replacement, t.WithheldUnder, t.IsExact, t.IsShared)))
-            foreach (var pattern in TermPatterns(term))
-                foreach (Match m in pattern.Matches(search))
-                    (term.IsShared ? shared : found).Add(
-                        new ReleaseSpan(m.Index, m.Length, ReleaseReasons.SystemFor(state, term.WithheldUnder).Code, term.Replacement, Mandatory: true));
-        // Merged with the longer name it is in, it would take the pseudonym off that.
-        found.AddRange(shared.Where(word => !found.Any(name => name.Start <= word.Start && word.End <= name.End)).ToList());
-
         foreach (var (identifier, kind) in identifiers.Where(i => !string.IsNullOrWhiteSpace(i.Value))
                      .DistinctBy(i => (i.Value.Trim().ToUpperInvariant(), i.Kind)))
         {
@@ -125,11 +152,74 @@ public static class ReleaseSpanFinder
     }
 
     /// <summary>
+    /// Where the text has what the record knows of protected persons, their names above all, and whose a word is that somebody else has too: in
+    /// "John Garcia, Maria's husband" the surname is his, and in "Maria Garcia" hers.
+    /// </summary>
+    /// <param name="others">
+    /// Whole names of people whom nothing protects, first name first, as a text writes them. None may be a name that a protected person could be
+    /// written by, and "Garcia, John" is none: in "he struck Ms. Garcia, John ran" the surname is somebody else's.
+    /// </param>
+    public static ReleaseNameFinds FindNames(string text, StateProfile state, IEnumerable<ProtectedTerm> terms, IEnumerable<string> others)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var search = FoldApostrophes(text);
+        var finds = new List<(ReleaseSpan Span, bool IsShared)>();
+        foreach (var term in terms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.Replacement, t.WithheldUnder, t.IsExact, t.IsShared)))
+            foreach (var pattern in TermPatterns(term))
+                foreach (Match m in pattern.Matches(search))
+                    finds.Add((new ReleaseSpan(m.Index, m.Length, ReleaseReasons.SystemFor(state, term.WithheldUnder).Code, term.Replacement, Mandatory: true), term.IsShared));
+        var whole = finds.Count == 0 ? [] : others.Distinct(StringComparer.OrdinalIgnoreCase)
+            .SelectMany(name => FullNamePattern(name).Matches(search).Select(m => (Start: m.Index, End: m.Index + m.Length, Name: name))).ToList();
+
+        var (theirs, shared, inOthers) = (new List<ReleaseSpan>(), new List<ReleaseSpan>(), new List<(ReleaseSpan, IReadOnlyList<string>)>());
+        foreach (var (find, isShared) in finds)
+        {
+            var span = find;
+            // A name's pattern takes the full stop behind it.
+            var end = span.Length > 1 && search[span.End - 1] == '.' ? span.End - 1 : span.End;
+            var around = whole.Where(name => name.Start <= span.Start && end <= name.End && name.End - name.Start > end - span.Start).Select(name => name.Name).Distinct().ToList();
+            if (around.Count > 0)
+            {
+                inOthers.Add((span with { Replacement = null }, around));
+                continue;
+            }
+            // "Garcia, Maria" that begins in "John Garcia": what is left of it is hers. The surname is found by itself, in his name.
+            var begun = whole.Where(name => name.Start < span.Start && span.Start < name.End && name.End < end).Select(name => name.End).DefaultIfEmpty(-1).Max();
+            if (begun >= 0)
+            {
+                while (begun < span.End && !char.IsLetterOrDigit(search[begun]))
+                    begun++;
+                if (begun >= end)
+                    continue;
+                span = span with { Start = begun, Length = span.End - begun };
+            }
+            (isShared ? shared : theirs).Add(span);
+        }
+        return new ReleaseNameFinds(theirs, shared, inOthers);
+    }
+
+    /// <summary>
+    /// Somebody's whole name as it is given, any case, on one line with nothing but spaces between its words (and the full stop of an initial or
+    /// an abbreviation): what is found is left on a copy, so "I spoke to John. Garcia left" is not his name.
+    /// </summary>
+    private static Regex FullNamePattern(string name)
+    {
+        var words = FoldApostrophes(name).Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(word => word.TrimEnd('.') is var bare && (bare.Length == 1 || bare.Length < word.Length) ? Regex.Escape(bare) + @"\.?" : Regex.Escape(word));
+        return new Regex($@"(?<![\p{{L}}\p{{N}}]|\p{{L}}-){string.Join(@"\p{Zs}{1,3}", words)}(?![\p{{L}}\p{{N}}]|-\p{{L}})",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+    }
+
+    /// <summary>
     /// The text has one of the recorded numbers in it, or a VIN: it is no plain value then, whatever it reads as. The other patterns do not
     /// count, since a ZIP code of nine digits looks like a social security number.
     /// </summary>
     public static bool HoldsNumber(string text, IEnumerable<(string Value, ReleaseSpanKind Kind)> identifiers) =>
-        Vins(text).Any() || identifiers.Where(i => !string.IsNullOrWhiteSpace(i.Value)).Any(i => IdentifierPatterns(i.Value, i.Kind).Any(p => p.IsMatch(text)));
+        Vins(text).Any() || HoldsRecorded(text, identifiers);
+
+    /// <summary>The text has one of the recorded numbers in it.</summary>
+    public static bool HoldsRecorded(string text, IEnumerable<(string Value, ReleaseSpanKind Kind)> identifiers) =>
+        identifiers.Where(i => !string.IsNullOrWhiteSpace(i.Value)).Any(i => IdentifierPatterns(i.Value, i.Kind).Any(p => p.IsMatch(text)));
 
     private static IEnumerable<Regex> IdentifierPatterns(string identifier, ReleaseSpanKind kind) =>
         kind is ReleaseSpanKind.VehicleNumber ? VehicleNumberPatterns(identifier).Concat(NamedPlatePatterns(identifier))
@@ -522,11 +612,13 @@ public static class ReleaseSpanFinder
     /// </summary>
     private static IEnumerable<(int Start, int Length)> CardSpans(Match run)
     {
+        // Read once: each read of it copies the whole run.
+        var text = run.Value;
         var positions = new List<int>();
-        for (var i = 0; i < run.Length; i++)
-            if (char.IsAsciiDigit(run.Value[i]))
+        for (var i = 0; i < text.Length; i++)
+            if (char.IsAsciiDigit(text[i]))
                 positions.Add(i);
-        var digits = positions.Select(i => run.Value[i] - '0').ToArray();
+        var digits = positions.Select(i => text[i] - '0').ToArray();
         bool CanStart(int d) => d == 0 || positions[d] - positions[d - 1] > 1;
         bool CanEnd(int d) => d == digits.Length - 1 || positions[d + 1] - positions[d] > 1;
 

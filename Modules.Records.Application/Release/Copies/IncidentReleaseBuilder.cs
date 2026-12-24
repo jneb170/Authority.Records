@@ -71,6 +71,26 @@ public sealed record ReleaseElement(
     /// </summary>
     internal IReadOnlyList<(int Start, int End)> PlainStretches { get; init; } = [];
 
+    /// <summary>What the text withholds whatever else the copy gives: <see cref="MandatorySpans"/> without <see cref="InOthersNames"/>.</summary>
+    internal IReadOnlyList<ReleaseSpan> AlwaysWithheld { get; init; } = [];
+
+    /// <summary>
+    /// Where the text has a protected person's name, or a word of it, in the whole name of somebody else, and the elements that give that name, if
+    /// any that the caller can read does: "Garcia" in "John Garcia", who was arrested. <see cref="MandatorySpans"/> withholds it; <see cref="On"/>
+    /// leaves it where the copy gives the name.
+    /// </summary>
+    internal IReadOnlyList<(ReleaseSpan Span, IReadOnlyList<string> GivenBy)> InOthersNames { get; init; } = [];
+
+    /// <summary>
+    /// The element on a copy that includes the elements <paramref name="includes"/> says. "John [A.B.]" beside the arrest of John Garcia would tell the
+    /// requester that A.B. is a Garcia, so there his name stays whole. On a copy that does not name him (basic information of a suspect who was not
+    /// arrested; a name the clerk withheld) it is the surname that would tell: beside "Mr. [Withheld]", "John Garcia" would say what was withheld.
+    /// </summary>
+    internal ReleaseElement On(Func<string, bool> includes) => InOthersNames.Count == 0 ? this : this with
+    {
+        MandatorySpans = ReleaseSpanFinder.Merge(AlwaysWithheld.Concat(InOthersNames.Where(name => !name.GivenBy.Any(includes)).Select(name => name.Span))),
+    };
+
     /// <summary>The incident's own street and city, given as text because of a number in it: screens still show it whole (roadmap 1.27).</summary>
     internal bool IsIncidentStreet { get; init; }
 
@@ -117,6 +137,16 @@ public sealed record ReleaseBuild(
     /// <summary>The elements a copy of <paramref name="kind"/> holds: the basic ones for basic information (D11).</summary>
     public IReadOnlyList<ReleaseElement> For(string kind) =>
         kind == ReleaseCopies.BasicInformation ? Elements.Where(e => e.IsBasic).ToList() : Elements;
+
+    /// <summary>The elements as <paramref name="copy"/> holds them, each text with what its decisions so far withhold of it (<see cref="ReleaseElement.On"/>).</summary>
+    public IReadOnlyList<ReleaseElement> For(ReleaseCopy copy)
+    {
+        var elements = For(copy.Kind);
+        var facts = elements.ToDictionary(e => e.Key, e => e.Facts);
+        var included = copy.Decisions.Where(d => d.IsIncluded && facts.TryGetValue(d.ElementKey, out var f) && !copy.InclusionLapsed(d, f))
+            .Select(d => d.ElementKey).ToHashSet(StringComparer.Ordinal);
+        return elements.Select(e => e.On(included.Contains)).ToList();
+    }
 
     public IReadOnlyDictionary<string, ReleaseElementFacts> FactsFor(string kind) => For(kind).ToDictionary(e => e.Key, e => e.Facts);
 }
@@ -273,10 +303,15 @@ public sealed class IncidentReleaseBuilder(
                      .AnyAsync(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == incident.Id, cancellationToken))
             elements.Add(Unreadable(ReleaseCopies.NarrativesSection, Narratives, "Narratives", basic: false));
 
-        // Free text: the spans the system withholds whatever the clerk decides (D15), then every fingerprint.
-        var finished = elements.Select(e => e.IsFreeText && e.Value is { } text
-                ? e with { MandatorySpans = SpansOf(text, e.PlainStretches, p.State, protections) }
-                : e)
+        // Free text: the spans the system withholds whatever the clerk decides (D15), then every fingerprint. The values that name somebody say
+        // whose whole name a copy can leave in a text.
+        var givenNames = elements.Where(e => e is { IsFreeText: false, Value: not null }
+                && (e.Key == "incident.officer" || e.Key.EndsWith(".name", StringComparison.Ordinal) || e.Key.EndsWith(".person", StringComparison.Ordinal)))
+            .Select(e => (e.Key, Words: PrintPseudonyms.Words(e.Value).ToHashSet(StringComparer.Ordinal))).ToList();
+        IReadOnlyList<string> GivenBy(IReadOnlyList<string> names) => givenNames
+            .Where(given => names.Any(name => PrintPseudonyms.Words(name).All(w => given.Words.Contains(w) || (w.Length == 1 && given.Words.Any(g => g[0] == w[0])))))
+            .Select(given => given.Key).ToList();
+        var finished = elements.Select(e => e.IsFreeText && e.Value is { } text ? WithSpans(e, text, p.State, protections, GivenBy) : e)
             .Select(e => e with { Fingerprint = FingerprintOf(e) })
             .ToList();
 
@@ -295,24 +330,33 @@ public sealed class IncidentReleaseBuilder(
     }
 
     /// <summary>
-    /// What the system withholds of a text. In its <paramref name="plain"/> stretches no word that is only part of a name; and where a text has
-    /// any, whole names are looked for between its commas, since "205 S Carroll, Denton, TX" does not name Carroll Denton.
+    /// The text with what the system withholds of it. In its plain stretches (<see cref="ReleaseElement.PlainStretches"/>) no word that is only part of
+    /// a name; and where a text has any, whole names are looked for between its commas, since "205 S Carroll, Denton, TX" does not name Carroll Denton.
     /// </summary>
-    private static IReadOnlyList<ReleaseSpan> SpansOf(string text, IReadOnlyList<(int Start, int End)> plain, StateProfile state, ReleaseProtections protections)
+    /// <param name="givenBy">The elements that give one of the names.</param>
+    private static ReleaseElement WithSpans(ReleaseElement element, string text, StateProfile state, ReleaseProtections protections,
+        Func<IReadOnlyList<string>, IReadOnlyList<string>> givenBy)
     {
-        if (plain.Count == 0)
-            return ReleaseSpanFinder.Find(text, state, protections.Terms, protections.Identifiers);
-        var spans = ReleaseSpanFinder.Find(text, state, protections.NameWords, [])
-            .Where(span => !plain.Any(p => p.Start <= span.Start && span.End <= p.End))
-            .Concat(ReleaseSpanFinder.Find(text, state, protections.TermsButNames, protections.Identifiers))
-            .ToList();
-        var at = 0;
-        foreach (var part in text.Split(','))
+        var plain = element.PlainStretches;
+        var names = ReleaseSpanFinder.FindNames(text, state, plain.Count == 0 ? protections.Names : protections.NameWords, protections.NamesOfOthers);
+        if (plain.Count > 0)
         {
-            spans.AddRange(ReleaseSpanFinder.Find(part, state, protections.WholeNames, []).Select(span => span with { Start = at + span.Start }));
-            at += part.Length + 1;
+            names = names.Where(span => !plain.Any(p => p.Start <= span.Start && span.End <= p.End));
+            var at = 0;
+            foreach (var part in text.Split(','))
+            {
+                names = names.With(ReleaseSpanFinder.FindNames(part, state, protections.WholeNames, protections.NamesOfOthers).Where(_ => true, by: at));
+                at += part.Length + 1;
+            }
         }
-        return ReleaseSpanFinder.Merge(spans);
+        names = names.Settled();
+        var always = names.Theirs.Concat(names.Shared).Concat(ReleaseSpanFinder.Find(text, state, protections.TermsButNames, protections.Identifiers)).ToList();
+        return element with
+        {
+            MandatorySpans = ReleaseSpanFinder.Merge(always.Concat(names.InOthersNames.Select(find => find.Span))),
+            AlwaysWithheld = always,
+            InOthersNames = names.InOthersNames.Select(find => (find.Span, givenBy(find.Names))).ToList(),
+        };
     }
 
     private static ReleaseElement Plain(string key, string section, string label, string? value, bool basic,
@@ -542,12 +586,18 @@ public sealed class IncidentReleaseBuilder(
     private static string Join(string separator, params string?[] parts) =>
         string.Join(separator, parts.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
 
-    /// <summary>A hash of what would be included: the key, the value and, for free text, the spans the system withholds.</summary>
+    /// <summary>
+    /// A hash of what would be included: the key, the value and, for free text, the spans the system withholds, and which of them are in somebody
+    /// else's name. Whether the copy gives that name is no part of it: whoever decides on the name need not read the text again, and somebody who
+    /// cannot read the arrest that gives it has the same hash.
+    /// </summary>
     private static string FingerprintOf(ReleaseElement element)
     {
         if (element.Value is null || element.Protection is ReleaseProtection.Withheld or ReleaseProtection.Unreadable)
             return string.Empty;
         var spans = string.Join(";", element.MandatorySpans.Select(s => $"{s.Start}:{s.Length}:{s.ReasonCode}:{s.Replacement}"));
+        if (element.InOthersNames.Count > 0)
+            spans += "\u001f" + string.Join(";", element.InOthersNames.Select(name => $"{name.Span.Start}:{name.Span.Length}"));
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{element.Key}\u001f{element.Value}\u001f{spans}"));
         return Convert.ToHexString(bytes);
     }
@@ -598,9 +648,11 @@ internal sealed class ReleaseProtections
     /// to the caller (3.3 D25).
     /// </summary>
     public List<Guid> ArrestsOnReport { get; } = [];
-    public List<ProtectedTerm> Terms { get; } = [];
 
-    /// <summary><see cref="Terms"/> without the names: addresses, telephone numbers and dates of birth.</summary>
+    /// <summary>The protected persons' names, whole and by their parts.</summary>
+    public List<ProtectedTerm> Names { get; } = [];
+
+    /// <summary>What else the record knows of them: addresses, telephone numbers and dates of birth.</summary>
     public List<ProtectedTerm> TermsButNames { get; } = [];
 
     /// <summary>
@@ -628,6 +680,28 @@ internal sealed class ReleaseProtections
     /// pseudonym (<see cref="ProtectedTerm.IsShared"/>).
     /// </summary>
     private readonly HashSet<string> _wordsOfFormer = new(StringComparer.Ordinal);
+
+    // The names of all of these, each in one form (PrintPseudonyms.NameKey): a surname, first or middle name that is in one of them is somebody else's too.
+    private readonly HashSet<string> _otherNames = new(StringComparer.Ordinal);
+
+    // Their whole names as a text writes them, but for whoever can be somebody that is withheld by name.
+    private readonly HashSet<string> _othersAsWritten = new(StringComparer.OrdinalIgnoreCase);
+
+    // The words of every name that is withheld, and the initials that stand for a first name.
+    private readonly HashSet<string> _protectedWords = new(StringComparer.Ordinal);
+    private readonly HashSet<char> _protectedInitials = [];
+    private IReadOnlyList<string>? _namesOfOthers;
+
+    /// <summary>
+    /// The whole names, as a text writes them, of whoever else has a word of a protected person's name ("John Garcia", "John E. Garcia"). Only one with a
+    /// word that no protected person has: "M. Garcia" and "Elena Garcia" can be Maria Elena Garcia.
+    /// </summary>
+    public IReadOnlyList<string> NamesOfOthers => _namesOfOthers ??= _othersAsWritten.Where(name =>
+    {
+        var words = Printing.PrintPseudonyms.Words(name).ToList();
+        return words.Any(_protectedWords.Contains) && words.Any(w => w.Length > 1 && !_protectedWords.Contains(w) && !_protectedInitials.Contains(w[0]));
+    }).ToList();
+
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];
     public string? Refusal { get; private set; }
@@ -1066,7 +1140,7 @@ internal sealed class ReleaseProtections
         var ofRecords = arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, NameId: c.DefendantNameId))).ToList();
         var ofHeld = ofRecords.Where(r => held.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>().Select(Person).ToHashSet();
         var guarded = guardOf.Where(g => g.Value != Guard.None).Select(g => Named(g.Key)).ToList();
-        IEnumerable<string> WordsOfOthers(IEnumerable<Guid> entries, Func<Guid, bool> counts) =>
+        IEnumerable<NamedPerson> Others(IEnumerable<Guid> entries, Func<Guid, bool> counts) =>
             entries.Concat(onRecords.Where(x => counts(x.OwnerId)).Select(x => x.NameId))
                 .Concat(ofRecords.Where(r => counts(r.Id)).Select(r => r.NameId).OfType<Guid>())
                 .Select(Person).Distinct()
@@ -1074,18 +1148,21 @@ internal sealed class ReleaseProtections
                 .Concat(unnamed.Where(a => counts(a.Id) && !unnamedNondisclosed.Contains(a.Id)).Select(a => a.Person))
                 .Concat(citations.Where(c => c.DefendantNameId is null && counts(c.Id) && !nondisclosedRecords.Contains(c.Id))
                     .Select(c => citationSnapshots.GetValueOrDefault(c.Id)).OfType<ReleaseDecideReads.SnapshotFacts>().Select(Copy))
-                .Where(other => !guarded.Any(other.CanBe)).SelectMany(other => other.Names)
-                .SelectMany(n => new[] { n.Last, n.First, n.Middle }).SelectMany(Printing.PrintPseudonyms.Words);
-        result._wordsOfOthers.UnionWith(WordsOfOthers(involvements.Select(x => x.NameId), standing.Contains));
-        result._wordsOfFormer.UnionWith(WordsOfOthers([], id => !standing.Contains(id)));
+                .Where(other => !guarded.Any(other.CanBe));
+        // Whoever else is withheld by name: the person of a held record, and of one under an order that points at no name record.
+        var alsoWithheld = ofHeld.Select(Named)
+            .Concat(unnamed.Where(a => held.Contains(a.Id) || unnamedNondisclosed.Contains(a.Id)).Select(a => a.Person))
+            .Concat(citations.Where(c => c.DefendantNameId is null && (held.Contains(c.Id) || nondisclosedRecords.Contains(c.Id)))
+                .Select(c => citationSnapshots.GetValueOrDefault(c.Id)).OfType<ReleaseDecideReads.SnapshotFacts>().Select(Copy))
+            .ToList();
+        result.AddOthers(Others(involvements.Select(x => x.NameId), standing.Contains).ToList(), result._wordsOfOthers, alsoWithheld);
+        result.AddOthers(Others([], id => !standing.Contains(id)).ToList(), result._wordsOfFormer, alsoWithheld);
         if (writers is not null)
         {
             var officers = await db.OfficersOfRecord.AsNoTracking().Where(o => o.OwnerId == incidentId || recordIds.Contains(o.OwnerId))
                 .Select(o => new { o.OwnerId, o.Name }).ToListAsync(cancellationToken);
-            foreach (var officer in officers)
-                (officer.OwnerId == incidentId || standing.Contains(officer.OwnerId) ? result._wordsOfOthers : result._wordsOfFormer)
-                    .UnionWith(Printing.PrintPseudonyms.Words(officer.Name));
-            result._wordsOfOthers.UnionWith(writers.SelectMany(Printing.PrintPseudonyms.Words));
+            result.AddOfficers(writers.Concat(officers.Where(o => o.OwnerId == incidentId || standing.Contains(o.OwnerId)).Select(o => o.Name)), result._wordsOfOthers);
+            result.AddOfficers(officers.Where(o => o.OwnerId != incidentId && !standing.Contains(o.OwnerId)).Select(o => o.Name), result._wordsOfFormer);
         }
 
         // ---- The protection applied to every involvement of a protected person, whatever its role ----
@@ -1418,80 +1495,130 @@ internal sealed class ReleaseProtections
         return Age.Unknown;
     }
 
+    private void AddOthers(IReadOnlyList<NamedPerson> others, HashSet<string> words, IReadOnlyList<NamedPerson> alsoWithheld)
+    {
+        foreach (var other in others)
+        {
+            words.UnionWith(other.Names.SelectMany(n => new[] { n.Last, n.First, n.Middle }).SelectMany(Printing.PrintPseudonyms.Words));
+            _otherNames.UnionWith(other.Names.Select(n => Printing.PrintPseudonyms.NameKey($"{n.First} {n.Middle} {n.Last}")));
+            if (!alsoWithheld.Any(other.CanBe))
+                _othersAsWritten.UnionWith(other.Names.SelectMany(n => AsWritten(n.Last, n.First, n.Middle)));
+        }
+    }
+
+    private void AddOfficers(IEnumerable<string> names, HashSet<string> words)
+    {
+        foreach (var name in names)
+        {
+            words.UnionWith(Printing.PrintPseudonyms.Words(name));
+            _otherNames.Add(Printing.PrintPseudonyms.NameKey(name));
+            _othersAsWritten.Add(name);
+        }
+    }
+
+    /// <summary>Somebody's whole name as a text writes it, first name first: "John Garcia", "John Edward Garcia", "John E. Garcia"; by one of two surnames too.</summary>
+    private static IEnumerable<string> AsWritten(string? last, string? first, string? middle)
+    {
+        if (string.IsNullOrWhiteSpace(last) || string.IsNullOrWhiteSpace(first))
+            return [(last ?? first ?? string.Empty).Trim()];
+        List<string> surnames = [last, .. Printing.PrintPseudonyms.WordsWithin(last)];
+        if (surnames.Count > 1)
+            surnames.AddRange([string.Join('-', Printing.PrintPseudonyms.Words(last)), string.Join(' ', Printing.PrintPseudonyms.Words(last))]);
+        string?[] between = string.IsNullOrWhiteSpace(middle) ? [null] : [null, middle, middle.Trim()[..1]];
+        return surnames.SelectMany(surname => between.Select(m => Full(first, m, surname))).OfType<string>();
+    }
+
     /// <summary>
     /// The name whole, each part of it, and the words of a compound part (<see cref="Printing.PrintPseudonyms.WordsWithin"/>, which the internal
-    /// prints replace), in any case though one can be an ordinary word ("White"), as a name of one word is. Not a word that somebody else on
-    /// the report has too (<see cref="_wordsOfOthers"/>), but for a name of one word with a hyphen, each part of which the finder looks for; it is
-    /// found all the same beside the rest of the name (<see cref="ShortForms"/>).
+    /// prints replace), in any case though one can be an ordinary word ("White"), as a name of one word is. Not such a word that somebody else on
+    /// the report has too (<see cref="_wordsOfOthers"/>); it is found all the same beside the rest of the name (<see cref="ShortForms"/>). A whole
+    /// part that somebody else has too is withheld without the pseudonym (<see cref="PartTerms"/>).
     /// </summary>
     /// <param name="nameType">A business is only its whole name: "house" does not say that it is Harbor House.</param>
     private void AddPersonTerms(string? nameType, string? last, string? first, string? middle, string? pseudonym, string? under = null)
     {
         string?[] parts = [last, first, middle];
+        _protectedWords.UnionWith(parts.SelectMany(Printing.PrintPseudonyms.Words).Where(w => w.Length > 1));
+        if (Printing.PrintPseudonyms.Words(first).FirstOrDefault() is { Length: 1 } initial)
+            _protectedInitials.Add(initial[0]);
         var within = TermsOf(parts.SelectMany(Printing.PrintPseudonyms.WordsWithin), pseudonym, under).ToList();
         _wordsWithinNames.AddRange(within);
         var isPerson = nameType != NameTypes.Business;
-        var words = TermsOf(parts, pseudonym, under).Concat(within.Where(word => isPerson && !_wordsOfOthers.Contains(word.Text))
+        var ofParts = TermsOf(parts, pseudonym, under).SelectMany(PartTerms).ToList();
+        var words = ofParts.Concat(within.Where(word => isPerson && !_wordsOfOthers.Contains(word.Text))
             .Select(word => _wordsOfFormer.Contains(word.Text) ? word with { Replacement = null, IsShared = true } : word)).ToList();
         var whole = TermsOf([Full(first, middle, last), Full(first, null, last)], pseudonym, under)
-            .Concat(isPerson ? ShortForms(last, first, middle).Select(form => new ProtectedTerm(form.Text, IsPhone: false, pseudonym, form.IsExact, WithheldUnder: under)) : [])
+            .Concat(isPerson ? TermsOf(ShortForms(last, first, middle, ofParts.Any(part => part.IsShared)), pseudonym, under) : [])
             .ToList();
-        Terms.AddRange(words.Concat(whole));
+        // "Garcia-Lopez" of Garcia Lopez; exact, since its parts are not looked for by themselves.
+        if (isPerson && Printing.PrintPseudonyms.WordsWithin(last).Any())
+            whole.AddRange(TermsOf([string.Join('-', Printing.PrintPseudonyms.Words(last))], pseudonym, under).Select(joined => MarkShared(joined with { IsExact = true })));
+        Names.AddRange(words.Concat(whole));
         NameWords.AddRange(words);
         // Surname first too ("Ventana Marisol"): in any other text its two words are found by themselves.
         WholeNames.AddRange(whole.Concat(TermsOf([Full(last, first, middle), Full(last, null, first)], pseudonym, under)));
     }
 
     /// <summary>
-    /// What a compound name is shortened to that still says whose it is, whoever else has one of its words: "Maria Garcia", "Maria E. Garcia",
-    /// "Elena Garcia" and "Garcia, Maria" of Maria Elena Garcia Lopez, and "Garcia-Lopez" (exact: its parts are not looked for by themselves).
+    /// How a surname, first or middle name is looked for. One that somebody else has too, or a part of a hyphenated one that they have, can be about
+    /// them, so by itself it is withheld without the pseudonym (<see cref="ProtectedTerm.IsShared"/>), as on the internal prints (the owner's ruling on
+    /// #508): "[A.B.] was arrested" for John Garcia would tell that A.B. is a Garcia.
+    /// </summary>
+    private IEnumerable<ProtectedTerm> PartTerms(ProtectedTerm part)
+    {
+        var name = MarkShared(part);
+        // The finder looks for the parts of a name of one word by itself.
+        var hyphened = part.Text.Any(char.IsWhiteSpace) ? [] : part.Text.Split('-', StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => p.Length >= 2 && p != part.Text).Select(p => MarkShared(part with { Text = p })).ToList();
+        return name.IsShared || hyphened.Any(p => p.IsShared) ? [name with { IsExact = hyphened.Count > 0 }, .. hyphened] : [part];
+    }
+
+    /// <summary>The term, or the word as one that somebody else has too, where they do.</summary>
+    private ProtectedTerm MarkShared(ProtectedTerm term) =>
+        Printing.PrintPseudonyms.NameKey(term.Text) is { Length: > 0 } key && _otherNames.Any(name => $" {name} ".Contains($" {key} ", StringComparison.Ordinal))
+            ? term with { Replacement = null, IsShared = true }
+            : term;
+
+    /// <summary>
+    /// What a name is shortened to that still says whose it is, whoever else has one of its words: "Maria Garcia", "Maria E. Garcia",
+    /// "Elena Garcia" and "Garcia, Maria" of Maria Elena Garcia Lopez. Nothing where each of its words is found by itself: a name with no compound
+    /// part, unless somebody else has one of them (<paramref name="isShared"/>).
     /// Not an initial and a word ("M. Garcia"), which is as likely somebody else's.
     /// </summary>
-    private static IEnumerable<(string Text, bool IsExact)> ShortForms(string? last, string? first, string? middle)
+    private static IEnumerable<string> ShortForms(string? last, string? first, string? middle, bool isShared)
     {
         List<string?> lasts = [last, .. Printing.PrintPseudonyms.WordsWithin(last)];
         List<string?> firsts = [first, .. Printing.PrintPseudonyms.WordsWithin(first)];
         List<string?> seconds = middle?.Trim(' ', '.').Length > 1 ? [middle, .. Printing.PrintPseudonyms.WordsWithin(middle)] : [];
-        if (lasts.Count > 1)
-            yield return (string.Join('-', Printing.PrintPseudonyms.Words(last)), true);
-        if (lasts.Count < 2 && firsts.Count < 2 && seconds.Count < 2)
-            yield break;
+        if (lasts.Count < 2 && firsts.Count < 2 && seconds.Count < 2 && !isShared)
+            return [];
         string?[] between = string.IsNullOrWhiteSpace(middle) ? [null] : [null, middle, middle.Trim()[..1]];
-        foreach (var surname in lasts)
-        {
-            foreach (var name in firsts.SelectMany(given => between.Select(m => Full(given, m, surname))).Concat(seconds.Select(given => Full(given, null, surname)))
-                         .Concat(firsts.Concat(seconds).Select(given => Full(surname, null, given))).OfType<string>())
-                yield return (name, false);
-        }
+        return lasts.SelectMany(surname => firsts.SelectMany(given => between.Select(m => Full(given, m, surname)))
+            .Concat(seconds.Select(given => Full(given, null, surname)))
+            .Concat(firsts.Concat(seconds).Select(given => Full(surname, null, given)))).OfType<string>();
     }
 
     private void AddTerms(IEnumerable<string?> values, string? pseudonym, string? under = null)
     {
         foreach (var term in TermsOf(values, pseudonym, under))
-            Add(term);
+            TermsButNames.Add(term);
     }
 
     private static IEnumerable<ProtectedTerm> TermsOf(IEnumerable<string?> values, string? pseudonym, string? under) =>
         values.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => new ProtectedTerm(v!.Trim(), IsPhone: false, pseudonym, WithheldUnder: under));
 
-    private void Add(ProtectedTerm term)
-    {
-        Terms.Add(term);
-        TermsButNames.Add(term);
-    }
-
     /// <summary>A date of birth, found whole in its numeric and written forms (<see cref="ProtectedTerm.IsDate"/>).</summary>
     private void AddBirth(DateTime? birth, string? under)
     {
         if (birth is { } date)
-            Add(new ProtectedTerm(date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            TermsButNames.Add(new ProtectedTerm(date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                 IsPhone: false, null, IsDate: true, WithheldUnder: under));
     }
 
     private void AddPhone(string? phone, string? under)
     {
         if (!string.IsNullOrWhiteSpace(phone))
-            Add(new ProtectedTerm(phone.Trim(), IsPhone: true, null, WithheldUnder: under));
+            TermsButNames.Add(new ProtectedTerm(phone.Trim(), IsPhone: true, null, WithheldUnder: under));
     }
 
     private void AddIdentifier(string? value, ReleaseSpanKind kind)

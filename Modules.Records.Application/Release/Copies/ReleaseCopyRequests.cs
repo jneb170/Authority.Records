@@ -529,7 +529,7 @@ public sealed class GetReleaseCopyHandler(
         ReleaseReason Printed(string code) =>
             ReleaseCopyReport.PrintedReason(state, code, namesOrders ? settings.NondisclosureCitation : NondisclosureReleaseCitations.Shared);
         string? LabelOf(string? code, string? label) => code == orderCode && !namesOrders ? Printed(code).Label : label;
-        var elements = build.For(copy.Kind);
+        var elements = build.For(copy);
         var factsOf = elements.ToDictionary(e => e.Key, e => e.Facts);
         var decisions = copy.Decisions.Where(d => !factsOf.TryGetValue(d.ElementKey, out var f) || !ReleaseCopy.WithholdingLapsed(d, f, state))
             .ToDictionary(d => d.ElementKey);
@@ -665,7 +665,8 @@ internal sealed class WorkbenchScreen
             return false;
         if (!e.IsFreeText)
             return true;
-        var withheld = e.MandatorySpans.Select(s => (s.Start, s.Length)).Concat(clerkSpans).ToList();
+        // Somebody else's name counts as printed: whether the copy gives it elsewhere can still change.
+        var withheld = e.On(_ => true).MandatorySpans.Select(s => (s.Start, s.Length)).Concat(clerkSpans).ToList();
         for (var i = 0; i < masked.Length; i++)
             if (masked[i] == PseudonymText.MaskCharacter && e.Value[i] != PseudonymText.MaskCharacter
                 && !withheld.Any(s => i >= s.Start && i < s.Start + s.Length))
