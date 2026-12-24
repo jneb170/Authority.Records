@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,7 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 public sealed class CourtOrderHiddenContactTests : FieldContactHarness
 {
     private const string VictimName = "Alma Pseudovictim";
+    private const string VictimPhone = "9725550144";
     private const string OtherName = "Jordan Sample";
     private static readonly DateTime VictimBirth = new(1990, 5, 20);
 
@@ -162,6 +164,50 @@ public sealed class CourtOrderHiddenContactTests : FieldContactHarness
     }
 
     [Fact]
+    public async Task An_order_whose_records_are_all_set_aside_is_closed_only_by_who_is_shown_the_contact()
+    {
+        var (contact, incident, _, _) = await ContactAsync();
+        AsHolder();
+        var orderId = await LogAsync(VictimName);
+        await Send(new SetAsideCourtOrderCandidatesCommand(
+            orderId, null, [new(CourtOrders.FieldContactRecord, contact), new(CourtOrders.IncidentRecord, incident)], CourtOrders.DifferentPerson));
+        var close = new ProposeCourtOrderCloseCommand(orderId, null, CourtOrders.NoRecords, "Somebody else.");
+        AsReader();
+        await RefusedAsync("court-order.scope.unreadable", () => Send(close));
+        AsHolder();
+        await Send(close);
+        ActAs(Supervisor, AgencyA);
+        AsReader();
+        var page = await OrderAsync(orderId);
+        Assert.False(page.CloseCanBeConfirmedByCaller);
+        await RefusedAsync("court-order.scope.unreadable", () => Send(new ConfirmCourtOrderCloseCommand(orderId, CourtOrders.NoRecords, Guid.Parse(page.Version))));
+        AsHolder();
+        await Send(new ConfirmCourtOrderCloseCommand(orderId, CourtOrders.NoRecords, Guid.Parse(page.Version)));
+    }
+
+    [Fact]
+    public async Task A_right_to_true_names_on_one_of_two_linked_reports_does_not_show_the_contact()
+    {
+        var (contact, _, victim, _, _) = await VictimAsync();
+        AsHolder();
+        var orderId = await LogAsync(VictimName);
+        void AsAuthorOfTheFirst()
+        {
+            ActAs(Supervisor, AgencyA);
+            ActWith(Clerk, new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own });
+        }
+        AsAuthorOfTheFirst();
+        Assert.Equal([victim], Row(await CandidatesAsync(orderId), contact)!.PersonNameIds);
+
+        var (another, _) = await ReportOfVictimAsync(SecondSupervisor, victim);
+        As(Officer);
+        await LinkAsync(contact, InvolvementOwnerTypes.Incident, another);
+        AsAuthorOfTheFirst();
+        TellsNothingOf(contact, await CandidatesAsync(orderId));
+        await RefusedAsync(CourtOrders.PseudonymCode, () => SetAsideAsync(orderId, contact));
+    }
+
+    [Fact]
     public async Task A_contact_known_by_the_copy_of_the_victim_alone_is_hidden_deleted_or_not()
     {
         var (_, incident, victim, _) = await ContactAsync();
@@ -206,19 +252,25 @@ public sealed class CourtOrderHiddenContactTests : FieldContactHarness
     /// about the victim would be the only place that says whose the vehicle is, or whom the pseudonym in a text stands for.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_contact_that_hides_the_victims_vehicle_or_name_in_a_text_alone_is_not_shown_by_the_citation_it_is_linked_to(bool byVehicle)
+    [InlineData("vehicle")]
+    [InlineData("text")]
+    [InlineData("phone")]
+    public async Task A_contact_that_hides_only_the_victims_vehicle_or_their_details_is_not_shown_by_the_citation_it_is_linked_to(string kept)
     {
-        var (_, incident, victim, _) = await ContactAsync();
+        var (_, incident, victim, other) = await ContactAsync();
         Guid vehicle;
         await using (var db = CreateDb())
             vehicle = (await db.Vehicles.SingleAsync()).Id;
         await Send(new LinkVehiclePersonCommand(vehicle, victim, VehiclePersonRoles.RegisteredOwner, VehiclePersonBases.OwnerStatement));
         var entry = await EntryAsync();
-        var contact = (await CreateAsync(byVehicle
-            ? entry with { Vehicles = [new() { PlateNumber = "ABC1234", PlateStateCode = "TX" }] }
-            : entry with { Narrative = $"{VictimName} walked past" })).Id;
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == other).ExecuteUpdateAsync(n => n.SetProperty(x => x.PrimaryPhone, VictimPhone));
+        var contact = (await CreateAsync(kept switch
+        {
+            "vehicle" => entry with { Vehicles = [new() { PlateNumber = "ABC1234", PlateStateCode = "TX" }] },
+            "text" => entry with { Narrative = $"{VictimName} walked past" },
+            _ => entry with { Persons = [Named(other)] },
+        })).Id;
         await LinkAsync(contact, InvolvementOwnerTypes.Incident, incident);
         var citation = await CitationAsync();
         await using (var db = CreateDb())
@@ -231,10 +283,12 @@ public sealed class CourtOrderHiddenContactTests : FieldContactHarness
         AsReader();
         var view = await ViewAsync(contact);
         Assert.False(view.Persons[0].NameWithheld);
-        if (byVehicle)
+        if (kept == "vehicle")
             Assert.True(view.Vehicles[0].VehicleWithheld);
-        else
+        else if (kept == "text")
             Assert.Equal("[A.B.] walked past", view.Narrative);
+        else
+            IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(view), VictimPhone);
         TellsNothingOf(contact, await CandidatesAsync(orderId));
         await RefusedAsync(CourtOrders.PseudonymCode, () => SetAsideAsync(orderId, contact));
     }

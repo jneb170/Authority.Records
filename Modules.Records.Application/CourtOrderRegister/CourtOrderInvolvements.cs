@@ -94,7 +94,7 @@ public static class CourtOrderInvolvements
 
     /// <summary>
     /// Of the field contacts <paramref name="contactIds"/>, those whose own page keeps something from the caller: someone on it, a vehicle that leads back to
-    /// them, or their details in a text (the owner's ruling of 24 December 2026). The search finds a contact by a person on it, or by an arrest or a citation of
+    /// them, or their details in a text or on somebody else's copy (the owner's ruling of 24 December 2026). The search finds a contact by a person on it, or by an arrest or a citation of
     /// theirs that the contact may be linked to unseen, so to say that it is about the order's subject would say whom the page keeps back. It is one
     /// whoever else the subject may be, or the answer would tell them apart. A contact that keeps nothing back is not one, whatever report
     /// it is linked to: the caller may be unable to open that report, and would learn that it has a victim to protect.

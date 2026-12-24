@@ -195,7 +195,7 @@ public sealed record SetAsideCourtOrderCandidatesCommand(
     [property: AuditRedact(AuditMask.Omit)] string Reason,
     [property: AuditRedact(AuditMask.Omit)] string? Note = null) : IRequest;
 
-/// <summary>Takes a set-aside back, so its record is a candidate to decide again. Needs the record readable by the caller, as a scope line does.</summary>
+/// <summary>Takes a set-aside back, so its record is a candidate to decide again. Needs one the order shows the caller, or whose record no longer exists.</summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record RemoveCourtOrderSetAsideCommand(Guid Id, Guid? ExpectedVersion, Guid SetAsideId) : IRequest;

@@ -224,8 +224,8 @@ public sealed record GetCourtOrderCandidatesQuery(Guid Id) : IRequest<CourtOrder
 /// Each is decided by a set-aside (<c>HandledByHand</c> where the order reaches it and the agency deals with it outside the
 /// register); those handled by hand the certificate lists as not covered.
 /// </param>
-/// <param name="UndecidedCount">Candidates and other records neither in the scope nor set aside, those the caller cannot open included: the scope cannot be declared complete, nor the order closed as no records or cannot identify, while it is above nought.</param>
-/// <param name="HiddenCount">Candidates and other records the caller cannot open: they need someone who can.</param>
+/// <param name="UndecidedCount">Candidates and other records neither in the scope nor set aside, those not shown to the caller included: the scope cannot be declared complete, nor the order closed as no records or cannot identify, while it is above nought.</param>
+/// <param name="HiddenCount">Candidates and other records not shown to the caller: they cannot open them, or a victim's name on them is kept from them. They need someone who can see both.</param>
 /// <param name="HiddenUndecidedCount">Of those, the ones still undecided.</param>
 public sealed record CourtOrderCandidatesDto(
     Guid OrderId,
