@@ -164,6 +164,15 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
         var failure = Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(incidentId, new("Yes", Victims: [kept with { InvolvementId = moved }])))).Errors);
         Assert.Equal(("Victims[0].InvolvementId", "incident.family-violence.person"), (failure.PropertyName, failure.ErrorCode));
         Assert.StartsWith("A suspect is not listed as a victim.", failure.ErrorMessage, StringComparison.Ordinal);
+        // A role chosen by mistake is put right with nothing lost.
+        var back = await Send(new UpdateReportPersonCommand(moved, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim"), null, null, null, null));
+        var again = Assert.Single((await ReadAsync(incidentId)).Victims);
+        Assert.Equal((back, "Visible", (bool?)true, Occurred.AddHours(1)), (again.InvolvementId, again.Injury, again.BreathingImpeded, again.NoticeGivenAt!.AtUtc));
+        // Once the section is saved without them it is gone, as for one taken off the report.
+        moved = await Send(new UpdateInvolvementCommand(MasterIndexTypes.Name, back, roleId, null));
+        await SaveAsync(incidentId, Input(await ReadAsync(incidentId)));
+        await using (var db = CreateDb())
+            Assert.Empty((await db.IncidentFamilyViolences.SingleAsync(s => s.IncidentId == incidentId)).Entry(null).VictimList);
         var asVictim = await OnReportAsync(incidentId, await NameOfAsync(moved));
         Assert.Equal([asVictim], (await SaveAsync(incidentId, new("Yes", Victims: [kept with { InvolvementId = asVictim }]))).Victims.Select(v => v.InvolvementId));
     }

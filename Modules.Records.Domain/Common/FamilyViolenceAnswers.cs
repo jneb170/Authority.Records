@@ -146,7 +146,7 @@ public static class FamilyViolenceFields
         DeadlyWeapon => "Deadly weapon used or shown",
         EarlierViolence => "Earlier family violence between them",
         OrderRequestedBy => "Emergency protective order asked for by",
-        FosterHome => "The address is a foster home",
+        FosterHome => "The address is a foster home, or somebody involved lives at one",
         FosterHomeReportedAt => "Told Family and Protective Services",
         SuspectMilitary => "The suspect is in the military",
         MilitaryNoticeAt => "Notice sent to the military",

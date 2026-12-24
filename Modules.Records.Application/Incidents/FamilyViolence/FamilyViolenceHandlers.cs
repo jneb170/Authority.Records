@@ -33,8 +33,9 @@ public sealed class GetFamilyViolenceHandler(IApplicationDbContext db, TimeProvi
 
         var settings = await AgencySettings.ReadAsync(db, incident.AgencyId, cancellationToken);
         var stored = await db.IncidentFamilyViolences.AsNoTracking().FirstOrDefaultAsync(s => s.IncidentId == incident.Id, cancellationToken);
-        // Only the people the report shows this reader: one hidden from them, or taken off the report since, is not in the section either.
-        var people = (await FamilyViolenceSections.PeopleAsync(db, incident.Id, cancellationToken)).Where(p => !p.Hidden).ToDictionary(p => p.InvolvementId);
+        // Only the people the report shows this reader: one hidden from them, or taken off the report since, is not in the section either, nor is
+        // one who is a suspect now.
+        var people = (await FamilyViolenceSections.PeopleAsync(db, incident.Id, cancellationToken)).Where(p => p.IsShown).ToDictionary(p => p.InvolvementId);
         var section = FamilyViolenceSections.On(
             stored?.Entry(incident.FamilyViolenceAnswer) ?? FamilyViolenceEntry.Empty with { Answer = incident.FamilyViolenceAnswer }, people.Keys.ToHashSet());
         var roleIds = section.VictimList.Select(v => people[v.InvolvementId].RoleId).Distinct().ToList();
@@ -93,15 +94,13 @@ public sealed class SaveFamilyViolenceHandler(
         var unseen = people.Values.Where(p => p.Hidden).Select(p => p.InvolvementId).ToHashSet();
         var before = stored?.Entry(incident.FamilyViolenceAnswer) ?? FamilyViolenceEntry.Empty with { Answer = incident.FamilyViolenceAnswer };
         before = before with { Victims = [.. before.VictimList.Where(v => !unseen.Contains(v.InvolvementId))] };
-        var suspects = await FamilyViolenceSections.SuspectRolesAsync(
-            db, [.. victims.Select(v => people.GetValueOrDefault(v.InvolvementId)).OfType<FamilyViolenceSections.Person>().Select(p => p.RoleId).Distinct()], cancellationToken);
         var failures = new List<ValidationFailure>();
         for (var i = 0; i < victims.Count; i++)
         {
             // The same answer for a person of another report, one taken off this one, an organization, and one the caller may not see.
             if (!people.TryGetValue(victims[i].InvolvementId, out var person) || person.Hidden || !person.IsPerson)
                 failures.Add(Failure(FamilyViolenceFields.Person, i, NotOnReport));
-            else if (suspects.Contains(person.RoleId))
+            else if (person.IsSuspect)
                 failures.Add(Failure(FamilyViolenceFields.Person, i, Suspect));
         }
         if (failures.Count > 0)

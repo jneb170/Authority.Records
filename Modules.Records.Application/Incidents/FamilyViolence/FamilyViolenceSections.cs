@@ -19,7 +19,12 @@ internal static class FamilyViolenceSections
 {
     /// <summary>A person on the incident.</summary>
     /// <param name="Hidden">Their name record is one the reader may not see, so the report's people leave them out, and so does the section.</param>
-    internal sealed record Person(Guid InvolvementId, Guid NameId, Guid RoleId, int SequenceNumber, bool IsPerson, bool Hidden);
+    /// <param name="IsSuspect">The entry is a suspect's (<see cref="FamilyViolenceCall.IsSuspectRole"/>), so it is no victim's.</param>
+    internal sealed record Person(Guid InvolvementId, Guid NameId, Guid RoleId, int SequenceNumber, bool IsPerson, bool Hidden, bool IsSuspect)
+    {
+        /// <summary>Whether the section shows and counts what is recorded of them.</summary>
+        public bool IsShown => !Hidden && !IsSuspect;
+    }
 
     /// <summary>The people on the incident now: one taken off the report, or given another role, has no entry of the old id.</summary>
     public static async Task<IReadOnlyList<Person>> PeopleAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
@@ -32,16 +37,12 @@ internal static class FamilyViolenceSections
         // As the report's people are read (GetReportPersonsHandler): a deleted name stays on the report, one the reader may not see does not.
         var names = nameIds.Count == 0 ? [] : await db.Names.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(n => nameIds.Contains(n.Id)).Select(n => new { n.Id, n.NameType }).ToDictionaryAsync(n => n.Id, n => n.NameType, cancellationToken);
+        var roleIds = entries.Select(x => x.RoleId).Distinct().ToList();
+        var suspects = roleIds.Count == 0 ? [] : (await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(p => roleIds.Contains(p.Id)).Select(p => new { p.Id, p.Value }).ToListAsync(cancellationToken))
+            .Where(r => FamilyViolenceCall.IsSuspectRole(r.Value)).Select(r => r.Id).ToHashSet();
         return [.. entries.Select(x => new Person(x.Id, x.NameId, x.RoleId, x.SequenceNumber,
-            names.GetValueOrDefault(x.NameId) == NameTypes.Person, !names.ContainsKey(x.NameId)))];
-    }
-
-    /// <summary>Which of <paramref name="roleIds"/> are a suspect's (<see cref="FamilyViolenceCall.IsSuspectRole"/>), whose entry is no victim's.</summary>
-    public static async Task<IReadOnlySet<Guid>> SuspectRolesAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken)
-    {
-        var roles = roleIds.Count == 0 ? [] : await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .Where(p => roleIds.Contains(p.Id)).Select(p => new { p.Id, p.Value }).ToListAsync(cancellationToken);
-        return roles.Where(r => FamilyViolenceCall.IsSuspectRole(r.Value)).Select(r => r.Id).ToHashSet();
+            names.GetValueOrDefault(x.NameId) == NameTypes.Person, !names.ContainsKey(x.NameId), suspects.Contains(x.RoleId)))];
     }
 
     public static async Task<IReadOnlyList<StatuteSection>> ChargesAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken) =>
@@ -103,18 +104,18 @@ internal static class FamilyViolenceSections
         if (!FamilyViolenceAnswers.Concerns(incident.FamilyViolenceAnswer))
             return false;
         var section = await db.IncidentFamilyViolences.AsNoTracking().FirstOrDefaultAsync(s => s.IncidentId == incident.Id, cancellationToken);
-        var people = (await PeopleAsync(db, incident.Id, cancellationToken)).Where(p => !p.Hidden).Select(p => p.InvolvementId).ToHashSet();
+        var people = (await PeopleAsync(db, incident.Id, cancellationToken)).Where(p => p.IsShown).Select(p => p.InvolvementId).ToHashSet();
         return section is null || !On(section.Entry(incident.FamilyViolenceAnswer), people).IsComplete;
     }
 
-    /// <summary>The section with the victims who are still on the report: a person taken off it is no longer in its section.</summary>
+    /// <summary>The section with the victims who are still on the report as one: a person taken off it, or who is a suspect now, is not in it.</summary>
     public static FamilyViolenceEntry On(FamilyViolenceEntry section, IReadOnlySet<Guid> people) =>
         section with { Victims = [.. section.VictimList.Where(v => people.Contains(v.InvolvementId))] };
 
     /// <summary>
     /// Keeps what the section says of a person whose role on the report changes: their entry is made anew
-    /// (<see cref="InvolvementLink.MoveToRole"/>), and the section follows it. One who turns out to be a suspect is a victim here no more, as if
-    /// taken off the report: what was recorded of them would otherwise print as a victim's and stand for the victim the report still owes.
+    /// (<see cref="InvolvementLink.MoveToRole"/>), and the section follows it. That of a suspect is followed too, and not shown
+    /// (<see cref="Person.IsShown"/>): a role chosen by mistake and put right brings back what was recorded, until a save of the section leaves it out.
     /// Saved with the change of role.
     /// </summary>
     public static async Task FollowAsync(IApplicationDbContext db, InvolvementLink from, InvolvementLink to, CancellationToken cancellationToken)
@@ -122,7 +123,6 @@ internal static class FamilyViolenceSections
         if (from is not NameInvolvement { OwnerType: InvolvementOwnerTypes.Incident })
             return;
         var section = await db.IncidentFamilyViolences.FirstOrDefaultAsync(s => s.IncidentId == from.OwnerId, cancellationToken);
-        if (section is not null && (await SuspectRolesAsync(db, [to.RoleId], cancellationToken)).Count == 0)
-            section.FollowVictim(from.Id, to.Id);
+        section?.FollowVictim(from.Id, to.Id);
     }
 }

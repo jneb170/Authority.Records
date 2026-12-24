@@ -11,11 +11,15 @@ namespace Modules.Records.Domain.Common;
 public static class FamilyViolenceCall
 {
     /// <summary>
-    /// Texas offenses against a family or household member, or against an order that protects one, by section of the Penal Code: 22.01(b)(2)
-    /// and (b-3) assault with a prior or by impeding breath, 22.02(b)(1) aggravated assault, 25.07 and 25.072 violating an order, and 25.11
-    /// continuous violence. Read on the statute text on 2026-12-23.
+    /// Texas offenses that are, or may be, against a family or household member, or against an order that protects one, by section of the Penal
+    /// Code: 22.01(b)(2) and (b-3) assault with a prior or by impeding breath, 22.02(b)(1) aggravated assault, 25.07 and 25.072 violating an
+    /// order (which can also be one made for a sexual assault, stalking or trafficking), and 25.11 continuous violence. Read on the statute
+    /// text on 2026-12-23.
     /// </summary>
     private static readonly string[] TexasSections = ["22.01(b)(2)", "22.01(b-3)", "22.02(b)(1)", "25.07", "25.072", "25.11"];
+
+    /// <summary>The half of 22.02(b)(1) that is about anybody: a brain or spine injury. The family member is in (A).</summary>
+    private const string BrainOrSpineInjury = "22.02(b)(1)(b)";
 
     /// <summary>
     /// The roles of a report's suspects, whose entry is not a victim's: somebody who is both has an entry as each. Only these two, because a
@@ -48,7 +52,7 @@ public static class FamilyViolenceCall
         if (charge.State != UsStates.Texas || !string.Equals(charge.Code?.Trim(), "PC", StringComparison.OrdinalIgnoreCase) || charge.Citation is null)
             return false;
         var citation = string.Concat(charge.Citation.Where(c => !char.IsWhiteSpace(c))).ToLowerInvariant();
-        return TexasSections.Any(s => citation.StartsWith(s, StringComparison.Ordinal)
+        return !citation.StartsWith(BrainOrSpineInjury, StringComparison.Ordinal) && TexasSections.Any(s => citation.StartsWith(s, StringComparison.Ordinal)
                                       && (citation.Length == s.Length || !char.IsAsciiDigit(citation[s.Length])));
     }
 }

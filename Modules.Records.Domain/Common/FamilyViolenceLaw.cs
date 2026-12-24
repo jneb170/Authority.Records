@@ -7,7 +7,7 @@ namespace Modules.Records.Domain.Common;
 /// </summary>
 /// <param name="Notice">The written notice to an adult victim.</param>
 /// <param name="Report">The written report and what it holds.</param>
-/// <param name="FosterHome">The report to the Department of Family and Protective Services where the address is a foster home.</param>
+/// <param name="FosterHome">The report to the Department of Family and Protective Services where the address, or that of somebody involved, is a foster home.</param>
 /// <param name="FosterHomeHours">Within how many hours of the start of the investigation or the call.</param>
 /// <param name="Military">The notice to the suspect's military legal office or provost marshal.</param>
 /// <param name="EmergencyOrder">When a magistrate must issue an order for emergency protection.</param>

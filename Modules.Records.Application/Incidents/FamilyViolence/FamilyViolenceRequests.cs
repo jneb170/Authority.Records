@@ -24,7 +24,7 @@ public sealed record GetFamilyViolenceQuery(Guid IncidentId) : IRequest<FamilyVi
 /// <param name="OrderRequestedBy">Who asked the magistrate for an emergency protective order.</param>
 /// <param name="OrderMandatory">The section holds a fact that makes the order mandatory by the state's law: a deadly weapon, or serious
 /// bodily injury. False where no such law is on file.</param>
-/// <param name="FosterHome">Whether the address is a foster home by the state's list.</param>
+/// <param name="FosterHome">Whether the address, or that of a person involved, is a foster home by the state's list.</param>
 /// <param name="FosterHomeReportedAt">When the department that places the children was told.</param>
 /// <param name="SuspectMilitary">Whether the suspect is in the state's military forces or on active duty.</param>
 /// <param name="Victims">The victims listed, by the role they have on the report and its number.</param>
@@ -125,7 +125,7 @@ public sealed record FamilyViolenceInput(
     CustodyTime? MilitaryNoticeAt = null,
     IReadOnlyList<FamilyViolenceVictimInput>? Victims = null);
 
-/// <param name="InvolvementId">A person on this incident.</param>
+/// <param name="InvolvementId">The entry of a person on this incident, in any role but a suspect's or an arrestee's.</param>
 public sealed record FamilyViolenceVictimInput(
     Guid InvolvementId,
     CustodyTime? NoticeGivenAt = null,

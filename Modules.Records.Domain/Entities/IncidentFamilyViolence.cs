@@ -40,7 +40,7 @@ public sealed class IncidentFamilyViolence : AggregateRoot, IMultiTenant, IAgenc
     /// <summary>One of <see cref="EmergencyOrderRequesters"/>.</summary>
     public string? OrderRequestedBy { get; private set; }
 
-    /// <summary>Whether the address is a foster home's by the state's list; asked where the state's law asks it.</summary>
+    /// <summary>Whether the address, or that of a person involved, is a foster home's by the state's list; asked where the state's law asks it.</summary>
     public bool? FosterHome { get; private set; }
 
     /// <summary>When the department that places the children was told.</summary>

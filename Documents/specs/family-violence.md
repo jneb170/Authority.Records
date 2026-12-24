@@ -18,9 +18,9 @@ Read on 23 December 2026 in the state's own copy (tcss.legis.texas.gov, the sour
 | Fact | Source until 31 March 2027 | From 1 April 2027 |
 |---|---|---|
 | An officer who investigates a family violence allegation, or answers a disturbance call that may involve it, advises **any possible adult victim**, and gives them the written notice that the Health and Human Services Commission adopts (Human Resources Code 51A.003) | Code of Criminal Procedure (CCP) 5.04(b) | CCP 5A.006(a) |
-| The officer finds out whether the address is a licensed or verified foster home listed in TCIC | CCP 5.04(a-1) | CCP 5A.005 |
+| The officer finds out whether the address of a person involved is a licensed or verified foster home listed in TCIC | CCP 5.04(a-1) | CCP 5A.005 |
 | The officer makes a written report: suspect and complainant; date, time and location; **visible or reported injuries**; what happened and its disposition; **whether the suspect is in the state military forces or on active duty** | CCP 5.05(a) | CCP 5A.009(a) |
-| A foster home's address adds a report to the Department of Family and Protective Services within 24 hours of the start of the investigation or the call | CCP 5.05(a-1) | CCP 5A.009(c) |
+| A foster home at the location, or at the known address of a person involved, adds a report to the Department of Family and Protective Services within 24 hours of the start of the investigation or the call | CCP 5.05(a-1) | CCP 5A.009(c) |
 | A suspect in the military adds a written notice to the staff judge advocate or the provost marshal | CCP 5.05(a-2) | CCP 5A.009(b) |
 | Each agency sets a departmental code to find family violence reports by | CCP 5.05(b) | CCP 5A.010(a) |
 
@@ -30,7 +30,7 @@ The move is H.B. 1610 (89th Leg., ch. 202), which repeals chapter 5 and adds cha
 |---|---|
 | After an arrest for family violence the magistrate **must** issue an order for emergency protection if the offense also involves serious bodily injury to the victim, or a deadly weapon used or shown during an assault. Otherwise the magistrate may, on their own motion or when the victim, the victim's guardian, a peace officer or the prosecutor asks | CCP 17.292(a), (b) |
 | Assault of a family or household member or a dating partner is a third degree felony with a listed earlier conviction, or by impeding breath or circulation; a second degree felony with both | Penal Code 22.01(b)(2), (b-3) |
-| Aggravated assault of such a person, with a deadly weapon and serious bodily injury, is a first degree felony | Penal Code 22.02(b)(1) |
+| Aggravated assault of such a person, with a deadly weapon and serious bodily injury, is a first degree felony | Penal Code 22.02(b)(1)(A) |
 | Violating a protective order, doing so repeatedly, and continuous family violence are offenses of their own | Penal Code 25.07, 25.072, 25.11 |
 | Who is family, household or a dating partner | Family Code 71.0021, 71.003 to 71.006 |
 
@@ -59,7 +59,7 @@ owner may change.
 | D13 | **"No" keeps only the notice**, because the law owes it on any call that *may* involve family violence, whatever the officer then finds |
 | D14 | **Required before submit** (ruled): `IncidentRequiredFields` takes "FamilyViolence". Where it is asked, a report that shows signs of family violence needs the answer, and one answered Yes or Possible needs its victims and each one's notice. **On by default for Texas once the screens exist** (PR 2); until then an agency can choose it and none has it |
 | D15 | **The public lists keep more back.** The media blotter reduces a report answered Yes **or Possible**, in every state; and in Texas one answered No that a relationship contradicts, unless the officer's own NIBRS answer settles it. The agency's figures count by the answer: Yes and No, in every state, and the reports' own words for how family violence is counted say so |
-| D16 | **Court orders.** The section goes with its report, and a victim's row with their entry on it. When an offender is taken out of a report that stays, the earlier violence, who asked for the emergency order (an arrest comes before one), the suspect's military service and its notice are emptied, because nothing there says whose they are; the rest is the victim's and stays. The section gets a new version, so one read before the order cannot be saved over it |
+| D16 | **Court orders.** The section goes with its report, and a victim's row with their entry on it. When an offender is taken out of a report that stays, the earlier violence, who asked for the emergency order (an arrest comes before one), the suspect's military service and its notice are emptied, because nothing there says whose they are; the rest is the victim's and stays. The section gets a new version, so one read before the order cannot be saved over it. Where a mistaken identity order puts somebody else in a victim's place on the report, the section does not follow, and that victim is entered in it again |
 
 ## Not in this item
 
@@ -84,7 +84,8 @@ refused for, `Changes` what the audit log says changed, `OrderMandatory` and `Is
 - A time is never in the future nor before the incident, to the minute. One saved before is not measured again, so a correction of the incident's own
   time does not block a save of something else.
 - A person whose role on the report changes gets a new entry there; the section follows it (`FamilyViolenceSections.FollowAsync`). One taken off the
-  report, or who turns out to be a suspect, is no longer read, printed or counted.
+  report, or who turns out to be a suspect, is no longer read, printed or counted, and the next save of the section leaves them out for good. Until
+  then, a suspect put back in another role has what was recorded of them again.
 - Two first saves at once: the second is told that somebody else changed the section (`AppDbContext.IsFamilyViolenceRace`).
 
 **The API.** `GET` and `PUT /incidents/{id}/family-violence`. The read holds the choices, the points and the law, so a client knows no rule. A refusal is

@@ -118,7 +118,8 @@ public static class IncidentApiEndpoints
             .WithSummary("Save the incident's family violence section (requires the lock)")
             .WithDescription("Part of what the report says, so it takes the lock, and an approved report an amendment, as the NIBRS section does. Every field is "
                 + "sent, and one left out is cleared; no answer clears the section. The answer is what Texas's family violence indicator is derived "
-                + "from. A field that is refused is a 400 on that field, a victim's as victims[0].noticeGivenAt. A time that happens twice or never "
+                + "from. A victim is the entry of a person on the incident, in any role but Suspect or Arrestee; another is a 400 on victims[0].involvementId. "
+                + "A field that is refused is a 400 on that field, a victim's as victims[0].noticeGivenAt. A time that happens twice or never "
                 + "when the clocks change is a 400 on its field, answered with its choice. Another save in between is a 409. Needs incident.write.");
         incidents.MapPost("/{id:guid}/open", OpenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Open a draft incident");

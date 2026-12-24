@@ -86,7 +86,7 @@ public static class FamilyViolencePoints
             {
                 var due = facts.CalledAtUtc.AddHours(law.FosterHomeHours);
                 points.Add(new(FosterHome, nowUtc > due ? Past : Due,
-                    $"Tell the Department of Family and Protective Services within {law.FosterHomeHours} hours that this happened at a foster home.", law.FosterHome, DueAtUtc: due));
+                    $"Tell the Department of Family and Protective Services within {law.FosterHomeHours} hours: the address, or that of somebody involved, is a foster home's.", law.FosterHome, DueAtUtc: due));
             }
             if (section is { SuspectMilitary: true, MilitaryNoticeAtUtc: null })
                 points.Add(new(MilitaryNotice, Missing,

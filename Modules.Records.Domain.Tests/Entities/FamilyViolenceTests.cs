@@ -239,6 +239,8 @@ public sealed class FamilyViolenceTests
     [InlineData("22.01 (B)(2)(A)", true)]
     [InlineData("22.01(b-3)", true)]
     [InlineData("22.02(b)(1)", true)]
+    [InlineData("22.02(b)(1)(A)", true)]
+    [InlineData("22.02(b)(1)(B)", false)]
     [InlineData("25.07", true)]
     [InlineData("25.07(a)(1)", true)]
     [InlineData("25.072", true)]

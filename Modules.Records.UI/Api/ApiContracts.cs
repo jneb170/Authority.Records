@@ -1332,7 +1332,8 @@ public sealed record FamilyViolenceRequest(
         EntryTimeZoneId);
 }
 
-/// <param name="InvolvementId">A person on the incident, as its people give it (<c>involvementId</c>).</param>
+/// <param name="InvolvementId">The entry of a person on the incident, as its people give it (<c>involvementId</c>). Not an organization, and not
+/// an entry in the role Suspect or Arrestee: somebody who is a victim as well has another entry as one.</param>
 /// <param name="NoticeGivenAt">When they were given the written notice, or <paramref name="NoticeNotGiven"/>, not both.</param>
 /// <param name="NoticeNotGiven">Child, NotPresent, Refused, Medical or Other (<c>choices.noticeReasons</c>).</param>
 /// <param name="Injury">None, Reported, Visible or Serious (<c>choices.injuries</c>).</param>
