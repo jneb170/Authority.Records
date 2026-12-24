@@ -49,7 +49,10 @@ export const officerGuide: Guide = {
         'Choose **Create report**. The report opens as a draft, ready for you to keep working.',
         'Choose **Save**. To change it again, open the report and choose **Modify**.',
       ],
-      notes: ['The list at the top of the report shows what it still needs. Choose an item to go to it.'],
+      notes: [
+        'The list at the top of the report shows what it still needs. Choose an item to go to it.',
+        'Your agency may have drafts started for you from dispatch calls that need a report. Look under **My drafts** on **Home** before you start one yourself.',
+      ],
     },
     {
       id: 'add-people',

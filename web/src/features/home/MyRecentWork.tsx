@@ -8,7 +8,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { myRecentWorkQuery, type MyWorkItem } from './api';
-import { recordHref, recordTypeLabel, reviewLabel } from './recentWork';
+import { activityLabel, recordHref, recordTypeLabel, reviewLabel } from './recentWork';
 import styles from './home.module.css';
 
 export function MyRecentWork({
@@ -34,7 +34,7 @@ export function MyRecentWork({
       id: 'last',
       header: 'Your last action',
       width: 14,
-      cell: (i) => [i.activity, when(i.activityAtUtc)].filter(Boolean).join(' '),
+      cell: (i) => [activityLabel(i.activity), when(i.activityAtUtc)].filter(Boolean).join(' '),
     },
   ];
 

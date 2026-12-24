@@ -843,6 +843,13 @@ describe('the home page', () => {
       expect(within(recent).getByText('Reyes, Ana')).toBeInTheDocument();
     });
 
+    it('says a draft was started for me from a dispatch call, not that I made it', async () => {
+      recentWork = { drafts: [item('Incident', 'inc-1', { activity: 'FromCall' })], draftCount: 1, recent: [] };
+      mount();
+      const drafts = within(await section()).getByRole('grid', { name: 'My drafts' });
+      expect(within(drafts).getByText(/^Started for you from a dispatch call .*09:00/)).toBeInTheDocument();
+    });
+
     it('says how many drafts there are when it shows only the last ten', async () => {
       recentWork = {
         drafts: Array.from({ length: 10 }, (_, n) => item('Incident', `inc-${n}`)),

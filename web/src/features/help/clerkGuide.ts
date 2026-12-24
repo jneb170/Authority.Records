@@ -42,7 +42,10 @@ export const clerkGuide: Guide = {
         'Choose an item and compare it with your records, such as the **Place**. If it says a report may cover it already, check that report before you accept.',
         'Choose **Accept and next**, **Reject…** or **Skip**.',
       ],
-      notes: ['Accepting a new report starts a draft linked to the call. The officer writes the rest.'],
+      notes: [
+        'Accepting a new report starts a draft linked to the call. The officer writes the rest.',
+        'Your agency may have these drafts started automatically, each for the first officer dispatch lists. A call that waits here then says why no draft was started.',
+      ],
     },
     {
       id: 'enter-a-warrant',

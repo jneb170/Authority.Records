@@ -1,5 +1,5 @@
 // The words the review queue shows for the engine's values. The generated types make a missing one a type error.
-import type { Refusal, Rejection, SuggestionItem, SuggestionKind, SuggestionStatus, View } from './api';
+import type { NoDraft, Refusal, Rejection, SuggestionItem, SuggestionKind, SuggestionStatus, View } from './api';
 
 export const viewLabels: Record<View, string> = {
   Open: 'Waiting',
@@ -50,6 +50,32 @@ export const refusalLabels: Record<Refusal, string> = {
   NotValid: 'a value was not valid',
   LimitReached: 'the demo’s limit for new records was reached',
   RuleRefused: 'one of the report’s rules refused it',
+};
+
+/**
+ * Why no draft was started by itself, in an agency that has them started (D17): short, for a row of the queue. The server sends
+ * `NotMade` for `OfficerCannotStart` too, so that it hints at neither a colleague's access nor a report the reader may not see.
+ */
+export const noDraftLabels: Record<NoDraft, string> = {
+  OfficerNotMatched: 'No draft started: no officer we know',
+  OfficerCannotStart: 'No draft started',
+  ReportMayExist: 'No draft started: a report may exist',
+  CallTooOld: 'No draft started: an old call',
+  NotMade: 'No draft started',
+};
+
+const notMade =
+  'No draft could be started for the first officer dispatch lists. They may not be active here, may not write reports or may not see this kind of call, or something else got in the way. Accept it to start the draft yourself, then name its reporting officer.';
+
+/** The same in a sentence that says what to do about it, for the open one. */
+export const noDraftReasons: Record<NoDraft, string> = {
+  OfficerNotMatched:
+    'Dispatch names no officer who is matched to a person here. Accept it to start the draft yourself, then name its reporting officer.',
+  OfficerCannotStart: notMade,
+  ReportMayExist:
+    'A report has this call’s number, or the call’s report was deleted or voided. Check before you start another.',
+  CallTooOld: 'The call is older than your agency has drafts started for.',
+  NotMade: notMade,
 };
 
 /** The suggestion's own field names (CallForServiceMessage). */

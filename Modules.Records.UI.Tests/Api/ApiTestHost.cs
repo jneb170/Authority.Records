@@ -948,6 +948,10 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     public Task<int> ProcessInterfaceMessagesAsync() =>
         ActivatorUtilities.CreateInstance<global::Shared.Infrastructure.Interfaces.InboundMessageWorker>(Services).RunOnceAsync(CancellationToken.None);
 
+    /// <summary>Makes the draft reports that calls ask for, as the draft worker's pass does (roadmap 1G.0, D17). Returns how many were made or left to a person.</summary>
+    public Task<int> MakeCallDraftsAsync() =>
+        ActivatorUtilities.CreateInstance<global::Shared.Infrastructure.Interfaces.CallDraftWorker>(Services).RunOnceAsync(CancellationToken.None);
+
     /// <summary>The agency's date now, in its time zone: what a NIBRS submission's dates (sent, answered) are checked against.</summary>
     public async Task<DateOnly> AgencyTodayAsync(Guid agencyId)
     {

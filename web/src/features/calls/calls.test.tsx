@@ -92,6 +92,7 @@ const source = (change: Partial<RecordSource> = {}): RecordSource => ({
   acceptedUtc: '2026-12-20T21:00:00Z',
   undoneBy: null,
   undoneUtc: null,
+  draftedFor: null,
   ...change,
 });
 
@@ -256,11 +257,13 @@ describe('a call', () => {
           recordNumber: 4,
           status: 'Open',
           linkedUtc: '2026-12-20T21:00:00Z',
-          linkedBy: 'Sam Ruiz',
+          linkedBy: null,
         },
       ],
     });
     mount(<CallScreen callId={call.id} />);
+    // Nobody linked it: its draft was started by itself.
+    expect(await screen.findByText(/^Draft started automatically .*15:00 CST$/)).toBeInTheDocument();
     const user = userEvent.setup();
     const offer = await screen.findByRole('button', { name: 'This is its report: N-a' });
     expect(screen.getAllByRole('button', { name: /This is its report/ })).toHaveLength(1);
@@ -303,6 +306,14 @@ describe('dispatch on a report', () => {
     expect(card).toHaveTextContent(/Undone by Ana Lee/);
     // Only the one not undone can still be.
     expect(within(card).getAllByRole('link', { name: /undo it/ })).toHaveLength(1);
+  });
+
+  it('says a draft was started by itself, and for whom', async () => {
+    sources = [source({ acceptedBy: null, draftedFor: 'Olive Ortiz' })];
+    mount(<DispatchCard incidentId="i1" settings={settings} />);
+    const card = await screen.findByRole('region', { name: 'Dispatch' });
+    expect(await within(card).findByText(/^Draft started automatically for Olive Ortiz, .+\.$/)).toBeInTheDocument();
+    expect(card).not.toHaveTextContent('Accepted by');
   });
 
   it('does not ask for calls on behalf of a role that may not read them', async () => {

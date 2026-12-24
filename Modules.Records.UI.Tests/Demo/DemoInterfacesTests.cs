@@ -126,6 +126,13 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
         admin = await host.CreateUserAsync(RoleNames.Admin, agencyId, jurisdictionId: jurisdictionId); // yesterday's session is over
         Assert.Equal(NorthlineCadSimulator.KeptWaiting, await SimulateAsync());
 
+        // Drafts started by themselves (D17) leave nothing waiting: those of the last hour count, so it is not sent more and more.
+        await host.ProcessInterfaceMessagesAsync();
+        await DraftAllAsync(live);
+        Assert.Equal(0, await SimulateAsync());
+        _time.Now += NorthlineCadSimulator.HeldCounts + TimeSpan.FromMinutes(1);
+        Assert.Equal(NorthlineCadSimulator.KeptWaiting, await SimulateAsync());
+
         // A restart forgets the keys: the next start replaces each, and the calls go on. The old one works on for its grace period.
         // An identifier that is no number of Northline's is passed over.
         await AnswerAllAsync(live);
@@ -248,6 +255,12 @@ public sealed class DemoInterfacesTests(DemoInterfacesTests.CallingHost host) : 
         return await db.InterfaceSuggestions.IgnoreQueryFilters().Where(s => s.ConnectionId == connectionId && s.Status == InterfaceSuggestionStatus.Waiting)
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, InterfaceSuggestionStatus.Rejected));
     });
+
+    /// <summary>Every call that waits has had its draft started by itself, without the work.</summary>
+    private Task DraftAllAsync(Guid connectionId) => InScopeAsync(db => db.InterfaceSuggestions.IgnoreQueryFilters()
+        .Where(s => s.ConnectionId == connectionId && s.Status == InterfaceSuggestionStatus.Waiting)
+        .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, InterfaceSuggestionStatus.Accepted)
+            .SetProperty(s => s.DraftedForUserId, Guid.NewGuid()).SetProperty(s => s.AnsweredUtc, _time.Now.UtcDateTime)));
 
     private Task<List<InterfaceMessage>> MessagesAsync(Guid connectionId) => InScopeAsync(db =>
         db.InterfaceMessages.IgnoreQueryFilters().AsNoTracking().Where(m => m.ConnectionId == connectionId).OrderBy(m => m.ReceivedUtc).ThenBy(m => m.SourceMessageId).ToListAsync());

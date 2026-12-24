@@ -32,6 +32,11 @@ export function recordTypeLabel(recordType: string): string {
   return areas[recordType]?.label ?? recordType;
 }
 
+/** What the user last did to it, in words; a draft started for them from a dispatch call (1G.0, D17) is not their action yet. */
+export function activityLabel(activity: string): string {
+  return activity === 'FromCall' ? 'Started for you from a dispatch call' : activity;
+}
+
 /** A report's review in words, where it waits on someone; null where there is nothing to say. */
 export function reviewLabel(review: string | null | undefined): string | null {
   if (review === 'Returned') return 'Returned for changes';
