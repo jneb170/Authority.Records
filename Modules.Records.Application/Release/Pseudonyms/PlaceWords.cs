@@ -337,7 +337,7 @@ internal sealed partial class PlaceWords
             if (string.Equals(stored, shown, StringComparison.Ordinal))
                 return AsSent(sent, field);
             if (!ScreenPseudonyms.IsSentBack(shown, sent))
-                _refused.Add(new ValidationFailure(field, PseudonymScreens.TextWithheldMessage));
+                _refused.Add(new ValidationFailure(field, PseudonymScreens.TextWithheldMessage) { ErrorCode = PseudonymScreens.TextWithheldCode });
             return stored;
         }
 

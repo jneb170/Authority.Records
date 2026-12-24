@@ -136,7 +136,7 @@ public static class AuditApiEndpoints
                 + "nameDetailsWithheld true, its message, payload and correlationId withheld, and no searchText, correlationId or "
                 + "identifier finds one; a name's recordNumber finds the entries that have it and none that lists it, the "
                 + "entry of a merge, a possible duplicate, a photo or a file does not say which name it is on, and a search or list of "
-                + "names or locations shows no record and is found by no recordNumber. Entries only a protected name gets are not listed to that "
+                + "names or locations shows no record and is found by no recordNumber. Entries only a protected name or its place gets are not listed to that "
                 + "caller. No caller but a custodian is given their own entry of having opened a record since sealed or sealed then. The available* lists name the severities, record types and actions the caller's rows hold, for a picker, but no type or "
                 + "action that only a sealed record's rows have.");
 

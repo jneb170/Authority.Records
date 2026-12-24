@@ -108,6 +108,13 @@ public sealed class NameRowTests
                 && t.GetCustomAttribute<AuditedAttribute>() is { Kind: AuditKind.Change, Subject: not AuditSubjects.Location })
             .Select(t => t.Name);
         Assert.Equal([nameof(CreateLocationCommand)], untyped);
+
+        // A file on one that was downloaded is no change to it: the row says which file of which location, and nothing either holds.
+        var ofOne = (RecordOutputRecordedDomainEvent)With(typeof(RecordOutputRecordedDomainEvent),
+            typeof(RecordOutputRecordedDomainEvent).GetProperty(nameof(RecordOutputRecordedDomainEvent.SubjectId))!);
+        var download = AuditLogEntryFactory.CreateFromDomainEvent(
+            ofOne with { OutputType = RecordOutputs.Attachment, SubjectRecordType = AuditSubjects.Location }, Guid.NewGuid(), Guid.NewGuid());
+        Assert.Equal((AuditSubjects.Location, AuditCategories.Change, false), (download.RecordType, download.Category, isAbout(download)));
     }
 
     [Fact]

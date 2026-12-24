@@ -19,6 +19,7 @@ using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
@@ -43,9 +44,10 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// what such a reader is given, its text withheld or not (<see cref="WithoutThoseOnlyAProtectedNameGets"/>).
 /// </para>
 /// <para>
-/// The same holds of the locations: every one's changes are withheld, whether or not a protected person is named there. No change of a location
-/// has a row that only such a place gets (<c>ProtectedNameAuditLogTests</c> puts two through the same work), so none is left out. A view of a
-/// location says its number and nothing it holds, and keeps its text.
+/// The same holds of the locations: every one's changes are withheld, whether or not a protected person is named there
+/// (<c>ProtectedNameAuditLogTests</c> puts two through the same work), and a save refused because it changed a text in which a name is hidden,
+/// which only such a place refuses, is left out. A view of a location, or a download of a file on it, says its number and nothing it holds, and
+/// keeps its text.
 /// </para>
 /// </remarks>
 internal static class AuditLogNameRows
@@ -109,6 +111,12 @@ internal static class AuditLogNameRows
     /// <summary>How the payload of a refused request says that its file was withheld for a protected victim.</summary>
     private const string RefusedAsWithheld = "\"" + nameof(AttachmentWithheldException) + "\"";
 
+    /// <summary>How the payload of a refused save of a location says that it changed a text in which something is hidden from whoever sent it.</summary>
+    private const string RefusedForAHiddenText = "\"" + PseudonymScreens.TextWithheldCode + "\"";
+
+    /// <summary>A print, a download or an export handed over, typed as the record it is of: no change to one.</summary>
+    private static readonly string OutputRecorded = AuditEventTypeFormatter.FromType(typeof(RecordOutputRecordedDomainEvent));
+
     /// <summary>What is asked only of a file that a victim's pseudonym withholds: to clear it, or to take the clearance back.</summary>
     private static readonly string[] ClearancesOfProtectedNames =
     [
@@ -153,6 +161,7 @@ internal static class AuditLogNameRows
     /// goes with them. (So would a reference read's row be; none names a name, which <c>NameRowTests</c> holds.)</item>
     /// <item>Only a file a pseudonym withholds is refused as one (<see cref="AttachmentWithheldException"/>), is cleared, or is
     /// refused that.</item>
+    /// <item>Only a location whose text hides a name from whoever saves it refuses that text's change; the same save of any other goes through.</item>
     /// </list>
     /// Every page of the log runs this over every row its filters leave, so it asks for a row's own columns and the files on
     /// names (a set PostgreSQL reads once), never for the records each row lists.
@@ -163,7 +172,8 @@ internal static class AuditLogNameRows
         var nameTypes = NameTypes;
         var clearances = ClearancesOfProtectedNames;
         var files = FilesOnNames(db);
-        return query.Where(x => !(
+        return query.Where(x => !(x.RecordType == AuditSubjects.Location && x.Category == AuditCategories.Command && x.Payload.Contains(RefusedForAHiddenText))
+            && !(
             (clearances.Contains(x.EventType)
                 || (x.Category == AuditCategories.Command && x.Outcome == AuditOutcomes.Succeeded)
                 || (x.Outcome == AuditOutcomes.Denied && x.Payload.Contains(RefusedAsWithheld)))
@@ -202,10 +212,12 @@ internal static class AuditLogNameRows
         var lookups = NameLookups;
         var vehicleLists = VehicleLists;
         var others = OtherRecordTypes;
+        var output = OutputRecorded;
         return x => nameTypes.Contains(x.RecordType)
             || lookups.Contains(x.EventType)
             || vehicleLists.Contains(x.EventType)
-            || (x.RecordType == AuditSubjects.Location && (x.Category == AuditCategories.Change || x.Category == AuditCategories.Command))
+            || (x.RecordType == AuditSubjects.Location && x.EventType != output
+                && (x.Category == AuditCategories.Change || x.Category == AuditCategories.Command))
             || (!others.Contains(x.RecordType)
                 && ((x.RecordType == AuditSubjects.Attachment && files.Contains(x.AggregateId))
                     || x.Payload.Contains(OwnedByAName)
