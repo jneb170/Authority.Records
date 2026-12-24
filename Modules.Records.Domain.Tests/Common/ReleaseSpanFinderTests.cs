@@ -282,6 +282,14 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("4111\u20131111\u20131111\u20131111")]
     [InlineData("4111 \u2013 1111 \u2013 1111 \u2013 1111")]
     [InlineData("4111 - 1111 - 1111 - 1111")]
+    [InlineData("4111 1111 1111 \u2013 1111")]
+    [InlineData("4111-1111-1111 - 1111")]
+    [InlineData("4111 - 1111 1111 1111")]
+    [InlineData("41111111 \u2013 11111111")]
+    [InlineData("411111111111 \u2013 1111")]
+    [InlineData("2223 0000 4841 \u2013 0010")]
+    [InlineData("3782 822463 \u2013 10005")]
+    [InlineData("6200 0000 0000 \u2013 0000 000")]
     [InlineData("4111\u20141111\u20141111\u20141111")]
     [InlineData("4111\u20111111\u20111111\u20111111")]
     [InlineData("4111\u22121111\u22121111\u22121111")]
@@ -293,11 +301,18 @@ public sealed class ReleaseSpanFinderTests
         Assert.Equal("Card [Withheld: Gov't Code 552.136] was used.", Redact($"Card {written} was used."));
     }
 
-    /// <summary>A case number, a dash with spaces and a time are no card, though the digits pass the check a card's do.</summary>
+    /// <summary>
+    /// Two numbers with a spaced dash between them are no card, though digits of both together pass the check a card's do, as one in ten does: no bank's
+    /// card begins with a zero, a one or a year, or has a group of two or three digits in front of another.
+    /// </summary>
     [Theory]
     [InlineData("Case 2026-00001234 \u2013 2230 hrs.")]
-    [InlineData("Case 411111111111 \u2013 1111 hrs.")]
-    public void A_number_and_a_time_with_a_spaced_dash_between_are_no_card(string text) => Assert.Equal(text, Redact(text));
+    [InlineData("Case 2026-0000001238 \u2013 2230 hrs.")]
+    [InlineData("Case 26-00000007 \u2013 1936 hrs.")]
+    [InlineData("At 1203 \u2013 2026-00000009 was opened.")]
+    [InlineData("Call 512-555-0147 \u2013 512-555-0148.")]
+    [InlineData("Badge 1644 - 512-555-0003.")]
+    public void Two_numbers_with_a_spaced_dash_between_are_no_card(string text) => Assert.Equal(text, Redact(text));
 
     /// <summary>
     /// Each number of a long run is looked at once. Copying the run for each of its digits took over ten minutes for this one, and nothing where the run is
@@ -388,6 +403,8 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Luis aka John Garcia ran.")]
     [InlineData("Garcia-Lopez John Garcia ran.")]
     [InlineData("John Garcia Lopez ran.")]
+    [InlineData("John Garcia Lopez2 ran.")]
+    [InlineData("12/01/26Luis John Garcia ran.")]
     [InlineData("John Garcia Lopez's car.")]
     [InlineData("John Garcia de Lopez ran.")]
     [InlineData("John Garcia Perez Lopez ran.")]

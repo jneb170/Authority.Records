@@ -124,7 +124,8 @@ internal static partial class AddressLines
 
     /// <summary>
     /// The numbers and names of the address's streets, which tell one street from another: without the units, the directions, the street types and the words for a class of
-    /// road ("FM", "County Road"), which many share. A street that is called by such a word keeps it ("12 Bend Dr", "12 North St").
+    /// road ("FM", "County Road"), which many share. A street that is called by such a word keeps it ("12 Bend Dr", "12 North St"), and is told with its
+    /// direction as well, since it can be written without its type ("N Loop" and "N Loop Rd", "IH35E" and "IH 35 E").
     /// </summary>
     public static IEnumerable<string> StreetNames(string? address) => Parts(address).Where(p => p.IsStreet)
         .Select(p => address![p.Start..p.End]).Select(street => StreetBeforeUnit(street) ?? street)
@@ -133,26 +134,49 @@ internal static partial class AddressLines
     private static IEnumerable<string> NamesOf(string street)
     {
         var words = LocationMatchKeyBuilder.Words(street);
-        if (NumberedRoad().IsMatch(street))
-            // Its number, also of "FM1460", or its letter ("Avenue K"), which stands behind the type.
-            return words.Where((word, i) => word.Any(char.IsAsciiDigit) || (word.Length == 1 && i > 0 && words[i - 1] is "AVE" or "AV" or "AVENUE"))
-                .Select(word => word[Math.Max(0, word.AsSpan().IndexOfAnyInRange('0', '9'))..]);
         var number = HouseNumber().IsMatch(street) ? 1 : 0;
-        var undirected = words.Skip(number).Where(word => AddressWords.DirectionForms(word).Count == 0).ToList();
+        if (NumberedRoad().IsMatch(street))
+        {
+            // Its number, also of "FM1460", or its letter ("Avenue K"), which stands behind the type.
+            var road = words.Where((word, i) => word.Any(char.IsAsciiDigit) || (word.Length == 1 && i > 0 && words[i - 1] is "AVE" or "AV" or "AVENUE"))
+                .Select(FromItsNumber).ToList();
+            // And "35E" of "IH 35 E", as "IH35E" has it, whatever stands behind it ("IH 35 E Service Rd").
+            for (var i = number + 1; i < words.Count; i++)
+                if (words[i - 1].Any(char.IsAsciiDigit) && AddressWords.DirectionForms(words[i]) is [var direction, ..])
+                    road.Add(FromItsNumber(words[i - 1]) + direction);
+            return road;
+
+            static string FromItsNumber(string word) => word[Math.Max(0, word.AsSpan().IndexOfAnyInRange('0', '9'))..];
+        }
+        var all = words.Skip(number).ToList();
+        var undirected = all.Where(word => AddressWords.DirectionForms(word).Count == 0).ToList();
         var name = undirected.Where(word => !IsStreetType(word)).ToList();
-        if (name.Count == 0 && words.Count > number)
-            // "N Bend Dr" is Bend; "North St" and "N Loop" have a direction for a name, which says nothing without the type.
-            name = undirected.Count > 1 ? undirected[..^1]
-                : [string.Join(' ', words.Skip(number).Select(word => AddressWords.DirectionForms(word).Concat(AddressWords.StreetTypeForms(word)).FirstOrDefault(word)))];
+        if (name.Count == 0 && all.Count > 0)
+        {
+            // "N Bend Dr" is Bend, and N Bend; "North St" and "N Loop" have a direction for a name, which says nothing without the type.
+            if (undirected.Count > 1)
+            {
+                name = undirected[..^1];
+                all.RemoveAt(all.LastIndexOf(undirected[^1]));
+            }
+            if (all.Count > name.Count)
+                name.Add(string.Join(' ', all.Select(word => AddressWords.DirectionForms(word).Concat(AddressWords.StreetTypeForms(word)).FirstOrDefault(word))));
+        }
         return words.Take(number).Concat(name);
     }
 
-    /// <summary>The words of a text that can tell one place from another; all of them where none can ("Trailer").</summary>
+    /// <summary>
+    /// The words of a text that can tell one place from another; all of them but its directions where none can ("Trailer", "N Church"). Where only a number or a street
+    /// type can, a street is called by a common word, which says more ("12 N Church St").
+    /// </summary>
     public static IReadOnlyList<string> TellingWords(string text)
     {
         var words = LocationMatchKeyBuilder.Words(text);
         var telling = words.Where(word => !PlacingWords.Contains(word) && !CommonWords.Contains(word)).ToList();
-        return telling.Count > 0 ? telling : words;
+        if (telling.Exists(word => !char.IsAsciiDigit(word[0]) && !IsStreetType(word)))
+            return telling;
+        var named = words.Where(word => (telling.Count == 0 || !PlacingWords.Contains(word)) && AddressWords.DirectionForms(word).Count == 0).ToList();
+        return named.Count > 0 ? named : words;
     }
 
     /// <summary>The part of an address is this city, with or without the state and the ZIP code behind it ("Plano", "Plano TX 75074").</summary>

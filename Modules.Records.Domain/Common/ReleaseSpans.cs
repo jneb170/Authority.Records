@@ -647,13 +647,22 @@ public static class ReleaseSpanFinder
         var digits = positions.Select(i => text[i] - '0').ToArray();
         bool CanStart(int d) => d == 0 || positions[d] - positions[d - 1] > 1;
         bool CanEnd(int d) => d == digits.Length - 1 || positions[d + 1] - positions[d] > 1;
-        // A dash with a space on each side joins the groups of a card only where it stands between all of them, three or more: "2026-00001234 \u2013 2230"
-        // is a case number and a time.
-        var (gaps, wideGaps) = (new int[digits.Length], new int[digits.Length]);
+        // A spaced dash can stand between any two groups of a card ("4111 1111 1111 \u2013 1111"), and between two numbers: "2026-00001234 \u2013 2230",
+        // "512-555-0147 \u2013 512-555-0148". With one in it, it is no card where it begins with a zero, a one or a year, as no bank's card does, or where a
+        // group before the last has fewer than four digits. Counted up to each digit: the spaced dashes, and the short groups that end before it.
+        var (spacedDashes, shortGroups, group) = (new int[digits.Length], new int[digits.Length], 0);
         for (var d = 1; d < digits.Length; d++)
-            (gaps[d], wideGaps[d]) = (gaps[d - 1] + (CanStart(d) ? 1 : 0), wideGaps[d - 1] + (positions[d] - positions[d - 1] > 3 ? 1 : 0));
-        bool IsJoinedAsOne(int from, int to) =>
-            wideGaps[to] - wideGaps[from] is var wide && (wide == 0 || (wide >= 2 && wide == gaps[to] - gaps[from]));
+        {
+            (spacedDashes[d], shortGroups[d]) = (spacedDashes[d - 1] + (positions[d] - positions[d - 1] > 3 ? 1 : 0), shortGroups[d - 1]);
+            if (!CanStart(d))
+                continue;
+            if (d - group < 4)
+                shortGroups[d]++;
+            group = d;
+        }
+        bool IsTwoNumbers(int from, int to) =>
+            spacedDashes[to] > spacedDashes[from] &&
+            (digits[from] <= 1 || (digits[from] == 2 && digits[from + 1] == 0) || shortGroups[to] > shortGroups[from]);
 
         for (var first = 0; first < digits.Length; first++)
         {
@@ -662,7 +671,7 @@ public static class ReleaseSpanFinder
             for (var count = Math.Min(19, digits.Length - first); count >= 13; count--)
             {
                 var last = first + count - 1;
-                if (!CanEnd(last) || !IsJoinedAsOne(first, last) || !PassesLuhn(digits.AsSpan(first, count)))
+                if (!CanEnd(last) || IsTwoNumbers(first, last) || !PassesLuhn(digits.AsSpan(first, count)))
                     continue;
                 yield return (run.Index + positions[first], positions[last] - positions[first] + 1);
                 break;

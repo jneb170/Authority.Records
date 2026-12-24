@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using FluentValidation;
 using FluentValidation.Results;
+using FluentValidation.Validators;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
@@ -35,6 +36,9 @@ internal readonly record struct PlaceTyped(
     public static PlaceTyped Of(LocationDto l) =>
         new(l.Id, l.CommonPlaceName, l.PlaceDescription, l.Comments, l.Address, l.StreetAddress, l.City,
             HasOtherNames: l.PlaceNames.Count > 0, HasUnreadPoint: l.Latitude is null && !string.IsNullOrWhiteSpace(l.Coordinates));
+
+    /// <summary>Something else typed about a location, which shows it as its comments (<see cref="PlaceWords.Text"/>), whatever they say.</summary>
+    public static PlaceTyped Saying(Guid id, string text) => new(id, null, null, text, null, null, null);
 
     /// <summary>False for a plain address, which needs no look at who is protected there.</summary>
     public bool MayNameSomebody => HasOtherNames || HasUnreadPoint || !string.IsNullOrWhiteSpace(FirstName) || !string.IsNullOrWhiteSpace(Description)
@@ -274,7 +278,7 @@ internal sealed partial class PlaceWords
     /// </summary>
     internal sealed class Save(PlaceWords words, Location location)
     {
-        private readonly TextsSent _texts = new(PseudonymScreens.TextWithheldCode);
+        private readonly TextsSent _texts = new();
         private bool _tooManyNames;
         private readonly IReadOnlyList<string> _namesShown = words.NamesShown(location.Id, location.AllPlaceNames);
 
@@ -369,11 +373,7 @@ internal sealed partial class PlaceWords
     }
 
     /// <summary>What to store of the texts a caller sends back after some of them were shown without a protected person's name.</summary>
-    /// <param name="withheldCode">
-    /// The code a refusal's audit row keeps where a text was changed that hides something: a location's alone, whose row the log leaves out for a reader who
-    /// may not know that it does (<see cref="PseudonymScreens.TextWithheldCode"/>). An arrest's or a citation's is listed, and would say it of the address copied there.
-    /// </param>
-    internal sealed class TextsSent(string? withheldCode = null)
+    internal sealed class TextsSent
     {
         private readonly List<ValidationFailure> _refused = [];
 
@@ -390,7 +390,7 @@ internal sealed partial class PlaceWords
             if (string.Equals(stored, shown, StringComparison.Ordinal))
                 return AsSent(sent, field);
             if (!ScreenPseudonyms.IsSentBack(shown, sent))
-                _refused.Add(new ValidationFailure(field, PseudonymScreens.TextWithheldMessage) { ErrorCode = withheldCode });
+                _refused.Add(new ValidationFailure(field, PseudonymScreens.TextWithheldMessage) { ErrorCode = PseudonymScreens.TextWithheldCode });
             return stored;
         }
 
@@ -408,11 +408,15 @@ internal sealed partial class PlaceWords
             return Text(stored, shown, sent, field);
         }
 
-        /// <summary>A text with nothing replaced, stored as it was sent: one that the validator let pass for the marks in it (<see cref="LocationFieldRules"/>) is too long.</summary>
+        /// <summary>A text with nothing replaced, stored as it was sent: one that the validator let pass for the marks in it (<see cref="LocationFieldRules"/>) is too long.
+        /// It is refused under the validator's own code (<c>Must</c>): the audit row of any other text too long keeps that.</summary>
         public string? AsSent(string? sent, string field)
         {
             if (sent?.Length > LocationFieldRules.TextMaxLength)
-                _refused.Add(new ValidationFailure(field, $"The text must not exceed {LocationFieldRules.TextMaxLength} characters."));
+                _refused.Add(new ValidationFailure(field, $"The text must not exceed {LocationFieldRules.TextMaxLength} characters.")
+                {
+                    ErrorCode = nameof(PredicateValidator<object, object>),
+                });
             return sent;
         }
     }
