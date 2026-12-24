@@ -56,6 +56,9 @@ const text: [string, string][] = [
   ['--color-danger', '--color-danger-subtle'],
   ['--color-danger', '--color-row-hover'],
   ['--color-danger', '--color-surface-sunken'],
+  // The Sections menu's error counts (components/SectionNav.module.css), the row in focus included.
+  ['--color-danger', '--color-surface-raised'],
+  ['--color-danger', '--color-accent-subtle'],
   ['--color-text', '--color-danger-subtle'],
   // An active warrant's facts and its link, on the alert box (web/src/features/warrants/warrants.module.css).
   ['--color-text-muted', '--color-danger-subtle'],
