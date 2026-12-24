@@ -70,6 +70,13 @@
     --bs-btn-active-border-color: var(--color-accent);
 }
 
+/* At the least specificity, so the borders of a focused and of an invalid field still win. */
+:where(.app-shell) .form-control,
+:where(.app-shell) .form-select,
+:where(.app-shell) .form-check-input {
+    border-color: var(--color-border-strong);
+}
+
 .app-shell .form-check-input:checked {
     border-color: var(--color-accent-text);
     background-color: var(--color-accent-text);

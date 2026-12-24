@@ -115,13 +115,13 @@ test('an administration page the host serves shows the same menu, whose links op
   const ofTheApp = await entries();
   const logs = menu.getByRole('link', { name: 'Logs', exact: true });
   await logs.scrollIntoViewIfNeeded();
-  const before = await logs.boundingBox();
+  const before = (await logs.boundingBox())?.y ?? 0;
 
   await logs.click();
   await expect(page.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
   await expect(logs).toHaveAttribute('aria-current', 'page');
   expect(await entries()).toEqual(ofTheApp);
-  await expect.poll(async () => Math.abs((await logs.boundingBox())!.y - before!.y)).toBeLessThan(3);
+  await expect.poll(async () => Math.abs(((await logs.boundingBox())?.y ?? Infinity) - before)).toBeLessThan(3);
 
   for (const name of ['Home', 'Incidents']) {
     await page.goto('/admin/logs');

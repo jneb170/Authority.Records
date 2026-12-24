@@ -266,10 +266,14 @@ All of it goes through the existing API and pages; the shell adds no authenticat
 - Header: agency, user and role, theme (light, dark, system) and density (comfortable,
   compact) controls, sign-out. Theme and density are this device's choice, else the user's default from the server,
   both kept in `localStorage` (they hold no record data; `Documents/specs/3.11-customization-layers.md`, "As built: PR 8").
-- Primary navigation (`<nav aria-label="Primary">`), the same entries and permissions as
-  `NavMenu.razor`. Entries without a React screen are plain links to the Blazor page
-  (full page load, same cookie); they move into the app as screens land. Collapses to a
+- Primary navigation (`<nav aria-label="Primary">`), declared once in
+  `web/src/layout/navigation.tsx`. Entries without a React screen are plain links to the page the host
+  still serves (full page load, same cookie); they move into the app as screens land. Collapses to a
   drawer on phone width.
+- The host draws the same menu and header around the pages it still serves (`NavMenu.razor`, `MainLayout.razor`), so
+  opening one does not look like leaving the app: the entries come from `Modules.Records.UI/Shared/menu.json` and the
+  colours from `wwwroot/css/tokens.css`, both written from `web/` by `npm run menu`, and `hostFrame.test.tsx` fails when
+  either is behind. Both menus keep where they were scrolled to in the same `sessionStorage` key.
 - A demo banner (`role="status"`) for demo users, as in Blazor.
 
 ## Shared components

@@ -1,10 +1,8 @@
-import { useRef } from 'react';
 import { render, screen } from '@testing-library/react';
 import { menuScrollKey, useKeptMenuScroll } from './menuScroll';
 
 function Menu() {
-  const menu = useRef<HTMLDivElement>(null);
-  useKeptMenuScroll(menu, true);
+  const menu = useKeptMenuScroll(true);
   return <div ref={menu} data-testid="menu" />;
 }
 

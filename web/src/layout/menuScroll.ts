@@ -1,12 +1,13 @@
 // Where the side menu was scrolled to, kept for the tab: a page still served by the host (Blazor) is a full page load, and the
 // menu would start again at its top each time one is opened or left. The host's menu keeps the same key
 // (Modules.Records.UI/wwwroot/js/menu.js), since the two menus are the same list at the same size.
-import { useLayoutEffect, type RefObject } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 export const menuScrollKey = 'ar.menuScroll';
 
-/** Puts the menu back where the last page left it, and keeps where this one leaves it. */
-export function useKeptMenuScroll(menu: RefObject<HTMLElement | null>, shown: boolean) {
+/** The ref of the menu's scroller: put back where the last page left it, and kept where this one leaves it. */
+export function useKeptMenuScroll(shown: boolean) {
+  const menu = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = menu.current;
     if (!shown || !el) return;
@@ -24,5 +25,6 @@ export function useKeptMenuScroll(menu: RefObject<HTMLElement | null>, shown: bo
     };
     window.addEventListener('pagehide', keep);
     return () => window.removeEventListener('pagehide', keep);
-  }, [menu, shown]);
+  }, [shown]);
+  return menu;
 }
