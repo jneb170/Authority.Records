@@ -76,7 +76,7 @@ it('says that court orders are not told of to a reader who is not told, on every
   expect(told.card).not.toHaveTextContent('court order');
   told.unmount();
   const { card } = await open([jail()], true);
-  expect(card).toHaveTextContent('A court order can hold an arrest back. Whether one does is not told here');
+  expect(card).toHaveTextContent('A court order can hold an arrest back without this saying so.');
 });
 
 it('shows nothing where no rule is for the arrest, and says so when it could not be read', async () => {

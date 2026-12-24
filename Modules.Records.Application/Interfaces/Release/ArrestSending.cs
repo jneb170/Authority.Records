@@ -61,9 +61,9 @@ public sealed record ArrestDestinationDto(
     Guid ConnectionId, string Party, string? Jail, ArrestSendingAnswer Answer, IReadOnlyList<ArrestSendingNeed> Needs, IReadOnlyList<InterfaceReasonDto> Reasons, bool Stopped);
 
 /// <summary>Where the agency's live rules send an arrest, and what stands in the way.</summary>
-/// <param name="Destinations">Empty where no rule is for it: no connection sends arrests, or the person was not taken to a jail.</param>
+/// <param name="Destinations">Empty where no rule is for it: no connection sends arrests, or the person was not taken to a jail. Empty also for an arrest that carries a court's mark, where the reader is not told of that order.</param>
 /// <param name="CourtOrdersLeftOut">
-/// The reader does not both carry court orders out and read the register, so they are not told that an order holds an arrest back. True for such a
+/// The reader does not both carry court orders out and read the register, so an order can hold an arrest back without this saying so. True for such a
 /// reader on every arrest, whether or not there is an order, so that it tells them nothing.
 /// </param>
 public sealed record ArrestSendingDto(IReadOnlyList<ArrestDestinationDto> Destinations, bool CourtOrdersLeftOut);
@@ -124,7 +124,9 @@ public sealed class GetArrestSendingHandler(
             .OrderBy(l => l.Connection.Name, StringComparer.OrdinalIgnoreCase).ThenBy(l => l.Connection.Id)
             .ToList();
         if (await InterfaceOutbound.DecideOnAsync(db, agencyId, settings, rules.Select(l => (l.Connector!, l.Rule)).ToList(), arrestId,
-                facts => InterfaceReleaseReading.AsToldTo(access, facts), cancellationToken) is not { } decided)
+                facts => InterfaceReleaseReading.AsToldTo(access, facts), cancellationToken) is not { } decided
+            // Nothing is said of an arrest that a court has marked, to whoever is not told of that order: neither why it is held back, nor that it goes.
+            || !InterfaceReleaseReading.MayBeToldOf(access, decided.Arrest.Facts))
             return [];
 
         var approval = NeededApproval(status, reviewStatus, settings);

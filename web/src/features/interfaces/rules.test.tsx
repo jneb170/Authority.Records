@@ -182,7 +182,7 @@ describe('the rule', () => {
     await open(theRules(draft, live));
     await userEvent.click(button('Put version 2 live'));
     const question = await screen.findByRole('alertdialog', { name: 'Put version 2 live?' });
-    expect(question).toHaveTextContent('An arrest saved before is sent only when it changes.');
+    expect(question).toHaveTextContent('An arrest saved earlier is sent only if it changes.');
     expect(question).toHaveTextContent('Version 1, which is live now, ends.');
     await userEvent.click(within(question).getByRole('button', { name: 'Put it live' }));
     expect(await screen.findByText(/^Version 2 is live\. From now on/)).toBeInTheDocument();
@@ -308,7 +308,7 @@ describe('the dry run', () => {
     });
     expect(screen.getByText('Restricted by your agency: 2')).toBeInTheDocument();
     expect(screen.getByText(/^7 arrests of these days are not for this rule/)).toBeInTheDocument();
-    expect(screen.getByText(/^Court orders are left out of this answer/)).toBeInTheDocument();
+    expect(screen.getByText(/^Some or all court orders are left out of this answer/)).toBeInTheDocument();
     expect(screen.getByText(/^1 more is counted and not listed/)).toBeInTheDocument();
     const table = screen.getByRole('grid', { name: /^Arrests the rule is for/ });
     expect(within(table).getByRole('row', { name: /A-2/ })).toHaveTextContent(/Held back.*Restricted by your agency/);
@@ -335,7 +335,7 @@ describe('the dry run', () => {
     await open(theRules(aRule()));
     await tryIt('2026-12-01', '2026-12-24');
     expect(await screen.findByText(/no arrest is one this rule is for\.$/)).toBeInTheDocument();
-    expect(screen.queryByText(/Court orders/)).toBeNull();
+    expect(screen.queryByText(/court orders/i)).toBeNull();
   });
 
   it('asks for at most 31 days, the last not before the first, before it asks the server', async () => {

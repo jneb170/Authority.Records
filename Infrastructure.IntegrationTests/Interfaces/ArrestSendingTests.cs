@@ -170,6 +170,42 @@ public sealed class ArrestSendingTests : InterfaceDeliveryHarness
         Assert.Equal((ArrestSendingAnswer.HeldBack, reason), (told.Answer, Assert.Single(told.Reasons).Reason));
     }
 
+    /// <summary>
+    /// A court's mark is on the arrest itself, so a reader of it sees the mark. That the arrest is held back for the order is still told only to who reads the
+    /// register (the owner's ruling), and it is never said to go.
+    /// </summary>
+    [Theory]
+    [InlineData(RecordRestrictions.Nondisclosed, InterfaceWithheldReason.UnderNondisclosure, true)]
+    [InlineData(RecordRestrictions.Sealed, InterfaceWithheldReason.SealedByOrder, true)]
+    [InlineData(RecordRestrictions.HeldForCourtOrder, InterfaceWithheldReason.HeldForCourtOrder, false)]
+    public async Task An_arrest_that_carries_a_courts_mark_is_said_to_be_held_back_only_to_who_reads_the_register(
+        RecordRestrictions mark, InterfaceWithheldReason reason, bool readingIsEnough)
+    {
+        await SendingAsync();
+        var arrestId = await ArrestAsync("AR-26-0716");
+        await SetMarksAsync(arrestId, mark);
+
+        // They open the arrest: only the register, or only carrying orders out, is not theirs.
+        ActWith(Permissions.Agency.Except([Permissions.CourtOrderRead]).ToHashSet());
+        ActAs(UserB, AgencyA);
+        var unread = await AskAsync(arrestId);
+        Assert.Empty(unread.Destinations);
+        Assert.True(unread.CourtOrdersLeftOut);
+
+        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
+        ActAs(UserB, AgencyA);
+        var reads = await Send(new GetArrestSendingQuery(arrestId));
+        if (readingIsEnough)
+            Assert.Equal([reason], Assert.Single(reads!.Destinations).Reasons.Select(r => r.Reason));
+        else
+            Assert.Null(reads);
+
+        AsCustodian();
+        var all = await AskAsync(arrestId);
+        Assert.False(all.CourtOrdersLeftOut);
+        Assert.Equal([reason], Assert.Single(all.Destinations).Reasons.Select(r => r.Reason));
+    }
+
     [Fact]
     public async Task An_arrest_the_reader_may_not_open_is_not_found()
     {

@@ -34,8 +34,12 @@
 }
 
 .slot {
-  font-size: var(--font-size-200);
-  font-weight: 600;
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+  color: var(--color-text-muted);
 }
 
 .plain {
@@ -45,11 +49,19 @@
 }
 
 .fields summary {
-  display: flex;
-  align-items: center;
-  min-height: var(--control-height);
   color: var(--color-accent-text);
   cursor: pointer;
+}
+
+/* The question before a change: a dialog's paragraphs have no space of their own. */
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.question p {
+  margin: 0;
 }
 
 .boxes {

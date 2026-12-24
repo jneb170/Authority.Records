@@ -184,7 +184,7 @@ public static class ArrestApiEndpoints
             .WithDescription("One entry for each connected system, such as a jail's, that a live rule sends arrests such as this one to: it Goes (and goes again when "
                 + "it changes), Waits for what needs lists, or is HeldBack for reasons. Empty when no rule is for it: nothing is connected, or the person was not "
                 + "taken to a jail. It states the rules, never what became of this arrest: whether it was sent, waits or failed is not told here. "
-                + "courtOrdersLeftOut is true for whoever is not told that a court order holds an arrest back, on every arrest. stopped: nothing goes to that "
+                + "courtOrdersLeftOut is true, on every arrest, for a reader to whom an order can hold one back without this saying so. stopped: nothing goes to that "
                 + "system now, whatever the record.");
         arrests.MapPut("/{id:guid}/tracking", SaveTrackingAsync).Produces<ArrestTrackingDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record the arrest's booking and state numbers (needs no lock, and changes no approval)")

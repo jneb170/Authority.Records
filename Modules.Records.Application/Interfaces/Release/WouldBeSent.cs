@@ -157,8 +157,8 @@ internal static class InterfaceReleaseReading
 
     /// <summary>
     /// The facts without what only the register says and the person may not learn. Leaving the record out instead would tell them: it
-    /// is in their own list of arrests, so its absence here would name it (3.3, D21). That a record is marked as under an order of
-    /// nondisclosure is no secret of the register's: whoever may see such a record is told so on it (3.3, D15).
+    /// is in their own list of arrests, so its absence here would name it (3.3, D21). A record that carries a court's mark is another matter
+    /// (<see cref="MayBeToldOf"/>, which is asked of what this leaves).
     /// </summary>
     public static InterfaceReleaseFacts AsToldTo(RecordAccess access, InterfaceReleaseFacts facts) => facts with
     {
@@ -166,9 +166,16 @@ internal static class InterfaceReleaseReading
         UnderNondisclosure = facts.UnderNondisclosure && (facts.MarkedNondisclosed || access.CanReadCourtOrders),
     };
 
-    /// <summary>Whether the person may be told, by a count or a number, that the record is there: a mark of a court hides it from their lists too.</summary>
+    /// <summary>
+    /// Whether the person may be told, by a count, a number or a line, what the decision makes of the record. One that carries a court's mark is left out for
+    /// whoever does not read the register, though they may open the record and see the mark on it (3.3, D15): no screen tells them that a named record was held
+    /// back for an order (the owner's ruling of 23 December 2026). That it is left out says no more than the mark does. The ledger keeps to the same
+    /// (<see cref="InterfaceLedgerReading.ShownTo"/>).
+    /// </summary>
     public static bool MayBeToldOf(RecordAccess access, InterfaceReleaseFacts facts) =>
-        (!facts.HeldForCourtOrder || CarriesOutOrders(access)) && !(facts.Sealed && access.SealedRecordsHidden) && !(facts.MarkedNondisclosed && HidesNondisclosed(access));
+        (!facts.HeldForCourtOrder || !LeavesOutCourtOrders(access))
+        && (!facts.Sealed || (access.CanReadCourtOrders && !access.SealedRecordsHidden))
+        && (!facts.MarkedNondisclosed || (access.CanReadCourtOrders && !HidesNondisclosed(access)));
 
     /// <summary>The agency keeps records marked as under nondisclosure to a permission the person does not hold (3.3, D15).</summary>
     public static bool HidesNondisclosed(RecordAccess access) => (access.HiddenWhateverTheirPart & (int)RecordRestrictions.Nondisclosed) != 0;

@@ -111,8 +111,9 @@ function Answer({ connection, run }: { connection: Connection; run: Run }) {
       )}
       {data.courtOrdersLeftOut && (
         <p className={shared.note}>
-          Court orders are left out of this answer, whether or not there are any: only who carries orders out and reads
-          their register is told of them. An order can hold back an arrest that is counted here as sent.
+          Some or all court orders are left out of this answer, whether or not there are any: only who carries orders
+          out and reads their register is told of every one. An order can hold back an arrest that is counted here as
+          sent.
         </p>
       )}
       {data.records.length > 0 && (
@@ -141,7 +142,7 @@ function totals(data: WouldBeSent): string {
   const days =
     data.from === data.to ? `On ${formatDate(data.from)}` : `From ${formatDate(data.from)} to ${formatDate(data.to)}`;
   if (data.sent + data.withheld === 0) return `${days}, no arrest is one this rule is for.`;
-  return `${days}, this rule would have sent ${arrests(data.sent)} and held back ${count(data.withheld)}.`;
+  return `${days}, this rule would have sent ${arrests(data.sent)} and held back ${data.withheld ? count(data.withheld) : 'none'}.`;
 }
 
 const columns: DataColumn<WouldBeSent['records'][number]>[] = [
@@ -158,5 +159,5 @@ const columns: DataColumn<WouldBeSent['records'][number]>[] = [
     width: 10,
   },
   { id: 'answer', header: 'What would happen', cell: (r) => (r.sent ? 'Sent' : 'Held back'), width: 9 },
-  { id: 'why', header: 'Why', cell: (r) => r.reasons.map((x) => x.label).join('; '), wraps: true, width: 18 },
+  { id: 'why', header: 'Why', cell: (r) => r.reasons.map((x) => x.label).join('; ') || '—', wraps: true, width: 18 },
 ];

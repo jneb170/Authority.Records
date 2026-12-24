@@ -88,7 +88,7 @@ function Why({ sending }: { sending: ArrestSendingAnswer }) {
       </p>
       <p>This says what the rules do with the arrest as it is now, not whether it has arrived.</p>
       {sending.courtOrdersLeftOut && (
-        <p>A court order can hold an arrest back. Whether one does is not told here, on any arrest.</p>
+        <p>A court order can hold an arrest back without this saying so. That is the same on every arrest.</p>
       )}
     </details>
   );

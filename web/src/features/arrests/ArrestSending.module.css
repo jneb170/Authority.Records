@@ -45,9 +45,7 @@
 }
 
 .why summary {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch-target, 1.5rem);
+  width: fit-content;
   font-weight: 600;
   cursor: pointer;
 }

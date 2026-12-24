@@ -480,8 +480,8 @@ function Question({
       body: (
         <>
           <p>
-            From then on each arrest it is for is sent to {other} once it is saved, and again when it changes. An arrest
-            saved before is sent only when it changes.
+            From then on, each arrest that fits the rule is sent to {other}, and sent again when it changes. An arrest
+            saved earlier is sent only if it changes.
           </p>
           {live && <p>Version {live.number}, which is live now, ends.</p>}
           {connection.status !== 'Live' && <p>{whileNotLive(connection)}</p>}
@@ -517,7 +517,7 @@ function Question({
       onCancel={onCancel}
       onConfirm={() => asking && void onConfirm(asking)}
     >
-      {q?.body}
+      <div className={styles.question}>{q?.body}</div>
     </ConfirmDialog>
   );
 }
