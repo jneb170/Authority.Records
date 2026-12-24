@@ -4,6 +4,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Calls;
+using Modules.Records.Application.Cases.Commands.AssessCaseSolvability;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Common.Queries.GetMyRecentWork;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
@@ -384,6 +387,39 @@ public sealed class CallDraftTests : SuggestionHarness
         await MakeDraftsAsync();
 
         Assert.True(Assert.Single(await ReportsAsync()).IsDeleted);
+
+        // Dispatch changes its mind twice, so a report is needed anew: a person decides, who had the first one deleted.
+        await ImportAsync(connection, Call("26-0001") with { Seq = "3", Dispo = "NR" });
+        await ImportAsync(connection, Call("26-0001") with { Seq = "4" });
+        await MakeDraftsAsync();
+        Assert.True(Assert.Single(await ReportsAsync()).IsDeleted);
+        Assert.Equal(InterfaceNoDraftReason.ReportMayExist,
+            Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting).NoDraftReason);
+
+        // Only who may see deleted reports is told of one.
+        As(Supervisor);
+        Assert.Equal(InterfaceNoDraftReason.ReportMayExist, Assert.Single((await QueueAsync()).Items).NoDraft);
+        ActWith(RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentDelete).ToHashSet(StringComparer.Ordinal));
+        Assert.Equal(InterfaceNoDraftReason.NotMade, Assert.Single((await QueueAsync()).Items).NoDraft);
+    }
+
+    [Fact]
+    public async Task On_the_case_of_a_draft_its_reporting_officer_is_who_wrote_the_report()
+    {
+        await ImportAsync(await OnAsync(), Call("26-0001"));
+        await MakeDraftsAsync();
+        var report = Assert.Single(await ReportsAsync()).Id;
+        As(Officer);
+        await WriteAsync(report);
+        var review = await SubmitAsync(report);
+        AsAdmin();
+        await Send(new ApproveIncidentReportCommand(report, review));
+        var caseId = await Send(new OpenCaseCommand(report));
+
+        As(Officer);
+        await Send(new AssessCaseSolvabilityCommand(caseId, [SolvabilityFactors.WitnessExists]));
+        AsAdmin();
+        Assert.Equal(Officer, (await Send(new GetCaseByIdQuery(caseId)))!.Solvability.ReportedByUserId);
     }
 
     [Fact]

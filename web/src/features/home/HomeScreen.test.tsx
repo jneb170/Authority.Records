@@ -847,7 +847,7 @@ describe('the home page', () => {
       recentWork = { drafts: [item('Incident', 'inc-1', { activity: 'FromCall' })], draftCount: 1, recent: [] };
       mount();
       const drafts = within(await section()).getByRole('grid', { name: 'My drafts' });
-      expect(within(drafts).getByText(/^Started for you from a dispatch call .*09:00/)).toBeInTheDocument();
+      expect(within(drafts).getByText(/^Started from a dispatch call .*09:00/)).toBeInTheDocument();
     });
 
     it('says how many drafts there are when it shows only the last ten', async () => {

@@ -13,6 +13,7 @@ using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Search.Sources;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.Interfaces.Suggestions;
@@ -272,7 +273,8 @@ internal static class SuggestionReading
 
     /// <summary>
     /// Of the calls the engine made no draft of because a report of them may exist, those of which the reader may see such a report: one
-    /// linked to the call, which who sees the call may read (D11), or one that has its number. A report they may not see is not hinted at.
+    /// linked to the call, which who sees the call may read (D11) unless it was deleted and they may not see deleted reports, or one that has
+    /// its number. A report they may not see is not hinted at.
     /// </summary>
     private static async Task<IReadOnlySet<Guid>> ReportShownAsync(
         IApplicationDbContext db, IReadOnlyList<(Guid Id, string Number, DateTime ReceivedUtc)> calls, CancellationToken cancellationToken)
@@ -280,7 +282,10 @@ internal static class SuggestionReading
         if (calls.Count == 0)
             return new HashSet<Guid>();
         var ids = calls.Select(c => c.Id).ToList();
-        var shown = (await db.CallIncidentLinks.AsNoTracking().Where(l => ids.Contains(l.CallId)).Select(l => l.CallId).Distinct().ToListAsync(cancellationToken))
+        var seesDeleted = db.Access.CanSeeDeletedOwner(RestrictableRecordTypes.Incident);
+        var shown = (await db.CallIncidentLinks.AsNoTracking()
+                .Where(l => ids.Contains(l.CallId) && (seesDeleted || db.Incidents.Any(i => i.Id == l.IncidentId)))
+                .Select(l => l.CallId).Distinct().ToListAsync(cancellationToken))
             .ToHashSet();
         if (!db.Access.CanReadIncidents)
             return shown;

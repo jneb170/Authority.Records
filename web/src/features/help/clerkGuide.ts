@@ -44,7 +44,7 @@ export const clerkGuide: Guide = {
       ],
       notes: [
         'Accepting a new report starts a draft linked to the call. The officer writes the rest.',
-        'Your agency may have these drafts started automatically, each for the first officer dispatch lists. A call that waits here then says why no draft was started.',
+        'Your agency may have these drafts started automatically, each for the first officer dispatch lists. When none could be started, the call waits here and says why.',
       ],
     },
     {
