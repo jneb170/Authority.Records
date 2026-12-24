@@ -6,7 +6,7 @@
 **Review:** up to three rounds: round 1 Opus 5.6 `xhigh`, one round not on Opus; one reads only who sees and does what
 **Size:** M, one PR
 **Depends on:** nothing unmerged
-**Collides with:** `web/src/features/incidents/IncidentScreen.tsx` and `StateBanners.tsx`: 4.13 PR 1 (#974) puts an approved review box below the header and PR 4 lays the page out for reading: build on `master` as it is that day; 1.17 PR 6a (#976): `SettingsCatalog.cs`, `CourtOrderStoreCatalog.cs`, the records snapshot and `v1.json`. The rest: the [index](README.md#post-mvp-items-11-12-14-and-17)
+**Collides with:** `web/src/features/incidents/IncidentScreen.tsx` and `StateBanners.tsx`: 4.13 PR 1 (#974, merged after this packet's base) put an approved review box below the header, and PR 4 lays the page out for reading: build on `master` as it is that day; 1.17 PR 6a (#976): `SettingsCatalog.cs`, `CourtOrderStoreCatalog.cs`, the records snapshot and `v1.json`. The rest: the [index](README.md#post-mvp-items-11-12-14-and-17)
 
 ## Scope
 Records' own check of an approved incident report, and sending it back to the officer, off until an agency turns it on.

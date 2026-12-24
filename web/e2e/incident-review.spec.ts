@@ -151,7 +151,7 @@ test('a reviewer approves a submitted report, which opens it', async ({ page, br
     const review = reviewer.getByRole('region', { name: /Supervisor review/ });
     await expect(review.getByRole('heading').first()).toContainText('Waiting for review');
     // The status beside the page's heading.
-    const status = reviewer.locator('[data-page-heading] + div');
+    const status = reviewer.locator('[data-page-heading] ~ div');
     await expect(status.getByText('Draft', { exact: true })).toBeVisible();
     // Beside Approve and Return, what the reviewer checks first (usability item 11): the draft holds what the agency
     // requires, and has no Group A offense for the NIBRS check.

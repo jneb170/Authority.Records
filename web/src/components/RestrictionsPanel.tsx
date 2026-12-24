@@ -145,7 +145,8 @@ function RestrictionsDialog({
 }
 
 type View =
-  | { name: 'overview' }
+  /** `back`: come back to from a form, so it is shown even where a record with no mark would open at its form. */
+  | { name: 'overview'; back?: boolean }
   | { name: 'mark'; choices: readonly string[] }
   | { name: 'list' }
   | { name: 'lift'; category: string };
@@ -182,8 +183,8 @@ function Restrictions({
       });
   }, [found, queryClient, record.type, record.id]);
 
-  const backToOverview = () => {
-    setView({ name: 'overview' });
+  const backToOverview = (back = true) => {
+    setView({ name: 'overview', back });
     focusWhenPresent(() => heading.current);
   };
   const show = (next: View) => {
@@ -195,7 +196,7 @@ function Restrictions({
   const readAgain = async (said: typeof notice) => {
     await queryClient.invalidateQueries({ queryKey: restrictionKeys.record(record.type, record.id) });
     setNotice(said);
-    backToOverview();
+    backToOverview(said !== undefined);
   };
   const form = {
     record,
@@ -298,8 +299,8 @@ function Restrictions({
   );
 
   // No mark, and this reader may put one on: the form is what they came for, one step sooner. Not once they have just
-  // lifted the last one, which is said first.
-  if (data.categories.length === 0 && data.canRestrict && !notice)
+  // lifted the last one, which is said first, nor when Back brought them here from that form.
+  if (data.categories.length === 0 && data.canRestrict && !view.back)
     return (
       <>
         {title(`Restrict this ${record.noun}`)}

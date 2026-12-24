@@ -41,6 +41,34 @@ export function linkRefusal(incident: Incident, noun: 'arrest' | 'citation'): st
   return undefined;
 }
 
+/** What starts an arrest or a citation from this report while its list is folded away; none where one cannot be added. */
+export function addLinkedRecord(
+  incident: Incident,
+  user: CurrentUser,
+  records: 'arrests' | 'citations',
+): { link: ReactNode } | undefined {
+  const arrest = records === 'arrests';
+  const mayWrite = hasPermission(user, arrest ? Permissions.arrestWrite : Permissions.citationWrite);
+  if (!mayWrite || incident.isDeleted || linkRefusal(incident, arrest ? 'arrest' : 'citation')) return undefined;
+  return { link: arrest ? <AddArrest incidentId={incident.id} /> : <AddCitation incidentId={incident.id} /> };
+}
+
+/** A new arrest from this report (/app/arrests/new?incident=, #311) starts with it as the primary incident and comes back. */
+const AddArrest = ({ incidentId }: { incidentId: string }) => (
+  <Link className={styles.secondaryLink} to="/arrests/new" search={{ incident: incidentId }}>
+    <Plus aria-hidden="true" />
+    Add arrest
+  </Link>
+);
+
+/** A new citation from this report (/app/citations/new?incident=) is linked to it, as the arrests' Add is. */
+const AddCitation = ({ incidentId }: { incidentId: string }) => (
+  <Link className={styles.secondaryLink} to="/citations/new" search={{ incident: incidentId }}>
+    <Plus aria-hidden="true" />
+    Add citation
+  </Link>
+);
+
 interface SectionProps {
   incident: Incident;
   user: CurrentUser;
@@ -155,14 +183,9 @@ export function IncidentArrestsSection({ incident, user, settings, headingId }: 
       refusal ? (
         <p className={styles.muted}>{refusal}</p>
       ) : (
-        // A new arrest from this report (/app/arrests/new?incident=, #311) starts with it as the primary incident
-        // and comes back here.
         <>
           <LinkedRecordsNote className={styles.muted} />
-          <Link className={styles.secondaryLink} to="/arrests/new" search={{ incident: incident.id }}>
-            <Plus aria-hidden="true" />
-            Add arrest
-          </Link>
+          <AddArrest incidentId={incident.id} />
         </>
       )
     ) : null;
@@ -230,14 +253,9 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
       refusal ? (
         <p className={styles.muted}>{refusal}</p>
       ) : (
-        // A new citation from this report (/app/citations/new?incident=) is linked to it, as the arrests' Add is
-        // (classic retirement A1: the classic create form is gone).
         <>
           <LinkedRecordsNote className={styles.muted} />
-          <Link className={styles.secondaryLink} to="/citations/new" search={{ incident: incident.id }}>
-            <Plus aria-hidden="true" />
-            Add citation
-          </Link>
+          <AddCitation incidentId={incident.id} />
         </>
       )
     ) : null;

@@ -23,6 +23,7 @@ const headings = sources
   .flatMap((s) => [
     ...(s.match(/<h2\b[^>]*>/g) ?? []).filter((tag) => tag.includes('tabIndex={-1}')),
     ...(s.match(/<(IncidentArrestsSection|IncidentCitationsSection)\b[^>]*>/g) ?? []),
+    ...(s.match(/<EmptyParts\b[^>]*>/g) ?? []),
     ...(s.match(/<HoldsCard\b[^>]*>/g) ?? []).filter((tag) => tag.includes('headingLevel="section"')),
   ])
   .flatMap((tag) => {
