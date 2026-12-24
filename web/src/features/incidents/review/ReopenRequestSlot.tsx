@@ -157,7 +157,11 @@ export function ReopenRequestSlot({ incident, zone, clock }: ReopenRequestSlotPr
 
   return (
     <section className={styles.review} aria-labelledby="incident-reopen-request-heading">
-      <h2 id="incident-reopen-request-heading" className={styles.reviewHeading}>
+      <h2
+        id="incident-reopen-request-heading"
+        tabIndex={-1}
+        className={`${styles.reviewHeading} ${styles.anchorTarget}`}
+      >
         Request to reopen
         {pending ? (
           <>
