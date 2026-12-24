@@ -1,0 +1,364 @@
+/* The roles screens (RolesScreen.tsx, RoleNewScreen.tsx, RoleScreen.tsx and its parts). Tokens only (web/src/theme/tokens.css). */
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-300);
+  color: var(--color-text-muted);
+}
+
+.breadcrumb li {
+  overflow-wrap: anywhere;
+}
+
+.breadcrumb li + li::before {
+  content: '/';
+  margin-right: var(--space-2);
+}
+
+.primaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.primaryLink:hover {
+  background: var(--color-accent-hover);
+}
+
+.primaryLink svg {
+  width: 1.125em;
+  height: 1.125em;
+}
+
+.note {
+  max-width: 60rem;
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.note p,
+.section .note,
+.form .note {
+  margin: 0;
+}
+
+.sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.section > h2 {
+  margin: 0;
+  font-size: var(--font-size-500);
+}
+
+/* The roles: a line each, its name, what it is for and its marks. */
+.rows {
+  max-width: 60rem;
+  margin: 0;
+  padding: 0;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+}
+
+.row + .row {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.who {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.who h3 {
+  margin: 0;
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.who p {
+  margin: 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--status-radius);
+  background: var(--color-info-subtle);
+  color: var(--color-info);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+}
+
+.badgeWarning {
+  background: var(--color-warning-subtle);
+  color: var(--color-warning);
+}
+
+.badgeNeutral {
+  background: var(--status-draft-bg);
+  color: var(--status-draft-fg);
+}
+
+/* The editor: the grants, and what they let somebody do beside them; one above the other where there is no room. */
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+@media (max-width: 64rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.panel h2 {
+  margin: 0;
+  font-size: var(--font-size-400);
+  font-weight: 600;
+}
+
+.panel h3 {
+  margin: 0;
+  font-size: var(--font-size-300);
+  font-weight: 600;
+}
+
+.panel p {
+  margin: 0;
+}
+
+.panel .note {
+  margin: 0;
+}
+
+.panelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* A module's permissions, closed until asked for: an agency's catalogue is long. */
+.module {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.module > summary {
+  padding: var(--space-2) 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.count {
+  margin-left: var(--space-2);
+  font-size: var(--font-size-200);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.permissions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0 0 var(--space-4);
+  border: 0;
+}
+
+.permission {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: var(--nav-indicator-width) solid transparent;
+}
+
+.changed {
+  border-left-color: var(--color-accent);
+}
+
+.scope {
+  max-width: 20rem;
+  margin-left: var(--space-5);
+}
+
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-left: var(--space-5);
+}
+
+.list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  overflow-wrap: anywhere;
+}
+
+.bullets {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.bullets li {
+  overflow-wrap: anywhere;
+}
+
+.reach {
+  display: block;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.caution {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  font-size: var(--font-size-200);
+  color: var(--color-warning);
+}
+
+.caution svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.125rem;
+}
+
+.pending {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.pending + .pending {
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* The save stays in view under a long list of permissions. */
+.saveBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.saveBar p {
+  flex: 1 1 12rem;
+  font-size: var(--font-size-200);
+}
+
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  max-width: 40rem;
+}
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.code {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-100);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.indented {
+  margin-left: var(--space-5);
+}
+
+.warning {
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-warning);
+  border-radius: var(--radius-md);
+  background: var(--color-warning-subtle);
+}

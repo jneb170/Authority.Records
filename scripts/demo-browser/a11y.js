@@ -266,6 +266,15 @@ const DEFAULT_PAGES = [
     // The question only: the crawl never confirms it.
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Switch off")'], waitFor: '[role="alertdialog"]', as: 'module switch-off question' },
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Who uses it")'], waitFor: '[role="dialog"]', as: 'module units dialog' },
+    // The roles (roadmap 1.3R PR 6): the list, a new one, a standard role as it is saved and with every module open and a change
+    // not saved, the questions a reset and a retirement ask (the crawl never confirms them), its name, and the demo's own role.
+    { route: '/app/admin/roles', admin: true, waitFor: 'a:has-text("Reserve officer")' },
+    { route: '/app/admin/roles/new', admin: true, waitFor: 'button:has-text("Make the role")' },
+    { route: '/app/admin/roles/Officer', admin: true, waitFor: 'section[aria-labelledby="role-preview"] li' },
+    { route: '/app/admin/roles/Officer', admin: true, clicks: ['button:text-is("Open all")', 'label:has-text("report.read")'], waitFor: 'text=not saved.', as: 'role with a change not saved' },
+    { route: '/app/admin/roles/Officer', admin: true, clicks: ['button:has-text("Retire")'], waitFor: '[role="alertdialog"]', as: 'role retirement question' },
+    { route: '/app/admin/roles/Officer', admin: true, clicks: ['button:has-text("Name and description")'], waitFor: '[role="dialog"]', as: 'role name dialog' },
+    { route: '/app/admin/roles', admin: true, clicks: ['a:has-text("Reserve officer")', 'button:has-text("Reset to the default")'], waitFor: '[role="alertdialog"]', as: 'role reset question' },
     // Settings by role (roadmap 3.11 PR 11): the values and the order of the roles, and the form for one role's.
     { route: '/app/admin/roles/settings', admin: true, waitFor: 'h2:has-text("Order of the roles")' },
     { route: '/app/admin/roles/settings', admin: true, clicks: ['button:has-text("Change"):has-text("Records clerk")'], waitFor: '[role="dialog"]', as: 'role setting dialog' },
