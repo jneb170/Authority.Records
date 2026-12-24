@@ -72,7 +72,7 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
             return preview;
         var changed = plan.Roles.Select(r => r.Role).ToHashSet(StringComparer.Ordinal);
         var rows = preview.Rows
-            .Select(r => r.Section == ConfigurationSections.Roles && changed.Contains(r.Key) && r.Kind != ImportRowKind.Refused
+            .Select(r => ImportAgencyConfigurationHandler.IsRoleChange(r) && changed.Contains(r.Key)
                 ? r with { Kind = ImportRowKind.Refused, Reason = refused }
                 : r)
             .ToList();

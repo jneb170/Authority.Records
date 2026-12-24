@@ -220,6 +220,29 @@ public sealed class CustomRoleTransferTests : IDisposable
     }
 
     [Fact]
+    public async Task A_role_left_alone_under_a_key_that_is_another_roles_here_says_nothing_of_that_role()
+    {
+        // The file's retired role has the key of this agency's own Day sergeant, which another role of the file is, by its name.
+        await StoreAsync(AgencyB, NightSergeant(AgencyB, Sergeant, "Day sergeant", [Permissions.IncidentRead]));
+        await AdminOfBAlsoHoldsAsync(Permissions.RestrictedJuvenile);
+        ActIn(AgencyB);
+        var file = await Send(new ExportAgencyConfigurationQuery()) with
+        {
+            Roles =
+            [
+                new ExportedRole(Sergeant, [Permissions.IncidentRead], "Old sergeant", Retired: true),
+                new ExportedRole(Volunteer, [Permissions.IncidentRead, Permissions.RestrictedJuvenile], "Day sergeant"),
+            ],
+            Sections = [ConfigurationSections.Roles],
+        };
+
+        var preview = await Send(new PreviewAgencyConfigurationImportQuery(file));
+
+        Assert.Equal("Retired in the file's agency, so it is not made here.", preview.Rows.Single(r => r.Title == "Old sergeant").Reason);
+        Assert.StartsWith("Importing it confirms restricted access", preview.Rows.Single(r => r.Title == "Day sergeant").Reason);
+    }
+
+    [Fact]
     public async Task What_unit_scope_taken_back_opens_is_judged_by_the_roles_the_file_leaves()
     {
         // The file gives a role internal records for its unit and takes unit scope back in the same import, so the role holds them
@@ -318,6 +341,30 @@ public sealed class CustomRoleTransferTests : IDisposable
         var stale = await Assert.ThrowsAsync<DomainException>(() => Send(new ImportAgencyConfigurationCommand(file, file.Sections, preview.BaseFingerprint)));
         Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
         Assert.Equal(Permissions.IncidentRead, Assert.Single(await RolesOfAsync(AgencyB)).Permissions);
+
+        // The role the file's now matches is renamed, then deleted, after a preview: each time the file would do something else.
+        async Task StaleAfterAsync(Action<AgencyRole> meanwhile)
+        {
+            var before = await Send(new PreviewAgencyConfigurationImportQuery(file));
+            Assert.Equal(ImportRowKind.Change, Assert.Single(before.Rows).Kind);
+            await using (var db = CreateDb())
+            {
+                meanwhile(await db.AgencyRoles.SingleAsync(r => r.RoleName == Volunteer));
+                await db.SaveChangesAsync();
+            }
+            Roles().Invalidate(AgencyB);
+            var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new ImportAgencyConfigurationCommand(file, file.Sections, before.BaseFingerprint)));
+            Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, refused.Code);
+        }
+        await StaleAfterAsync(r => r.Rename("Day sergeant", null));
+        await using (var db = CreateDb())
+        {
+            (await db.AgencyRoles.SingleAsync(r => r.RoleName == Volunteer)).Rename("Night sergeant", null);
+            await db.SaveChangesAsync();
+        }
+        Roles().Invalidate(AgencyB);
+        await StaleAfterAsync(r => r.SoftDelete(Guid.NewGuid()));
+        Assert.Equal(Permissions.IncidentRead, Assert.Single(await RolesOfAsync(AgencyB)).Permissions);
     }
 
     [Fact]
@@ -367,6 +414,26 @@ public sealed class CustomRoleTransferTests : IDisposable
         Assert.Contains("\"Patrol supervisor\" is not one of the agency's roles", old.Message);
         // No agency calls a role by Super's name.
         await Assert.ThrowsAsync<ValidationException>(() => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, RoleNames.DisplayName(RoleNames.Super))));
+    }
+
+    [Fact]
+    public async Task Who_may_prepare_public_outputs_names_an_active_role_of_the_agencys_own_that_holds_what_it_takes()
+    {
+        string[] prepares = [Permissions.IncidentRead, Permissions.ReportsPublic, Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive];
+        var retired = NightSergeant(AgencyB, Volunteer, "Old press officer", prepares);
+        retired.Retire(new DateTime(2026, 12, 10, 15, 0, 0, DateTimeKind.Utc));
+        await StoreAsync(AgencyB, retired, NightSergeant(AgencyB, name: "Press officer", grants: prepares), NightSergeant(AgencyB, "custom-reader000001", "Reader", [Permissions.IncidentRead]));
+        // Whoever changes this setting holds reports.public.
+        await AdminOfBAlsoHoldsAsync(prepares);
+        ActIn(AgencyB);
+        Task SetAsync(string value) => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.PublicOutputPreparerRoles, value));
+
+        await SetAsync("command staff, press officer");
+        Assert.Equal($"Command,{Sergeant}", await StoredAsync(AgencyB, ConfigurationKeys.PublicOutputPreparerRoles));
+
+        Assert.Contains("Old press officer is retired in this agency", (await Assert.ThrowsAsync<ValidationException>(() => SetAsync(Volunteer))).Message);
+        Assert.Contains("Reader does not hold", (await Assert.ThrowsAsync<ValidationException>(() => SetAsync("Reader"))).Message);
+        Assert.Equal($"Command,{Sergeant}", await StoredAsync(AgencyB, ConfigurationKeys.PublicOutputPreparerRoles));
     }
 
     [Fact]

@@ -862,18 +862,54 @@ public sealed class ConfigurationImportPlanTests
 
         Assert.True(preview.CanImport);
         Assert.Equal((ImportRowKind.Add, $"Supervisor,{made.Key}", "Patrol supervisor, Night sergeant"), (setting.Kind, setting.IncomingValue, setting.IncomingNames));
-        Assert.Contains("left out", setting.Reason);
+        // Which one, by what the file calls it, since the other role of its own is not left out.
+        Assert.Equal("Left out, as your agency has no such role: Old sergeant.", setting.Reason);
 
         // Without the roles, none of the file's own is a role here; what is left still applies.
         var settingsOnly = Row(ConfigurationImportPlan.Build(file, [ConfigurationSections.Settings], false, Target(Stored()), AgencyId, new DefaultRoles(),
             new User(RoleNames.Admin)), ConfigurationKeys.LockTakeoverRoles);
         Assert.Equal("Supervisor", settingsOnly.IncomingValue);
+        Assert.Equal("Left out, as your agency has no such role: Night sergeant, Old sergeant.", settingsOnly.Reason);
+        // A name no role could have is not repeated: the key is.
+        var crafted = Row(Plan(file with { Roles = [new ExportedRole(FileKey, [], "Supervisor\u200B", Retired: true)] }, Target(Stored())), ConfigurationKeys.LockTakeoverRoles);
+        Assert.Equal($"Left out, as your agency has no such role: {FileKey}, custom-abcdef123457.", crafted.Reason);
         // And one that edits no records is refused by the setting's rule, by its name.
         var reader = Row(Plan(file with { Roles = [new ExportedRole(FileKey, [Permissions.RecordsRead], "Night sergeant")] }, Target(Stored())),
             ConfigurationKeys.LockTakeoverRoles);
         Assert.Equal(ImportRowKind.Refused, reader.Kind);
         Assert.Contains("Night sergeant cannot edit records", reader.Reason);
     }
+
+    [Fact]
+    public void A_role_the_files_agency_retired_is_left_out_whatever_it_is_called()
+    {
+        // This agency calls its officers deputies, a name a new role could not have; nothing is made here, so nothing is refused.
+        var officer = AgencyRole.Create(Guid.NewGuid(), AgencyId, RoleNames.Officer);
+        officer.Rename("Deputy", null);
+        ImportRow RetiredThere(string name)
+        {
+            var preview = Plan(WithSections(roles: [new ExportedRole(FileKey, [Permissions.IncidentRead], name, Retired: true)]), With(officer));
+            Assert.True(preview.CanImport);
+            return Assert.Single(preview.Rows);
+        }
+
+        var row = RetiredThere("Deputy");
+        Assert.Equal((ImportRowKind.Skipped, FileKey, "Deputy", "Retired in the file's agency, so it is not made here."), (row.Kind, row.Key, row.Title, row.Reason));
+        Assert.Equal(FileKey, RetiredThere("Patrol officer\u200B").Title);
+    }
+
+    [Theory]
+    [InlineData("Night sergeant", "Night sergeant")]
+    [InlineData("Jail (nights) - K-9 & traffic/DWI", "Jail (nights) - K-9 & traffic/DWI")]
+    [InlineData("Récords clerk 2", "Récords clerk 2")]
+    [InlineData("Supervisor, Admin", "the role \"Supervisor, Admin\"")]
+    [InlineData("Supervisor; Admin", "the role \"Supervisor; Admin\"")]
+    [InlineData("Supervisor\u201A Admin", "the role \"Supervisor\u201A Admin\"")] // a low quotation mark, drawn as a comma
+    [InlineData("Supervisor\uFF0CAdmin", "the role \"Supervisor\uFF0CAdmin\"")] // a full-width comma
+    [InlineData("Supervisor\u02CF Admin", "the role \"Supervisor\u02CF Admin\"")] // a modifier letter
+    [InlineData("none", "the role \"none\"")]
+    public void A_name_is_quoted_in_a_list_unless_it_is_plainly_one_name(string name, string shown) =>
+        Assert.Equal(shown, NamedRoles.InAList(name));
 
     [Fact]
     public void The_fingerprint_follows_the_agencys_own_roles_and_the_names_of_all_of_them()

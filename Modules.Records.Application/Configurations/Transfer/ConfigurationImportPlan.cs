@@ -155,9 +155,10 @@ internal static partial class ConfigurationImportPlan
             // The settings whose loosening waits (roadmap 1.11, D27), one the file leaves out going back to its default.
             var delayed = SettingWaits.PlanTogether(
                 target, SettingWaits.Delayed.ToDictionary(d => d.Key, d => Incoming(d.Key) is { } v ? d.Canonical(v) : null, StringComparer.Ordinal), state);
+            var namesInFile = NamesInFile(document.Roles);
             foreach (var setting in fileSettings)
-                rows.Add(PlanIncoming(setting, target, layers, context, changeStateAndTimeZone, currentUser, delayed, convertedFrom.GetValueOrDefault(setting.Key),
-                    configuration.HoldsEvidence));
+                rows.Add(PlanIncoming(setting, target, layers, context, changeStateAndTimeZone, currentUser, delayed, namesInFile,
+                    convertedFrom.GetValueOrDefault(setting.Key), configuration.HoldsEvidence));
 
             // Stored but absent from the file: the file means none of the agency's own.
             foreach (var stored in target.StoredRows.OrderBy(s => s.Key, StringComparer.Ordinal))
@@ -303,7 +304,8 @@ internal static partial class ConfigurationImportPlan
     /// <param name="convertedFrom">The file's own setting this one was converted from (<see cref="Upgraded"/>), or null.</param>
     private static ImportRow PlanIncoming(
         ExportedSetting setting, AgencySettings target, AgencyLayers layers, SettingContext context, bool changeStateAndTimeZone, ICurrentUserContext? currentUser,
-        IReadOnlyDictionary<string, SettingWaits.Move> delayed, ExportedSetting? convertedFrom = null, bool holdsEvidence = false)
+        IReadOnlyDictionary<string, SettingWaits.Move> delayed, IReadOnlyDictionary<string, string> namesInFile,
+        ExportedSetting? convertedFrom = null, bool holdsEvidence = false)
     {
         var definition = SettingsCatalog.Find(setting.Key);
         var current = target.StoredRows.FirstOrDefault(s => s.Key == setting.Key)?.Value;
@@ -345,9 +347,12 @@ internal static partial class ConfigurationImportPlan
         string? leftOut = null;
         if (definition.Validate(setting.Value) is null)
         {
+            var missing = definition.NamesRoles
+                ? string.Join(", ", Roles.NamedRoles.NotHere(value, context.Roles, context.AgencyId).Select(k => namesInFile.GetValueOrDefault(k, k)))
+                : "";
             if (definition.PartUsableHere(value, context) is not { } part)
-                return Row(ImportRowKind.Skipped, value, "It names only roles the file's agency made for itself, which your agency doesn't have.");
-            leftOut = part == value ? null : "The roles the file's agency made for itself are left out: your agency doesn't have them.";
+                return Row(ImportRowKind.Skipped, value, $"It names only roles your agency doesn't have: {missing}.");
+            leftOut = part == value ? null : $"Left out, as your agency has no such role: {missing}.";
             value = part;
         }
         // The set command measures the stored form against the column; so does the import.

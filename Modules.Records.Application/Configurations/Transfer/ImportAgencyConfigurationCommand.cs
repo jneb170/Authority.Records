@@ -373,7 +373,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             Rows = plan.Rows.Select(r =>
                 IsScopeChange(r) && opened.Scope.Count > 0
                     ? Saying(r, "Importing it confirms restricted access: roles that hold these for a unit or division will hold them for the whole agency", opened.Scope)
-                : r.Section == ConfigurationSections.Roles && opened.Roles.TryGetValue(r.Key, out var given)
+                : IsRoleChange(r) && opened.Roles.TryGetValue(r.Key, out var given)
                     ? Saying(r, "Importing it confirms restricted access this role is given", given)
                 : r).ToList(),
         };
@@ -385,6 +385,13 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             return row with { Reason = row.Reason is null ? said : $"{said} {row.Reason}" };
         }
     }
+
+    /// <summary>
+    /// The row is one of the plan's role changes. The row of a role the import leaves alone may show the key it has in the file, which
+    /// can be the key of another role here.
+    /// </summary>
+    internal static bool IsRoleChange(ImportRow row)
+        => row.Section == ConfigurationSections.Roles && row.Kind is ImportRowKind.Add or ImportRowKind.Change or ImportRowKind.ResetToDefault;
 
     private static bool IsScopeChange(ImportRow row)
         => row.Section == ConfigurationSections.Settings && row.Key == ConfigurationKeys.OrganizationScope

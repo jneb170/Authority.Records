@@ -1,3 +1,4 @@
+using System.Globalization;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 
@@ -55,6 +56,10 @@ public static class NamedRoles
         return known.Count == parts.Count ? value : known.Count == 0 ? null : string.Join(",", known);
     }
 
+    /// <summary>The custom roles <paramref name="value"/> names that this agency does not have, which <see cref="KnownHere"/> leaves out.</summary>
+    internal static IReadOnlyList<string> NotHere(string value, IAgencyRolePermissions roles, Guid agencyId) =>
+        [.. Parts(value).Where(k => AgencyRoleNames.IsCustomKey(k) && !roles.HasRole(agencyId, k)).Distinct(StringComparer.Ordinal)];
+
     /// <summary>The agency's active roles to choose from (R12), each by key and labelled with its name.</summary>
     public static IReadOnlyList<SettingChoice> Choices(IAgencyRolePermissions roles, Guid agencyId) =>
         roles.ActiveRoles(agencyId).Select(key => new SettingChoice(key, InAList(roles.NameOf(agencyId, key)))).ToList();
@@ -65,13 +70,18 @@ public static class NamedRoles
 
     /// <summary>
     /// A role's name as it reads among others: put in quotes as one role's name where it could pass for several roles, for none
-    /// or for a key (<c>the role "Supervisor, Admin"</c>), so nobody approves a list that says less than it does. A name holds no
-    /// double quote (R4), so nothing in it can close them.
+    /// or for a key (<c>the role "Supervisor, Admin"</c>), so nobody approves a list that says less than it does. Any character but
+    /// the plain ones of a name counts, since many draw what looks like a comma. A name holds no double quote (R4), so nothing in it
+    /// can close them.
     /// </summary>
     public static string InAList(string name) =>
-        name.Contains(',') || name.Contains(';') || AgencyRoleNames.IsCustomKey(name)
-            || string.Equals(name, None, StringComparison.OrdinalIgnoreCase)
+        !name.All(IsPlain) || AgencyRoleNames.IsCustomKey(name) || string.Equals(name, None, StringComparison.OrdinalIgnoreCase)
             ? $"the role \"{name}\"" : name;
+
+    // Letters (not the modifier letters, some of which look like commas), digits, and the marks names are written with.
+    private static bool IsPlain(char c) => c is ' ' or '-' or '\'' or '.' or '&' or '/' or '(' or ')'
+        || char.GetUnicodeCategory(c) is UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter or UnicodeCategory.TitlecaseLetter
+            or UnicodeCategory.OtherLetter or UnicodeCategory.DecimalDigitNumber;
 
     /// <summary><paramref name="value"/> as people read it: each role by its name. What is no role of the agency reads as it is.</summary>
     public static string Shown(string value, IAgencyRolePermissions roles, Guid agencyId) =>

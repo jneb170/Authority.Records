@@ -132,15 +132,17 @@ internal static partial class ConfigurationImportPlan
 
         if (called.Length == 0)
             return Row(ImportRowKind.Refused, null, "The file doesn't name this role. A role an agency made for itself is brought over by its name.");
-        if (own is null && Roles.AgencyRoleNames.NameRefusal(called, key: null, target.RoleRows) is { } nameRefusal)
-            return Row(ImportRowKind.Refused, null, nameRefusal);
         // Never retired nor reinstated by a file (R17), whichever side retired it.
         if (own?.IsRetired == true)
             return Row(ImportRowKind.Skipped, null, RetiredRoleKept);
+        if (own is not null && role.Retired == true)
+            return Row(ImportRowKind.Skipped, null, "Retired in the file's agency. An import never retires a role, so yours is left as it is.");
+        // Not made here, so its name is held to nothing of this agency's; one that no role could have is not repeated.
         if (role.Retired == true)
-            return Row(ImportRowKind.Skipped, null, own is null
-                ? "Retired in the file's agency, so it is not made here."
-                : "Retired in the file's agency. An import never retires a role, so yours is left as it is.");
+            return Row(ImportRowKind.Skipped, null, "Retired in the file's agency, so it is not made here.")
+                with { Title = Roles.AgencyRoleNames.NameRefusal(called, key: null, []) is null ? called : fileKey };
+        if (own is null && Roles.AgencyRoleNames.NameRefusal(called, key: null, target.RoleRows) is { } nameRefusal)
+            return Row(ImportRowKind.Refused, null, nameRefusal);
         if (GrantsRefusal(key, name, role, out var chosen) is { } refusal)
             return Row(ImportRowKind.Refused, null, refusal);
         if (own is not null)
@@ -182,6 +184,12 @@ internal static partial class ConfigurationImportPlan
             .Select(r => (FileKey: r.Role.Trim(), Own: target.CustomRoleCalled(r.Name)))
             .Where(r => Roles.AgencyRoleNames.IsCustomKey(r.FileKey) && r.Own is not null)
             .ToDictionary(r => r.FileKey, r => r.Own!.RoleName, StringComparer.Ordinal);
+
+    /// <summary>What the file's agency calls each of its own roles, by the file's key, as the name reads among others; none that no role could have.</summary>
+    private static Dictionary<string, string> NamesInFile(IReadOnlyList<ExportedRole>? roles) =>
+        (roles ?? [])
+            .Where(r => Roles.AgencyRoleNames.IsCustomKey(r.Role.Trim()) && Roles.AgencyRoleNames.NameRefusal(r.Name, key: null, []) is null)
+            .ToDictionary(r => r.Role.Trim(), r => Roles.NamedRoles.InAList(r.Name!.Trim()), StringComparer.Ordinal);
 
     /// <summary>
     /// Why a role cannot hold what the file gives it, whoever imports it, or null with <paramref name="chosen"/>, its grants as stored:
