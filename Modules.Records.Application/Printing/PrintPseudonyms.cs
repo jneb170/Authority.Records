@@ -123,12 +123,21 @@ internal sealed class PrintPseudonyms
         var incidentsOfArrest = arrests.ToDictionary(a => a.Id, a => arrestLinks.Where(l => l.ArrestId == a.Id).Select(l => l.IncidentId)
             .Concat(a.PrimaryIncidentId is { } primary && withPseudonyms.Contains(primary) ? [primary] : []).Distinct().ToList());
 
-        // Everyone on the field contacts linked to the incidents or to those arrests (roadmap 1.17; IncidentsOfContactsAsync), with the
+        // The citations on the incidents.
+        var citationLinks = await db.IncidentCitationLinks.AsNoTracking()
+            .Where(l => withPseudonyms.Contains(l.IncidentId))
+            .Select(l => new { l.IncidentId, l.CitationId })
+            .ToListAsync(cancellationToken);
+        var linkedCitationIds = citationLinks.Select(l => l.CitationId).Distinct().ToList();
+        var incidentsOfCitation = citationLinks.ToLookup(l => l.CitationId, l => l.IncidentId);
+
+        // Everyone on the field contacts linked to the incidents or to those arrests and citations (roadmap 1.17; IncidentsOfContactsAsync), with the
         // copy each contact keeps, whatever the caller can see: a contact may still name a victim as its officer copied them, and anyone
         // else's name words there are kept out of the victim's single-word terms, as on the incident itself (below).
         var onContacts = await db.FieldContacts.AsNoTracking().ReadToDecide(access)
             .Where(c => c.Links.Any(l => (l.RecordType == InvolvementOwnerTypes.Incident && withPseudonyms.Contains(l.RecordId))
-                || (l.RecordType == InvolvementOwnerTypes.Arrest && arrestIds.Contains(l.RecordId))))
+                || (l.RecordType == InvolvementOwnerTypes.Arrest && arrestIds.Contains(l.RecordId))
+                || (l.RecordType == InvolvementOwnerTypes.Citation && linkedCitationIds.Contains(l.RecordId))))
             .Select(c => new
             {
                 Live = !c.IsDeleted,
@@ -145,25 +154,21 @@ internal sealed class PrintPseudonyms
                 }).ToList(),
             })
             .ToListAsync(cancellationToken);
-        // Each incident's people as it, or a contact linked to it or to an arrest on it, copied them.
+        // Each incident's people as it, or a contact linked to it or to an arrest or a citation on it, copied them.
         var copies = involvements
             .Select(x => new PersonCopy(x.OwnerId, x.NameId, x.Live, x.Last, x.First, x.Middle, x.Address, x.Phone, x.Born))
             .Concat(onContacts.SelectMany(c => c.Links.SelectMany(l => l.RecordType switch
                 {
                     InvolvementOwnerTypes.Incident => [l.RecordId],
                     InvolvementOwnerTypes.Arrest => incidentsOfArrest.GetValueOrDefault(l.RecordId, []),
-                    _ => (IReadOnlyList<Guid>)[],
+                    InvolvementOwnerTypes.Citation => incidentsOfCitation[l.RecordId],
+                    _ => (IEnumerable<Guid>)[],
                 }).Where(withPseudonyms.Contains).Distinct().SelectMany(incident => c.People
                 .Select(p => new PersonCopy(incident, p.NameId, c.Live, p.Last, p.First, p.Middle, p.Address, p.Phone, p.Born)))))
             .ToList();
 
         // The people on the incidents' linked arrests and citations, whatever the caller can see: a victim may be one of
         // them, and anyone else's name words are kept out of the victim's single-word terms (below).
-        var citationLinks = await db.IncidentCitationLinks.AsNoTracking()
-            .Where(l => withPseudonyms.Contains(l.IncidentId))
-            .Select(l => new { l.IncidentId, l.CitationId })
-            .ToListAsync(cancellationToken);
-        var linkedCitationIds = citationLinks.Select(l => l.CitationId).Distinct().ToList();
         var citations = await db.Citations.AsNoTracking().ReadToDecide(access)
             .Where(c => linkedCitationIds.Contains(c.Id))
             .Select(c => new { c.Id, c.DefendantNameId, c.IsDeleted })
@@ -406,9 +411,8 @@ internal sealed class PrintPseudonyms
     }
 
     /// <summary>
-    /// The incidents each field contact is shown under, whatever the caller can see: those it is linked to, and those of each arrest it is
-    /// linked to (<see cref="IncidentsOfArrestsAsync"/>; the owner's ruling of 23 December 2026), so one linked only to the arrest does not name
-    /// the victim the incident protects. Not those of a citation, whose own screen keeps the true name (the ruling of 6 December 2026).
+    /// The incidents each field contact is shown under, whatever the caller can see: those each of its links leads to
+    /// (<see cref="IncidentsOfLinksAsync"/>).
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, List<Guid>>> IncidentsOfContactsAsync(
         IApplicationDbContext db, IEnumerable<Guid> contactIds, CancellationToken cancellationToken)
@@ -421,14 +425,33 @@ internal sealed class PrintPseudonyms
         var links = await db.FieldContacts.AsNoTracking().ReadToDecide(db.Access)
             .Where(c => ids.Contains(c.Id))
             .SelectMany(c => c.Links, (c, l) => l)
-            .Where(l => l.RecordType == InvolvementOwnerTypes.Incident || l.RecordType == InvolvementOwnerTypes.Arrest)
             .Select(l => new { l.FieldContactId, l.RecordType, l.RecordId })
             .ToListAsync(cancellationToken);
-        var ofArrest = await IncidentsOfArrestsAsync(
-            db, links.Where(l => l.RecordType == InvolvementOwnerTypes.Arrest).Select(l => l.RecordId), cancellationToken);
+        var incidentsOf = await IncidentsOfLinksAsync(db, links.Select(l => (l.RecordType, l.RecordId)).ToList(), cancellationToken);
         foreach (var link in links)
-            result[link.FieldContactId].AddRange(link.RecordType == InvolvementOwnerTypes.Arrest ? ofArrest[link.RecordId] : [link.RecordId]);
+            result[link.FieldContactId].AddRange(incidentsOf(link.RecordType, link.RecordId));
         return result;
+    }
+
+    /// <summary>
+    /// The incidents each of a field contact's links leads to, whatever the caller can see: the incident itself, or those the arrest
+    /// (<see cref="IncidentsOfArrestsAsync"/>; the owner's ruling of 23 December 2026) or the citation (<see cref="IncidentsOfCitationsAsync"/>;
+    /// his ruling of 24 December) is on, so a contact linked only to that record does not name the victim the incident protects. The citation's
+    /// own screens keep the true name (the ruling of 6 December 2026).
+    /// </summary>
+    public static async Task<Func<string, Guid, IReadOnlyList<Guid>>> IncidentsOfLinksAsync(
+        IApplicationDbContext db, IReadOnlyCollection<(string RecordType, Guid RecordId)> links, CancellationToken cancellationToken)
+    {
+        IEnumerable<Guid> To(string recordType) => links.Where(l => l.RecordType == recordType).Select(l => l.RecordId);
+        var arrests = await IncidentsOfArrestsAsync(db, To(InvolvementOwnerTypes.Arrest), cancellationToken);
+        var citations = await IncidentsOfCitationsAsync(db, To(InvolvementOwnerTypes.Citation), cancellationToken);
+        return (recordType, recordId) => recordType switch
+        {
+            InvolvementOwnerTypes.Incident => [recordId],
+            InvolvementOwnerTypes.Arrest => arrests[recordId],
+            InvolvementOwnerTypes.Citation => citations[recordId],
+            _ => [],
+        };
     }
 
     /// <summary>The incidents each citation is linked to, whatever the caller can see, as <see cref="IncidentsOfArrestsAsync"/> reads them.</summary>
