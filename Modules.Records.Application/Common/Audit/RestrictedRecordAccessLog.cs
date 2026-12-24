@@ -43,7 +43,7 @@ public interface IRestrictedRecordAccessLog
 {
     /// <summary>
     /// The request showed these records to its user: writes one <see cref="Opened"/> row naming the restricted ones among
-    /// them, if any. Throws <see cref="AuditUnavailableException"/> when it cannot read the restrictions or write the row,
+    /// them, if any, and another for those that a court has sealed (3.3 D25). Throws <see cref="AuditUnavailableException"/> when it cannot read the restrictions or write the row,
     /// so the open fails.
     /// </summary>
     Task RecordOpenedAsync(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> opened, CancellationToken cancellationToken);
@@ -120,7 +120,6 @@ public sealed class RestrictedRecordAccessLog(
         if (!Applies(attempt, opened))
             return;
 
-        AuditAccessEntry? entry;
         try
         {
             // Not the request's token: a user who navigates away must not leave a shown record unrecorded.
@@ -128,19 +127,21 @@ public sealed class RestrictedRecordAccessLog(
             // Restrictions read for someone other than the request's actor cannot say what this open showed: fail closed.
             var found = await FindRestrictedAsync(attempt, opened, decidingAccess: null, timeout.Token)
                 ?? throw new InvalidOperationException("The signed-in user changed while the record was opened.");
-            entry = found.Count == 0 ? null : Entry(attempt, IRestrictedRecordAccessLog.Opened, AuditOutcomes.Succeeded, found);
-            if (entry is null)
-                return;
+            // The sealed ones on a row of their own: beside others, the row would tell whoever may know of those that a sealed one was there.
+            foreach (var records in found.GroupBy(r => r.Restrictions.HasFlag(RecordRestrictions.Sealed)).OrderBy(g => g.Key))
+            {
+                var entry = Entry(attempt, IRestrictedRecordAccessLog.Opened, AuditOutcomes.Succeeded, [.. records]);
 
-            // A Blazor page opens its record twice (prerender, then the circuit), as 1.4 coalesces a view (D18): one row per
-            // look. A print or an export is an act of the user's, each recorded, as its 1.4 row is.
-            var key = attempt.Kind == AuditKind.View ? CoalesceKey(entry) : null;
-            if (key is not null && coalescer.IsRecent(key))
-                return;
+                // A Blazor page opens its record twice (prerender, then the circuit), as 1.4 coalesces a view (D18): one row per
+                // look. A print or an export is an act of the user's, each recorded, as its 1.4 row is.
+                var key = attempt.Kind == AuditKind.View ? CoalesceKey(entry) : null;
+                if (key is not null && coalescer.IsRecent(key))
+                    continue;
 
-            await writer.WriteAsync(entry, timeout.Token);
-            if (key is not null)
-                coalescer.Remember(key);
+                await writer.WriteAsync(entry, timeout.Token);
+                if (key is not null)
+                    coalescer.Remember(key);
+            }
         }
         catch (Exception exception)
         {

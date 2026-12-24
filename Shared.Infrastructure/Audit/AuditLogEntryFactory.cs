@@ -1383,7 +1383,7 @@ internal static partial class AuditLogEntryFactory
             case NameNicknamesLoadedDomainEvent loaded:
                 return new AuditLogMetadata("Information", "Nickname", "Loaded",
                     $"Standard nickname list loaded: {loaded.Added} pairs added.");
-            // Merges carry ids, evidence codes and the reason; the message names no values.
+            // Merges carry ids and the reason, and the row does not keep the evidence codes (PayloadMask.Withheld); the message names no values.
             // The count is what the agency the row is written in may see: the names' own changes and its own records'
             // links; another agency's links are counted in that agency's own row (roadmap 1.3, D35).
             case NameMergedDomainEvent merged:

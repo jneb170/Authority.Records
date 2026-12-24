@@ -5,7 +5,8 @@ namespace Modules.Records.Domain.DomainEvents;
 /// <paramref name="SurvivorNameId"/>. Carries ids, the reviewer's reason, evidence catalogue codes
 /// and how many things moved; never field values. <paramref name="EntryCount"/> counts what the merging user's agency
 /// may see (roadmap 1.3, D35): the changes to the names themselves, and the links on that agency's own records; each
-/// other agency whose records' links moved gets its own <see cref="NameMergeLinksMovedDomainEvent"/>.
+/// other agency whose records' links moved gets its own <see cref="NameMergeLinksMovedDomainEvent"/>. The audit row leaves
+/// <paramref name="EvidenceCodes"/> out: they can tell of a detail learned from a sealed report (roadmap 1.20; 3.3 D18).
 /// </summary>
 public sealed record NameMergedDomainEvent(
     Guid MergeId,

@@ -1,5 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Mugshots.Commands.SetPrimaryMugshot;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
@@ -25,6 +27,7 @@ using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.Restrictions;
@@ -163,6 +166,99 @@ public sealed partial class SealedRecordTests
         await NothingToldAsync();
         AsCustodian();
         Assert.Equal(1, await PairsAsync(NameDuplicateStatuses.Closed));
+    }
+
+    /// <summary>
+    /// A merge moves the detail to the name that survives, and undoing it puts the detail back. The pairs it made stay on the queue under the
+    /// name it was on then, and none of them may tell what the detail was.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_pair_that_only_a_sealed_arrest_made_stays_the_custodians_when_a_merge_moves_the_detail(bool sealedFirst)
+    {
+        AsAuthor();
+        var person = await OnReportAsync(await CreateIncidentAsync(), "MARLOW", "DEXTER", "Witness");
+        var arrest = await ArrestOfAsync(person);
+        await Send(new SaveNameAliasCommand(person, null, null, "QUILLFEATHER", "DEX", null, InvolvementOwnerTypes.Arrest, arrest.Id));
+        await Send(new SaveNameAdditionalDateOfBirthCommand(person, null, YearsAgo(38), InvolvementOwnerTypes.Arrest, arrest.Id));
+        var byAlias = await CreateNameAsync("QUILLFEATHER", "DEX", YearsAgo(38));
+        var other = await CreateNameAsync("OSTRANDER", "VIOLA", YearsAgo(61));
+        if (sealedFirst)
+            await SealAsync(RestrictableRecordTypes.Arrest, arrest.Id);
+        await RunNameDuplicateScanAsync();
+
+        async Task<List<NameDuplicateCandidateDto>> PairsAsync()
+        {
+            var all = new List<NameDuplicateCandidateDto>();
+            foreach (var status in NameDuplicateStatuses.All)
+                all.AddRange((await Send(new GetNameDuplicateCandidatesQuery(status))).Items);
+            return [.. all.Where(p => p.First.NameId == byAlias || p.Second.NameId == byAlias)];
+        }
+        async Task ToldAsync(int custodian, params Guid[] names)
+        {
+            AsCustodian();
+            Assert.Equal(custodian, (await PairsAsync()).Count);
+            AsReader();
+            Assert.Empty(await PairsAsync());
+            foreach (var name in names)
+            {
+                var seen = await Send(new GetNameMergePreviewQuery(await NumberOfNameAsync(name), await NumberOfNameAsync(byAlias)));
+                Assert.True(seen is null || (seen.DuplicateCandidateId is null && seen.Evidence.Count == 0));
+            }
+        }
+
+        AsCustodian();
+        var merge = await Send(new MergeNamesCommand(other, person, [], "Same person"));
+        await SealAsync(RestrictableRecordTypes.Arrest, arrest.Id);
+        await ToldAsync(1, other);
+        // On the survivor it makes a pair of its own.
+        await RunNameDuplicateScanAsync();
+        await ToldAsync(2, other);
+
+        // Undone, the survivor has nothing left of it, and the pair it had made is closed by the next scan.
+        AsCustodian();
+        await Send(new UnmergeNameCommand(merge.MergeId, "Two people after all"));
+        await ToldAsync(2, person, other);
+        await RunNameDuplicateScanAsync();
+        await ToldAsync(2, person, other);
+
+        // Nor does whoever pressed the button hear of a pair more or less.
+        AsReader();
+        var again = await Send(new ScanNameDuplicatesCommand(FullScan: true));
+        Assert.Equal((0, 0), (again.PairsFound, again.PairsClosed));
+        await SealAsync(RestrictableRecordTypes.Arrest, arrest.Id, sealedNow: false);
+        Assert.Equal(1, (await Send(new GetNameDuplicateCandidatesQuery())).TotalCount);
+    }
+
+    /// <summary>The row that the merge leaves in the audit log says who, which names and why, and not on what the two were matched.</summary>
+    [Fact]
+    public async Task The_audit_row_of_a_merge_does_not_keep_what_the_names_were_matched_on()
+    {
+        AsAuthor();
+        var person = await OnReportAsync(await CreateIncidentAsync(), "MARLOW", "DEXTER", "Witness");
+        var arrest = await ArrestOfAsync(person);
+        await Send(new SaveNameAliasCommand(person, null, null, "QUILLFEATHER", "DEX", null, InvolvementOwnerTypes.Arrest, arrest.Id));
+        await Send(new SaveNameAdditionalDateOfBirthCommand(person, null, YearsAgo(38), InvolvementOwnerTypes.Arrest, arrest.Id));
+        var byAlias = await CreateNameAsync("QUILLFEATHER", "DEX", YearsAgo(38));
+        var stranger = await CreateNameAsync("OSTRANDER", "VIOLA", YearsAgo(61));
+        await RunNameDuplicateScanAsync();
+        AsCustodian();
+        var pair = Assert.Single((await Send(new GetNameDuplicateCandidatesQuery())).Items);
+        await Send(new MergeNamesCommand(person, byAlias, [], "Same person", pair.Id));
+        await Send(new MergeNamesCommand(person, stranger, [], "A second record"));
+
+        await using var db = CreateDb();
+        var codes = (await db.NameMerges.SingleAsync(m => m.RetiredNameId == byAlias)).EvidenceCodes;
+        Assert.NotEmpty(codes);
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.RecordType == AuditSubjects.Name && r.ActionType == "Merged").ToListAsync();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, r => Assert.DoesNotContain(codes.Split(','), code => $"{r.Message}{r.Payload}".Contains(code, StringComparison.Ordinal)));
+        string? Said(Guid retired) => System.Text.Json.Nodes.JsonNode.Parse(rows.Single(r => r.Payload.Contains(retired.ToString("D"), StringComparison.OrdinalIgnoreCase)).Payload)!
+            [nameof(NameMergedDomainEvent.EvidenceCodes)]?.GetValue<string>();
+        Assert.Equal((AuditCriteria.Provided, string.Empty), (Said(byAlias), Said(stranger) ?? string.Empty));
+        // Whoever may know still reads it in the name's history.
+        Assert.Contains(await Send(new GetNameMergesQuery(person)), m => m.Evidence.Count > 0);
     }
 
     /// <summary>What only the custodian is shown of a merge: how much moved. Whoever made it still finds the pair among the merged ones.</summary>
