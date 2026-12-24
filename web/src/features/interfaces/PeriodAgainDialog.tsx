@@ -1,10 +1,11 @@
 // "Send a period again" (roadmap 1G.0 PR 14): the arrests of some days, looked at again as they are now, when the other system lost what it
 // was sent or never had it. For who both carries court orders out and reads the register of them (the owner's ruling of 23 December 2026).
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
 import { CheckboxField, TextField } from '../../components/fields';
 import { FormDialog } from '../../components/FormDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { useFocusFirstInvalid } from '../../components/useFocusFirstInvalid';
 import type { Delivery } from './deliveries';
 import { sendAgainMostDays, sendPeriodAgain } from './ledger';
 import styles from './interfaces.module.css';
@@ -28,6 +29,8 @@ export function PeriodAgainDialog({
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
+  const form = useRef<HTMLFormElement>(null);
+  const focusFirstInvalid = useFocusFirstInvalid(form);
 
   const fromError = from === '' ? 'Enter the first day.' : undefined;
   const toError =
@@ -42,7 +45,11 @@ export function PeriodAgainDialog({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
-    if (busy || fromError || toError) return;
+    if (busy) return;
+    if (fromError || toError) {
+      focusFirstInvalid();
+      return;
+    }
     setBusy(true);
     setProblem(undefined);
     try {
@@ -56,7 +63,7 @@ export function PeriodAgainDialog({
 
   return (
     <FormDialog isOpen title="Send a period again" onCancel={() => !busy && onCancel()}>
-      <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
+      <form ref={form} onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         <p className={styles.note}>
           The arrests of these days go to {delivery.connectionName} as they are now. What may not leave is held back.
           One that a court sealed or that is held for an order is left out and never counted.

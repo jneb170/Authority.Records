@@ -22803,6 +22803,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "tellsOfCourtOrders": {
+            "type": "boolean"
+          },
           "totalCount": {
             "format": "int32",
             "type": "integer"
@@ -22813,7 +22816,8 @@
           "totalCount",
           "pageNumber",
           "pageSize",
-          "courtOrdersLeftOut"
+          "courtOrdersLeftOut",
+          "tellsOfCourtOrders"
         ],
         "type": "object"
       },

@@ -20,6 +20,7 @@ import {
   recordAgainText,
   sendRecordAgain,
   sentContentQuery,
+  whyNotSentAgain,
   type LedgerLine,
   type SentContent,
 } from './ledger';
@@ -31,6 +32,7 @@ export function LedgerDrawer({
   line,
   when,
   mayRead,
+  isRetired,
   courtOrdersLeftOut,
   onClose,
 }: {
@@ -39,6 +41,8 @@ export function LedgerDrawer({
   when: (utc: string) => string;
   /** They may read how the connections stand (interface.read), which says whether anything can be sent again. */
   mayRead: boolean;
+  /** The line's connection is retired. */
+  isRetired: boolean;
   courtOrdersLeftOut: boolean;
   onClose: () => void;
 }) {
@@ -78,7 +82,7 @@ export function LedgerDrawer({
                   tell them.
                 </p>
               )}
-              {maySendAgain && <SendAgain line={line} recordId={recordId} />}
+              {maySendAgain && <SendAgain line={line} recordId={recordId} isRetired={isRetired} />}
             </section>
 
             <section aria-labelledby="line-facts" className={styles.part}>
@@ -119,7 +123,7 @@ export function LedgerDrawer({
   );
 }
 
-function SendAgain({ line, recordId }: { line: LedgerLine; recordId: string }) {
+function SendAgain({ line, recordId, isRetired }: { line: LedgerLine; recordId: string; isRetired: boolean }) {
   const queryClient = useQueryClient();
   const stands = useQuery(deliveriesQuery(line.connectionId));
   const [asking, setAsking] = useState(false);
@@ -132,7 +136,7 @@ function SendAgain({ line, recordId }: { line: LedgerLine; recordId: string }) {
     ) : null;
   // A connection that no rule sends on is not among them, and nor is a retired one.
   const connection = stands.data.connections.find((d) => d.connectionId === line.connectionId);
-  const refusal = connection ? connection.sendAgainRefusal : 'No live rule sends records on this connection.';
+  const refusal = whyNotSentAgain(connection, isRetired);
 
   const send = async () => {
     setAsking(false);
@@ -155,7 +159,7 @@ function SendAgain({ line, recordId }: { line: LedgerLine; recordId: string }) {
       <div ref={outcome} tabIndex={-1} className={styles.notices}>
         {ended === 'sent' && (
           <StatusMessage kind="success" title={`${line.recordNumber} is sent again`}>
-            <p>{recordAgainText}</p>
+            <p>{recordAgainText(stands.data.allHeldUpSinceUtc !== null)}</p>
           </StatusMessage>
         )}
         {ended !== undefined && ended !== 'sent' && (

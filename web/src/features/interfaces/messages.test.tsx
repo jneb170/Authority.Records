@@ -857,6 +857,7 @@ it('leads who may be told of court orders to the records, and sends some days ag
   const send = within(dialog).getByRole('button', { name: 'Send again' });
   await userEvent.click(send);
   expect(dialog).toHaveTextContent('Enter the first day.');
+  await waitFor(() => expect(within(dialog).getByLabelText(/^From/)).toHaveFocus());
   fireEvent.change(within(dialog).getByLabelText(/^From/), { target: { value: '2026-11-01' } });
   fireEvent.change(within(dialog).getByLabelText(/^To/), { target: { value: '2026-12-02' } });
   expect(dialog).toHaveTextContent('Choose 31 days at most.');

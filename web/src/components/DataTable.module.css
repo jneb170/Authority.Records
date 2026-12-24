@@ -152,6 +152,8 @@
 
 /* One hatch across the row, in either layout, over the stripe. The last row's lower corners follow the wrapper's. */
 .wrapper .table .tr.hatched {
+  /* A browser's print leaves backgrounds out otherwise. */
+  print-color-adjust: exact;
   background: repeating-linear-gradient(
     135deg,
     var(--color-surface-sunken) 0 var(--space-2),

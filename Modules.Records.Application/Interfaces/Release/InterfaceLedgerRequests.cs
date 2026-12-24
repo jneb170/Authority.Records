@@ -67,8 +67,12 @@ public sealed record InterfaceLedgerEntryDto(
 /// or not there are any, so that it tells them nothing. A record that is not among the lines may have been held back, but may as well wait, have
 /// failed or be one no rule sends, and nothing tells such a reader which (PR 12b).
 /// </param>
+/// <param name="TellsOfCourtOrders">
+/// The reader reads the register, so a line, and a print of these, can name a record with a court order as the reason. It is not the opposite of
+/// <paramref name="CourtOrdersLeftOut"/>: who reads the register and carries no order out is told of some and not of others.
+/// </param>
 public sealed record InterfaceLedgerPageDto(
-    IReadOnlyList<InterfaceLedgerEntryDto> Items, int TotalCount, int PageNumber, int PageSize, bool CourtOrdersLeftOut) : IAuditSubjects
+    IReadOnlyList<InterfaceLedgerEntryDto> Items, int TotalCount, int PageNumber, int PageSize, bool CourtOrdersLeftOut, bool TellsOfCourtOrders) : IAuditSubjects
 {
     public IEnumerable<AuditSubject> GetAuditSubjects() => Items.SelectMany(i => i.GetAuditSubjects());
 }
@@ -139,7 +143,7 @@ public sealed class GetInterfaceLedgerPageHandler(IApplicationDbContext db, ITen
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
         return new InterfaceLedgerPageDto(
             await InterfaceLedgerReading.LinesAsync(db, currentUser, agencyId, settings, rows, cancellationToken),
-            total, page, request.PageSize, InterfaceReleaseReading.LeavesOutCourtOrders(db.Access));
+            total, page, request.PageSize, InterfaceReleaseReading.LeavesOutCourtOrders(db.Access), db.Access.CanReadCourtOrders);
     }
 }
 

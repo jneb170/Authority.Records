@@ -3,8 +3,8 @@
 // matters; a dispatch connection that cannot be tested until its set-up is done, with its agreement recorded; and (PR 7) one
 // whose fields and codes are matched from a sample, tested and put live; and (PR 11) a key made for a practice connection, which
 // a program calls in with until it is revoked; and (PR 13) a simulated jail given a signing secret and (PR 14) a rule for what
-// it is sent, which an arrest's page then tells, and an arrest it was sent, in the list of what was sent. A demo visitor holds interface.read alone (PR 10): they look and change
-// nothing. Each test makes its own connection and retires it, so a run leaves on only the ones the demo is seeded with.
+// it is sent, which an arrest's page then tells, and an arrest it was sent, in the list of what was sent. A demo visitor reads the interfaces and what was sent: they look
+// and change nothing. Each test makes its own connection and retires it, so a run leaves on only the ones the demo is seeded with.
 import { randomBytes } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';

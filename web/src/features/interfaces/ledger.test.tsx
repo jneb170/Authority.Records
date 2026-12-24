@@ -121,7 +121,10 @@ const failed: DeliveryRecord = {
 };
 
 let lines: LedgerLine[] = [];
+let status = 'Live';
 let leftOut = false;
+let tells = true;
+let deliveriesFail = false;
 let records: DeliveryRecord[] = [];
 let deliveries: Deliveries;
 const get = vi.fn();
@@ -143,11 +146,13 @@ vi.mock('../../api/client', async (original) => ({
           fields: [{ name: 'Name', value: 'GRAVES, DALE' }],
           lists: [{ name: 'Charges', items: [[{ name: 'Offense', value: 'THEFT' }]] }],
         });
-      if (path.endsWith('/interfaces/ledger')) return answer({ ...pageOf(lines), courtOrdersLeftOut: leftOut });
+      if (path.endsWith('/interfaces/ledger'))
+        return answer({ ...pageOf(lines), courtOrdersLeftOut: leftOut, tellsOfCourtOrders: tells });
       if (path.endsWith('/deliveries/records')) return answer(pageOf(records));
-      if (path.endsWith('/interfaces/deliveries')) return answer(deliveries);
-      if (path.endsWith('/connections/{id}')) return answer(connection);
-      return answer([connection]);
+      if (path.endsWith('/interfaces/deliveries'))
+        return deliveriesFail ? Promise.reject(new ApiProblem(500, { title: 'It broke.' })) : answer(deliveries);
+      if (path.endsWith('/connections/{id}')) return answer({ ...connection, status });
+      return answer([{ ...connection, status }]);
     },
     POST: async (path: string, init: { body?: unknown }) => ({ data: (await post(path, init.body)) as unknown }),
   },
@@ -193,6 +198,9 @@ beforeEach(() => {
   user = { userId: 'me', isDemoUser: false, permissions: custodian };
   lines = [line(), held];
   leftOut = false;
+  tells = true;
+  deliveriesFail = false;
+  status = 'Live';
   records = [failed];
   deliveries = {
     connections: [delivery()],
@@ -244,7 +252,7 @@ it('tells who may not know of court orders that lines are left out, with no line
   expect(
     await screen.findByText(/Lines about court orders are left out here, whether or not there are any/),
   ).toBeInTheDocument();
-  expect(screen.getByText('Nothing has been sent or held back yet.')).toBeInTheDocument();
+  expect(screen.getByText('Nothing that you may see has been sent or held back.')).toBeInTheDocument();
 });
 
 it('asks for what the address says, and for nothing while the last day is before the first', async () => {
@@ -367,9 +375,53 @@ it('lists the records that failed for a cause, with why, and sends one again', a
   });
   expect((await axe(container)).violations).toEqual([]);
   post.mockRejectedValueOnce(new ApiProblem(409, { title: 'The connection is paused.' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Send A-26-0003 again' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Send again: A-26-0003' }));
   await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Send again' }));
   expect(await screen.findByText(/Could not send it again/)).toBeInTheDocument();
+});
+
+it('warns before a print that can name an order, by what the server says and not by whether lines are left out', async () => {
+  // Who reads the register and carries no order out: some lines are left out, and one can still give an order as the reason.
+  leftOut = true;
+  const first = ledger();
+  await rowOf('A-26-0006');
+  await userEvent.click(screen.getByRole('button', { name: 'Print the list' }));
+  expect(await screen.findByRole('dialog', { name: 'Print the list' })).toHaveTextContent(
+    'Give it only to someone who',
+  );
+  first.unmount();
+
+  tells = false;
+  ledger();
+  await rowOf('A-26-0006');
+  await userEvent.click(screen.getByRole('button', { name: 'Print the list' }));
+  expect(await screen.findByRole('dialog', { name: 'Print the list' })).not.toHaveTextContent(/court order/);
+});
+
+it('says that a retired connection is why nothing is sent again, on a line and in the list', async () => {
+  status = 'Retired';
+  deliveries.connections = [];
+  const first = ledger({ item: line().id });
+  expect(await screen.findByText(/It cannot be sent again now. The connection is retired/)).toBeInTheDocument();
+  first.unmount();
+  notSent();
+  expect(await screen.findByText(/The connection is retired, so nothing is sent on it/)).toBeInTheDocument();
+});
+
+it('says that a record sent again waits while the check after a restore holds everything up', async () => {
+  deliveries.allHeldUpSinceUtc = '2026-12-21T15:00:00';
+  notSent();
+  await userEvent.click(await screen.findByRole('button', { name: 'Send again: A-26-0003' }));
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Send again' }));
+  expect(await screen.findByText(/Nothing is sent to any system now, until the check/)).toBeInTheDocument();
+});
+
+it('says when it could not see whether the records can be sent again, instead of only leaving the button out', async () => {
+  deliveriesFail = true;
+  notSent();
+  await rowOf('A-26-0003');
+  expect(await screen.findByText(/Could not see whether they can be sent again/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Send again/ })).toBeNull();
 });
 
 it('lists the records that wait with when each is tried, and sends none of them', async () => {

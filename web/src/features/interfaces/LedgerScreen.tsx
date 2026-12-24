@@ -225,7 +225,11 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
               rowKey={(l) => l.id}
               isHatched={(l) => l.outcome === 'Withheld'}
               isLoading={!list.data}
-              empty={isNarrowed ? 'Nothing that you may see is like that.' : 'Nothing has been sent or held back yet.'}
+              empty={
+                isNarrowed
+                  ? 'Nothing that you may see is like that.'
+                  : 'Nothing that you may see has been sent or held back.'
+              }
             />
             {list.data && list.data.totalCount > 0 && (
               <>
@@ -248,7 +252,7 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
         isOpen={printing}
         choices={choices}
         isNarrowed={isNarrowed}
-        tellsOfOrders={list.data?.courtOrdersLeftOut === false}
+        tellsOfOrders={list.data?.tellsOfCourtOrders !== false}
         total={list.isPlaceholderData ? undefined : list.data?.totalCount}
         onClose={() => setPrinting(false)}
       />
@@ -258,6 +262,7 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
           line={open}
           when={when}
           mayRead={mayRead}
+          isRetired={connections.data?.find((c) => c.id === open.connectionId)?.status === 'Retired'}
           courtOrdersLeftOut={list.data?.courtOrdersLeftOut !== false}
           onClose={() => {
             // The line it was opened from may have left the page: the focus has nowhere to go back to then.
@@ -291,7 +296,7 @@ function PrintDialog({
   isOpen: boolean;
   choices: LedgerChoices;
   isNarrowed: boolean;
-  /** The printing person is told of court orders, so the paper may name a record that one is about. */
+  /** The printing person reads the register of court orders, so the paper may give one as a reason. So it is said too while that is not known. */
   tellsOfOrders: boolean;
   total: number | undefined;
   onClose: () => void;
@@ -308,7 +313,7 @@ function PrintDialog({
         {tellsOfOrders && (
           <p className={shared.note}>
             <strong>It can name records that a court order seals, restricts or takes away.</strong> Give it only to
-            someone who may know of them. A copy printed by someone who may not know of court orders names none.
+            someone who may know of them.
           </p>
         )}
         <TextField

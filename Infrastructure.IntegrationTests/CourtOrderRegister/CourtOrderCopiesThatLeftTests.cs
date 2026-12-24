@@ -403,7 +403,7 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
 
         var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId));
         var copy = Assert.Single((await CopiesAsync(orderId)).Copies);
-        Assert.Equal((CourtOrders.PrintedCopy, "County auditor", (Guid?)UserA), (copy.Kind, copy.Recipient, copy.ByUserId));
+        Assert.Equal((CourtOrders.PrintedListCopy, "County auditor", (Guid?)UserA), (copy.Kind, copy.Recipient, copy.ByUserId));
         Assert.Equal([await LineOfAsync(orderId, r.ArrestId)], copy.LineIds);
 
         // A paper that names one record alone, which the trail keeps on the row itself.

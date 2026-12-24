@@ -163,6 +163,29 @@ public sealed class InterfaceLedgerPrintTests : InterfaceDeliveryHarness
         Assert.DoesNotContain(InterfaceLedgerDocument.TellsOfOrders, JsonSerializer.Serialize(paper.Sections.SelectMany(s => s.Blocks).OfType<ReportNote>()), StringComparison.Ordinal);
     }
 
+    /// <summary>One who reads the register and carries no order out is shown a line with the order as its reason, though the arrest carries no mark yet.</summary>
+    [Fact]
+    public async Task A_paper_of_who_only_reads_the_register_warns_of_the_orders_it_names()
+    {
+        var connection = await SendingAsync();
+        var arrest = await ArrestAsync("AR-26-0832");
+        await using (var db = CreateDb())
+        {
+            db.InterfaceLedgerEntries.Add(InterfaceLedgerEntry.Withheld(connection, new InterfaceLedgerDestination(CountyJail, null, InterfaceDestinationKind.Jail),
+                Booking.Key, 1, RestrictableRecordTypes.Arrest, arrest, 1, "TX-1", [InterfaceWithheldReason.UnderNondisclosure], Now));
+            await db.SaveChangesAsync();
+        }
+        ActWith(new HashSet<string> { Permissions.InterfaceAudit, Permissions.ArrestRead, Permissions.CourtOrderRead });
+
+        var paper = await Send(new PrintInterfaceLedgerCommand());
+
+        Assert.Equal(["Arrest AR-26-0832"], Column(paper, "Record"));
+        Assert.Contains(InterfaceLedgerDocument.TellsOfOrders, JsonSerializer.Serialize(paper.Sections.SelectMany(s => s.Blocks).OfType<ReportNote>()), StringComparison.Ordinal);
+        Assert.Contains("Not for release to the public.", paper.Header.Marking, StringComparison.Ordinal);
+        Assert.StartsWith("Some or all lines about court orders", Assert.Single(paper.NotIncluded), StringComparison.Ordinal);
+        Assert.Empty(paper.AlsoNames);
+    }
+
     [Fact]
     public async Task A_paper_that_names_the_arrest_of_somebody_who_turned_out_to_be_a_child_is_marked_so()
     {

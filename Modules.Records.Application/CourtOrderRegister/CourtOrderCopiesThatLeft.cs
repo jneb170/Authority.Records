@@ -342,7 +342,7 @@ internal static class CourtOrderCopies
             .Distinct().ToListAsync(cancellationToken);
         var records = listed.ToLookup(l => l.Request, l => l.RecordId);
         foreach (var o in outputs)
-            found.Add(o.Kind == RecordOutputs.Export ? CourtOrders.ExportedCopy : CourtOrders.PrintedCopy,
+            found.Add(o.Kind == RecordOutputs.Export ? CourtOrders.ExportedCopy : CourtOrders.PrintedListCopy,
                 o.Id, 0, records[o.Request].SelectMany(id => reach.LinesOf(id)), o.Recipient, o.AtUtc,
                 RecordOutputs.FormatLabel(o.Format), RecordOutputs.FormatNumber(o.Year, o.Number), o.ByUserId);
     }

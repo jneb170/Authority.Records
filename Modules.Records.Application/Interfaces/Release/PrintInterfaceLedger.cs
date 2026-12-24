@@ -80,7 +80,7 @@ public sealed class PrintInterfaceLedgerHandler(
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
         var sections = new InterfaceLedgerDocument(
-            request, connection?.Name, lines, tellsOfOrders: !InterfaceReleaseReading.LeavesOutCourtOrders(db.Access), printer).Sections();
+            request, connection?.Name, lines, tellsOfOrders: db.Access.CanReadCourtOrders, printer).Sections();
 
         var log = new RecordOutputLog(db, tenant, timeZones);
         var reservation = await log.ReserveAsync(cancellationToken);
@@ -88,7 +88,11 @@ public sealed class PrintInterfaceLedgerHandler(
         await db.SaveChangesAsync(cancellationToken);
 
         var shown = lines.Select(l => l.RecordId).OfType<Guid>().ToHashSet();
-        var restricted = await NondisclosureMarking.ForRecordsAsync(db, shown, cancellationToken);
+        // Also where only the register names the record: the line itself gives the order as the reason then.
+        var restricted = await NondisclosureMarking.ForRecordsAsync(db, shown, cancellationToken)
+            ?? (lines.Any(l => l.RecordId is not null && l.Reasons.Any(r => r.Reason == InterfaceWithheldReason.UnderNondisclosure))
+                ? $"{NondisclosureMarking.Restricted}. {NondisclosureMarking.NotForRelease}"
+                : null);
         // As the record is now too: one sent as an adult's may have turned out to be a child's.
         var ofAChild = lines.Any(TellsOfAChild) || await db.RestrictedRecords.AsNoTracking()
             .AnyAsync(r => shown.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Juvenile) != 0, cancellationToken);
@@ -120,7 +124,7 @@ public sealed class PrintInterfaceLedgerHandler(
 internal sealed class InterfaceLedgerDocument(
     IInterfaceLedgerFilter asked, string? connectionName, IReadOnlyList<InterfaceLedgerEntryDto> lines, bool tellsOfOrders, ReportPrinter printer)
 {
-    /// <summary>On every paper of who is told of court orders, whether or not one is on it: it may be printed for somebody who is not (D23).</summary>
+    /// <summary>On every paper of who reads the register of court orders, whether or not one is on it: it may be printed for somebody who may not know of them (D23).</summary>
     public const string TellsOfOrders = "This copy can name records that a court order seals, restricts or takes away, with that reason. Give it only to someone who may know of them.";
 
     /// <summary>What the messages carried, by the fields that left: most lines share a few sets, so each is written once and a line names it by its letter.</summary>

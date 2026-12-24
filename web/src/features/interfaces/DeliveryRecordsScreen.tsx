@@ -27,6 +27,7 @@ import {
   deliveryRecordsQuery,
   recordAgainText,
   sendRecordAgain,
+  whyNotSentAgain,
   type DeliveryRecord,
   type DeliveryRecordsParams,
 } from './ledger';
@@ -96,8 +97,9 @@ export function DeliveryRecordsScreen({
   if (connection.error) return <ProblemMessage error={connection.error} action="Could not load the connection" />;
   if (!connection.data) return <p role="status">Loading the connection…</p>;
   const sendAgain = stands.data?.connections.find((d) => d.connectionId === connectionId);
-  const refusal = sendAgain ? sendAgain.sendAgainRefusal : 'No live rule sends records on this connection.';
-  const maySend = hasPermission(user, Permissions.interfaceReplay) && stands.data !== undefined;
+  const refusal = whyNotSentAgain(sendAgain, connection.data.status === 'Retired');
+  const mayReplay = hasPermission(user, Permissions.interfaceReplay);
+  const maySend = mayReplay && stands.data !== undefined;
   const isNarrowed = params.cause !== undefined || params.reason !== undefined;
 
   const columns: DataColumn<DeliveryRecord>[] = [
@@ -146,7 +148,7 @@ export function DeliveryRecordsScreen({
               <Button
                 isPending={sending === r.recordId}
                 isDisabled={sending !== undefined && sending !== r.recordId}
-                aria-label={`Send ${r.recordNumber} again`}
+                aria-label={`Send again: ${r.recordNumber}`}
                 onPress={() => setAsking(r)}
               >
                 <RotateCcw aria-hidden="true" />
@@ -169,6 +171,9 @@ export function DeliveryRecordsScreen({
         meta="Which records could not be sent and wait for a person, and which wait to go by themselves"
       />
       {settingsError && <ProblemMessage error={settingsError} action="Could not load your agency's settings" />}
+      {mayReplay && stands.error && (
+        <ProblemMessage error={stands.error} action="Could not see whether they can be sent again" />
+      )}
       <div ref={outcome} tabIndex={-1} className={styles.notices}>
         {ended && 'error' in ended && (
           <ProblemMessage error={ended.error} action="Could not send it again" onDismiss={() => setEnded(undefined)} />
@@ -181,7 +186,7 @@ export function DeliveryRecordsScreen({
             dismissible
             onDismiss={() => setEnded(undefined)}
           >
-            <p>{recordAgainText}</p>
+            <p>{recordAgainText(stands.data?.allHeldUpSinceUtc != null)}</p>
           </StatusMessage>
         )}
       </div>
