@@ -25,7 +25,6 @@ public sealed class CourtOrderHiddenContactTests : FieldContactHarness
     private const string VictimName = "Alma Pseudovictim";
     private const string VictimPhone = "9725550144";
     private const string OtherName = "Jordan Sample";
-    private static readonly DateTime VictimBirth = new(1990, 5, 20);
 
     private static readonly IReadOnlySet<string> Clerk = new HashSet<string>(Permissions.Agency);
 
@@ -248,8 +247,8 @@ public sealed class CourtOrderHiddenContactTests : FieldContactHarness
     }
 
     /// <summary>
-    /// The search finds it by the victim's citation, and the contact's page does not name a linked record the reader cannot open: that it is on an order
-    /// about the victim would be the only place that says whose the vehicle is, or whom the pseudonym in a text stands for.
+    /// The search finds it by the victim's citation. To a reader who can't open that citation the contact's page doesn't name it, and an order about the victim
+    /// would alone say whose the vehicle is, or whom the pseudonym in a text stands for. The answer is the same for a reader who can, as here.
     /// </summary>
     [Theory]
     [InlineData("vehicle")]

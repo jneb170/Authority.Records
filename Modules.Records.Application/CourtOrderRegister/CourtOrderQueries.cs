@@ -123,7 +123,7 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 
 /// <param name="Authority">The law the order rests on: the kind's, or the one the clerk typed for a generic kind.</param>
 /// <param name="ScopeVersion">Sent back when confirming, so the confirmation names the scope that was read (D32).</param>
-/// <param name="SetAsides">The candidates set aside (D8); one the caller cannot open is counted, nothing of it shown.</param>
+/// <param name="SetAsides">The candidates set aside (D8); one not shown to the caller is counted, nothing of it shown.</param>
 /// <param name="UndecidedCandidates">
 /// While the scope waits for confirmation, or a close as no records or cannot identify waits for it: how many records
 /// the candidate search finds now that are neither in the scope nor set aside, those the caller cannot open included
@@ -225,7 +225,7 @@ public sealed record GetCourtOrderCandidatesQuery(Guid Id) : IRequest<CourtOrder
 /// register); those handled by hand the certificate lists as not covered.
 /// </param>
 /// <param name="UndecidedCount">Candidates and other records neither in the scope nor set aside, those not shown to the caller included: the scope cannot be declared complete, nor the order closed as no records or cannot identify, while it is above nought.</param>
-/// <param name="HiddenCount">Candidates and other records not shown to the caller: they cannot open them, or a victim's name on them is kept from them. They need someone who can see both.</param>
+/// <param name="HiddenCount">Candidates and other records not shown to the caller: they cannot open the record or read name records, or something of a protected victim on it is kept from them. They need someone it is shown to.</param>
 /// <param name="HiddenUndecidedCount">Of those, the ones still undecided.</param>
 public sealed record CourtOrderCandidatesDto(
     Guid OrderId,
