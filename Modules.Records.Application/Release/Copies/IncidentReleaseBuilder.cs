@@ -79,17 +79,33 @@ public sealed record ReleaseElement(
     /// any that the caller can read does: "Garcia" in "John Garcia", who was arrested. <see cref="MandatorySpans"/> withholds it; <see cref="On"/>
     /// leaves it where the copy gives the name.
     /// </summary>
-    internal IReadOnlyList<(ReleaseSpan Span, IReadOnlyList<string> GivenBy)> InOthersNames { get; init; } = [];
+    internal IReadOnlyList<(ReleaseSpan Span, IReadOnlyList<(ReleaseWholeName Name, IReadOnlyList<string> GivenBy)> Names)> InOthersNames { get; init; } = [];
 
     /// <summary>
     /// The element on a copy that includes the elements <paramref name="includes"/> says. "John [A.B.]" beside the arrest of John Garcia would tell the
     /// requester that A.B. is a Garcia, so there his name stays whole. On a copy that does not name him (basic information of a suspect who was not
     /// arrested; a name the clerk withheld) it is the surname that would tell: beside "Mr. [Withheld]", "John Garcia" would say what was withheld.
+    /// So it would where the clerk withholds a part of that name, or the word next to it: "[Withheld] Garcia".
     /// </summary>
-    internal ReleaseElement On(Func<string, bool> includes) => InOthersNames.Count == 0 ? this : this with
+    internal ReleaseElement On(Func<string, bool> includes, IReadOnlyList<ReleaseClerkSpan> clerkSpans)
     {
-        MandatorySpans = ReleaseSpanFinder.Merge(AlwaysWithheld.Concat(InOthersNames.Where(name => !name.GivenBy.Any(includes)).Select(name => name.Span))),
-    };
+        if (InOthersNames.Count == 0 || Value is not { } text)
+            return this;
+        bool IsWhole(ReleaseWholeName name)
+        {
+            var (start, end) = (name.Start, name.End);
+            while (start > 0 && char.IsWhiteSpace(text[start - 1]))
+                start--;
+            while (end < text.Length && char.IsWhiteSpace(text[end]))
+                end++;
+            return !clerkSpans.Any(s => s.Start <= end && start <= s.Start + s.Length);
+        }
+        return this with
+        {
+            MandatorySpans = ReleaseSpanFinder.Merge(AlwaysWithheld.Concat(InOthersNames
+                .Where(find => !find.Names.Any(name => name.GivenBy.Any(includes) && IsWhole(name.Name))).Select(find => find.Span))),
+        };
+    }
 
     /// <summary>The incident's own street and city, given as text because of a number in it: screens still show it whole (roadmap 1.27).</summary>
     internal bool IsIncidentStreet { get; init; }
@@ -145,7 +161,8 @@ public sealed record ReleaseBuild(
         var facts = elements.ToDictionary(e => e.Key, e => e.Facts);
         var included = copy.Decisions.Where(d => d.IsIncluded && facts.TryGetValue(d.ElementKey, out var f) && !copy.InclusionLapsed(d, f))
             .Select(d => d.ElementKey).ToHashSet(StringComparer.Ordinal);
-        return elements.Select(e => e.On(included.Contains)).ToList();
+        var clerkSpans = copy.Decisions.ToDictionary(d => d.ElementKey, d => d.ClerkSpans());
+        return elements.Select(e => e.On(included.Contains, clerkSpans.GetValueOrDefault(e.Key, []))).ToList();
     }
 
     public IReadOnlyDictionary<string, ReleaseElementFacts> FactsFor(string kind) => For(kind).ToDictionary(e => e.Key, e => e.Facts);
@@ -308,8 +325,8 @@ public sealed class IncidentReleaseBuilder(
         var givenNames = elements.Where(e => e is { IsFreeText: false, Value: not null }
                 && (e.Key == "incident.officer" || e.Key.EndsWith(".name", StringComparison.Ordinal) || e.Key.EndsWith(".person", StringComparison.Ordinal)))
             .Select(e => (e.Key, Words: PrintPseudonyms.Words(e.Value).ToHashSet(StringComparer.Ordinal))).ToList();
-        IReadOnlyList<string> GivenBy(IReadOnlyList<string> names) => givenNames
-            .Where(given => names.Any(name => PrintPseudonyms.Words(name).All(w => given.Words.Contains(w) || (w.Length == 1 && given.Words.Any(g => g[0] == w[0])))))
+        IReadOnlyList<string> GivenBy(string name) => givenNames
+            .Where(given => PrintPseudonyms.Words(name).All(w => given.Words.Contains(w) || (w.Length == 1 && given.Words.Any(g => g[0] == w[0]))))
             .Select(given => given.Key).ToList();
         var finished = elements.Select(e => e.IsFreeText && e.Value is { } text ? WithSpans(e, text, p.State, protections, GivenBy) : e)
             .Select(e => e with { Fingerprint = FingerprintOf(e) })
@@ -333,19 +350,21 @@ public sealed class IncidentReleaseBuilder(
     /// The text with what the system withholds of it. In its plain stretches (<see cref="ReleaseElement.PlainStretches"/>) no word that is only part of
     /// a name; and where a text has any, whole names are looked for between its commas, since "205 S Carroll, Denton, TX" does not name Carroll Denton.
     /// </summary>
-    /// <param name="givenBy">The elements that give one of the names.</param>
+    /// <param name="givenBy">The elements that give a name.</param>
     private static ReleaseElement WithSpans(ReleaseElement element, string text, StateProfile state, ReleaseProtections protections,
-        Func<IReadOnlyList<string>, IReadOnlyList<string>> givenBy)
+        Func<string, IReadOnlyList<string>> givenBy)
     {
         var plain = element.PlainStretches;
-        var names = ReleaseSpanFinder.FindNames(text, state, plain.Count == 0 ? protections.Names : protections.NameWords, protections.NamesOfOthers);
+        ReleaseNameFinds Find(string part, IEnumerable<ProtectedTerm> terms) =>
+            ReleaseSpanFinder.FindNames(part, state, terms, protections.NamesOfOthers, protections.IsProtectedWord);
+        var names = Find(text, plain.Count == 0 ? protections.Names : protections.NameWords);
         if (plain.Count > 0)
         {
             names = names.Where(span => !plain.Any(p => p.Start <= span.Start && span.End <= p.End));
             var at = 0;
             foreach (var part in text.Split(','))
             {
-                names = names.With(ReleaseSpanFinder.FindNames(part, state, protections.WholeNames, protections.NamesOfOthers).Where(_ => true, by: at));
+                names = names.With(Find(part, protections.WholeNames).Where(_ => true, by: at));
                 at += part.Length + 1;
             }
         }
@@ -355,7 +374,8 @@ public sealed class IncidentReleaseBuilder(
         {
             MandatorySpans = ReleaseSpanFinder.Merge(always.Concat(names.InOthersNames.Select(find => find.Span))),
             AlwaysWithheld = always,
-            InOthersNames = names.InOthersNames.Select(find => (find.Span, givenBy(find.Names))).ToList(),
+            InOthersNames = names.InOthersNames.Select(find => (find.Span,
+                (IReadOnlyList<(ReleaseWholeName, IReadOnlyList<string>)>)find.Names.Select(name => (name, givenBy(name.Name))).ToList())).ToList(),
         };
     }
 
@@ -701,6 +721,9 @@ internal sealed class ReleaseProtections
         var words = Printing.PrintPseudonyms.Words(name).ToList();
         return words.Any(_protectedWords.Contains) && words.Any(w => w.Length > 1 && !_protectedWords.Contains(w) && !_protectedInitials.Contains(w[0]));
     }).ToList();
+
+    /// <summary>A word that the name of somebody protected has in it, however it is joined to another there.</summary>
+    public bool IsProtectedWord(string word) => Printing.PrintPseudonyms.Words(word).Any(_protectedWords.Contains);
 
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];

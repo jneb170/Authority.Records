@@ -40,7 +40,7 @@ public sealed partial class ReleaseCopyFlowTests
     private static string Printed(ReleaseCopyElementDto element)
     {
         var spans = element.MandatorySpans.Select(s => new ReleaseSpan(s.Start, s.Length, s.ReasonCode, s.Replacement, Mandatory: true)).ToList();
-        var text = ReleaseSpanFinder.Apply(element.Value!, spans, _ => "?").Replace("[Withheld: ?]", "[?]", StringComparison.Ordinal);
+        var text = ReleaseSpanFinder.Apply(element.Value!, ReleaseSpanFinder.Merge(spans), _ => "?").Replace("[Withheld: ?]", "[?]", StringComparison.Ordinal);
         return element.Key.StartsWith("narrative.", StringComparison.Ordinal) ? text[(text.IndexOf('\n', text.IndexOf('\n') + 1) + 1)..].Trim() : text;
     }
 
@@ -215,6 +215,47 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.Equal(printed, await PrintedNarrativeAsync(copyId));
     }
 
+    /// <summary>
+    /// What reads as somebody else's whole name can be the end or the beginning of the victim's, with a middle name or a second surname that is not on
+    /// file: a son with his father's name, a mother with her daughter's.
+    /// </summary>
+    [Theory]
+    [InlineData("Garcia, Luis", "Garcia, John", "John Garcia struck his son, Luis John Garcia, twice.", "John Garcia struck his son, [A.B.] John [?], twice.")]
+    [InlineData("Garcia, Maria", "Garcia, Elena", "Elena Garcia called her mother, Maria Elena Garcia, twice.", "Elena Garcia called her mother, [A.B.] Elena [?], twice.")]
+    [InlineData("Lopez, Maria", "Garcia, Maria", "Maria Garcia met Maria Garcia Lopez there.", "Maria Garcia met [?] Garcia [A.B.] there.")]
+    public async Task A_name_that_is_part_of_the_victims_longer_one_does_not_stay(string victim, string other, string text, string printed)
+    {
+        static (string, string) Name(string name) => (name.Split(", ")[0], name.Split(", ")[1]);
+        var report = await SharedAsync(Name(victim), Name(other), text);
+        var copyId = await CopyAsync(report);
+
+        await DecideNameAsync(copyId, $"person.{report.People[1]}.name", include: true);
+
+        Assert.Equal(printed, await PrintedNarrativeAsync(copyId));
+    }
+
+    /// <summary>A preparer who marks the "John" that was left of "John [Withheld]", or a nickname in front of it, must not leave the surname alone on the copy.</summary>
+    [Theory]
+    [InlineData("John", "Little [?] [?] struck [A.B.] twice. John Garcia ran.")]
+    [InlineData("Little", "[?] John [?] struck [A.B.] twice. John Garcia ran.")]
+    [InlineData("struck", "Little John [?] [?] [A.B.] twice. John Garcia ran.")]
+    [InlineData("twice", "Little John Garcia struck [A.B.] [?]. John Garcia ran.")]
+    public async Task A_name_the_preparer_withholds_a_part_of_does_not_stay(string marked, string printed)
+    {
+        var report = await SharedAsync(("Garcia", "Maria"), ("Garcia", "John"), "Little John Garcia struck Maria Garcia twice. John Garcia ran.");
+        var copyId = await CopyAsync(report);
+        var narrative = Assert.Single(Of(await WorkbenchAsync(copyId), "narrative."));
+        var span = new ReleaseSpanInput(narrative.Value!.IndexOf(marked, StringComparison.Ordinal), marked.Length, ReleaseReasons.Privacy);
+
+        await DecideAsync(copyId, [Include(narrative.Key, reviewed: true) with { Spans = [span] }, Include($"person.{report.People[1]}.name")]);
+
+        narrative = Element(await WorkbenchAsync(copyId), narrative.Key);
+        Assert.Equal(printed, Printed(narrative with
+        {
+            MandatorySpans = [.. narrative.MandatorySpans, .. narrative.ClerkSpans.Select(s => new ReleaseMandatorySpanDto(s.Start, s.Length, s.ReasonCode, null))],
+        }));
+    }
+
     /// <summary>Somebody who can be the person of a held record is not named in a text, though the report lists them and the copy gives that entry.</summary>
     [Fact]
     public async Task Somebody_who_can_be_the_person_of_a_held_arrest_is_not_named()
@@ -247,5 +288,26 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.Equal(ReleaseCopies.Included, narrative.Decision);
         Assert.DoesNotContain(narrative.MandatorySpans, s => narrative.Value!.Substring(s.Start, s.Length) == "Garcia" && s.Start < 60);
         Assert.Contains("John Garcia struck [A.B.] twice.", Printed(narrative));
+    }
+
+    /// <summary>
+    /// The screens mask the surname in "John E. Garcia" of John Edward Garcia, which the copy can keep once somebody who reads arrests includes the
+    /// name of the person arrested: a preparer who does not read them may not include the text.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_masked_name_that_the_copy_could_still_give_is_not_included_by_a_preparer_who_may_not_see_it(bool readsArrests)
+    {
+        var report = await SharedAsync(("Garcia", "Maria"), ("Reyes", "Ana"), "John E. Garcia ran.");
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-REL42", "Garcia", "John");
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.FirstName == "John").ExecuteUpdateAsync(s => s.SetProperty(n => n.MiddleName, "Edward"));
+        var copyId = await CopyAsync(report);
+        var narrative = Assert.Single(Of(await WorkbenchAsync(copyId), "narrative.")).Key;
+        Assert.Contains((await WorkbenchAsync(copyId)).Sections.SelectMany(s => s.Elements), e => e.Key == $"arrest.{arrestId}.person");
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsPseudonym, .. readsArrests ? Array.Empty<string>() : [Permissions.ArrestRead]])));
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => DecideAsync(copyId, [Include(narrative, reviewed: true)]));
     }
 }

@@ -665,8 +665,8 @@ internal sealed class WorkbenchScreen
             return false;
         if (!e.IsFreeText)
             return true;
-        // Somebody else's name counts as printed: whether the copy gives it elsewhere can still change.
-        var withheld = e.On(_ => true).MandatorySpans.Select(s => (s.Start, s.Length)).Concat(clerkSpans).ToList();
+        // Somebody else's name counts as printed: whether the copy gives it can still change, by an arrest this preparer cannot read too.
+        var withheld = e.AlwaysWithheld.Select(s => (s.Start, s.Length)).Concat(clerkSpans).ToList();
         for (var i = 0; i < masked.Length; i++)
             if (masked[i] == PseudonymText.MaskCharacter && e.Value[i] != PseudonymText.MaskCharacter
                 && !withheld.Any(s => i >= s.Start && i < s.Start + s.Length))

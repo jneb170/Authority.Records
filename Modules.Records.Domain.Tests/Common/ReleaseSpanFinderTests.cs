@@ -319,7 +319,11 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("She fled from John Garcia.", "Garcia.", "", "")]
     [InlineData("John E. Garcia ran, and John E Garcia fell.", "Garcia|Garcia", "", "")]
     [InlineData("John Garcia, Maria's husband, ran.", "Garcia", "", "Maria")]
-    [InlineData("John Garcia Maria ran.", "Garcia", "", "Maria")]
+    [InlineData("JOHN GARCIA'S CAR. JOHN GARCIA STRUCK MARIA. JOHN GARCIA RAN.", "GARCIA|GARCIA|GARCIA", "", "MARIA.")]
+    [InlineData("Officers told Suspect John Garcia to stop.", "Garcia", "", "")]
+    [InlineData("Maria's Uncle John Garcia ran.", "Garcia", "", "Maria")]
+    [InlineData("Maria and John Garcia ran.", "Garcia", "", "Maria")]
+    [InlineData("Victim: Maria Garcia\nSuspect: John Garcia\nWitness: Maria Garcia", "Garcia", "", "Maria Garcia|Maria Garcia")]
     [InlineData("John Garcia's car.", "Garcia", "", "")]
     [InlineData("He struck Ms. Garcia, John ran.", "", "Garcia", "")]
     [InlineData("Garcia, John ran.", "", "Garcia", "")]
@@ -331,7 +335,7 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("Johnny Garcia left.", "", "Garcia", "")]
     public void A_name_that_somebody_else_has_too_is_theirs_only_in_their_whole_name(string text, string inOthers, string shared, string theirs)
     {
-        var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["John Garcia", "John E Garcia"]).Settled();
+        var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["John Garcia", "John E Garcia"], IsMarias).Settled();
 
         string Words(IEnumerable<ReleaseSpan> spans) => string.Join('|', spans.OrderBy(s => s.Start).Select(s => text.Substring(s.Start, s.Length)));
         Assert.Equal((inOthers, shared, theirs), (Words(finds.InOthersNames.Select(f => f.Span).Distinct()), Words(finds.Shared), Words(ReleaseSpanFinder.Merge(finds.Theirs))));
@@ -340,13 +344,51 @@ public sealed class ReleaseSpanFinderTests
         Assert.All(finds.Theirs, s => Assert.Equal("A.B.", s.Replacement));
     }
 
+    private static bool IsMarias(string word) => word.Split('-').Any(part => part.ToUpperInvariant() is "MARIA" or "GARCIA" or "LUIS" or "LOPEZ");
+
+    /// <summary>
+    /// A child can have the father's name as a middle name that is not on file, and a victim a second surname: what reads as somebody else's whole
+    /// name is then a part of theirs.
+    /// </summary>
+    [Theory]
+    [InlineData("Luis John Garcia ran.")]
+    [InlineData("LUIS JOHN GARCIA RAN.")]
+    [InlineData("luis john garcia ran.")]
+    [InlineData("Luis\nJohn Garcia ran.")]
+    [InlineData("L. John Garcia ran.")]
+    [InlineData("L.John Garcia ran.")]
+    [InlineData("Luis E John Garcia ran.")]
+    [InlineData("Luis Pablo John Garcia ran.")]
+    [InlineData("Luis Pablo Jose John Garcia ran.")]
+    [InlineData("luis pablo john garcia ran.")]
+    [InlineData("Luis del John Garcia ran.")]
+    [InlineData("Luis \"JJ\" John Garcia ran.")]
+    [InlineData("Luis 'JJ' John Garcia ran.")]
+    [InlineData("Luis (JJ) John Garcia ran.")]
+    [InlineData("Luis aka John Garcia ran.")]
+    [InlineData("Garcia-Lopez John Garcia ran.")]
+    [InlineData("John Garcia Lopez ran.")]
+    [InlineData("John Garcia Lopez's car.")]
+    [InlineData("John Garcia de Lopez ran.")]
+    [InlineData("John Garcia Perez Lopez ran.")]
+    [InlineData("John Garcia\nLopez ran.")]
+    [InlineData("John Garcia L. ran.")]
+    [InlineData("John Garcia Maria ran.")]
+    public void A_name_beside_a_word_of_a_protected_persons_is_nobody_elses(string text)
+    {
+        var finds = ReleaseSpanFinder.FindNames(text, Texas, MariaGarcia, ["John Garcia"], IsMarias).Settled();
+
+        Assert.Empty(finds.InOthersNames);
+        Assert.Contains(finds.Shared.Concat(finds.Theirs), s => text.Substring(s.Start, s.Length).StartsWith("garcia", StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>A victim's name inside a longer one is the longer one's; what is nobody else's is found as ever, and the names say whose it was.</summary>
     [Fact]
     public void A_whole_name_inside_a_longer_one_is_the_other_persons()
     {
-        var finds = ReleaseSpanFinder.FindNames("Jose Maria Garcia ran from Maria Garcia.", Texas, MariaGarcia, ["Jose Maria Garcia", "Somebody Else"]).Settled();
+        var finds = ReleaseSpanFinder.FindNames("Jose Maria Garcia ran from Maria Garcia.", Texas, MariaGarcia, ["Jose Maria Garcia", "Somebody Else"], IsMarias).Settled();
 
-        Assert.All(finds.InOthersNames, f => Assert.Equal(["Jose Maria Garcia"], f.Names));
+        Assert.All(finds.InOthersNames, f => Assert.Equal([new ReleaseWholeName(0, 17, "Jose Maria Garcia")], f.Names));
         Assert.Equal([(5, 17), (11, 17), (5, 10)], finds.InOthersNames.Select(f => (f.Span.Start, f.Span.End)).OrderByDescending(f => f.End).ThenBy(f => f.Start));
         Assert.All(finds.Theirs, s => Assert.True(s.Start >= 27));
         Assert.Equal("Jose [Withheld: Gov't Code 552.101] ran from [A.B.]", ReleaseSpanFinder.Apply("Jose Maria Garcia ran from Maria Garcia.",
