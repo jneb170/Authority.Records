@@ -18,6 +18,9 @@ using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
+using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
+using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
@@ -106,6 +109,7 @@ public sealed class LockTakeoverPseudonymTests : FieldContactHarness
         LockableRecord.Arrest => new AcquireArrestLockCommand(id),
         LockableRecord.Citation => new AcquireCitationLockCommand(id),
         LockableRecord.FieldContact => new AcquireFieldContactLockCommand(id),
+        LockableRecord.Location => new AcquireLocationLockCommand(id),
         _ => new AcquireNarrativeLockCommand(id),
     };
 
@@ -115,6 +119,7 @@ public sealed class LockTakeoverPseudonymTests : FieldContactHarness
         LockableRecord.Arrest => new TakeOverArrestLockCommand(id, Written),
         LockableRecord.Citation => new TakeOverCitationLockCommand(id, Written),
         LockableRecord.FieldContact => new TakeOverFieldContactLockCommand(id, Written),
+        LockableRecord.Location => new TakeOverLocationLockCommand(id, Written),
         _ => new TakeOverNarrativeLockCommand(id, Written),
     };
 
@@ -244,6 +249,44 @@ public sealed class LockTakeoverPseudonymTests : FieldContactHarness
         Assert.Null(_otherSaves.Next);
         Assert.Null(_earlierSaves.Next);
         Assert.Equal(Shown, (await Send(new GetLockTakeoverNoticeQuery(narrative)))!.Reason);
+    }
+
+    /// <summary>
+    /// A location is on no incident: the name of a protected person whose place it is is left out of the reason as it is out of the place's comments (roadmap
+    /// 1.12), though nothing else that was typed about the place says who lives there. Of another place the reason is told as typed, as its comments are.
+    /// </summary>
+    [Fact]
+    public async Task On_a_protected_persons_home_the_reason_does_not_say_whose_it_is()
+    {
+        var (_, _, victim, other, pseudonym) = await VictimAsync();
+        ActWith(Holder);
+        var (hers, theirs) = (await HomeAsync(victim, "4512"), await HomeAsync(other, "77"));
+        foreach (var home in new[] { hers, theirs })
+        {
+            await Send(Acquire(LockableRecord.Location, home));
+            await SupervisorTakesOverAsync(LockableRecord.Location, home);
+        }
+        _audit.Clear();
+
+        ActWith(NonHolder);
+        var notice = (await Send(new GetLockTakeoverNoticeQuery(hers)))!;
+        Assert.Equal((Supervisor, $"{PseudonymText.Withheld} is waiting on it."), (notice.TakenByUserId, notice.Reason));
+        Assert.Equal(Written, (await Send(new GetLockTakeoverNoticeQuery(theirs)))!.Reason);
+        Assert.Empty(_audit.Entries);
+
+        ActWith(Holder);
+        Assert.Equal(Written, (await Send(new GetLockTakeoverNoticeQuery(hers)))!.Reason);
+        Assert.Equal(Written, (await Send(new GetLockTakeoverNoticeQuery(theirs)))!.Reason);
+        Assert.Single(RowsShowing(pseudonym));
+
+        async Task<Guid> HomeAsync(Guid person, string number)
+        {
+            var record = await Send(new CreateLocationCommand("Harborview Ln", "Plano", number, Kind: LocationKinds.Address));
+            await using var db = CreateDb();
+            var home = await db.Locations.Where(l => l.RecordNumber == record).Select(l => l.Id).SingleAsync();
+            await db.Names.Where(n => n.Id == person).ExecuteUpdateAsync(s => s.SetProperty(n => n.PrimaryLocationId, home));
+            return home;
+        }
     }
 
     /// <summary>A citation's own screens keep the true name (the owner's ruling of 6 December 2026), and so does its notice.</summary>
