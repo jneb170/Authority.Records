@@ -10,7 +10,8 @@ public static class PersonnelAssignmentChanges
 
 /// <summary>
 /// A user was assigned to a unit, or an assignment was ended or cancelled (roadmap 1.3). <see cref="AssignedUserId"/>
-/// is the person assigned, not the one who changed it (the audit row names the acting user).
+/// is the person assigned, not the one who changed it (the audit row names the acting user). <see cref="Confirmed"/> are the
+/// permissions of modules limited to units whose opening the request confirmed (roadmap 1.3R, R10); null when none needed it.
 /// </summary>
 public sealed record PersonnelAssignmentChangedDomainEvent(
     Guid PersonnelId,
@@ -20,7 +21,8 @@ public sealed record PersonnelAssignmentChangedDomainEvent(
     Guid AssignmentId,
     Guid UnitId,
     string Change,
-    string Description)
+    string Description,
+    string[]? Confirmed = null)
     : DomainEvent;
 
 /// <summary>

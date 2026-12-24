@@ -175,7 +175,7 @@ describe('the modules screen', () => {
     expect(within(ask).getByRole('button', { name: 'Keep it on' })).toHaveFocus();
     expect((await axe(ask)).violations).toEqual([]);
     await u.click(within(ask).getByRole('button', { name: 'Switch off' }));
-    await waitFor(() => expect(mock.set).toHaveBeenCalledWith('incidents', { enabled: false, expectedVersion: 3 }));
+    await waitFor(() => expect(mock.set).toHaveBeenCalledWith('incidents', { enabled: false, expectedVersion: 3, confirmRestrictedAccess: false }));
     expect(
       await screen.findByText('Incidents is switched off, and Cases with it. Nothing is deleted.'),
     ).toBeInTheDocument();
@@ -183,13 +183,92 @@ describe('the modules screen', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['session'] });
   });
 
-  it('switches a module on without asking, from the version it read', async () => {
+  it('switches a module on without asking while the server does not, from the version it read', async () => {
     const u = userEvent.setup();
     show();
     await screen.findByRole('list', { name: 'Modules' });
     await u.click(within(card('Warrants')).getByRole('button', { name: 'Switch on Warrants' }));
-    await waitFor(() => expect(mock.set).toHaveBeenCalledWith('warrants', { enabled: true, expectedVersion: 2 }));
+    await waitFor(() => expect(mock.set).toHaveBeenCalledWith('warrants', { enabled: true, expectedVersion: 2, confirmRestrictedAccess: false }));
     expect(await screen.findByText('Warrants is switched on.')).toBeInTheDocument();
+  });
+
+  const opening = new ApiProblem(422, {
+    title: 'Confirm restricted access',
+    status: 422,
+    code: 'confirmation-required',
+    detail: 'This opens restricted access.',
+    permissions: ['warrant.read'],
+    opens: [{ permission: 'warrant.read', area: 'Warrants', description: 'See warrants' }],
+  });
+
+  it('asks before switching on a module that opens restricted access, and sends it again confirmed', async () => {
+    mock.set.mockRejectedValueOnce(opening);
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('list', { name: 'Modules' });
+    await u.click(within(card('Warrants')).getByRole('button', { name: 'Switch on Warrants' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Give this access?' });
+    expect(within(ask).getByRole('listitem')).toHaveTextContent('Warrants: See warrants');
+    expect(mock.set).toHaveBeenCalledTimes(1);
+    await u.click(within(ask).getByRole('button', { name: 'Give the access' }));
+    await waitFor(() =>
+      expect(mock.set).toHaveBeenLastCalledWith('warrants', {
+        enabled: true,
+        expectedVersion: 2,
+        confirmRestrictedAccess: true,
+      }),
+    );
+    expect(await screen.findByText('Warrants is switched on.')).toBeInTheDocument();
+  });
+
+  it('changes nothing, and says nothing, when the person does not give the access', async () => {
+    mock.set.mockRejectedValueOnce(opening);
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('list', { name: 'Modules' });
+    await u.click(within(card('Warrants')).getByRole('button', { name: 'Switch on Warrants' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Give this access?' });
+    await u.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(mock.set).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Warrants is switched on.')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // The other controls are free again.
+    expect(within(card('Incidents')).getByRole('button', { name: 'Switch off Incidents' })).toBeEnabled();
+  });
+
+  it('asks about a limit that opens a module to more people over its own dialog, which stays when it is not given', async () => {
+    mock.limit.mockRejectedValueOnce(opening).mockRejectedValueOnce(opening);
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('list', { name: 'Modules' });
+    await u.click(
+      within(card('Reports and statistics')).getByRole('button', { name: 'Who uses it (Reports and statistics)' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Who uses Reports and statistics' });
+    await u.click(within(dialog).getByRole('button', { name: /Who uses it/ }));
+    await u.click(await screen.findByRole('option', { name: 'Everyone its roles allow' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await u.click(
+      within(await screen.findByRole('alertdialog', { name: 'Give this access?' })).getByRole('button', { name: 'Cancel' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('dialog', { name: 'Who uses Reports and statistics' })).toBeInTheDocument();
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await u.click(
+      within(await screen.findByRole('alertdialog', { name: 'Give this access?' })).getByRole('button', {
+        name: 'Give the access',
+      }),
+    );
+    await waitFor(() =>
+      expect(mock.limit).toHaveBeenLastCalledWith('reports', {
+        limited: false,
+        unitIds: [],
+        expectedVersion: 3,
+        confirmRestrictedAccess: true,
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('shows a change refused for a stale version as the server words it, and reads the modules again', async () => {
@@ -235,7 +314,7 @@ describe('the modules screen', () => {
     expect(within(dialog).queryByText(/No unit is chosen/)).toBeNull();
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(mock.limit).toHaveBeenCalledWith('warrants', { limited: true, unitIds: ['burglary'], expectedVersion: 2 }),
+      expect(mock.limit).toHaveBeenCalledWith('warrants', { limited: true, unitIds: ['burglary'], expectedVersion: 2, confirmRestrictedAccess: false }),
     );
     expect(await screen.findByText('Warrants is limited to one unit.')).toBeInTheDocument();
   });
@@ -257,7 +336,7 @@ describe('the modules screen', () => {
     ).toBeInTheDocument();
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(mock.limit).toHaveBeenCalledWith('incidents', { limited: true, unitIds: [], expectedVersion: 3 }),
+      expect(mock.limit).toHaveBeenCalledWith('incidents', { limited: true, unitIds: [], expectedVersion: 3, confirmRestrictedAccess: false }),
     );
     expect(await screen.findByText('Incidents is hidden from everyone, and Cases with it.')).toBeInTheDocument();
   });
@@ -335,7 +414,7 @@ describe('the modules screen', () => {
     await u.click(await screen.findByRole('option', { name: 'Everyone its roles allow' }));
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(mock.limit).toHaveBeenCalledWith('reports', { limited: false, unitIds: [], expectedVersion: 3 }),
+      expect(mock.limit).toHaveBeenCalledWith('reports', { limited: false, unitIds: [], expectedVersion: 3, confirmRestrictedAccess: false }),
     );
     expect(await screen.findByText('Reports and statistics is used by everyone its roles allow.')).toBeInTheDocument();
   });
@@ -361,7 +440,7 @@ describe('the modules screen', () => {
     expect(old).not.toBeChecked();
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(mock.limit).toHaveBeenCalledWith('reports', { limited: true, unitIds: ['patrol'], expectedVersion: 3 }),
+      expect(mock.limit).toHaveBeenCalledWith('reports', { limited: true, unitIds: ['patrol'], expectedVersion: 3, confirmRestrictedAccess: false }),
     );
   });
 
@@ -424,6 +503,7 @@ describe('the modules screen', () => {
         limited: true,
         unitIds: ['patrol'],
         expectedVersion: 4,
+        confirmRestrictedAccess: false,
       }),
     );
   });

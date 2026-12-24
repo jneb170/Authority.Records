@@ -132,6 +132,11 @@ public sealed class ApiProblemsTests
         Assert.Equal(ApiProblems.ConfirmationRequiredCode, confirm.ProblemDetails.Extensions["code"]);
         Assert.Equal("confirmation-required", ApiProblems.ConfirmationRequiredCode);
         Assert.Equal(new[] { "restricted.juvenile", "release.read" }, (IReadOnlyList<string>)confirm.ProblemDetails.Extensions["permissions"]!);
+        // Each with the words the Roles page has for it, for the screen that asks (PR 4a).
+        var opens = System.Text.Json.JsonSerializer.SerializeToElement(confirm.ProblemDetails.Extensions["opens"]).EnumerateArray().ToList();
+        Assert.Equal(new[] { "restricted.juvenile", "release.read" }, opens.Select(o => o.GetProperty("permission").GetString()));
+        Assert.All(opens, o => Assert.False(string.IsNullOrWhiteSpace(o.GetProperty("description").GetString())));
+        Assert.Equal("Records release", opens[1].GetProperty("area").GetString());
 
         var retired = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(
             new Modules.Records.Application.Roles.RoleRetiredException("Dispatcher")));

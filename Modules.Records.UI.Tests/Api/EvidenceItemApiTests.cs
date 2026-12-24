@@ -557,7 +557,7 @@ public sealed partial class EvidenceItemApiTests(ApiTestHost host) : IClassFixtu
         finally
         {
             Assert.Equal(HttpStatusCode.OK,
-                (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version })).StatusCode);
+                (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version, confirmRestrictedAccess = true })).StatusCode);
         }
         Assert.Equal(id, (await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/by-tag/{tag}"))).GetProperty("id").GetGuid());
     }

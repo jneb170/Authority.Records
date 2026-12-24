@@ -3,6 +3,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -13,9 +14,12 @@ namespace Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 /// and of the modules that depend on it, is held by nobody in the agency until it is switched on again; nothing is
 /// deleted. <paramref name="ExpectedVersion"/> is the <c>Version</c> the editor loaded; returns the new one.
 /// </summary>
+/// <param name="ConfirmRestrictedAccess">Confirms the restricted access switching on gives back (roadmap 1.3R, R10); without it
+/// such a change is refused (<see cref="ConfirmationRequiredException"/>).</param>
 [RequiresPermission(Permissions.AdminRoles)]
 [Audited(AuditKind.Admin)]
-public sealed record SetAgencyModuleCommand(string ModuleKey, bool Enabled, long ExpectedVersion) : IRequest<long>;
+public sealed record SetAgencyModuleCommand(
+    string ModuleKey, bool Enabled, long ExpectedVersion, bool ConfirmRestrictedAccess = false) : IRequest<long>;
 
 public sealed class SetAgencyModuleValidator : AbstractValidator<SetAgencyModuleCommand>
 {
@@ -37,7 +41,8 @@ public sealed class SetAgencyModuleValidator : AbstractValidator<SetAgencyModule
 public sealed class SetAgencyModuleHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
-    IAgencyModules modules) : IRequestHandler<SetAgencyModuleCommand, long>
+    IAgencyModules modules,
+    IAgencyRolePermissions roles) : IRequestHandler<SetAgencyModuleCommand, long>
 {
     internal const string ChangedMeanwhile =
         "Someone else changed this module at the same time. Reload the modules and try again.";
@@ -49,6 +54,8 @@ public sealed class SetAgencyModuleHandler(
         if (agencyId == Guid.Empty)
             throw new InvalidOperationException("Choose an agency before changing its modules.");
 
+        // One module change at a time: what one opens depends on the modules beside it.
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
         var row = await db.AgencyModules
             .FirstOrDefaultAsync(m => m.AgencyId == agencyId && m.ModuleKey == request.ModuleKey, cancellationToken);
         if ((row?.Version ?? 0) != request.ExpectedVersion)
@@ -63,7 +70,13 @@ public sealed class SetAgencyModuleHandler(
             db.AgencyModules.Add(row);
         }
 
-        row.SetEnabled(request.Enabled);
+        // Switching on gives back what the module's permissions open, and those of the modules that need it (1.3R, R10).
+        var confirmed = RestrictedAccessConfirmation.Require(
+            StructureConfirmation.ForModule(roles, modules, agencyId, request.ModuleKey,
+                new(row.IsEnabled, row.LimitedToUnitIds), new(request.Enabled, row.LimitedToUnitIds),
+                await StructureConfirmation.PlacesAsync(db, agencyId, cancellationToken)),
+            request.ConfirmRestrictedAccess);
+        row.SetEnabled(request.Enabled, confirmed);
 
         try
         {

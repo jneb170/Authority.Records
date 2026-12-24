@@ -273,7 +273,8 @@ export async function setModule(page: Page, key: string, enabled: boolean): Prom
   if (module.isSwitchedOn !== enabled) {
     const response = await page.request.put(`/api/v1/modules/${encodeURIComponent(key)}`, {
       headers: await antiforgery(page),
-      data: { enabled, expectedVersion: module.version },
+      // Switching one on gives back what it opens: confirmed here, as the screen asks (roadmap 1.3R, R10).
+      data: { enabled, expectedVersion: module.version, confirmRestrictedAccess: enabled },
     });
     expect(response.status(), await response.text()).toBe(200);
   }
