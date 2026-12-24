@@ -35,9 +35,10 @@ public sealed class RetireAgencyRoleHandler(
     ITenantProvider tenant,
     IAgencyRolePermissions roles,
     IUserRoleStore store,
+    IUserOrganization organization,
     TimeProvider? time = null) : IRequestHandler<RetireAgencyRoleCommand, long>
 {
     public Task<long> Handle(RetireAgencyRoleCommand request, CancellationToken cancellationToken)
-        => AgencyRoleWriter.RetireAsync(db, tenant, roles, store, request.RoleName, request.ExpectedVersion,
+        => AgencyRoleWriter.RetireAsync(db, tenant, roles, store, organization, request.RoleName, request.ExpectedVersion,
             (time ?? TimeProvider.System).GetUtcNow().UtcDateTime, cancellationToken);
 }

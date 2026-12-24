@@ -343,6 +343,52 @@ public sealed class AccountAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task A_role_given_for_dates_is_told_to_its_agency_alone_with_its_days_and_what_became_of_it()
+    {
+        // 1.3R PR 5b (R24): the officer belongs to both agencies, and what they hold in one is not the other's to read.
+        var user = await CreateUserAsync("officer@example.com");
+        await WithDbAsync(db => db.UserAgencies.Add(ApplicationUserAgency.Create(user.Id, _agencyB)));
+        _audit.Clear();
+        var today = new DateOnly(2026, 12, 14);
+        var now = new DateTime(2026, 12, 14, 18, 0, 0, DateTimeKind.Utc);
+        var given = RoleAssignment.Give(user.Id, _agencyB, "custom-abc123def456", today, today.AddDays(30), today, _adminId, now);
+        var coming = RoleAssignment.Give(user.Id, _agencyB, RoleNames.Supervisor, today.AddDays(3), null, today, _adminId, now);
+        given.Note = new("Reserve officer", [Permissions.RestrictedJuvenile]);
+
+        // The stamp that ends their sessions moves with it, and is no row of its own.
+        await WithDbAsync(async db =>
+        {
+            db.RoleAssignments.Add(given);
+            (await db.Users.SingleAsync(u => u.Id == user.Id)).SecurityStamp = "MOVED";
+        });
+        await WithDbAsync(db => db.RoleAssignments.Add(coming));
+        await ChangeAsync(given.Id, a => a.End(today.AddDays(9), today, _adminId, now));
+        await ChangeAsync(given.Id, a => a.Revoke(today, _adminId, now));
+        await ChangeAsync(coming.Id, a => a.Cancel(today, _adminId, now));
+
+        Assert.Equal(
+            [
+                (AccountActions.RoleGranted, "Role custom-abc123def456 (\"Reserve officer\") given in agency TCSO from 2026-12-14 to 2027-01-13. Confirmed: restricted.juvenile."),
+                (AccountActions.RoleGranted, "Role Supervisor given in agency TCSO from 2026-12-17, with no last day."),
+                (AccountActions.RoleEnded, "Role custom-abc123def456 (\"Reserve officer\") in agency TCSO now ends 2026-12-23."),
+                (AccountActions.RoleRevoked, "Role custom-abc123def456 (\"Reserve officer\") in agency TCSO revoked, from 2026-12-14."),
+                (AccountActions.RoleRevoked, "Role Supervisor in agency TCSO, from 2026-12-17, with no last day, cancelled."),
+            ],
+            AccountRows.Select(r => (r.ActionType, r.Message)));
+        Assert.All(AccountRows, r => Assert.Equal(_agencyB, r.AgencyId));
+        var ended = JsonDocument.Parse(AccountRows[2].Payload).RootElement;
+        Assert.Equal((given.Id, "2026-12-23", "2027-01-13"), (ended.GetProperty("AssignmentId").GetGuid(),
+            ended.GetProperty("EndsOn").GetString(), ended.GetProperty("EndedBefore").GetString()));
+
+        Task ChangeAsync(Guid id, Action<RoleAssignment> change) => WithDbAsync(async db =>
+        {
+            var assignment = await db.RoleAssignments.SingleAsync(a => a.Id == id);
+            assignment.Note = id == given.Id ? new("Reserve officer", []) : new("Supervisor", []);
+            change(assignment);
+        });
+    }
+
+    [Fact]
     public async Task A_super_account_belongs_to_no_agency_but_becoming_one_is_told_to_its_agency()
     {
         var user = await CreateUserAsync("officer@example.com");
