@@ -4,6 +4,7 @@ import { Button } from '../../components/Button';
 import { TextField } from '../../components/fields';
 import { FormDialog } from '../../components/FormDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
 import { useFocusFirstInvalid } from '../../components/useFocusFirstInvalid';
 import { updateRole, type AgencyRole } from './api';
 import { descriptionError, isCustom, nameError, roleLimits } from './roleEditor';
@@ -19,6 +20,7 @@ export function RoleDetailsDialog({
   onSaved,
   onRefused,
 }: {
+  /** The role as last read. */
   role: AgencyRole;
   onCancel: () => void;
   onSaved: (saved: { version: number }) => Promise<void>;
@@ -32,10 +34,13 @@ export function RoleDetailsDialog({
   const form = useRef<HTMLFormElement>(null);
   const focusInvalid = useFocusFirstInvalid(form);
   const custom = isCustom(role);
+  // What the editor has seen, which is what they agree to write over. A change of the role's permissions is none of this form's.
+  const [seen, setSeen] = useState({ name: role.displayName, description: role.description });
+  const renamed = !busy && (seen.name !== role.displayName || seen.description !== role.description);
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || renamed) return;
     const found = { name: nameError(name, !custom), description: descriptionError(description) };
     setErrors(found);
     setProblem(undefined);
@@ -86,12 +91,24 @@ export function RoleDetailsDialog({
           maxLength={roleLimits.description}
           error={errors.description}
         />
+        {renamed && (
+          <StatusMessage
+            kind="warning"
+            title="Somebody else changed these meanwhile"
+            actions={
+              <Button onPress={() => setSeen({ name: role.displayName, description: role.description })}>Keep what I entered</Button>
+            }
+          >
+            The name is now “{role.displayName}”, and the description {role.description ? `“${role.description}”` : 'is empty'}.
+            Cancel to leave them, or keep yours and save.
+          </StatusMessage>
+        )}
         {problem !== undefined && <ProblemMessage error={problem} action="Could not save the name" />}
         <div className={styles.dialogActions}>
           <Button onPress={onCancel} isDisabled={busy}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" isPending={busy}>
+          <Button type="submit" variant="primary" isPending={busy} isDisabled={renamed}>
             Save
           </Button>
         </div>

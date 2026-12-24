@@ -236,6 +236,28 @@ describe('a save', () => {
     );
   });
 
+  it('never gives back what somebody else took away meanwhile, where only its reach was changed here', async () => {
+    const u = userEvent.setup();
+    show();
+    await open(u);
+    await u.click(screen.getByRole('button', { name: /Reach of “Do incident\.write”/ }));
+    await u.click(await screen.findByRole('option', { name: 'Their own records' }));
+    await u.click(box(/Do sealed\.read/));
+    savedAs(officer({ version: 9, grants: { 'incident.read': 'agency' } }));
+    await client.refetchQueries({ queryKey: ['admin', 'roles', 'all'] });
+    await u.click(await screen.findByRole('button', { name: 'Show the newest version' }));
+    expect(screen.getByText(/They changed “Do incident\.write” too/)).toBeInTheDocument();
+    expect(box(/Do incident\.write/)).not.toBeChecked();
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenCalledWith('Officer', {
+        grants: [grant('incident.read'), grant('sealed.read')],
+        expectedVersion: 9,
+        confirmRestrictedAccess: false,
+      }),
+    );
+  });
+
   it('warns before it takes away what the editor could not give back, naming who could', async () => {
     mock.roles = [role('Admin', { grants: { 'admin.roles': 'agency', 'incident.read': 'agency' } }), officer()];
     mock.holders.mockImplementation((p) =>
@@ -422,6 +444,26 @@ describe('the comparison with the default', () => {
     expect(await within(ask).findByText('Nobody else in the agency could.')).toBeInTheDocument();
   });
 
+  it('closes the question when somebody else changes the role, which it no longer tells the truth of', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Reset to the default' }));
+    await screen.findByRole('alertdialog', { name: 'Reset Officer to the default?' });
+    savedAs(officer({ version: 9, grants: { 'incident.read': 'agency', 'sealed.read': 'agency' } }));
+    await client.refetchQueries({ queryKey: ['admin', 'roles', 'all'] });
+    expect(await screen.findByText(/It was not reset\. This is the role as they left it\./)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(mock.reset).not.toHaveBeenCalled();
+    // Asked again, it says what is so now: sealed.read, which this administrator could not give back.
+    await u.click(screen.getByRole('button', { name: 'Reset to the default' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Reset Officer to the default?' });
+    expect(ask).toHaveTextContent('You do not hold this permission yourself');
+    await u.click(within(ask).getByRole('button', { name: 'Reset' }));
+    await waitFor(() =>
+      expect(mock.reset).toHaveBeenCalledWith('Officer', { expectedVersion: 9, confirmRestrictedAccess: false }),
+    );
+  });
+
   it('says a role follows the default, and compares a role of the agency’s own with the one it was made from', async () => {
     mock.roles = [
       officer({ isCustomized: false, grants: { 'case.read': 'assigned' }, defaults: { 'case.read': 'assigned' } }),
@@ -507,6 +549,33 @@ describe('the role itself', () => {
       }),
     );
     expect(await screen.findByText('The name and description are saved.')).toBeInTheDocument();
+  });
+
+  it('never writes over a name somebody else gave it meanwhile, unseen', async () => {
+    mock.rename.mockRejectedValueOnce(
+      new ApiProblem(422, { status: 422, code: 'refused', detail: 'Someone else changed the role meanwhile.' }),
+    );
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Name and description' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Name and description of Officer' });
+    const name = within(dialog).getByRole('textbox', { name: /Name/ });
+    await u.clear(name);
+    await u.type(name, 'Street officer');
+    savedAs(officer({ version: 9, displayName: 'Patrol' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('Somebody else changed these meanwhile')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('The name is now “Patrol”');
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    await u.click(within(dialog).getByRole('button', { name: 'Keep what I entered' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mock.rename).toHaveBeenLastCalledWith('Officer', {
+        name: 'Street officer',
+        description: 'What Officer is for.',
+        expectedVersion: 9,
+      }),
+    );
   });
 
   it('says once that it was just made, and takes that out of the address’s state', async () => {

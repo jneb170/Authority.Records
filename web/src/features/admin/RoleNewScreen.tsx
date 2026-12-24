@@ -50,6 +50,8 @@ export function RoleNewScreen() {
 
   const active = roles.data?.roles.filter((r) => !r.isRetired) ?? [];
   const source = active.find((r) => r.name === from);
+  // Retired since it was chosen: a role is never made without what it was to start with.
+  const gone = roles.data !== undefined && from !== undefined && from !== nothing && !source;
   // For no role yet, so the answer names everything the editor could not give, not only what it would widen.
   const preview = useQuery({
     ...rolePreviewQuery(null, source?.version ?? 0, source?.grants ?? []),
@@ -65,7 +67,7 @@ export function RoleNewScreen() {
     const found = {
       name: nameError(name, false),
       description: descriptionError(description),
-      from: from === undefined ? 'Choose what the role starts with.' : undefined,
+      from: from === undefined || gone ? 'Choose what the role starts with.' : undefined,
     };
     setErrors(found);
     setProblem(undefined);
@@ -90,7 +92,7 @@ export function RoleNewScreen() {
       await navigate({
         to: '/admin/roles/$role',
         params: { role: made.role },
-        state: { roleNotice: `${name.trim()} is made. Nobody holds it yet: give it to people on Users once it is right.` },
+        state: { roleNotice: `${name.trim()} is made. Nobody holds it, and it cannot be given to people yet: that comes with a later update.` },
       });
     } catch (err) {
       const refused = serverErrors(err, roleServerFields);
@@ -145,7 +147,7 @@ export function RoleNewScreen() {
             ]}
             selectedKey={from ?? null}
             onSelectionChange={setFrom}
-            error={errors.from}
+            error={gone ? 'That role is not in use any more. Choose again.' : errors.from}
           />
           {preview.error && (
             <ProblemMessage error={preview.error} action="Could not work out what of that role you may copy" />

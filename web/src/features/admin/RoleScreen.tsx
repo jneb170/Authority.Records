@@ -37,6 +37,7 @@ import { RoleDetailsDialog } from './RoleDetailsDialog';
 import {
   adminRole,
   cannotGiveBack,
+  changesOver,
   differences,
   edited,
   grantsOf,
@@ -87,11 +88,11 @@ export const Breadcrumb = ({ children }: { children: string }) => (
   </nav>
 );
 
+/** A question asked before a change, about the role at a `version`: what it says is true of that one only. */
 type Question =
-  | { kind: 'save'; lost: Lost[] }
-  | { kind: 'reset'; lost: Lost[] }
-  | { kind: 'retire' }
-  | { kind: 'details' };
+  | { kind: 'save'; version: number; lost: Lost[] }
+  | { kind: 'reset'; version: number; lost: Lost[] }
+  | { kind: 'retire'; version: number };
 
 function RoleEditor({
   role: latest,
@@ -111,7 +112,10 @@ function RoleEditor({
   // The role the changes were begun on, kept while there are any: they are saved against its version, so what somebody else
   // saves meanwhile is never lost unseen.
   const [base, setBase] = useState<AgencyRole>();
-  const [asking, setAsking] = useState<Question>();
+  const [question, setQuestion] = useState<Question>();
+  const [naming, setNaming] = useState(false);
+  // The permissions somebody else changed too, whose change stands over the editor's own.
+  const [overruled, setOverruled] = useState<string[]>([]);
   const [busy, setBusy] = useState<string>();
   const [problem, setProblem] = useState<{ error: unknown; action: string }>();
   // Left by the new-role screen in the history entry's state: said once.
@@ -128,6 +132,9 @@ function RoleEditor({
   const now = useMemo(() => edited(saved, changes), [saved, changes]);
   const asPreviewed = useMemo(() => (dirty ? toGrantList(now) : null), [dirty, now]);
   const changedMeanwhile = busy === undefined && base !== undefined && latest.version !== base.version;
+  // The role was saved meanwhile, so the question no longer says what would happen: it closes, and the screen says why.
+  const overtaken = question !== undefined && question.version !== latest.version;
+  const asking = overtaken ? undefined : question;
   const custom = isCustom(role);
   const mine = user.roles.includes(role.name);
   const blocker = useUnsavedGuard(dirty);
@@ -138,8 +145,14 @@ function RoleEditor({
     setChanges(next);
   };
 
-  /** What is not saved yet, over the role as it has been saved since; a role retired meanwhile takes no change. */
-  const carryOver = (to: AgencyRole) => change(to, to.isRetired ? {} : stillChanging(grantsOf(to.grants), changes));
+  /** The changes not saved, over the newest version, somebody else's. A role retired meanwhile takes no change. */
+  const showNewest = () => {
+    const over = changesOver(saved, grantsOf(latest.grants), changes);
+    change(latest, latest.isRetired ? {} : over.changes);
+    setOverruled(latest.isRetired ? [] : over.overruled);
+    setQuestion(undefined);
+    focusIfLost(() => document.querySelector<HTMLElement>('[data-page-heading]'));
+  };
 
   /**
    * Makes a change to the role, and `after` it is made and the role is read again. The screen waits for both: until then the
@@ -152,7 +165,8 @@ function RoleEditor({
     after: (done: { version: number }) => string,
   ) => {
     if (busy) return;
-    setAsking(undefined);
+    setQuestion(undefined);
+    setOverruled([]);
     setNotice(undefined);
     setProblem(undefined);
     setBusy(what);
@@ -176,7 +190,7 @@ function RoleEditor({
   const keepEditing = ({ version }: { version: number }) => {
     const read = queryClient.getQueryData(allRolesQuery.queryKey)?.roles.find((r) => r.name === role.name);
     // Another version is somebody else's change: the warning says so, and the editor decides.
-    if (dirty && read?.version === version) carryOver(read);
+    if (dirty && !changedMeanwhile && read?.version === version) change(read, stillChanging(grantsOf(read.grants), changes));
   };
 
   const sendGrants = () =>
@@ -192,7 +206,7 @@ function RoleEditor({
     );
   const save = () => {
     const lost = cannotGiveBack(catalog, roles, user.roles, role, now);
-    if (lost.length > 0) setAsking({ kind: 'save', lost });
+    if (lost.length > 0) setQuestion({ kind: 'save', version: role.version, lost });
     else void sendGrants();
   };
 
@@ -250,7 +264,7 @@ function RoleEditor({
         {...(role.description ? { meta: role.description } : {})}
         actions={
           <>
-            <Button isDisabled={busy !== undefined} onPress={() => setAsking({ kind: 'details' })}>
+            <Button isDisabled={busy !== undefined} onPress={() => setNaming(true)}>
               <Pencil aria-hidden="true" />
               Name and description
             </Button>
@@ -261,7 +275,7 @@ function RoleEditor({
               </Button>
             ) : (
               role.name !== adminRole && (
-                <Button isDisabled={busy !== undefined} onPress={() => setAsking({ kind: 'retire' })}>
+                <Button isDisabled={busy !== undefined} onPress={() => setQuestion({ kind: 'retire', version: role.version })}>
                   <Archive aria-hidden="true" />
                   Retire
                 </Button>
@@ -289,9 +303,31 @@ function RoleEditor({
           <StatusMessage
             kind="warning"
             title="Somebody else changed this role meanwhile"
-            actions={<Button onPress={() => carryOver(latest)}>Show the newest version</Button>}
+            actions={<Button onPress={showNewest}>Show the newest version</Button>}
           >
-            Your changes are kept, and are made to the newest version once you show it. Look them over before you save.
+            Your changes are kept, and are made to the newest version once you show it, except to a permission they changed too.
+            Look them over before you save.
+          </StatusMessage>
+        )}
+        {overtaken && !changedMeanwhile && (
+          <StatusMessage
+            kind="warning"
+            title="Somebody else changed this role meanwhile"
+            dismissible
+            onDismiss={() => setQuestion(undefined)}
+          >
+            {question.kind === 'reset' ? 'It was not reset' : 'It was not retired'}. This is the role as they left it.
+          </StatusMessage>
+        )}
+        {overruled.length > 0 && (
+          <StatusMessage
+            kind="warning"
+            title="Somebody else’s change stands"
+            dismissible
+            onDismiss={() => setOverruled([])}
+          >
+            They changed {listOf(overruled.map((p) => `“${describe(catalog, p)}”`))} too, so yours is not among the changes any
+            more. Make it again if it is still right.
           </StatusMessage>
         )}
         <div className={styles.columns}>
@@ -355,7 +391,11 @@ function RoleEditor({
                 ? {}
                 : {
                     onReset: () =>
-                      setAsking({ kind: 'reset', lost: cannotGiveBack(catalog, roles, user.roles, role, defaults) }),
+                      setQuestion({
+                        kind: 'reset',
+                        version: role.version,
+                        lost: cannotGiveBack(catalog, roles, user.roles, role, defaults),
+                      }),
                   })}
             />
           </div>
@@ -368,7 +408,7 @@ function RoleEditor({
         title={`Take this away from ${role.displayName}?`}
         confirmLabel="Take it away and save"
         announceBody
-        onCancel={() => setAsking(undefined)}
+        onCancel={() => setQuestion(undefined)}
         onConfirm={() => void sendGrants()}
       >
         {asking?.kind === 'save' && <CannotGiveBack role={role} lost={asking.lost} after={now} catalog={catalog} />}
@@ -378,7 +418,7 @@ function RoleEditor({
         title={`Reset ${role.displayName} to the default?`}
         confirmLabel="Reset"
         announceBody
-        onCancel={() => setAsking(undefined)}
+        onCancel={() => setQuestion(undefined)}
         onConfirm={() => void reset()}
       >
         {asking?.kind === 'reset' && (
@@ -404,7 +444,7 @@ function RoleEditor({
         isOpen={asking?.kind === 'retire'}
         title={`Retire ${role.displayName}?`}
         confirmLabel="Retire"
-        onCancel={() => setAsking(undefined)}
+        onCancel={() => setQuestion(undefined)}
         onConfirm={() => void retire()}
       >
         <p>
@@ -422,16 +462,16 @@ function RoleEditor({
       >
         The changes to this role are not saved. Leaving discards them.
       </ConfirmDialog>
-      {asking?.kind === 'details' && (
+      {naming && (
         <RoleDetailsDialog
-          role={role}
-          onCancel={() => setAsking(undefined)}
+          role={latest}
+          onCancel={() => setNaming(false)}
           onRefused={() => void refreshRoles(queryClient)}
           onSaved={async (done) => {
             setProblem(undefined);
             await refreshRoles(queryClient);
             keepEditing(done);
-            setAsking(undefined);
+            setNaming(false);
             setNotice('The name and description are saved.');
           }}
         />

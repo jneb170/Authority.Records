@@ -66,6 +66,19 @@ export const stillChanging = (saved: Grants, changes: GrantChanges): GrantChange
   Object.fromEntries(Object.entries(changes).filter(([p, scope]) => (saved[p] ?? null) !== scope));
 
 /**
+ * The changes begun on `saved`, over the `newest` save, somebody else's. A permission both changed keeps what they made of it, and
+ * is in `overruled`: a reach narrowed here would otherwise give back a permission they took away.
+ */
+export function changesOver(saved: Grants, newest: Grants, changes: GrantChanges) {
+  const still = Object.entries(stillChanging(newest, changes));
+  const theirs = ([permission]: [string, unknown]) => saved[permission] !== newest[permission];
+  return {
+    changes: Object.fromEntries(still.filter((c) => !theirs(c))) as GrantChanges,
+    overruled: still.filter(theirs).map(([permission]) => permission),
+  };
+}
+
+/**
  * The scope a permission takes when it is ticked: the one it was saved at, else the one the role's default holds it at (the
  * default role set holds some narrower than the agency), else the whole agency.
  */

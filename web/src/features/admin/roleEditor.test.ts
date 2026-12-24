@@ -4,6 +4,7 @@ import type { AgencyRole, PermissionEntry, PermissionHolders } from './api';
 import {
   byModule,
   cannotGiveBack,
+  changesOver,
   copyWithout,
   descriptionError,
   differences,
@@ -53,6 +54,17 @@ describe('the edited grants', () => {
     const changes = { 'incident.write': null, 'case.read': 'agency' } as const;
     expect(stillChanging({ 'incident.read': 'agency', 'case.read': 'agency' }, changes)).toEqual({});
     expect(stillChanging(saved, changes)).toEqual(changes);
+  });
+
+  it('give way where somebody else changed the same permission', () => {
+    const begun = { 'incident.read': 'agency', 'incident.write': 'agency', 'case.read': 'agency' };
+    const changes = { 'incident.write': 'unit', 'case.read': 'assigned', 'incident.approve': 'agency' };
+    // They took incident.write away and narrowed case.read as this editor did.
+    const newest = { 'incident.read': 'agency', 'case.read': 'assigned' };
+    expect(changesOver(begun, newest, changes)).toEqual({
+      changes: { 'incident.approve': 'agency' },
+      overruled: ['incident.write'],
+    });
   });
 
   it('are sent in one order, whatever order they were ticked in', () => {

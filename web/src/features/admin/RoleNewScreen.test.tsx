@@ -96,7 +96,7 @@ describe('the new-role screen', () => {
     expect(mock.navigate).toHaveBeenCalledWith({
       to: '/admin/roles/$role',
       params: { role: 'custom-aaaaaaaaaaaa' },
-      state: { roleNotice: 'Front desk is made. Nobody holds it yet: give it to people on Users once it is right.' },
+      state: { roleNotice: 'Front desk is made. Nobody holds it, and it cannot be given to people yet: that comes with a later update.' },
     });
     // Leaving for the role it made asks nothing.
     expect(mock.shouldBlock()).toBe(false);
@@ -116,6 +116,23 @@ describe('the new-role screen', () => {
     await waitFor(() =>
       expect(mock.create).toHaveBeenCalledWith(expect.objectContaining({ copyFrom: 'Officer', grants: null })),
     );
+  });
+
+  it('never makes an empty role of a copy whose role was retired meanwhile', async () => {
+    mock.create.mockRejectedValueOnce(
+      new ApiProblem(422, { status: 422, code: 'role-retired', detail: 'Officer is retired.' }),
+    );
+    const u = userEvent.setup();
+    show();
+    await u.type(await screen.findByRole('textbox', { name: /Name/ }), 'Front desk');
+    await startWith(u, 'What Officer grants');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the role' })).toBeEnabled());
+    mock.roles = mock.roles.map((r) => ({ ...r, isRetired: true }));
+    await u.click(screen.getByRole('button', { name: 'Make the role' }));
+    expect(await screen.findByText('That role is not in use any more. Choose again.')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Make the role' }));
+    expect(mock.create).toHaveBeenCalledTimes(1);
+    expect(mock.navigate).not.toHaveBeenCalled();
   });
 
   it('says what a copy leaves out, and makes it without them', async () => {
