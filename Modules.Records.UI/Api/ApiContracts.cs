@@ -1233,7 +1233,7 @@ public sealed record CreateArrestRequest(
 /// assisting, by <c>name</c>, <c>otherAgency</c> and <c>badgeNumber</c>. The arresting officer may also be the transporting
 /// officer. Once named, an arresting officer can be replaced but not removed. Refusals are 422s:
 /// <c>officers.arresting.required</c>, <c>officers.arresting.cannot-act</c> (they may not work on this arrest),
-/// <c>officers.arresting.date-changed</c> (the same save changes the arrest's date, arrestee or linked reports),
+/// <c>officers.arresting.date-changed</c> (the same save changes the arrest's date, arrestee, linked reports or primary report),
 /// <c>officers.user.unknown</c>, <c>officers.repeated</c> and the others under <c>officers.</c>.
 /// </param>
 /// <param name="FromMotorVehicleStop">Whether it came from a motor vehicle stop, asked where the agency's state has stop data

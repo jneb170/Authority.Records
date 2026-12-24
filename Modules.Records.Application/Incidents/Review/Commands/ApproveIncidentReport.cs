@@ -41,6 +41,7 @@ public sealed class ApproveIncidentReportHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
     IModificationContext modificationContext,
+    ICurrentUserContext currentUser,
     ILifecyclePolicy<Incident> lifecyclePolicy,
     ICaseAssigneeDirectory caseAssignees,
     IReportReviewerScope reviewerScope)
@@ -67,7 +68,7 @@ public sealed class ApproveIncidentReportHandler(
         var wasDraft = incident.Status == RecordStatus.Draft;
         if (wasDraft)
             await IncidentReportReadiness.EnsureCompleteAsync(db, incident, "approve", cancellationToken);
-        await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(db, incident.Id, cancellationToken);
+        await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(db, currentUser, incident.Id, cancellationToken);
 
         var (errors, _) = await IncidentReviewSupport.CountNibrsFindingsAsync(db, incident, cancellationToken);
         incident.ApproveReport(request.ReviewId, modificationContext, policy, lifecyclePolicy, contributors, errors, request.Note);

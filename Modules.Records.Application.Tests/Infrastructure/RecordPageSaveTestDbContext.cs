@@ -91,7 +91,8 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => throw new NotImplementedException();
     public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels => throw new NotImplementedException();
     public DbSet<IncidentCitationLinkReadModel> IncidentCitationLinkReadModels => throw new NotImplementedException();
-    public DbSet<AuditLogReadModel> AuditLogReadModels => throw new NotImplementedException();
+    // Read by a save that takes an arrest off an incident (roadmap 1.27), for why its lock was taken over: none is recorded here.
+    public DbSet<AuditLogReadModel> AuditLogReadModels { get; set; } = null!;
     public DbSet<AgencyConfiguration> AgencyConfigurations { get; set; } = null!;
     public DbSet<AgencyRole> AgencyRoles { get; set; } = null!;
     public DbSet<AgencyModule> AgencyModules { get; set; } = null!;

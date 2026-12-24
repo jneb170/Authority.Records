@@ -21,7 +21,7 @@ namespace Modules.Records.Application.Officers;
 /// to come to see a record (D21), so naming someone does not open a restricted record to them. The refusal reads as the one
 /// for a user who cannot write such records, so it does not say the record is restricted.</item>
 /// <item>A save that also changes what the juvenile rule reads (when the incident happened; an arrest's date, arrestee, copy
-/// of the arrestee or linked reports) can make the record Juvenile (the restriction stamper decides it after the write), so
+/// of the arrestee, linked reports or primary report) can make the record Juvenile (the restriction stamper decides it after the write), so
 /// there no other user is newly named the answering officer.</item>
 /// </list>
 /// Transporting and assisting officers are named only (no grant), so any active user of the agency may be one, or an officer
@@ -107,7 +107,7 @@ public sealed class OfficersOfRecordWriter(
     /// arrest (a new content version and an audit row). Nothing to do when they are already those (PR 2).
     /// </summary>
     /// <param name="mayBecomeJuvenile">The same save changes what the juvenile rule reads: the arrest's date, its arrestee,
-    /// the copy of the arrestee or its linked reports.</param>
+    /// the copy of the arrestee, its linked reports or which of them is primary.</param>
     public Task SetAsync(IApplicationDbContext db, Arrest arrest, IReadOnlyList<OfficerChoice> desired, CancellationToken cancellationToken,
         bool mayBecomeJuvenile = false) =>
         SetAsync(db, OfficerOwner.Of(arrest), arrest.NoteOfficersChanged, desired, mayBecomeJuvenile, cancellationToken);
@@ -166,7 +166,7 @@ public sealed class OfficersOfRecordWriter(
                         throw owner.Type switch
                         {
                             RestrictableRecordTypes.Arrest => new DomainException("officers.arresting.date-changed",
-                                "Change the arrest's date, arrestee or linked reports and who the arresting officer is in separate saves: save those first, then name the arresting officer."),
+                                "Change the arrest's date, arrestee, linked reports or primary report and who the arresting officer is in separate saves: save those first, then name the arresting officer."),
                             RestrictableRecordTypes.FieldContact => new DomainException("officers.reporting.date-changed",
                                 "Change when the contact happened or who was contacted and who the reporting officer is in separate saves: save those first, then name the reporting officer."),
                             _ => new DomainException("officers.reporting.date-changed",
