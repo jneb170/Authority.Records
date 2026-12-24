@@ -216,7 +216,7 @@ Arrest:5d2c9a1077f44a0e9b432f1f6b1e0c33
   is not sent again.
 - **A lower `Interface-Sequence` than you hold for that `Interface-Record`** is an older message that came late. Keep yours, and answer `208`.
 - After we restore a backup a record's numbers can begin again lower than you hold. Keep yours all the same, and answer `208`. We see by it that you hold a later message
-  than we know of; a person at the agency looks at the record, and what is sent after that has a higher number than yours.
+  than we know of. We send the record again once a person at the agency asks for it or the record changes, and that message has a higher number than yours.
 
 ## Your answers
 

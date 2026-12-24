@@ -20,7 +20,7 @@ export const differenceText: Record<
   },
   OutOfDate: {
     title: (other) => `${other} has it as it was before`,
-    next: (_, maySend) => `What would go now is not what was sent. ${again(maySend)}`,
+    next: (_, maySend) => `What would go now may not be what they have. ${again(maySend)}`,
   },
   NeverSent: {
     title: (other) => `${other} never got it`,
@@ -80,10 +80,12 @@ export function restText(r: SentAgainstDue): string {
   return parts.length ? `${with_}. ${howMany(r) > 0 ? 'The others: ' : ''}${parts.join('; ')}.` : `${with_}.`;
 }
 
-/** What is under way about it. */
+/** What is under way about it. Of one that nothing is left to send of, the next look sends nothing. */
 export const standingText = (d: SentDifference): string =>
   d.standing === 'Waiting'
-    ? 'Waits to go by itself'
+    ? isSendable(d.difference)
+      ? 'Waits to go by itself'
+      : 'Waits to be looked at again'
     : d.standing === 'Failed'
       ? `Failed. ${d.failedBecause ?? ''}`.trim()
       : 'Nothing';
@@ -103,7 +105,7 @@ export const fieldsText = ({
       ? 'They were told that it was voided, and it is not any more'
       : fields === null
         ? 'Not known: what was sent is no longer kept'
-        : fields.join(', ') || 'Nothing, unless the later message arrived after all';
+        : fields.join(', ') || 'Nothing, but they may have a later message that says something else';
 
 /** When a message of it last arrived there. A record can also have one they never answered, or that they left for a later one of theirs. */
 export const arrivedText = (d: Pick<SentDifference, 'sentUtc' | 'mayHaveIt'>, when: (utc: string) => string) =>

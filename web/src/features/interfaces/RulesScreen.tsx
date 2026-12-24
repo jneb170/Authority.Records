@@ -817,7 +817,7 @@ function Versions({
         rowKey={(r) => r.id}
       />
       {onBringBack && isDisabled && isDirty && rules.some(canBring) && (
-        <p className={shared.note}>Save or undo your changes first to bring a version back.</p>
+        <p className={shared.note}>Save your changes first, or put the form back as it was, to bring a version back.</p>
       )}
     </section>
   );

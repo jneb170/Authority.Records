@@ -242,7 +242,9 @@ public sealed class GetInterfaceSentAgainstDueHandler(
 
             counted.Compared++;
             var toldItIsOff = state?.SentMessageId is { } last && cancelled.Contains(last);
-            var theyHaveIt = state is not null && (state.SentUtc is not null || InterfaceHandedOver.Of(state).TheyMayHaveIt) && !toldItIsOff;
+            var unanswered = (state?.PendingMessageId ?? state?.UnansweredMessageId) is not null;
+            // Also where they were told that it is off: one that went after that, as the arrest was put back, may have arrived.
+            var theyHaveIt = unanswered || (state?.SentUtc is not null && !toldItIsOff);
             if (now is null)
             {
                 if (theyHaveIt)
@@ -265,7 +267,7 @@ public sealed class GetInterfaceSentAgainstDueHandler(
             {
                 counted.Found.Add(new Found(InterfaceSentDifference.OutOfDate, id, state, fields, [], toldItIsOff && !now.Facts.Deleted));
             }
-            else if ((state.PendingMessageId ?? state.UnansweredMessageId) is not null)
+            else if (unanswered)
             {
                 // The last one that arrived says what would go now, but one that went after it was never answered, and they may have that one (InterfaceSendState.EndIfNothingNew).
                 counted.Found.Add(new Found(InterfaceSentDifference.OutOfDate, id, state, [], []));

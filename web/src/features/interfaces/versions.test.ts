@@ -113,7 +113,7 @@ it('says which fields differ, that nobody knows, or that only a later message co
     fieldsText({ fields, recordVoided, toldItIsOff });
   expect(text(['Charges', 'Weight'])).toBe('Charges, Weight');
   expect(text(null)).toBe('Not known: what was sent is no longer kept');
-  expect(text([])).toBe('Nothing, unless the later message arrived after all');
+  expect(text([])).toBe('Nothing, but they may have a later message that says something else');
   // What was sent may well be kept: that it was voided is what they are to be told, and no field.
   expect(text(null, true)).toBe('It was voided');
   expect(text(null, false, true)).toBe('They were told that it was voided, and it is not any more');
@@ -243,6 +243,8 @@ describe('what was sent against what is due', () => {
     expect(standing({ standing: 'Failed', failedBecause: 'Not one of our codes.' })).toBe(
       'Failed. Not one of our codes.',
     );
-    expect(standing({ standing: 'Waiting' })).toBe('Waits to go by itself');
+    expect(standing({ difference: 'OutOfDate', standing: 'Waiting' })).toBe('Waits to go by itself');
+    // Nothing is left to send of it, so the look it waits for sends nothing.
+    expect(standing({ difference: 'NoLongerSent', standing: 'Waiting' })).toBe('Waits to be looked at again');
   });
 });

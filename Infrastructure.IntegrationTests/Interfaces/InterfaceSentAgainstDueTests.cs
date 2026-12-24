@@ -25,6 +25,8 @@ namespace Infrastructure.IntegrationTests.Interfaces;
 /// </summary>
 public sealed class InterfaceSentAgainstDueTests : InterfaceDeliveryHarness
 {
+    private CountyJail Jail => Provider.GetRequiredService<CountyJailConnector>().Jail;
+
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);
@@ -285,6 +287,17 @@ public sealed class InterfaceSentAgainstDueTests : InterfaceDeliveryHarness
         Assert.Equal((InterfaceSentDifference.OutOfDate, false, true, null), (back.Difference, back.RecordVoided, back.ToldItIsOff, back.Fields));
         await DeliverAsync();
         Assert.Empty((await CompareAsync(county)).Records);
+
+        // They were told again that it is off, and the message after that, as it was put back once more, was never answered: they may have it.
+        await Send(new SoftDeleteArrestCommand(other));
+        await DeliverAsync();
+        await Send(new RestoreArrestCommand(other));
+        Jail.Answers(county.Id, false);
+        await DeliverAsync();
+        await SetMarksAsync(other, RecordRestrictions.Sensitive);
+        ActWithout();
+        var mayHave = Assert.Single((await CompareAsync(county)).Records);
+        Assert.Equal((InterfaceSentDifference.HeldBackNow, true), (mayHave.Difference, mayHave.MayHaveIt));
     }
 
     [Fact]
