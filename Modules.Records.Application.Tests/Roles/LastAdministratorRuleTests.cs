@@ -7,8 +7,7 @@ namespace Modules.Records.Application.Tests.Roles;
 /// <summary>
 /// The last-administrator rule over time (roadmap 1.3R, R14): what counts as an administrator of an agency on a day, that a change
 /// which leaves a later day with none is refused naming the first, and that a day with none already is nobody's doing. The paths that
-/// ask it are <c>LastAdministratorTests</c>' and the API tests'; the turn it takes across instances is
-/// <c>PostgresRoleAssignmentTests</c>'.
+/// ask it are <c>LastAdministratorApiTests</c>'; the turn it takes across instances is <c>PostgresAccessChangeLockTests</c>'.
 /// </summary>
 public sealed class LastAdministratorRuleTests
 {
@@ -120,6 +119,11 @@ public sealed class LastAdministratorRuleTests
         _f.Account(Blake, [RoleNames.Admin], [North], active: false);
         _f.Account(Casey, [RoleNames.Admin], [North], home: Guid.Empty);
         await RefusedFrom(0, last, null);
+
+        // Nor does a Super user, who works in no agency, whatever else they hold; and so the last one is not made one either.
+        Person(Casey, [RoleNames.Admin, RoleNames.Super]);
+        await RefusedFrom(0, last, null);
+        await RefusedFrom(0, last, last with { Roles = [RoleNames.Admin, RoleNames.Super] });
 
         // Nor does one who holds only one of the two.
         _f.Permissions.Set(North, Desk, Permissions.AdminUsers, Permissions.ConfigRead);

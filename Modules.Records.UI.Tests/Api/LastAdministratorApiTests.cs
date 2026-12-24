@@ -1,9 +1,12 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Roles;
+using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Tests.Api;
 
@@ -179,7 +182,56 @@ public sealed class LastAdministratorApiTests(ApiTestHost host) : IClassFixture<
         await RefusedAsync(responses.Single(r => r.StatusCode == HttpStatusCode.Conflict), today);
     }
 
+    [Fact]
+    public async Task An_administrator_who_is_a_Super_user_too_deletes_a_person_in_one_turn()
+    {
+        // The start-up setting that names the first Super user may name an agency's administrator, who keeps that role.
+        var (agency, _, caller) = await NewAgencyAsync("Super Last Police");
+        using var unused = caller;
+        var both = await host.CreateUserAsync(RoleNames.Admin, agency);
+        await MakeSuperAsync(both);
+        var (last, officer) = (await host.CreateUserAsync(RoleNames.Admin, agency), await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var super = await host.SignedInAsync(both);
+
+        // The request holds the turn, which the user service asks for when a Super user calls it from a page.
+        await MadeAsync(super.DeleteAsync($"/api/v1/users/{officer.UserId}"));
+
+        // They work in no agency, so they are not the administrator who is left.
+        await RefusedAsync(await super.DeleteAsync($"/api/v1/users/{last.UserId}"), await host.AgencyTodayAsync(agency));
+    }
+
+    [Fact]
+    public async Task A_refused_revocation_says_which_assignment_it_was_about()
+    {
+        var (agency, today, caller) = await NewAgencyAsync("Traced Last Police");
+        using var _ = caller;
+        var last = await host.CreateUserAsync(RoleNames.Officer, agency);
+        var (id, version) = await GivenAsync(caller, last, RoleNames.Admin, today);
+        var account = await host.CreateUserAsync(RoleNames.Admin, Guid.Empty);
+        await host.AddMembershipAsync(account.UserId, agency);
+        using var other = await host.SignedInAsync(account);
+        other.StateAgency(agency);
+
+        await RefusedAsync(await other.PostAsync($"/api/v1/role-assignments/{id}/revoke", new { expectedVersion = version }), today);
+        await RefusedAsync(await other.PostAsync($"/api/v1/role-assignments/{id}/end", new { endsOn = today, expectedVersion = version }), today.AddDays(1));
+        await RefusedAsync(await other.DeleteAsync($"/api/v1/role-assignments/{id}?expectedVersion={version}"), today);
+
+        var rows = (await host.AuditRowsOfAsync(account.UserId)).Where(r => r.RequestName?.EndsWith("RoleAssignmentCommand", StringComparison.Ordinal) == true);
+        Assert.Equal(
+            [("CancelRoleAssignmentCommand", AuditSubjects.RoleAssignment, id), ("EndRoleAssignmentCommand", AuditSubjects.RoleAssignment, id),
+                ("RevokeRoleAssignmentCommand", AuditSubjects.RoleAssignment, id)],
+            rows.Select(r => (r.RequestName!, r.RecordType, r.AggregateId)).Order());
+    }
+
     // ---- Set-up ----
+
+    private async Task MakeSuperAsync(TestAccount account)
+    {
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = (await users.FindByIdAsync(account.UserId.ToString()))!;
+        Assert.True((await users.AddToRoleAsync(user, RoleNames.Super)).Succeeded);
+    }
 
     private Task<(Guid Agency, DateOnly Today, ApiClient Caller)> NewAgencyAsync(string name) => NewAgencyAsync(name, null, out _);
 

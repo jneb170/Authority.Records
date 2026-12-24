@@ -5,7 +5,8 @@ namespace Modules.Records.Application.Roles;
 /// <summary>
 /// The last-administrator rule (roadmap 1.3R, R14, over what 1.3 PR 7b built for one day): an agency that has an administrator on a day,
 /// today or any later one, keeps one on it. An administrator of an agency is an active member of it with a home agency (so not a
-/// jurisdiction admin, whom only Super manages, and who would otherwise let the agency lose all its own administrators) who holds
+/// jurisdiction admin, whom only Super manages, and who would otherwise let the agency lose all its own administrators), no Super user
+/// (whose session works in no agency, whatever else the account holds), who holds
 /// both <c>admin.users</c> and <c>admin.roles</c> there that day, by a standing role or one assigned for the day, as the roles are
 /// stored and before module switches and unit limits.
 /// </summary>
@@ -45,6 +46,9 @@ public sealed class LastAdministratorRule(
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
+    /// <summary>How long the process's part of a turn is waited for: longer than whoever holds it waits for the database's lock.</summary>
+    private static readonly TimeSpan Longest = TimeSpan.FromSeconds(60);
+
     /// <summary>
     /// Waits for the turn to change who holds what in <paramref name="agencyId"/>, and holds it until the result is disposed, when the
     /// change is saved: one at a time in this process, whatever the agency, and in the agency across every instance of the application
@@ -52,7 +56,7 @@ public sealed class LastAdministratorRule(
     /// PR 7c read (each role save, the configuration import, and each save of a user that gives roles), so a role change and a
     /// user's roles never pass a check on each other's old state; and by the module changes and the changes of a setting whose move is
     /// checked (1.3R PR 4a), so two modules switched on at once don't each miss what the other opens. Never taken twice on one path:
-    /// it is not re-entrant.
+    /// it is not re-entrant. A turn not had in time is refused (<see cref="IAccessChangeLock.Busy"/>), with nothing changed.
     /// </summary>
     public Task<IAsyncDisposable> EnterAsync(Guid agencyId, CancellationToken cancellationToken) =>
         EnterAsync(() => Task.FromResult<IReadOnlyCollection<Guid>>([agencyId]), cancellationToken);
@@ -113,7 +117,8 @@ public sealed class LastAdministratorRule(
     /// </summary>
     public static async Task<IDisposable> SerializeAsync(CancellationToken cancellationToken)
     {
-        await Gate.WaitAsync(cancellationToken);
+        if (!await Gate.WaitAsync(Longest, cancellationToken))
+            throw new InvalidOperationException(IAccessChangeLock.Busy);
         return new Release();
     }
 
@@ -166,7 +171,7 @@ public sealed class LastAdministratorRule(
         IReadOnlyDictionary<string, RolePermissionChange> changes)
     {
         bool AnyOf(IEnumerable<UserRoleAccount> accounts, DateOnly day, bool changed) => accounts.Any(account =>
-            account.IsActive && account.HomeAgencyId != Guid.Empty
+            account.IsActive && account.HomeAgencyId != Guid.Empty && !account.Roles.Contains(RoleNames.Super)
             && HeldPermissions.On(roles, agencyId, account, day, changes, changed) is var held && Needed.All(held.Contains));
 
         foreach (var day in before.Concat(after).SelectMany(a => a.ChangesIn(agencyId, today, to: null)).Distinct().Order())

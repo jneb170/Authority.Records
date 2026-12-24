@@ -8,10 +8,14 @@ namespace Modules.Records.Application.Abstractions;
 /// </summary>
 public interface IAccessChangeLock
 {
+    /// <summary>The refusal of a turn not had in time; nothing was changed.</summary>
+    const string Busy =
+        "Someone else is changing roles or people in this agency, and it is taking too long. Nothing was changed. Try again in a moment.";
+
     /// <summary>
     /// Waits for, and holds until the result is disposed, the turn of each of <paramref name="agencies"/>, taken together and always in
     /// the same order, so two changes that share agencies never wait on each other. Refused with
-    /// <see cref="InvalidOperationException"/> when another instance keeps one too long. Null, with nothing held, for a store one
+    /// <see cref="InvalidOperationException"/> (<see cref="Busy"/>) when another instance keeps one too long. Null, with nothing held, for a store one
     /// process has to itself (the tests' SQLite).
     /// </summary>
     Task<IAsyncDisposable?> TakeAsync(IReadOnlyCollection<Guid> agencies, CancellationToken cancellationToken = default);

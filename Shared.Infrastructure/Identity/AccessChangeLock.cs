@@ -16,12 +16,10 @@ public sealed class AccessChangeLock(IServiceScopeFactory scopes) : IAccessChang
     /// <summary>The first key of these advisory locks; no other lock of the accounts database uses it.</summary>
     internal const int LockSpace = 0x13E5;
 
-    /// <summary>How long a turn is waited for: longer than any change takes, and short of the database's own command timeout.</summary>
-    internal static readonly TimeSpan Longest = TimeSpan.FromSeconds(20);
-
-    /// <summary>The refusal when it was not had in that time; nothing was changed.</summary>
-    public const string Busy =
-        "Someone else is changing roles or people in this agency, and it is taking too long. Nothing was changed. Try again in a moment.";
+    /// <summary>
+    /// How long a turn is waited for, in every agency of it together: longer than any change takes, and short of the command timeout.
+    /// </summary>
+    internal TimeSpan Longest { get; init; } = TimeSpan.FromSeconds(20);
 
     public async Task<IAsyncDisposable?> TakeAsync(IReadOnlyCollection<Guid> agencies, CancellationToken cancellationToken = default)
     {
@@ -42,7 +40,7 @@ public sealed class AccessChangeLock(IServiceScopeFactory scopes) : IAccessChang
 
             transaction = await database.BeginTransactionAsync(cancellationToken);
             await database.ExecuteSqlRawAsync(
-                "SELECT set_config('lock_timeout', {0}, true)", [$"{(long)Longest.TotalMilliseconds}ms"], cancellationToken);
+                "SELECT set_config('statement_timeout', {0}, true)", [$"{(long)Longest.TotalMilliseconds}ms"], cancellationToken);
             await database.ExecuteSqlRawAsync(
                 "SELECT pg_advisory_xact_lock({0}, k) FROM (SELECT k FROM unnest({1}) AS k ORDER BY k) AS ordered",
                 [LockSpace, keys], cancellationToken);
@@ -53,8 +51,8 @@ public sealed class AccessChangeLock(IServiceScopeFactory scopes) : IAccessChang
             if (transaction is not null)
                 await transaction.DisposeAsync();
             await lease.DisposeAsync();
-            if (failed is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable })
-                throw new InvalidOperationException(Busy, failed);
+            if (failed is PostgresException { SqlState: PostgresErrorCodes.QueryCanceled })
+                throw new InvalidOperationException(IAccessChangeLock.Busy, failed);
             throw;
         }
     }

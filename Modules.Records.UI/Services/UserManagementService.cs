@@ -139,11 +139,12 @@ public sealed class UserManagementService(
 
     /// <summary>
     /// A Super user's turn to change an account (<see cref="LastAdministratorRule"/>), in the user's agencies and
-    /// <paramref name="andIn"/>; null for an agency administrator, whose request holds it already (it is not re-entrant).
+    /// <paramref name="andIn"/>; null inside a request, which holds it already and has asked the rule, whoever sent it (an account may be
+    /// Super and an agency's administrator at once, and a turn is not re-entrant), and for an agency administrator.
     /// </summary>
     private async Task<IAsyncDisposable?> EnterAsSuperAsync(AccountsContextLease accounts, string userId, IEnumerable<Guid> andIn)
     {
-        if (!Guid.TryParse(userId, out var id) || await GetCallerAgencyIdsAsync(accounts) is not null)
+        if (AdminCallAuditRecorder.InsideRequest || !Guid.TryParse(userId, out var id) || await GetCallerAgencyIdsAsync(accounts) is not null)
             return null;
         using var scope = serviceScopeFactory.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<LastAdministratorRule>().EnterForUserAsync(id, andIn, CancellationToken.None);

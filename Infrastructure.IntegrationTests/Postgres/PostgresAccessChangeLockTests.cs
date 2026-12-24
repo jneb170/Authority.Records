@@ -87,6 +87,14 @@ public sealed class PostgresAccessChangeLockTests
         {
         }
 
+        // Nor does whoever waited too long, who is told so.
+        var hurried = new AccessChangeLock(there.GetRequiredService<IServiceScopeFactory>()) { Longest = TimeSpan.FromMilliseconds(200) };
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => hurried.TakeAsync([south, north]).WaitAsync(Guard));
+        Assert.Equal(IAccessChangeLock.Busy, refused.Message);
+        await using (await ours.TakeAsync([south]).WaitAsync(Guard))
+        {
+        }
+
         var next = theirs.TakeAsync([north]);
         await WaitedForAsync(database);
         await held!.DisposeAsync();
