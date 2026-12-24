@@ -163,6 +163,7 @@ export function CopyElementRow({
               reasons={reasons}
               hasRulingStep={hasRulingStep}
               canDecide={decide}
+              confirmFirst={needsConfirmation ? (p === 'NeedsAgeConfirmation' ? 'age' : 'location') : undefined}
               isSaving={isSaving}
               onInclude={async (spans, reviewed, note) => {
                 // Closed only once the server took it: a refusal keeps the parts marked and the note on screen.

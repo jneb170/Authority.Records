@@ -286,6 +286,12 @@ public static class Permissions
     /// </summary>
     public const string RestrictedNondisclosure = "restricted.nondisclosure";
     /// <summary>
+    /// Open a record a court sealed (roadmap 1.20; 3.3 D18): nothing else does, not the reader's part in it, a place on its access
+    /// list or any other permission. Held by one role alone, <see cref="RoleNames.CustodianOfRecords"/>
+    /// (<see cref="RolePermissions.HeldOnlyBy"/>), and agency-wide only.
+    /// </summary>
+    public const string RestrictedSealed = "restricted.sealed";
+    /// <summary>
     /// Apply Sensitive and Internal to a record one can see, with a reason, lift them, and edit its access list (PR 4c).
     /// Gives no sight of a record of its own (D37): lifting a category needs its own permission, and the list is set only
     /// by a holder of every category the record carries, and only while a person's restriction is on it.
@@ -386,7 +392,7 @@ public static class Permissions
         InterfaceRead, InterfaceConfigure, InterfaceActivate, InterfaceKeys, InterfaceReview, InterfaceReplay, InterfaceContent, InterfaceAudit,
         CallRead, CallRemarks,
         ReportsRun, ReportsBuild, ReportsOfficer, ReportsPublic,
-        RestrictedJuvenile, RestrictedSensitive, RestrictedInternal, RestrictedNondisclosure, RecordRestrict,
+        RestrictedJuvenile, RestrictedSensitive, RestrictedInternal, RestrictedNondisclosure, RestrictedSealed, RecordRestrict,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,

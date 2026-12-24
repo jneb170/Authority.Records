@@ -24870,6 +24870,12 @@
               "string"
             ]
           },
+          "county": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "createdAtUtc": {
             "format": "date-time",
             "type": "string"
@@ -24877,6 +24883,40 @@
           "createdBy": {
             "format": "uuid",
             "type": "string"
+          },
+          "crossPostDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPreDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "floors": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "id": {
             "format": "uuid",
@@ -24887,6 +24927,9 @@
           },
           "jurisdictionId": {
             "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
             "type": "string"
           },
           "lockedByUserId": {
@@ -24903,6 +24946,18 @@
               "string"
             ]
           },
+          "placeDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "postDirectionId": {
             "format": "uuid",
             "type": [
@@ -24912,6 +24967,12 @@
           },
           "preDirectionId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "premiseTypeCode": {
             "type": [
               "null",
               "string"
@@ -24950,8 +25011,17 @@
               "string"
             ]
           },
+          "unitType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "updatedAtUtc": {
             "format": "date-time",
+            "type": "string"
+          },
+          "verificationStatus": {
             "type": "string"
           },
           "version": {
@@ -25254,6 +25324,67 @@
               "string"
             ]
           },
+          "county": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPostDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPreDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "floors": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "postDirectionId": {
             "format": "uuid",
             "type": [
@@ -25263,6 +25394,12 @@
           },
           "preDirectionId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "premiseTypeCode": {
             "type": [
               "null",
               "string"
@@ -25289,6 +25426,12 @@
           },
           "streetTypeId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitType": {
             "type": [
               "null",
               "string"
@@ -49171,11 +49314,72 @@
               "string"
             ]
           },
+          "county": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPostDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPreDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "expectedVersion": {
             "format": "uuid",
             "type": [
               "null",
               "string"
+            ]
+          },
+          "floors": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "postDirectionId": {
@@ -49187,6 +49391,12 @@
           },
           "preDirectionId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "premiseTypeCode": {
             "type": [
               "null",
               "string"
@@ -49213,6 +49423,12 @@
           },
           "streetTypeId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitType": {
             "type": [
               "null",
               "string"

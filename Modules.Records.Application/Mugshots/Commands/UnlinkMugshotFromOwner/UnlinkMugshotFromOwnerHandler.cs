@@ -37,13 +37,16 @@ public sealed class UnlinkMugshotFromOwnerHandler : IRequestHandler<UnlinkMugsho
             _dbContext, request.OwnerType, request.OwnerId, cancellationToken);
         await MugshotOwnerRules.EnsureMayChangePhotosAsync(_dbContext, request.OwnerType, request.OwnerId, _modificationContext, cancellationToken);
 
-        var link = await _dbContext.MugshotLinks
+        // One of a sealed record is the custodian's alone (3.3 D18): to anybody else it is not there, on a name's record either.
+        var hidden = await SealedMugshots.HiddenAsync(_dbContext, [request.MugshotId], cancellationToken);
+        var link = hidden.Count > 0 ? null : await _dbContext.MugshotLinks
             .FirstOrDefaultAsync(l =>
                 l.MugshotId == request.MugshotId &&
                 l.OwnerType == request.OwnerType &&
                 l.OwnerId == request.OwnerId,
-                cancellationToken)
-            ?? throw new InvalidOperationException("Mugshot link not found.");
+                cancellationToken);
+        if (link is null)
+            throw new InvalidOperationException("Mugshot link not found.");
 
         var wasPrimary = link.IsPrimary;
         link.Unlink(userId);

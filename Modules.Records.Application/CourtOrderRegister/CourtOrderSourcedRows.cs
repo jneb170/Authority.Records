@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -222,8 +223,7 @@ internal static class CourtOrderSourcedRows
         var locations = locationIds.Count == 0
             ? []
             : await db.LocationReadModels.AsNoTracking().WhereVisibleTo(access).Where(l => locationIds.Contains(l.Id))
-                .Select(l => new { l.Id, l.Address, l.StreetNumber, l.StreetAddress, l.City })
-                .ToDictionaryAsync(l => l.Id, l => string.IsNullOrWhiteSpace(l.Address) ? List($"{l.StreetNumber} {l.StreetAddress}", l.City) : l.Address, cancellationToken);
+                .ToDictionaryAsync(l => l.Id, l => LocationAddressText.Format(l) ?? string.Empty, cancellationToken);
         var vehicleIds = rows.Select(r => r.Value.VehicleId).OfType<Guid>().Distinct().ToList();
         var vehicles = vehicleIds.Count == 0
             ? []

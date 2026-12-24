@@ -83,7 +83,13 @@ internal static partial class ConfigurationImportPlan
             if (locked.Count > 0)
             {
                 rows.Add(Row(ImportRowKind.Refused, null,
-                    $"The {name} role always keeps {string.Join(", ", locked)}, so that someone can always manage users and roles."));
+                    $"The {name} role always keeps {string.Join(", ", locked)}, {RolePermissions.WhyLocked(name)}."));
+                continue;
+            }
+            // One that another role alone can hold (3.3 D18), as the Roles page refuses it.
+            if (RolePermissions.CannotHold(name, chosen.Select(PermissionScopes.PermissionOf)) is { } heldByAnother)
+            {
+                rows.Add(Row(ImportRowKind.Refused, null, heldByAnother));
                 continue;
             }
             // A permission only with what it requires (roadmap 1.3, D34), as the Roles page saves a role.

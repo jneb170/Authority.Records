@@ -68,6 +68,29 @@ public sealed class ReportClassificationTests
         Assert.Null(HundredBlock.Mask(number, null, street, "St", null));
     }
 
+    /// <summary>Roadmap 1.12, D24: an intersection is its two streets. A corner is no one's address, so nothing is rounded.</summary>
+    [Theory]
+    [InlineData("15th", "St", "K", "Ave", "15th St & K Ave")]
+    [InlineData("Main", "St", "Elm", null, "Main St & Elm")]
+    // A house number or a unit typed into either name never reaches the public.
+    [InlineData("1234 Main", "St", "1520 K", "Ave", "Main St & K Ave")]
+    [InlineData("Main St #400", null, "K Apt 4B", "Ave", "Main St & K Ave")]
+    // A name that cannot be read gives nothing at all, not the other street alone.
+    [InlineData("1234½ Main", "St", "K", "Ave", null)]
+    [InlineData("15th", "St", "12AB K", "Ave", null)]
+    [InlineData("15th", "St", " ", null, null)]
+    [InlineData("", null, "K", "Ave", null)]
+    public void An_intersection_is_masked_to_its_two_streets(string street, string? type, string cross, string? crossType, string? expected) =>
+        Assert.Equal(expected, HundredBlock.MaskIntersection((null, street, type, null), (null, cross, crossType, null)));
+
+    [Fact]
+    public void An_intersections_directions_are_kept_and_the_line_is_cut_to_its_column()
+    {
+        Assert.Equal("E 15th St & N K Ave", HundredBlock.MaskIntersection(("E", "15th", "St", null), ("N", "K", "Ave", null)));
+        Assert.Equal(HundredBlock.MaxLength,
+            HundredBlock.MaskIntersection((null, new string('a', 150), null, null), (null, new string('b', 150), null, null))!.Length);
+    }
+
     [Fact]
     public void A_location_with_no_street_gives_nothing()
     {

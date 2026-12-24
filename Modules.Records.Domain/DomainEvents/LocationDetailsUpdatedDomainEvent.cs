@@ -1,7 +1,11 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 
 namespace Modules.Records.Domain.DomainEvents;
 
+/// <summary>A location was saved: its content after the save.
+/// <para>What roadmap 1.12 added is at the end, each with a default, so that an event stored before it still reads.</para>
+/// </summary>
 public sealed record LocationDetailsUpdatedDomainEvent(
     Guid LocationId,
     string? StreetNumber,
@@ -17,4 +21,16 @@ public sealed record LocationDetailsUpdatedDomainEvent(
     string? Coordinates,
     string? CommonPlaceName,
     string? Comments,
-    string? Address) : DomainEvent;
+    string? Address,
+    string Kind = LocationKinds.Address,
+    Guid? CrossPreDirectionId = null,
+    string? CrossStreetName = null,
+    Guid? CrossStreetTypeId = null,
+    Guid? CrossPostDirectionId = null,
+    string? UnitType = null,
+    string? County = null,
+    string? PlaceDescription = null,
+    IReadOnlyList<string>? PlaceNames = null,
+    string? PremiseTypeCode = null,
+    int? Floors = null,
+    string VerificationStatus = LocationVerificationStatuses.Unverified) : DomainEvent;

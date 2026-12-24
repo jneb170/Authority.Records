@@ -79,7 +79,7 @@ public sealed class OpenApiSnapshotTests : IClassFixture<OpenApiSnapshotTests.Ho
         _ => node.DeepClone(),
     };
 
-    private static string SnapshotPath()
+    internal static string SnapshotPath()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Authority.Records.sln")))

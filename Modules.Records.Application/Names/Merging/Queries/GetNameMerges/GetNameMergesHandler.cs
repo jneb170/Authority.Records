@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 
@@ -56,6 +57,9 @@ public sealed class GetNameMergesHandler : IRequestHandler<GetNameMergesQuery, I
             .Select(n => new { n.Id, n.RecordNumber, n.MergedIntoNameId })
             .ToDictionaryAsync(n => n.Id, cancellationToken);
 
+        // Why they were thought the same can rest on a detail closed to the reader (3.3 D18): then it is not said.
+        var closed = await ClosedNameDetails.NamesAsync(_db, jurisdictionId, nameIds, cancellationToken);
+
         return merges.Select(m =>
             {
                 names.TryGetValue(m.SurvivorNameId, out var survivor);
@@ -76,7 +80,9 @@ public sealed class GetNameMergesHandler : IRequestHandler<GetNameMergesQuery, I
                     m.MergedAtUtc,
                     m.MergedByUserId,
                     m.Reason,
-                    NameMergeLoading.Evidence(m.EvidenceCodes).Select(MatchEvidenceDto.From).ToList(),
+                    closed.Contains(m.SurvivorNameId) || closed.Contains(m.RetiredNameId)
+                        ? []
+                        : NameMergeLoading.Evidence(m.EvidenceCodes).Select(MatchEvidenceDto.From).ToList(),
                     m.UnmergedAtUtc,
                     m.UnmergedByUserId,
                     m.UnmergeReason,

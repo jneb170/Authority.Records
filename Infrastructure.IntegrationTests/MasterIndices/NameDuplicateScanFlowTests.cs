@@ -104,16 +104,14 @@ public sealed class NameDuplicateScanFlowTests : MasterIndexHarness
                                                      .SetProperty(x => x.ModifiedAt, DateTime.UtcNow.AddHours(-1)));
         }
         Assert.Equal(0, (await Scan()).NamesScanned);
-        // A quiet scan's zeros, to a reviewer from whom a name may be hidden (the administrator does not hold
-        // restricted.juvenile), may be withheld counts: the queue says only when it ran. To one who sees every name, they
-        // are counts (classic retirement B9). Neither depends on whether a hidden name exists.
+        // A quiet scan's zeros may be withheld counts, to a reviewer from whom a name may be hidden: the queue says only when it ran
+        // (classic retirement B9). It does not depend on whether a hidden name exists, and is so for whoever holds every permission,
+        // since another agency's seal closes its names to them (1.20; 3.3 D18).
         var quiet = await Queue();
         Assert.Equal((0, 0, 0), (quiet.LastNamesScanned, quiet.LastPairsFound, quiet.LastPairsClosed));
         Assert.True(quiet.LastScanCountsWithheld);
-        ActWith(new HashSet<string>(RolePermissions.For(RoleNames.Admin)) { Permissions.RestrictedJuvenile });
-        Assert.True((await Queue()).LastScanCountsWithheld); // a name held for a court order may be hidden from them (1.20, D29)
-        ActWith(new HashSet<string>(RolePermissions.For(RoleNames.Admin)) { Permissions.RestrictedJuvenile, Permissions.CourtOrderCarryOut });
-        Assert.False((await Queue()).LastScanCountsWithheld);
+        ActWith(Permissions.All.ToHashSet());
+        Assert.True((await Queue()).LastScanCountsWithheld);
         ActWith(null);
 
         await Send(new SaveNameAliasCommand(b, null, null, "Smith", "John", null));

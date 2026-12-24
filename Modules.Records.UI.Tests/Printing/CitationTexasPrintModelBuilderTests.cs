@@ -96,6 +96,24 @@ public class CitationTexasPrintModelBuilderTests
         Assert.Equal("Perez, Mary", model.FullName);
     }
 
+    /// <summary>A copied address can lead with a place's name or its coordinates (roadmap 1.12): the city line holds the city all the same.</summary>
+    [Theory]
+    [InlineData("901 Larkspur Ln, Austin, TX 78701", "901 Larkspur Ln", "Austin, TX 78701")]
+    [InlineData("Shady Pines, 901 Larkspur Ln, Austin, 78701", "Shady Pines, 901 Larkspur Ln", "Austin, 78701")]
+    [InlineData("30.2672, -97.7431", "30.2672, -97.7431", "")]
+    [InlineData(null, "", "")]
+    public async Task BuildAsync_PrintsTheDefendantsStreetAndCityOnTheirOwnLines(string? address, string street, string cityState)
+    {
+        var name = new NameSnapshotDto(
+            SourceNameId: null, SourceNameRecordNumber: null, NameType: NameTypes.Person, LastOrBusinessName: "Perez", FirstName: "Mary",
+            PrimaryAddress: new NameSnapshotAddressDto(null, null, address));
+
+        var (builder, recordNumber) = Build(NewCitation(name: name));
+        var model = await builder.BuildAsync(recordNumber);
+
+        Assert.Equal((street, cityState), (model!.AddressStreet, model.CityState));
+    }
+
     [Fact]
     public async Task BuildAsync_OnlyManualFlagsAreVisible_ChargeDerivedExcluded()
     {

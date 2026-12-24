@@ -356,6 +356,35 @@ public sealed class SeparationApiTests(ApiTestHost host) : IClassFixture<ApiTest
             r => r.ActionType == UserRoleAssignmentRule.RestrictedAccessGivenAction);
     }
 
+    /// <summary>Roadmap 1.20 PR 7a (3.3 D18): with no custodian of records an agency can carry out no sealing order, so the role can always be given.</summary>
+    [Theory]
+    [InlineData(SeparationModes.Enforce)]
+    [InlineData(SeparationModes.Warn)]
+    [InlineData(SeparationModes.Off)]
+    public async Task An_administrator_can_always_make_somebody_the_custodian_of_records_and_that_is_recorded_in_every_mode(string mode)
+    {
+        var agency = await AgencyAsync($"Custodian {mode} Police");
+        var adminAccount = await host.CreateUserAsync(RoleNames.Admin, agency);
+        using var admin = await host.SignedInAsync(adminAccount);
+        var clerk = await host.CreateUserAsync(RoleNames.Records, agency);
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, SeparationRules.UserAdminRestricted, mode)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{clerk.UserId}/roles",
+            new { roles = new[] { RoleNames.Records, RoleNames.CustodianOfRecords } })).StatusCode);
+
+        Assert.Equal(new[] { RoleNames.CustodianOfRecords, RoleNames.Records }, (await RolesOfAsync(clerk.UserId)).Order(StringComparer.Ordinal));
+        var given = Assert.Single(await host.AuditRowsOfAsync(adminAccount.UserId), r => r.ActionType == UserRoleAssignmentRule.RestrictedAccessGivenAction);
+        Assert.Equal((AuditCategories.Account, "Warning", agency), (given.Category, given.Severity, given.AgencyId!.Value));
+        Assert.Contains(clerk.UserId.ToString(), given.Payload);
+        Assert.Contains(Permissions.RestrictedSealed, given.Message);
+        Assert.Contains(mode, given.Message);
+
+        // Only the role itself: taking over a custodian's account would hand the administrator what it opens.
+        if (mode == SeparationModes.Enforce)
+            Assert.Contains("grants restricted access", await RefusedAsync(await admin.PostAsync($"/api/v1/users/{clerk.UserId}/password-reset"),
+                HttpStatusCode.Forbidden, SeparationOfDutiesRefusedException.Code));
+    }
+
     [Fact]
     public async Task Under_Enforce_the_sign_in_of_a_user_with_restricted_access_the_administrator_lacks_is_not_reset()
     {

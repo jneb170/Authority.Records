@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -34,18 +35,31 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
             .WhereNameAllows(access, c => c.FirstNameId)
             .WhereNameAllows(access, c => c.SecondNameId);
 
+        // Nor one that only a detail closed to them made (3.3 D18); another whose names have such a detail is shown, and has its place,
+        // by what they see of the two.
+        var namesWithClosed = await ClosedNameDetails.NamesAsync(_db, jurisdictionId, nameIds: null, cancellationToken);
+        var asSeen = namesWithClosed.Count == 0 ? [] : await DuplicatePairsAsSeen.ScoreAsync(_db, jurisdictionId,
+            (await pairs.Where(c => (c.Status == NameDuplicateStatuses.Open || c.Status == request.Status)
+                                    && (namesWithClosed.Contains(c.FirstNameId) || namesWithClosed.Contains(c.SecondNameId)))
+                .Select(c => new { c.Id, c.FirstNameId, c.SecondNameId }).ToListAsync(cancellationToken))
+            .Select(c => (c.Id, c.FirstNameId, c.SecondNameId)).ToList(), cancellationToken);
+        var leftOut = asSeen.Where(p => p.Value is null).Select(p => p.Key).ToList();
+        if (leftOut.Count > 0)
+            pairs = pairs.Where(c => !leftOut.Contains(c.Id));
+
         var openCount = await pairs.CountAsync(c => c.Status == NameDuplicateStatuses.Open, cancellationToken);
         var inStatus = pairs.Where(c => c.Status == request.Status);
         var total = await inStatus.CountAsync(cancellationToken);
 
-        var ordered = request.Status == NameDuplicateStatuses.Open
-            ? inStatus.OrderByDescending(c => c.Score).ThenByDescending(c => c.LastFoundAtUtc)
-            : inStatus.OrderByDescending(c => c.ReviewedAtUtc ?? c.LastFoundAtUtc);
-        var page = await ordered
-            .ThenBy(c => c.Id)
-            .Skip(request.Skip)
-            .Take(request.Take)
-            .ToListAsync(cancellationToken);
+        var page = request.Status == NameDuplicateStatuses.Open && asSeen.Count > leftOut.Count
+            ? await PageByScoreAsSeenAsync(inStatus, asSeen, request, cancellationToken)
+            : await (request.Status == NameDuplicateStatuses.Open
+                    ? inStatus.OrderByDescending(c => c.Score).ThenByDescending(c => c.LastFoundAtUtc)
+                    : inStatus.OrderByDescending(c => c.ReviewedAtUtc ?? c.LastFoundAtUtc))
+                .ThenBy(c => c.Id)
+                .Skip(request.Skip)
+                .Take(request.Take)
+                .ToListAsync(cancellationToken);
 
         var nameIds = page.SelectMany(p => new[] { p.FirstNameId, p.SecondNameId }).Distinct().ToList();
         var names = await _db.NameReadModels
@@ -56,31 +70,36 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
 
         // The last scan's counts are of the whole index (the background scan has no reviewer): a reviewer from whom a name is
         // hidden (D15, or held for a court order: 1.20, D29) is given none, since a count beside a queue that leaves a pair out
-        // would say the pair exists.
+        // would say the pair exists. The same where a detail of a name is closed to them (3.3 D18).
         var mayBeHidden = await _db.HeldForCourtOrder().Where(r => r.JurisdictionId == jurisdictionId && r.RecordType == CourtOrders.NameRecord)
             .Select(r => r.RecordId).ToListAsync(cancellationToken);
         if (!access.SeesEveryName)
             mayBeHidden.AddRange(await _db.JuvenileOnlyNameRecords.Where(j => j.JurisdictionId == jurisdictionId).Select(j => j.NameId).Distinct()
                 .ToListAsync(cancellationToken));
-        var countsShown = (await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, access, mayBeHidden, cancellationToken)).Count == 0;
+        var countsShown = namesWithClosed.Count == 0
+            && (await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, access, mayBeHidden, cancellationToken)).Count == 0;
 
         var state = await _db.NameDuplicateScanStates
             .AsNoTracking()
             .FirstOrDefaultAsync(s => s.JurisdictionId == jurisdictionId, cancellationToken);
 
-        var items = page.Select(p => new NameDuplicateCandidateDto(
-                p.Id,
-                p.Status,
-                p.Status == NameDuplicateStatuses.Closed ? NameDuplicateClosedReasons.Describe(p.ClosedReason) : null,
-                p.Score,
-                p.Strength,
-                Evidence(p.EvidenceCodes),
-                Side(p.FirstNameId, names),
-                Side(p.SecondNameId, names),
-                p.FirstFoundAtUtc,
-                p.LastFoundAtUtc,
-                p.ReviewedAtUtc,
-                p.ReviewedByUserId))
+        var items = page.Select(p =>
+            {
+                var again = asSeen.GetValueOrDefault(p.Id);
+                return new NameDuplicateCandidateDto(
+                    p.Id,
+                    p.Status,
+                    p.Status == NameDuplicateStatuses.Closed ? NameDuplicateClosedReasons.Describe(p.ClosedReason) : null,
+                    again?.Score ?? p.Score,
+                    again?.Strength ?? p.Strength,
+                    again is null ? Evidence(p.EvidenceCodes) : again.Evidence.Select(MatchEvidenceDto.From).ToList(),
+                    Side(p.FirstNameId, names),
+                    Side(p.SecondNameId, names),
+                    p.FirstFoundAtUtc,
+                    p.LastFoundAtUtc,
+                    p.ReviewedAtUtc,
+                    p.ReviewedByUserId);
+            })
             .ToList();
 
         var (scanned, found, closed) = countsShown
@@ -96,9 +115,29 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
             closed,
             // Worked out from what this reply already gives and the reviewer's access alone, so it tells nothing more about
             // the index: zeros, after a scan, to a reviewer from whom a name may be hidden, may be withheld counts (as the
-            // classic page decided). Whether a hidden name exists now never decides it. One held for a court order can be hidden
-            // from whoever does not carry them out, juveniles' names or not.
-            LastScanCountsWithheld: state is not null && (!access.SeesEveryName || access.HeldRecordsHidden) && scanned + found + closed == 0);
+            // classic page decided). Whether a hidden name exists now never decides it. That is every reviewer since a court's seal
+            // hides names (3.3 D18): the custodian of one agency is not another's.
+            LastScanCountsWithheld: state is not null && !access.SeesEveryName && scanned + found + closed == 0);
+    }
+
+    /// <summary>
+    /// The page of the open pairs, best first, where some score otherwise for the reviewer than on the queue: the place a pair has must not
+    /// say what its score is on details closed to them. Ordered here, from each pair's id, score and date.
+    /// </summary>
+    private static async Task<List<NameDuplicateCandidate>> PageByScoreAsSeenAsync(
+        IQueryable<NameDuplicateCandidate> open, IReadOnlyDictionary<Guid, NameMatchResult?> asSeen, GetNameDuplicateCandidatesQuery request,
+        CancellationToken cancellationToken)
+    {
+        var ids = (await open.Select(c => new { c.Id, c.Score, c.LastFoundAtUtc }).ToListAsync(cancellationToken))
+            .OrderByDescending(c => asSeen.GetValueOrDefault(c.Id)?.Score ?? c.Score)
+            .ThenByDescending(c => c.LastFoundAtUtc)
+            .ThenBy(c => c.Id)
+            .Skip(request.Skip)
+            .Take(request.Take)
+            .Select(c => c.Id)
+            .ToList();
+        var page = await open.Where(c => ids.Contains(c.Id)).ToListAsync(cancellationToken);
+        return [.. page.OrderBy(c => ids.IndexOf(c.Id))];
     }
 
     /// <summary>Evidence from its stored codes; a code no longer in the catalogue is left out.</summary>

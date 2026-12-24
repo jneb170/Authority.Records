@@ -66,6 +66,7 @@ public sealed class GetLocationOrganizationsHandler : IRequestHandler<GetLocatio
             : await _db.Names.AsNoTracking()
                 .Where(n => n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business && n.MergedIntoNameId == null)
                 .SelectMany(n => n.Addresses)
+                .WhereSourceAllows(_db.Access, a => a.SourceOwnerId) // not one learned from a report closed to the reader (3.3 D18)
                 .Where(a => a.LocationId == locationId && a.RemovedAtUtc == null && a.AddressTypeId != null
                             && premisesTypeIds.Contains(a.AddressTypeId.Value)
                             && (a.FromDate == null || a.FromDate <= todayDate)
@@ -97,6 +98,7 @@ public sealed class GetLocationOrganizationsHandler : IRequestHandler<GetLocatio
             : await _db.Names.AsNoTracking()
                 .Where(n => n.JurisdictionId == jurisdictionId && organizationIds.Contains(n.Id))
                 .SelectMany(n => n.OrganizationContacts)
+                .WhereSourceAllows(_db.Access, c => c.SourceOwnerId)
                 .Where(c => c.RemovedAtUtc == null && afterHours.Contains(c.RoleCode))
                 .ToListAsync(cancellationToken);
         contacts = contacts.Where(c => c.IsCurrentOn(today)).ToList();
