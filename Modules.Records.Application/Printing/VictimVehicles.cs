@@ -42,7 +42,7 @@ internal sealed record VictimVehicles(
     };
 
     /// <summary>A plate in normal form; null when what was typed says there was none, in a vehicle record as on a contact or a citation.</summary>
-    private static string? SeenPlate(string? plate) =>
+    public static string? SeenPlate(string? plate) =>
         VehicleNumbers.NormalizePlate(plate) is { Length: >= VehicleNumbers.MinimumPlateMatchLength } number && !NoPlate.Contains(number) ? number : null;
 
     /// <summary>
@@ -238,11 +238,14 @@ internal sealed record VictimVehicles(
             .Where(p => propertyItemIds.Contains(p.Id) && p.VehicleId != null)
             .ToDictionaryAsync(p => p.Id, p => p.VehicleId, cancellationToken);
 
-    /// <summary>The plates and VINs one vehicle is known by, to ask whether a report that has it shows it as a victim's.</summary>
-    public static async Task<(IReadOnlySet<string> Plates, IReadOnlySet<string> Vins)> NumbersOfAsync(
-        IApplicationDbContext db, Guid vehicleId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The plates and VINs that vehicles, a victim's or anybody's, are known by: to ask whether a report that has one shows it as a victim's,
+    /// and for what a release copy withholds.
+    /// </summary>
+    public static async Task<(IReadOnlySet<string> Plates, IReadOnlySet<string> Vins)> PlatesAndVinsOfAsync(
+        IApplicationDbContext db, IReadOnlyList<Guid> vehicleIds, CancellationToken cancellationToken)
     {
-        var numbers = await NumbersOfAsync(db, [vehicleId], cancellationToken);
+        var numbers = await NumbersOfAsync(db, vehicleIds, cancellationToken);
         HashSet<string> Of(NumberKind kind) => numbers.Where(n => n.Kind == kind).Select(n => n.Number).ToHashSet(StringComparer.Ordinal);
         return (Of(NumberKind.Plate), Of(NumberKind.Vin));
     }

@@ -331,8 +331,9 @@ public sealed class ReadToDecideCoverageTests
             ["Warrants/WarrantRules.cs"] = (2, "The subject's birth date (juvenile) and death date (an advisory)."),
 
             // Release (roadmap 1.19) and victim pseudonyms (1.27).
-            ["Release/Copies/IncidentReleaseBuilder.cs"] = (14,
-                "Ages, roles, pseudonyms, identifiers and court orders of everyone on the incident and its linked records: the "
+            ["Release/Copies/IncidentReleaseBuilder.cs"] = (17,
+                "Ages, roles, pseudonyms, identifiers and court orders of everyone on the incident and its linked records, and the plates and VINs of the "
+                + "vehicles on it, on them and on its field contacts (the owner's ruling of 24 December 2026, 1.19): the "
                 + "refusals, the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
             ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (8, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name; and the field contacts linked to an incident or to its arrests, whose versions move with its pseudonyms."),

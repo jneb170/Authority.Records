@@ -19,12 +19,14 @@ using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Reports.Public;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Release.Copies;
@@ -741,7 +743,8 @@ internal sealed class ReleaseProtections
             .Select(c => new { c.Id, c.DefendantNameId, c.IssueDate, c.IsDeleted })
             .ToListAsync(cancellationToken);
         var citationSnapshots = await ReleaseDecideReads.CitationSnapshotsAsync(db, access, citations.Select(c => c.Id).ToList(), cancellationToken);
-        var plates = await ReleaseDecideReads.PlatesAsync(db, access, citations.Select(c => c.Id).ToList(), cancellationToken);
+        var vehicleNumbers = await ReleaseDecideReads.VehicleNumbersAsync(
+            db, access, incidentId, arrests.Select(a => a.Id).ToList(), citations.Select(c => c.Id).ToList(), cancellationToken);
 
         // The people listed on the linked arrests and citations themselves (D12 covers everyone on the incident and on
         // its linked arrests and citations).
@@ -783,18 +786,18 @@ internal sealed class ReleaseProtections
         DateTime? OffenseOf(Guid? arrestId) => arrestId is { } id && arrestOffenses.TryGetValue(id, out var on) ? on : null;
         ReleaseDecideReads.NameFacts? NameOf(Guid? nameId) => nameId is { } id ? names.GetValueOrDefault(Person(id)) ?? names.GetValueOrDefault(id) : null;
 
-        // Every recorded licence, ID and social security number of anyone on the record, and the linked citations'
-        // plates, are withheld from free text (D15).
+        // Every recorded licence, ID and social security number of anyone on the record, and every plate and VIN of a vehicle on
+        // it, are withheld from free text (D15).
         foreach (var name in names.Values)
         {
-            result.AddIdentifier(name.DriversLicenseNumber, ReleaseSpanKind.LicenceOrPlate);
+            result.AddIdentifier(name.DriversLicenseNumber, ReleaseSpanKind.LicenceOrId);
             result.AddIdentifier(name.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
             foreach (var identifier in name.Identifiers)
-                result.AddIdentifier(identifier, ReleaseSpanKind.LicenceOrPlate);
+                result.AddIdentifier(identifier, ReleaseSpanKind.LicenceOrId);
         }
         foreach (var snapshot in arrestSnapshots.Values.Concat(citationSnapshots.Values))
         {
-            result.AddIdentifier(snapshot.DriversLicenseNumber, ReleaseSpanKind.LicenceOrPlate);
+            result.AddIdentifier(snapshot.DriversLicenseNumber, ReleaseSpanKind.LicenceOrId);
             result.AddIdentifier(snapshot.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
         }
         // The state ID number on a linked arrest, however it is written: with the state's letters, or without its leading zeros.
@@ -802,9 +805,9 @@ internal sealed class ReleaseProtections
         foreach (var stateId in await db.ArrestTrackings.AsNoTracking().Where(t => ownArrestIds.Contains(t.ArrestId) && t.StateIdNumber != null)
                      .Select(t => t.StateIdNumber!).ToListAsync(cancellationToken))
             foreach (var written in AuditIdentifierTokens.Spellings(AuditIdentifier.StateIdNumber, stateId))
-                result.AddIdentifier(written, ReleaseSpanKind.LicenceOrPlate);
-        foreach (var plate in plates)
-            result.AddIdentifier(plate, ReleaseSpanKind.LicenceOrPlate);
+                result.AddIdentifier(written, ReleaseSpanKind.LicenceOrId);
+        foreach (var number in vehicleNumbers)
+            result.AddIdentifier(number, ReleaseSpanKind.VehicleNumber);
 
         // Every date of birth a record copied for a person counts wherever that person is judged (any of them could be
         // the true one; an age is settled only when all agree).
@@ -1588,18 +1591,79 @@ internal static class ReleaseDecideReads
                     new[] { s.PrimaryLocationId, s.SecondaryLocationId }.OfType<Guid>().ToList())
                 : null!);
 
-    /// <summary>The linked citations' plates, read to decide (a citation's vehicle is not an aggregate: its agency is checked here).</summary>
-    public static async Task<IReadOnlyList<string>> PlatesAsync(
-        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> citationIds, CancellationToken cancellationToken)
+    /// <summary>
+    /// The plates and VINs of every vehicle on the report, on its linked arrests and citations and on the field contacts linked to any of
+    /// them, in normal form, read to decide: those of vehicles and entries taken off since included, because the text may still say them. Each
+    /// vehicle by every number the agency has recorded for it, a plate it no longer has among them. Gov't Code 552.130 covers what relates to
+    /// a vehicle's title or registration, whoever the vehicle belongs to; year, make, model and color describe it, and stay.
+    /// </summary>
+    public static async Task<IReadOnlySet<string>> VehicleNumbersAsync(
+        IApplicationDbContext db, RecordAccess access, Guid incidentId, IReadOnlyList<Guid> arrestIds, IReadOnlyList<Guid> citationIds,
+        CancellationToken cancellationToken)
     {
-        if (citationIds.Count == 0)
-            return [];
         if (access.AgencyId == Guid.Empty)
             throw new InvalidOperationException("Protections cannot be read without an active agency.");
-        return await db.CitationVehicles.AsNoTracking()
-            .Where(v => citationIds.Contains(v.CitationId) && v.AgencyId == access.AgencyId && v.PlateNumber != null && v.PlateNumber != "")
-            .Select(v => v.PlateNumber!)
+        List<Guid> records = [incidentId, .. arrestIds, .. citationIds];
+        string[] types = [InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation];
+        var vehicles = new HashSet<Guid>();
+        var numbers = new HashSet<string>(StringComparer.Ordinal);
+        void Add(Guid? vehicleId, string? plate = null, string? vin = null)
+        {
+            if (vehicleId is { } id)
+                vehicles.Add(id);
+            if (VictimVehicles.SeenPlate(plate) is { } seen)
+                numbers.Add(seen);
+            if (VehicleNumbers.NormalizeVin(vin) is { } normal)
+                numbers.Add(normal);
+        }
+
+        foreach (var entry in await db.VehicleInvolvements.AsNoTracking().ReadToDecide(access)
+                     .Where(i => types.Contains(i.OwnerType) && records.Contains(i.OwnerId))
+                     .Select(i => new { i.VehicleId }).ToListAsync(cancellationToken))
+            Add(entry.VehicleId);
+
+        // A vehicle listed as property (stolen, recovered, evidence): the item names its record, or holds the VIN itself when it was entered
+        // before items named one (1.9 D24). On a vehicle a serial number is a VIN.
+        var listed = await db.PropertyInvolvements.AsNoTracking().ReadToDecide(access)
+            .Where(i => types.Contains(i.OwnerType) && records.Contains(i.OwnerId))
+            .Select(i => new { i.PropertyItemId, Copied = i.Snapshot == null ? null : i.Snapshot.SerialNumber, Code = i.Snapshot == null ? null : i.Snapshot.PropertyDescriptionCode })
             .ToListAsync(cancellationToken);
+        var itemIds = listed.Select(i => i.PropertyItemId).Distinct().ToList();
+        var items = itemIds.Count == 0 ? [] : await db.PropertyItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(p => itemIds.Contains(p.Id))
+            .Select(p => new { p.Id, p.VehicleId, p.SerialNumber, p.PropertyDescriptionCode })
+            .ToListAsync(cancellationToken);
+        static bool IsVehicle(string? code) => code is not null && NibrsCodes.MotorVehicleDescriptions.Contains(code);
+        foreach (var item in items.Where(p => p.VehicleId is not null || IsVehicle(p.PropertyDescriptionCode)))
+            Add(item.VehicleId, vin: item.SerialNumber);
+        foreach (var entry in listed.Where(i => IsVehicle(i.Code)))
+            Add(null, vin: entry.Copied);
+
+        // A citation's vehicle is its own copy, with a plate and no VIN: the vehicle record it was linked to has both.
+        if (citationIds.Count > 0)
+        {
+            foreach (var cited in await db.CitationVehicles.AsNoTracking()
+                         .Where(v => citationIds.Contains(v.CitationId) && v.AgencyId == access.AgencyId && v.PlateNumber != null)
+                         .Select(v => new { v.PlateNumber }).ToListAsync(cancellationToken))
+                Add(null, cited.PlateNumber);
+            foreach (var link in await db.CitationVehicleLinks.AsNoTracking()
+                         .Where(l => citationIds.Contains(l.CitationId) && l.VehicleId != null)
+                         .Select(l => new { l.VehicleId }).ToListAsync(cancellationToken))
+                Add(link.VehicleId);
+        }
+
+        // The stop that led to the report: a contact's vehicle may be known by its plate alone.
+        foreach (var seen in await db.FieldContacts.AsNoTracking().ReadToDecide(access)
+                     .Where(c => c.Links.Any(l => types.Contains(l.RecordType) && records.Contains(l.RecordId)))
+                     .SelectMany(c => c.Vehicles)
+                     .Select(v => new { v.VehicleId, v.PlateNumber, Vin = v.Snapshot == null ? null : v.Snapshot.Vin })
+                     .ToListAsync(cancellationToken))
+            Add(seen.VehicleId, seen.PlateNumber, seen.Vin);
+
+        var (plates, vins) = await VictimVehicles.PlatesAndVinsOfAsync(db, [.. vehicles], cancellationToken);
+        numbers.UnionWith(plates);
+        numbers.UnionWith(vins);
+        return numbers;
     }
 
     /// <summary>

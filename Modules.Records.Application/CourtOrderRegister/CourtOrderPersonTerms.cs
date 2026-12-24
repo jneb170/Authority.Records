@@ -50,10 +50,10 @@ internal sealed partial class CourtOrderPersonTerms
             terms.AddBirth(name.DateOfBirth);
             foreach (var birth in name.OtherDatesOfBirth)
                 terms.AddBirth(birth);
-            terms.AddIdentifier(name.DriversLicenseNumber, ReleaseSpanKind.LicenceOrPlate);
+            terms.AddIdentifier(name.DriversLicenseNumber, ReleaseSpanKind.LicenceOrId);
             terms.AddIdentifier(name.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
             foreach (var identifier in name.Identifiers)
-                terms.AddIdentifier(identifier, ReleaseSpanKind.LicenceOrPlate);
+                terms.AddIdentifier(identifier, ReleaseSpanKind.LicenceOrId);
             terms.AddPhones(name.Phones);
         }
         foreach (var copy in (await ReleaseDecideReads.ArrestSnapshotsAsync(db, access, Of(CourtOrders.ArrestRecord), cancellationToken)).Values
@@ -61,7 +61,7 @@ internal sealed partial class CourtOrderPersonTerms
         {
             terms.AddName(copy.LastOrBusinessName, copy.FirstName, copy.MiddleName);
             terms.AddBirth(copy.DateOfBirth);
-            terms.AddIdentifier(copy.DriversLicenseNumber, ReleaseSpanKind.LicenceOrPlate);
+            terms.AddIdentifier(copy.DriversLicenseNumber, ReleaseSpanKind.LicenceOrId);
             terms.AddIdentifier(copy.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
             terms.AddPhones(copy.Phones);
         }
