@@ -111,9 +111,10 @@ controls:
     hands: [application, agency]
     status: partly
     stops_at: >-
-      An account holds a name, an email address, a local id and its agency. It holds no employer, category, sworn,
-      certification or assurance level attribute, and no federation id.
-    closed_by: [1.3R PR 5c, "4.5", unplanned, O15]
+      An account holds a name, an email address, a local id, its agency, and whether each agency counts the person as
+      its own personnel or not. It holds no employer, category, sworn, certification or assurance level attribute, and
+      no federation id.
+    closed_by: ["4.5", unplanned, O15]
     evidence:
       - code: Shared.Infrastructure/Identity/ApplicationUser.cs#ApplicationUser
 
@@ -1353,9 +1354,17 @@ controls:
     title: Each person is marked as agency or non-agency
     cloud: both
     hands: [application, agency]
-    status: not-met
-    stops_at: An account holds no such mark.
-    closed_by: [1.3R PR 5c, O15]
+    status: partly
+    stops_at: >-
+      Each agency can mark each of its people as agency or non-agency, and every change is audited. It is set over the
+      API: no screen sets it and no list shows who is not marked yet. An administrator with no home agency can't be
+      marked, and nobody marks themselves, so an agency's only administrator needs a second one, or a jurisdiction
+      administrator, to mark them. Marking each person is the agency's.
+    closed_by: [1.3R PR 7, O15]
+    evidence:
+      - test: RoleAssignmentApiTests.A_person_is_marked_by_whoever_manages_them_and_by_nobody_else
+      - test: UserAffiliationTests.A_marker_is_set_changed_and_taken_away_in_one_agency_alone
+      - test: AccountAuditTests.What_an_agency_says_of_a_person_is_told_to_that_agency_alone_with_what_it_said_before
 
   - id: "IA-6"
     title: Feedback is obscured while signing in
