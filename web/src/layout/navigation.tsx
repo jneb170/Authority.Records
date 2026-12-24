@@ -49,6 +49,7 @@ import {
   Tags,
   Ticket,
   UserCog,
+  UserX,
   Users,
   UsersRound,
 } from 'lucide-react';
@@ -334,6 +335,14 @@ export const navigation: NavSection[] = [
         icon: icon(Megaphone),
         anyOf: [Permissions.superJurisdictions],
         to: '/installation-notice',
+        neverLanding: true,
+      },
+      // The narrative templates they left (roadmap 3.11, D32).
+      {
+        label: 'Former administrators',
+        icon: icon(UserX),
+        anyOf: [Permissions.superJurisdictions],
+        to: '/former-administrators',
         neverLanding: true,
       },
       { label: 'System logs', icon: icon(ScrollText), anyOf: [Permissions.superAuditRead], href: '/super/logs' },

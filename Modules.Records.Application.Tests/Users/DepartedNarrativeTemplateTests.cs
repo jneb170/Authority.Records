@@ -47,6 +47,17 @@ public sealed class DepartedNarrativeTemplateTests
     }
 
     [Fact]
+    public async Task An_agency_that_took_report_writing_from_a_role_decides_it_not_the_roles_default()
+    {
+        // The default counts only for an account with no home agency (FormerAdministratorTemplateTests).
+        var f = Fakes([RoleNames.Officer], active: true);
+        f.Permissions.Set(North, RoleNames.Officer, Permissions.PicklistRead);
+        Assert.Equal(3, (await Read(f)).Count);
+        await Delete(f);
+        Assert.Equal(["DeleteTemplates"], f.Users.Calls);
+    }
+
+    [Fact]
     public async Task Those_of_somebody_who_still_writes_reports_in_any_of_their_agencies_are_theirs()
     {
         var f = Fakes([RoleNames.Officer], active: true, agencies: [North, South]);
