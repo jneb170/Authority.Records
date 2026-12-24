@@ -283,7 +283,11 @@ function Answer({
         onCancel={() => setAsking(undefined)}
         onConfirm={() => asking && void send(asking)}
       >
-        <p>It goes as it is now, and what may not leave is held back.</p>
+        <p>
+          {asking?.recordVoided
+            ? 'It was voided, and that is what they are told.'
+            : 'It goes as it is now, and what may not leave is held back.'}
+        </p>
         {asking?.mayHaveIt && (
           <p>One message about it was never confirmed, so {connection.name} may have it already.</p>
         )}
@@ -328,7 +332,7 @@ function Group({
           {
             id: 'fields',
             header: 'What differs',
-            cell: (d: SentDifference) => fieldsText(d.fields),
+            cell: (d: SentDifference) => fieldsText(d),
             wraps: true,
             width: 14,
           },

@@ -58,7 +58,8 @@ public sealed record InterfaceSentDifferenceCountDto(InterfaceSentDifference Dif
 /// <summary>One record that is not as the other system has it, which the reader may see.</summary>
 /// <param name="RecordVoided">The record was voided, so it has no page to open.</param>
 /// <param name="Fields">
-/// Which fields differ, by our names and never by what they say. Null when that is not known: what was sent is no longer kept, or they were sent another kind of message.
+/// Which fields differ, by our names and never by what they say. Null when that is not known: what was sent is no longer kept, or it was another kind of message than would go
+/// now, as when the record was voided and they are to be told so.
 /// </param>
 /// <param name="Reasons">Why it would be held back.</param>
 /// <param name="SentUtc">When they last took a message about it; null when they never did.</param>
@@ -170,10 +171,15 @@ public sealed class GetInterfaceSentAgainstDueHandler(
         using var system = SystemAccess.Begin();
         var states = db.InterfaceSendStates.AsNoTracking()
             .Where(s => s.ConnectionId == connection.Id && s.AgencyId == connection.AgencyId && s.MessageTypeKey == type.Key && s.RecordType == RestrictableRecordTypes.Arrest);
+        // By the ledger's lines and not by where the record stands, which knows the last time only: one sent on the days and again since was sent on them.
+        string[] messages = [type.Key, ArrestCancelledMessage.Key];
         var made = InterfaceReleaseReading.ArrestsOf(db, connection.AgencyId, settings, request.From, request.To)
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(a => !a.IsDeleted || states.Any(s => s.RecordId == a.Id && s.Messages > 0)).Select(a => a.Id);
-        var sent = states.Where(s => s.SentUtc >= start && s.SentUtc < end).Select(s => s.RecordId);
+        var sent = db.InterfaceLedgerEntries.AsNoTracking()
+            .Where(e => e.AgencyId == connection.AgencyId && e.AtUtc >= start && e.AtUtc < end && e.ConnectionId == connection.Id && e.MessageId != null
+                        && e.RecordType == RestrictableRecordTypes.Arrest && messages.Contains(e.MessageTypeKey))
+            .Select(e => e.RecordId);
         return await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
             .Where(a => a.AgencyId == connection.AgencyId && (made.Contains(a.Id) || sent.Contains(a.Id))
                         && !db.RestrictedRecords.Any(r => r.RecordId == a.Id && (r.Restrictions & closed) != 0))
@@ -256,7 +262,7 @@ public sealed class GetInterfaceSentAgainstDueHandler(
             else
             {
                 counted.AsSent++;
-                counted.SameAsSent.Add((id, state));
+                counted.SameAsSent.Add(id, (state, now.Release.Fields));
             }
         }
 
@@ -307,11 +313,11 @@ public sealed class GetInterfaceSentAgainstDueHandler(
 
     /// <summary>
     /// Of the records they have just as they are, those whose person's name record says something else than the arrest's own copy of them (D21): their name, their date of
-    /// birth or their sex. Only where the person asking may see both.
+    /// birth or their sex. Only what the rule lets go: they were never told the rest, and correcting it sends nothing. Only where the person asking may see both.
     /// </summary>
     private async Task FindNamesAsync(Tally counted, CancellationToken cancellationToken)
     {
-        var same = counted.SameAsSent.ToDictionary(s => s.Id, s => s.State);
+        var same = counted.SameAsSent.ToDictionary();
         counted.SameAsSent.Clear();
         if (same.Count == 0)
             return;
@@ -333,6 +339,7 @@ public sealed class GetInterfaceSentAgainstDueHandler(
         foreach (var p in pairs)
         {
             var type = InterfaceMessageTypes.ArrestForBooking;
+            var (state, goes) = same[p.Id];
             var fields = new[]
                 {
                     (Key: ArrestForBookingMessage.LastName, Differs: !Same(p.Last.Record, p.Last.Copy)),
@@ -342,11 +349,11 @@ public sealed class GetInterfaceSentAgainstDueHandler(
                     (Key: ArrestForBookingMessage.DateOfBirth, Differs: p.Born.Record?.Date != p.Born.Copy?.Date),
                     (Key: ArrestForBookingMessage.Sex, Differs: p.Sex.Record != p.Sex.Copy),
                 }
-                .Where(f => f.Differs).Select(f => type.Field(f.Key)!.Name).ToList();
+                .Where(f => f.Differs && goes.Contains(f.Key)).Select(f => type.Field(f.Key)!.Name).ToList();
             if (fields.Count == 0)
                 continue;
             counted.AsSent--;
-            counted.Found.Add(new Found(InterfaceSentDifference.NameRecordDiffers, p.Id, same[p.Id], fields, []));
+            counted.Found.Add(new Found(InterfaceSentDifference.NameRecordDiffers, p.Id, state, fields, []));
         }
 
         static bool Same(string? a, string? b) => string.Equals(a?.Trim() ?? string.Empty, b?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
@@ -390,7 +397,7 @@ public sealed class GetInterfaceSentAgainstDueHandler(
 
         public List<Found> Found { get; } = [];
 
-        /// <summary>Those of the page that they have as they are, for the look at the name records.</summary>
-        public List<(Guid Id, InterfaceSendState State)> SameAsSent { get; } = [];
+        /// <summary>Those of the page that they have as they are, each with the fields the rule lets go, for the look at the name records.</summary>
+        public Dictionary<Guid, (InterfaceSendState State, IReadOnlySet<string> Goes)> SameAsSent { get; } = [];
     }
 }

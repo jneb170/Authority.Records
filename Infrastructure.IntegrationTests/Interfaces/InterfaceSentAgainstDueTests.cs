@@ -121,6 +121,43 @@ public sealed class InterfaceSentAgainstDueTests : InterfaceDeliveryHarness
         static (int, int) Of(InterfaceSentAgainstDueDto report) => (report.Compared, report.AsSent);
     }
 
+    [Fact]
+    public async Task One_sent_on_the_days_and_again_after_them_was_sent_on_them()
+    {
+        var connection = await SendingAsync();
+        var arrest = await ArrestAsync("AR-26-0812", on: Day.AddDays(-9));
+        await DeliverAsync();
+        var sentOn = DateOnly.FromDateTime(Now);
+        await CorrectAsync(arrest, 5);
+        await SayItChangedAsync(arrest);
+        await DeliverAsync(TimeSpan.FromDays(3));
+        Assert.Equal(2, ArrivedAt(connection).Count);
+
+        ActWithout();
+        Assert.Equal(1, (await CompareAsync(connection, sentOn, sentOn)).AsSent);
+        Assert.Equal(0, (await CompareAsync(connection, sentOn.AddDays(1), sentOn.AddDays(2))).Compared);
+        Assert.Equal(1, (await CompareAsync(connection, sentOn.AddDays(3), sentOn.AddDays(3))).AsSent);
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task A_name_record_that_differs_only_in_what_the_rule_holds_back_is_no_difference(bool heldBack, int differences)
+    {
+        var connection = await SendingAsync(heldBack: heldBack ? [ArrestForBookingMessage.DateOfBirth] : []);
+        await ArrestAsync("AR-26-0813", last: "Reborn");
+        await DeliverAsync();
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Names.IgnoreQueryFilters().Where(n => n.LastOrBusinessName == "Reborn")
+                .ExecuteUpdateAsync(s => s.SetProperty(n => n.DateOfBirth, new DateTime(1980, 2, 3))));
+
+        // They were never told a date of birth, and correcting the arrest's would send nothing.
+        ActWithout();
+        var report = await CompareAsync(connection);
+        Assert.Equal((1, 1 - differences), (report.Compared, report.AsSent));
+        Assert.Equal(Enumerable.Repeat((InterfaceSentDifference.NameRecordDiffers, "Date of birth"), differences), report.Records.Select(r => (r.Difference, Assert.Single(r.Fields!))));
+    }
+
     [Theory]
     [InlineData(Permissions.CourtOrderCarryOut)]
     [InlineData(Permissions.CourtOrderRead)]
@@ -233,7 +270,10 @@ public sealed class InterfaceSentAgainstDueTests : InterfaceDeliveryHarness
         var other = await ArrestAsync("AR-26-0872", last: "Second");
         await DeliverAsync();
         await Send(new SoftDeleteArrestCommand(other));
-        Assert.Equal([("AR-26-0872", InterfaceSentDifference.OutOfDate, InterfaceSendStanding.Waiting)], Lines(await CompareAsync(county)));
+        var waits = await CompareAsync(county);
+        Assert.Equal([("AR-26-0872", InterfaceSentDifference.OutOfDate, InterfaceSendStanding.Waiting)], Lines(waits));
+        // What was sent is kept, but it is that it was voided they are to be told, and no field of it.
+        Assert.Equal((true, null), (waits.Records[0].RecordVoided, waits.Records[0].Fields));
         await DeliverAsync();
         // The first was never sent there, and was voided before this connection had a rule: it is not for it.
         Assert.Empty((await CompareAsync(county)).Records);

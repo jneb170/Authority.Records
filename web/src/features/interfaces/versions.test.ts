@@ -109,9 +109,12 @@ const run = (change: Partial<OnRecent> = {}): OnRecent => ({
 });
 
 it('says which fields differ, that nobody knows, or that only a later message could differ', () => {
-  expect(fieldsText(['Charges', 'Weight'])).toBe('Charges, Weight');
-  expect(fieldsText(null)).toBe('Not known: what was sent is no longer kept');
-  expect(fieldsText([])).toBe('Nothing, unless the later message arrived after all');
+  const text = (fields: string[] | null, recordVoided = false) => fieldsText({ fields, recordVoided });
+  expect(text(['Charges', 'Weight'])).toBe('Charges, Weight');
+  expect(text(null)).toBe('Not known: what was sent is no longer kept');
+  expect(text([])).toBe('Nothing, unless the later message arrived after all');
+  // What was sent may well be kept: that it was voided is what they are to be told, and no field.
+  expect(text(null, true)).toBe('It was voided');
 });
 
 describe('a run on recent messages', () => {
@@ -156,7 +159,6 @@ describe('a run on recent messages', () => {
       nowOutcome: 'Mapped',
       reason: null,
       changes: [],
-      callIds: [],
       ...change,
     });
     const field = (item: number, key: string) => ({ item, field: key, name: key, live: null, now: 'x' });
@@ -214,15 +216,14 @@ describe('what was sent against what is due', () => {
 
   it('offers to send again only what sending mends', () => {
     const d = (change: Partial<SentDifference>) =>
-      canHelp({ difference: 'OutOfDate', standing: 'NothingDue', recordVoided: false, ...change });
+      canHelp({ difference: 'OutOfDate', standing: 'NothingDue', ...change });
     expect([d({}), d({ difference: 'NeverSent', standing: 'Failed' })]).toEqual([true, true]);
     expect([
       d({ standing: 'Waiting' }),
-      d({ recordVoided: true }),
       d({ difference: 'HeldBackNow' }),
       d({ difference: 'NoLongerSent' }),
       d({ difference: 'NameRecordDiffers' }),
-    ]).toEqual([false, false, false, false, false]);
+    ]).toEqual([false, false, false, false]);
   });
 
   it('has words for each difference and each standing', () => {

@@ -72,9 +72,13 @@ public sealed class InterfaceMappingOnRecentTests : CallHarness
         var change = Assert.Single(example.Changes);
         Assert.Equal((1, CallForServiceMessage.CallerName, CallerName, (string?)null), (change.Item, change.Field, change.Live, change.Now));
         Assert.Equal(0, run.LeftOut);
-        // Each message shown was opened, and so was the call it is about.
-        Assert.Equal([(AuditSubjects.InterfaceMessage, example.MessageId), (AuditSubjects.CallForService, (await StoredCallAsync("R-1")).Id)],
-            run.GetAuditSubjects().Select(s => (s.RecordType, s.RecordId!.Value)));
+        // Each message that was run was opened, and so was the call it is about: the one that comes out the same is in the counts, though it is not shown.
+        var opened = run.GetAuditSubjects().Select(s => (s.RecordType, s.RecordId!.Value)).ToList();
+        Assert.Equal(4, opened.Count);
+        Assert.Equal(2, opened.Count(s => s.RecordType == AuditSubjects.InterfaceMessage));
+        Assert.Contains((AuditSubjects.InterfaceMessage, example.MessageId), opened);
+        Assert.Contains((AuditSubjects.CallForService, (await StoredCallAsync("R-1")).Id), opened);
+        Assert.Contains((AuditSubjects.CallForService, (await StoredCallAsync("R-2")).Id), opened);
         Assert.Equal(stored, await StoredAsync());
         AssertNoLogLineHoldsTheContent();
         await using var db = CreateDb();
@@ -165,6 +169,8 @@ public sealed class InterfaceMappingOnRecentTests : CallHarness
         Assert.Equal((1, 1, 0, 2), (run.Messages, run.Same, run.Different, run.LeftOut));
         Assert.Empty(run.Examples);
         Assert.Empty(run.Fields);
+        // Those left out were not opened for the reader, so the audit row names the other one alone.
+        Assert.Equal((await StoredCallAsync("V-2")).Id, Assert.Single(run.GetAuditSubjects(), s => s.RecordType == AuditSubjects.CallForService).RecordId);
         Assert.DoesNotContain("Quillfeather", JsonSerializer.Serialize(run), StringComparison.Ordinal);
     }
 

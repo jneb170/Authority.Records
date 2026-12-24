@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -32,9 +33,8 @@ public sealed record InterfaceRecentChangeDto(int Item, string Field, string Nam
 /// <param name="NowOutcome">The same by the version that was run.</param>
 /// <param name="Reason">Why the version would hold it; null when it would not.</param>
 /// <param name="Changes">At most <see cref="RunInterfaceMappingOnRecentHandler.MostChanges"/>.</param>
-/// <param name="CallIds">The calls it is about, for the audit row: the reader may see each.</param>
 public sealed record InterfaceRecentMessageDto(
-    Guid MessageId, DateTime ReceivedUtc, string? LiveOutcome, string NowOutcome, string? Reason, IReadOnlyList<InterfaceRecentChangeDto> Changes, IReadOnlyList<Guid> CallIds);
+    Guid MessageId, DateTime ReceivedUtc, string? LiveOutcome, string NowOutcome, string? Reason, IReadOnlyList<InterfaceRecentChangeDto> Changes);
 
 /// <summary>A mapping version run on the connection's last messages of its type (<see cref="RunInterfaceMappingOnRecentQuery"/>).</summary>
 /// <param name="ComparedWith">The number of the live version each was also run through; null when none is live, or it is the one that was run.</param>
@@ -48,15 +48,15 @@ public sealed record InterfaceRecentMessageDto(
 /// <param name="Fields">Of those both take or both hold: which of our fields come out differently, the most met first.</param>
 /// <param name="Examples">The latest of those that come out differently or would be held, at most <see cref="RunInterfaceMappingOnRecentHandler.MostExamples"/>.</param>
 /// <param name="LeftOut">Messages that are about a record the reader may not see: they were not run, and are in no other number.</param>
+/// <param name="Opened">Each message that was run and could be read, and the calls it is about, for the audit row: the reader may see each.</param>
 public sealed record InterfaceMappingOnRecentDto(
     Guid MappingId, int Number, int? ComparedWith, int Messages, DateTime? OldestUtc, int Mapped, int Held, int Skipped, int NotRead,
     int Same, int Different, int HeldOnlyNow, int HeldOnlyLive,
     IReadOnlyList<InterfaceRecentFieldDto> Fields, IReadOnlyList<InterfaceRecentHeldDto> HeldFor,
-    IReadOnlyList<InterfaceRecentMessageDto> Examples, int LeftOut) : IAuditSubjects
+    IReadOnlyList<InterfaceRecentMessageDto> Examples, int LeftOut, [property: JsonIgnore] IReadOnlyList<AuditSubject> Opened) : IAuditSubjects
 {
-    /// <summary>Each message shown is opened, as is each call it is about (D32).</summary>
-    public IEnumerable<AuditSubject> GetAuditSubjects() => Examples.SelectMany(e =>
-        e.CallIds.Select(id => AuditSubject.ById(AuditSubjects.CallForService, id)).Prepend(AuditSubject.ById(AuditSubjects.InterfaceMessage, e.MessageId)));
+    /// <summary>Every message that was run is opened, as is each call it is about (D32): the counts tell of what those say that are not shown.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Opened;
 }
 
 /// <summary>
@@ -114,6 +114,7 @@ public sealed class RunInterfaceMappingOnRecentHandler(
         var fields = new Dictionary<string, int>(StringComparer.Ordinal);
         var heldFor = new Dictionary<(InterfaceHeldCause Cause, string Reason), int>();
         var examples = new List<InterfaceRecentMessageDto>();
+        var opened = new List<AuditSubject>();
         foreach (var message in recent)
         {
             if (bytes >= MostBytes)
@@ -139,6 +140,9 @@ public sealed class RunInterfaceMappingOnRecentHandler(
                 notRead++;
                 continue;
             }
+            opened.Add(AuditSubject.ById(AuditSubjects.InterfaceMessage, message.Id));
+            opened.AddRange(calls.Append(items[message.Id].CallId ?? Guid.Empty).Where(id => id != Guid.Empty).Distinct()
+                .Select(id => AuditSubject.ById(AuditSubjects.CallForService, id)));
 
             var now = Made.By(filled, nowLines, reading.Items, book, zone);
             var before = liveLines is null ? null : Made.By(filled, liveLines, reading.Items, book, zone);
@@ -174,8 +178,7 @@ public sealed class RunInterfaceMappingOnRecentHandler(
 
             if (examples.Count < MostExamples)
                 examples.Add(new InterfaceRecentMessageDto(
-                    message.Id, message.ReceivedUtc, before?.Outcome, now.Outcome, now.Held ? now.Verdict.Reason : null, changes.Take(MostChanges).ToList(),
-                    calls.Append(items[message.Id].CallId ?? Guid.Empty).Where(id => id != Guid.Empty).Distinct().ToList()));
+                    message.Id, message.ReceivedUtc, before?.Outcome, now.Outcome, now.Held ? now.Verdict.Reason : null, changes.Take(MostChanges).ToList()));
         }
 
         return new InterfaceMappingOnRecentDto(
@@ -185,7 +188,7 @@ public sealed class RunInterfaceMappingOnRecentHandler(
                 .Select(f => new InterfaceRecentFieldDto(f.Key, filled.Field(f.Key)!.Name, f.Value)).ToList(),
             heldFor.OrderByDescending(h => h.Value).ThenBy(h => h.Key.Reason, StringComparer.Ordinal)
                 .Select(h => new InterfaceRecentHeldDto(h.Key.Cause, h.Key.Reason, h.Value)).ToList(),
-            examples, leftOut);
+            examples, leftOut, opened);
     }
 
     private const string Doing = "Trying a mapping on messages that came";

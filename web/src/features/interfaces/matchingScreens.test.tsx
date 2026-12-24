@@ -750,7 +750,6 @@ describe('a version on recent messages', () => {
           nowOutcome: 'Mapped',
           reason: null,
           changes: [{ item: 1, field: 'title', name: 'Title', live: 'THEFT', now: null }],
-          callIds: [],
         },
       ],
       leftOut: 1,

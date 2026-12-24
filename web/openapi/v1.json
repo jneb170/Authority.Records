@@ -24772,13 +24772,6 @@
       },
       "InterfaceRecentMessageDto": {
         "properties": {
-          "callIds": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "type": "array"
-          },
           "changes": {
             "items": {
               "$ref": "#/components/schemas/InterfaceRecentChangeDto"
@@ -24815,8 +24808,7 @@
           "liveOutcome",
           "nowOutcome",
           "reason",
-          "changes",
-          "callIds"
+          "changes"
         ],
         "type": "object"
       },

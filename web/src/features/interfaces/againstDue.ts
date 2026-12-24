@@ -29,7 +29,7 @@ export const differenceText: Record<
   NoLongerSent: {
     title: (other) => `${other} has it, and the rule is no longer for it`,
     next: () =>
-      'The arrest was voided or sent back, the person was released, or is taken to another jail. Nothing is left to send.',
+      'The arrest was sent back or has no charge any more, the person was released, or is taken to another jail. Nothing is left to send.',
   },
   NameRecordDiffers: {
     title: () => 'The person’s name record says something else',
@@ -38,11 +38,11 @@ export const differenceText: Record<
   },
 };
 
-/** Sending again helps where they lack it or have it as it was. A voided arrest has nothing left to send. */
-export const canHelp = (d: Pick<SentDifference, 'difference' | 'standing' | 'recordVoided'>) =>
-  (d.difference === 'OutOfDate' || d.difference === 'NeverSent') && d.standing !== 'Waiting' && !d.recordVoided;
-
 export const isSendable = (kind: DifferenceKind) => kind === 'OutOfDate' || kind === 'NeverSent';
+
+/** Sending again helps where they lack it or have it as it was. Of a voided arrest, what goes is that it is off. */
+export const canHelp = (d: Pick<SentDifference, 'difference' | 'standing'>) =>
+  isSendable(d.difference) && d.standing !== 'Waiting';
 
 const howMany = (r: SentAgainstDue) => r.differences.reduce((sum, d) => sum + d.records, 0);
 
@@ -79,8 +79,13 @@ export const standingText = (d: SentDifference): string =>
       ? `Failed. ${d.failedBecause ?? ''}`.trim()
       : 'Nothing';
 
-/** Which fields differ from the message that arrived. None where they do not, and a later message may have arrived that says something else. */
-export const fieldsText = (fields: readonly string[] | null) =>
-  fields === null
-    ? 'Not known: what was sent is no longer kept'
-    : fields.join(', ') || 'Nothing, unless the later message arrived after all';
+/**
+ * Which fields differ from the message that arrived. None where they do not, and a later message may have arrived that says something else. Of a voided
+ * arrest no field does: they were not told yet that it is off.
+ */
+export const fieldsText = ({ fields, recordVoided }: Pick<SentDifference, 'fields' | 'recordVoided'>) =>
+  recordVoided
+    ? 'It was voided'
+    : fields === null
+      ? 'Not known: what was sent is no longer kept'
+      : fields.join(', ') || 'Nothing, unless the later message arrived after all';

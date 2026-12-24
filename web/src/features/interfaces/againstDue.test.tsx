@@ -141,7 +141,8 @@ const open = (start: SentAgainstDueSearch = { from: '2026-11-25', to: '2026-12-2
       <Host start={start} />
     </QueryClientProvider>,
   );
-const rowOf = async (number: string) => (await screen.findByText(number)).closest('[role="row"]') as HTMLElement;
+const rowOf = async (number: string | RegExp) =>
+  (await screen.findByText(number)).closest('[role="row"]') as HTMLElement;
 
 beforeEach(() => {
   permissions = custodian;
@@ -179,6 +180,19 @@ it('leaves out a column that would say the same nothing of every line', async ()
   await rowOf('A-26-0004');
   expect(screen.queryByRole('columnheader', { name: 'Under way' })).toBeNull();
   expect(screen.getAllByRole('columnheader', { name: 'Arrived' })).toHaveLength(1);
+});
+
+it('says of a voided arrest that it was voided, and offers to say so again where that failed', async () => {
+  answer = found(
+    record(6, { recordVoided: true, fields: null, standing: 'Failed', failedBecause: 'They refused it.' }),
+    record(7, { recordVoided: true, fields: null, standing: 'Waiting' }),
+  );
+  open();
+  const refused = await rowOf(/^A-26-0006/);
+  expect(refused).toHaveTextContent('It was voided');
+  expect(refused).not.toHaveTextContent('no longer kept');
+  expect(await within(refused).findByRole('button', { name: 'Send again: A-26-0006' })).toBeInTheDocument();
+  expect(within(await rowOf(/^A-26-0007/)).queryByRole('button', { name: /Send again/ })).toBeNull();
 });
 
 it('sends again only what sending mends, asked first, and marks it without comparing again', async () => {
