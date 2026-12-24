@@ -29,6 +29,8 @@ export const anItem = (change: Partial<SuggestionItem> = {}): SuggestionItem => 
   answeredUtc: null,
   undoneBy: null,
   undoneUtc: null,
+  noDraft: null,
+  draftedFor: null,
   ...change,
 });
 

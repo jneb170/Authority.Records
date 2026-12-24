@@ -214,7 +214,11 @@ public sealed class IncidentReleaseBuilder(
         elements.Add(await LocationAsync(incident, protections, p, cancellationToken));
         elements.Add(await OffensesAsync(incident.Id, p, cancellationToken));
         var authors = await StaffNamesAsync([incident.CreatedBy], cancellationToken);
-        elements.Add(Plain("incident.officer", OffenseReport, "Reporting officer", authors.GetValueOrDefault(incident.CreatedBy, "Unknown"), basic: true));
+        // A draft the interface engine started (roadmap 1G.0, D17) was created by nobody: the officer who answers for it wrote it.
+        elements.Add(Plain("incident.officer", OffenseReport, "Reporting officer",
+            incident.CreatedBy == Guid.Empty && incident.Officers.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting) is { } reporting
+                ? reporting.Name : authors.GetValueOrDefault(incident.CreatedBy, "Unknown"),
+            basic: true));
         elements.Add(new ReleaseElement("incident.description", OffenseReport, "Description",
             string.IsNullOrWhiteSpace(incident.Details.Description) ? "None entered." : incident.Details.Description,
             IsFreeText: true, IsBasic: true, StartsUndecidedInBasic: true, ReleaseProtection.None, null, null, []));

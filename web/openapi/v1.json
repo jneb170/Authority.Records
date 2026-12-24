@@ -4704,7 +4704,10 @@
             "type": "string"
           },
           "linkedBy": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "linkedUtc": {
             "format": "date-time",
@@ -23497,6 +23500,16 @@
           null
         ]
       },
+      "InterfaceNoDraftReason": {
+        "enum": [
+          "OfficerNotMatched",
+          "OfficerCannotStart",
+          "ReportMayExist",
+          "CallTooOld",
+          "NotMade",
+          null
+        ]
+      },
       "InterfacePreviewItemDto": {
         "properties": {
           "number": {
@@ -40488,7 +40501,10 @@
       "RecordSourceDto": {
         "properties": {
           "acceptedBy": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "acceptedUtc": {
             "format": "date-time",
@@ -40500,6 +40516,12 @@
           },
           "connectionName": {
             "type": "string"
+          },
+          "draftedFor": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "fields": {
             "items": {
@@ -48373,6 +48395,12 @@
           "connectionName": {
             "type": "string"
           },
+          "draftedFor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "fields": {
             "items": {
               "type": "string"
@@ -48425,6 +48453,16 @@
           "madeUtc": {
             "format": "date-time",
             "type": "string"
+          },
+          "noDraft": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceNoDraftReason"
+              }
+            ]
           },
           "overdue": {
             "type": "boolean"

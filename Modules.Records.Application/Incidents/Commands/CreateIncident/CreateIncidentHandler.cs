@@ -2,11 +2,8 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
-using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Domain.Abstractions;
-using Modules.Records.Domain.Common;
-using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -82,7 +79,8 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
         // Auto-generate IncidentNum if the user left it blank (uses agency config or system default)
         if (string.IsNullOrWhiteSpace(details.IncidentNum))
         {
-            var generated = await TryGenerateIncidentNumAsync(cancellationToken);
+            var generated = await IncidentNumbers.TakeNextAsync(
+                _dbContext, _tenantProvider.GetJurisdictionId(), agencyId, _time.GetUtcNow().UtcDateTime, cancellationToken);
             details = details with { IncidentNum = generated };
         }
 
@@ -96,7 +94,7 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
             AgencyId       = agencyId,
             Details        = details,
             TimeZone       = _agencyTimeZones?.GetTimeZone(agencyId),
-            ReportedOnUtc  = request.ReportedOn ?? ToTheMinute(call is not null && call.CallReceivedUtc < now ? call.CallReceivedUtc : now),
+            ReportedOnUtc  = request.ReportedOn ?? (call is not null ? ReportedWithCall(call, now) : SuggestedValues.ToTheMinute(now)),
             LocationId     = request.LocationId,
         });
 
@@ -123,66 +121,7 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
         return incident.RecordNumber;
     }
 
-    private static DateTime ToTheMinute(DateTime utc) => new(utc.Ticks - utc.Ticks % TimeSpan.TicksPerMinute, DateTimeKind.Utc);
-
-    /// <summary>
-    /// Atomically reserves the next sequence number using the agency's IncidentFormat configuration.
-    /// Falls back to the system default format when no agency-specific format is configured.
-    /// Always returns a value — never null.
-    /// </summary>
-    private async Task<string> TryGenerateIncidentNumAsync(CancellationToken cancellationToken)
-    {
-        var jurisdictionId = _tenantProvider.GetJurisdictionId();
-        var agencyId = _tenantProvider.GetAgencyId();
-        var now = _time.GetUtcNow().UtcDateTime;
-        var year = now.Year;
-
-        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
-        var formatTemplate = settings.Effective(ConfigurationKeys.IncidentFormat)!;
-
-        AgencySequenceCounter? counter = null;
-
-        const int maxRetries = 5;
-        for (int attempt = 0; attempt < maxRetries; attempt++)
-        {
-            bool isNew = false;
-
-            if (counter is null)
-            {
-                counter = await _dbContext.AgencySequenceCounters
-                    .FirstOrDefaultAsync(c =>
-                        c.JurisdictionId == jurisdictionId &&
-                        c.AgencyId == agencyId &&
-                        c.CounterKey == ConfigurationKeys.IncidentFormat &&
-                        c.Year == year, cancellationToken);
-            }
-
-            if (counter is null)
-            {
-                counter = new AgencySequenceCounter(jurisdictionId, agencyId, ConfigurationKeys.IncidentFormat, year);
-                _dbContext.AgencySequenceCounters.Add(counter);
-                isNew = true;
-            }
-
-            var seq = counter.Increment();
-
-            try
-            {
-                await _dbContext.SaveChangesAsync(cancellationToken);
-                return IncidentNumFormatter.Format(formatTemplate, year, now.Month, now.Day, seq);
-            }
-            catch (DbUpdateConcurrencyException ex) when (!isNew)
-            {
-                await ex.Entries.Single().ReloadAsync(cancellationToken);
-            }
-            catch (DbUpdateException) when (isNew)
-            {
-                _dbContext.Detach(counter);
-                counter = null;
-            }
-        }
-
-        throw new InvalidOperationException("Could not generate a unique incident number after multiple attempts. Please try again.");
-    }
+    /// <summary>When a report started from <paramref name="call"/> was reported: the minute dispatch received the call, never later than now.</summary>
+    internal static DateTime ReportedWithCall(CallForService call, DateTime nowUtc) =>
+        SuggestedValues.ToTheMinute(call.CallReceivedUtc < nowUtc ? call.CallReceivedUtc : nowUtc);
 }
-

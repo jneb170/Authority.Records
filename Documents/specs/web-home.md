@@ -59,7 +59,9 @@ user, agency and jurisdiction come from the session.
   returned submission, the review queue's own rule), newest return first, then the incidents, arrests and citations
   they started that are still drafts (an unissued citation is one), the one they worked on last first. A report
   waiting for review says "Awaiting review", a returned one "Returned for changes". When there are more than ten, the
-  block says "The first 10 of your N drafts".
+  block says "The first 10 of your N drafts". A draft the interface engine started from a dispatch call (roadmap 1G.0,
+  D17), which nobody created, is among the drafts of its reporting officer, whoever that is now, and says "Started for
+  you from a dispatch call" until they change it.
 - **Recently created or changed**: the other records (incidents, arrests, citations and names) the user created or
   changed, the one they worked on last first. A record the user changed stays theirs after a colleague changes it later
   (the owner's decision of 30 November, Brief Z). A record is in one list only: a draft the user started or a report

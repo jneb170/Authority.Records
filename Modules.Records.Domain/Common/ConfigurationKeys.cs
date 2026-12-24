@@ -1392,6 +1392,23 @@ public static class ConfigurationKeys
     public const int MaxInterfaceQueueFlagMinutes = 1440;
 
     /// <summary>
+    /// Whether the engine starts a draft report from a call dispatch marks "report needed" (D17): <c>On</c> or <c>Off</c> (default).
+    /// On: the draft is the call's first officer's to finish, and a call it cannot draft waits in the review queue as before. Off: every
+    /// such call waits there for a person.
+    /// </summary>
+    public const string InterfaceCallDrafts = "InterfaceCallDrafts";
+    public const string DefaultInterfaceCallDrafts = "Off";
+
+    /// <summary>
+    /// How old a call may be, in days since dispatch received it, for its draft to be made (D17): 1 to 30, default 7. An older one waits
+    /// in the review queue, so a file of last year's calls starts no reports.
+    /// </summary>
+    public const string InterfaceCallDraftDays = "InterfaceCallDraftDays";
+    public const int DefaultInterfaceCallDraftDays = 7;
+    public const int MinInterfaceCallDraftDays = 1;
+    public const int MaxInterfaceCallDraftDays = 30;
+
+    /// <summary>
     /// Whether a second person must put a change live (D35): <c>On</c> or <c>Off</c> (default). On: the person who last
     /// changed a connection (and, from later PRs, a mapping or a rule) cannot put it live.
     /// </summary>

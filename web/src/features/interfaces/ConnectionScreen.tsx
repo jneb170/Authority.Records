@@ -425,6 +425,8 @@ function StatusQuestion({
               {connection.connector?.systemKind === 'Jail'
                 ? 'It is shown on the arrest beside the jail’s name, and changes nothing in the report.'
                 : 'Nothing it brings changes a report until a person accepts it.'}
+              {connection.connector?.systemKind === 'Dispatch' &&
+                ' If your agency has draft reports started from dispatch calls, they are started from its calls too.'}
             </p>
           )}
           {!practice && direction !== 'Inbound' && <p>What is sent to {other} is then real, not a test.</p>}

@@ -147,6 +147,11 @@ builder.Services.Configure<Shared.Infrastructure.Interfaces.InterfaceContentClea
     builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.InterfaceContentCleanerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.InterfaceContentCleaner>();
 
+// Roadmap 1G.0 (D17): starts a draft report from each call dispatch marks "report needed", in the agencies that have chosen it.
+builder.Services.Configure<Shared.Infrastructure.Interfaces.CallDraftWorkerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.CallDraftWorkerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.CallDraftWorker>();
+
 // Roadmap 1G.0 PR 12b (D21, D22): the delivery worker sends each record that is due on a live connection, by the agency's rules and the
 // release decision, or holds it back. A connector that reaches a real system is sent nothing while Interfaces:LiveTraffic is off.
 builder.Services.Configure<Shared.Infrastructure.Interfaces.OutboundDeliveryWorkerOptions>(

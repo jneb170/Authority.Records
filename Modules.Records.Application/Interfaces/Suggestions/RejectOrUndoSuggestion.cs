@@ -125,7 +125,9 @@ internal static class DraftAdditions
     /// changes any of it is written down as a contributor in the same save (<c>IncidentReviewFreeze</c>), and making the draft writes
     /// none. Correcting its number and moving it to another unit are supervisory acts that make nobody one, add nothing to it, and come
     /// back with it when it is restored, so they don't stop an undo. The others are of the records that name a report without being part of what it says; <c>DraftAdditionsCoverageTests</c>
-    /// fails when a new table names one and is not asked about here.
+    /// fails when a new table names one and is not asked about here. The restriction that its unit's default put on it, with the unit on its
+    /// access list for that alone, was written by the save that made it (roadmap 1.3, PR 4c) and is nobody's work; lifting it, marking the
+    /// draft or changing who is on its list is.
     /// </summary>
     public static async Task<bool> AnyAsync(IApplicationDbContext db, Guid incidentId, Guid callId, CancellationToken cancellationToken)
     {
@@ -147,8 +149,12 @@ internal static class DraftAdditions
                || await db.ReleaseCopies.ReadToDecide(access).AnyAsync(c => c.RecordId == incidentId, cancellationToken)
                || await db.ReleaseRequests.AnyAsync(r => r.RecordLinks.Any(l => l.RecordId == incidentId), cancellationToken)
                || await db.IssuedPublicOutputs.AnyAsync(o => o.Records.Any(r => r.RecordId == incidentId), cancellationToken)
-               || await db.RecordRestrictionLedger.AnyAsync(r => r.RecordId == incidentId, cancellationToken)
-               || await db.RecordAccessListEntries.AnyAsync(e => e.RecordId == incidentId, cancellationToken)
+               || await db.RecordRestrictionLedger.AnyAsync(
+                   r => r.RecordId == incidentId
+                        && (r.LiftedAtUtc != null || !db.RecordAccessListEntries.Any(
+                            e => e.RecordId == incidentId && e.UnitId != null && e.LimitedTo == r.Category && e.AddedAtUtc == r.AppliedAtUtc)),
+                   cancellationToken)
+               || await db.RecordAccessListEntries.AnyAsync(e => e.RecordId == incidentId && (e.UnitId == null || e.LimitedTo == null), cancellationToken)
                || await db.CallIncidentLinks.AnyAsync(l => l.IncidentId == incidentId && l.CallId != callId, cancellationToken);
     }
 }
