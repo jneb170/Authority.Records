@@ -1,5 +1,5 @@
-// Search all records (roadmap 1.14, Screens): one box over the name, location, vehicle and property indices and the
-// reports, each group the server searched in its own section with its count, every row a link to the record's screen.
+// Search all records (roadmap 1.14, Screens): one box over the name, location, vehicle and property indices, the
+// reports and the field contacts, each group the server searched in its own section with its count, every row a link to the record's screen.
 // The server decides everything: which kinds are searched (the reader's own reads), which records are shown and counted,
 // and a protected victim's name (shown with the pseudonym beside it to a holder, left out for anyone else). This screen
 // adds no rule. The term is in the history entry's state, never the URL (#342); the kind and page are URL parameters.
@@ -135,8 +135,8 @@ export function SearchScreen({ params }: { params: SearchScreenParams }) {
       </p>
       {!hasTerm ? (
         <p className={styles.hint}>
-          Type a name (“Last, First” works, and a year of birth), a record, report or citation number, a plate, VIN or
-          serial, an address, or a date of birth, then press Search.
+          Type a name (“Last, First” works, and a year of birth), a record, report, citation or field contact number, a
+          plate, VIN or serial, an address, or a date of birth, then press Search.
         </p>
       ) : pending ? (
         <p className={styles.hint} aria-hidden="true">

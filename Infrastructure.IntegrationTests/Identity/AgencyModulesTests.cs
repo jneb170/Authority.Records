@@ -17,6 +17,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Persistence;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -180,6 +181,35 @@ public sealed class AgencyModulesTests : IDisposable
         var lost = await SearchAsOfficerAsync();
         Assert.Empty(lost.Groups);
         Assert.DoesNotContain(SearchKinds.Citation, lost.SearchedKinds);
+    }
+
+    [Fact]
+    public async Task Search_leaves_out_the_field_contacts_while_their_module_is_off()
+    {
+        long number;
+        await using (var db = CreateDb())
+        {
+            var location = new LocationFactory().Create(JurisdictionId, "Module St", "Plano", streetNumber: "5");
+            db.Locations.Add(location);
+            var contact = TestFieldContacts.New(JurisdictionId, AgencyA, location.Id, Guid.NewGuid(), TestFieldContacts.Unidentified(30, 40));
+            db.FieldContacts.Add(contact);
+            await db.SaveChangesAsync();
+            number = contact.RecordNumber;
+        }
+        async Task<SearchAllResult> SearchAsOfficerAsync()
+        {
+            ActAs(RoleNames.Officer, AgencyA);
+            var result = await Send(new SearchAllQuery(number.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            ActAs(RoleNames.Admin, AgencyA);
+            return result;
+        }
+        // Roadmap 1.17, D22: a contact is found by its number, and goes with its module as the reports do.
+        Assert.Contains(SearchKinds.FieldContact, (await SearchAsOfficerAsync()).Groups.Select(g => g.Kind));
+
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, Enabled: false, ExpectedVersion: 0));
+        var off = await SearchAsOfficerAsync();
+        Assert.DoesNotContain(SearchKinds.FieldContact, off.Groups.Select(g => g.Kind));
+        Assert.DoesNotContain(SearchKinds.FieldContact, off.SearchedKinds);
     }
 
     [Fact]
