@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { Disposition } from './dispositionApi';
-import { aRequest, aRequestItem, people, settings, someTerms } from './testEvidence';
+import { aRequest, aRequestItem, aTagOnlyRequestItem, people, settings, someTerms } from './testEvidence';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -595,10 +595,34 @@ describe('DispositionScreen', () => {
     );
     expect(await steps()).toEqual(['Take items off', 'Cancel the request']);
     expect(screen.getByText(/Part of this request is out of your sight/)).toBeInTheDocument();
-    expect(screen.getByText('Someone you may not see in the name index.')).toBeInTheDocument();
+    expect(screen.getByText('Someone who is not shown to you.')).toBeInTheDocument();
     expect(
       screen.getByText(/^Withheld: it may say what you may not read. So is anything else typed on the request/),
     ).toBeInTheDocument();
+  });
+
+  it('says that a request with an item under a legal hold waits for a custodian of records, and offers only to take the others off', async () => {
+    session.userId = 'cora';
+    session.permissions = [...custodian, 'evidence.approve-disposition'];
+    const { container } = show(
+      aRequest({
+        kind: 'TransferPermanently',
+        partNotShown: true,
+        wordsWithheld: true,
+        terms: someTerms({ reason: null, destructionMethodCode: null }),
+        items: [aRequestItem({ signOffsNeeded: [] }), aTagOnlyRequestItem()],
+      }),
+    );
+    expect(await steps()).toEqual(['Take items off']);
+    expect(screen.getByText('This request waits for a custodian of records')).toBeInTheDocument();
+    expect(screen.queryByText(/Part of this request is out of your sight/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText('An item here is under a legal hold, so a custodian of records decides the request.'),
+    ).toBeInTheDocument();
+    const row = screen.getByText('E26-00077').closest('li') as HTMLElement;
+    expect(row).toHaveTextContent('E26-00077Legal holdMain property room / General shelving');
+    expect(screen.getByText('Outside party').nextElementSibling).toHaveTextContent('Not shown to you.');
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it('says of a return whose recipient the reader is not told that it is not shown, never leaving it out', async () => {

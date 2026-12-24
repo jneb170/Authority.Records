@@ -24,6 +24,15 @@ export function StatusBadge({ status }: { status: EvidenceStatus }) {
   return <span className={[styles.badge, statusTone[status]].filter(Boolean).join(' ')}>{statusLabels[status]}</span>;
 }
 
+/** What an item told by its tag alone shows in place of a status: that, and never why (roadmap 1.20). */
+export function LegalHoldBadge() {
+  return <span className={`${styles.badge} ${styles.badgeWarning}`}>Legal hold</span>;
+}
+
+/** An item's status, or that it is under a legal hold where no more is told of it. */
+export const ItemBadge = ({ item }: { item: { tagOnly: false; status: EvidenceStatus } | { tagOnly: true } }) =>
+  item.tagOnly ? <LegalHoldBadge /> : <StatusBadge status={item.status} />;
+
 /** A due date; past due on a checkout or a hand-off still out, it says so in words as well. */
 export function DueText({ dueOn, status, today }: { dueOn: string | null; status: EvidenceStatus; today: string }) {
   if (!dueOn) return <span className={styles.muted}>—</span>;

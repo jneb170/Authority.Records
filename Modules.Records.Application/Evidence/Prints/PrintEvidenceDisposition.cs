@@ -72,8 +72,10 @@ public sealed class PrintEvidenceDispositionHandler(
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
         var reports = await EvidencePrintRules.ReportNumbersAsync(db, items.Values.Select(i => (i.OwnerType, i.OwnerId)).Distinct().ToList(), cancellationToken);
-        var (release, toJuvenile, recipients, pseudonyms, namesByPseudonym) = await RecipientsAsync(agencyId, request, stored, acts, printer, cancellationToken);
-        var content = new EvidenceDispositionContent(request, items, acts, answers, release, toJuvenile, recipients, reports,
+        var hasSealedItem = (await EvidenceRecipients.WithSealedItemAsync(db, agencyId, [stored.Id], cancellationToken)).Count > 0;
+        var (release, toJuvenile, recipients, pseudonyms, namesByPseudonym) =
+            await RecipientsAsync(agencyId, request, stored, hasSealedItem, acts, printer, cancellationToken);
+        var content = new EvidenceDispositionContent(request, items, acts, answers, release, toJuvenile, recipients, reports, hasSealedItem,
             // Roadmap 1.9 D24: a copy taken from a vehicle record withholds the vehicle's identifiers from a reader of no vehicles.
             currentUser.HasPermission(Permissions.VehicleRead) ? new HashSet<Guid>() : items.Values.Where(i => i.IntakeCopy.TakenFromVehicle).Select(i => i.Id).ToHashSet(),
             await EvidencePrintRules.VictimVehiclesAsync(db, items.Values.ToList(), pseudonyms, cancellationToken));
@@ -115,6 +117,8 @@ public sealed class PrintEvidenceDispositionHandler(
             var version = await VersionAsync();
             var request = await sender.Send(new GetEvidenceDispositionQuery(requestId) { IsForPrint = true }, cancellationToken)
                 ?? throw new InvalidOperationException(EvidenceDispositionAccess.NotFoundMessage);
+            // Of one the page tells by its tag alone (roadmap 1.20) a paper that leaves the agency says only what it says of any item not shown.
+            request = request with { Items = request.Items.Where(i => !i.TagOnly).ToList() };
             // An item the caller only signs for, as its case officer, they do not see as an item: its chain and what it is are not theirs.
             var ids = request.Items.Select(i => i.ItemId).ToList();
             var items = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id, cancellationToken);
@@ -154,8 +158,8 @@ public sealed class PrintEvidenceDispositionHandler(
     /// </summary>
     private async Task<(EvidenceChainRelease? Release, bool ToJuvenile, IReadOnlyDictionary<int, EvidenceDispositionRecipient> Recipients, PseudonymSubstitution Pseudonyms,
         bool NamesByPseudonym)> RecipientsAsync(
-        Guid agencyId, EvidenceDispositionDto request, EvidenceDispositionRequest stored, IReadOnlyList<EvidenceCustodyEvent> acts, ReportPrinter printer,
-        CancellationToken cancellationToken)
+        Guid agencyId, EvidenceDispositionDto request, EvidenceDispositionRequest stored, bool hasSealedItem, IReadOnlyList<EvidenceCustodyEvent> acts,
+        ReportPrinter printer, CancellationToken cancellationToken)
     {
         var everNamed = await EvidencePrintRules.EverNamedAsync(db, stored.JurisdictionId, [stored], cancellationToken);
         var pseudonyms = await EvidencePrintRules.PseudonymsAsync(db, currentUser,
@@ -163,6 +167,10 @@ public sealed class PrintEvidenceDispositionHandler(
 
         var released = acts.FirstOrDefault(a => a.Kind == EvidenceCustodyKind.ReleasedToOwner);
         var recipients = new Dictionary<int, EvidenceDispositionRecipient>();
+        // Whom an item from a report sealed to the printing person goes back to, or would have, is said by nothing here (1.20): not by a pseudonym,
+        // nor by the mark of a juvenile.
+        if (hasSealedItem)
+            return (released is null ? null : new EvidenceChainRelease(null, TakerWithheld: true, WordsWithheld: true), false, recipients, pseudonyms, false);
         var namesByPseudonym = false;
         var survivors = await EvidenceRecipients.SurvivorsAsync(db, stored.JurisdictionId,
             stored.TermsVersions.Select(t => t.RecipientNameId).Append(stored.RecipientNameId).OfType<Guid>().Distinct().ToList(), cancellationToken);
@@ -175,7 +183,7 @@ public sealed class PrintEvidenceDispositionHandler(
             // A juvenile on the day it went back to them, or, where it never did, on the day these terms were asked for: not by how old they are now.
             var on = released is not null && terms.Version == request.Terms.Version ? released.OccurredAtUtc : terms.RecordedAtUtc;
             var (said, isJuvenile) = await EvidencePrintRecipients.SayAsync(db, currentUser, stored.JurisdictionId,
-                named.RecipientNameId is { } id ? survivors[id] : null, named.RecipientName, isHidden: terms.RecipientNotShown, areWordsHidden: false,
+                named.RecipientNameId is { } id ? survivors[id] : null, named.RecipientName, isHidden: terms.RecipientNotShown, areWordsHidden: false, hasSealedItem: false,
                 everNamed, on, pseudonyms, printer, cancellationToken);
             if (said.Recipient is not { } name)
                 continue;
@@ -186,7 +194,7 @@ public sealed class PrintEvidenceDispositionHandler(
             return (null, false, recipients, pseudonyms, namesByPseudonym);
 
         var (recipient, isHidden, areWordsHidden) = await EvidenceRecipients.OfChainAsync(db, currentUser, agencyId, [released], cancellationToken);
-        var (release, toJuvenile) = await EvidencePrintRecipients.SayAsync(db, currentUser, stored.JurisdictionId, recipient, released.RecipientName, isHidden, areWordsHidden,
+        var (release, toJuvenile) = await EvidencePrintRecipients.SayAsync(db, currentUser, stored.JurisdictionId, recipient, released.RecipientName, isHidden, areWordsHidden, hasSealedItem: false,
             everNamed, released.OccurredAtUtc, pseudonyms, printer, cancellationToken);
         return (release, toJuvenile, recipients, pseudonyms, namesByPseudonym || release.NamedByPseudonym);
     }

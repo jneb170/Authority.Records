@@ -274,7 +274,11 @@ export function useChangeText() {
     const yesNo = (x: boolean | null) => (x === null ? 'not recorded' : x ? 'yes' : 'no');
     const basis = (b: SeizureBasis | null) => (b ? seizureBasisLabels[b] : 'none');
     const parts: [string, string, string][] = [
-      ['Held as', reasonLabels[before.custodyReason], reasonLabels[after.custodyReason]],
+      [
+        'Held as',
+        reasonLabels[before.custodyReason as CustodyReason],
+        reasonLabels[after.custodyReason as CustodyReason],
+      ],
       ['Category', labels.category(before.categoryCode), labels.category(after.categoryCode)],
       ['Retention class', classLabel(before.retentionClass), classLabel(after.retentionClass)],
       ['Seized under', basis(before.seizureBasis), basis(after.seizureBasis)],
