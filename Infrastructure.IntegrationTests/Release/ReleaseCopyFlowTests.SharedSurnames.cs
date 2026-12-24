@@ -79,6 +79,52 @@ public sealed partial class ReleaseCopyFlowTests
     }
 
     /// <summary>
+    /// Behind his name, her first name reads as hers with the surname in front ("Garcia, Maria"): the surname is in his name all the same, and a word of
+    /// a compound name of hers that he has too is not looked for by itself.
+    /// </summary>
+    [Theory]
+    [InlineData("I spoke to John Garcia. Maria cried.", "I spoke to John [?]. [A.B.] cried.")]
+    [InlineData("I spoke to John Garcia\n\nMaria cried.", "I spoke to John [?]\n\n[A.B.] cried.")]
+    [InlineData("He fought John Garcia, Maria cried.", "He fought John [?], [A.B.] cried.")]
+    public async Task A_surname_before_the_victims_first_name_is_withheld_until_the_copy_gives_the_name_it_is_in(string text, string withheld)
+    {
+        var report = await SharedAsync(("Garcia Lopez", "Maria"), ("Garcia", "John"), text);
+        var copyId = await CopyAsync(report);
+        Assert.Equal(withheld, await PrintedNarrativeAsync(copyId));
+
+        await DecideNameAsync(copyId, $"person.{report.People[1]}.name", include: true);
+
+        Assert.Equal(withheld.Replace("John [?]", "John Garcia", StringComparison.Ordinal), await PrintedNarrativeAsync(copyId));
+    }
+
+    /// <summary>
+    /// "John Garcia" can be the suspect and, by one of two surnames, the witness John Garcia-Reyes: a copy with the witness alone would give the name
+    /// that the clerk withheld. Where only the witness can be meant, the copy that has him names him.
+    /// </summary>
+    [Theory]
+    [InlineData("Garcia, John", false, true, "John [?] struck [A.B.] twice.")]
+    [InlineData("Garcia, John", true, false, "John Garcia struck [A.B.] twice.")]
+    [InlineData("Garcia, John", true, true, "John Garcia struck [A.B.] twice.")]
+    [InlineData("Garcia, John Edward", true, false, "John [?] struck [A.B.] twice.")]
+    [InlineData("Garcia, John Edward", true, true, "John Garcia struck [A.B.] twice.")]
+    [InlineData("Garcia, Pedro", false, true, "John Garcia struck [A.B.] twice.")]
+    public async Task A_name_that_two_people_can_be_written_by_stays_only_where_the_copy_gives_it(string suspect, bool givesSuspect, bool givesWitness, string printed)
+    {
+        var report = await ReportAsync(("Garcia", "Maria", Adult, "Victim"), ("Garcia", suspect.Split(' ')[1], Adult, "Suspect"), ("Garcia-Reyes", "John", Adult, "Witness"));
+        if (suspect.EndsWith("Edward", StringComparison.Ordinal))
+            await using (var db = CreateDb())
+                await db.NameInvolvements.Where(x => x.Id == report.People[1]).ExecuteUpdateAsync(s => s.SetProperty(x => x.Snapshot!.MiddleName, "Edward"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", "John Garcia struck Maria Garcia twice."));
+        var copyId = await CopyAsync(report);
+
+        await DecideNameAsync(copyId, $"person.{report.People[1]}.name", givesSuspect);
+        await DecideNameAsync(copyId, $"person.{report.People[2]}.name", givesWitness);
+
+        Assert.Equal(printed, await PrintedNarrativeAsync(copyId));
+    }
+
+    /// <summary>
     /// While the copy does not name him, "John Garcia" beside "Ms. [Withheld]" would tell what was withheld. The clerk who decides on his name after
     /// reading the text need not read it again.
     /// </summary>

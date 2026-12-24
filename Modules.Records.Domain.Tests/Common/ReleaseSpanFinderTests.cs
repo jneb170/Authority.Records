@@ -293,11 +293,14 @@ public sealed class ReleaseSpanFinderTests
         Assert.Equal("Card [Withheld: Gov't Code 552.136] was used.", Redact($"Card {written} was used."));
     }
 
-    /// <summary>Each number of a long run is looked at once: copying the run for each of its digits took 17 seconds for this one.</summary>
+    /// <summary>
+    /// Each number of a long run is looked at once. Copying the run for each of its digits took over ten minutes for this one, and nothing where the run is
+    /// the whole text, which is not copied.
+    /// </summary>
     [Fact]
     public async Task A_very_long_run_of_digits_is_read_in_no_time()
     {
-        var text = string.Concat(Enumerable.Repeat("1234 ", 40_000)) + "4111 1111 1111 1111";
+        var text = "Cards " + string.Concat(Enumerable.Repeat("1234 ", 160_000)) + "4111 1111 1111 1111";
 
         var spans = await Task.Run(() => ReleaseSpanFinder.Find(text, Texas, [], [])).WaitAsync(TimeSpan.FromSeconds(60));
 

@@ -190,10 +190,13 @@ public static class ReleaseSpanFinder
                 inOthers.Add((span with { Replacement = null }, around));
                 continue;
             }
-            // "Garcia, Maria" that begins in "John Garcia": what is left of it is hers. The surname is found by itself, in his name.
-            var begun = whole.Where(name => name.Start < span.Start && span.Start < name.End && name.End < end).Select(name => name.End).DefaultIfEmpty(-1).Max();
-            if (begun >= 0)
+            // "Garcia, Maria" that begins in "John Garcia": what is left of it is hers, and the surname is in his name. It is told here, since a word of
+            // a compound name of hers that he has too is not looked for by itself.
+            var begunIn = whole.Where(name => name.Start < span.Start && span.Start < name.End && name.End < end).ToList();
+            if (begunIn.Count > 0)
             {
+                var begun = begunIn.Max(name => name.End);
+                inOthers.Add((span with { Length = begun - span.Start, Replacement = null }, begunIn.Where(name => name.End == begun).ToList()));
                 while (begun < span.End && !char.IsLetterOrDigit(search[begun]))
                     begun++;
                 if (begun >= end)
@@ -220,7 +223,8 @@ public static class ReleaseSpanFinder
     /// <summary>
     /// The name can be the end or the beginning of a protected person's own, longer than the record has it: "John Garcia" in "Luis John Garcia",
     /// where Luis Garcia has no middle name on file. So it is where one of their words, or an initial, stands before or behind it, with no more
-    /// between than particles ("Maria del Carmen Garcia") and two other names. In a text all in capitals any word can be a name.
+    /// between than particles ("Maria del Carmen Garcia") and two other names. In a text all in capitals any word before it can be a name, and none
+    /// behind it but their own: "JOHN GARCIA STRUCK MARIA GARCIA".
     /// </summary>
     private static bool IsInLongerName(string text, ReleaseWholeName name, Func<string, bool> isTheirs)
     {
