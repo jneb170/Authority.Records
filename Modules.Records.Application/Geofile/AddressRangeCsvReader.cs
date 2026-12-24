@@ -36,7 +36,8 @@ public static class AddressRangeCsvReader
         using var row = rows.GetEnumerator();
         if (!row.MoveNext())
             throw new AreaImportRefusedException("The file is empty.");
-        var columns = Header(row.Current.Fields, row.Current.Count);
+        var header = row.Current;
+        var columns = Header(header.Fields, header.Used);
 
         var lines = new List<Line>();
         var refused = new List<AreaFileProblem>();
@@ -45,10 +46,12 @@ public static class AddressRangeCsvReader
         {
             if (++count > AreaFileLimits.MaxAddressRanges)
                 throw new AreaImportRefusedException($"The table has more than {AreaFileLimits.MaxAddressRanges:N0} lines, the most a version can hold.");
-            var (number, fields, fieldCount) = row.Current;
-            var (line, problem) = fieldCount == columns.Count
-                ? ReadLine(number, columns, fields)
-                : (null, $"It has {fieldCount:N0} fields and the header has {columns.Count}.");
+            var (number, fields, fieldCount, used) = row.Current;
+            var (line, problem) = fieldCount != columns.Count && fieldCount != header.Count
+                ? (null, $"It has {fieldCount:N0} fields and the header has {header.Count:N0}.")
+                : used > columns.Count
+                    ? (null, "It holds something in a column that the header does not name.")
+                    : ReadLine(number, columns, fields);
             if (line is null)
                 refused.Add(new(number, problem!));
             else
@@ -57,8 +60,9 @@ public static class AddressRangeCsvReader
         if (count == 0)
             throw new AreaImportRefusedException("The table has a header and no line.");
 
-        RefuseOtherWordings(lines, refused);
+        // Overlaps first: a line whose area is named otherwise still says that another line's numbers may be in the wrong area.
         RefuseOverlaps(lines, refused, cancellationToken);
+        RefuseOtherWordings(lines, refused);
         refused.Sort((a, b) => a.Number.CompareTo(b.Number));
         if (lines.Count == 0)
             throw new AreaImportRefusedException("No address range could be read: every line of the table was refused.", refused);
@@ -86,12 +90,13 @@ public static class AddressRangeCsvReader
         }
     }
 
-    private static IReadOnlyList<string> Header(IReadOnlyList<string> fields, int count)
+    /// <param name="used">The columns up to the last one with a name: a spreadsheet writes the empty ones after it too.</param>
+    private static IReadOnlyList<string> Header(IReadOnlyList<string> fields, int used)
     {
-        if (count > Columns.Count)
-            throw new AreaImportRefusedException($"The header has {count:N0} columns, and this import reads {Columns.Count}: {string.Join(", ", Columns)}.");
+        if (used > Columns.Count)
+            throw new AreaImportRefusedException($"The header has {used:N0} columns, and this import reads {Columns.Count}: {string.Join(", ", Columns)}.");
         var known = new List<string>();
-        foreach (var field in fields)
+        foreach (var field in fields.Take(used))
         {
             var letters = string.Concat(field.Where(char.IsLetter));
             var column = Columns.FirstOrDefault(c => c.Equals(letters, StringComparison.OrdinalIgnoreCase))
@@ -235,9 +240,10 @@ public static class AddressRangeCsvReader
     /// <summary>
     /// The rows of the text as RFC 4180 writes them, blank lines left out: each with the number of the line it starts on, the first being
     /// 1. A quoted field can hold commas, quotes written twice and line breaks. Of a row with more fields than there are columns, the
-    /// fields past those are counted and not kept. Each character is looked at once, whatever the file holds.
+    /// fields past those are counted and not kept; <c>Used</c> counts them up to the last that is not blank. Each character is looked at
+    /// once, whatever the file holds.
     /// </summary>
-    private static IEnumerable<(int Number, IReadOnlyList<string> Fields, int Count)> Rows(string text, CancellationToken cancellationToken)
+    private static IEnumerable<(int Number, IReadOnlyList<string> Fields, int Count, int Used)> Rows(string text, CancellationToken cancellationToken)
     {
         var (at, line, read) = (0, 1, 0);
         var field = new StringBuilder();
@@ -245,9 +251,9 @@ public static class AddressRangeCsvReader
         {
             var start = line;
             var fields = new List<string>();
-            var count = 0;
-            // Whether the field, and the row, hold nothing but spaces so far.
-            var (blankField, blankRow) = (true, true);
+            var (count, used) = (0, 0);
+            // Whether the field holds nothing but spaces so far.
+            var blankField = true;
             var quoted = false;
             var ended = false;
             while (!ended)
@@ -292,8 +298,8 @@ public static class AddressRangeCsvReader
                     Append(c);
                 }
             }
-            if (!blankRow)
-                yield return (start, fields, count);
+            if (used > 0)
+                yield return (start, fields, count, used);
 
             void Append(char c)
             {
@@ -306,7 +312,7 @@ public static class AddressRangeCsvReader
                 if (++count <= Columns.Count)
                     fields.Add(field.ToString());
                 field.Clear();
-                (blankRow, blankField) = (blankRow && blankField, true);
+                (used, blankField) = (blankField ? used : count, true);
             }
         }
     }

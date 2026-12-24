@@ -1843,7 +1843,7 @@ internal static partial class AuditLogEntryFactory
         return $"Area layer \"{Scrubbed(layer.LayerName, tokenizer)}\" changed{renamed}: {layer.ChangedFields} (kind {layer.LayerKind}; {shown}).";
     }
 
-    /// <summary>The file by its name, counts and digest, by which it can be told from another; never what it holds (1.12, D23).</summary>
+    /// <summary>The file by its name, size, counts and digest, by which it can be told from another; never what it holds (1.12, D23).</summary>
     private static string DescribeAreaVersion(AreaVersionChangedDomainEvent areas, IAuditIdentifierTokenizer tokenizer)
     {
         var done = areas.Change switch
@@ -1856,7 +1856,8 @@ internal static partial class AuditLogEntryFactory
         var replaced = areas.ReplacedVersionId is null ? null : " It replaced the version of the same date.";
         return $"Boundaries of area layer \"{Scrubbed(areas.LayerName, tokenizer)}\" from {areas.EffectiveOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} "
             + $"{done} ({areas.AreaCount.ToString(CultureInfo.InvariantCulture)} areas{refused}).{replaced} "
-            + $"File \"{Scrubbed(areas.FileName, tokenizer)}\", SHA-256 {areas.FileSha256}.";
+            // The name last: of the row's text, only the end of a long one is ever cut off.
+            + $"File of {areas.FileBytes.ToString(CultureInfo.InvariantCulture)} bytes, SHA-256 {areas.FileSha256}, named \"{Scrubbed(areas.FileName, tokenizer)}\".";
     }
 
     /// <summary>Whether a change moved who can change or see the field's answers.</summary>

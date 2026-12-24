@@ -148,6 +148,45 @@ public sealed class GeoJsonAreaReaderTests
     }
 
     [Fact]
+    public void A_part_of_an_area_refused_for_its_shape_or_name_takes_the_other_parts_with_it()
+    {
+        var content = ReadFeatures(
+            Beat("5"), Beat("101"), Beat("5", Polygon("[[[-96.8,33],[-96.7,33],[-96.7,33.1],[-96.8,33.1]]]")),
+            Beat("6"), Feature($$"""{"BEAT":6,"NAME":"{{new string('n', 101)}}"}"""));
+
+        Assert.Equal("101", Assert.Single(content.Areas).Code);
+        Assert.Equal([1, 3, 4, 5], content.Refused.Select(r => r.Number));
+        Assert.Contains("on 2 features", content.Refused[0].Message, StringComparison.Ordinal);
+        Assert.Contains("not closed", content.Refused[1].Message, StringComparison.Ordinal);
+        Assert.Contains("on 2 features", content.Refused[2].Message, StringComparison.Ordinal);
+        Assert.Contains("longer than 100", content.Refused[3].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_file_in_another_encoding_is_refused_whole_and_no_name_is_lost_unsaid()
+    {
+        var file = Collection(Feature("""{"BEAT":"101","NAME":"Peña","DISTRICT":"Cañón"}"""));
+
+        Assert.Equal(("Peña", "Cañón"), (Assert.Single(Read(file).Areas).Name, Read(file).Areas[0].ParentCode));
+        Assert.Contains("UTF-8", Refused(() => GeoJsonAreaReader.Read(Encoding.Latin1.GetBytes(file), Names)).Message, StringComparison.Ordinal);
+        Assert.Contains("UTF-8", Refused(() => GeoJsonAreaReader.Read((byte[])[0xFF, 0xFE, .. Encoding.Unicode.GetBytes(file)], Names)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_hole_is_inside_its_polygon_and_two_parts_written_as_one_are_refused()
+    {
+        static string Ring(string square) => square[1..^1];
+        var outer = Ring(Square(-96.8, 33));
+
+        var area = Assert.Single(ReadFeatures(Beat("101", Polygon($"[{outer},{Ring(Square(-96.78, 33.02, 0.02))}]"))).Areas);
+        Assert.False(AreaShape.Parse(area.GeometryJson!).Contains(33.03, -96.77));
+        // A hole that starts on the line round it.
+        Assert.Single(ReadFeatures(Beat("101", Polygon($"[{outer},[[-96.8,33.05],[-96.78,33.04],[-96.78,33.06],[-96.8,33.05]]]"))).Areas);
+        Assert.Contains("lies outside", Problem(Beat("102", Polygon($"[{outer},{Ring(Square(-96.5, 33))}]"))), StringComparison.Ordinal);
+        Assert.Contains("lies outside", Problem(Beat("102", Polygon($"[{outer},[[-96.8,33.05],[-96.82,33.04],[-96.82,33.06],[-96.8,33.05]]]"))), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_property_no_feature_has_is_a_mistyped_name_and_refuses_the_file()
     {
         var file = Collection(Beat("101"), Beat("102"));

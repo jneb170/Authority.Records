@@ -335,10 +335,14 @@ public sealed class TypedTextAuditTests
             Message(new AreaLayerSavedDomainEvent(id, agency, Typed, null, "Beat", false, null, true)));
         Assert.Equal($"Area layer \"{Masked}\" changed, renamed from \"{Masked}\": name,public outputs (kind Beat; may be used in what is published).",
             Message(new AreaLayerSavedDomainEvent(id, agency, Typed, Typed, "Beat", true, "name,public outputs", false)));
-        Assert.Equal($"Boundaries of area layer \"{Masked}\" from 2026-01-01 put in force (27 areas, 2 refused). It replaced the version of the same date. File \"{Masked}\", SHA-256 {digest}.",
-            Message(new AreaVersionChangedDomainEvent(id, id, agency, AreaVersionChanges.Activated, Typed, new(2026, 1, 1), "GeoJson", Typed, digest, 27, 2, Guid.NewGuid())));
-        Assert.Equal($"Boundaries of area layer \"Beats\" from 2026-01-01 loaded as a draft (27 areas). File \"beats.csv\", SHA-256 {digest}.",
-            Message(new AreaVersionChangedDomainEvent(id, id, agency, AreaVersionChanges.Loaded, "Beats", new(2026, 1, 1), "AddressRanges", "beats.csv", digest, 27, 0, null)));
+        Assert.Equal($"Boundaries of area layer \"{Masked}\" from 2026-01-01 put in force (27 areas, 2 refused). It replaced the version of the same date. File of 2048 bytes, SHA-256 {digest}, named \"{Masked}\".",
+            Message(new AreaVersionChangedDomainEvent(id, id, agency, AreaVersionChanges.Activated, Typed, new(2026, 1, 1), "GeoJson", Typed, 2048, digest, 27, 2, Guid.NewGuid())));
+        Assert.Equal($"Boundaries of area layer \"Beats\" from 2026-01-01 loaded as a draft (27 areas). File of 2048 bytes, SHA-256 {digest}, named \"beats.csv\".",
+            Message(new AreaVersionChangedDomainEvent(id, id, agency, AreaVersionChanges.Loaded, "Beats", new(2026, 1, 1), "AddressRanges", "beats.csv", 2048, digest, 27, 0, null)));
+        // The longest names there can be push neither the counts nor the digest out of the row.
+        var longest = Message(new AreaVersionChangedDomainEvent(
+            id, id, agency, AreaVersionChanges.Deleted, new string('n', 100), new(2026, 1, 1), "GeoJson", new string('f', 255), 20_971_520, digest, 2000, 2000, null));
+        Assert.Contains($"(2000 areas, 2000 refused). File of 20971520 bytes, SHA-256 {digest}, named \"fff", longest, StringComparison.Ordinal);
     }
 
     [Theory]

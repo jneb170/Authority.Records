@@ -186,6 +186,10 @@ public sealed class GeofileFlowTests : MasterIndexHarness
         Assert.Equal(("Zone", "Zones", null, true), (changed.Kind, changed.Name, changed.ParentLayerId, changed.UsableInPublicOutputs));
         await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new UpdateAreaLayerCommand(beats.Id, "Beat", "Beats", null, false, beats.Version)));
         Assert.Equal(["Districts", "Zones"], (await Send(new GetAreaLayersQuery())).Select(l => l.Name));
+
+        // Boundaries put in force in between change nothing the layer says of itself, so they stop no change of it.
+        await InForceAsync(beats.Id, Past);
+        Assert.Equal("Beats", (await Send(new UpdateAreaLayerCommand(beats.Id, "Beat", "Beats", null, false, changed.Version))).Name);
     }
 
     [Fact]
@@ -269,7 +273,7 @@ public sealed class GeofileFlowTests : MasterIndexHarness
         Assert.True((await ImportAsync(layer.Id, Past, GeoJson(-90.4, "101"))).Version.FarFromAgency);
     }
 
-    /// <summary>D23: the log says who loaded and put in force which file, by its name, digest and counts, and never what it held.</summary>
+    /// <summary>D23: the log says who loaded and put in force which file, by its name, size, digest and counts, and never what it held.</summary>
     [Fact]
     public async Task The_audit_log_names_the_layer_and_the_file_and_holds_nothing_of_its_content()
     {
@@ -286,7 +290,7 @@ public sealed class GeofileFlowTests : MasterIndexHarness
         Assert.All(changes, r => Assert.Equal(AgencyA, r.AgencyId));
         var digest = Convert.ToHexStringLower(SHA256.HashData(file));
         Assert.Contains(changes, r => r.Message.Contains("\"Patrol beats\" added", StringComparison.Ordinal));
-        Assert.Contains(changes, r => r.Severity == "Warning" && r.Message.Contains("put in force (1 areas, 1 refused)", StringComparison.Ordinal) && r.Message.Contains(digest, StringComparison.Ordinal));
+        Assert.Contains(changes, r => r.Severity == "Warning" && r.Message.Contains("put in force (1 areas, 1 refused)", StringComparison.Ordinal) && r.Message.Contains($"File of {file.Length} bytes, SHA-256 {digest}, named \"beats.geojson\"", StringComparison.Ordinal));
         Assert.Contains(changes, r => r.Message.Contains("deleted while it was a draft", StringComparison.Ordinal));
         Assert.DoesNotContain(rows, r => (r.Message + r.Payload).Contains("ZULU77", StringComparison.Ordinal) || (r.Message + r.Payload).Contains("coordinates", StringComparison.Ordinal));
     }

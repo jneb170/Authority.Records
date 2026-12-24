@@ -110,7 +110,8 @@ public sealed class AreaLayerTests
         Assert.All(version.Areas, a => Assert.Equal((version.Id, Agency, Jurisdiction), (a.VersionId, a.AgencyId, a.JurisdictionId)));
         Assert.Null(AreaLayerVersion.InForceOn([version], new(2030, 1, 1)));
         var loaded = Assert.IsType<AreaVersionChangedDomainEvent>(Assert.Single(version.DomainEvents));
-        Assert.Equal((AreaVersionChanges.Loaded, "Patrol beats", "beats.geojson", 3, 1), (loaded.Change, loaded.LayerName, loaded.FileName, loaded.AreaCount, loaded.RefusedCount));
+        Assert.Equal((AreaVersionChanges.Loaded, "Patrol beats", "beats.geojson", version.FileBytes, 3, 1), (loaded.Change, loaded.LayerName, loaded.FileName, loaded.FileBytes, loaded.AreaCount, loaded.RefusedCount));
+        Assert.NotEqual(0, loaded.FileBytes);
     }
 
     [Theory]

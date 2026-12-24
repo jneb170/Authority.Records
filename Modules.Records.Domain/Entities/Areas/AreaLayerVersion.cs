@@ -192,5 +192,5 @@ public sealed class AreaLayerVersion : AggregateRoot, IMultiTenant, IAgencyOwned
         new(NotDraftCode, $"Only a draft can be {what}. Reports may have been placed by this version, so it stays as it is: load a new one.");
 
     private AreaVersionChangedDomainEvent Changed(string change, AreaLayer layer, Guid? replacedVersionId = null) => new(
-        Id, LayerId, AgencyId, change, layer.Name, EffectiveOn, Format, FileName, FileSha256, AreaCount, RefusedCount, replacedVersionId);
+        Id, LayerId, AgencyId, change, layer.Name, EffectiveOn, Format, FileName, FileBytes, FileSha256, AreaCount, RefusedCount, replacedVersionId);
 }

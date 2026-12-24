@@ -57872,7 +57872,7 @@
     },
     "/api/v1/area-layers/{id}": {
       "put": {
-        "description": "Needs admin.geofile. Another agency's layer is a 404. kind is one of Beat, Sector, District, ReportingArea, Zone, CouncilDistrict, CensusTract, County, Other. name is 1 to 100 characters on one line; one the agency has already, case and spacing ignored, is a 422 area-layer.name-taken. parentLayerId is the layer whose areas hold this one's (beats within districts), never this one or one within it (422 area-layer.parent). usableInPublicOutputs says whether statistics the agency publishes may be broken down by it. Its boundaries stay as they are. version is the one the change was made from: 400 without it, 409 concurrency when the layer changed in between, which putting a version of it in force does too. Audited.",
+        "description": "Needs admin.geofile. Another agency's layer is a 404. kind is one of Beat, Sector, District, ReportingArea, Zone, CouncilDistrict, CensusTract, County, Other. name is 1 to 100 characters on one line; one the agency has already, case and spacing ignored, is a 422 area-layer.name-taken. parentLayerId is the layer whose areas hold this one's (beats within districts), never this one or one within it (422 area-layer.parent). usableInPublicOutputs says whether statistics the agency publishes may be broken down by it. Its boundaries stay as they are. version is the one the change was made from: 400 without it, 409 concurrency when somebody else changed any of these in between. Putting boundaries in force changes none of them. Audited.",
         "parameters": [
           {
             "in": "path",
@@ -58093,7 +58093,7 @@
     },
     "/api/v1/area-layers/{id}/versions/{versionId}/activate": {
       "post": {
-        "description": "Needs admin.geofile. Another agency's layer is a 404. Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, 409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day. A version that is not a draft is a 409 area.version-not-draft. Reports already written keep the areas they have. Audited.",
+        "description": "Needs admin.geofile. Another agency's layer is a 404. Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, 409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft. Reports already written keep the areas they have. Audited.",
         "parameters": [
           {
             "in": "path",

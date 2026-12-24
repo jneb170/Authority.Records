@@ -121,6 +121,9 @@ public sealed class AreaGeometryTests
         Assert.True(AreaGeometry.CrossesItself(Ring((0, 0), (4, 0), (4, 1), (3, 1), (3, 0), (2, 0), (2, 1), (0, 1))));
         // Two squares that meet in one corner, drawn in one line.
         Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (1, 0), (1, 1), (2, 1), (2, 2), (1, 2), (1, 1), (0, 1))));
+        // The same two, the line passing through the corner instead of turning at it, and through a point that only one of the lines has.
+        Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (1, 0), (1, 1), (1, 2), (2, 2), (2, 1), (1, 1), (0, 1))));
+        Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (10, 0), (10, 5), (5, 5), (5, 0), (5, -5), (0, -5))));
         // Points along a straight side are no fault.
         Assert.False(AreaGeometry.CrossesItself(Ring((0, 0), (1, 0), (2, 0), (3, 0), (3, 1), (0, 1))));
     }

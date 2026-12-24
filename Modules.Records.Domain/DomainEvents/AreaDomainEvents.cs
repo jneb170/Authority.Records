@@ -17,10 +17,10 @@ public static class AreaVersionChanges
 
 /// <summary>
 /// A boundary version was loaded as a draft, put in force from its date, or deleted while it was a draft (roadmap 1.12, D14, D16). The file by
-/// its name, digest and counts, never what it holds.
+/// its name, size, digest and counts, never what it holds.
 /// </summary>
 /// <param name="Change">One of <see cref="AreaVersionChanges"/>.</param>
 /// <param name="ReplacedVersionId">The version of the same date whose place an activated one took.</param>
 public sealed record AreaVersionChangedDomainEvent(
     Guid AreaVersionId, Guid AreaLayerId, Guid AgencyId, string Change, string LayerName, DateOnly EffectiveOn, string Format,
-    string FileName, string FileSha256, int AreaCount, int RefusedCount, Guid? ReplacedVersionId) : DomainEvent;
+    string FileName, long FileBytes, string FileSha256, int AreaCount, int RefusedCount, Guid? ReplacedVersionId) : DomainEvent;

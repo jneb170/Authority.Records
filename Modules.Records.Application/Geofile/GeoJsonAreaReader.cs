@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Unicode;
 using Modules.Records.Domain.Entities.Areas;
 
 namespace Modules.Records.Application.Geofile;
@@ -42,25 +43,31 @@ public static class GeoJsonAreaReader
         var vertices = 0;
         var read = new List<(int Number, AreaContent Area)>();
         var refused = new List<AreaFileProblem>();
+        var uses = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var number = 0;
         foreach (var feature in features.EnumerateArray())
         {
             cancellationToken.ThrowIfCancellationRequested();
             number++;
-            var (area, problem) = ReadFeature(feature, names, ref vertices, cancellationToken);
+            var code = Value(feature, names.Code);
+            if (code is not null)
+                uses[code] = uses.GetValueOrDefault(code) + 1;
+            var (area, problem) = ReadFeature(feature, code, names, ref vertices, cancellationToken);
             if (area is null)
                 refused.Add(new(number, problem!));
             else
                 read.Add((number, area));
         }
 
-        // One area drawn as several features: neither is the area, so none is taken, and the version never lacks a part of one unsaid.
-        foreach (var same in read.GroupBy(r => r.Area.Code, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
+        // One area drawn as several features: neither is the area, so none is taken, and the version never lacks a part of one unsaid. A
+        // feature refused for another fault counts: it may be the part that would be lacking.
+        read.RemoveAll(r =>
         {
-            foreach (var (at, _) in same)
-                refused.Add(new(at, $"Its code, {same.Key}, is on {same.Count()} features. Merge them into one area in your GIS (\"dissolve\")."));
-            read.RemoveAll(r => same.Any(s => s.Number == r.Number));
-        }
+            if (uses[r.Area.Code] == 1)
+                return false;
+            refused.Add(new(r.Number, $"Its code, {r.Area.Code}, is on {uses[r.Area.Code]} features. Merge them into one area in your GIS (\"dissolve\")."));
+            return true;
+        });
 
         refused.Sort((a, b) => a.Number.CompareTo(b.Number));
         return read.Count > 0
@@ -70,6 +77,9 @@ public static class GeoJsonAreaReader
 
     private static JsonDocument Parse(ReadOnlyMemory<byte> content)
     {
+        // Checked first, because the parser takes other bytes inside a text, and the name or parent they stand in would be left out unsaid.
+        if (!Utf8.IsValid(content.Span))
+            throw new AreaImportRefusedException("The file is not UTF-8 text, as GeoJSON is. Export the layer again with the encoding UTF-8.");
         try
         {
             return JsonDocument.Parse(content.Span.StartsWith("\uFEFF"u8) ? content[3..] : content);
@@ -92,13 +102,12 @@ public static class GeoJsonAreaReader
     }
 
     private static (AreaContent? Area, string? Problem) ReadFeature(
-        JsonElement feature, AreaPropertyNames names, ref int vertices, CancellationToken cancellationToken)
+        JsonElement feature, string? code, AreaPropertyNames names, ref int vertices, CancellationToken cancellationToken)
     {
         // The shape first, so that the points of a feature refused for its code count toward the most a file may hold.
         var (shape, problem) = ReadShape(feature, ref vertices, cancellationToken);
         if (shape is null)
             return (null, problem);
-        var code = Value(feature, names.Code);
         if (Area.CodeRefusal(code) is { } codeRefusal)
             return (null, codeRefusal);
         var name = names.Name is null ? null : Value(feature, names.Name);
@@ -140,6 +149,9 @@ public static class GeoJsonAreaReader
         }
         if (problem is null && polygons.SelectMany(p => p.Rings).Any(r => AreaGeometry.CrossesItself(r, cancellationToken)))
             problem = "A line of its shape crosses itself, runs back over itself, or is too tangled to check. Repair the shape in your GIS.";
+        // Two parts written as one polygon: the second would be a hole in nothing, and the area would lack that part unsaid.
+        if (problem is null && polygons.Any(p => p.Rings.Skip(1).Any(hole => AreaGeometry.LiesOutside(hole, p.Rings[0], cancellationToken))))
+            problem = "It has a hole that lies outside it. Parts of one area that lie apart are written as a MultiPolygon: repair the shape in your GIS.";
         return problem is null ? (new AreaShape(polygons), null) : (null, problem);
     }
 

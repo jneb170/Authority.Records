@@ -249,7 +249,7 @@ public sealed class AreaApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         // One done is its change row, which says which file it was; one refused a row of its own, which says why.
         var refused = Assert.Single(rows, r => r.RequestName == nameof(ImportAreaVersionCommand));
         Assert.Contains("area.import-refused", refused.Payload, StringComparison.Ordinal);
-        Assert.Matches("loaded as a draft \\(1 areas\\)\\. File \"beats\\.geojson\", SHA-256 [0-9a-f]{64}\\.", Assert.Single(rows, r => r.ActionType == "VersionLoaded").Message);
+        Assert.Matches("loaded as a draft \\(1 areas\\)\\. File of [0-9]+ bytes, SHA-256 [0-9a-f]{64}, named \"beats\\.geojson\"\\.", Assert.Single(rows, r => r.ActionType == "VersionLoaded").Message);
         Assert.DoesNotContain(rows, r => (r.Message + r.Payload).Contains("ZULU", StringComparison.Ordinal));
     }
 }

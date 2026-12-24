@@ -51,7 +51,7 @@ public static class AreaApiEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithSummary("Change a layer's kind, name, place among the others and use in what is published")
             .WithDescription(Changes + LayerRules + "Its boundaries stay as they are. version is the one the change was made from: 400 without it, 409 "
-                + "concurrency when the layer changed in between, which putting a version of it in force does too. Audited.");
+                + "concurrency when somebody else changed any of these in between. Putting boundaries in force changes none of them. Audited.");
 
         layers.MapGet("/{id:guid}/versions", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetAreaVersionsQuery(id), ct))
             .Produces<IReadOnlyList<AreaVersionDto>>()
@@ -98,8 +98,8 @@ public static class AreaApiEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithSummary("Put a draft in force from its date")
             .WithDescription(Changes + "Any date, past or to come. It cannot be changed or deleted afterwards. When a version of the same date is in force already, "
-                + "409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day. A version that is not a draft is a 409 "
-                + "area.version-not-draft. Reports already written keep the areas they have. Audited.");
+                + "409 area.version-date-taken, until replacesVersionId names it: it is then in force on no day; 409 "
+                + "area.version-replaces when it names any other. A version that is not a draft is a 409 area.version-not-draft. Reports already written keep the areas they have. Audited.");
 
         layers.MapDelete("/{id:guid}/versions/{versionId:guid}", async (Guid id, Guid versionId, ISender sender, CancellationToken ct) =>
             {

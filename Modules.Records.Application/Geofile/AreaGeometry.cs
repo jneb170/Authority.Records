@@ -134,8 +134,23 @@ public static class AreaGeometry
         && Side(from, to, point) == 0;
 
     /// <summary>
-    /// True when the ring crosses itself or goes back over a line it has drawn, as a bowtie does. One that only touches itself at a point
-    /// does not: which side of it a point is on is still plain.
+    /// Whether a ring lies outside another, by its first point that is not on the other's edge. One that is on the edge all round does not.
+    /// </summary>
+    public static bool LiesOutside(IReadOnlyList<AreaPoint> ring, IReadOnlyList<AreaPoint> other, CancellationToken cancellationToken = default)
+    {
+        foreach (var point in ring)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (PlaceIn(other, point) is var place and not RingPlace.OnEdge)
+                return place == RingPlace.Outside;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// True when the ring crosses itself between its points, as a bowtie does, or goes back over a line it has drawn. One that meets itself
+    /// only at a point of its own does not, whether it touches there or passes through: two squares that share a corner can be drawn either
+    /// way, and they are the same area.
     /// </summary>
     /// <remarks>
     /// Each side is compared with those it lies beside along one axis, the one along which fewer do, so a real boundary of a hundred

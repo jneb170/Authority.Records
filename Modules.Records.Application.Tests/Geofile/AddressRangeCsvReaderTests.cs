@@ -126,6 +126,31 @@ public sealed class AddressRangeCsvReaderTests
     }
 
     [Fact]
+    public void A_line_refused_for_the_name_of_its_area_still_says_that_anothers_numbers_may_be_wrong()
+    {
+        var content = Read(Header + ",AreaName", ",Elm,St,,1,99,Both,Plano,75074,B,North", ",Main,St,,1,99,Both,Plano,75074,B,Nrth", ",Main,St,,1,99,Both,Plano,75074,A,South");
+
+        Assert.Equal([3, 4], content.Refused.Select(r => r.Number));
+        Assert.All(content.Refused, r => Assert.Contains("puts in another area", r.Message, StringComparison.Ordinal));
+        Assert.Equal("Elm", Assert.Single(content.AddressRanges).StreetName);
+    }
+
+    [Fact]
+    public void Empty_columns_a_spreadsheet_writes_after_the_last_are_passed_over_and_one_with_something_in_it_is_not()
+    {
+        var content = Read(
+            Header + ",, ,", ",Main,St,,1,99,Both,Plano,75074,101,,,", ",Elm,St,,1,99,Both,Plano,75074,101", ",Oak,St,,1,99,Both,Plano,75074,101,see map,,",
+            ",Ash,St,,1,99,Both,Plano,75074,101,");
+
+        Assert.Equal(["Main", "Elm"], content.AddressRanges.Select(r => r.StreetName));
+        Assert.Equal([4, 5], content.Refused.Select(r => r.Number));
+        Assert.Contains("a column that the header does not name", content.Refused[0].Message, StringComparison.Ordinal);
+        Assert.Contains("11 fields and the header has 13", content.Refused[1].Message, StringComparison.Ordinal);
+        // One between two that have names is not passed over: what stands in it may have been a direction.
+        Assert.Contains("Column 2", Refused("StreetName,,FromNumber,ToNumber,Side,City,AreaCode", "Main,,1,99,Both,Plano,101"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Quoted_fields_blank_lines_and_line_breaks_keep_the_numbers_a_spreadsheet_shows()
     {
         var content = AddressRangeCsvReader.Read((byte[])[0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(
@@ -175,7 +200,8 @@ public sealed class AddressRangeCsvReaderTests
         Assert.Contains("first and last numbers", Problem($",Main,St,,x{marks},99,Both,Plano,75074,101"), StringComparison.Ordinal);
 
         var commas = new string(',', 2_000_000);
-        Assert.Contains("2,000,001 columns", Refused("x" + commas), StringComparison.Ordinal);
+        Assert.Contains("2,000,001 columns", Refused("x" + commas + "x"), StringComparison.Ordinal);
+        Assert.Contains("Column 1 of the header", Refused("x" + commas), StringComparison.Ordinal);
         Assert.Contains("2,000,001 fields and the header has 10", Problem("x" + commas), StringComparison.Ordinal);
 
         using var cancelled = new CancellationTokenSource();
