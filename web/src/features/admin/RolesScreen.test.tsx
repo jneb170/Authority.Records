@@ -55,6 +55,7 @@ describe('the roles list', () => {
       roles: [
         role('Admin', { displayName: 'Administrator' }),
         role('Officer', { isCustomized: true, pending: [pending('a'), pending('b')] }),
+        role('CustodianOfRecords', { displayName: 'Custodian of records', notice: 'Nobody in this agency holds the role.' }),
         role('Analyst', { isRetired: true }),
         role('custom-aaaaaaaaaaaa', { displayName: 'Reserve officer', kind: 'Custom', isCustomized: true, basedOn: 'Officer' }),
       ],
@@ -69,6 +70,9 @@ describe('the roles list', () => {
     // A role that follows its default has no mark at all.
     const admin = row('Standard roles', 'Administrator');
     expect(admin).toHaveTextContent(/^AdministratorWhat Admin is for\.$/);
+
+    // What an administrator should know about who holds a role stands beside it (roadmap 1.20 PR 7b).
+    expect(row('Standard roles', 'Custodian of records')).toHaveTextContent('Nobody in this agency holds the role.');
 
     // A role of the agency's own never follows a default, so it is not "changed" from one.
     const reserve = row('Your agency’s own roles', 'Reserve officer');

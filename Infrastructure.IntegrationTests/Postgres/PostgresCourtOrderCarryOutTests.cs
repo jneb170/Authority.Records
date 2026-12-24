@@ -1,4 +1,5 @@
 using Infrastructure.IntegrationTests.CourtOrderRegister;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -8,6 +9,8 @@ using Modules.Records.Application.Attachments.Commands.DownloadAttachment;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.Printing.Export;
@@ -131,5 +134,60 @@ public sealed class PostgresCourtOrderCarryOutTests : CourtOrderCarryOutHarness
         Assert.NotEmpty((await Send(new GetReleaseCopyFileQuery(copyId))).Content);
         ActWith(others);
         Assert.Empty((await Send(new GetVehicleStatusHistoryQuery(vehicle)))!.Entries);
+    }
+
+    /// <summary>
+    /// The register's side of an order to seal (1.20 PR 7b-1a), as <c>CourtOrderSealRegisterTests</c> checks it rule by rule: the custodian's search and a clerk's beside a
+    /// record sealed before, what closes with a report, and the confirmation, each in PostgreSQL's SQL.
+    /// </summary>
+    [PostgresFact]
+    public async Task An_order_to_seal_is_searched_looked_through_and_confirmed_on_postgres()
+    {
+        var r = await ArrestAsync();
+        var filing = await DraftFilingAsync(await OpenCaseAsync(r.IncidentId), r.NameId, r.ArrestId);
+        Guid contactId;
+        await using (var db = CreateDb())
+        {
+            var contact = TestFieldContacts.New(JurisdictionId, AgencyA, await CreateLocationAsync(), UserA,
+                TestFieldContacts.Named(await db.Names.AsNoTracking().SingleAsync(n => n.Id == r.NameId), UserA));
+            db.FieldContacts.Add(contact);
+            await db.SaveChangesAsync();
+            contactId = contact.Id;
+        }
+        // Somebody the index knows by the order's name and date of birth only from an arrest sealed since.
+        var known = await ArrestAsync("AR-26-CO2", "Ottoline", "Brack", new DateTime(1971, 1, 1));
+        await Send(new SaveNameAliasCommand(known.NameId, null, null, "Quillfeather", "Marlowe", null, InvolvementOwnerTypes.Arrest, known.ArrestId));
+        await Send(new SaveNameAdditionalDateOfBirthCommand(known.NameId, null, new DateTime(1990, 4, 12), InvolvementOwnerTypes.Arrest, known.ArrestId));
+        await SealAsync(RestrictableRecordTypes.Arrest, known.ArrestId);
+        var orderId = await LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasJuvenileSealing);
+
+        var others = Permissions.All.Except([Permissions.RestrictedSealed]).ToHashSet();
+        async Task<(Guid[] Shown, int Hidden)> FoundAsync()
+        {
+            var found = (await Send(new GetCourtOrderCandidatesQuery(orderId)))!;
+            return ([.. found.Candidates.Select(c => c.RecordId).Where(id => id != r.IncidentId && id != known.IncidentId).Order()], found.HiddenCount);
+        }
+        ActWith(others);
+        var clerks = await FoundAsync();
+        Assert.Contains(r.ArrestId, clerks.Shown);
+        Assert.Contains(contactId, clerks.Shown);
+        Assert.DoesNotContain(known.ArrestId, clerks.Shown);
+        Assert.Equal(0, clerks.Hidden);
+
+        ActWith(Permissions.All.ToHashSet()); // the custodian of records
+        Assert.Contains(known.ArrestId, (await FoundAsync()).Shown);
+        foreach (var (type, id) in new[]
+                 {
+                     (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.FieldContactRecord, contactId), (CourtOrders.ArrestRecord, known.ArrestId),
+                 })
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Seal));
+        var report = Assert.Single((await Send(new GetCourtOrderClosesWithQuery(orderId)))!.Reports);
+        Assert.Equal(filing, Assert.Single(report.Case!.Filings).FilingId);
+
+        ActWith(others);
+        Assert.Equal(1, (await FoundAsync()).Hidden);
+        ActWith(Permissions.All.ToHashSet());
+        await ConfirmAsync(orderId);
+        Assert.Equal(CourtOrders.Confirmed, (await GetAsync(orderId)).Status);
     }
 }
