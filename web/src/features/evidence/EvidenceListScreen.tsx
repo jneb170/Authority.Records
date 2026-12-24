@@ -26,13 +26,14 @@ import {
   exportEvidence,
   locationsQuery,
   type EvidenceListItem,
+  type TagOnlyItem,
   type EvidenceListParams,
   type EvidenceTab,
 } from './api';
 import { todayIn } from './actTime';
 import { formatDate, locationLabel, whereText, type PartyLabel } from './display';
 import { eligibleQuery, type EligibleItem } from './dispositionApi';
-import { DueText, EvidencePrintPointer, StatusBadge, useEvidenceLabels } from './EvidenceParts';
+import { DueText, EvidencePrintPointer, ItemBadge, useEvidenceLabels } from './EvidenceParts';
 import { hasFilters, noFilters, type EvidenceFilters, type EvidenceListSearch } from './listSearch';
 import {
   reasonLabels,
@@ -276,7 +277,10 @@ interface ColumnContext {
   today: string;
 }
 
-export function listColumns(ctx: ColumnContext): DataColumn<EvidenceListItem>[] {
+/** What a cell says of an item told by its tag alone, where the server left the value out. */
+const notTold = <span className={styles.muted}>—</span>;
+
+export function listColumns(ctx: ColumnContext): DataColumn<EvidenceListItem | TagOnlyItem>[] {
   return [
     {
       id: 'tag',
@@ -287,17 +291,20 @@ export function listColumns(ctx: ColumnContext): DataColumn<EvidenceListItem>[] 
       phone: 'title',
       cell: (i) => <span className={styles.tag}>{i.tagNumber}</span>,
     },
-    { id: 'status', header: 'Status', width: 7.5, phone: 'badge', cell: (i) => <StatusBadge status={i.status} /> },
+    { id: 'status', header: 'Status', width: 7.5, phone: 'badge', cell: (i) => <ItemBadge item={i} /> },
     {
       id: 'category',
       header: 'Category',
       width: 8.5,
-      cell: (i) => (
-        <span className={styles.lines}>
-          <span>{ctx.categoryLabel(i.categoryCode)}</span>
-          <span className={styles.muted}>{reasonLabels[i.custodyReason]}</span>
-        </span>
-      ),
+      cell: (i) =>
+        i.tagOnly ? (
+          notTold
+        ) : (
+          <span className={styles.lines}>
+            <span>{ctx.categoryLabel(i.categoryCode)}</span>
+            <span className={styles.muted}>{reasonLabels[i.custodyReason]}</span>
+          </span>
+        ),
     },
     { id: 'where', header: 'Where', width: 14, cell: (i) => whereText(i, ctx.partyLabel, ctx.meId) },
     {
@@ -306,14 +313,14 @@ export function listColumns(ctx: ColumnContext): DataColumn<EvidenceListItem>[] 
       header: 'Intake recorded',
       width: 11.5,
       sortKey: EvidenceSort.intake,
-      cell: (i) => ctx.when(i.submittedAtUtc),
+      cell: (i) => (i.tagOnly ? notTold : ctx.when(i.submittedAtUtc)),
     },
     {
       id: 'due',
       header: 'Due back',
       width: 6.5,
       sortKey: EvidenceSort.due,
-      cell: (i) => <DueText dueOn={i.dueOn} status={i.status} today={ctx.today} />,
+      cell: (i) => (i.tagOnly ? notTold : <DueText dueOn={i.dueOn} status={i.status} today={ctx.today} />),
     },
   ];
 }

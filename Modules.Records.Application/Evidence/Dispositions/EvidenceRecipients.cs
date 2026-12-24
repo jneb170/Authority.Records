@@ -132,8 +132,9 @@ internal static class EvidenceRecipients
     }
 
     /// <summary>
-    /// Which of <paramref name="requestIds"/> give, or in an earlier version gave, their items back to someone out of the caller's sight. What was
-    /// typed on those (a reason, a note, a condition) may name that person, so it is withheld whole.
+    /// Which of <paramref name="requestIds"/> give, or in an earlier version gave, their items back to someone out of the caller's sight, or have or
+    /// had an item from a report sealed to them. What was typed on those (a reason, a note, a condition) may name that person, or say what that
+    /// item is, so it is withheld whole.
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> RequestsWithUnseenAsync(
         IApplicationDbContext db, ICurrentUserContext user, Guid jurisdictionId, IReadOnlyCollection<Guid> requestIds, CancellationToken cancellationToken)
@@ -149,7 +150,24 @@ internal static class EvidenceRecipients
             .Where(r => r.Name is not null).Select(r => (r.Id, Name: r.Name!.Value)).Distinct().ToList();
         var survivors = await SurvivorsAsync(db, jurisdictionId, named.Select(r => r.Name).ToList(), cancellationToken);
         var unseen = await UnseenAsync(db, user, jurisdictionId, survivors.Values.Distinct().ToList(), cancellationToken);
-        return named.Where(r => unseen.Contains(survivors[r.Name])).Select(r => r.Id).ToHashSet();
+        var withheld = named.Where(r => unseen.Contains(survivors[r.Name])).Select(r => r.Id).ToHashSet();
+        withheld.UnionWith(await WithSealedItemAsync(db, agencyId, requestIds, cancellationToken));
+        return withheld;
+    }
+
+    /// <summary>
+    /// Which of <paramref name="requestIds"/> have, or had, an item from a report sealed to the caller: what was typed on one, or as it was
+    /// carried out, and whom it gives its items to, may then be about that item (roadmap 1.20), whoever is named.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> WithSealedItemAsync(
+        IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<Guid> requestIds, CancellationToken cancellationToken)
+    {
+        if (requestIds.Count == 0)
+            return new HashSet<Guid>();
+        var sealedToThem = EvidenceItemRules.SealedToCaller(db, agencyId).Select(i => i.Id);
+        return await db.EvidenceDispositionItems.AsNoTracking()
+            .Where(i => i.AgencyId == agencyId && requestIds.Contains(i.EvidenceDispositionRequestId) && sealedToThem.Contains(i.EvidenceItemId))
+            .Select(i => i.EvidenceDispositionRequestId).ToHashSetAsync(cancellationToken);
     }
 
     /// <summary>
@@ -207,7 +225,8 @@ internal static class EvidenceRecipients
 
     /// <summary>
     /// The requests of the caller's agency to give evidence back to <paramref name="nameId"/>, open or closed, with an item they see; null for
-    /// someone who does not work on such requests, who is never told that there are any.
+    /// someone who does not work on such requests, who is never told that there are any. Not one with an item from a report sealed to them: the
+    /// request does not say whom that one goes back to, so neither does the name.
     /// </summary>
     public static IQueryable<EvidenceDispositionRequest>? RequestsTo(IApplicationDbContext db, ICurrentUserContext user, Guid nameId)
     {
@@ -216,8 +235,10 @@ internal static class EvidenceRecipients
             || !(user.HasPermission(Permissions.EvidenceCustody) || user.HasPermission(Permissions.EvidenceApproveDisposition)))
             return null;
         var visible = EvidenceItemRules.Visible(db, agencyId).Select(i => i.Id);
+        var sealedToThem = EvidenceItemRules.SealedToCaller(db, agencyId).Select(i => i.Id);
         return db.EvidenceDispositionRequests.AsNoTracking()
-            .Where(r => r.AgencyId == agencyId && r.RecipientNameId == nameId && r.Items.Any(i => visible.Contains(i.EvidenceItemId)));
+            .Where(r => r.AgencyId == agencyId && r.RecipientNameId == nameId && r.Items.Any(i => visible.Contains(i.EvidenceItemId))
+                && !r.Items.Any(i => sealedToThem.Contains(i.EvidenceItemId)));
     }
 
     /// <summary>The records merged into <paramref name="nameId"/>, at any link of the chain, read past the caller's sight.</summary>

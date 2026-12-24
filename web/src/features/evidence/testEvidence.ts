@@ -1,8 +1,21 @@
 // Fixtures for the evidence screens' tests: an item as the API sends it, its list row, the agency's settings and locations,
 // and the people an act may name. Each test overrides only what it is about.
 import type { AgencySettings } from '../../api/agency';
-import type { Disposition, DispositionItem, DispositionListItem, DispositionTerms } from './dispositionApi';
-import type { CustodyEvent, EvidenceItem, EvidenceListItem, EvidenceLocation, EvidencePerson } from './api';
+import type {
+  Disposition,
+  DispositionItem,
+  DispositionListItem,
+  DispositionTerms,
+  TagOnlyDispositionItem,
+} from './dispositionApi';
+import type {
+  CustodyEvent,
+  EvidenceItem,
+  EvidenceListItem,
+  EvidenceLocation,
+  EvidencePerson,
+  TagOnlyItem,
+} from './api';
 
 export const settings = {
   timeZoneId: 'America/Chicago',
@@ -19,6 +32,7 @@ export const settings = {
 export const anItem = (over: Partial<EvidenceItem> = {}): EvidenceItem => ({
   id: '11111111-1111-4111-8111-111111111111',
   tagNumber: 'E26-00042',
+  tagOnly: false,
   status: 'InStorage',
   categoryCode: 'GeneralEvidence',
   custodyReason: 'Evidence',
@@ -89,6 +103,7 @@ export const aListItem = (over: Partial<EvidenceListItem> = {}): EvidenceListIte
   return {
     id: i.id,
     tagNumber: i.tagNumber,
+    tagOnly: false,
     status: i.status,
     disposedKind: i.disposedKind,
     categoryCode: i.categoryCode,
@@ -113,6 +128,19 @@ export const aListItem = (over: Partial<EvidenceListItem> = {}): EvidenceListIte
     ...over,
   };
 };
+
+const nullsOf = (whole: object) => Object.fromEntries(Object.keys(whole).map((key) => [key, null]));
+
+/** An item from a report sealed to the user, as the API sends it, on a list too: every field it leaves out is there, and null. */
+export const aTagOnlyItem = (over: Partial<TagOnlyItem> = {}): TagOnlyItem => ({
+  ...nullsOf(anItem()),
+  id: '22222222-2222-4222-8222-222222222222',
+  tagNumber: 'E26-00077',
+  tagOnly: true,
+  locationId: 'loc-gen',
+  locationPath: 'Main property room / General shelving',
+  ...over,
+});
 
 export const anEvent = (over: Partial<CustodyEvent> = {}): CustodyEvent => ({
   id: 'ev-1',
@@ -237,6 +265,7 @@ export const someTerms = (over: Partial<DispositionTerms> = {}): DispositionTerm
 export const aRequestItem = (over: Partial<DispositionItem> = {}): DispositionItem => ({
   itemId: 'item-1',
   tagNumber: 'E26-00042',
+  tagOnly: false,
   categoryCode: 'GeneralEvidence',
   retentionClass: 'General',
   status: 'InStorage',
@@ -258,6 +287,16 @@ export const aRequestItem = (over: Partial<DispositionItem> = {}): DispositionIt
   decisions: [],
   outcome: null,
   earlierDenials: [],
+  ...over,
+});
+
+/** An item still on a request, from a report sealed to the user, as the API sends it. */
+export const aTagOnlyRequestItem = (over: Partial<TagOnlyDispositionItem> = {}): TagOnlyDispositionItem => ({
+  ...aRequestItem({ signOffsNeeded: [] }),
+  ...{ categoryCode: null, retentionClass: null, status: null },
+  itemId: 'item-77',
+  tagNumber: 'E26-00077',
+  tagOnly: true,
   ...over,
 });
 

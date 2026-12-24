@@ -3,11 +3,21 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
-import { evidenceKeys } from './api';
+import { evidenceKeys, type Seen } from './api';
 import type { InventoryKind, InventoryShow, InventoryStatus } from './labels';
 
-export type Inventory = components['schemas']['EvidenceInventoryDto'];
-export type InventoryLine = components['schemas']['EvidenceInventoryLineDto'];
+type ItemOnTheWire = components['schemas']['EvidenceInventoryItemDto'];
+type LineOnTheWire = components['schemas']['EvidenceInventoryLineDto'];
+type CountOnTheWire = components['schemas']['EvidenceInventoryDto'];
+
+/** The item a line's tag is on: as the user sees it, or told by its tag and its shelf alone (api.ts, `TagOnlyItem`). */
+export type CountedItem =
+  | Seen<ItemOnTheWire, 'categoryCode' | 'statusThen' | 'statusNow'>
+  | (Pick<ItemOnTheWire, 'id' | 'locationIdNow' | 'locationPathNow'> & { tagOnly: true });
+export type InventoryLine = Omit<LineOnTheWire, 'item'> & { item: CountedItem | null };
+export type Inventory = Omit<CountOnTheWire, 'lines'> & {
+  lines: Omit<CountOnTheWire['lines'], 'items'> & { items: InventoryLine[] };
+};
 export type InventoryListItem = components['schemas']['EvidenceInventoryListItemDto'];
 export type ScannedTag = components['schemas']['EvidenceInventoryTagDto'];
 export type OpenInventoryRequest = components['schemas']['OpenEvidenceInventoryRequest'];
@@ -71,13 +81,13 @@ export const inventoryListQuery = (params: InventoryListParams) =>
 export const inventoryQuery = (id: string, view: InventoryView) =>
   queryOptions({
     queryKey: inventoryKeys.view(id, view),
-    queryFn: ({ signal }) =>
-      unwrap(() =>
+    queryFn: async ({ signal }) =>
+      (await unwrap(() =>
         api.GET('/api/v1/evidence-inventories/{id}', {
           signal,
           params: { path: { id }, query: { show: view.show, page: view.page, pageSize: view.size } },
         }),
-      ),
+      )) as Inventory,
     placeholderData: keepPreviousData,
   });
 

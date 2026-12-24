@@ -16,7 +16,7 @@ namespace Modules.Records.Application.Evidence.Prints;
 /// <summary>
 /// Exports the evidence list to CSV (roadmap 1.11, "Prints, labels and receipts"), as every list is (1.7): the list's own page query, sent page by
 /// page, so the file holds the items the caller sees on the page and no other. Its columns are the page's. The report an item was taken in on is
-/// not one, nor is who has it for an outside party.
+/// not one, nor is who has it for an outside party. An item the page tells by its tag alone has the tag, "Legal hold" and where it is kept.
 /// </summary>
 /// <param name="Query">The list's filters and sort; its page number and size are ignored.</param>
 [RequiresPermission(Permissions.RecordsExport)]
@@ -54,8 +54,9 @@ public sealed class ExportEvidenceListHandler(ISender sender, IApplicationDbCont
     private static ExportShape<EvidenceItemListItemDto> Shape(ExportContextHolder c, Func<string, string, string> words) => new(
         RecordOutputs.EvidenceList, AuditSubjects.EvidenceItem, "evidence",
         ["Tag", "Status", "Category", "Held as", "Where", "Intake recorded", "Due back"],
-        i => [i.TagNumber, EvidencePaper.StatusWord(i.Status), words(PicklistTypes.EvidenceCategory, i.CategoryCode), EvidencePaper.Reason(i.CustodyReason), EvidencePaper.OrReportedMissing(Where(i, words), i.PendingMissingEventId is not null),
-              c.Value.RecordTime(i.SubmittedAtUtc, null, null), i.DueOn is { } due ? c.Value.Date(due.ToDateTime(TimeOnly.MinValue)) : null],
+        i => i.TagOnly ? [i.TagNumber, EvidencePaper.LegalHold, null, null, i.LocationPath ?? EvidencePaper.OnNoShelf, null, null] :
+             [i.TagNumber, EvidencePaper.StatusWord(i.Status!.Value), words(PicklistTypes.EvidenceCategory, i.CategoryCode!), EvidencePaper.Reason(i.CustodyReason!.Value), EvidencePaper.OrReportedMissing(Where(i, words), i.PendingMissingEventId is not null),
+              c.Value.RecordTime(i.SubmittedAtUtc!.Value, null, null), i.DueOn is { } due ? c.Value.Date(due.ToDateTime(TimeOnly.MinValue)) : null],
         i => new ExportedRecord(AuditSubjects.EvidenceItem, i.Id, null));
 
     /// <summary>Where the item is, as the list says it, but for "you": whoever reads the file is told who.</summary>
