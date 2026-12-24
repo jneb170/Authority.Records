@@ -2,7 +2,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, LogOut } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { Permissions } from '../auth/permissions';
 import { hasPermission, signInOptionsQuery, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
 import { startSessionLock } from '../auth/sessionLock';
@@ -78,10 +78,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
           ) : (
             <a href={entry.href} className={frameStyles.navLink}>
               {entry.icon}
-              <span>
-                {entry.label} <span className="sr-only">(classic view)</span>
-              </span>
-              <ExternalLink aria-hidden="true" />
+              <span>{entry.label}</span>
             </a>
           )}
         </li>
@@ -100,7 +97,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
               <DisplayPreferences display={display} />
             </div>
             {/* No "classic view" entry: the classic home is gone, and the site's root redirects here (classic retirement
-                A1b). Each area still on a classic page is its own entry above, marked "(classic view)". */}
+                A1b). Each area still on a page the host serves is its own entry above, and that page shows this same menu. */}
           </>
         }
         header={

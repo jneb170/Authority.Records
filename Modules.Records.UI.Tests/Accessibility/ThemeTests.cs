@@ -30,12 +30,13 @@ public sealed partial class ThemeTests
     }
 
     [Fact]
-    public void TheLayoutOffersSystemLightAndDark()
+    public void TheMenuOffersTheThemesAndDensitiesTheReactAppStores()
     {
-        var layout = File.ReadAllText(Path.Combine(UiRoot, "Shared/MainLayout.razor"));
-        Assert.Contains("id=\"theme-selector\"", layout, StringComparison.Ordinal);
-        foreach (var v in new[] { "system", "light", "dark" })
-            Assert.Contains($"value=\"{v}\"", layout, StringComparison.Ordinal);
+        var menu = File.ReadAllText(Path.Combine(UiRoot, "Shared/NavMenu.razor"));
+        Assert.Contains("id=\"theme-selector\"", menu, StringComparison.Ordinal);
+        Assert.Contains("id=\"density-selector\"", menu, StringComparison.Ordinal);
+        foreach (var v in new[] { "system", "light", "dark", "auto", "standard", "comfortable", "compact" })
+            Assert.Contains($"value=\"{v}\"", menu, StringComparison.Ordinal);
     }
 
     [Fact]
