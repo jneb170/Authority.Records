@@ -564,11 +564,16 @@ internal sealed class PrintPseudonyms
     }
 
     /// <summary>The words of a compound name part that name the person by themselves ("GARCIA" and "LOPEZ" of "Garcia Lopez"); none of a part of one word.</summary>
-    internal static IEnumerable<string> WordsWithin(string? part) =>
-        Words(part).ToList() is { Count: > 1 } words
-            ? words.Where(w => w.Length >= 4 && !NotNameWords.Contains(w) && !PlaceholderWords.Contains(w)
-                && !(DescribingWords.Contains(w) && words.Any(PlaceholderWords.Contains)))
-            : [];
+    internal static IEnumerable<string> WordsWithin(string? part)
+    {
+        var words = Words(part).ToList();
+        if (words.Count < 2)
+            return [];
+        // Person is also a surname, which a hyphen joins to another ("Person-Williams"); "Unknown Person" is nobody's.
+        var isSurname = part!.Contains('-', StringComparison.Ordinal) && words.Count(PlaceholderWords.Contains) == 1;
+        return words.Where(w => w.Length >= 4 && !NotNameWords.Contains(w) && (!PlaceholderWords.Contains(w) || (isSurname && w == "PERSON"))
+            && !(DescribingWords.Contains(w) && words.Any(PlaceholderWords.Contains)));
+    }
 
     /// <summary>
     /// Words of a compound name part that are never a term alone, because they are also ordinary words or name to nobody in

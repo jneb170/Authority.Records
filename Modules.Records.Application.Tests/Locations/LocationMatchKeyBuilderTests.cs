@@ -38,7 +38,8 @@ public sealed class LocationMatchKeyBuilderTests
     [InlineData(null, "Park Lane", "DR", null, "PARK LANE DR")]
     // Words that look like a direction or a type and are the name.
     [InlineData(null, "North St", null, null, "NORTH ST")]
-    [InlineData(null, "Avenue N", null, null, "AVENUE N")]
+    [InlineData(null, "Avenue N", null, null, "AVE N")]
+    [InlineData(null, "Avenue", null, null, "AVENUE")]
     [InlineData(null, "K", "AVE", null, "K AVE")]
     [InlineData(null, "North", null, null, "NORTH")]
     // Punctuation, accents, ordinals and routes.
@@ -48,6 +49,14 @@ public sealed class LocationMatchKeyBuilderTests
     [InlineData(null, "15th", "ST", null, "15TH ST")]
     [InlineData(null, "FM 544", null, null, "FM 544")]
     [InlineData(null, "US-75", null, null, "US 75")]
+    [InlineData(null, "Highway 75", null, null, "HWY 75")]
+    [InlineData(null, "State Hwy. 121", null, null, "STATE HWY 121")]
+    [InlineData(null, "County Road 5", null, null, "COUNTY RD 5")]
+    [InlineData(null, "IH 35 North", null, null, "IH 35 N")]
+    [InlineData(null, "IH 35", null, "North", "IH 35 N")]
+    [InlineData(null, "IH 35E", null, "N", "IH 35E N")]
+    [InlineData(null, "15th N", "ST", null, "15TH ST N")]
+    [InlineData("W", "Avenue K", null, null, "W AVE K")]
     [InlineData(null, "  Main   ", "ST", null, "MAIN ST")]
     // No name, no key: a type or a direction alone is no street.
     [InlineData("N", "", "ST", null, null)]
@@ -60,6 +69,8 @@ public sealed class LocationMatchKeyBuilderTests
     [InlineData("north main street", new[] { "N MAIN ST", "NORTH MAIN STREET" })]
     [InlineData("main", new[] { "MAIN" })]
     [InlineData("North", new[] { "NORTH" })]
+    [InlineData("highway", new[] { "HIGHWAY", "HWY " })]
+    [InlineData("highway 7", new[] { "HWY 7", "HIGHWAY 7" })]
     [InlineData("%", new string[0])]
     [InlineData(null, new string[0])]
     public void A_typed_street_is_looked_for_in_its_standard_form_and_as_typed(string? typed, string[] expected) =>

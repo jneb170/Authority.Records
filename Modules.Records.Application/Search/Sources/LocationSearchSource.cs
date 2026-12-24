@@ -156,7 +156,7 @@ internal sealed class LocationSearchSource : ISearchSource
             branches.AddRange(wholeWord ? WholeWordBranches(word) : TextBranches(word));
             branches.Add(placeNames.ByName(wholeWord ? WholeWordOfPlaceName(word) : TextOfPlaceName(word)));
             branches.AddRange(CrossStreetBranches(word, wholeWord));
-            if (await OtherNamesAsync(db, jurisdictionId, word, wholeWord, cancellationToken) is { Count: > 0 } known)
+            if (await NamedByKeyAsync(db, jurisdictionId, word, wholeWord, cancellationToken) is { Count: > 0 } known)
                 branches.Add(placeNames.ByName(l => known.Contains(l.Id)));
             tests.Add(SearchPredicates.Any(branches));
         }
@@ -218,17 +218,19 @@ internal sealed class LocationSearchSource : ISearchSource
     }
 
     /// <summary>
-    /// The locations one of whose names after the first has the word. Read first, as ids, so that this stays a branch the read model's
-    /// own index serves; few places have more than one name.
+    /// The locations one of whose names has the word by its key and not by the first name's text, which is a test of its own: the names
+    /// after the first, and a first one with a mark in the word ("Wendy's" by "wendys"). Read first, as ids, so that this stays a branch
+    /// the read model's own index serves; few places have such a name.
     /// </summary>
-    private static async Task<IReadOnlyCollection<Guid>> OtherNamesAsync(
+    private static async Task<IReadOnlyCollection<Guid>> NamedByKeyAsync(
         IApplicationDbContext db, Guid jurisdictionId, string word, bool wholeWord, CancellationToken cancellationToken)
     {
         var tests = KeyPatterns(word, wholeWord)
             .Select(pattern => (Expression<Func<LocationPlaceName, bool>>)(n => n.NameKey != null && EF.Functions.Like(n.NameKey, pattern, SearchText.Escape)))
             .ToList();
+        var asTyped = SearchText.ContainsLowered(word);
         return tests.Count == 0 ? [] : await db.LocationPlaceNames.AsNoTracking()
-            .Where(n => n.JurisdictionId == jurisdictionId && n.SortOrder > 0)
+            .Where(n => n.JurisdictionId == jurisdictionId && (n.SortOrder > 0 || !EF.Functions.Like(n.Name.ToLower(), asTyped, SearchText.Escape)))
             .Where(SearchPredicates.Any(tests))
             .Select(n => n.LocationId).Distinct()
             .ToListAsync(cancellationToken);

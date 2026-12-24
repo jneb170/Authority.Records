@@ -4,6 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
@@ -162,10 +164,14 @@ public sealed class LocationSearchFlowTests : MasterIndexHarness
         var house = await CreateAsync(new CreateLocationCommand("K Ave", "Plano", "1520", Kind: LocationKinds.Address));
         var market = await CreateAsync(new CreateLocationCommand("", "Plano", Kind: LocationKinds.NamedPlace,
             PlaceNames: ["Walmart Neighborhood Market", "Caf\u00e9 O'Lay"]));
+        var ramp = await CreateAsync(new CreateLocationCommand("Legacy Dr", "Plano", Kind: LocationKinds.Intersection, CrossStreetName: "US Highway 75 North"));
 
+        // A numbered road, whose type stands before its number, and that type typed alone.
+        foreach (var typed in new[] { "US Hwy 75 N", "highway 75", "Hwy 7", "Highway" })
+            Assert.Equal([ramp], await FoundAsync(new(CrossStreetContains: typed)));
         Assert.Equal([corner, turned], await FoundAsync(new(CrossStreetContains: "k ave")));
         Assert.Equal([corner], await FoundAsync(new(AddressContains: "15th", CrossStreetContains: "K Ave")));
-        Assert.Equal([corner, turned], await FoundAsync(new(Kind: LocationKinds.Intersection)));
+        Assert.Equal([corner, turned, ramp], await FoundAsync(new(Kind: LocationKinds.Intersection)));
         Assert.Equal([house], await FoundAsync(new(AddressContains: "K Ave", Kind: LocationKinds.Address)));
 
         foreach (var typed in new[] { "walmart", "neighborhood-market", "cafe olay", "Caf\u00e9 O\u2019Lay" })
@@ -387,6 +393,48 @@ public sealed class LocationSearchFlowTests : MasterIndexHarness
         Assert.Equal([home.HomeId, atIncident, atArrest, atCitation, atContact, former, nobodys], await FoundByNameAsync("quellinger house"));
         ActWith(NonHolder);
         Assert.Equal([nobodys], await FoundByNameAsync("quellinger house"));
+    }
+
+    [Fact]
+    public async Task A_home_that_only_her_arrest_or_her_citation_still_gives_is_as_protected_after_she_moved()
+    {
+        await HomeAsync();
+        var victim = await NameIdAsync(Surname);
+        Task<Guid> PlaceAsync(string number) => CreateAsync(new CreateLocationCommand(
+            "Saddleback Dr", "Plano", number, Kind: LocationKinds.Address, PlaceNames: [$"Quellingerhaus {number}"]));
+        async Task LivesAtAsync(Guid? primary, Guid? secondary)
+        {
+            await using var db = CreateDb();
+            await db.Names.Where(n => n.Id == victim).ExecuteUpdateAsync(s => s
+                .SetProperty(n => n.PrimaryLocationId, primary).SetProperty(n => n.SecondaryLocationId, secondary));
+        }
+
+        var homes = new[] { await PlaceAsync("1"), await PlaceAsync("2"), await PlaceAsync("3"), await PlaceAsync("4") };
+        await LivesAtAsync(homes[0], homes[1]);
+        await Send(new CreateArrestCommand(victim, TestAgencyTime.Now.AddHours(-3), []));
+        await LivesAtAsync(homes[2], homes[3]);
+        await Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-2), [], DefendantNameId: victim));
+        await LivesAtAsync(null, null);
+
+        Assert.Equal([.. homes], await FoundByNameAsync("quellingerhaus"));
+        ActWith(NonHolder);
+        Assert.Empty(await FoundByNameAsync("quellingerhaus"));
+    }
+
+    [Fact]
+    public async Task A_place_where_only_a_record_of_hers_is_stays_found_unless_a_word_of_its_name_is_hers()
+    {
+        var home = await HomeAsync();
+        // Alma is in Palmar, as she was once at the plaza; the bakery there is hers for all the search can tell.
+        await Send(Versioned(new SaveLocationCommand(home.SceneId, LocationKinds.Address, "Lakeside Dr", "Plano", "9", PlaceNames: ["Palmar Plaza"])));
+        ActWith(NonHolder);
+        Assert.Equal([home.SceneId], await FoundByNameAsync("palmar"));
+
+        ActWith(Holder);
+        await Send(Versioned(new SaveLocationCommand(home.SceneId, LocationKinds.Address, "Lakeside Dr", "Plano", "9", PlaceNames: ["Palmar Plaza", "Alma\u2019s Bakery"])));
+        ActWith(NonHolder);
+        Assert.Empty(await FoundByNameAsync("palmar"));
+        Assert.Empty(await FoundByNameAsync("almas bakery"));
     }
 
     [Fact]

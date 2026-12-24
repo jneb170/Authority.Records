@@ -11,8 +11,9 @@ namespace Modules.Records.Application.Locations;
 /// <summary>
 /// The one way a location's match keys (<see cref="LocationMatchKeys"/>; roadmap 1.12, D31) are made, and what is typed is brought
 /// to the same form: capitals, no accents, no punctuation, single spaces, a direction and a street type as their standard
-/// abbreviation. A direction or type counts as one where the location stores it as a picklist item, and at the ends of a street
-/// typed as one text ("North Main Street"), so both ways to record a street have one key. Numbers and ordinals stay as written.
+/// abbreviation. A direction or type counts as one where the location stores it as a picklist item, at the ends of a street typed as
+/// one text ("North Main Street"), and beside a road's number ("Highway 75 North"), so both ways to record a street have one key.
+/// Numbers and ordinals stay as written.
 /// </summary>
 public static class LocationMatchKeyBuilder
 {
@@ -78,14 +79,18 @@ public static class LocationMatchKeyBuilder
             return null;
         var (pre, type, post) = (Direction(preDirection), Type(streetType), Direction(postDirection));
 
-        // "Oak Ave NW": a direction at the end is one only after a street type, so "Avenue N" keeps its letter.
-        if (words.Count > 2 && IsDirection(words[^1]) && IsType(words[^2]))
+        // "Oak Ave NW", "IH 35 North": a direction at the end is one only after a street type or a road's number, so "Avenue N" keeps its letter.
+        if (words.Count > 1 && IsDirection(words[^1]) && (char.IsAsciiDigit(words[^2][0]) || (words.Count > 2 && IsType(words[^2]))))
             Take(^1, Direction, ref post);
         if (words.Count > 1 && IsType(words[^1]))
             Take(^1, Type, ref type);
         // Last, and only while a name is left: "North St" is the street named North.
         if (words.Count > 1 && IsDirection(words[0]))
             Take(0, Direction, ref pre);
+        // "Highway 75", "Avenue K": a road known by its number or letter has its type before it.
+        for (var i = 0; i < words.Count - 1; i++)
+            if (char.IsAsciiDigit(words[i + 1][0]) || words[i + 1].Length == 1)
+                words[i] = Type(words[i])!;
         return Joined([pre, .. words, type, post]);
 
         // The word is the street's part, unless the part says something else ("N" and "East Ridge").
@@ -101,10 +106,15 @@ public static class LocationMatchKeyBuilder
 
     /// <summary>
     /// The forms of a street typed as one text that a key can hold: as <see cref="Street"/> makes one, and as typed, for a text that
-    /// is only part of a street ("North", "Avenue"). None when it has no letter or digit.
+    /// is only part of a street ("North"). A street type alone ("Highway") is also looked for before a road's number or letter, by the
+    /// space after its abbreviation ("HWY 75"). None when the text has no letter or digit.
     /// </summary>
-    public static IReadOnlyList<string> TypedStreet(string? text) =>
-        new[] { Street(null, text, null, null), Text(text) }.OfType<string>().Distinct().ToList();
+    public static IReadOnlyList<string> TypedStreet(string? text)
+    {
+        var typed = Text(text);
+        return new[] { Street(null, text, null, null), typed, typed is not null && IsType(typed) ? Type(typed) + " " : null }
+            .OfType<string>().Distinct().ToList();
+    }
 
     /// <summary>A city's or a place name's words: "H.E.B. & Joe's" is "HEB AND JOES". Null when it has no letter or digit.</summary>
     public static string? Text(string? text) => Joined(Words(text));
