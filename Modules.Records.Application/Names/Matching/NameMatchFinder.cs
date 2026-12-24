@@ -27,6 +27,7 @@ internal sealed class NameMatchFinder
 
     private readonly IApplicationDbContext _db;
     private readonly bool _wholeIndex;
+    private readonly bool _withoutSealedDetails;
     private readonly DateOnly _today;
 
     /// <param name="db">The caller's context.</param>
@@ -35,16 +36,21 @@ internal sealed class NameMatchFinder
     /// counts what the caller may not open without showing it (a court order's candidates, D8 of the 3.3 specification; the
     /// warrant and order checks on a name, <see cref="HiddenNameMatches"/>).
     /// </param>
+    /// <param name="withoutSealedDetails">
+    /// With <paramref name="wholeIndex"/>: leave out what a name was given by a record whose seal is closed to the caller, which such a search does not
+    /// count either (1.20 PR 7b-1a; 3.3 D25). A match on it would tell the caller of the seal.
+    /// </param>
     /// <param name="today">
     /// The agency's date, which an organization's premises row must not have ended before to count (roadmap 1.13, D7). Left
     /// out (the jurisdiction's duplicate scan, which has no agency), the day before today in UTC, the earliest date any
     /// agency can be on: a row that ended on the agency's yesterday may then count for some hours, which only shows a
     /// candidate, never hides one.
     /// </param>
-    public NameMatchFinder(IApplicationDbContext db, bool wholeIndex = false, DateOnly? today = null)
+    public NameMatchFinder(IApplicationDbContext db, bool wholeIndex = false, DateOnly? today = null, bool withoutSealedDetails = false)
     {
         _db = db;
         _wholeIndex = wholeIndex;
+        _withoutSealedDetails = withoutSealedDetails;
         _today = today ?? DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
     }
 
@@ -197,9 +203,9 @@ internal sealed class NameMatchFinder
             .ToListAsync(cancellationToken);
         // Not those of a detail closed to the caller (roadmap 1.20; 3.3 D18): the evidence would say what a sealed report says.
         // A name found by such a key alone then has none, and is no candidate.
-        if (!_wholeIndex && keys.Count > 0)
+        if ((!_wholeIndex || _withoutSealedDetails) && keys.Count > 0)
         {
-            var closed = await ClosedNameDetails.IdsAsync(_db, keys[0].JurisdictionId, nameIds, cancellationToken);
+            var closed = await ClosedNameDetails.IdsAsync(_db, keys[0].JurisdictionId, nameIds, cancellationToken, bySealAlone: _wholeIndex);
             if (closed.Count > 0)
                 keys.RemoveAll(k => closed.Contains(k.SourceItemId));
         }

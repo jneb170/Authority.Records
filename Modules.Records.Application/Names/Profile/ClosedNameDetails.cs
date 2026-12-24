@@ -16,11 +16,13 @@ internal static class ClosedNameDetails
     /// <summary>
     /// The ids of the detail rows a match key is made from (aliases, dates of birth, identifiers, addresses) that are closed to
     /// the reader; <paramref name="nameIds"/> narrows them to those names. Empty for a reader from whom no record is closed.
+    /// <paramref name="bySealAlone"/> leaves out only what a sealed record gave, for a search that counts every other record closed to the reader
+    /// (a court order's candidates).
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> IdsAsync(
-        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, CancellationToken cancellationToken, bool bySealAlone = false)
     {
-        return nameIds is { Count: 0 } || Rows(db, jurisdictionId, nameIds, takenOffToo: false) is not { } rows
+        return nameIds is { Count: 0 } || Rows(db, jurisdictionId, nameIds, takenOffToo: false, bySealAlone) is not { } rows
             ? []
             : await rows.Select(r => r.Id).ToListAsync(cancellationToken);
     }
@@ -56,7 +58,7 @@ internal static class ClosedNameDetails
     /// and the queue it keeps is worked out again for each reviewer (<see cref="Duplicates.DuplicatePairsAsSeen"/>).
     /// </summary>
     private static IQueryable<ClosedRow>? Rows(
-        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, bool takenOffToo)
+        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, bool takenOffToo, bool bySealAlone = false)
     {
         // Before the reader is asked for: a background service has none, and the host's user context throws there.
         if (SystemAccess.IsActive)
@@ -73,9 +75,13 @@ internal static class ClosedNameDetails
             .Concat(Closed(names.SelectMany(n => n.Identifiers)))
             .Concat(Closed(names.SelectMany(n => n.Addresses)));
 
-        IQueryable<ClosedRow> Closed<T>(IQueryable<T> rows) where T : NameProfileItem =>
-            rows.Where(i => takenOffToo || i.RemovedAtUtc == null).WhereSourceCloses(access, i => i.SourceOwnerId)
+        IQueryable<ClosedRow> Closed<T>(IQueryable<T> rows) where T : NameProfileItem
+        {
+            var kept = rows.Where(i => takenOffToo || i.RemovedAtUtc == null);
+            var seals = db.RestrictedRecords.SealsClosedTo(access);
+            return (bySealAlone ? kept.Where(i => i.SourceOwnerId != null && seals.Contains(i.SourceOwnerId.Value)) : kept.WhereSourceCloses(access, i => i.SourceOwnerId))
                 .Select(i => new ClosedRow { Id = i.Id, NameId = i.NameId });
+        }
     }
 
     private sealed class ClosedRow

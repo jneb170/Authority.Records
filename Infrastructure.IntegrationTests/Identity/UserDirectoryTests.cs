@@ -35,6 +35,7 @@ public sealed class UserDirectoryTests : IDisposable
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
         services.AddScoped<IUserDirectory, UserDirectory>();
+        services.AddScoped<IRecordsCustodians, RecordsCustodians>();
         _provider = services.BuildServiceProvider();
 
         using var scope = _provider.CreateScope();
@@ -87,6 +88,34 @@ public sealed class UserDirectoryTests : IDisposable
         Assert.True(users.Single(u => u.UserId == home).HasHomeAgency);
         Assert.False(users.Single(u => u.UserId == member).HasHomeAgency);
         Assert.All(users, u => Assert.Equal(Jurisdiction, u.JurisdictionId));
+    }
+
+    /// <summary>3.3, B2: a custodian of records is an active account of the agency in the role; the demo's shared account is none.</summary>
+    [Fact]
+    public async Task The_custodians_of_records_are_the_agencys_active_accounts_in_the_role()
+    {
+        async Task<int> CountAsync(Guid jurisdiction, Guid agency)
+        {
+            using var scope = _provider.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<IRecordsCustodians>().CountAsync(jurisdiction, agency);
+        }
+        await CreateUserAsync("Demo", "User", RoleNames.CustodianOfRecords, DemoUserMatching.DefaultDemoEmail);
+        await CreateUserAsync("Pat", "Lee", RoleNames.Records, "pat.lee@example.com");
+        await CreateUserAsync("Kim", "Vale", RoleNames.CustodianOfRecords, "kim.vale@example.com", homeAgency: Guid.NewGuid());
+        Assert.Equal(0, await CountAsync(Jurisdiction, Agency));
+
+        var custodian = await CreateUserAsync("Jo", "Reyes", RoleNames.CustodianOfRecords, "jo.reyes@example.com");
+        Assert.Equal(1, await CountAsync(Jurisdiction, Agency));
+        Assert.Equal(0, await CountAsync(Guid.NewGuid(), Agency));
+        Assert.Equal(0, await CountAsync(Jurisdiction, Guid.Empty));
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            (await db.Users.SingleAsync(u => u.Id == custodian.ToString())).IsActive = false;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(0, await CountAsync(Jurisdiction, Agency));
     }
 
     private async Task<Guid> CreateUserAsync(string first, string last, string role, string email, Guid? homeAgency = null)

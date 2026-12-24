@@ -47,6 +47,9 @@ public abstract class OrganizationHarness : IDisposable
     private readonly Actor _actor = new();
     protected readonly FakeUserDirectory Directory = new();
 
+    /// <summary>How many custodians of records the agency has: none until a test says so.</summary>
+    protected readonly TestRecordsCustodians Custodians = new();
+
     protected OrganizationHarness()
     {
         _connection = new SqliteConnection("DataSource=:memory:");
@@ -61,6 +64,7 @@ public abstract class OrganizationHarness : IDisposable
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
         services.AddScoped<ICurrentUserContext, AgencyUser>();
         services.AddScoped<IUserLookupService, NoUserNames>();
+        services.AddSingleton<IRecordsCustodians>(Custodians);
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddScoped<IncidentFactory>();
         services.AddScoped<ArrestFactory>();

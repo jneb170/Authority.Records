@@ -298,7 +298,7 @@ public sealed class CourtOrderSetAside
 
     /// <summary>
     /// One of <see cref="CourtOrders.SetAsideRecordTypes"/>: a candidate (an arrest, a citation, an incident or a case) or one
-    /// of the person's other records (a warrant, a protection order or a field contact), which is never a scope line.
+    /// of the person's other records (a warrant, a protection order or a field contact), which no scope line can carry (<see cref="CourtOrders.IsOtherRecord"/>).
     /// </summary>
     public string RecordType { get; private set; } = string.Empty;
 
@@ -671,7 +671,8 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
     {
         EnsureBeforeCarryOut();
         if (recordId == Guid.Empty || !CourtOrders.RecordTypes.Contains(recordType))
-            throw new DomainException("court-order.record", "Name the record: an arrest, a citation, an incident, a case or a name record.");
+            throw new DomainException("court-order.record",
+                "Name the record: an arrest, a citation, an incident, a case, a name record or, to seal it, a field contact.");
         if (_scopeLines.Any(l => l.RecordType == recordType && l.RecordId == recordId))
             throw new DomainException("court-order.record", "That record is already on this order.");
         if (_scopeLines.Count >= CourtOrders.MaxScopeLines)
@@ -763,10 +764,13 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
             if (record.RecordId == Guid.Empty || !CourtOrders.SetAsideRecordTypes.Contains(record.RecordType))
                 throw new DomainException("court-order.record",
                     "Name the record: an arrest, a citation, an incident, a case, a warrant, a protection order or a field contact.");
-            // Handled by hand is for a record no scope line can carry; a record the order covers through a line goes on one.
-            if (reason == CourtOrders.HandledByHand && !CourtOrders.IsOtherRecord(record.RecordType))
+            // Handled by hand is for a record no scope line can carry; a record the order covers through a line goes on one, a field
+            // contact under an order to seal among them.
+            if (reason == CourtOrders.HandledByHand && !CourtOrders.IsOtherRecord(Effect, record.RecordType))
                 throw new DomainException("court-order.set-aside",
-                    "Only a warrant, a protection order or a field contact is handled by hand. Put a record the order covers in its scope.");
+                    Effect == CourtOrders.Seal
+                        ? "Only a warrant or a protection order is handled by hand under this order. Put a record the order covers in its scope."
+                        : "Only a warrant, a protection order or a field contact is handled by hand. Put a record the order covers in its scope.");
             if (_scopeLines.Any(l => l.RecordType == record.RecordType && l.RecordId == record.RecordId))
                 throw new DomainException("court-order.record", "A record is in this order's scope. Take it out of the scope before setting it aside.");
         }

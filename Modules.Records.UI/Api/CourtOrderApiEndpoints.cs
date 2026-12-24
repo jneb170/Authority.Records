@@ -21,7 +21,8 @@ namespace Modules.Records.UI.Api;
 /// holders of <c>court-order.read</c>, so every change needs it too (404 without it). A record put on an order, set aside
 /// from it, or shown among its candidates needs its type's read and the record in the caller's reach (1.3's restrictions);
 /// the register's read does not open the records an order names: a line or a set-aside the caller cannot open is counted,
-/// nothing of it shown. The module is core and cannot be switched off.</para>
+/// nothing of it shown. Once an order to seal is carried out only a custodian of records (<c>restricted.sealed</c>) finds it: a 404 for anyone else
+/// (D21). The module is core and cannot be switched off.</para>
 /// <para><b>Errors.</b> A caller without the permission a route needs is a 403 before anything is read. An order the
 /// caller cannot see, in another agency, or a change sent without the register's read, is a 404. A record
 /// the body names that the caller cannot open, or that is not there, is a 422 that does not tell the two apart. A change sent
@@ -30,7 +31,8 @@ namespace Modules.Records.UI.Api;
 /// <c>court-order.disposition</c>, <c>court-order.note</c>, <c>court-order.instruction</c>, <c>court-order.person</c>, <c>court-order.record</c>,
 /// <c>court-order.set-aside</c>, <c>court-order.matter</c>, <c>court-order.scope</c>, <c>court-order.scope.stale</c>,
 /// <c>court-order.involvement</c>, <c>court-order.pseudonym</c>, <c>court-order.identity</c>, <c>court-order.substitute</c>, <c>court-order.rows</c>,
-/// <c>court-order.scope.unreadable</c>, <c>court-order.second-person</c>, <c>court-order.candidates-undecided</c>. No
+/// <c>court-order.scope.unreadable</c>, <c>court-order.second-person</c>, <c>court-order.candidates-undecided</c>, <c>court-order.case-alone</c>,
+/// <c>court-order.custodian</c>, <c>court-order.no-custodian</c>. No
 /// refusal names a person, a record number or a record type (D25).</para>
 /// <para><b>Contracts.</b> Every code (kinds, statuses, senders, methods, dispositions, reasons) is a string. The bodies
 /// live here, not in <c>ApiContracts.cs</c>, as the other areas added since 1.18 keep theirs, each named after the command it
@@ -53,6 +55,8 @@ public static class CourtOrderApiEndpoints
                 + "every order a page listed, so a filtered page would tell it which orders share a kind (each item carries its "
                 + "kindCode). Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the "
                 + "agency's target); a petition notice has none yet and follows, oldest first. The subject is not in the list. "
+                + "needsCustodian marks an order that cannot go on until the agency has a custodian of records: it seals records, or the agency holds a sealed "
+                + "one, so that nobody can confirm its scope. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Audited as a List naming "
                 + "the orders.");
 
@@ -60,7 +64,7 @@ public static class CourtOrderApiEndpoints
             .WithSummary("The kinds of court order the agency's state offers, with the law each rests on and how its date is counted")
             .WithDescription("Needs court-order.read. A Texas agency is offered the Texas statutes' kinds and the generic ones; any "
                 + "other agency only the generic ones, which cite no statute (the clerk types the authority the order cites: "
-                + "needsAuthority).");
+                + "needsAuthority). exemptHelp says what that law lets the agency leave out of the order, where it names any.");
 
         orders.MapPost("/", LogAsync).Produces<LoggedCourtOrder>(StatusCodes.Status201Created)
             .WithSummary("Log a court order, or a petition notice that came before one; 201 with its id, number and date")
@@ -81,7 +85,18 @@ public static class CourtOrderApiEndpoints
                 + "person's place whose name record is closed to you, or a set-aside of a field contact that keeps something from you, "
                 + "has readable false and nothing of it but its id (of a line, when and by whom it was added too). canBeConfirmedByCaller and "
                 + "closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do "
-                + "not say whether you hold court-order.confirm. Audited as a view of the order.");
+                + "not say whether you hold court-order.confirm. confirmedByCustodian says that the scope, and a close as no records or cannot identify, is a "
+                + "custodian of records' to confirm: the agency has one, or holds a sealed record, which nobody else's search shows. needsCustodian says that it "
+                + "has none and the order waits for one. An order to seal that was carried out is a 404 for anyone but a custodian. Audited as a view of the order.");
+
+        orders.MapGet("/{id:guid}/closes-with", ClosesWithAsync).Produces<CourtOrderClosesWithDto>()
+            .WithSummary("For a custodian of records: what closes with each report an order to seal closes")
+            .WithDescription("Needs restricted.sealed, which only the Custodian of records role holds (403 for anyone else), and court-order.read (otherwise a 404). "
+                + "For each incident with a Seal line: the other people on it, the arrests and citations on it that the order does not seal and that lose their "
+                + "report, its case with who works it and its filings to the prosecutor, the items of evidence taken in from it and the warrants entered from it. "
+                + "What you cannot open is counted in notShown; otherPeople is null, and counted in otherPeopleNotShown, without name.read or where a victim on "
+                + "the report has a pseudonym you may not see behind. filingsThatStay are the filings against the order's subject that name no arrest, on a "
+                + "case the order leaves open. An order that seals nothing has nothing in it. Audited as a view of the order; the records are not named in the trail.");
 
         orders.MapPut("/{id:guid}", UpdateAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Correct an order's details as received; 200 with the order")
@@ -119,22 +134,23 @@ public static class CourtOrderApiEndpoints
                 + "name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to "
                 + "them; and the reports the person is on in any role. Deleted records are proposed too. Beside them, otherRecords "
                 + "lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, "
-                + "or by the name recorded on the contact), which no scope line can carry: each is shown "
+                + "or by the name recorded on the contact), which no scope line can carry (under an order to seal a field contact is among the candidates "
+                + "instead, since a line can seal it): each is shown "
                 + "to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted "
                 + "and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, "
                 + "Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order "
                 + "reaches it and the agency deals with it outside the register). Each candidate has its reasons "
                 + "(Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it "
-                + "(suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, "
+                + "(suggestedDisposition: nothing is in the scope until you add it; null under an order to seal with suggestionNote saying why), and its decision (InScope, SetAside, "
                 + "Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim "
                 + "whose name a pseudonym keeps from you, unless the order shows you what was decided on it, and a field contact that keeps something from you "
-                + "(someone on it, their vehicle, or their details in a text or on somebody else's copy), whatever was decided on it; a sealed record is neither shown "
-                + "nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be "
+                + "(someone on it, their vehicle, or their details in a text or on somebody else's copy), whatever was decided on it; a sealed record is shown to a custodian of records, with "
+                + "isSealed, and neither shown to anyone else nor counted, unless a custodian decided on it on this order: it is then counted as any other you cannot open. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be "
                 + "declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read "
                 + "every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record "
                 + "whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose "
                 + "removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it "
-                + "under otherPersonsRecordNote. Audited as a view of the order; the records are not named in the trail.");
+                + "under otherPersonsRecordNote; carriesOthersMatter an incident or case whose sealing needs it under othersMatterNote. Audited as a view of the order; the records are not named in the trail.");
 
         orders.MapPost("/{id:guid}/scope", AddScopeLineAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
             .WithSummary("Put a record in the order's scope with what is to happen to it; 201 with the line's id")
@@ -145,9 +161,10 @@ public static class CourtOrderApiEndpoints
                 + "required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable): 422 "
                 + "court-order.note. instruction, the adviser's instruction, is required on any line that needs it whatever its "
                 + "disposition, and a note does not stand for it (a known juvenile's record under a Texas expunction; removing "
-                + "whole a report that concerns someone else; removing an arrest, a citation or a name record that is not the "
+                + "whole a report that concerns someone else; sealing one that carries somebody else's criminal matter; removing an arrest, a citation or a name record that is not the "
                 + "person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line "
-                + "lacks one it needs. For Obliterate on an incident involvementIds says which of the person's entries on the "
+                + "lacks one it needs. A FieldContact is put on an order to seal alone, and a "
+                + "Case under Restrict, Seal or Exempt only while its incident is on the order with the same disposition (422 court-order.case-alone). For Obliterate on an incident involvementIds says which of the person's entries on the "
                 + "report are taken off it: left out, those in an offender's role; given, it holds every one of those and only "
                 + "the person's own (422 court-order.involvement). An empty list says that none of their entries goes: an arrest, a citation or "
                 + "the crime data alone makes them an offender there. On a case the person has to be on it or on its report. An incident or a case (for mistaken identity an arrest too) with "
@@ -200,7 +217,7 @@ public static class CourtOrderApiEndpoints
                 + "records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the "
                 + "search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). "
                 + "reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a "
-                + "warrant, a protection order or a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by "
+                + "warrant, a protection order or, unless the order seals, a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by "
                 + "whom it is dealt with outside the register. An incident or a case (for mistaken identity an arrest too) with a victim whose name a "
                 + "pseudonym keeps from you, or a field contact that keeps something from you, is not yours to decide on: 422 "
                 + "court-order.pseudonym, whether or not the search proposes it. A record in the scope is refused until it is taken out. It opens "
@@ -229,7 +246,8 @@ public static class CourtOrderApiEndpoints
             .WithDescription("Needs court-order.confirm and court-order.read. scopeVersion (required) is the order's scopeVersion "
                 + "as you read it; a scope changed since is a 422 court-order.scope.stale. Refused while the order is on hold, "
                 + "for the person who declared it complete unless the agency allows the same user to confirm "
-                + "(court-order.second-person), when the scope holds a record that is not shown to you, in it or set aside, or decides a detail you cannot read "
+                + "(court-order.second-person), for anyone but a custodian of records where the order's confirmedByCustodian is true "
+                + "(court-order.custodian, or court-order.no-custodian while the agency has none), when the scope holds a record that is not shown to you, in it or set aside, or decides a detail you cannot read "
                 + "(court-order.scope.unreadable), and while a candidate or a detail entered since is undecided.");
 
         orders.MapPost("/{id:guid}/hold", HoldAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
@@ -252,7 +270,8 @@ public static class CourtOrderApiEndpoints
             .WithDescription("Needs court-order.confirm and court-order.read. outcome is the proposed outcome as you read it and "
                 + "version the order's version (both required): a proposal made again since is refused. Refused for the "
                 + "proposer unless the agency allows it, when the order holds a record that is not shown to you, and while a candidate "
-                + "entered since the proposal is undecided.");
+                + "entered since the proposal is undecided. NoRecords and CannotIdentify are confirmed by a custodian of records where the order's "
+                + "confirmedByCustodian is true, as a scope is.");
 
         orders.MapPost("/{id:guid}/close/cancel", CancelCloseAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take back a proposed close; 200 with the order");
@@ -277,6 +296,9 @@ public static class CourtOrderApiEndpoints
 
     private static async Task<IResult> CandidatesAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetCourtOrderCandidatesQuery(id), ct) is { } found ? TypedResults.Ok(found) : OrderNotFound();
+
+    private static async Task<IResult> ClosesWithAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetCourtOrderClosesWithQuery(id), ct) is { } found ? TypedResults.Ok(found) : OrderNotFound();
 
     // ----- The order ----------------------------------------------------------------------------------------------------
 

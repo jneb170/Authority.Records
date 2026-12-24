@@ -254,6 +254,12 @@ public sealed class RecordVisibilityCoverageTests
         // Whether a person has a filing in a case that was found within the caller's reach first, whose page lists its filings to them
         // (1.20 PR 5b): a line on it that names somebody else is refused.
         ["CourtOrderRegister/CourtOrderInvolvements.cs"] = 1,
+        // Whether a report or a case on an order to seal carries a filing against somebody else (1.20 PR 7b-1a): the line needs the adviser's
+        // instruction, and nothing of the filing is said.
+        ["CourtOrderRegister/CourtOrderSealing.cs"] = 1,
+        // What closes with a report an order seals, for the custodian of records alone (1.20 PR 7b-1a): the filings are shown under a case
+        // found within the caller's reach and counted otherwise, and the items the caller may not see are counted.
+        ["CourtOrderRegister/CourtOrderClosesWith.cs"] = 2,
     };
 
     /// <summary>The statement around each use of a restrictable set: back to the previous <c>;</c> and on to the next, at its depth.</summary>
@@ -534,6 +540,9 @@ public sealed class RecordVisibilityCoverageTests
         // (expunction, nondisclosure): leaving a protected victim out would leave records the court ordered sealed.
         ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = 1,
         ["CourtOrderRegister/CourtOrderQueries.cs"] = 1,
+        // By the ids of the people on a report the order seals, never by typed text; a report with a victim whose name is kept from
+        // the caller names nobody (CourtOrderInvolvements.WithheldAsync).
+        ["CourtOrderRegister/CourtOrderClosesWith.cs"] = 1,
         // The possible-matches check on New name (FindNameMatchesQuery, and the create's own check) shows a protected victim
         // as any other: leaving them out makes every officer who meets them enter a second record, which is not protected
         // (Documents/rulings/1.14.md, 15 December 2026; the 1.14 spec's Risks).

@@ -4,6 +4,7 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Names.Nicknames;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Domain.Common;
@@ -38,15 +39,18 @@ internal sealed class CourtOrderCandidate(string recordType, Guid recordId)
     /// </summary>
     public SortedSet<string> Roles { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>True for a warrant, a protection order or a field contact, which is listed beside the candidates and never a scope line.</summary>
-    public bool IsOtherRecord => CourtOrders.IsOtherRecord(RecordType);
+    /// <summary>
+    /// Under a seal of an earlier order. Only a custodian of records is shown one (D25); on an order that already decides on it, it is a candidate that
+    /// somebody else cannot open (B10).
+    /// </summary>
+    public bool IsSealed { get; set; }
 }
 
 /// <summary>What the search found, read to decide: nothing here has been checked against what the caller may open.</summary>
 /// <param name="Candidates">
-/// Every record the search proposes, sealed records left out (D25), the person's other records (warrants, protection
-/// orders and field contacts, <see cref="CourtOrderCandidate.IsOtherRecord"/>) among them: each is decided before the scope is declared, the
-/// other records by a set-aside alone.
+/// Every record the search proposes, the person's other records (warrants, protection orders and field contacts,
+/// <see cref="CourtOrders.IsOtherRecord"/>) among them: each is decided before the scope is declared, the
+/// other records by a set-aside alone. Sealed records are left out for whoever is no custodian of records (D25), but for those the order decides on.
 /// </param>
 /// <param name="PersonNameIds">The name records the name index matches to the order's subject, survivors only.</param>
 /// <param name="PersonAndMergedNameIds">The same with every name record merged into one of them, which stands for the same person.</param>
@@ -77,9 +81,10 @@ internal sealed record CourtOrderCandidateSet(
 /// </list>
 /// Deleted records are proposed too: an order reaches them (D8). Every read here is a read to decide (<c>ReadToDecide</c>),
 /// past the caller's permissions and record restrictions, because a record the clerk cannot open is the likeliest to be
-/// missed: the caller's reach is applied afterwards, and what they cannot open is counted, never shown. A record carrying
-/// the reserved <see cref="RecordRestrictions.Sealed"/> flag is left out of the list and the count for everyone (D25: the
-/// custodian's own list comes with sealing, roadmap 1.20 PR 7). The search writes nothing.
+/// missed: the caller's reach is applied afterwards, and what they cannot open is counted, never shown. A record under a seal
+/// (<see cref="RecordRestrictions.Sealed"/>) is neither listed nor counted, nor anything found only through it, or by a name it alone holds or
+/// an alias or date of birth it gave the index, for whoever is no custodian of records (D25), whose own list is complete. Once a custodian has put it on the order or set it aside, it is one more record that the others cannot open
+/// (B10). The search writes nothing.
 /// </summary>
 internal static class CourtOrderCandidateSearch
 {
@@ -96,9 +101,48 @@ internal static class CourtOrderCandidateSearch
         order.ScopeLines.Any(l => l.RecordType == recordType && l.RecordId == recordId)
         || order.SetAsides.Any(a => a.RecordType == recordType && a.RecordId == recordId);
 
-    /// <summary>Runs the search for <paramref name="order"/>. <paramref name="access"/> gives the agency; nothing is limited by its permissions.</summary>
+    /// <summary>
+    /// Runs the search for <paramref name="order"/>. <paramref name="access"/> gives the agency, and whether what a court sealed is left out; nothing else is
+    /// limited by its permissions.
+    /// </summary>
     public static async Task<CourtOrderCandidateSet> RunAsync(
         IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, CourtOrder order, TimeZoneInfo zone,
+        CancellationToken cancellationToken)
+    {
+        var found = await RunAsync(db, access, jurisdictionId, order, zone, withSealed: !access.SealedRecordsHidden, cancellationToken);
+        if (!access.SealedRecordsHidden)
+            return found;
+        // B10: what a custodian decided on the order counts as any record closed to the reader does. Which those are takes the search that leaves nothing
+        // out; what else it finds is not told. A record the reader may open that a custodian decided and only that search reaches is listed too, as linked
+        // to one they cannot open: the order shows the decision, and would otherwise show it on a record the search does not know.
+        var decided = order.ScopeLines.Select(l => new CourtOrderCandidate(l.RecordType, l.RecordId))
+            .Concat(order.SetAsides.Select(a => new CourtOrderCandidate(a.RecordType, a.RecordId))).ToList();
+        if ((await SealedAsync(db, access, decided, cancellationToken)).Count == 0)
+            return found;
+        var whole = await RunAsync(db, access, jurisdictionId, order, zone, withSealed: true, cancellationToken);
+        var listed = found.Candidates.Select(c => (c.RecordType, c.RecordId)).ToHashSet();
+        var added = whole.Candidates.Where(c => !listed.Contains((c.RecordType, c.RecordId)) && IsDecided(order, c.RecordType, c.RecordId)).ToList();
+        foreach (var c in added.Where(c => !c.IsSealed))
+        {
+            // Why the whole search has it may be what the sealed record says of the person.
+            c.Reasons.Clear();
+            c.Reasons.Add(CourtOrders.MatchedLinked);
+            c.Roles.Clear();
+            c.PersonNameIds.Clear();
+        }
+        return found with { Candidates = InOrder([.. found.Candidates, .. added]) };
+    }
+
+    private static List<CourtOrderCandidate> InOrder(IEnumerable<CourtOrderCandidate> candidates) =>
+        candidates
+            .OrderBy(c => Array.IndexOf(TypeOrder, c.RecordType))
+            .ThenByDescending(c => c.On)
+            .ThenByDescending(c => c.RecordNumber)
+            .ThenBy(c => c.RecordId)
+            .ToList();
+
+    private static async Task<CourtOrderCandidateSet> RunAsync(
+        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, CourtOrder order, TimeZoneInfo zone, bool withSealed,
         CancellationToken cancellationToken)
     {
         var dob = order.SubjectDateOfBirth?.ToDateTime(TimeOnly.MinValue);
@@ -109,15 +153,20 @@ internal static class CourtOrderCandidateSearch
         }).ToList();
 
         // ---- The person: name records the index matches (deleted ones too), and every name merged into one of them ----
-        var matched = await MatchedNamesAsync(db, access, jurisdictionId, probes, cancellationToken);
+        var matched = await MatchedNamesAsync(db, access, jurisdictionId, probes, withSealed, cancellationToken);
         var personAndMerged = await WithMergedAsync(db, access, matched, cancellationToken);
 
         // Names with the subject's date of birth, as indexed (the primary date and any other the person gave).
         var dobNames = new HashSet<Guid>();
         if (dob is { } birth)
-            dobNames.UnionWith(await db.NameMatchKeyReadModels.AsNoTracking()
+        {
+            var born = await db.NameMatchKeyReadModels.AsNoTracking()
                 .Where(k => k.JurisdictionId == jurisdictionId && k.NameType == NameTypes.Person && k.DateOfBirth == birth)
-                .Select(k => k.NameId).Distinct().ToListAsync(cancellationToken));
+                .Select(k => new { k.NameId, k.SourceItemId }).Distinct().ToListAsync(cancellationToken);
+            var closed = withSealed ? [] : await ClosedNameDetails.IdsAsync(
+                db, jurisdictionId, born.Select(k => k.NameId).Distinct().ToList(), cancellationToken, bySealAlone: true);
+            dobNames.UnionWith(born.Where(k => !closed.Contains(k.SourceItemId)).Select(k => k.NameId));
+        }
 
         var candidates = new Dictionary<(string, Guid), CourtOrderCandidate>();
         CourtOrderCandidate At(string type, Guid id)
@@ -240,7 +289,8 @@ internal static class CourtOrderCandidateSearch
 
         // ---- A sealed record is dropped before its links are followed, or a report found only through it would tell the
         // reader that it exists (D25) ----
-        await DropSealedAsync(db, access, candidates, cancellationToken);
+        if (!withSealed)
+            await DropSealedAsync(db, access, candidates, cancellationToken);
 
         // ---- The incidents and field contacts linked to a proposed arrest or citation, and the cases on every proposed incident ----
         var arrestIds = Ids(candidates, CourtOrders.ArrestRecord);
@@ -264,7 +314,8 @@ internal static class CourtOrderCandidateSearch
                                  || (l.RecordType == InvolvementOwnerTypes.Citation && citationIds.Contains(l.RecordId)))
                      .Select(l => l.FieldContactId).Distinct().ToListAsync(cancellationToken))
             At(CourtOrders.FieldContactRecord, id).Reasons.Add(CourtOrders.MatchedLinked);
-        await DropSealedAsync(db, access, candidates, cancellationToken);
+        if (!withSealed)
+            await DropSealedAsync(db, access, candidates, cancellationToken);
         var incidentIds = Ids(candidates, CourtOrders.IncidentRecord);
         if (incidentIds.Count > 0)
             foreach (var x in await db.Cases.AsNoTracking().ReadToDecide(access)
@@ -279,19 +330,12 @@ internal static class CourtOrderCandidateSearch
         // agencies, an involvement row whose owner has gone) is not this agency's to propose. ----
         var kept = await DescribeAsync(db, access, candidates, zone, cancellationToken);
 
-        // ---- Sealed records are not proposed to anyone, and not counted (D25) ----
+        // ---- Sealed records are proposed to a custodian of records alone, and to nobody else counted (D25) ----
         var sealedIds = await SealedAsync(db, access, kept, cancellationToken);
-        var list = kept.Where(c => !sealedIds.Contains(c.RecordId)).ToList();
+        foreach (var c in kept)
+            c.IsSealed = sealedIds.Contains(c.RecordId);
 
-        return new CourtOrderCandidateSet(
-            list
-                .OrderBy(c => Array.IndexOf(TypeOrder, c.RecordType))
-                .ThenByDescending(c => c.On)
-                .ThenByDescending(c => c.RecordNumber)
-                .ThenBy(c => c.RecordId)
-                .ToList(),
-            matched.ToList(),
-            personAndMerged);
+        return new CourtOrderCandidateSet(InOrder(kept.Where(c => withSealed || !c.IsSealed)), matched.ToList(), personAndMerged);
     }
 
     /// <summary>
@@ -306,22 +350,24 @@ internal static class CourtOrderCandidateSearch
         {
             NameType = NameTypes.Person, LastOrBusinessName = r.Last, FirstName = r.First, DateOfBirth = dob,
         }).ToList();
-        return await WithMergedAsync(db, access, await MatchedNamesAsync(db, access, jurisdictionId, probes, cancellationToken), cancellationToken);
+        return await WithMergedAsync(
+            db, access, await MatchedNamesAsync(db, access, jurisdictionId, probes, withSealed: !access.SealedRecordsHidden, cancellationToken), cancellationToken);
     }
 
     /// <summary>
     /// The name records the name index's matcher matches to any of <paramref name="probes"/>, and the deleted ones it would:
     /// the index drops a deleted name's keys, but its involvements stay on the reports, and an order reaches deleted records
     /// (D8). Deleted names are narrowed in SQL by a word of the name or the date of birth and compared in memory.
+    /// Without <paramref name="withSealed"/>, what a sealed record gave the index matches nobody, nor does a name that is on sealed records alone.
     /// </summary>
     private static async Task<HashSet<Guid>> MatchedNamesAsync(
-        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, IReadOnlyList<NameMatchProfile> probes,
+        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, IReadOnlyList<NameMatchProfile> probes, bool withSealed,
         CancellationToken cancellationToken)
     {
         var matched = new HashSet<Guid>();
         // The whole index (roadmap 1.3, D15): a juvenile-only subject hidden from the clerk is still matched, so their
         // reports are counted as candidates the clerk cannot open, and the scope cannot be declared without them.
-        var finder = new NameMatchFinder(db, wholeIndex: true);
+        var finder = new NameMatchFinder(db, wholeIndex: true, withoutSealedDetails: !withSealed);
         foreach (var probe in probes)
             foreach (var found in await finder.FindAsync(jurisdictionId, probe, null, cancellationToken))
                 matched.Add(found.Candidate.Id);
@@ -348,6 +394,13 @@ internal static class CourtOrderCandidateSearch
                 if (probes.Any(p => NameMatcher.Compare(p, profile, nicknames).IsCandidate))
                     matched.Add(n.Id);
             }
+        }
+        if (!withSealed && matched.Count > 0)
+        {
+            var on = await db.JuvenileOnlyNameRecords.AsNoTracking().Where(j => matched.Contains(j.NameId))
+                .Select(j => new { j.NameId, j.RecordId }).ToListAsync(cancellationToken);
+            var closed = await CourtOrderSealing.ClosedSealsAsync(db, access, on.Select(j => j.RecordId).Distinct().ToList(), cancellationToken);
+            matched.ExceptWith(on.GroupBy(j => j.NameId).Where(g => g.All(j => closed.Contains(j.RecordId))).Select(g => g.Key));
         }
         return matched;
     }
@@ -687,11 +740,13 @@ internal static class CourtOrderRecordFacts
     /// in an offender's role on the day they were involved or the day it occurred, or as the arrestee or defendant of an
     /// arrest or citation linked to it; a case follows its incident. Where the index matched no name to the order's
     /// subject, any person in an offender's role counts, since the person cannot be told apart. An unknown age is not
-    /// counted: the warning is for a known juvenile (D12 warns and records, it never refuses).
+    /// counted: the warning is for a known juvenile (D12 warns and records, it never refuses). An arrest or a citation whose seal is closed to the
+    /// caller is left out: the answer would tell them that it is there (<see cref="CourtOrderSealing"/>).
     /// </summary>
+    /// <param name="byCitations">Whether a citation of the person makes the report it is on count too.</param>
     public static async Task<IReadOnlySet<Guid>> JuvenileAsync(
         IApplicationDbContext db, RecordAccess access, int adultCriminalAge, TimeZoneInfo zone, IReadOnlySet<Guid> person,
-        IReadOnlyCollection<(string Type, Guid Id)> records, CancellationToken cancellationToken)
+        IReadOnlyCollection<(string Type, Guid Id)> records, CancellationToken cancellationToken, bool byCitations = true)
     {
         var juvenile = new HashSet<Guid>();
         var caseIds = records.Where(r => r.Type == CourtOrders.CaseRecord).Select(r => r.Id).ToList();
@@ -713,6 +768,9 @@ internal static class CourtOrderRecordFacts
             .Select(a => new { a.Id, a.NameId, a.ArrestedAt, a.PrimaryIncidentId }).ToListAsync(cancellationToken);
         var citations = citationIds.Count == 0 ? [] : await db.Citations.AsNoTracking().ReadToDecide(access)
             .Where(x => citationIds.Contains(x.Id)).Select(x => new { x.Id, x.DefendantNameId, x.IssueDate }).ToListAsync(cancellationToken);
+        var closed = await CourtOrderSealing.ClosedSealsAsync(db, access, arrests.Select(a => a.Id).Concat(citations.Select(c => c.Id)).ToList(), cancellationToken);
+        arrests.RemoveAll(a => closed.Contains(a.Id));
+        citations.RemoveAll(c => closed.Contains(c.Id));
         var arrestSnapshots = await ReleaseDecideReads.ArrestSnapshotsAsync(db, access, arrests.Select(a => a.Id).ToList(), cancellationToken);
         var citationSnapshots = await ReleaseDecideReads.CitationSnapshotsAsync(db, access, citations.Select(c => c.Id).ToList(), cancellationToken);
 
@@ -766,7 +824,7 @@ internal static class CourtOrderRecordFacts
                                            || x.EstimatedAgeHigh is { } high && high < adultCriminalAge)
                 || juvenileArrests.Any(a => Concerned(a.NameId)
                                             && (a.PrimaryIncidentId == incidentId || arrestIncidents.Any(l => l.ArrestId == a.Id && l.IncidentId == incidentId)))
-                || juvenileCitations.Any(c => Concerned(c.DefendantNameId)
+                || byCitations && juvenileCitations.Any(c => Concerned(c.DefendantNameId)
                                               && citationIncidents.Any(l => l.CitationId == c.Id && l.IncidentId == incidentId));
             if (under)
                 juvenile.Add(incidentId);
@@ -783,7 +841,7 @@ internal static class CourtOrderRecordFacts
     /// person on it who is not one of <paramref name="person"/>'s name records, anyone in the victim's role, a victim
     /// segment for anyone but society, or a linked arrest or citation of anyone else; and an arrest, a citation or a name
     /// record whose arrestee, defendant or name is not one of the person's. A record with no person counts as someone
-    /// else's.
+    /// else's. An arrest or a citation whose seal is closed to the caller is left out, as <see cref="JuvenileAsync"/> leaves it out.
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> ConcernsOthersAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlySet<Guid> person,
@@ -800,6 +858,7 @@ internal static class CourtOrderRecordFacts
             others.UnionWith((await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => ownCitations.Contains(c.Id))
                     .Select(c => new { c.Id, c.DefendantNameId }).ToListAsync(cancellationToken))
                 .Where(c => c.DefendantNameId is not { } nameId || !person.Contains(nameId)).Select(c => c.Id));
+        others.ExceptWith(await CourtOrderSealing.ClosedSealsAsync(db, access, [.. others], cancellationToken));
         others.UnionWith(records.Where(r => r.Type == CourtOrders.NameRecord && !person.Contains(r.Id)).Select(r => r.Id));
 
         var caseIds = records.Where(r => r.Type == CourtOrders.CaseRecord).Select(r => r.Id).ToList();
@@ -825,25 +884,8 @@ internal static class CourtOrderRecordFacts
             .Where(i => incidentIds.Contains(i.Id) && i.Victims.Any(v => v.VictimType != society))
             .Select(i => i.Id).ToListAsync(cancellationToken));
 
-        var arrestLinks = await db.IncidentArrestLinks.AsNoTracking().Where(l => incidentIds.Contains(l.IncidentId))
-            .Select(l => new { l.ArrestId, l.IncidentId }).ToListAsync(cancellationToken);
-        var linkedArrestIds = arrestLinks.Select(l => l.ArrestId).ToList();
-        foreach (var a in await db.Arrests.AsNoTracking().ReadToDecide(access)
-                     .Where(a => linkedArrestIds.Contains(a.Id) || (a.PrimaryIncidentId != null && incidentIds.Contains(a.PrimaryIncidentId.Value)))
-                     .Select(a => new { a.Id, a.NameId, a.PrimaryIncidentId }).ToListAsync(cancellationToken))
-            if (a.NameId is not { } nameId || !person.Contains(nameId))
-            {
-                if (a.PrimaryIncidentId is { } primary && incidentIds.Contains(primary))
-                    others.Add(primary);
-                others.UnionWith(arrestLinks.Where(l => l.ArrestId == a.Id).Select(l => l.IncidentId));
-            }
-        var citationLinks = await db.IncidentCitationLinks.AsNoTracking().Where(l => incidentIds.Contains(l.IncidentId))
-            .Select(l => new { l.CitationId, l.IncidentId }).ToListAsync(cancellationToken);
-        var linkedCitationIds = citationLinks.Select(l => l.CitationId).ToList();
-        foreach (var c in await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => linkedCitationIds.Contains(c.Id))
-                     .Select(c => new { c.Id, c.DefendantNameId }).ToListAsync(cancellationToken))
-            if (c.DefendantNameId is not { } nameId || !person.Contains(nameId))
-                others.UnionWith(citationLinks.Where(l => l.CitationId == c.Id).Select(l => l.IncidentId));
+        others.UnionWith((await CourtOrderSealing.LinkedAsync(db, access, incidentIds, cancellationToken))
+            .Where(l => l.NameId is not { } nameId || !person.Contains(nameId)).Select(l => l.IncidentId));
 
         foreach (var (caseId, incidentId) in caseIncident)
             if (others.Contains(incidentId))

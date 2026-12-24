@@ -38,6 +38,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;
     private readonly Actor _actor = new();
+    private readonly TestRecordsCustodians _custodians = new();
 
     public AgencyRolePermissionsTests()
     {
@@ -53,6 +54,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(Guid.NewGuid()));
         services.AddScoped<ICurrentUserContext, AgencyRoleUser>();
         services.AddScoped<IUserLookupService, NoUserNames>();
+        services.AddSingleton<IRecordsCustodians>(_custodians);
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddSingleton<IUserRoleStore, Infrastructure.IntegrationTests.TestInfrastructure.NoAccountsRoleStore>();
         services.AddApplication();
@@ -329,6 +331,41 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(RoleSaves.Of(
             RoleNames.Supervisor, [.. supervisor.Permissions, Permissions.ProtectionOrderConfidential], supervisor.Version)));
         Assert.Contains(Permissions.ProtectionOrderConfidential, refused.Message);
+    }
+
+    /// <summary>Roadmap 1.20 PR 7b (3.3, B1 and B2): what stops for want of a custodian of records is said on the role, and on no other.</summary>
+    [Fact]
+    public async Task The_custodian_of_records_role_says_what_stops_while_nobody_or_one_person_holds_it()
+    {
+        ActAs(RoleNames.Admin, AgencyA);
+        async Task<string?> NoticeAsync()
+        {
+            var roles = await Send(new GetAgencyRolesQuery());
+            Assert.All(roles, r => Assert.True(r.Notice is null || r.Name == RoleNames.CustodianOfRecords));
+            return roles.Single(r => r.Name == RoleNames.CustodianOfRecords).Notice;
+        }
+        // An agency that sealed nothing is told nothing.
+        Assert.Null(await NoticeAsync());
+
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(
+                Guid.NewGuid(), JurisdictionId, AgencyB, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        Assert.Null(await NoticeAsync()); // another agency's
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(
+                Guid.NewGuid(), JurisdictionId, AgencyA, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        Assert.StartsWith("This agency holds records a court sealed, and nobody in it holds the Custodian of records role.", await NoticeAsync());
+
+        _custodians.Count = 1;
+        Assert.StartsWith("One person holds this role.", await NoticeAsync());
+        _custodians.Count = 2;
+        Assert.Null(await NoticeAsync());
     }
 
     /// <summary>Roadmap 1.20 PR 7a (3.3 D18): the law leaves a sealed record to the custodian of records, so no other role takes the permission.</summary>

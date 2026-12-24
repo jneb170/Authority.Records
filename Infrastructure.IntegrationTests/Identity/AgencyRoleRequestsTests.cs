@@ -43,6 +43,7 @@ public sealed class AgencyRoleRequestsTests : IDisposable
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;
     private readonly Actor _actor = new();
+    private readonly TestRecordsCustodians _custodians = new();
 
     public AgencyRoleRequestsTests()
     {
@@ -58,6 +59,7 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(Guid.NewGuid()));
         services.AddScoped<ICurrentUserContext, AgencyRoleUser>();
         services.AddScoped<IUserLookupService, NoUserNames>();
+        services.AddSingleton<IRecordsCustodians>(_custodians);
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddSingleton<IUserRoleStore>(_holders);
         services.AddApplication();

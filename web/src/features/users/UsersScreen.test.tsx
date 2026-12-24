@@ -76,6 +76,7 @@ const options: UserOptions = {
     { id: 'a2', name: 'North Police', code: 'NOR', isActive: true, canGrant: true },
     { id: 'a3', name: 'County Sheriff', code: 'CSO', isActive: true, canGrant: false },
   ],
+  custodianNotice: null,
 };
 
 const person = (id: string, first: string, last: string, over: Partial<ManagedUser> = {}): ManagedUser => ({
@@ -194,6 +195,13 @@ describe('the users screen', () => {
     expect(screen.getByText('3 users')).toBeInTheDocument();
     expect(mock.list).toHaveBeenCalledWith(1, 50);
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says what stops while nobody is the custodian of records (roadmap 1.20 PR 7b)', async () => {
+    const custodianNotice = 'This agency holds records a court sealed, and nobody in it holds the Custodian of records role.';
+    mock.options.mockResolvedValue({ ...options, custodianNotice });
+    show();
+    expect(await screen.findByText(custodianNotice)).toBeInTheDocument();
   });
 
   it('says so when there is no user to manage', async () => {

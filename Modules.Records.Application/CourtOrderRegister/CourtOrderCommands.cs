@@ -375,12 +375,13 @@ internal static class CourtOrderRules
     /// <summary>
     /// Of <paramref name="lines"/>, those that name a person on a report, its case or its arrest with a victim whose name is kept from the caller
     /// (1.27): who is on such a record, and as what, is not theirs to know. And those that put somebody in a wrongly named person's place whose name record the
-    /// caller cannot open (D17): what the line does could not be judged. A name record that is gone hides nothing.
+    /// caller cannot open (D17): what the line does could not be judged. A name record that is gone hides nothing. And those on a field contact that keeps
+    /// something from the caller, who need name nobody (B4): beside the order's subject the line says who is on it, as a set-aside does.
     /// </summary>
     private static async Task<IReadOnlySet<Guid>> WithheldLinesAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IEnumerable<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
     {
-        var naming = lines.Where(l => l.PersonNameId is not null).ToList();
+        var naming = lines.Where(l => l.PersonNameId is not null || l.RecordType == CourtOrders.FieldContactRecord).ToList();
         var withheld = await CourtOrderInvolvements.WithheldAsync(
             db, user, access, naming.Select(l => (l.RecordType, l.RecordId)), withArrests: true, cancellationToken);
         var substitutes = naming.Select(l => l.SubstituteNameId).OfType<Guid>().Distinct().ToList();
@@ -598,7 +599,10 @@ internal static class CourtOrderRules
         var others = order.Effect == CourtOrders.Remove && removed.Count > 0
             ? await CourtOrderRecordFacts.ConcernsOthersAsync(db, access, person, removed, cancellationToken)
             : new HashSet<Guid>();
+        var sealedReports = bare.Where(l => SealsReport(l.Disposition, l.RecordType)).Select(l => (l.RecordType, l.RecordId)).ToList();
+        var othersMatter = await CourtOrderSealing.CarryOthersMatterAsync(db, access, person, sealedReports, cancellationToken);
         return bare.Count(l => juvenile.Contains(l.RecordId) || (l.Disposition == CourtOrders.Remove && others.Contains(l.RecordId))
+                               || (SealsReport(l.Disposition, l.RecordType) && othersMatter.Contains(l.RecordId))
                                || TakesOutSomeoneElse(l.Disposition, l.PersonNameId, person));
     }
 
@@ -617,7 +621,7 @@ internal static class CourtOrderRules
     /// Why a line on this record needs the adviser's instruction whatever its disposition, or null: a known juvenile's
     /// record under a kind whose law does not reach one (D12), on a retained or obliterated line as on any other; removing
     /// whole a report that concerns someone besides the person (D14); removing an arrest, a citation or a name record
-    /// that is not the person's; or taking someone out of a report, or off a record that stays, whom the order's search does not find to be the person.
+    /// that is not the person's; sealing a report that carries somebody else's criminal matter (B5); or taking someone out of a report, or off a record that stays, whom the order's search does not find to be the person.
     /// Read to decide; the answer is the refusal's text and names nobody.
     /// </summary>
     public static async Task<string?> InstructionNeededBecauseAsync(
@@ -640,10 +644,17 @@ internal static class CourtOrderRules
         if (order.Effect == CourtOrders.Remove && disposition == CourtOrders.Remove
             && (await CourtOrderRecordFacts.ConcernsOthersAsync(db, access, await Person(), [(recordType, recordId)], cancellationToken)).Contains(recordId))
             reasons.Add(recordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord ? CourtOrders.SharedReportNote : CourtOrders.OtherPersonsRecordNote);
+        if (SealsReport(disposition, recordType)
+            && (await CourtOrderSealing.CarryOthersMatterAsync(db, access, await Person(), [(recordType, recordId)], cancellationToken)).Contains(recordId))
+            reasons.Add(CourtOrders.OthersMatterNote);
         if (TakesOutSomeoneElse(disposition, personNameId, await Person()))
             reasons.Add(disposition == CourtOrders.ReIdentify ? CourtOrders.OtherPersonReplacedNote : CourtOrders.OtherPersonTakenOutNote);
         return reasons.Count == 0 ? null : string.Join(" ", reasons);
     }
+
+    /// <summary>Whether the line seals a report, whole (D18), or its case, which is closed with it.</summary>
+    private static bool SealsReport(string disposition, string recordType) =>
+        disposition == CourtOrders.Seal && recordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord;
 
     /// <summary>Whether the line takes off a record that stays a person who is not one the search matched to the order's subject.</summary>
     private static bool TakesOutSomeoneElse(string disposition, Guid? personNameId, IReadOnlySet<Guid> person) =>
@@ -697,16 +708,21 @@ internal static class CourtOrderRules
     }
 
     /// <summary>
-    /// A case has no mark of its own: it carries its report's. So an order that restricts one restricts nothing while that report is not on it, and
-    /// the line is refused before anybody takes it for done (the owner's default, 1.20 PR 6b).
+    /// A case has no mark of its own: it carries its report's. So an order that restricts or seals one does nothing while the order does not do that to the
+    /// report, and the line is refused before anybody takes it for done (the owner's default, 1.20 PR 6b). For the same reason a case is not exempt
+    /// from sealing while its report is sealed.
     /// </summary>
     public static async Task RequireReportOfCaseAsync(
         IApplicationDbContext db, RecordAccess access, CourtOrder order, string recordType, Guid recordId, string disposition, CancellationToken cancellationToken)
     {
-        if (disposition == CourtOrders.Restrict && recordType == CourtOrders.CaseRecord && await IsAnyWithoutReportAsync(db, access, order, [recordId], cancellationToken))
-            throw new DomainException(CourtOrders.CaseAloneCode,
-                "A case takes this restriction from its report, which is not on this order. Put the report on the order first.");
+        if (recordType == CourtOrders.CaseRecord && FollowsItsReport(disposition)
+            && await IsAnyWithoutReportAsync(db, access, order, [(recordId, disposition)], cancellationToken))
+            throw new DomainException(CourtOrders.CaseAloneCode, disposition == CourtOrders.Exempt
+                ? "A case is closed with its report, which this order seals. Change what the order does to the report first."
+                : "A case takes this restriction from its report, which is not on this order in the same way. Put the report on the order first.");
     }
+
+    private static bool FollowsItsReport(string disposition) => disposition is CourtOrders.Restrict or CourtOrders.Seal or CourtOrders.Exempt;
 
     /// <summary>
     /// The same of every line, for a scope that lost the report since. It is said to whoever declares the scope complete, who may not be able to open
@@ -714,20 +730,32 @@ internal static class CourtOrderRules
     /// </summary>
     public static async Task RequireReportsOfCasesAsync(IApplicationDbContext db, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
     {
-        var cases = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Restrict && l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).ToList();
+        var cases = order.ScopeLines.Where(l => l.RecordType == CourtOrders.CaseRecord && FollowsItsReport(l.Disposition))
+            .Select(l => (l.RecordId, l.Disposition)).ToList();
         if (await IsAnyWithoutReportAsync(db, access, order, cases, cancellationToken))
             throw new DomainException(CourtOrders.CaseAloneCode,
-                "Something on this order takes its restriction from a record that is not on it. Open the scope again, and put that record on the order as well.");
+                "Something on this order takes its restriction from a record that the order does not treat the same way. Open the scope again, and put that record "
+                + "on the order as well, or change what is done to one of the two.");
     }
 
-    /// <summary>Whether one of the cases is of a report the order does not name. One that is gone is of none.</summary>
+    /// <summary>
+    /// Whether one of the cases has a line that its report's makes untrue: restricted or sealed while the order does not do that to the report, or exempt while it
+    /// seals the report. A case that is gone has none.
+    /// </summary>
     private static async Task<bool> IsAnyWithoutReportAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, IReadOnlyCollection<Guid> caseIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, IReadOnlyCollection<(Guid CaseId, string Disposition)> cases,
+        CancellationToken cancellationToken)
     {
-        if (caseIds.Count == 0)
+        if (cases.Count == 0)
             return false;
-        var reports = order.ScopeLines.Where(l => l.RecordType == CourtOrders.IncidentRecord).Select(l => l.RecordId).ToList();
-        return await db.Cases.AsNoTracking().ReadToDecide(access).AnyAsync(c => caseIds.Contains(c.Id) && !reports.Contains(c.IncidentId), cancellationToken);
+        var caseIds = cases.Select(c => c.CaseId).ToList();
+        var reportOf = await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => caseIds.Contains(c.Id))
+            .Select(c => new { c.Id, c.IncidentId }).ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
+        bool HasReportLine(Guid caseId, string disposition) =>
+            order.ScopeLines.Any(l => l.RecordType == CourtOrders.IncidentRecord && l.RecordId == reportOf[caseId] && l.Disposition == disposition);
+        return cases.Where(c => reportOf.ContainsKey(c.CaseId)).Any(c => c.Disposition == CourtOrders.Exempt
+            ? HasReportLine(c.CaseId, CourtOrders.Seal)
+            : !HasReportLine(c.CaseId, c.Disposition));
     }
 
     /// <summary>The person a scope line names must be a name record the caller can read; otherwise not found.</summary>
@@ -1274,7 +1302,7 @@ public sealed class ReopenCourtOrderScopeHandler(IApplicationDbContext db, ITena
 }
 
 public sealed class ConfirmCourtOrderScopeHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, IRecordsCustodians custodians)
     : IRequestHandler<ConfirmCourtOrderScopeCommand>
 {
     public async Task Handle(ConfirmCourtOrderScopeCommand request, CancellationToken cancellationToken)
@@ -1282,6 +1310,8 @@ public sealed class ConfirmCourtOrderScopeHandler(
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
+        // Where the search may leave a sealed record out, a custodian confirms, from whom it leaves none out (D8, B2).
+        (await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken)).RequireMayConfirm(db.Access);
         // An approval names what it approves: a scope with a record the confirmer cannot open, in it or set aside from it,
         // is not theirs to confirm.
         await CourtOrderRules.RequireAllReadableAsync(db, currentUser, db.Access, order, "confirm it", cancellationToken);
@@ -1366,7 +1396,7 @@ public sealed class CancelCourtOrderCloseHandler(IApplicationDbContext db, ITena
 }
 
 public sealed class ConfirmCourtOrderCloseHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, IRecordsCustodians custodians)
     : IRequestHandler<ConfirmCourtOrderCloseCommand>
 {
     public async Task Handle(ConfirmCourtOrderCloseCommand request, CancellationToken cancellationToken)
@@ -1375,6 +1405,10 @@ public sealed class ConfirmCourtOrderCloseHandler(
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.Version);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
+        // "No records" and "cannot identify" say that the search found nothing the order reaches, so they are confirmed as a scope is (B1). A withdrawal
+        // rests on no search.
+        if (order.ProposedOutcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify)
+            (await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken)).RequireMayConfirm(db.Access);
         // A withdrawal can end an order with records in its scope, with nothing done to them, and "no records" rests on the
         // candidates set aside: as for the scope, the second person must be able to open what they let go.
         await CourtOrderRules.RequireAllReadableAsync(db, currentUser, db.Access, order, "confirm its close", cancellationToken);
