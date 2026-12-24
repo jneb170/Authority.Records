@@ -6,6 +6,7 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Restrictions;
@@ -59,13 +60,15 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
     }
 
     /// <summary>A victim's pseudonym in force on a report of its own: who does not hold <c>records.pseudonym</c> reads every search's row withheld.</summary>
-    private async Task PseudonymInForceAsync()
+    private async Task<(Guid Victim, Guid Report)> PseudonymInForceAsync()
     {
         ActAs(UserA, AgencyA);
         ActWith(Permissions.All.ToHashSet());
-        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(),
-            await CreateNameAsync("HOLLAND", "VERA"), await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        var (victim, report) = (await CreateNameAsync("HOLLAND", "VERA"), await CreateIncidentAsync());
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
         await Send(new RecordVictimPseudonymCommand(involvement, "V.H.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        return (victim, report);
     }
 
     /// <summary>The custodian's search of the number, as they read it themselves: its row, and the records it found.</summary>
@@ -273,5 +276,52 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
             full[r.Id] with { Message = AuditLogQueryExecutor.FoundWithheldMessage, Payload = string.Empty, RecordRestricted = true }, shown[r.Id]));
         Assert.Equal(full[plain.Id], shown[plain.Id]);
         Assert.Equal([plain.Id], (await RowsAsync(new(SearchText: "Searched.", UserId: Custodian))).Select(r => r.Id));
+    }
+    /// <summary>
+    /// A search that showed a protected victim's true name notes the pseudonym on its row, whichever report that is on. The report was not found,
+    /// and the searcher may not know of it, so its mark changes nothing of the row: it would say that the person looked up is on such a report.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task A_search_that_showed_a_victims_name_says_nothing_of_the_report_their_pseudonym_is_on(bool sealedReport, bool seesNames)
+    {
+        var (victim, report) = await PseudonymInForceAsync();
+        var open = await CreateIncidentAsync();
+        var suspect = await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, open, victim, suspect));
+        var other = await CreateNameAsync("MARLOW", "IRIS");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, open, other, suspect));
+        if (sealedReport)
+            await SealAsync(AuditSubjects.Incident, report);
+        else
+            await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, report, nameof(RecordRestrictions.Sensitive), "Under review."));
+
+        // The searcher holds the names and opens neither kind of closed record: to them the two people are alike.
+        string[] closed = [Permissions.RestrictedSealed, Permissions.RestrictedSensitive];
+        AsReaderWithout(closed);
+        foreach (var (name, id) in new[] { ("HOLLAND", victim), ("MARLOW", other) })
+        {
+            Assert.Equal([id], (await Send(new SearchNamesQuery(NameContains: name))).Select(n => n.Id));
+            Assert.Equal([id], (await Send(new SearchAllQuery(name))).GetAuditSubjects().Select(s => s.RecordId!.Value));
+        }
+        await using (var db = CreateDb())
+            Assert.Equal(2, await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => r.Category == AuditCategories.Search)
+                .CountAsync(r => r.Subjects.Any(s => s.RecordType == AuditSubjects.VictimPseudonym)));
+
+        AsReaderWithout(seesNames ? closed : [.. closed, Permissions.RecordsPseudonym]);
+        foreach (var asked in (AuditLogSearchRequest[])[new(), new(RecordType: AuditSubjects.Name), new(SortField: AuditLogSortFields.RecordType)])
+        {
+            var rows = (await RowsAsync(asked)).Where(r => r.Category == AuditCategories.Search).ToList();
+            Assert.Equal(4, rows.Count);
+            foreach (var search in rows.GroupBy(r => r.EventType))
+            {
+                Assert.Equal(2, search.Count());
+                Assert.Single(search.Select(r => (r.RecordType, r.Message, r.RecordRestricted, r.NameDetailsWithheld, r.VictimPseudonymWithheld)).Distinct());
+                Assert.All(search, r => Assert.Equal((false, !seesNames), (r.RecordRestricted, r.NameDetailsWithheld)));
+            }
+        }
     }
 }

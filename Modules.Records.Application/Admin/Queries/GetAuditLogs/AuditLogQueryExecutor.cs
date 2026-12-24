@@ -247,7 +247,7 @@ internal static class AuditLogQueryExecutor
         var listed = db.AuditLogReadModels.AsNoTracking().Where(r => ids.Contains(r.Id)).SelectMany(r => r.Subjects)
             .Where(s => s.Ordinal > 0 && (s.RecordId != null || s.RecordNumber != null));
         var found = searches.Count == 0 ? []
-            : await listed.Where(s => s.RecordType != AuditSubjects.Name && !NeverWithheldTypes.Contains(s.RecordType)).ToListAsync(cancellationToken);
+            : await listed.Where(s => s.RecordType != AuditSubjects.Name && !NotDecidedByAFind.Contains(s.RecordType)).ToListAsync(cancellationToken);
         // A name picker's search lists every name it found, so only those with a mark of their own, or on closed records alone, are read.
         if (searches.Count > 0 && !reader.SeesEveryName)
         {
@@ -276,8 +276,14 @@ internal static class AuditLogQueryExecutor
         return views.SelectMany(v => v.Searches, (v, search) => (search, Shown: shown[v.Row.Id])).ToLookup(f => f.search, f => f.Shown);
     }
 
-    /// <summary>The shared index records a search finds many of and no rule withholds a row about: not read again for each search.</summary>
-    private static readonly string[] NeverWithheldTypes = [AuditSubjects.Location, AuditSubjects.Vehicle, AuditSubjects.PropertyItem];
+    /// <summary>
+    /// What a search's row lists that <see cref="FindsAsync"/> does not ask about. The shared index records, which a search finds many of and no
+    /// rule withholds a row about. And a victim's pseudonym, which is on the row because the search showed the true name behind it
+    /// (<see cref="IAuditScope.ProtectedShown"/>) and not because it was found: its report may be one that the searcher and the reader cannot
+    /// open, and a mark for that would tell them that the person they looked up is on such a report.
+    /// </summary>
+    private static readonly string[] NotDecidedByAFind =
+        [AuditSubjects.Location, AuditSubjects.Vehicle, AuditSubjects.PropertyItem, AuditSubjects.VictimPseudonym];
 
     /// <summary>
     /// The outcome of the access row each change row's request wrote (roadmap 1.4 PR 6b, from PR 4b part 1's access review),
@@ -1052,12 +1058,14 @@ internal static class AuditLogQueryExecutor
         ids.AddRange([.. evidence, .. holds, .. releases, .. prints]);
         var written = ids.Select(id => id.ToString("D")).ToList();
         ids.AddRange(await db.Cases.ReadToDecide(access).Where(c => ids.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken));
+        var incidents = await db.Incidents.ReadToDecide(access).Where(i => ids.Contains(i.Id)).Select(i => i.RecordNumber).ToListAsync(cancellationToken);
+        var arrests = await db.Arrests.ReadToDecide(access).Where(a => ids.Contains(a.Id)).Select(a => a.RecordNumber).ToListAsync(cancellationToken);
+        var citations = await db.Citations.ReadToDecide(access).Where(c => ids.Contains(c.Id)).Select(c => c.RecordNumber).ToListAsync(cancellationToken);
+        var contacts = await db.FieldContacts.ReadToDecide(access).Where(c => ids.Contains(c.Id)).Select(c => c.RecordNumber).ToListAsync(cancellationToken);
         return new SealedNames(ids, written, access.AgencyId, new Dictionary<string, List<long>>
         {
-            [RestrictableRecordTypes.Incident] = await db.Incidents.ReadToDecide(access).Where(i => ids.Contains(i.Id)).Select(i => i.RecordNumber).ToListAsync(cancellationToken),
-            [RestrictableRecordTypes.Arrest] = await db.Arrests.ReadToDecide(access).Where(a => ids.Contains(a.Id)).Select(a => a.RecordNumber).ToListAsync(cancellationToken),
-            [RestrictableRecordTypes.Citation] = await db.Citations.ReadToDecide(access).Where(c => ids.Contains(c.Id)).Select(c => c.RecordNumber).ToListAsync(cancellationToken),
-            [RestrictableRecordTypes.FieldContact] = await db.FieldContacts.ReadToDecide(access).Where(c => ids.Contains(c.Id)).Select(c => c.RecordNumber).ToListAsync(cancellationToken),
+            [RestrictableRecordTypes.Incident] = incidents, [RestrictableRecordTypes.Arrest] = arrests,
+            [RestrictableRecordTypes.Citation] = citations, [RestrictableRecordTypes.FieldContact] = contacts,
         });
     }
 
