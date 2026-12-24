@@ -1808,31 +1808,46 @@ internal static partial class AuditLogEntryFactory
     private static bool ChangesAccess(AddedFieldSavedDomainEvent field) =>
         field.PreviousRules is { } before && (before.IsLocked != field.Rules.IsLocked || before.IsRestricted != field.Rules.IsRestricted);
 
-    /// <summary>What a new field asks, or what a change made of it, each rule by what it was and is.</summary>
+    /// <summary>
+    /// What a new field asks, or what a change made of it, each rule by what it was and is. Who can change and see it comes first, so
+    /// that no name, however long its tokens make it, cuts that off the message.
+    /// </summary>
     private static string DescribeAddedField(AddedFieldSavedDomainEvent field, IAuditIdentifierTokenizer tokenizer)
     {
-        var now = Rules(field.Rules);
         if (field.Created)
-            return $"added, switched off ({string.Join("; ", now)})";
+            return $"added, switched off ({string.Join("; ", Access(field.Rules).Concat(Others(field.Rules)))})";
         var changes = new List<string>();
+        if (field.PreviousRules is { } was)
+            changes.AddRange(Changed(Access(was), Access(field.Rules)));
         if (field.PreviousFieldName is { } name)
             changes.Add($"renamed from \"{Scrubbed(name, tokenizer)}\"");
         if (field.HelpChanged)
             changes.Add("help changed");
         if (field.PreviousRules is { } before)
-            changes.AddRange(Rules(before).Zip(now).Where(r => r.First != r.Second).Select(r => $"{r.First}, now {r.Second}"));
+            changes.AddRange(Changed(Others(before), Others(field.Rules)));
         return "changed: " + string.Join("; ", changes);
 
-        // The role is a code of the agency's own list, which an administrator typed.
-        string[] Rules(AddedFieldRules rules) =>
+        static IEnumerable<string> Changed(string[] before, string[] now) =>
+            before.Zip(now).Where(r => r.First != r.Second).Select(r => $"{r.First}, now {r.Second}");
+
+        static string[] Access(AddedFieldRules rules) =>
         [
-            AddedFieldKinds.Label(rules.Kind),
-            rules.AboutRole is { } role ? $"about {Scrubbed(role, tokenizer)}" : "about the event",
             rules.IsLocked ? "locked" : "anyone can change it",
             rules.IsRestricted ? "restricted" : "anyone can see it",
+        ];
+
+        string[] Others(AddedFieldRules rules) =>
+        [
+            AddedFieldKinds.Label(rules.Kind),
+            rules.AboutRole is { } role ? $"about \"{Scrubbed(Quotable(role), tokenizer)}\"" : "about the event",
             rules.IsRequired ? "required" : "not required",
             rules.Prints ? "prints" : "does not print",
         ];
+
+        // The role is a code of the agency's own list, typed by whoever keeps it, with no rule on its characters: one that could end
+        // the quotes, or hide what follows, is shown as "?".
+        static string Quotable(string code) =>
+            string.Concat(code.EnumerateRunes().Select(r => AgencyRole.UnsafeCharacter(r.ToString()) is null ? r.ToString() : "?"));
     }
 
     private static string LowerFirst(string text) => char.ToLowerInvariant(text[0]) + text[1..];

@@ -207,9 +207,9 @@ public sealed class AddedFieldApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.Equal(0, await host.AuditRowsContainingAsync(tried));
         Assert.Equal(0, await host.AuditRowsContainingAsync("123-45-6789"));
         var rows = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.RecordType == "AddedField").ToList();
-        Assert.Contains(rows, r => r.Message == $"Added field \"{name}\" added, switched off (IP address; about the event; anyone can change it; anyone can see it; not required; prints).");
+        Assert.Contains(rows, r => r.Message == $"Added field \"{name}\" added, switched off (anyone can change it; anyone can see it; IP address; about the event; not required; prints).");
         var change = Assert.Single(rows, r => r.Message.Contains("changed:", StringComparison.Ordinal));
-        Assert.Contains($"renamed from \"{name}\"; help changed; anyone can see it, now restricted.", change.Message);
+        Assert.Contains($"changed: anyone can see it, now restricted; renamed from \"{name}\"; help changed.", change.Message);
         Assert.Equal("Warning", change.Severity);
         Assert.Contains(rows, r => r.Message.EndsWith("switched on.", StringComparison.Ordinal));
         Assert.Contains(rows, r => r.Message.EndsWith("deleted.", StringComparison.Ordinal));

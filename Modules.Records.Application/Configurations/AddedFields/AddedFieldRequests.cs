@@ -114,7 +114,8 @@ public sealed class SetAddedFieldOrderCommandValidator : AbstractValidator<SetAd
 {
     public SetAddedFieldOrderCommandValidator() =>
         RuleFor(c => c.FieldIds)
-            .Must(ids => ids is { Count: > 0 and <= AddedFieldLimits.MaxPerAgency } && ids.Distinct().Count() == ids.Count)
+            // No most: two saves at one moment can leave an agency with a field over the limit, and it must still be able to order them.
+            .Must(ids => ids is { Count: > 0 } && ids.Distinct().Count() == ids.Count)
             .WithMessage("Name each of the agency's fields once, in the order they should show.");
 }
 
@@ -137,7 +138,7 @@ public sealed class DeleteAddedFieldCommandValidator : AbstractValidator<DeleteA
 
 /// <summary>
 /// Checks what was typed into a field's preview by the rules a real answer meets (D4) and keeps it nowhere: not in a table, and not in
-/// the trail, whose row says only that a value was given.
+/// the trail, which records a reference read only where the agency asked for those, and then without what was asked.
 /// </summary>
 [RequiresPermission(Permissions.AdminConfig)]
 [Audited(AuditKind.Reference)]

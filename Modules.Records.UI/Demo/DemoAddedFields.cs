@@ -35,6 +35,8 @@ internal static class DemoAddedFields
         }
         catch (Exception ex)
         {
+            // The rows that failed are not left for the next step's save to try again.
+            db.ChangeTracker.Clear();
             logger.LogWarning(ex, "Demo dataset: could not add the demo agency's own field for incident reports.");
         }
     }

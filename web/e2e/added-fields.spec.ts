@@ -4,13 +4,11 @@
 import { expect, test } from './test';
 import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
-test('a Supervisor is not offered the page and is told their role cannot use it', async ({ page }) => {
+test('a Supervisor is not offered the page, and its address answers that there is none', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await page.goto('/app/admin/added-fields');
-  await expect(page.getByRole('heading', { level: 1, name: 'Added fields' })).toBeVisible();
-  await expect(page.getByText('Your role cannot manage added fields.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add a field' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Added fields' })).toHaveCount(0);
   noErrors();
 });
@@ -39,7 +37,7 @@ test('an administrator adds a field, tries it, switches it on, changes, moves an
   await dialog.getByRole('textbox', { name: /^Name/ }).fill(name);
   await dialog.getByRole('textbox', { name: /^Line of help/ }).fill('From the online report.');
   await dialog.getByRole('button', { name: /Who is it about/ }).click();
-  await page.getByRole('option', { name: 'Reporting party', exact: true }).click();
+  await page.getByRole('option', { name: 'Reporting Party / Complainant', exact: true }).click();
   const sample = dialog.getByRole('group', { name: 'Sample incident' });
   await sample.getByRole('textbox', { name: new RegExp(name) }).fill('203.0.113.5');
   await sample.getByRole('button', { name: 'Check the answer' }).click();
