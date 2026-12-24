@@ -101,10 +101,15 @@ public sealed class ReleaseSpanFinderTests
     // A number with a digit in it, however it is written.
     [InlineData("ABC1234", "TX abc 1234, then ABC-1234; ABC12345 is another.", $"TX {MotorVehicle}, then {MotorVehicle}; ABC12345 is another.")]
     [InlineData("136370K123456", "VIN 136370 K 123456.", $"VIN {MotorVehicle}.")]
+    // A word processor's dash and hyphen, and the state or "VIN" run into the number.
+    [InlineData("ABC1234", "ABC\u20131234 or ABC\u20111234, TXABC1234, not XABC1234", $"{MotorVehicle} or {MotorVehicle}, TX{MotorVehicle}, not XABC1234")]
+    [InlineData("136370K123456", "VIN136370K123456", $"VIN{MotorVehicle}")]
     // A plate that is also a word: in capitals, or where the text says that it is a plate.
     [InlineData("HOPE", "He had no hope. HOPE was on the car.", $"He had no hope. {MotorVehicle} was on the car.")]
     [InlineData("HOPE", "A red Ford, license plate number hope, left.", $"A red Ford, license plate number {MotorVehicle}, left.")]
     [InlineData("HOPE", "Tag: TX/Hope", $"Tag: TX/{MotorVehicle}")]
+    [InlineData("HOPE", "L/P Hope, then L.P. hope", $"L/P {MotorVehicle}, then L.P. {MotorVehicle}")]
+    [InlineData("BIGDOG", "A big dog ran from BIG DOG, BIG-DOG", $"A big dog ran from {MotorVehicle}, {MotorVehicle}")]
     // A short plate: only where the text says that it is one.
     [InlineData("4U2", "Unit 4U2 saw TX LP 4u2.", $"Unit 4U2 saw TX LP {MotorVehicle}.")]
     [InlineData("4U2", "Plates read 4U-2", $"Plates read {MotorVehicle}")]
@@ -114,7 +119,8 @@ public sealed class ReleaseSpanFinderTests
 
     [Theory]
     [InlineData("The car's VIN 1HGCM82633A004352 was run.", $"The car's VIN {MotorVehicle} was run.")]
-    [InlineData("vin-1hgcm826-33a-004352", $"vin-{MotorVehicle}")]
+    [InlineData("vin-1hgcm826-33a\u2013004352", $"vin-{MotorVehicle}")]
+    [InlineData("VIN1HGCM82633A004352", $"VIN{MotorVehicle}")]
     [InlineData("Scanned as I1HGCM82633A004352", $"Scanned as {MotorVehicle}")]
     public void A_vin_nobody_recorded_is_withheld_by_its_check_digit(string text, string expected) =>
         Assert.Equal(expected, Redact(text));

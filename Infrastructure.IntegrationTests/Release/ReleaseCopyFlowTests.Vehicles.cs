@@ -48,7 +48,8 @@ public sealed partial class ReleaseCopyFlowTests
         await Send(new LinkVehicleInvolvementCommand(type, record, vehicle, await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle"), null));
 
     /// <summary>Lists the car as stolen on the report, by its record; or, as before items named one, with its VIN as the serial number.</summary>
-    private async Task ListStolenAsync(Guid incidentId, Guid? vehicle)
+    /// <returns>The property item.</returns>
+    private async Task<Guid> ListStolenAsync(Guid incidentId, Guid? vehicle, string serial = OldVin)
     {
         var item = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
         {
@@ -58,10 +59,11 @@ public sealed partial class ReleaseCopyFlowTests
         {
             await using var db = CreateDb();
             await db.PropertyItems.Where(p => p.Id == item).ExecuteUpdateAsync(u => u
-                .SetProperty(p => p.SerialNumberState, PropertySerialStates.Known).SetProperty(p => p.SerialNumber, OldVin));
+                .SetProperty(p => p.SerialNumberState, PropertySerialStates.Known).SetProperty(p => p.SerialNumber, serial));
         }
         await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, item,
             await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossStolen), null, new ReportPropertyFactsInput { Value = 9000 }));
+        return item;
     }
 
     /// <summary>A citation on the report, with this plate on it, and tied to the vehicle record when one is given.</summary>
@@ -108,6 +110,7 @@ public sealed partial class ReleaseCopyFlowTests
     [Theory]
     [InlineData("on the report")]
     [InlineData("taken off the report")]
+    [InlineData("taken off the report, and deleted")]
     [InlineData("stolen, by its record")]
     [InlineData("on a linked arrest")]
     [InlineData("on a linked citation")]
@@ -121,8 +124,10 @@ public sealed partial class ReleaseCopyFlowTests
             case "on the report":
                 await OnReportAsync(InvolvementOwnerTypes.Incident, report.IncidentId, car);
                 break;
-            case "taken off the report":
+            case "taken off the report" or "taken off the report, and deleted":
                 await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Vehicle, await OnReportAsync(InvolvementOwnerTypes.Incident, report.IncidentId, car)));
+                if (where.EndsWith("deleted", StringComparison.Ordinal))
+                    await Send(new SoftDeleteVehicleCommand(car));
                 break;
             case "stolen, by its record":
                 await ListStolenAsync(report.IncidentId, car);
@@ -154,6 +159,72 @@ public sealed partial class ReleaseCopyFlowTests
         await StopAsync(report.IncidentId, new() { PlateNumber = "STP7744", PlateStateCode = "TX" });
 
         Assert.Equal(["ctd9001", "STP 7744", OldVin], await WithheldOfAsync(report, $"Plates ctd9001 and STP 7744; the stolen car's VIN is {OldVin}."));
+    }
+
+    /// <summary>The report's copy of an item and the item can differ: a serial number either of them has is withheld.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_stolen_cars_serial_number_is_withheld_from_the_item_or_from_the_reports_copy_alone(bool fromTheItem)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var item = await ListStolenAsync(report.IncidentId, vehicle: null);
+        await using (var db = CreateDb())
+        {
+            if (fromTheItem)
+                db.Entry((await db.PropertyInvolvements.SingleAsync(i => i.PropertyItemId == item)).Snapshot!)
+                    .Property(nameof(ReportPropertySnapshot.SerialNumber)).CurrentValue = null;
+            else
+                db.Entry(await db.PropertyItems.SingleAsync(p => p.Id == item)).Property(nameof(PropertyItem.SerialNumber)).CurrentValue = null;
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal([OldVin], await WithheldOfAsync(report, $"The VIN is {OldVin}."));
+    }
+
+    [Fact]
+    public async Task A_vin_that_only_a_contact_still_has_is_withheld()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var car = await OldCarAsync();
+        await StopAsync(report.IncidentId, new() { VehicleId = car });
+        await using (var db = CreateDb())
+        {
+            // The record was corrected since: the contact keeps what it copied.
+            db.Entry(await db.Vehicles.SingleAsync(v => v.Id == car)).Property(nameof(Vehicle.Vin)).CurrentValue = "136370K999999";
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal([OldVin, "136370K999999"], await WithheldOfAsync(report, $"The VIN is {OldVin}, not 136370K999999."));
+    }
+
+    [Fact]
+    public async Task What_was_typed_for_a_vin_nobody_could_read_withholds_no_word()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await ListStolenAsync(report.IncidentId, vehicle: null, serial: "UNKNOWN");
+
+        Assert.Empty(await WithheldOfAsync(report, "OWNER UNKNOWN. The registration is unknown."));
+    }
+
+    /// <summary>A mark on the text would tell the preparer what another agency's report saw on a vehicle they share.</summary>
+    [Fact]
+    public async Task A_plate_only_another_agencys_report_has_for_the_vehicle_is_not_marked()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var car = await OldCarAsync();
+        await OnReportAsync(InvolvementOwnerTypes.Incident, report.IncidentId, car);
+        ActAs(UserB, AgencyB);
+        var theirs = await OnReportAsync(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), car);
+        await using (var db = CreateDb())
+        {
+            db.Entry((await db.VehicleInvolvements.IgnoreQueryFilters().SingleAsync(i => i.Id == theirs)).Snapshot!)
+                .Property(nameof(ReportVehicleSnapshot.PlateNumber)).CurrentValue = "ZZB7001";
+            await db.SaveChangesAsync();
+        }
+        ActAs(UserA, AgencyA);
+
+        Assert.Equal([Plate], await WithheldOfAsync(report, $"Plate {Plate}, once ZZB7001."));
     }
 
     [Fact]

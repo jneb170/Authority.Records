@@ -45,6 +45,9 @@ internal sealed record VictimVehicles(
     public static string? SeenPlate(string? plate) =>
         VehicleNumbers.NormalizePlate(plate) is { Length: >= VehicleNumbers.MinimumPlateMatchLength } number && !NoPlate.Contains(number) ? number : null;
 
+    /// <summary>A VIN in normal form; null when it has no digit, as every VIN does ("UNKNOWN" typed for one nobody could read).</summary>
+    public static string? SeenVin(string? vin) => VehicleNumbers.NormalizeVin(vin) is { } number && number.Any(char.IsAsciiDigit) ? number : null;
+
     /// <summary>
     /// An owner-applied number no other number in a text is taken for: six characters, or four with a letter and a digit among them. A
     /// shorter one ("1234", "2003") is also a house number, the end of a phone or a year.
@@ -269,7 +272,7 @@ internal sealed record VictimVehicles(
         foreach (var v in await db.Vehicles.AsNoTracking().ReadToDecide(access).Where(v => vehicleIds.Contains(v.Id))
                      .Select(v => new { v.Id, v.Vin, v.OwnerAppliedNumber }).ToListAsync(cancellationToken))
         {
-            Add(v.Id, NumberKind.Vin, VehicleNumbers.NormalizeVin(v.Vin));
+            Add(v.Id, NumberKind.Vin, SeenVin(v.Vin));
             Add(v.Id, NumberKind.OwnerApplied, v.OwnerAppliedNumber);
         }
         foreach (var p in await db.VehiclePlates.AsNoTracking().Where(p => vehicleIds.Contains(p.VehicleId))
@@ -281,7 +284,7 @@ internal sealed record VictimVehicles(
                      .ToListAsync(cancellationToken))
         {
             Add(i.VehicleId, NumberKind.Plate, SeenPlate(i.PlateNumber));
-            Add(i.VehicleId, NumberKind.Vin, VehicleNumbers.NormalizeVin(i.Vin));
+            Add(i.VehicleId, NumberKind.Vin, SeenVin(i.Vin));
             Add(i.VehicleId, NumberKind.OwnerApplied, i.OwnerAppliedNumber);
         }
         foreach (var line in await db.FieldContacts.AsNoTracking().ReadToDecide(access)

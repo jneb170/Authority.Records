@@ -1342,8 +1342,9 @@ internal sealed class ReleaseProtections
         Terms.AddRange(words.Concat(whole));
         NameWords.AddRange(words);
         _wordsWithinNames.AddRange(TermsOf(new[] { last, first, middle }.SelectMany(Printing.PrintPseudonyms.WordsWithin), pseudonym, under));
-        // Surname first too ("Ventana Marisol"): in any other text its two words are found by themselves.
-        WholeNames.AddRange(whole.Concat(TermsOf([Full(last, first, middle), Full(last, null, first)], pseudonym, under)));
+        // Surname first too ("Ventana Marisol"), and "S. Ventana", which can read as a city: in any other text the words are found by themselves.
+        var initial = first?.Trim() is { Length: > 0 } given ? given[..1] : null;
+        WholeNames.AddRange(whole.Concat(TermsOf([Full(last, first, middle), Full(last, null, first), initial is null ? null : Full(initial, null, last)], pseudonym, under)));
     }
 
     private void AddTerms(IEnumerable<string?> values, string? pseudonym, string? under = null)
@@ -1593,9 +1594,10 @@ internal static class ReleaseDecideReads
 
     /// <summary>
     /// The plates and VINs of every vehicle on the report, on its linked arrests and citations and on the field contacts linked to any of
-    /// them, in normal form, read to decide: those of vehicles and entries taken off since included, because the text may still say them. Each
-    /// vehicle by every number the agency has recorded for it, a plate it no longer has among them. Gov't Code 552.130 covers what relates to
-    /// a vehicle's title or registration, whoever the vehicle belongs to; year, make, model and color describe it, and stay.
+    /// them, in normal form, read to decide: a vehicle or an item taken off one of the reports since included, because the text may still say
+    /// its number (a record no longer linked, or a vehicle taken off a contact, leaves nothing to read). Each vehicle by every number it is
+    /// recorded with, a plate it no longer has among them. Gov't Code 552.130 covers what relates to a vehicle's title or registration,
+    /// whoever the vehicle belongs to; year, make, model and color describe it, and stay.
     /// </summary>
     public static async Task<IReadOnlySet<string>> VehicleNumbersAsync(
         IApplicationDbContext db, RecordAccess access, Guid incidentId, IReadOnlyList<Guid> arrestIds, IReadOnlyList<Guid> citationIds,
@@ -1613,7 +1615,7 @@ internal static class ReleaseDecideReads
                 vehicles.Add(id);
             if (VictimVehicles.SeenPlate(plate) is { } seen)
                 numbers.Add(seen);
-            if (VehicleNumbers.NormalizeVin(vin) is { } normal)
+            if (VictimVehicles.SeenVin(vin) is { } normal)
                 numbers.Add(normal);
         }
 
