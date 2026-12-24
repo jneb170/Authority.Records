@@ -71,7 +71,7 @@ change later; none is a domain rule.
 | Demo visitor sign-in | The shell's "Explore the live demo" posts the existing Razor Pages demo handler (`/Account/Login?handler=Demo&returnUrl=/app/`) with the antiforgery token | Reuses the reviewed per-visitor account flow; no new authentication endpoint |
 | Second-factor enrolment | Stays on the Razor page `/account/mfa`; the shell links there on `mfa-required` | Enrolment is a security flow with QR codes and recovery codes; it moves later, not in the shell |
 | Reference screens | The incident list and the incident editor (fields, location, occurred-on, lock) in React at `/app/incidents` | They exercise every shared component; the Blazor incident pages stay the primary ones until incidents move (sprint rule: changes to existing pages stay in Blazor) |
-| How Blazor users reach `/app` | One "New interface (preview)" link in the Blazor navigation; new-module links point into `/app/...` as those screens land | The only Blazor change the shell makes |
+| How Blazor users reach `/app` | At first one "New interface (preview)" link in the Blazor navigation; since December 2026 the pages the host still serves draw the app's own menu and header ([Layout and navigation](#layout-and-navigation)) | So opening one does not look like leaving the app |
 | Theme direction | Three prototypes; the shell continues with the recommended one; the owner may switch at a checkpoint, which is a token-file change | See [Theme prototypes](#theme-prototypes) |
 
 ## Layout of `web/`
@@ -266,10 +266,14 @@ All of it goes through the existing API and pages; the shell adds no authenticat
 - Header: agency, user and role, theme (light, dark, system) and density (comfortable,
   compact) controls, sign-out. Theme and density are this device's choice, else the user's default from the server,
   both kept in `localStorage` (they hold no record data; `Documents/specs/3.11-customization-layers.md`, "As built: PR 8").
-- Primary navigation (`<nav aria-label="Primary">`), the same entries and permissions as
-  `NavMenu.razor`. Entries without a React screen are plain links to the Blazor page
-  (full page load, same cookie); they move into the app as screens land. Collapses to a
+- Primary navigation (`<nav aria-label="Primary">`), declared once in
+  `web/src/layout/navigation.tsx`. Entries without a React screen are plain links to the page the host
+  still serves (full page load, same cookie); they move into the app as screens land. Collapses to a
   drawer on phone width.
+- The host draws the same menu and header around the pages it still serves (`NavMenu.razor`, `MainLayout.razor`), so
+  opening one does not look like leaving the app: the entries come from `Modules.Records.UI/Shared/menu.json` and the
+  colours from `wwwroot/css/tokens.css`, both written from `web/` by `npm run menu`, and `hostFrame.test.tsx` fails when
+  either is behind. Both menus start with the page's own entry in view.
 - A demo banner (`role="status"`) for demo users, as in Blazor.
 
 ## Shared components

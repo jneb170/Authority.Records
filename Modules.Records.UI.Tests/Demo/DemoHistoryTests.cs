@@ -122,6 +122,13 @@ public sealed class DemoHistoryTests : IClassFixture<DemoHistoryTests.HistoryHos
             .ToListAsync();
         Assert.Equal(arrests, held.Count);
         Assert.All(held, c => Assert.NotNull(c.ReleasedAtUtc));
+
+        // Nobody of it went to the county's jail, whose simulated system would be sent them (DemoCountyJail).
+        var jails = await db.PicklistItems.IgnoreQueryFilters().AsNoTracking()
+            .Where(p => p.PicklistType == PicklistTypes.BookingFacility).ToDictionaryAsync(p => p.Id, p => p.Value);
+        var went = held.Where(c => c.FacilityId is not null).Select(c => jails[c.FacilityId!.Value]).ToList();
+        Assert.True(went.Count > 1);
+        Assert.DoesNotContain(DemoDataset.CountyJail, went);
     }
 
     [Fact]

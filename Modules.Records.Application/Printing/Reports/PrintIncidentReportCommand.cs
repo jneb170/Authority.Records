@@ -135,10 +135,8 @@ internal sealed class IncidentReportBuilder(
         var number = string.IsNullOrWhiteSpace(incident.Details.IncidentNum) ? $"#{incident.RecordNumber}" : incident.Details.IncidentNum;
 
         // Front page
-        PrintedPlace? location = null;
-        if (incident.LocationId is { } locationId && p.Can(Permissions.LocationRead)
-            && await sender.Send(new GetLocationByIdQuery(locationId) { AsRecorded = true }, cancellationToken) is { } loc)
-            location = PrintedPlace.Of(loc);
+        // A victim's home, where the incident happened there, is withheld with the rest of their address (D26).
+        var location = await p.PlaceCellAsync(sender, incident.LocationId, pseudonyms, cancellationToken);
         // Post-MVP item 1 (the Records Administrator review's L2): who answers for the report, who approved it, and whether it
         // is cleared. Read past the printer's own reach only for what the report itself says.
         var standing = await db.Incidents.AsNoTracking().Where(i => i.Id == incident.Id)
@@ -179,9 +177,7 @@ internal sealed class IncidentReportBuilder(
                 // Post-MVP item 2: the span when an end was entered, and when the agency was told.
                 new("Occurred", p.OccurredSpan(incident)),
                 new("Reported on", p.ReportedOn(incident)),
-                // A victim's home, where the incident happened there, is withheld with the rest of their address (D26).
-                new("Location", pseudonyms.PlaceCell(incident.LocationId, location)
-                    ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),
+                new("Location", location ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),
                 new("Reporting officer", reportingOfficer is null
                     ? "Not named" : OfficerOfRecord.Describe(reportingOfficer.Name, reportingOfficer.BadgeNumber, reportingOfficer.OtherAgency)),
                 .. assisting.Count > 0 ? [new ReportField("Assisting officers", string.Join("; ", assisting))] : Array.Empty<ReportField>(),
@@ -199,6 +195,8 @@ internal sealed class IncidentReportBuilder(
         if (sections.Contains(PrintSections.Persons))
         {
             var persons = await sender.Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken);
+            // Somebody protected on another report can live there too, and the copy begins with the name of the place (roadmap 1.12).
+            var address = await p.CopiedAddressesAsync(persons.People.Select(x => ((Guid?)x.NameId, x.Snapshot?.Address)), cancellationToken);
             // In the query's order (by role, then number within the role), as the incident page lists them.
             var rows = persons.People.Select(x =>
             {
@@ -219,7 +217,7 @@ internal sealed class IncidentReportBuilder(
                         + (isJuvenile ? " (JUVENILE)" : ""),
                     ReportPrinter.Date(s?.DateOfBirth), AgeText(x), s?.Sex, s?.Race,
                     // A household member's address or phone that is the victim's is withheld too.
-                    pseudonyms.AddressCell(null, s?.Address),
+                    address(x.NameId, s?.Address, pseudonyms.AddressCell(null, s?.Address)),
                     s?.Phone is null ? null
                         : pseudonyms.IsVictimPhone(s.Phone) ? PseudonymSubstitution.WithheldCell
                         : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)];

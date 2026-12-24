@@ -183,17 +183,14 @@ describe('AppShell Organizations entry', () => {
   });
 });
 
-describe('AppShell classic-view markers', () => {
-  it('marks an entry that opens a classic page, and no entry that stays in this app', async () => {
+describe("AppShell links to the host's pages", () => {
+  it('names an entry the same whether this app or the host serves its page, which shows this menu too', async () => {
     mountAt('/app/', ['records.read', 'name.read', 'name.merge', 'admin.name-index']);
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     const nav = screen.getByRole('navigation', { name: 'Primary' });
-    const classic = within(nav).getByRole('link', { name: 'Nicknames (classic view)' });
-    expect(classic).toHaveAttribute('href', '/admin/nicknames');
-    expect(classic.querySelector('svg[aria-hidden="true"]:last-child')).not.toBeNull();
-    // A screen in this app has no marker: the possible duplicate queue is one since classic retirement B9.
-    expect(within(nav).getByRole('link', { name: 'Names' })).toBeInTheDocument();
-    expect(within(nav).queryByRole('link', { name: 'Names (classic view)' })).toBeNull();
+    const hosted = within(nav).getByRole('link', { name: 'Nicknames' });
+    expect(hosted).toHaveAttribute('href', '/admin/nicknames');
+    expect(hosted.querySelectorAll('svg')).toHaveLength(1);
     expect(within(nav).getByRole('link', { name: 'Possible duplicate names' })).toHaveAttribute(
       'href',
       '/app/names/duplicates',
