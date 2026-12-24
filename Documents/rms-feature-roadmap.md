@@ -269,7 +269,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.8 | Photo lineup builder | 4 | M | 3 | Mugshots exist |
 | 4.9 | Public transparency portal and open data | 4 | M | 3 | Not built |
 | 4.10 | Explicit cross-agency sharing | 4 | L | 3 | Shared names and locations only |
-| 4.11 | Agency-defined custom fields | 4 | L | 4 | Not built |
+| 4.11 | Agency-defined custom fields | 4 | L | 4 | Specified for incidents (`Documents/specs/4.11-added-fields.md`, seven build PRs); PR 1, the page, is next, and PR 2 waits for 1.20 |
 | 4.12 | Gang intelligence under CCP ch. 67 and 28 CFR Part 23 | 4 | L | 2 | Not built; built only if an agency asks, with its own specification (owner, 7 December 2026) |
 | 5.1 | Recently viewed records | 5 | S | 2 | Not built (the dashboard's recent activity lists records changed, not viewed) |
 | 5.2 | Agency logo and header on prints | 5 | S | 2 | Built with 1.7: header text is an agency setting (`PrintHeaderText`), and the Agency Settings page uploads (PNG or JPEG) and removes the logo that prints on reports (#277) |
@@ -543,7 +543,7 @@ SQL Server and PostgreSQL differ in this codebase and how each statement was ver
 **Why.** SQLite allows one writer at a time, cannot be shared by more than one app server,
 and has no replication or failover, so no agency can run on it. PostgreSQL is chosen over
 SQL Server (decision D2) for hosted cost, PostGIS for maps and beats (1.12, 2.8, 4.1),
-fuzzy name matching and search (1.14), and `jsonb` for custom fields (4.11). Switching
+fuzzy name matching and search (1.14), and `jsonb` for custom fields (4.11, which its specification of 24 December 2026 decided against: one row per answer). Switching
 before go-live means no real records ever move between databases.
 
 **Scope.**
@@ -1230,7 +1230,7 @@ value in use came from. The region (the existing jurisdiction) sets defaults and
 audit rows, and publishes picklists to its agencies. The role and user layers hold experience only (starting screen,
 shortcuts, theme, density, list columns and filters, templates) and are read through a reader no rule can use. State packs wait for a second
 state. Specified in `Documents/specs/3.11-customization-layers.md`; the owner's plan and rulings are in
-`Documents/rulings/3.11.md`. Field positions, labels and custom fields per layer (4.11) are not part of it.
+`Documents/rulings/3.11.md`. Field positions, labels and custom fields per layer are not part of it; an agency's own fields on incidents are 4.11.
 
 ## Tier 4: Worthwhile middle ground
 
@@ -1249,7 +1249,7 @@ asks for it or when the tiers above are done.
 | 4.8 | Photo lineup builder | M | 3 | From mugshots, with fillers and administration records following the agency's eyewitness identification policy |
 | 4.9 | Public transparency portal and open data | M | 3 | Aggregated, small counts suppressed, locations generalized to block level |
 | 4.10 | Explicit cross-agency sharing | L | 3 | Sharing agreements and a log of every shared record; needed by the second stage of 3.3 |
-| 4.11 | Agency-defined custom fields | L | 4 | Raised from 3 because configurability is a product rule; scheduled, not pilot-driven. Builds on 1.26: fields are declared per record type with a type, a required flag and, for choice fields, a code table, and are included in setup, export and import. They appear in prints, exports, search and the API, never in state or FBI submissions. Harms data quality if overused, so prefer a standard field where one exists |
+| 4.11 | Agency-defined custom fields | L | 4 | Raised from 3 because configurability is a product rule; scheduled, not pilot-driven. Builds on 1.26: fields are declared per record type with a type, a required flag and, for choice fields, a code table, and are included in setup, export and import. They appear in prints, search and the API, never in state or FBI submissions. Approved for incidents on 23 December 2026 and specified in `Documents/specs/4.11-added-fields.md`; other record types follow it. Harms data quality if overused, so prefer a standard field where one exists |
 | 4.12 | Gang intelligence under Code Crim. Proc. ch. 67 and 28 CFR Part 23 | L | 2 | Not built, and built only on an agency's request (owner, 7 December 2026), with its own specification: ch. 67's entry criteria, review and removal and Part 23's submission, review and purge rules. 1.13 records no gang type, membership, symbols or territory; automated gang scoring stays out (see "Deliberately not building") |
 
 ## Tier 5: Low value, low effort
