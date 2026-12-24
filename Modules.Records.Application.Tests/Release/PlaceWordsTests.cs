@@ -14,6 +14,11 @@ public sealed class PlaceWordsTests
         [Home] = new(["Van Dyke's place", "Blue house"], [Hers("VANDYKE", "DYKE", "LEE", "GARCIAJONES", "GARCIA", "JONES")], []),
     });
 
+    private static readonly PlaceWords HereOnARecord = new(new Dictionary<Guid, PlaceWords.Place>
+    {
+        [Home] = new([], [new(["VANDYKE", "DYKE", "LEE", "GARCIAJONES", "GARCIA", "JONES"], IsAddress: false)], []),
+    });
+
     [Theory]
     [InlineData("Ask for Lee.", "Ask for [Withheld].")]
     [InlineData("Lee Van Dyke's dog bites", "[Withheld] dog bites")]
@@ -21,12 +26,18 @@ public sealed class PlaceWordsTests
     [InlineData("Garcia-Jones y Garcia Jones", "[Withheld] y [Withheld]")]
     [InlineData("Key with Jones,\nor Garcia", "Key with [Withheld],\nor [Withheld]")]
     [InlineData("Belongs to G a r c i a", "[Withheld]")]
+    // A full stop with no space behind it parts two words, as in any other text.
+    [InlineData("Dog in yard.Garcia lives here", "Dog in yard.[Withheld] lives here")]
+    [InlineData("Ask Mr.Lee or L.Garcia.She works nights", "Ask Mr.[Withheld] or L.[Withheld].She works nights")]
+    [InlineData("Key at the N.W. door", "Key at the N.W. door")]
     [InlineData("Gate code 1200#", "Gate code 1200#")]
     [InlineData("  ", "  ")]
     [InlineData(null, null)]
     public void Her_name_is_replaced_in_a_text_and_nothing_else(string? text, string? shown)
     {
         Assert.Equal(shown, Words.Text(Home, text));
+        // Where only a record of hers is, no name inside a longer word counts, and these are none.
+        Assert.Equal(shown, HereOnARecord.Text(Home, text));
         Assert.Equal(text, Words.Text(Guid.NewGuid(), text));
         Assert.Equal(text, PlaceWords.AsRecorded.Text(Home, text));
     }
@@ -58,6 +69,14 @@ public sealed class PlaceWordsTests
     [InlineData("Quellinger Pl", "Quellinger", "Quellinger Place, Quellinger, TX", "Quellinger Place, Quellinger, TX")]
     [InlineData("Oak St", "Quellinger Cove", "12 Oak St, Quellinger Cove, TX 76522", "12 Oak St, Quellinger Cove, TX 76522")]
     [InlineData("15th St", "Plano", "15th St & Quellinger Ave, Plano, TX", "15th St & Quellinger Ave, Plano, TX")]
+    // Nor is one behind the street its city, when another is recorded.
+    [InlineData("Harborview", "Plano", "4512 Harborview Ln, Alma Quellinger", "4512 Harborview Ln, [Withheld]")]
+    [InlineData("Harborview", "Plano", "4512 Harborview Ln, Quellinger Farm", "4512 Harborview Ln, [Withheld] Farm")]
+    [InlineData("Harborview", "Plano", "4512 Harborview Ln, Quellinger Ranch, TX 75074", "4512 Harborview Ln, [Withheld] Ranch, TX 75074")]
+    [InlineData("Harborview", "", "4512 Harborview Ln, Quellinger Farm", "4512 Harborview Ln, Quellinger Farm")]
+    [InlineData("Harborview", "", "4512 Harborview Ln, Blue house", "4512 Harborview Ln, Blue house")]
+    [InlineData("Harborview", "Quellinger", "4512 Harborview Ln, Quellinger TX 75074-1234", "4512 Harborview Ln, Quellinger TX 75074-1234")]
+    [InlineData("Harborview", "St. Alma", "4512 Harborview Ln, St Alma, Texas", "4512 Harborview Ln, St Alma, Texas")]
     public void A_name_that_reads_as_a_street_is_no_street_of_the_place(string street, string city, string address, string shown)
     {
         var words = new PlaceWords(new Dictionary<Guid, PlaceWords.Place>
@@ -69,9 +88,22 @@ public sealed class PlaceWordsTests
 
     [Theory]
     [InlineData("Quellinger Place, 4512 Harborview Ln, Plano, TX 75074", "[Withheld], 4512 Harborview Ln, Plano, TX 75074")]
-    [InlineData("12 Oak St, Copperas Cove, TX 76522", "12 Oak St, Copperas Cove, TX 76522")]
-    public void Whoever_is_shown_nothing_typed_is_shown_no_name_that_reads_as_a_street(string address, string shown) =>
-        Assert.Equal(shown, PlaceWords.NoneShown.Address(Home, address));
+    [InlineData("4512 Harborview Ln, Quellinger Farm", "4512 Harborview Ln, [Withheld]")]
+    [InlineData("4512 Harborview Ln, Plano, TX 75074", "4512 Harborview Ln, Plano, TX 75074")]
+    public void Whoever_is_shown_nothing_typed_is_shown_no_name_that_reads_as_a_street_or_a_city(string address, string shown) =>
+        Assert.Equal(shown, PlaceWords.NoneShown([At("Harborview", "Plano", address)]).Address(Home, address));
+
+    [Theory]
+    [InlineData("4512 Harborview Ln, Plano", "Plano", false)]
+    [InlineData("4512 Harborview Ln, Plano, TX 75074", "Plano", false)]
+    [InlineData("4512 Harborview Ln, Apt 2, Plano TX 75074", "Plano", false)]
+    [InlineData("4512 Harborview Ln, Quellinger Farm", "Plano", true)]
+    [InlineData("4512 Harborview Ln, Quellinger Ranch, TX 75074", "Plano", true)]
+    [InlineData("Quellinger Place, 4512 Harborview Ln, Plano", "Plano", true)]
+    public void A_plain_address_asks_nobody_who_is_protected_there(string address, string city, bool asks) =>
+        Assert.Equal(asks, At("Harborview", city, address).MayNameSomebody);
+
+    private static PlaceTyped At(string street, string city, string address) => new(Home, null, null, null, address, street, city);
 
     [Fact]
     public void The_first_name_shown_is_the_first_that_is_not_hers()
@@ -79,6 +111,6 @@ public sealed class PlaceWordsTests
         Assert.Equal("Blue house", Words.FirstName(Home, "Van Dyke's place"));
         Assert.Equal("Fleet Diner", Words.FirstName(Home, "Fleet Diner"));
         Assert.Equal(["Blue house"], Words.Names(Home, ["Van Dyke's place", "Blue house"]));
-        Assert.Null(PlaceWords.NoneShown.FirstName(Home, "Blue house"));
+        Assert.Null(PlaceWords.NoneShown([]).FirstName(Home, "Blue house"));
     }
 }

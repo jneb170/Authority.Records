@@ -37,21 +37,27 @@ internal static class LocationAddressText
     /// <summary>What names the location in a list of records of every type: its place or its address, else its number.</summary>
     public static string Identifier(LocationReadModel location, PlaceWords words) =>
         PlaceLabel(location, words)
-        ?? new[] { words.Address(location.Id, location.Address), words.FirstName(location.Id, location.CommonPlaceName), location.StreetAddress }
-            .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))?.Trim()
+        ?? Given(words.Address(location.Id, location.Address))
+        ?? Given(words.FirstName(location.Id, location.CommonPlaceName))
+        ?? Given(location.StreetAddress)
         ?? $"#{location.RecordNumber}";
 
+    private static string? Given(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    /// <summary>What <see cref="Lead"/> and <see cref="Where"/> read. Only what its kind shows is asked for: the audit row names whom it says.</summary>
     private sealed record Parts(
         string Kind, string? Address, string? StreetNumber, string StreetAddress, string? CrossStreetName, string City, string? Zip,
         string? CommonPlaceName, string? PlaceDescription, string? Coordinates);
 
     private static Parts PartsOf(Location l, PlaceWords words) => new(
         l.Kind, words.Address(l.Id, l.Address), l.StreetNumber, l.StreetAddress, l.CrossStreetName, l.City, l.Zip,
-        words.FirstName(l.Id, l.CommonPlaceName), words.Text(l.Id, l.PlaceDescription), l.Coordinates);
+        l.Kind == LocationKinds.NamedPlace ? words.FirstName(l.Id, l.CommonPlaceName) : null,
+        l.Kind == LocationKinds.DescribedPlace ? words.Text(l.Id, l.PlaceDescription) : null, l.Coordinates);
 
     private static Parts PartsOf(LocationReadModel l, PlaceWords words) => new(
         l.Kind, words.Address(l.Id, l.Address), l.StreetNumber, l.StreetAddress, l.CrossStreetName, l.City, l.Zip,
-        words.FirstName(l.Id, l.CommonPlaceName), words.Text(l.Id, l.PlaceDescription), l.Coordinates);
+        l.Kind == LocationKinds.NamedPlace ? words.FirstName(l.Id, l.CommonPlaceName) : null,
+        l.Kind == LocationKinds.DescribedPlace ? words.Text(l.Id, l.PlaceDescription) : null, l.Coordinates);
 
     private static string? Format(Parts location)
     {

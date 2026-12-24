@@ -322,6 +322,60 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         await Send(FormOf(await OpenAsync()) with { StreetNumber = "4514", Address = "4514 Harborview Ln, Plano, TX 75074" });
         Assert.Equal("Quellinger residence, 4514 Harborview Ln, Plano, TX 75074", (await RecordedAsync()).Address);
         Assert.Equal(before.Comments, (await RecordedAsync()).Comments);
+        // Once, where they typed that name before it too.
+        await Send(FormOf(await OpenAsync()) with { StreetNumber = "4516", Address = "quellinger residence, 4516 Harborview Ln, Plano" });
+        Assert.Equal("Quellinger residence, 4516 Harborview Ln, Plano", (await RecordedAsync()).Address);
+    }
+
+    /// <summary>A name they were not shown stays, so today's form adds one each time a name with hers in it is typed.</summary>
+    [Fact]
+    public async Task Todays_form_takes_a_place_past_no_ten_names()
+    {
+        await ProtectedHomeAsync(LocationKinds.Address, [.. Enumerable.Range(1, 9).Select(i => $"Quellinger house {i}")]);
+        await Send(FormOf(await OpenAsync()) with { CommonPlaceName = "Quellinger house 10" });
+        var ten = (await RecordedAsync()).Names;
+        Assert.Equal(10, ten.Split(" | ").Length);
+
+        var form = FormOf(await OpenAsync());
+        Assert.Equal("location.place-name", (await Assert.ThrowsAsync<DomainException>(() => Send(form with { CommonPlaceName = "Quellinger house 11" }))).Code);
+        Assert.Equal(ten, (await RecordedAsync()).Names);
+        await Send(form with { Zip = "75075" });
+        Assert.Equal(ten, (await RecordedAsync()).Names);
+    }
+
+    /// <summary>
+    /// What a holder's audit row says of her: her pseudonym where the answer named her and nowhere else, and then not what was typed, whichever
+    /// word of the place named her.
+    /// </summary>
+    [Fact]
+    public async Task A_holders_row_names_her_where_the_answer_did_and_keeps_no_word_that_was_typed()
+    {
+        await ProtectedHomeAsync(LocationKinds.Address, "The blue house");
+        ActWith(Holder);
+        var hers = AuditSubject.ById(AuditSubjects.VictimPseudonym, _pseudonym);
+        foreach (var search in new Func<Task<string>>[]
+                 {
+                     async () => Json(await Send(new GetLocationsPageQuery(AddressContains: "harborview"))),
+                     async () => Json(await Send(new SearchLocationsQuery(AddressContains: "harborview"))),
+                 })
+        {
+            _audit.Clear();
+            Assert.Contains(Surname, await search());
+            var row = Assert.Single(_audit.Entries);
+            Assert.Contains(hers, row.Subjects);
+            Assert.DoesNotContain("harborview", row.Payload, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // A pin names an address by its one line alone.
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s.SetProperty(l => l.Address, "4512 Harborview Ln, Plano").SetProperty(l => l.CommonPlaceName, "Quellinger residence"));
+            await db.LocationReadModels.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s.SetProperty(l => l.Address, "4512 Harborview Ln, Plano").SetProperty(l => l.CommonPlaceName, "Quellinger residence"));
+        }
+        await Send(new PinRecordCommand(PinnedRecordTypes.Location, _home));
+        _audit.Clear();
+        Assert.Contains("4512 Harborview Ln, Plano", Json(await Send(new GetMyPinsQuery())));
+        Assert.DoesNotContain(_audit.Entries, e => e.Subjects.Contains(hers));
     }
 
     [Fact]

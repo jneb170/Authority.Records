@@ -286,13 +286,16 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
             Comments = comments,
             Address = address,
         });
+        var names = AllPlaceNames;
+        placeNames ??= WithFirstName(commonPlaceName, _placeNames.Where(n => n.SortOrder > 0).OrderBy(n => n.SortOrder).Select(n => n.Name));
+        // One that the caller was not shown stays behind the one they give, so this save can add a name.
+        if (placeNames.Count > LocationPlaceName.MaxPerLocation)
+            throw new DomainException("location.place-name", LocationRules.TooManyNames);
         if (MovesTo(next))
             ClearVerification();
         Apply(next);
 
-        var names = AllPlaceNames;
-        SetPlaceNames(placeNames ?? WithFirstName(
-            commonPlaceName, _placeNames.Where(n => n.SortOrder > 0).OrderBy(n => n.SortOrder).Select(n => n.Name)));
+        SetPlaceNames(placeNames);
         if (!names.SequenceEqual(AllPlaceNames))
             MarkContentChanged();
 

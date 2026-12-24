@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Modules.Records.Application.Locations;
 using Modules.Records.Application.Search.Sources;
 using Modules.Records.Domain.Common;
 
@@ -57,27 +58,49 @@ internal static partial class AddressLines
     /// The address may hold words somebody typed about the place, which can name a person: a part of it is not plainly a street,
     /// a unit, the city or what follows the city (<see cref="PlainStretches"/>).
     /// </summary>
-    public static bool MayHoldTypedText(string? address) => PlainStretches(address).Count < Split(address).Parts.Count;
+    public static bool MayHoldTypedText(string? address) => Parts(address).Any(p => p.IsTyped);
 
     /// <summary>
-    /// The address may hold a name of the place: typed text (<see cref="MayHoldTypedText"/>), or a street that need not be the address's own,
-    /// since a place can be named as a street is ("Rhea Place, 12 Oak St").
+    /// The address may hold a name of the place: typed text (<see cref="MayHoldTypedText"/>), or a street or a city that need not be the
+    /// address's own, since a place can be named as either is ("Rhea Place, 12 Oak St", "12 Oak St, Rhea Farm").
     /// </summary>
-    public static bool MayHoldAPlaceName(string? address) =>
-        MayHoldTypedText(address) || Parts(address).Where(p => p.IsStreet).ToList() is { Count: > 1 } or [{ HasHouseNumber: false }];
+    /// <param name="city">The city recorded for the place; without it any part taken for one may be a name.</param>
+    public static bool MayHoldAPlaceName(string? address, string? city)
+    {
+        var parts = Parts(address);
+        return parts.Any(p => p.IsTyped || (p.IsCity && !IsCityOf(address![p.Start..p.End], city)))
+            || parts.Where(p => p.IsStreet).ToList() is { Count: > 1 } or [{ HasHouseNumber: false }];
+    }
 
     /// <summary>What stands between two commas.</summary>
     /// <param name="IsTyped">Not plainly a street, a unit, a point, the city or what follows it (<see cref="PlainStretches"/>).</param>
     /// <param name="IsStreet">Reads as a street and nothing more. So does a home called "Rhea Place" or a city called "High Point".</param>
     /// <param name="HasHouseNumber">It begins with a house's number.</param>
-    public sealed record Part(int Start, int End, bool IsTyped, bool IsStreet, bool HasHouseNumber);
+    /// <param name="IsCity">Taken for the city by where it stands alone. So is a home called "Rhea Farm" behind its street.</param>
+    public sealed record Part(int Start, int End, bool IsTyped, bool IsStreet, bool HasHouseNumber, bool IsCity);
 
     /// <summary>The parts of the address in order.</summary>
     public static IReadOnlyList<Part> Parts(string? address)
     {
-        var plain = PlainStretches(address);
-        return Split(address).Parts
-            .Select(p => new Part(p.Start, p.End, !plain.Contains((p.Start, p.End)), IsPlainlyStreet(p.Text), HouseNumber().IsMatch(p.Text))).ToList();
+        var (parts, end) = Split(address);
+        return parts.Select((part, i) =>
+        {
+            // "TX 78701" is no Texas highway behind a city.
+            var isStreet = i < end && IsPlainlyStreet(part.Text);
+            var isPlain = isStreet || i >= end || Unit().IsMatch(part.Text) || GeoCoordinates.TryRead(part.Text, out _, out _);
+            var isCity = !isPlain && i > 0 && i == end - 1 && IsCityLike(part.Text)
+                && (end < parts.Count || EndsInZipCode(part.Text)
+                    || (!HasAnd(part.Text) && parts.Take(i).All(p => Unit().IsMatch(p.Text) || IsPlainlyStreet(p.Text) || !(SaysHowItLies(p.Text) || NamesAnOwner(p.Text)))));
+            return new Part(part.Start, part.End, IsTyped: !isPlain && !isCity, isStreet, HouseNumber().IsMatch(part.Text), isCity);
+        }).ToList();
+    }
+
+    /// <summary>The part of an address is this city, with or without the state and the ZIP code behind it ("Plano", "Plano TX 75074").</summary>
+    public static bool IsCityOf(string part, string? city)
+    {
+        var (written, name) = (LocationMatchKeyBuilder.Words(WithoutZipCodeAndCountry(part)), LocationMatchKeyBuilder.Words(city));
+        return name.Count > 0 && written.Take(name.Count).SequenceEqual(name)
+            && (written.Count == name.Count || IsRegion(string.Join(' ', written.Skip(name.Count))));
     }
 
     /// <summary>
@@ -86,17 +109,8 @@ internal static partial class AddressLines
     /// behind parts none of which describes ("behind the barn", "Rhea's shop"), since behind one that does it can be more of the
     /// description. A street this does not know costs its own words, and its city only where that is told by neither.
     /// </summary>
-    public static IReadOnlyList<(int Start, int End)> PlainStretches(string? address)
-    {
-        var (parts, end) = Split(address);
-        var plain = new List<(int, int)>();
-        for (var i = 0; i < parts.Count; i++)
-            if (i >= end || Unit().IsMatch(parts[i].Text) || GeoCoordinates.TryRead(parts[i].Text, out _, out _) || IsPlainlyStreet(parts[i].Text)
-                || (i > 0 && i == end - 1 && IsCityLike(parts[i].Text) && (end < parts.Count || EndsInZipCode(parts[i].Text)
-                    || (!HasAnd(parts[i].Text) && parts.Take(i).All(p => Unit().IsMatch(p.Text) || IsPlainlyStreet(p.Text) || !(SaysHowItLies(p.Text) || NamesAnOwner(p.Text)))))))
-                plain.Add((parts[i].Start, parts[i].End));
-        return plain;
-    }
+    public static IReadOnlyList<(int Start, int End)> PlainStretches(string? address) =>
+        Parts(address).Where(p => !p.IsTyped).Select(p => (p.Start, p.End)).ToList();
 
     /// <summary>What <see cref="Locations.LocationAddressFormatter.StreetAndCity"/> gives.</summary>
     public static (string Street, string City) StreetAndCity(string? address)

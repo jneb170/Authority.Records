@@ -61,9 +61,10 @@ public sealed class SearchLocationsHandler
             .ThenBy(l => l.StreetAddress)
             .Take(100)
             .ToListAsync(cancellationToken);
-        screen.Shown(results.Select(l => l.Id));
 
-        return await LocationAddressFormatter.ToDtosAsync(
+        var items = await LocationAddressFormatter.ToDtosAsync(
             _dbContext, _currentUser, _tenantProvider.GetJurisdictionId(), results, cancellationToken, screen.People);
+        screen.Shown(results.Select(l => l.Id));
+        return items;
     }
 }

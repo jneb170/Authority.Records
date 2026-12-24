@@ -59,7 +59,7 @@ internal sealed partial class ScreenPseudonyms
             names = await ForNameSearchAsync(db, user, cancellationToken);
         }
         if (names.ListsNoName)
-            return PlaceWords.NoneShown;
+            return PlaceWords.NoneShown(typed);
 
         var ids = typed.Select(p => p.Id).Distinct().ToList();
         var hidden = await PeopleAtAsync(db, names.LeftOut, ids, cancellationToken);
@@ -127,8 +127,9 @@ internal sealed partial class ScreenPseudonyms
     public static async Task<Func<Guid, string?, string?>> ForCopiedAddressesAsync(
         IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(Guid NameId, string? Address)> copies, CancellationToken cancellationToken)
     {
-        var typed = copies.Where(c => AddressLines.MayHoldAPlaceName(c.Address)).ToList();
-        if (typed.Count == 0)
+        // Of a copy's city nothing is recorded, so most addresses ask: where nobody is protected, one read answers.
+        var typed = copies.Where(c => AddressLines.MayHoldAPlaceName(c.Address, city: null)).ToList();
+        if (typed.Count == 0 || (db.Access.AgencyId != Guid.Empty && !await InForce(db).AnyAsync(cancellationToken)))
             return (_, address) => address;
         // Read to decide: whether the caller can open the person's record or their place's changes nothing about whose home it is.
         var nameIds = typed.Select(c => c.NameId).Distinct().ToList();
@@ -357,7 +358,8 @@ internal sealed partial class ScreenPseudonyms
         /// </summary>
         public bool AreIn(string? text)
         {
-            var words = LocationMatchKeyBuilder.Words(text);
+            // A match key joins what a full stop stands between ("N.W."); here it can also part two sentences ("Dog in yard.Garcia lives here").
+            var words = LocationMatchKeyBuilder.Words(text?.Replace('.', ' '));
             var run = string.Concat(words);
             var (starts, ends) = (new HashSet<int>(), new HashSet<int>());
             var at = 0;
@@ -458,13 +460,14 @@ internal sealed class PlaceNameScreen
     }
 
     /// <summary>
-    /// The locations a response shows. Where one is named for a protected person, what a holder typed can be that name, so the
-    /// request's audit row keeps it only as its token, as a name search's does (<see cref="AuditScope.WithholdTypedCriteria"/>).
+    /// The locations a response shows, once their words are as the caller is shown them. Where one is named for a protected person, or any of its
+    /// words named one (<see cref="AuditScope.ProtectedShown"/>), what a holder typed can be that name, so the request's audit row keeps it only
+    /// as its token, as a name search's does (<see cref="AuditScope.WithholdTypedCriteria"/>).
     /// </summary>
     public void Shown(IEnumerable<Guid> locationIds)
     {
-        if (_shownToHolder.Count > 0 && locationIds.Any(_shownToHolder.Contains))
-            AuditScope.Current?.WithholdTypedCriteria();
+        if (AuditScope.Current is { } scope && (scope.ProtectedShown.Count > 0 || locationIds.Any(_shownToHolder.Contains)))
+            scope.WithholdTypedCriteria();
     }
 
     /// <summary>The same for a search that shows what is at the places found and not the places.</summary>

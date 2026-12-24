@@ -78,10 +78,10 @@ public sealed class GetLocationsPageHandler : IRequestHandler<GetLocationsPageQu
 
         var (rows, totalCount, page) = await Sort(query, request, screen.Order(_dbContext))
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
-        screen.Shown(rows.Select(l => l.Id));
 
         // Fill StreetLine (street type and directions) the same way as the other location queries (#135).
         var items = await LocationAddressFormatter.ToDtosAsync(_dbContext, _currentUser, jurisdictionId, rows, cancellationToken, screen.People);
+        screen.Shown(rows.Select(l => l.Id));
         return new PagedResult<LocationDto>(items, totalCount, page, request.PageSize);
     }
 

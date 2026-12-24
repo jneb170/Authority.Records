@@ -32,7 +32,7 @@ internal readonly record struct PlaceTyped(
 
     /// <summary>False for a plain address, which needs no look at who is protected there.</summary>
     public bool MayNameSomebody => HasOtherNames || HasUnreadPoint || !string.IsNullOrWhiteSpace(FirstName) || !string.IsNullOrWhiteSpace(Description)
-        || !string.IsNullOrWhiteSpace(Comments) || AddressLines.MayHoldAPlaceName(Address);
+        || !string.IsNullOrWhiteSpace(Comments) || AddressLines.MayHoldAPlaceName(Address, City);
 }
 
 /// <summary>
@@ -53,7 +53,8 @@ internal sealed partial class PlaceWords
     public static readonly PlaceWords AsRecorded = new(new Dictionary<Guid, Place>(), showsNone: false);
 
     /// <summary>Nothing of what was typed: the caller works in no agency, whose pseudonyms decide.</summary>
-    public static readonly PlaceWords NoneShown = new(new Dictionary<Guid, Place>(), showsNone: true);
+    public static PlaceWords NoneShown(IEnumerable<PlaceTyped> places) => new(
+        places.DistinctBy(p => p.Id).ToDictionary(p => p.Id, p => new Place([], [], [], p.Street, p.City)), showsNone: true);
 
     private readonly IReadOnlyDictionary<Guid, Place> _places;
     private readonly bool _showsNone;
@@ -125,14 +126,13 @@ internal sealed partial class PlaceWords
     /// <summary>The address as shown, and the hidden names it began with ("Rhea's place, ").</summary>
     private (string? Shown, string LeftOut) AddressShown(Guid id, string? address)
     {
-        if (string.IsNullOrWhiteSpace(address) || (!_showsNone && !_places.ContainsKey(id)))
+        if (string.IsNullOrWhiteSpace(address) || !_places.TryGetValue(id, out var place))
             return (address, "");
-        var place = _places.GetValueOrDefault(id);
         var typed = TypedIn(address, place);
-        if (place is not null && !typed.Any(t => place.Hides(address[t.Start..t.End])))
+        if (!_showsNone && !typed.Any(t => place.Hides(address[t.Start..t.End])))
             return (address, "");
 
-        var hiddenNames = place?.Names.Where(place.Hides).Select(KeyOf).ToHashSet() ?? [];
+        var hiddenNames = place.Names.Where(place.Hides).Select(KeyOf).ToHashSet();
         var shown = new StringBuilder();
         int start = 0, at = 0;
         foreach (var part in typed)
@@ -144,7 +144,7 @@ internal sealed partial class PlaceWords
                 start = at = next < 0 ? address.Length : next + 1;
                 continue;
             }
-            shown.Append(address, at, part.Start - at).Append(place is null ? PseudonymText.Withheld : Without(text, place));
+            shown.Append(address, at, part.Start - at).Append(_showsNone ? PseudonymText.Withheld : Without(text, place));
             at = part.End;
         }
         var result = shown.Append(address, at, address.Length - at).ToString().Trim();
@@ -155,26 +155,26 @@ internal sealed partial class PlaceWords
     private static string KeyOf(string? text) => string.Join(' ', LocationMatchKeyBuilder.Words(text));
 
     /// <summary>
-    /// The parts of a one-line address that can name somebody: what was typed, and each part that reads as a street and is not the place's own,
-    /// since a home can be called "Rhea Place" as well as "Rhea's place". The place's own street and city are always shown.
+    /// The parts of a one-line address that can name somebody: what was typed, and each part that reads as a street or a city and is not the place's
+    /// own, since a home can be called "Rhea Place" or "Rhea Farm" as well as "Rhea's place". The place's own street and city are always shown.
     /// </summary>
-    /// <param name="place">Null for a caller who is shown nothing that was typed: then a street before one with a house number is a name.</param>
-    private static List<AddressLines.Part> TypedIn(string address, Place? place)
+    private static List<AddressLines.Part> TypedIn(string address, Place place)
     {
         var parts = AddressLines.Parts(address);
         string KeyAt(AddressLines.Part part) => KeyOf(address[part.Start..part.End]);
 
-        var streetKey = LocationMatchKeyBuilder.Street(null, place?.Street, null, null);
+        var streetKey = LocationMatchKeyBuilder.Street(null, place.Street, null, null);
         bool IsOnIt(AddressLines.Part part) => part.IsStreet && streetKey is not null
             && $" {LocationMatchKeyBuilder.Street(null, address[part.Start..part.End], null, null)} ".Contains($" {streetKey} ", StringComparison.Ordinal);
         var street = parts.FirstOrDefault(p => p.HasHouseNumber && IsOnIt(p)) ?? parts.LastOrDefault(IsOnIt)
             ?? parts.FirstOrDefault(p => p.IsStreet && p.HasHouseNumber);
-        var city = KeyOf(place?.City) is { Length: > 0 } cityKey ? parts.LastOrDefault(p => p != street && KeyAt(p) == cityKey) : null;
+        var city = parts.LastOrDefault(p => p != street && AddressLines.IsCityOf(address[p.Start..p.End], place.City));
 
-        // With no street of its own to tell it from, a part is a name only where the place has that name.
-        var names = place?.Names.SelectMany(name => name.Split(',')).Select(KeyOf).ToHashSet() ?? [];
-        return parts.Where(p => p != street && p != city
-            && (p.IsTyped || (p.IsStreet && (place is null ? p.Start < street?.Start : street is not null || names.Contains(KeyAt(p)))))).ToList();
+        // With no street or city of its own to tell it from, a part is a name only where the place has that name.
+        var names = place.Names.SelectMany(name => name.Split(',')).Select(KeyOf).ToHashSet();
+        return parts.Where(p => p != street && p != city && (p.IsTyped
+            || (p.IsStreet && (street is not null || names.Contains(KeyAt(p))))
+            || (p.IsCity && (!string.IsNullOrWhiteSpace(place.City) || names.Contains(KeyAt(p)))))).ToList();
     }
 
     /// <summary>The location as this caller is shown it.</summary>
@@ -263,10 +263,11 @@ internal sealed partial class PlaceWords
         public string? Address(string? sent)
         {
             var (shown, leftOut) = words.AddressShown(location.Id, location.Address);
-            // Only names of the place were left out, before it: a changed address begins with them again.
+            // Only names of the place were left out, before it: a changed address begins with them again, once where a guess at them was sent too.
             if (leftOut.Length > 0 && location.Address![leftOut.Length..].Trim() == (shown ?? "") && !ScreenPseudonyms.IsSentBack(shown, sent))
                 return string.IsNullOrWhiteSpace(sent) ? sent
-                    : $"{leftOut.Trim().TrimEnd(',')}, {sent.Trim()}" is { Length: <= LocationFieldRules.TextMaxLength } whole ? whole
+                    : string.Join(", ", new[] { leftOut, sent[words.AddressShown(location.Id, sent).LeftOut.Length..] }.Select(p => p.Trim().TrimEnd(','))
+                        .Where(p => p.Length > 0)) is { Length: <= LocationFieldRules.TextMaxLength } whole ? whole
                     : AsSent(sent, nameof(LocationContent.Address));
             return Text(location.Address, shown, sent, nameof(LocationContent.Address));
         }
@@ -383,7 +384,7 @@ internal sealed partial class PlaceWords
     /// <summary>How many words of a text are read together as one name ("de la Cruz Garcia").</summary>
     private const int LongestName = 4;
 
-    /// <summary>A word, with what is written inside it: "O'Neil", "Garcia-Lopez".</summary>
-    [GeneratedRegex(@"[\p{L}\p{M}\p{N}]+(?:['\u2019.\-][\p{L}\p{M}\p{N}]+)*")]
+    /// <summary>A word, with what is written inside it: "O'Neil", "Garcia-Lopez". Not a full stop, which can part two sentences.</summary>
+    [GeneratedRegex(@"[\p{L}\p{M}\p{N}]+(?:['\u2019\-][\p{L}\p{M}\p{N}]+)*")]
     private static partial Regex Word();
 }
