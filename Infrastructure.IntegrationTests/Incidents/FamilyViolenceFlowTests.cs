@@ -379,13 +379,6 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
         Assert.Empty(read.Points);
         Assert.DoesNotContain(IncidentReportRequirements.FamilyViolence, (await Send(new GetIncidentReadinessQuery(incidentId))).Missing);
 
-        // Nor of an arrest kept from the reader by a court order.
-        ActWith(null);
-        await HoldForCourtOrderAsync(AuditSubjects.Arrest, arrestId);
-        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
-        Assert.False((await ReadAsync(incidentId)).Signaled);
-        Assert.DoesNotContain(IncidentReportRequirements.FamilyViolence, (await Send(new GetIncidentReadinessQuery(incidentId))).Missing);
-
         // Voided, or off the report, it says nothing of it.
         ActWith(null);
         await SetStatusAsync(RecordStatus.Voided);
@@ -413,6 +406,20 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
 
         await MarkAsync(arrestId, false);
         Assert.False((await ReadAsync(incidentId)).Signaled);
+    }
+
+    [Fact]
+    public async Task An_arrest_that_a_court_order_keeps_from_the_reader_is_no_sign_to_them()
+    {
+        var incidentId = await ReportAsync();
+        var arrestId = await ArrestAsync(incidentId, familyViolence: true);
+        ActWith(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
+        Assert.True((await ReadAsync(incidentId)).Signaled);
+
+        await HoldForCourtOrderAsync(AuditSubjects.Arrest, arrestId);
+
+        Assert.False((await ReadAsync(incidentId)).Signaled);
+        Assert.DoesNotContain(IncidentReportRequirements.FamilyViolence, (await Send(new GetIncidentReadinessQuery(incidentId))).Missing);
     }
 
     [Fact]
