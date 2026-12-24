@@ -153,9 +153,10 @@ public sealed partial class SealedRecordTests
         await NothingToldAsync();
 
         AsCustodian();
-        Assert.Equal(1, await PairsAsync(NameDuplicateStatuses.Open));
+        var pair = Assert.Single((await Send(new GetNameDuplicateCandidatesQuery())).Items);
         await TakeOffAliasesAndDatesOfBirthAsync(person);
         await NothingToldAsync();
+        Assert.Equal("duplicate.not-found", (await Assert.ThrowsAsync<DomainException>(() => Send(new DismissNameDuplicateCommand(pair.Id)))).Code);
 
         // Nor does the scan that takes the pair off tell whoever pressed the button.
         Assert.Equal(0, (await Send(new ScanNameDuplicatesCommand(FullScan: true))).PairsClosed);

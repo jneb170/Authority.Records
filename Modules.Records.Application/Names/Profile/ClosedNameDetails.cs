@@ -29,6 +29,7 @@ internal static class ClosedNameDetails
     /// The names that have such a detail, of the jurisdiction or among <paramref name="nameIds"/>: what the duplicate queue, which is kept
     /// for the whole jurisdiction and matched on every detail, says of one of them is worked out again for the reader. A detail since taken
     /// off its name counts too: the queue keeps the pair it made, open until the next scan and closed after it, and a merge keeps its reason.
+    /// One that a merge or its undoing has moved counts on the name it is on now alone (a known limit: 3.3, "After PR 7a, the scheduled scan").
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> NamesAsync(
         IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid>? nameIds, CancellationToken cancellationToken) =>
