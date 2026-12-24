@@ -14,6 +14,7 @@ export interface ReadinessTargets {
   Description: string[];
   Narrative: string[];
   Charge: string[];
+  FamilyViolence: string[];
 }
 
 /** What each requirement code (IncidentReportRequirements) is called, as a phrase after "add". */

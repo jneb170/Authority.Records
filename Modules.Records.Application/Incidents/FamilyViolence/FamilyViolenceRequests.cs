@@ -19,7 +19,8 @@ public sealed record GetFamilyViolenceQuery(Guid IncidentId) : IRequest<FamilyVi
 /// <summary>The section. It names nobody: a victim is the report's entry for the person, whose name the report's people give to whoever may see it.</summary>
 /// <param name="Answer">Whether this is family violence, a code of <c>choices.answers</c>; null while nobody has said.</param>
 /// <param name="Signaled">The report shows signs of family violence, so the section is put to the officer: a victim's relationship to an
-/// offender, a charge that is family violence by its own statute, or the state's indicator answered yes. It can be answered without one.</param>
+/// offender, a charge that is family violence by its own statute, a charge marked as family violence on an arrest the reader may see, or the
+/// state's indicator answered yes. It can be answered without one.</param>
 /// <param name="EarlierViolence">Whether there was family violence between them before, as told or found; not a conviction.</param>
 /// <param name="OrderRequestedBy">Who asked the magistrate for an emergency protective order.</param>
 /// <param name="OrderMandatory">The section holds a fact that makes the order mandatory by the state's law: a deadly weapon, or serious
@@ -28,6 +29,7 @@ public sealed record GetFamilyViolenceQuery(Guid IncidentId) : IRequest<FamilyVi
 /// <param name="FosterHomeReportedAt">When the department that places the children was told.</param>
 /// <param name="SuspectMilitary">Whether the suspect is in the state's military forces or on active duty.</param>
 /// <param name="Victims">The victims listed, by the role they have on the report and its number.</param>
+/// <param name="People">The people of the report who can be listed as a victim, those listed among them.</param>
 /// <param name="Version">Names this section in a save; null while the incident has none.</param>
 /// <param name="TimeZoneId">The zone the times are shown in, the incident's own: send it back as the save's entry zone.</param>
 /// <param name="AsksByStateLaw">The foster home and the military are asked: the state's law asks them, or one is answered.</param>
@@ -47,6 +49,7 @@ public sealed record FamilyViolenceDto(
     bool? SuspectMilitary,
     CustodyTimeDto? MilitaryNoticeAt,
     IReadOnlyList<FamilyViolenceVictimDto> Victims,
+    IReadOnlyList<FamilyViolencePersonDto> People,
     Guid? Version,
     string TimeZoneId,
     bool AsksByStateLaw,
@@ -69,6 +72,10 @@ public sealed record FamilyViolenceVictimDto(
     string? Injury,
     bool? InjuriesPhotographed,
     string? Lethality);
+
+/// <param name="InvolvementId">The person's entry on the incident, as a victim is saved by.</param>
+/// <param name="IsVictim">Their role on the report is victim, so a section begun now starts with them.</param>
+public sealed record FamilyViolencePersonDto(Guid InvolvementId, string? RoleLabel, int SequenceNumber, bool IsVictim);
 
 /// <summary>The answers each question takes, with what a screen calls them.</summary>
 public sealed record FamilyViolenceChoicesDto(

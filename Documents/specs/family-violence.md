@@ -8,9 +8,9 @@ violence call has facts that a sergeant and the prosecutor check every time. Not
 - [x] **PR 1: the record, on the server.** The answer and the section, each victim's notice and injuries, what is still owed, the check before
       a report is submitted (off by default), the lethality setting, the incident report print, court orders, the public lists. One additive
       migration. Opus `xhigh`, 3 rounds.
-- [ ] **PR 2: the screens.** The section on the incident, the check before submit on by default for Texas, a label for each point, a demo
-      incident that has it. Before the check is on by default: whether a linked arrest whose charge an officer marked as family violence is a sign of it
-      too (D9), which today it is not, asked only of arrests the reader may see. No migration. Opus `high`, 2 rounds, one of them by an Opus `xhigh` reviewer.
+- [x] **PR 2: the screens.** The section on the incident, the check before submit on by default for Texas, a label for each point, a demo
+      incident that has it, and a linked arrest's own mark as a sign of it (D9). No migration. Opus `high`, 2 rounds, one of them by an Opus `xhigh`
+      reviewer.
 
 ## The law
 
@@ -53,12 +53,12 @@ owner may change.
 | D6 | **Who asked for the emergency order** is one of those the law lets ask: an officer, the victim, the guardian, the prosecutor, or nobody. That the order is **mandatory is worked out and never stored**: a deadly weapon, or a victim with serious bodily injury |
 | D7 | **What is still owed is pointed out, not refused**: a notice not answered, injuries not photographed, the 24-hour report (due, then past), the military notice, a lethality assessment. What follows from the answers is said beside them: the breathing felony, the mandatory order, a "no" that a relationship contradicts, and how many victims with a family relationship are not listed. Those are counted and not named, because which of the report's people it is could tie a pseudonym to a NIBRS segment |
 | D8 | **The lethality assessment is a setting, off by default** (ruled): `FamilyViolenceLethality`. High danger, not high danger, declined, not done. The score and the questions are not kept |
-| D9 | **When the section is put to the officer** ("signaled"): a victim's relationship to an offender is family, dating or household; a charge is family violence by its own statute; or the officer said so in the NIBRS section. **It prints on the agency's own incident report and is left out of public release copies** (ruled). The print has what is recorded and not what is owed, because a printed list is wrong once somebody has done it. With nothing answered and no sign of family violence it is left out whole, so a burglary report says nothing about it |
+| D9 | **When the section is put to the officer** ("signaled"): a victim's relationship to an offender is family, dating or household; a charge is family violence by its own statute; the officer said so in the NIBRS section; or a linked arrest has a charge its officer marked as family violence. The arrest's mark is a sign only to somebody who may see that arrest, and not once the arrest is voided (PR 2; a builder default, the owner was asked and has not answered). **It prints on the agency's own incident report and is left out of public release copies** (ruled). The print has what is recorded and not what is owed, because a printed list is wrong once somebody has done it. With nothing answered and no sign of family violence it is left out whole, so a burglary report says nothing about it |
 | D10 | **It names nobody, and has no free text.** A victim is the report's own entry for the person; the read gives its id, role and number ("Victim 1"), and so does the print, whose persons table keeps the pseudonym rule by itself. So the pseudonym rules hold on the screen, the print, the search (there is nothing to find) and the audit log, which says that the victims, their notice or the "answers" changed: a finer name, or one of its own for the first question, would say that the answer is not "no" |
 | D11 | **It is part of what the report says**: saved with `incident.write` under the lock, inside an amendment on an approved report, and frozen while a report waits for review. It is saved whole, with its own version. It is a record of its own, not columns of the incident, because every list would load it |
 | D12 | **A victim the reader may not see is left out of everything they get**, as from the report's people: the read, what is owed, the count of those not listed and the check before submit, which then asks for a victim although one is recorded. A save that names such a person is refused with the words for one who is not on the report. Their save leaves that victim as recorded and is never refused for one, not even for a "no" that does not go with what is recorded, because the refusal would say that there is somebody. Whoever may see the victim then sees both, and has to settle it with their own save |
 | D13 | **"No" keeps only the notice**, because the law owes it on any call that *may* involve family violence, whatever the officer then finds |
-| D14 | **Required before submit** (ruled): `IncidentRequiredFields` takes "FamilyViolence". Where it is asked, a report that shows signs of family violence needs the answer, and one answered Yes or Possible needs its victims and each one's notice. **On by default for Texas once the screens exist** (PR 2); until then an agency can choose it and none has it |
+| D14 | **Required before submit** (ruled): `IncidentRequiredFields` takes "FamilyViolence". Where it is asked, a report that shows signs of family violence needs the answer, and one answered Yes or Possible needs its victims and each one's notice. **On by default for Texas** since PR 2, and off elsewhere, where an agency can choose it. An agency that saved its own list of required fields keeps that list. Closing asks the same, so a Texas report opened before the default needs its section before it closes |
 | D15 | **The public lists keep more back.** The media blotter reduces a report answered Yes **or Possible**, in every state; and in Texas one answered No that a relationship contradicts, unless the officer's own NIBRS answer settles it. The agency's figures count by the answer: Yes and No, in every state, on a report with a crime against a person or a robbery, and the reports' own words for how family violence is counted say so |
 | D16 | **Court orders.** The section goes with its report, and a victim's row with their entry on it. When an offender is taken out of a report that stays, the earlier violence, who asked for the emergency order (an arrest comes before one), the suspect's military service and its notice are emptied, because nothing there says whose they are; the rest is the victim's or the place's and stays, the foster home with it, which names nobody. The section gets a new version, so one read before the order cannot be saved over it. Where a mistaken identity order puts somebody else in a victim's place on the report, the section does not follow, and that victim is entered in it again |
 
@@ -101,3 +101,28 @@ The court order return package leaves it out where it is empty.
 
 **The migration** (`IncidentFamilyViolence`) adds the column `Incidents.FamilyViolenceAnswer`, which may be empty, and the tables `IncidentFamilyViolences`
 and `IncidentFamilyViolenceVictims`. It changes no row, and the image before it runs on it: a save by that image leaves the answer alone.
+
+### PR 2: the screens
+
+**The default** comes from the state's profile (`StateProfile.RequiresFamilyViolenceSection`): `IncidentReportRequirements.DefaultFor(state)` is what
+the setting, the check, the readiness and the client's settings all read.
+
+**The arrest's mark.** `FamilyViolenceSections.ArrestMarkedAsync` asks the arrests linked to the incident that the reader may see. So of two people one may be told
+that the section is owed and the other not, as with a victim one of them may not see (D12). A "no" beside such a mark is not pointed out as a
+contradiction: the arrest's charge is its own officer's judgment.
+
+**The section** is a card on the incident screen after People (`web/src/features/incidents/FamilyViolenceSection.tsx`, its logic in `familyViolence.ts`).
+
+- Read: the points first, each with its label, whom it is about, how it stands and the law, then the answers. A report with no sign of family violence
+  has one line that says so. The read is under the incident's readiness in the query cache, so whatever moves the readiness reads it anew.
+- Entered under the report's lock, in a form of its own that saves at once, as the NIBRS entries do (D11). The first question stands alone until it is
+  answered. Yes or Possible then lists the report's victims, whom the officer can take off, and offers its other people but suspects and arrestees.
+  The read gives them (`people`, with `isVictim`), so the screen has no rule for who may be listed.
+- "No" warns that a save clears everything but the notices (D13). A person listed under a "no" with no answer about the notice is not sent.
+- "Clear the section" takes it all back, after a question.
+- What is typed and not saved holds the report's own Save and Submit and asks before the page is left. A lock that lapses keeps it on screen.
+  A section somebody else changed meanwhile is not saved over: the newest one is shown when asked for.
+- The names are the report's people's, from their own read, so a reader who may not see one gets the role and number (D10).
+
+**The demo** has one report with it (`Modules.Records.UI/Demo/DemoFamilyViolence.cs`, `CFS-26-019377`): a draft answered Yes, its breathing question answered
+yes, that owes the victim's notice and the photographs.

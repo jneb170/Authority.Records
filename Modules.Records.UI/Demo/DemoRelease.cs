@@ -367,12 +367,12 @@ internal static class DemoRelease
 
     private static DateOnly Today() => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Zone));
 
-    private static async Task<Guid> RoleAsync(AppDbContext db, Guid agencyId, string value) =>
+    internal static async Task<Guid> RoleAsync(AppDbContext db, Guid agencyId, string value) =>
         await db.PicklistItems.AsNoTracking()
             .Where(p => p.PicklistType == PicklistTypes.NameInvolvementRole && p.Value == value && p.IsActive && p.AgencyId == agencyId)
             .Select(p => p.Id).FirstAsync();
 
-    private static async Task<Guid> NameAsync(
+    internal static async Task<Guid> NameAsync(
         ISender sender, AppDbContext db, Guid jurisdictionId, Guid agencyId, string last, string first, string middle, string sex,
         DateTime dateOfBirth, string? phone)
     {

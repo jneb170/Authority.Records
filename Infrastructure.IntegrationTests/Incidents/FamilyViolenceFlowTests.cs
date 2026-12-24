@@ -1,6 +1,8 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
@@ -300,7 +302,7 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
     }
 
     [Fact]
-    public async Task An_agency_that_requires_the_section_is_told_when_it_is_owed()
+    public async Task A_texas_report_owes_the_section_when_it_shows_signs_of_family_violence()
     {
         var plain = await ReportAsync();
         var incidentId = await ReportAsync();
@@ -312,7 +314,9 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
             return (await IncidentReportReadiness.GetMissingAsync(db, await db.Incidents.SingleAsync(i => i.Id == id), default)).Contains(IncidentReportRequirements.FamilyViolence);
         }
 
-        // Not by default: nobody can fill it in on a screen until the second PR.
+        // By default, as the agency's state is Texas; an agency that wants it otherwise says so.
+        Assert.True(await OwedAsync(incidentId));
+        await SettingAsync(ConfigurationKeys.IncidentRequiredFields, "Narrative");
         Assert.False(await OwedAsync(incidentId));
         await SettingAsync(ConfigurationKeys.IncidentRequiredFields, "Narrative,FamilyViolence");
         Assert.True(await OwedAsync(incidentId));
@@ -333,5 +337,80 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
         // A report with no sign of it that says it is: owed the same.
         await SaveAsync(plain, new("Possible"));
         Assert.True(await OwedAsync(plain));
+    }
+
+    [Fact]
+    public async Task A_report_elsewhere_does_not_owe_the_section_unless_the_agency_asks_it()
+    {
+        await StateIsAsync("OK");
+        var incidentId = await ReportAsync();
+        await AssaultAsync(incidentId, "SE");
+
+        Assert.True((await ReadAsync(incidentId)).Signaled);
+        Assert.DoesNotContain(IncidentReportRequirements.FamilyViolence, (await Send(new GetIncidentReadinessQuery(incidentId))).Missing);
+    }
+
+    /// <summary>
+    /// A plain assault's statute does not say whose family it was, so the officer's mark on the arrest's charge counts as a sign, on an
+    /// arrest the reader may see alone.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_marked_as_family_violence_is_a_sign_to_whoever_may_see_the_arrest()
+    {
+        var incidentId = await ReportAsync();
+        var arrestId = await ArrestAsync(incidentId, familyViolence: null);
+        Assert.False((await ReadAsync(incidentId)).Signaled);
+        await MarkAsync(arrestId, false);
+        Assert.False((await ReadAsync(incidentId)).Signaled);
+        await MarkAsync(arrestId, true);
+
+        var read = await ReadAsync(incidentId);
+        Assert.True(read.Signaled);
+        Assert.Contains(FamilyViolencePoints.Answer, CodesOf(read));
+        Assert.Contains(IncidentReportRequirements.FamilyViolence, (await Send(new GetIncidentReadinessQuery(incidentId))).Missing);
+
+        ActWith(new HashSet<string> { Permissions.IncidentRead });
+        read = await ReadAsync(incidentId);
+        Assert.False(read.Signaled);
+        Assert.Empty(read.Points);
+        Assert.DoesNotContain(IncidentReportRequirements.FamilyViolence, (await Send(new GetIncidentReadinessQuery(incidentId))).Missing);
+
+        // Off the report, it says nothing of it.
+        ActWith(null);
+        await Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId));
+        Assert.False((await ReadAsync(incidentId)).Signaled);
+    }
+
+    [Fact]
+    public async Task The_people_who_can_be_listed_are_the_reports_but_its_suspects_and_organizations()
+    {
+        var incidentId = await ReportAsync();
+        var witness = await OnReportAsync(incidentId, "Lark", "Ines", "Witness");
+        var victim = await OnReportAsync(incidentId, "Harlow", "Wren");
+        await OnReportAsync(incidentId, "Harlow", "Reed", "Suspect");
+        await OnReportAsync(incidentId, "Corner Store", "", "Victim", NameTypes.Business);
+
+        Assert.Equal(
+            [new(victim, "Victim", 1, true), new(witness, "Witness", 1, false)],
+            (await ReadAsync(incidentId)).People);
+    }
+
+    private async Task<Guid> ArrestAsync(Guid incidentId, bool? familyViolence)
+    {
+        var nameId = await CreateNameAsync("Harlow", "Reed", new DateTime(1983, 9, 1));
+        await using var db = CreateDb();
+        var arrest = new Arrest(JurisdictionId, AgencyA, nameId, Occurred, "A26-FV01", null);
+        var charge = Charge.FromDpsList(JurisdictionId, AgencyA, "99989001", "ASSAULT CAUSES BODILY INJURY", "PC", "22.01(a)(1)",
+            OffenseLevel.ClassAMisdemeanor, 1, new DateOnly(2020, 1, 1));
+        db.AddRange(arrest, charge, new ArrestChargeLink(JurisdictionId, arrest.Id, charge.Id, UserA, 1, familyViolence: familyViolence));
+        await db.SaveChangesAsync();
+        await Send(new LinkArrestToIncidentCommand(arrest.Id, incidentId));
+        return arrest.Id;
+    }
+
+    private async Task MarkAsync(Guid arrestId, bool familyViolence)
+    {
+        await using var db = CreateDb();
+        await db.ArrestChargeLinks.Where(l => l.ArrestId == arrestId).ExecuteUpdateAsync(s => s.SetProperty(l => l.FamilyViolence, familyViolence));
     }
 }

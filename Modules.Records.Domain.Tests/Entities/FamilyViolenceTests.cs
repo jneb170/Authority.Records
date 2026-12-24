@@ -275,18 +275,19 @@ public sealed class FamilyViolenceTests
     [InlineData("ST", false, false)]
     public void A_relationship_is_a_sign_by_the_agencys_state(string relationship, bool inTexas, bool elsewhere)
     {
-        Assert.Equal(inTexas, FamilyViolenceCall.IsSignaled(Assault(relationship), [], Texas));
-        Assert.Equal(elsewhere, FamilyViolenceCall.IsSignaled(Assault(relationship), [], Oklahoma));
+        Assert.Equal(inTexas, FamilyViolenceCall.IsSignaled(Assault(relationship), [], false, Texas));
+        Assert.Equal(elsewhere, FamilyViolenceCall.IsSignaled(Assault(relationship), [], false, Oklahoma));
     }
 
     [Fact]
     public void A_charge_or_the_officers_own_indicator_is_a_sign_too()
     {
         var incident = Assault("AQ");
-        Assert.True(FamilyViolenceCall.IsSignaled(incident, [new("TX", "PC", "31.03"), new("TX", "PC", "25.07")], Texas));
-        Assert.False(FamilyViolenceCall.IsSignaled(incident, [new("TX", "PC", "31.03")], Texas));
+        Assert.True(FamilyViolenceCall.IsSignaled(incident, [new("TX", "PC", "31.03"), new("TX", "PC", "25.07")], false, Texas));
+        Assert.False(FamilyViolenceCall.IsSignaled(incident, [new("TX", "PC", "31.03")], false, Texas));
+        Assert.True(FamilyViolenceCall.IsSignaled(incident, [], arrestMarked: true, Texas));
         incident.SetTexasFamilyViolence(true, Context);
-        Assert.True(FamilyViolenceCall.IsSignaled(incident, [], Texas));
+        Assert.True(FamilyViolenceCall.IsSignaled(incident, [], false, Texas));
     }
 
     // ----- The section on its incident -----
@@ -387,12 +388,14 @@ public sealed class FamilyViolenceTests
     // ----- What a finished report needs -----
 
     [Fact]
-    public void The_section_can_be_required_and_is_not_by_default()
+    public void The_section_is_required_by_default_in_Texas_alone()
     {
         var incomplete = new IncidentReportFacts(true, true, true, 1, 1, FamilyViolenceIncomplete: true);
 
-        Assert.DoesNotContain(IncidentReportRequirements.FamilyViolence, IncidentReportRequirements.Default);
-        Assert.Empty(IncidentReportRequirements.Missing(IncidentReportRequirements.Default, incomplete));
+        Assert.Equal(
+            [IncidentReportRequirements.FamilyViolence],
+            IncidentReportRequirements.Missing(IncidentReportRequirements.DefaultFor(Texas), incomplete));
+        Assert.Empty(IncidentReportRequirements.Missing(IncidentReportRequirements.DefaultFor(Oklahoma), incomplete));
         Assert.Equal([IncidentReportRequirements.FamilyViolence], IncidentReportRequirements.Missing(IncidentReportRequirements.All, incomplete));
         Assert.Empty(IncidentReportRequirements.Missing(IncidentReportRequirements.All, incomplete with { FamilyViolenceIncomplete = false }));
     }

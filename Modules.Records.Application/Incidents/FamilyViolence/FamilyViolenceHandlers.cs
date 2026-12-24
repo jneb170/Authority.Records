@@ -38,7 +38,9 @@ public sealed class GetFamilyViolenceHandler(IApplicationDbContext db, TimeProvi
         var people = (await FamilyViolenceSections.PeopleAsync(db, incident.Id, cancellationToken)).Where(p => p.IsShown).ToDictionary(p => p.InvolvementId);
         var section = FamilyViolenceSections.On(
             stored?.Entry(incident.FamilyViolenceAnswer) ?? FamilyViolenceEntry.Empty with { Answer = incident.FamilyViolenceAnswer }, people.Keys.ToHashSet());
-        var roleIds = section.VictimList.Select(v => people[v.InvolvementId].RoleId).Distinct().ToList();
+        // Who a save takes as a victim: a person listed already, or any other the report shows as a person and not as a suspect.
+        var listable = people.Values.Where(p => p.IsPerson || section.VictimList.Any(v => v.InvolvementId == p.InvolvementId)).ToList();
+        var roleIds = listable.Select(p => p.RoleId).Distinct().ToList();
         var roles = roleIds.Count == 0 ? [] : await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(p => roleIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Label, cancellationToken);
 
@@ -61,6 +63,9 @@ public sealed class GetFamilyViolenceHandler(IApplicationDbContext db, TimeProvi
                 .Select(v => new FamilyViolenceVictimDto(
                     v.Victim.InvolvementId, roles.GetValueOrDefault(v.Person.RoleId), v.Person.SequenceNumber, Time(v.Victim.NoticeGivenAtUtc),
                     v.Victim.NoticeNotGiven, v.Victim.BreathingImpeded, v.Victim.Injury, v.Victim.InjuriesPhotographed, v.Victim.Lethality))],
+            [.. listable
+                .OrderBy(p => roles.GetValueOrDefault(p.RoleId) ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.SequenceNumber)
+                .Select(p => new FamilyViolencePersonDto(p.InvolvementId, roles.GetValueOrDefault(p.RoleId), p.SequenceNumber, p.IsVictim))],
             stored?.SectionVersion, AgencyTimeZone.IanaId(zone),
             questions.ByStateLaw || section.FosterHome is not null || section.SuspectMilitary is not null,
             questions.Lethality || section.VictimList.Any(v => v.Lethality is not null),

@@ -6,9 +6,15 @@ import type { AgencySettings } from '../../api/agency';
 import type { ApiProblem } from '../../api/problems';
 import type { components } from '../../api/schema.gen';
 import { yesNoText, yesNoValue } from '../../components/ChoiceField';
-import { resolveLocal, toLocalInput, utcInstant } from '../../time/zonedTime';
+import {
+  asksWhich,
+  happenedTwice as twice,
+  storedWhich,
+  timeIssue,
+  timeToSend,
+  type WhichTime,
+} from '../../time/enteredTime';
 import type { ArrestCustodyRecord, JuvenileCustody, SaveArrestCustody } from './api';
-import { AmbiguousChoice } from './arrestForm';
 import { toWallInput } from './wallClock';
 
 /**
@@ -100,7 +106,7 @@ export type FieldKey =
   | 'affidavitWritten'
   | 'foreignNational'
   | 'countryId';
-export type WhichTime = 'earlier' | 'later';
+export { asksWhich, type WhichTime };
 
 /** Each field's name in the read's lists and in a refusal (ArrestCustodyFields), in the order they are asked. */
 const codes: Record<FieldKey, string> = {
@@ -237,12 +243,8 @@ export const victimWithheld = (record: ArrestCustodyRecord, key: FieldKey) =>
   record.juvenile?.victimWithheldIn.includes(codes[key]) ?? false;
 
 /** Which of the two times a stored one is; undefined for a time that happened once. */
-function storedChoice(record: ArrestCustodyRecord, key: TimeKey): WhichTime | undefined {
-  const stored = recordedTime(record, key);
-  const read = stored && resolveLocal(toWallInput(stored.at), record.timeZoneId);
-  if (!read || read.kind !== 'ambiguous') return undefined;
-  return utcInstant(stored.atUtc) >= read.later.instant ? 'later' : 'earlier';
-}
+const storedChoice = (record: ArrestCustodyRecord, key: TimeKey) =>
+  storedWhich(recordedTime(record, key), record.timeZoneId);
 
 export function typedFrom(record: ArrestCustodyRecord): TypedCustody {
   const choices: TypedCustody['choices'] = {};
@@ -378,9 +380,7 @@ type Modes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'>
 export const choiceKey = (key: TimeKey) => `${key}Choice` as const;
 
 /** The times that happened twice, where the agency asks which one is meant. */
-export const happenedTwice = (typed: TypedCustody, key: TimeKey, zone: string) =>
-  resolveLocal(typed.times[key], zone)?.kind === 'ambiguous';
-export const asksWhich = (modes: Partial<Modes>) => (modes.ambiguousLocalTime ?? 'Ask') === 'Ask';
+export const happenedTwice = (typed: TypedCustody, key: TimeKey, zone: string) => twice(typed.times[key], zone);
 
 /** What can be said before anything is sent, by field. */
 export function checkCustody(
@@ -396,14 +396,11 @@ export function checkCustody(
   for (const key of timeKeys) {
     const value = typed.times[key];
     if (!asked.has(key) || !value) continue;
-    const read = resolveLocal(value, zone);
-    if (!read) errors[key] = 'Enter a date and time.';
-    else if (value === before.times[key] && typed.choices[key] === before.choices[key]) continue;
-    else if (read.kind === 'nonexistent' && (modes.nonexistentLocalTime ?? 'Reject') === 'Reject')
-      errors[key] =
-        `That time does not exist in ${zone}: the clocks went forward. Did you mean ${toLocalInput(read.shifted.instant, zone).replace('T', ' ')}?`;
-    else if (read.kind === 'ambiguous' && asksWhich(modes) && !typed.choices[key])
-      errors[choiceKey(key)] = 'Choose which of the two times you mean.';
+    // One left as it was read is sent back as it was read, whatever the clocks did.
+    if (value === before.times[key] && typed.choices[key] === before.choices[key]) continue;
+    const issue = timeIssue(value, typed.choices[key], zone, modes);
+    if (issue.time) errors[key] = issue.time;
+    if (issue.which) errors[choiceKey(key)] = issue.which;
   }
   return errors;
 }
@@ -415,14 +412,7 @@ export function toRequest(record: ArrestCustodyRecord, typed: TypedCustody, zone
   const time = (key: TimeKey): components['schemas']['CustodyTimeRequest'] | null => {
     const value = typed.times[key];
     if (!asked.has(key) || !value) return null;
-    const stored = recordedTime(record, key);
-    if (stored && value === toWallInput(stored.at) && typed.choices[key] === storedChoice(record, key))
-      return { at: stored.at, choice: null };
-    const which = resolveLocal(value, zone)?.kind === 'ambiguous' ? typed.choices[key] : undefined;
-    return {
-      at: `${value}:00`,
-      choice: which ? (which === 'later' ? AmbiguousChoice.standard : AmbiguousChoice.daylight) : null,
-    };
+    return timeToSend(value, typed.choices[key], recordedTime(record, key), zone);
   };
   return {
     expectedVersion: record.version ?? null,
