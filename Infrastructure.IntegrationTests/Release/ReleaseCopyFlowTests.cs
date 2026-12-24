@@ -854,6 +854,88 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>
+    /// A home with a street, or where two streets cross, is found by its point too, in a text and as the incident's location. Text in its
+    /// place that nobody could read as a point is not looked for.
+    /// </summary>
+    [Theory]
+    [InlineData(LocationKinds.Address, "30.2672, -97.7431", "30.2672, -97.7431", true)]
+    [InlineData(LocationKinds.Address, "30.2672, -97.7431", "30.26720 -97.74310", true)]
+    [InlineData(LocationKinds.Intersection, "30.2672, -97.7431", "30.2672, -97.7431", true)]
+    [InlineData(LocationKinds.Address, "Old mill past the bend", "the old mill past the bend", false)]
+    [InlineData(LocationKinds.Intersection, "Old mill past the bend", "the old mill past the bend", false)]
+    public async Task A_protected_persons_home_with_a_street_is_found_by_its_point(string kind, string recorded, string written, bool found)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await PlaceAsync(kind == LocationKinds.Address
+            ? new LocationContent { StreetNumber = "901", StreetAddress = "Larkspur Ln", City = "Austin", Coordinates = "30.2672, -97.7431" }
+            : new LocationContent { Kind = kind, StreetAddress = "Larkspur", CrossStreetName = "Marigold", City = "Austin", Coordinates = "30.2672, -97.7431" });
+        await using (var db = CreateDb())
+        {
+            if (!found)
+                await db.Locations.Where(l => l.Id == home).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, recorded)
+                    .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
+            db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            await db.SaveChangesAsync();
+        }
+        await SetIncidentLocationAsync(report.IncidentId,
+            await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2672, -97.7431" }));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", $"The drone hovered at {written} for an hour."));
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        Assert.Equal(found ? [written] : [], WithheldIn(Assert.Single(Of(copy, "narrative."))));
+        Assert.Equal((found ? ReleaseProtection.Withheld : ReleaseProtection.NeedsLocationConfirmation).ToString(), Element(copy, "incident.location").Protection);
+    }
+
+    private static IReadOnlyList<string> WithheldIn(ReleaseCopyElementDto element) =>
+        element.MandatorySpans.Select(s => element.Value!.Substring(s.Start, s.Length)).ToList();
+
+    /// <summary>
+    /// A word of a protected person's compound name says who they are by itself ("Ms. Garcia" of Garcia Lopez), so it is withheld as the
+    /// internal prints replace it: in any case, also where it is an ordinary word, as a name of one word is. A particle ("de la", "Santa")
+    /// and a word of three letters are not.
+    /// </summary>
+    [Theory]
+    [InlineData("Garcia Lopez", "Juniper", "Ms. Garcia called. LOPEZ's bike, or lopez-garcia's, was gone.", "Garcia|LOPEZ|lopez|garcia")]
+    [InlineData("Garcia Lopez-Quill", "Juniper", "Quill left with the Lopez family for Garciaville.", "Quill|Lopez")]
+    [InlineData("De La Cruz", "Juniper", "Cruz met him at the Plaza de la Raza.", "Cruz")]
+    [InlineData("Santa Cruz", "Juniper", "He drove her to Santa Fe.", "")]
+    [InlineData("Littlewren", "Mary Ann", "Mary said that Ann saw it.", "Mary")]
+    [InlineData("White Eagle", "Juniper", "A white Ford left.", "white")]
+    public async Task A_word_of_a_protected_persons_compound_name_is_withheld_from_free_text(string last, string first, string text, string withheld)
+    {
+        var report = await ReportAsync((last, first, YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", text));
+
+        var narrative = Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."));
+
+        Assert.Equal(withheld.Split('|', StringSplitOptions.RemoveEmptyEntries), WithheldIn(narrative));
+        Assert.All(narrative.MandatorySpans, s => Assert.Equal((ReleaseReasons.TexasProtected, null), (s.ReasonCode, s.Replacement)));
+    }
+
+    /// <summary>
+    /// The screens mask a victim's name for a preparer without <c>records.pseudonym</c>, who cannot mark what they cannot read: every
+    /// character they see masked is one the copy withholds by itself, a word of a compound name among them.
+    /// </summary>
+    [Fact]
+    public async Task What_the_workbench_masks_of_a_compound_name_the_copy_withholds()
+    {
+        var report = await ReportAsync(("Pseudovictim Garcia", "Alma", Adult, "Victim"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report",
+            "Alma Pseudovictim Garcia called. Ms. Garcia said the man left on foot."));
+        var copyId = await CopyAsync(report);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsPseudonym])));
+
+        var narrative = Assert.Single(Of(await WorkbenchAsync(copyId), "narrative."));
+
+        var masked = Enumerable.Range(0, narrative.Value!.Length).Where(i => narrative.Value[i] == PseudonymText.MaskCharacter).ToList();
+        Assert.Equal("Alma Pseudovictim Garcia".Length + "Garcia".Length, masked.Count);
+        Assert.All(masked, i => Assert.Contains(narrative.MandatorySpans, s => s.Start <= i && i < s.Start + s.Length));
+        Assert.All(narrative.MandatorySpans, s => Assert.Equal("A.B.", s.Replacement));
+    }
+
+    /// <summary>
     /// Roadmap 1.12: another person's address can be words somebody typed that name the child. It is then text on the copy: the name is
     /// withheld in it, and the clerk reads the rest. A street address stays a value to include or not.
     /// </summary>
@@ -945,6 +1027,7 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     [InlineData("Littlewren", "Austin", "901 Larkspur Ln, S. Littlewren, TX 75201", null)]
     [InlineData("Littlewren", "Sam", "901 S Littlewren, Austin, TX 78701", null)]
     [InlineData("Garcia Littlewren", "Austin", "4521 Larkspur Littlewren, Dallas, TX 75201", null)]
+    [InlineData("Garcia Littlewren", "Austin", "4521 Larkspur (c/o Littlewren), Dallas, TX 75201", "Littlewren")]
     public async Task An_address_that_reads_as_a_street_is_text_when_it_has_a_protected_persons_name_in_it(string last, string first, string address, string? withheld)
     {
         var report = await ReportAsync((last, first, YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));

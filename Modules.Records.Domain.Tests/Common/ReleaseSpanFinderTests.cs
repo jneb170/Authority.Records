@@ -336,6 +336,38 @@ public sealed class ReleaseSpanFinderTests
     {
         Assert.DoesNotContain("6789", Redact("SSN 123  45  6789 on file."));
     }
+
+    /// <summary>A word processor turns a typed hyphen into a dash, and a form or a PDF pastes spaces and hyphens of its own.</summary>
+    [Theory]
+    [InlineData("123\u201345\u20136789")] // en dash
+    [InlineData("123 \u2013 45 \u2013 6789")] // as Word writes "123 - 45 - 6789"
+    [InlineData("123 - 45 - 6789")]
+    [InlineData("123\u201445\u20146789")] // em dash, from "123--45--6789"
+    [InlineData("123\u201145\u20116789")] // a hyphen that does not break
+    [InlineData("123\u201245\u20126789")] // figure dash
+    [InlineData("123\u221245\u22126789")] // minus sign
+    [InlineData("123\u00AD45\u00AD6789")] // a hyphen nobody sees
+    [InlineData("123\u00A045\u00A06789")] // a space that does not break
+    [InlineData("123-45\u20136789")]
+    public void A_social_security_number_nobody_recorded_is_found_with_any_dash_in_it(string written) =>
+        Assert.Equal("SSN [Withheld: Gov't Code 552.147] on file.", Redact($"SSN {written} on file."));
+
+    [Theory]
+    [InlineData("26\u2013000123")] // a case number
+    [InlineData("512\u2013555\u20130147")] // a telephone number
+    [InlineData("1123\u201345\u20136789")]
+    [InlineData("123\u201345\u201367890")]
+    [InlineData("123 -- 45 -- 6789")]
+    [InlineData("2024\u20132026")]
+    public void Another_number_with_a_dash_in_it_is_not_taken_for_a_social_security_number(string written) =>
+        Assert.Equal($"See {written} there.", Redact($"See {written} there."));
+
+    [Theory]
+    [InlineData("4111\u20131111\u20131111\u20131111")]
+    [InlineData("4111\u20111111\u20111111\u20111111")]
+    [InlineData("4111\u00A01111\u00A01111\u00A01111")]
+    public void A_card_number_is_found_with_any_dash_in_it(string written) =>
+        Assert.Equal("Card [Withheld: Gov't Code 552.136] used.", Redact($"Card {written} used."));
 }
 
 /// <summary>

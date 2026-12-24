@@ -56,14 +56,20 @@ public static class ReleaseSpanFinder
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
 
-    private static readonly Regex SocialSecurityPattern = new(@"(?<!\d)\d{3}[- .]{0,2}\d{2}[- .]{0,2}\d{4}(?!\d)", RegexOptions.CultureInvariant, Timeout);
+    // What stands between the digits of a number that no record has: a space, a dash or minus of any kind, a character nobody sees, or a dot.
+    // Fewer than Separator has, since only its shape says what such a number is.
+    private const string PlainSeparator = @"[\p{Zs}\p{Pd}\p{Cf}\u2212.]";
+
+    // Three between them, since "123 - 45 - 6789" is written so, and a word processor makes its hyphens dashes.
+    private static readonly Regex SocialSecurityPattern = new($@"(?<!\d)\d{{3}}{PlainSeparator}{{0,3}}\d{{2}}{PlainSeparator}{{0,3}}\d{{4}}(?!\d)",
+        RegexOptions.CultureInvariant, Timeout);
     private static readonly Regex EmailPattern = new(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}", RegexOptions.CultureInvariant, Timeout);
     // 17 characters without I, O or Q, run together or with hyphens, also right behind "VIN"; some barcodes put an I before them.
     // NormalizeVin and the check digit decide.
     private static readonly Regex VinPattern = new(@"(?<=(?<![A-Za-z0-9])(?:VIN)?)I?[A-HJ-NPR-Z0-9](?:[\p{Pd}\p{Cf}]?[A-HJ-NPR-Z0-9]){16}(?![A-Za-z0-9])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
-    // A run of digits with up to two spaces, hyphens or dots between them; card numbers are looked for inside it (CardSpans).
-    private static readonly Regex DigitRun = new(@"(?<!\d)\d(?:[ .\-]{0,2}\d)*(?!\d)", RegexOptions.CultureInvariant, Timeout);
+    // A run of digits with up to two spaces, dashes or dots between them; card numbers are looked for inside it (CardSpans).
+    private static readonly Regex DigitRun = new($@"(?<!\d)\d(?:{PlainSeparator}{{0,2}}\d)*(?!\d)", RegexOptions.CultureInvariant, Timeout);
 
     /// <param name="identifiers">
     /// Recorded licence, state ID and social security numbers of anyone on the record, and the plates and VINs of its vehicles, each with

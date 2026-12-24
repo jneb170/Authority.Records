@@ -605,11 +605,8 @@ internal sealed class ReleaseProtections
     /// </summary>
     public List<ProtectedTerm> WholeNames { get; } = [];
 
-    /// <summary>Each protected person's surname, first name and middle name.</summary>
+    /// <summary>Each protected person's surname, first name and middle name, and the words of those that are compound ("Garcia" of "Garcia Lopez").</summary>
     public List<ProtectedTerm> NameWords { get; } = [];
-
-    // The words of those that are compound ("Garcia" of "Garcia Lopez").
-    private readonly List<ProtectedTerm> _wordsWithinNames = [];
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];
     public string? Refusal { get; private set; }
@@ -618,7 +615,7 @@ internal sealed class ReleaseProtections
 
     /// <summary>The text has a protected person's surname, first name or middle name in it, or a word of one that is compound.</summary>
     public bool HoldsAName(string? text) => text is { Length: > 0 } && ReleaseSpanFinder.FoldApostrophes(text) is var folded
-        && NameWords.Concat(_wordsWithinNames).Distinct().SelectMany(ReleaseSpanFinder.TermPatterns).Any(pattern => pattern.IsMatch(folded));
+        && NameWords.Distinct().SelectMany(ReleaseSpanFinder.TermPatterns).Any(pattern => pattern.IsMatch(folded));
 
     /// <summary>The text has a number in it that a copy withholds: a recorded one of anybody or any vehicle on the record, or a VIN.</summary>
     public bool HoldsANumber(string? text) => text is { Length: > 0 } && ReleaseSpanFinder.HoldsNumber(text, Identifiers);
@@ -1059,7 +1056,7 @@ internal sealed class ReleaseProtections
                 _ => new((ReleaseProtection.NeedsAgeConfirmation, key + ".child",
                     "This person's age at the time is unknown: confirm they were not a child."), null),
             };
-            result.AddPersonTerms(x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym, under);
+            result.AddPersonTerms(x.Snapshot?.NameType, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym, under);
             result.AddPhone(x.Snapshot?.Phone, under);
             if (x.Snapshot?.Address is { Length: > 0 } address)
                 ProtectAddress(address, under);
@@ -1067,7 +1064,7 @@ internal sealed class ReleaseProtections
         foreach (var x in onRecords.Where(x => guardOf.GetValueOrDefault(Person(x.NameId)) != Guard.None))
         {
             var (pseudonym, under) = Terms(Person(x.NameId));
-            result.AddPersonTerms(x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym, under);
+            result.AddPersonTerms(x.Snapshot?.NameType, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym, under);
             result.AddPhone(x.Snapshot?.Phone, under);
             if (x.Snapshot?.Address is { Length: > 0 } address)
                 ProtectAddress(address, under);
@@ -1075,9 +1072,9 @@ internal sealed class ReleaseProtections
         foreach (var (recordId, nameId) in arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, c.DefendantNameId))).Where(r => held.Contains(r.Id)))
         {
             if ((arrestSnapshots.GetValueOrDefault(recordId) ?? citationSnapshots.GetValueOrDefault(recordId)) is { } snapshot)
-                result.AddPersonTerms(snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, null);
+                result.AddPersonTerms(snapshot.NameType, snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, null);
             if (NameOf(nameId) is { } name)
-                result.AddPersonTerms(name.LastOrBusinessName, name.FirstName, name.MiddleName, null);
+                result.AddPersonTerms(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName, null);
         }
         foreach (var (nameId, snapshot) in arrests.Where(a => a.NameId is not null).Select(a => (a.NameId!.Value, arrestSnapshots.GetValueOrDefault(a.Id)))
                      .Concat(citations.Where(c => c.DefendantNameId is not null).Select(c => (c.DefendantNameId!.Value, citationSnapshots.GetValueOrDefault(c.Id)))))
@@ -1085,7 +1082,7 @@ internal sealed class ReleaseProtections
             if (snapshot is null || guardOf.GetValueOrDefault(Person(nameId)) == Guard.None)
                 continue;
             var (pseudonym, under) = Terms(Person(nameId));
-            result.AddPersonTerms(snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, pseudonym, under);
+            result.AddPersonTerms(snapshot.NameType, snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, pseudonym, under);
             foreach (var phone in snapshot.Phones)
                 result.AddPhone(phone, under);
             ProtectAddresses(snapshot, under);
@@ -1095,7 +1092,7 @@ internal sealed class ReleaseProtections
                      .Concat(citations.Where(c => c.DefendantNameId is null && nondisclosedRecords.Contains(c.Id)).Select(c => citationSnapshots.GetValueOrDefault(c.Id)))
                      .OfType<ReleaseDecideReads.SnapshotFacts>())
         {
-            result.AddPersonTerms(snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, null, nondisclosure);
+            result.AddPersonTerms(snapshot.NameType, snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, null, nondisclosure);
             result.AddBirth(snapshot.DateOfBirth, nondisclosure);
             foreach (var phone in snapshot.Phones)
                 result.AddPhone(phone, nondisclosure);
@@ -1111,9 +1108,9 @@ internal sealed class ReleaseProtections
                 result.AddBirth(birth, under);
             if (names.GetValueOrDefault(person) is not { } name)
                 continue;
-            result.AddPersonTerms(name.LastOrBusinessName, name.FirstName, name.MiddleName, pseudonym, under);
+            result.AddPersonTerms(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName, pseudonym, under);
             foreach (var alias in name.Aliases)
-                result.AddPersonTerms(alias.Last, alias.First, alias.Middle, pseudonym, under);
+                result.AddPersonTerms(name.NameType, alias.Last, alias.First, alias.Middle, pseudonym, under);
             foreach (var phone in name.Phones)
                 result.AddPhone(phone, under);
             foreach (var location in name.AddressLocationIds)
@@ -1351,13 +1348,19 @@ internal sealed class ReleaseProtections
         return Age.Unknown;
     }
 
-    private void AddPersonTerms(string? last, string? first, string? middle, string? pseudonym, string? under = null)
+    /// <summary>
+    /// The name whole, each part of it, and each word of a compound part that <see cref="Printing.PrintPseudonyms.WordsWithin"/> gives. Those
+    /// are the words the internal prints and screens replace, in any case though one can be an ordinary word ("White"): who may not see the
+    /// victim's name is shown them masked, and could not mark what the copy left.
+    /// </summary>
+    /// <param name="nameType">A business is only its whole name: "house" is no part of who "Harbor House" is.</param>
+    private void AddPersonTerms(string? nameType, string? last, string? first, string? middle, string? pseudonym, string? under = null)
     {
-        var words = TermsOf([last, first, middle], pseudonym, under).ToList();
+        string?[] parts = [last, first, middle];
+        var words = TermsOf(nameType == NameTypes.Business ? parts : parts.Concat(parts.SelectMany(Printing.PrintPseudonyms.WordsWithin)), pseudonym, under).ToList();
         var whole = TermsOf([Full(first, middle, last), Full(first, null, last)], pseudonym, under).ToList();
         Terms.AddRange(words.Concat(whole));
         NameWords.AddRange(words);
-        _wordsWithinNames.AddRange(TermsOf(new[] { last, first, middle }.SelectMany(Printing.PrintPseudonyms.WordsWithin), pseudonym, under));
         // Surname first too ("Ventana Marisol"): in any other text its two words are found by themselves.
         WholeNames.AddRange(whole.Concat(TermsOf([Full(last, first, middle), Full(last, null, first)], pseudonym, under)));
     }
@@ -1682,7 +1685,7 @@ internal static class ReleaseDecideReads
 
     /// <summary>
     /// How each location is written, for finding it in text and comparing it with another: its street line, or an intersection's
-    /// streets, and the names, description or coordinates of a place that is known by those (roadmap 1.12). A location can have
+    /// streets, its coordinates, and the names or description of a place that is known by those (roadmap 1.12). A location can have
     /// several.
     /// </summary>
     public static async Task<IReadOnlyList<(Guid Id, string StreetLine)>> StreetLinesAsync(
@@ -1715,9 +1718,9 @@ internal static class ReleaseDecideReads
                 string?[] point = [l.Coordinates, l is { Latitude: { } latitude, Longitude: { } longitude } ? GeoCoordinates.Text(latitude, longitude) : null];
                 IEnumerable<string?> lines = l.Kind switch
                 {
-                    LocationKinds.Address => [street, written],
+                    LocationKinds.Address => [street, written, .. point.Where(IsPoint)],
                     // Its one-line address, which the server writes, has the street types that the names alone lack.
-                    LocationKinds.Intersection => [street, l.Address?.Split(',')[0]],
+                    LocationKinds.Intersection => [street, l.Address?.Split(',')[0], .. point.Where(IsPoint)],
                     LocationKinds.NamedPlace => [street, written, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City), .. point.Where(IsPoint)],
                     LocationKinds.DescribedPlace =>
                         [street, written, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City), .. point.Where(IsPoint)],
