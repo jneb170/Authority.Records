@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { signInAsVisitor, watchForErrors, openPart } from './helpers';
 
 // A 1x1 PNG: the server reads the kind from these bytes, never from the name or the declared type.
 const png = Buffer.from(
@@ -19,7 +19,7 @@ test('a file is added, previewed, downloaded whole, removed with a reason and re
   await page.getByRole('button', { name: /Create report/ }).click();
   await expect(page.getByText('You are editing')).toBeVisible();
 
-  const section = page.getByRole('region', { name: 'Attachments' });
+  const section = await openPart(page, 'Attachments');
   await expect(section.getByText('No files attached to this report.')).toBeVisible();
 
   await section.getByRole('button', { name: 'Add a file' }).click();
@@ -96,8 +96,9 @@ test('a file the agency does not take is refused before it is sent, and one whos
   await page.getByRole('button', { name: /Create report/ }).click();
   await expect(page.getByText('You are editing')).toBeVisible();
 
+  // From the card of what is not on the report, which opens the part at its dialog.
+  await page.getByRole('region', { name: 'Not on this report' }).getByRole('button', { name: 'Add a file' }).click();
   const section = page.getByRole('region', { name: 'Attachments' });
-  await section.getByRole('button', { name: 'Add a file' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add a file to this report' });
   const input = dialog.locator('input[type="file"]');
 

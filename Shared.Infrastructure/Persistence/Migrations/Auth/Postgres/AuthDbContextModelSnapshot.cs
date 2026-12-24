@@ -856,6 +856,25 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                     b.ToTable("RoleAssignments", "auth");
                 });
 
+            modelBuilder.Entity("Shared.Infrastructure.Identity.UserAgencyAttributes", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Affiliation")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("UserId", "AgencyId");
+
+                    b.ToTable("UserAgencyAttributes", "auth");
+                });
+
             modelBuilder.Entity("Shared.Infrastructure.Identity.UserSession", b =>
                 {
                     b.Property<string>("Id")

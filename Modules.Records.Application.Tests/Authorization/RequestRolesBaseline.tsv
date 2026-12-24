@@ -646,6 +646,7 @@ Modules.Records.Application.Users.Commands.CreateUserAccount.CreateUserAccountCo
 Modules.Records.Application.Users.Commands.DeleteUserAccount.DeleteUserAccountCommand	Admin	administration
 Modules.Records.Application.Users.Commands.ResetUserAuthenticator.ResetUserAuthenticatorCommand	Admin	administration
 Modules.Records.Application.Users.Commands.ResetUserPassword.ResetUserPasswordCommand	Admin	administration
+Modules.Records.Application.Users.Commands.SetUserAffiliation.SetUserAffiliationCommand	Admin	administration
 Modules.Records.Application.Users.Commands.UnlockUserAccount.UnlockUserAccountCommand	Admin	administration
 Modules.Records.Application.Users.Commands.UpdateUserAccount.UpdateUserAccountCommand	Admin	administration
 Modules.Records.Application.Users.Queries.GetManageableUsers.GetManageableUsersQuery	Admin	administration

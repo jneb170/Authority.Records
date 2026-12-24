@@ -148,7 +148,13 @@ public sealed class DemoVisitorAccountsTests : IDisposable
         ApplicationUser old, recent;
 
         using (var scope = _host.Provider.CreateScope())
+        {
             old = (await Accounts(scope).CreateVisitorAsync(template))!;
+            // As while the demo is off, when a visitor's account is one like any other (1.3R PR 5c).
+            var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            db.UserAgencyAttributes.Add(UserAgencyAttributes.Create(old.Id, _agencyId, UserAffiliation.Agency));
+            await db.SaveChangesAsync();
+        }
 
         _time.Advance(TimeSpan.FromDays(10));
         using (var scope = _host.Provider.CreateScope())
@@ -166,6 +172,7 @@ public sealed class DemoVisitorAccountsTests : IDisposable
 
             var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
             Assert.False(await db.UserAgencies.AnyAsync(ua => ua.UserId == old.Id));
+            Assert.False(await db.UserAgencyAttributes.AnyAsync(a => a.UserId == old.Id));
         }
     }
 

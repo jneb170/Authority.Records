@@ -119,7 +119,7 @@ public sealed partial class AddedFieldRequestTests
         // Buttons, regions and the headings of lists.
         "Add a person", "Add an assisting officer from the agency", "Add property to the report", "Add to report", "Approve", "Approve and reopen",
         "Approve my report", "Arrests", "Ask to reopen", "Automatic", "Breadcrumb", "Citations", "Copied", "Decline request", "Drug lines", "Filter incidents",
-        "Incident details", "Incident pages", "Incidents", "Name the transporting officer from the agency", "New incident", "NIBRS administrative segment",
+        "Incident details", "Incident pages", "Incidents", "Name the transporting officer from the agency", "Narratives", "New incident", "NIBRS administrative segment",
         "NIBRS offenders", "NIBRS offenses", "NIBRS victims", "Reopen request actions", "Report status actions", "Return to author", "Review actions", "Save",
         "Save facts", "Submit for review", "Withdraw request", "Withdraw submission", "Recovered vehicles", "Stolen vehicles",
         // The list's filters, and what the record says of itself.

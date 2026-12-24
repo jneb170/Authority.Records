@@ -67,7 +67,8 @@ public static class UserApiEndpoints
                 + "its incident), module-switched-off, module-limited-to-units (its module, or one it needs, is limited to units the "
                 + "user is not in today; throughUnits names the units that cover them when they are), not-started (only a role given to them "
                 + "from a later day holds it: laterRoles), or refused (the agency's roles or modules changed during the read). units are "
-                + "their assignments today; jurisdictionPowers the jurisdiction-level permissions their own roles give them. Needs "
+                + "their assignments today; jurisdictionPowers the jurisdiction-level permissions their own roles give them; affiliation "
+                + "whether they are agency personnel (Agency or NonAgency, null while nobody has said), which gives no access. Needs "
                 + "admin.roles. 404 for a user who is not one of this agency's users (as GET /users/directory lists them: home agency "
                 + "or member, of this agency's jurisdiction).");
 

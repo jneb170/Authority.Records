@@ -160,3 +160,30 @@ test('a list shows every column within the screen, as a table on the desktop and
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   noErrors();
 });
+
+test('a finished report says who, what, when and where on the first screen of a laptop (roadmap 4.13)', async ({
+  page,
+  viewport,
+}) => {
+  test.skip(viewport?.width !== 1366, 'measured at the laptop profile, 1366 by 768');
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // The seeded burglary: approved, with an arrest, and its victim a business that only the NIBRS part has.
+  await page.goto('/app/incidents/by-number/10000');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('26-004512');
+  const cells = page.locator('[data-record-summary]');
+  await expect(cells).toContainText('Walgreens');
+  await expect(cells).toContainText('Arrested: Carter, Marcus James');
+  await expect(cells.locator('[aria-busy]')).toHaveCount(0);
+  // The approval, which comes with a read of its own, has nothing left to do, so it stands below them.
+  const approval = page.getByRole('heading', { name: /^Supervisor review: Approved/ });
+  await expect(approval).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  const box = await cells.boundingBox();
+  const bar = await page.locator('#main-actions').boundingBox();
+  const below = await approval.boundingBox();
+  if (!box || !bar || !below) throw new Error('the cells, the bar and the approval are on the page');
+  expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+  expect(below.y).toBeGreaterThanOrEqual(box.y + box.height);
+  noErrors();
+});

@@ -191,19 +191,19 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         var r = await WithoutTextArrestAsync();
         await Send(new SaveNameAliasCommand(r.NameId, null, null, "Wexcombe", "Mo", null));
         const string text = "Quillfeather, also Mo Wexcombe, born 04/12/1990, met Benedek Bystander at bystander@example.org. QUILLFEATHER left "
-            + "and wrote from marlowe.quillfeather@example.org.";
+            + "and wrote from marlowe.quillfeather@example.org. 12/01/26Marlowe2 ran.";
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", text));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
         var content = Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content");
-        Assert.Equal(["Quillfeather", "Mo Wexcombe", "04/12/1990", "QUILLFEATHER", "marlowe.quillfeather@example.org"], Marked(content));
+        Assert.Equal(["Quillfeather", "Mo Wexcombe", "04/12/1990", "QUILLFEATHER", "marlowe.quillfeather@example.org", "Marlowe"], Marked(content));
         Assert.Empty(Marked(Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Title")));
 
         // A mark on a number or another name says that it is this person's: a clerk who may not read name records is shown what the order itself
         // says of them, and no more.
         ActWith(Clerk.Where(p => p != Permissions.NameRead).ToHashSet());
         content = Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content");
-        Assert.Equal(["Quillfeather", "QUILLFEATHER", "marlowe.quillfeather@example.org"], Marked(content).Except(["04/12/1990"]));
+        Assert.Equal(["Quillfeather", "QUILLFEATHER", "marlowe.quillfeather@example.org", "Marlowe"], Marked(content).Except(["04/12/1990"]));
     }
 
     /// <summary>A run of 17 characters that passes a VIN's check digit is nobody's, unless the person's name is in it.</summary>

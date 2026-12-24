@@ -26,6 +26,8 @@ public static class AccountActions
     public const string ClaimChanged = "ClaimChanged";
     public const string AuthenticatorChanged = "AuthenticatorChanged";
     public const string AgencyMembershipChanged = "AgencyMembershipChanged";
+    /// <summary>Somebody marked an agency's own personnel or not, or no longer (roadmap 1.3R, R27).</summary>
+    public const string AffiliationChanged = "AffiliationChanged";
     public const string AgencyChanged = "AgencyChanged";
     public const string JurisdictionChanged = "JurisdictionChanged";
     public const string InstallationNoticeChanged = "InstallationNoticeChanged";
@@ -59,7 +61,8 @@ public static class AccountActions
 /// after the change, so a membership removed in the same save still tells the agency it left. An account that is Super
 /// before and after belongs to no agency and is written once with neither, as its sign-ins are. A row about an agency
 /// goes to that agency, a row about a jurisdiction to each of its agencies, and a row about a role definition, or about
-/// anything with no agency, once with neither. A role given for dates (roadmap 1.3R PR 5b) goes to the agency it is given in alone.
+/// anything with no agency, once with neither. A role given for dates (roadmap 1.3R PR 5b) goes to the agency it is given in alone, as
+/// does what an agency says of a person (PR 5c).
 /// </para>
 /// </remarks>
 internal sealed class AccountChangeReader(
@@ -133,6 +136,7 @@ internal sealed class AccountChangeReader(
         {
             ApplicationUserAgency m => (Guid?)m.AgencyId,
             RoleAssignment a => a.AgencyId,
+            UserAgencyAttributes a => a.AgencyId,
             _ => null,
         }).OfType<Guid>(), cancellationToken);
 
@@ -388,6 +392,9 @@ internal sealed class AccountChangeReader(
             case RoleAssignment assignment:
                 return Describe(entry, assignment, agencies);
 
+            case UserAgencyAttributes attributes:
+                return Describe(entry, attributes, agencies);
+
             case Agency agency:
                 return await DescribeRecordAsync(entry, AccountActions.AgencyChanged, $"Agency {Text(agency.Code)}",
                     AuditSubject.ById(AuditSubjects.Agency, agency.Id), TargetKind.Agency, agency.Id.ToString(), cancellationToken);
@@ -452,6 +459,32 @@ internal sealed class AccountChangeReader(
                 ("Confirmed", assignment.Note?.Confirmed),
             ]),
             AlsoTell: [assignment.AgencyId]);
+    }
+
+    /// <summary>
+    /// Somebody marked agency or non-agency personnel, or no longer marked (roadmap 1.3R, R27), with what they were marked before. For
+    /// that agency only: what it says of its people is not another's to read.
+    /// </summary>
+    private Change? Describe(EntityEntry entry, UserAgencyAttributes attributes, IReadOnlyDictionary<Guid, (string Code, Guid JurisdictionId)> agencies)
+    {
+        static string Words(UserAffiliation affiliation) => affiliation == UserAffiliation.Agency ? "agency personnel" : "non-agency personnel";
+
+        var code = agencies.TryGetValue(attributes.AgencyId, out var agency) ? Text(agency.Code) : attributes.AgencyId.ToString();
+        UserAffiliation? from = entry.State == EntityState.Added
+            ? null
+            : (UserAffiliation)entry.Property(nameof(UserAgencyAttributes.Affiliation)).OriginalValue!;
+        UserAffiliation? to = entry.State == EntityState.Deleted ? null : attributes.Affiliation;
+        if (from == to)
+            return null;
+        var was = from is { } before ? $" (was {Words(before)})" : "";
+        return new Change(AccountActions.AffiliationChanged,
+            to is { } now
+                ? $"Marked as {Words(now)} in agency {code}{was}."
+                : $"No longer marked as agency or non-agency personnel in agency {code}{was}.",
+            [UserSubject(attributes.UserId), AuditSubject.ById(AuditSubjects.Agency, attributes.AgencyId)],
+            TargetKind.None, null,
+            Serialize([("AgencyId", attributes.AgencyId), ("From", from), ("To", to)]),
+            AlsoTell: [attributes.AgencyId]);
     }
 
     /// <summary>An agency, a jurisdiction or a role definition: created, deleted, or which of its columns changed.</summary>

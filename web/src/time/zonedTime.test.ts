@@ -1,4 +1,11 @@
-import { formatClockTime, formatInstant, resolveLocal, toLocalInput, toOffsetIso } from './zonedTime';
+import {
+  formatClockTime,
+  formatInstant,
+  formatInstantRange,
+  resolveLocal,
+  toLocalInput,
+  toOffsetIso,
+} from './zonedTime';
 
 const chicago = 'America/Chicago';
 
@@ -51,5 +58,24 @@ describe('formatClockTime', () => {
     const instant = Date.UTC(2026, 10, 26, 19, 40);
     expect(formatClockTime(instant, chicago, '24h')).toBe('13:40 CST');
     expect(formatClockTime(instant, chicago, '12h')).toMatch(/^01:40\s?PM CST$/);
+  });
+});
+
+describe('formatInstantRange', () => {
+  const range = (from: string, to: string, clock = '24h') =>
+    formatInstantRange(Date.parse(from), Date.parse(to), chicago, clock);
+
+  it('says once what both ends share', () => {
+    expect(range('2026-12-18T10:30:00Z', '2026-12-18T13:10:00Z')).toBe('Dec 18, 2026, 04:30 to 07:10 CST');
+    expect(range('2026-12-24T04:00:00Z', '2026-12-24T13:00:00Z')).toBe('Dec 23, 22:00 to Dec 24, 2026, 07:00 CST');
+    expect(range('2027-01-01T04:00:00Z', '2027-01-01T07:00:00Z')).toBe('Dec 31, 2026, 22:00 to Jan 1, 2027, 01:00 CST');
+    expect(range('2026-12-18T17:30:00Z', '2026-12-18T19:10:00Z', '12h')).toMatch(
+      /^Dec 18, 2026, 11:30\sAM to 01:10\sPM CST$/,
+    );
+  });
+
+  it('names the zone twice when the clocks change between them', () => {
+    // 1 November 2026: 01:30 CDT, then 01:30 CST an hour later.
+    expect(range('2026-11-01T06:30:00Z', '2026-11-01T07:30:00Z')).toBe('Nov 1, 2026, 01:30 CDT to 01:30 CST');
   });
 });
