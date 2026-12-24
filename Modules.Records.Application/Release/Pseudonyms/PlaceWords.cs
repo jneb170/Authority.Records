@@ -10,7 +10,6 @@ using Modules.Records.Application.Locations;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Search.Sources;
 using Modules.Records.Domain.Common;
-using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Release.Pseudonyms;
@@ -275,7 +274,7 @@ internal sealed partial class PlaceWords
     /// </summary>
     internal sealed class Save(PlaceWords words, Location location)
     {
-        private readonly TextsSent _texts = new();
+        private readonly TextsSent _texts = new(PseudonymScreens.TextWithheldCode);
         private bool _tooManyNames;
         private readonly IReadOnlyList<string> _namesShown = words.NamesShown(location.Id, location.AllPlaceNames);
 
@@ -364,13 +363,17 @@ internal sealed partial class PlaceWords
         public void EnsureNoneRefused()
         {
             if (_tooManyNames)
-                throw new DomainException("location.place-name", LocationRules.TooManyNames);
+                throw new HiddenPlaceNamesException();
             _texts.EnsureNoneRefused();
         }
     }
 
     /// <summary>What to store of the texts a caller sends back after some of them were shown without a protected person's name.</summary>
-    internal sealed class TextsSent
+    /// <param name="withheldCode">
+    /// The code a refusal's audit row keeps where a text was changed that hides something: a location's alone, whose row the log leaves out for a reader who
+    /// may not know that it does (<see cref="PseudonymScreens.TextWithheldCode"/>). An arrest's or a citation's is listed, and would say it of the address copied there.
+    /// </param>
+    internal sealed class TextsSent(string? withheldCode = null)
     {
         private readonly List<ValidationFailure> _refused = [];
 
@@ -387,7 +390,7 @@ internal sealed partial class PlaceWords
             if (string.Equals(stored, shown, StringComparison.Ordinal))
                 return AsSent(sent, field);
             if (!ScreenPseudonyms.IsSentBack(shown, sent))
-                _refused.Add(new ValidationFailure(field, PseudonymScreens.TextWithheldMessage));
+                _refused.Add(new ValidationFailure(field, PseudonymScreens.TextWithheldMessage) { ErrorCode = withheldCode });
             return stored;
         }
 

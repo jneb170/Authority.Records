@@ -353,7 +353,7 @@ public sealed class LocationDuplicateFlowTests : MasterIndexHarness
         var fillers = Enumerable.Range(1, LocationPlaceName.MaxPerLocation - 2).Select(i => $"Unit {i} of the row").Prepend("The blue house").ToList();
         foreach (var guess in new[] { "Quellinger residence", "Bystanderson residence" })
         {
-            var full = await Assert.ThrowsAsync<DomainException>(() => Send(Save([.. fillers, guess]) with { CheckMatches = false }));
+            var full = await Assert.ThrowsAnyAsync<DomainException>(() => Send(Save([.. fillers, guess]) with { CheckMatches = false }));
             Assert.Equal(("location.place-name", LocationRules.TooManyNames), (full.Code, full.Message));
         }
         // The names as they were shown are no change.

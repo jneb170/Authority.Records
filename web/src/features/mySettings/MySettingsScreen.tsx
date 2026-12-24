@@ -10,6 +10,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { DisplaySection } from './DisplaySection';
 import { ListsSection } from './ListsSection';
 import { ShortcutsSection } from './ShortcutsSection';
+import { SignInSection } from './SignInSection';
 import { StartingScreenSection } from './StartingScreenSection';
 import { TemplatesSection } from './TemplatesSection';
 import styles from './mySettings.module.css';
@@ -24,25 +25,28 @@ export function MySettingsScreen() {
   return (
     <>
       <PageHeader title="My settings" meta="Yours alone, and the same in every agency you work in" />
-      {data ? (
-        <div className={styles.sections}>
-          {!data.canSave && (
-            <StatusMessage kind="info" title="Settings can&rsquo;t be saved here">
-              This demo account is shared by several visitors, so it keeps no settings of its own. A theme or density
-              you choose in the menu stays on this device.
-            </StatusMessage>
-          )}
-          <DisplaySection mine={data} />
-          <StartingScreenSection mine={data} />
-          <ListsSection mine={data} />
-          <ShortcutsSection mine={data} />
-          <TemplatesSection />
-        </div>
-      ) : error ? (
-        <ProblemMessage error={error} action="Could not load your settings" />
-      ) : (
-        <p role="status">Loading your settings…</p>
-      )}
+      <div className={styles.sections}>
+        <SignInSection />
+        {data ? (
+          <>
+            {!data.canSave && (
+              <StatusMessage kind="info" title="Settings can&rsquo;t be saved here">
+                This demo account is shared by several visitors, so it keeps no settings of its own. A theme or density
+                you choose in the menu stays on this device.
+              </StatusMessage>
+            )}
+            <DisplaySection mine={data} />
+            <StartingScreenSection mine={data} />
+            <ListsSection mine={data} />
+            <ShortcutsSection mine={data} />
+            <TemplatesSection />
+          </>
+        ) : error ? (
+          <ProblemMessage error={error} action="Could not load your settings" />
+        ) : (
+          <p role="status">Loading your settings…</p>
+        )}
+      </div>
     </>
   );
 }
