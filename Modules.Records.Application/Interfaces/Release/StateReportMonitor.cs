@@ -49,7 +49,7 @@ public sealed record StateReportStandingDto(
 /// the first <see cref="GetStateReportsHandler.MostListed"/>.
 /// </param>
 /// <param name="MoreUnfinished">How many more there are.</param>
-/// <param name="LastSent">The one that was last recorded as sent and not withdrawn; it can be among the unfinished ones too.</param>
+/// <param name="LastSent">The one that was sent last, by the day recorded, and not withdrawn; it can be among the unfinished ones too.</param>
 /// <param name="PastDueMonths">The months (YYYY-MM) whose due day has passed with no report recorded as sent, the newest first.</param>
 public sealed record StateReportsDto(
     IReadOnlyList<StateReportStandingDto> Unfinished, int MoreUnfinished, StateReportStandingDto? LastSent, IReadOnlyList<string> PastDueMonths);
@@ -79,7 +79,7 @@ public sealed class GetStateReportsHandler(IApplicationDbContext db, ITenantProv
         var listed = count == 0 ? [] : await unfinished.OrderBy(s => s.Status == NibrsSubmissionStatus.Sent ? 1 : 0).ThenByDescending(s => s.Sequence).Take(MostListed).Select(StateReportReading.Row).ToListAsync(cancellationToken);
         var lastSent = await StateReportReading.Of(db, agencyId)
             .Where(s => s.Status == NibrsSubmissionStatus.Sent || s.Status == NibrsSubmissionStatus.Closed)
-            .OrderByDescending(s => s.SentAtUtc).ThenByDescending(s => s.Sequence)
+            .OrderByDescending(s => s.SentOn).ThenByDescending(s => s.SentAtUtc).ThenByDescending(s => s.Sequence)
             .Select(StateReportReading.Row).FirstOrDefaultAsync(cancellationToken);
 
         var settings = await NibrsSubmissionSettings.ReadAsync(db, agencyId, cancellationToken);

@@ -36,7 +36,7 @@ public sealed record InterfaceLedgerStateReportDto(string Name, DateOnly? SentOn
 /// <summary>A submission as it is read for a line or for the monitor: no item of it, and none of what the state wrote.</summary>
 internal sealed record StateReportRow(
     Guid Id, int Year, int Month, int Sequence, NibrsSubmissionStatus Status, string? FailureReason, DateTime? FileDownloadedAtUtc, DateOnly? SentOn, DateTime? SentAtUtc,
-    int Responses, bool HasFile, int New, int Changed, int Deleted, int Held, int Accepted, int Rejected, int NoAnswer)
+    int Responses, bool HasFile, bool IsZeroReport, int New, int Changed, int Deleted, int Held, int Accepted, int Rejected, int NoAnswer)
 {
     public string Name => string.Create(CultureInfo.InvariantCulture, $"{new DateOnly(Year, Month, 1):MMMM yyyy}, submission {Sequence}");
 
@@ -60,9 +60,6 @@ internal sealed record StateReportRow(
 
     /// <summary>What it holds, for a reader who may be told (<see cref="StateReportReading.MayBeToldHowMany"/>).</summary>
     public StateReportCountsDto Counts => new(New, Changed, Deleted, Held, NoAnswer, Rejected, IsZeroReport);
-
-    /// <summary>Everything written has an outcome or waits for one; what is neither new, a replacement nor a deletion is the zero report, whether or not one was asked for.</summary>
-    private bool IsZeroReport => Accepted + Rejected + NoAnswer > New + Changed + Deleted;
 }
 
 /// <summary>Reads the agency's submissions for the ledger and the monitor.</summary>
@@ -73,9 +70,10 @@ internal static class StateReportReading
     /// <summary>Who a submission is told of in numbers: whoever its own pages tell them (<c>nibrs.report</c>, held at any scope, as those pages ask).</summary>
     public static bool MayBeToldHowMany(ICurrentUserContext user) => user.HasPermission(Permissions.NibrsReport);
 
+    // The zero report is looked for among what was written: one that was asked for is not written where something was to report after all.
     public static readonly Expression<Func<NibrsSubmission, StateReportRow>> Row = s => new StateReportRow(
         s.Id, s.ReportingYear, s.ReportingMonth, s.Sequence, s.Status, s.FailureReason, s.FileDownloadedAtUtc, s.SentOn, s.SentAtUtc, s.ResponseCount, s.FileSha256 != null,
-        s.NewReportCount, s.ReplacementCount, s.DeleteCount, s.HeldCount, s.AcceptedCount + s.AcceptedWithWarningsCount, s.RejectedCount, s.PendingCount);
+        s.Items.Any(i => i.Action == NibrsSubmissionAction.ZeroReport), s.NewReportCount, s.ReplacementCount, s.DeleteCount, s.HeldCount, s.AcceptedCount + s.AcceptedWithWarningsCount, s.RejectedCount, s.PendingCount);
 
     /// <summary>The agency's submissions.</summary>
     public static IQueryable<NibrsSubmission> Of(IApplicationDbContext db, Guid agencyId) => db.NibrsSubmissions.AsNoTracking().Where(s => s.AgencyId == agencyId);

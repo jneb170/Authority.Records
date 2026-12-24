@@ -268,11 +268,11 @@ export function LedgerScreen({ search }: { search: LedgerSearch }) {
                 />
                 <p className={styles.note}>
                   {onlyStateReports
-                    ? 'A person sends these to the state and records that they did. When is the time of that record; From and To go by the day they were sent on.'
+                    ? 'A person sends these to the state and records that they did. When is the time of that record, and From and To go by the day they were sent on; for one that nobody has recorded, both are when its file was taken out.'
                     : 'A hatched line was held back: it was not sent.'}
                   {!onlyStateReports &&
                     list.data.items.some((l) => l.stateReport) &&
-                    ' For a monthly report to the state, When is the time it was recorded; From and To go by the day it was sent on.'}
+                    ' For a monthly report to the state, When is the time it was recorded as sent, and From and To go by the day it was sent on; for one that nobody has recorded, both are when its file was taken out.'}
                 </p>
               </>
             )}

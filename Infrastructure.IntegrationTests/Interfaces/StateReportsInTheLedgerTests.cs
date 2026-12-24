@@ -140,13 +140,40 @@ public sealed class StateReportsInTheLedgerTests : InterfaceDeliveryHarness
         Assert.Equal(StateReportStep.AwaitingState, Assert.Single((await Send(new GetStateReportsQuery())).Unfinished).Step);
     }
 
-    /// <summary>A month with nothing to report can still ask the state to delete a report of another month: both are said.</summary>
+    /// <summary>A month with nothing to report can still ask the state to delete a report of another month: both are said, also before it is sent and once it is withdrawn.</summary>
     [Fact]
     public async Task One_that_says_there_was_nothing_to_report_says_so_beside_what_it_deletes()
     {
         await StateReportAsync(1, SentOn(Today), also: NothingToReport());
+        await StateReportAsync(2, s =>
+        {
+            SentOn(Today)(s);
+            s.Withdraw(UserA, Now);
+        }, also: NothingToReport());
+        await StateReportAsync(3, s => s.RecordFileDownloaded(Now), also: NothingToReport());
         AsRecordsSupervisor();
-        Assert.Equal(new StateReportCountsDto(0, 0, 1, 1, 2, 0, IsZeroReport: true), Assert.Single((await LedgerAsync()).Items).StateReport!.Reports);
+
+        var held = (await LedgerAsync()).Items.ToDictionary(i => i.StateReport!.Name[^1], i => i.StateReport!.Reports);
+        Assert.Equal(new StateReportCountsDto(0, 0, 1, 1, 2, 0, IsZeroReport: true), held['1']);
+        Assert.Equal(new StateReportCountsDto(0, 0, 1, 1, 0, 0, IsZeroReport: true), held['2']);
+        Assert.Equal(new StateReportCountsDto(0, 0, 1, 1, 0, 0, IsZeroReport: true), held['3']);
+    }
+
+    /// <summary>A person can record late what they sent before another one: the day it went decides which was the last.</summary>
+    [Fact]
+    public async Task The_last_one_sent_goes_by_the_day_it_went()
+    {
+        var october = await StateReportAsync(1, month: 10);
+        Time.Advance(TimeSpan.FromDays(1));
+        var last = await StateReportAsync(2, s => s.RecordSent(Today.AddDays(1), Today.AddDays(1), null, UserA, Now));
+        Time.Advance(TimeSpan.FromHours(1));
+        await using (var db = CreateDb())
+        {
+            (await db.NibrsSubmissions.FindAsync(october))!.RecordSent(Today, Today.AddDays(1), null, UserA, Now);
+            await db.SaveChangesAsync();
+        }
+        AsAuditor();
+        Assert.Equal(last, (await Send(new GetStateReportsQuery())).LastSent!.Id);
     }
 
     /// <summary>The days asked for are those it was sent on, as recorded, though it was recorded later; one nobody recorded stands on the day its file was taken out.</summary>

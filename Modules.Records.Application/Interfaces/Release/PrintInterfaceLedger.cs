@@ -161,8 +161,8 @@ internal sealed class InterfaceLedgerDocument(
             .. lines.Any(l => l.StateReport is not null)
                 ? new ReportBlock[]
                 {
-                    new ReportNote("A monthly report to the state is sent by a person and not by a connection: its line says what was recorded of it, at the time it was "
-                        + "recorded, and the days asked for are those it was sent on. How many reports each one holds, and which, is on its own page and not on this paper."),
+                    new ReportNote("A monthly report to the state is sent by a person and not by a connection: its line says what was recorded of it. It stands at the "
+                        + "time it was recorded as sent, and the days asked for are those it was sent on; for one that nobody has recorded, both are when its file was taken out. How many reports each one holds, and which, is on its own page and not on this paper."),
                 }
                 : [],
             .. tellsOfOrders ? new ReportBlock[] { new ReportNote(TellsOfOrders) } : [],
