@@ -72,7 +72,7 @@ internal static partial class AddressLines
             || parts.Where(p => p.IsStreet).ToList() is { Count: > 1 } or [{ HasHouseNumber: false }];
     }
 
-    /// <summary>What stands between two commas.</summary>
+    /// <summary>What stands between two commas or line breaks.</summary>
     /// <param name="IsTyped">Not plainly a street, a unit, a point, the city or what follows it (<see cref="PlainStretches"/>).</param>
     /// <param name="IsStreet">Reads as a street and nothing more. So does a home called "Rhea Place" or a city called "High Point".</param>
     /// <param name="HasHouseNumber">It begins with a house's number.</param>
@@ -88,11 +88,67 @@ internal static partial class AddressLines
             // "TX 78701" is no Texas highway behind a city.
             var isStreet = i < end && IsPlainlyStreet(part.Text);
             var isPlain = isStreet || i >= end || Unit().IsMatch(part.Text) || GeoCoordinates.TryRead(part.Text, out _, out _);
+            // On a line of its own, with neither state nor ZIP code, it can as well be whose home it is.
             var isCity = !isPlain && i > 0 && i == end - 1 && IsCityLike(part.Text)
                 && (end < parts.Count || EndsInZipCode(part.Text)
-                    || (!HasAnd(part.Text) && parts.Take(i).All(p => Unit().IsMatch(p.Text) || IsPlainlyStreet(p.Text) || !(SaysHowItLies(p.Text) || NamesAnOwner(p.Text)))));
+                    || (!HasAnd(part.Text) && address!.AsSpan(parts[i - 1].End, part.Start - parts[i - 1].End).Contains(',') && parts.Take(i).All(p => Unit().IsMatch(p.Text) || IsPlainlyStreet(p.Text) || !(SaysHowItLies(p.Text) || NamesAnOwner(p.Text)))));
             return new Part(part.Start, part.End, IsTyped: !isPlain && !isCity, isStreet, HouseNumber().IsMatch(part.Text), isCity);
         }).ToList();
+    }
+
+    /// <summary>Where what follows <paramref name="part"/> begins, behind the comma or line break.</summary>
+    public static int NextStart(string address, Part part) =>
+        address.AsSpan(part.End).IndexOfAny(Separators) is >= 0 and var at ? part.End + at + 1 : address.Length;
+
+    /// <summary>
+    /// What can be a street with its house number in an address: each part that is plainly one, and in a part that says more, each number with the words behind it, a
+    /// word longer each time ("4512 Harborview", "4512 Harborview Ln" of "c/o Rhea 4512 Harborview Ln"). "Rhea 4512 Harborview Ln" reads as a street of that name.
+    /// </summary>
+    public static IEnumerable<string> StreetsWithNumber(string address)
+    {
+        foreach (var part in Parts(address))
+        {
+            var text = address[part.Start..part.End];
+            if (part is { IsStreet: true, HasHouseNumber: true })
+                yield return text;
+            else if (part.IsTyped || part.IsStreet)
+                foreach (Match number in NumberBeforeWords().Matches(text))
+                {
+                    var words = text[number.Index..].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                    // As long as a street gets (IsPlainlyOneStreet).
+                    for (var count = 2; count <= Math.Min(words.Length, 8); count++)
+                        yield return string.Join(' ', words.Take(count));
+                }
+        }
+    }
+
+    /// <summary>
+    /// The numbers and names of the address's streets, which tell one street from another: without the units, the directions, the street types and the words for a class of
+    /// road ("FM", "County Road"), which many share. A street that is called by such a word keeps it ("12 Bend Dr").
+    /// </summary>
+    public static IEnumerable<string> StreetNames(string? address) => Parts(address).Where(p => p.IsStreet)
+        .Select(p => address![p.Start..p.End]).Select(street => StreetBeforeUnit(street) ?? street)
+        .SelectMany(street => Crossing().Split(street)).SelectMany(NamesOf);
+
+    private static IEnumerable<string> NamesOf(string street)
+    {
+        var words = LocationMatchKeyBuilder.Words(street);
+        if (NumberedRoad().IsMatch(street))
+            // Its number, or its letter ("Avenue K"), which stands behind the type.
+            return words.Where((word, i) => char.IsAsciiDigit(word[0]) || (word.Length == 1 && i > 0 && words[i - 1] is "AVE" or "AV" or "AVENUE"));
+        var number = HouseNumber().IsMatch(street) ? 1 : 0;
+        var name = words.Skip(number).Where(word => AddressWords.DirectionForms(word).Count == 0 && !IsStreetType(word)).ToList();
+        if (name.Count == 0)
+            name = words.Skip(number).Take(Math.Max(1, words.Count - number - 1)).ToList();
+        return words.Take(number).Concat(name);
+    }
+
+    /// <summary>The words of a text that can tell one place from another; all of them where none can ("Trailer").</summary>
+    public static IReadOnlyList<string> TellingWords(string text)
+    {
+        var words = LocationMatchKeyBuilder.Words(text);
+        var telling = words.Where(word => !PlacingWords.Contains(word) && !CommonWords.Contains(word)).ToList();
+        return telling.Count > 0 ? telling : words;
     }
 
     /// <summary>The part of an address is this city, with or without the state and the ZIP code behind it ("Plano", "Plano TX 75074").</summary>
@@ -176,7 +232,7 @@ internal static partial class AddressLines
     /// The street of a house whose unit is written behind it with no comma ("12 Oak St" of "12 Oak St #4" or "12 Oak St 4", "Hwy 6 S" of
     /// "Hwy 6 S Apt B"); null when none is.
     /// </summary>
-    private static string? StreetBeforeUnit(string text)
+    internal static string? StreetBeforeUnit(string text)
     {
         // "100 Space Dr" ends in its street type, not in the unit "DR", and "4521 Avenue K" in its street's letter.
         if (EndsInStreetType(text) || NumberedRoad().IsMatch(text))
@@ -233,7 +289,7 @@ internal static partial class AddressLines
         text.Replace('\u2019', '\'').Split([' ', ',', '.', ';', ':', '(', ')', '/'], StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>
-    /// The text between the commas and where it stands, and how many of the parts come before the state, the ZIP code, the county
+    /// The text between the commas and line breaks and where it stands, and how many of the parts come before the state, the ZIP code, the county
     /// or the country (at least one). The two numbers of a point, and a rural route and its box, are one part.
     /// </summary>
     private static (List<(int Start, int End, string Text)> Parts, int End) Split(string? address)
@@ -242,8 +298,8 @@ internal static partial class AddressLines
         address ??= string.Empty;
         for (var start = 0; start < address.Length;)
         {
-            var comma = address.IndexOf(',', start);
-            var stop = comma < 0 ? address.Length : comma;
+            var separator = address.AsSpan(start).IndexOfAny(Separators);
+            var stop = separator < 0 ? address.Length : start + separator;
             if (address[start..stop].Trim() is { Length: > 0 } text)
             {
                 var at = address.IndexOf(text, start, StringComparison.Ordinal);
@@ -263,6 +319,9 @@ internal static partial class AddressLines
             end--;
         return (parts, end);
     }
+
+    /// <summary>An address can be typed on two lines, as it is on an envelope.</summary>
+    private const string Separators = ",\r\n";
 
     /// <summary>A ZIP code, a state (with or without its ZIP code), a county or the country.</summary>
     private static bool IsRegion(string part)
@@ -335,6 +394,10 @@ internal static partial class AddressLines
     /// <summary>"901 Larkspur Ln", "12-B Oak", but not a number alone, nor an ordinal ("2nd Floor").</summary>
     [GeneratedRegex(@"^\d+(-\d+|-?[A-Za-z])?\s+.*[A-Za-z]", RegexOptions.CultureInvariant)]
     private static partial Regex HouseNumber();
+
+    /// <summary>A number with something behind it, wherever it stands in a text.</summary>
+    [GeneratedRegex(@"(?<![\p{L}\p{N}-])\d{1,9}(-\d+|-?[A-Za-z])?\s+(?=\S*[\p{L}\p{N}])", RegexOptions.CultureInvariant)]
+    private static partial Regex NumberBeforeWords();
 
     /// <summary>
     /// "Hwy 21", "4521 County Road 12 N", "FM 1460", "Ranch Road 620 North", "I-35 Frontage Rd", "N Avenue K", "PO Box 12", "RR 2, Box 45": a

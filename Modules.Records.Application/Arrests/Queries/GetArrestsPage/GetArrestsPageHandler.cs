@@ -17,16 +17,18 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
     private readonly IAgencyTimeZoneProvider? _timeZones;
     private readonly TimeProvider _clock;
 
     public GetArrestsPageHandler(
-        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null, TimeProvider? clock = null)
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IAgencyTimeZoneProvider? timeZones = null, TimeProvider? clock = null)
     {
         _clock = clock ?? TimeProvider.System;
         _timeZones = timeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<PagedResult<ArrestDto>> Handle(GetArrestsPageQuery request, CancellationToken cancellationToken)
@@ -127,7 +129,7 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
             .Select(r => r.Arrest)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
-        var dtos = await ArrestDtoMapper.ToDtosAsync(page, _dbContext, cancellationToken);
+        var dtos = await ArrestDtoMapper.ToDtosAsync(page, _dbContext, _currentUser, cancellationToken);
         // Post-MVP item 1, PR 2: the list's Officer column (the arresting officer).
         var officers = await OfficersOfRecordReader.ForArrestsAsync(_dbContext, dtos.Select(a => a.Id).ToList(), cancellationToken);
         dtos = [.. dtos.Select(a => officers.TryGetValue(a.Id, out var named) ? a with { Officers = named } : a)];

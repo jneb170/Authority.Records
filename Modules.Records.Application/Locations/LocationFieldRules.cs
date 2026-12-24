@@ -21,7 +21,7 @@ internal static class LocationFieldRules
     /// the recorded text can have room for the name and not for the mark. It comes back as it was shown and is kept
     /// (<see cref="PlaceWords.Save"/>), which refuses one that is too long all the same.
     /// </summary>
-    private static int LengthSent(string? text) => text?.Replace(PseudonymText.Withheld, "", StringComparison.Ordinal).Length ?? 0;
+    internal static int LengthSent(string? text) => text?.Replace(PseudonymText.Withheld, "", StringComparison.Ordinal).Length ?? 0;
 
     /// <summary>No value longer than its column.</summary>
     /// <param name="isSave">A location is saved, whose texts were shown before: <see cref="LengthSent"/>.</param>

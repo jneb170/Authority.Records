@@ -41,6 +41,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -465,6 +466,43 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
         ActAs(UserA, AgencyA);
         ActWith(Clerk);
         await Send(new PrintCourtOrderReturnPackageCommand(orderId));
+    }
+
+    /// <summary>Roadmap 1.12: the court gets the whole record, so a place is named as recorded, even after somebody whom another report protects and whoever prints it.</summary>
+    [Fact]
+    public async Task A_place_called_after_somebody_protected_on_another_report_is_printed_as_recorded()
+    {
+        var r = await ArrestAsync();
+        var home = new LocationFactory().Create(JurisdictionId, new LocationContent
+        {
+            Kind = LocationKinds.Address, StreetNumber = "4512", StreetAddress = "Harborview", City = "Plano", PlaceNames = ["Zephyrine residence"],
+            Address = "Zephyrine residence, 4512 Harborview, Plano",
+        });
+        var farm = new LocationFactory().Create(JurisdictionId, new LocationContent { Kind = LocationKinds.NamedPlace, City = "Allen", PlaceNames = ["Zephyrine farm"] });
+        var victim = await CreateNameAsync("Zephyrine", "Alma", new DateTime(1985, 6, 1));
+        await using (var db = CreateDb())
+        {
+            db.Locations.AddRange(home, farm);
+            await db.SaveChangesAsync();
+            await db.Names.Where(n => n.Id == victim || n.Id == r.NameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.PrimaryLocationId, home.Id));
+            await db.Names.Where(n => n.Id == victim).ExecuteUpdateAsync(s => s.SetProperty(n => n.SecondaryLocationId, farm.Id));
+            await db.Arrests.Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.LocationId, farm.Id));
+            await db.ArrestReadModels.Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.LocationId, farm.Id));
+            await db.ArrestNameSnapshots.Where(a => a.ArrestId == r.ArrestId).ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.PrimaryLocationId, home.Id).SetProperty(a => a.PrimaryLocationAddress, home.Address));
+        }
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var citation = await CitationAsync(r.NameId, "CT-26-CO1", r.IncidentNumber);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citation));
+        ActWith(Clerk.Where(p => p != Permissions.RecordsPseudonym).ToHashSet());
+
+        var package = await Send(new PrintCourtOrderReturnPackageCommand(orderId));
+
+        string Of(string title) => Text(package.Sections.Where(s => s.Title.StartsWith(title, StringComparison.Ordinal)));
+        Holds(Of("Arrest AR-26-CO1"), "Zephyrine farm, Allen", "Zephyrine residence, 4512 Harborview, Plano");
+        Holds(Of("Citation CT-26-CO1"), "Zephyrine residence, 4512 Harborview, Plano");
     }
 
     [Fact]

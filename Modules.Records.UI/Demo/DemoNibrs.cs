@@ -316,7 +316,8 @@ internal static class DemoNibrs
     /// recorded as unarmed (DE 46 = 01) and a resident (DE 51 = R). An arrest whose DE 46, 51 or 52 is already set is
     /// the visitor's and is left alone, as is one being edited.
     /// </summary>
-    internal static async Task ApplyArresteeAsync(AppDbContext db, Guid arrestId, Guid userId)
+    /// <param name="age">The officer's estimate (DE 47) for a person with no date of birth, which suggests none.</param>
+    internal static async Task ApplyArresteeAsync(AppDbContext db, Guid arrestId, Guid userId, string? age = null)
     {
         var arrest = await db.Arrests.FirstAsync(a => a.Id == arrestId);
         var current = arrest.NibrsArrestee;
@@ -330,7 +331,7 @@ internal static class DemoNibrs
 
         var settings = await AgencyNibrsSettings.GetAsync(db, arrest.AgencyId, CancellationToken.None);
         var source = await NibrsArresteeSources.ForArrestAsync(db, arrest, settings, CancellationToken.None);
-        var entered = current with { ArmedWith = [new NibrsWeapon("01")], ResidentStatus = "R" };
+        var entered = current with { ArmedWith = [new NibrsWeapon("01")], ResidentStatus = "R", Age = current.Age ?? age };
         if (source.ArrestOffenseCode is null && current.ArrestOffenseCode is null)
         {
             var incidentNumbers = await db.IncidentArrestLinks.AsNoTracking()

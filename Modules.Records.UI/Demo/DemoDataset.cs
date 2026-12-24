@@ -232,6 +232,8 @@ internal static partial class DemoDataset
             // screens), so a database that was not reset gets its evidence now; only where Demo:DisabledModules lists it are
             // just the grants written, and the evidence waits.
             await DemoEvidence.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // The simulated jail's connection and rule (roadmap 1G.0 PR 15). Last: the rule sends every arrest changed after it.
+            await DemoCountyJail.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await ApplyDemoModulesSafelyAsync(sp, logger);
             return false;
         }
@@ -296,6 +298,8 @@ internal static partial class DemoDataset
             // The seeded property taken into evidence, with its chains, and the visitor's evidence grants (roadmap 1.11): after the
             // property and the reports' approval, before the hidden modules are switched off below.
             await DemoEvidence.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // The simulated jail's connection and rule (roadmap 1G.0 PR 15). Last: the rule sends every arrest changed after it.
+            await DemoCountyJail.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
 
             logger.LogInformation(
                 "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",

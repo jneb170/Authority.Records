@@ -138,7 +138,7 @@ Q&A cheat sheet (six likely questions):
    now: 1 draft report not yet submitted, 2 reports waiting for first review".
 6. **Analytics** (catalog link or sidebar), 30 seconds: tiles for the last 7 days, each with prior period, last
    year, "How this is counted" and "See the report": 6 incidents entered, 1 violent crime offense, 2 property, 1
-   other, 3 arrests, 3 citations, 7 open cases, 1 with no recent activity. The **Activity map** lists 12 records with
+   other, 6 arrests, 3 citations, 7 open cases, 1 with no recent activity. The **Activity map** lists 15 records with
    coordinates; on the local demo it says "This jurisdiction has no map key, so the records are listed without a
    map". I did not see the live site: look before the showing, and if it is a list, say the map needs a key.
    *Why:* the same counts as the reports, at a glance.
@@ -249,7 +249,7 @@ Q&A cheat sheet (six likely questions):
 3. Press **Accept and next** (or the A key). A draft report is started and the next call opens. Press **Open incident** in the message
    and show **Dispatch** on the report: the call, and "Started from a message of Northline CAD". It can be undone.
    Accept or reject as many as you like: below three, the simulator sends more within a minute.
-4. **Interfaces** in the sidebar (a visitor looks and changes nothing): one connection that is live and one in test. The one in test has
+4. **Interfaces** in the sidebar (a visitor looks and changes nothing): two connections that are live, to dispatch and to the jail (step 16), and one in test. The one in test has
    **2 messages held**: open **Messages**, where one card says why, a call type nobody has matched. *Why:* a code nobody knows is held for
    a person, never guessed, and a test never reaches live records.
 5. Optional, as the demo admin, +4 min: connect it from nothing. **Interfaces** → **Add a connection** → **Northline CAD (simulated)** → a
@@ -257,6 +257,15 @@ Q&A cheat sheet (six likely questions):
    matches**, and set **Our unit** back to "Not matched" (a call sign is not one of the agency's units) → **Save and test with the sample** → **Match codes** (16 of them), **Save answers** →
    **Test with the sample** → **Put version 1 live** → **Start testing** → **Manage its keys** → **Make a test key** (the simulated system is handed it; a real one's people would be given it). Two of its four test calls are held for `DRONE CMPL`: match it, **Save answers**, then **Turn on**, and make its live key.
    Retire it afterwards. Visitors cannot do this: it takes the administrator's permissions.
+
+### 16. An arrest sent to the jail (2 min; from the first deploy or reset after 1G.0 PR 15a)
+1. **Interfaces** → **What was sent**: one line **Sent** and one **Held back**, to the County Jail, an invented jail that runs inside the demo. Open
+   the one that was sent: which fields left, never what they said. *Why:* the agency can say what it sent to whom, and what it held back.
+2. **Arrests** → **Crane, Tobias**: **Sent to other systems** says that it goes to the County Jail, and under the numbers **From other systems**
+   has the jail's booking number and "In custody". *Why:* the officer types the arrest once, and the jail's own number comes back by itself.
+3. Open the line that was held back: no date of birth, so nobody can say that the person is an adult. On **Teague, Roland** add a date of birth to the
+   name, then on the arrest **Modify** → **Copy from the name record** → **Save**. Within a minute the list has a new line, **Sent**. *Why:* the rule is the law's and the
+   software keeps it; nobody has to remember it. Do it once: it stays so until the reset.
 
 ### Quick tips (30 seconds)
 - **Ctrl+K** (Cmd+K on a Mac) opens the command palette ("Go to"), from any screen. Type part of a screen name
@@ -309,6 +318,7 @@ Q&A cheat sheet (six likely questions):
   have access". **Interfaces** is there, to read only (step 15).
 - **Dispatch** (step 15): the calls and what waits are shared data, so another visitor may answer the one you have open; you are told, and
   the next one is there. **Import a file** says visitors cannot. Do not say it is connected to a real dispatch system: it is simulated, and the catalog says so.
+- **The jail** (step 16): the same holds. If another visitor already put Teague right, show the two lines instead.
 - **Shared data on the live site.** Every visitor sees the same seeded reports. Steps 2.3 and 2.4 change `10007`
   and `10013` until the next reset, so do them only after the morning's reset. If they are already submitted or
   approved, use `10012` (26-004590, waiting for review) for the approve step and skip the submit.

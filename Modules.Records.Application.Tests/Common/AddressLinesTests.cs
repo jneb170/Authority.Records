@@ -209,4 +209,50 @@ public class AddressLinesTests
     [InlineData(null, "", "")]
     public void A_form_gets_everything_before_the_city_on_one_line_and_the_city_on_the_next(string? address, string street, string city) =>
         Assert.Equal((street, city), AddressLines.StreetAndCity(address));
+
+    /// <summary>An address typed as on an envelope: a line break stands where a comma could.</summary>
+    [Theory]
+    [InlineData("Rhea's place\n4512 Harborview Ln\r\nPlano, TX 75074", new[] { "Rhea's place", "4512 Harborview Ln", "Plano", "TX 75074" })]
+    [InlineData("4512 Harborview Ln\n\nPlano", new[] { "4512 Harborview Ln", "Plano" })]
+    [InlineData("4512 Harborview Ln,\nPlano", new[] { "4512 Harborview Ln", "Plano" })]
+    public void A_line_break_parts_an_address_as_a_comma_does(string address, string[] parts)
+    {
+        var found = AddressLines.Parts(address);
+        Assert.Equal(parts, found.Select(p => address[p.Start..p.End]));
+        Assert.True(found.Single(p => p.HasHouseNumber).IsStreet);
+        // Up to the next part, or all of it.
+        Assert.StartsWith(parts[1], address[AddressLines.NextStart(address, found[0])..].TrimStart());
+        Assert.Equal(address.Length, AddressLines.NextStart(address, found[^1]));
+    }
+
+    /// <summary>On a line of its own a name is no city, unless a state or a ZIP code says that it is one.</summary>
+    [Theory]
+    [InlineData("4512 Harborview Ln\nMrs Quellinger", true)]
+    [InlineData("4512 Harborview Ln\nPlano, TX 75074", false)]
+    [InlineData("4512 Harborview Ln\nPlano 75074", false)]
+    [InlineData("4512 Harborview Ln, Plano", false)]
+    [InlineData("4512 Harborview Ln,\nPlano", false)]
+    public void A_last_line_alone_may_be_words_somebody_typed(string address, bool typed) => Assert.Equal(typed, AddressLines.MayHoldTypedText(address));
+
+    [Theory]
+    [InlineData("12 N Harborview Ln Apt 4, Plano", new[] { "12", "HARBORVIEW" })]
+    [InlineData("Harborview Ln & Oak St, Plano", new[] { "HARBORVIEW", "OAK" })]
+    [InlineData("12500 FM 1460, Georgetown", new[] { "12500", "1460" })]
+    [InlineData("4521 N Avenue K, Plano", new[] { "4521", "K" })]
+    [InlineData("77 Avenue N, Plano", new[] { "77", "N" })]
+    [InlineData("4521 E 15th, Plano", new[] { "4521", "15TH" })]
+    // A street that is called what a street type or a direction is.
+    [InlineData("14 Bend Dr, Plano", new[] { "14", "BEND" })]
+    [InlineData("14 North St, Plano", new[] { "14", "NORTH" })]
+    [InlineData("Homeless", new string[0])]
+    public void A_street_is_told_by_its_number_and_its_name(string address, string[] names) => Assert.Equal(names, AddressLines.StreetNames(address));
+
+    [Theory]
+    [InlineData("4512 Harborview Ln Apt 2, Plano, TX 75074", new[] { "4512 Harborview Ln Apt 2" })]
+    [InlineData("c/o Rhea 4512 Harborview Ln, Plano", new[] { "4512 Harborview", "4512 Harborview Ln" })]
+    [InlineData("Quellinger 4512 Harborview Ln, Plano", new[] { "4512 Harborview", "4512 Harborview Ln" })]
+    [InlineData("Harborview Ln, Plano TX 75074", new string[0])]
+    [InlineData("behind the barn at 12", new string[0])]
+    public void A_house_number_is_found_with_its_street_inside_other_words(string address, string[] streets) =>
+        Assert.Equal(streets, AddressLines.StreetsWithNumber(address));
 }

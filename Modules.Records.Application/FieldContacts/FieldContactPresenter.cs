@@ -38,7 +38,7 @@ public sealed class FieldContactPresenter(
         var place = await FieldContactRules.ShownPlaceAsync(db, contact.LocationId, cancellationToken);
         var placeWords = await ScreenPseudonyms.ForPlacesAsync(db, currentUser, place is null ? [] : new[] { place }, cancellationToken);
         var address = await ScreenPseudonyms.ForCopiedAddressesAsync(db, currentUser,
-            contact.Persons.Where(p => p.NameId is not null).Select(p => (p.NameId!.Value, p.Snapshot?.Address)), cancellationToken);
+            contact.Persons.Select(p => (p.NameId, p.Snapshot?.Address)), cancellationToken);
         var officers = await OfficersOfRecordReader.ForFieldContactsAsync(db, [contact.Id], cancellationToken);
         var labels = await LabelsAsync(contact.Persons.Where(p => p.Snapshot is not null)
             .SelectMany(p => GetReportPersonsHandler.SnapshotPicklistIds(p.Snapshot!))
@@ -133,7 +133,7 @@ public sealed class FieldContactPresenter(
 
     private FieldContactPersonDto PersonOf(
         FieldContactPerson person, FieldContact contact, HashSet<Guid> shownNames,
-        Dictionary<Guid, (string? Value, string? Label)> labels, ScreenSubstitution screen, Func<Guid, string?, string?> address, DateOnly on)
+        Dictionary<Guid, (string? Value, string? Label)> labels, ScreenSubstitution screen, Func<Guid?, string?, string?, string?> address, DateOnly on)
     {
         var shown = FieldContactPseudonyms.ShownAs(screen, person);
         var hide = shown is { Hide: true };
@@ -150,7 +150,7 @@ public sealed class FieldContactPresenter(
             Role = person.Role,
             NameId = nameId,
             NameHidden = person.NameId is not null && nameId is null,
-            Snapshot = person.NameId is { } whose && copy is not null ? copy with { Address = address(whose, copy.Address) } : copy,
+            Snapshot = copy is null ? null : copy with { Address = address(person.NameId, person.Snapshot!.Address, copy.Address) },
             Age = PersonAge.On(person.Snapshot?.DateOfBirth, on.ToDateTime(TimeOnly.MinValue)),
             EstimatedAgeLow = person.EstimatedAgeLow,
             EstimatedAgeHigh = person.EstimatedAgeHigh,

@@ -30,7 +30,8 @@ public sealed class CountyJailConnector(IInterfaceFileReader files, TimeProvider
         Key = ConnectorKey,
         Name = "County Jail (simulated)",
         Description = "An invented jail that runs inside this server, to show how arrests are sent to a jail. It takes each arrest signed with the connection's secret, as a real jail's "
-            + "system would, answers with a booking number, and is held to the same rules on what may leave. Nothing it is sent leaves the server.",
+            + "system would, answers with a booking number, and is held to the same rules on what may leave. Nothing it is sent leaves the server. "
+            + $"To see what happens when a jail does not answer, store a signing secret that starts with \"{CountyJail.SilentSecret}\".",
         SystemKind = InterfaceSystemKind.Jail,
         Direction = InterfaceDirection.Both,
         MessageTypes = [InterfaceMessageTypes.ArrestForBooking, InterfaceMessageTypes.ArrestCancelled, InterfaceMessageTypes.CustodyStatus],

@@ -1,6 +1,7 @@
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Names.Profile;
@@ -131,8 +132,14 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             entered,
             timeUnknown);
 
+        var snapshot = await _dbContext.CitationNameSnapshots
+            .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
+        // The page sends the defendant's addresses back as it showed them, which can be without a protected person's name (roadmap 1.12).
+        var addresses = await CopiedAddressWords.SaveOfAsync(
+            _dbContext, _currentUser, snapshot is null ? null : CitationNameSnapshotBuilder.ToDto(snapshot), cancellationToken);
+
         // 1.25 slice C: a save made against an older version is refused, once the lock has been checked.
-        citation.EnsureVersion(request.ExpectedVersion, "citation");
+        citation.EnsureVersion(addresses.Version(citation.ContentVersion, request.ExpectedVersion), "citation");
 
         // What the page's pickers limit, checked once the lock is (a user who lost it is told that first). A value
         // left as it was is kept even if its choice has since been deactivated.
@@ -140,15 +147,14 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             storedOffense?.ViolationSourceTypeId, storedOffense?.ViolationGroupId, storedOffense?.SpeedBandId, storedOffense?.CourtAppearanceLocationId,
             jurisdictionId, cancellationToken);
 
-        var snapshot = await _dbContext.CitationNameSnapshots
-            .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
-
         // What the save keeps beside the citation, in other tables: a change to any of it is a change to the citation.
         var besideChanged = false;
 
-        if (request.AtTimeOfName is not null)
+        if (request.AtTimeOfName is { } sent)
         {
-            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, name, jurisdictionId, cancellationToken);
+            var atTimeOfName = addresses.Kept(sent);
+            addresses.EnsureNoneRefused();
+            await EnsureSnapshotChoicesAsync(atTimeOfName, snapshot, name, jurisdictionId, cancellationToken);
 
             if (snapshot is null)
             {
@@ -157,14 +163,14 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
                         citation,
                         name?.Id,
                         name?.RecordNumber,
-                        request.AtTimeOfName,
+                        atTimeOfName,
                         userId));
                 besideChanged = true;
             }
             else
             {
                 var before = Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot));
-                CitationNameSnapshotBuilder.UpdateFromInput(snapshot, name?.Id, name?.RecordNumber, request.AtTimeOfName, userId);
+                CitationNameSnapshotBuilder.UpdateFromInput(snapshot, name?.Id, name?.RecordNumber, atTimeOfName, userId);
                 besideChanged |= Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot)) != before;
             }
         }
