@@ -125,7 +125,17 @@ public sealed class CopiedAddressWordsTests
     [InlineData("Harborview Ln & Oak St, Plano", "Elm St & Mill Rd, Plano", false)]
     [InlineData("Harborview Ln & Oak St, Plano", "Harborview Ln and Elm St, Plano", true)]
     [InlineData("4521 N Avenue K, Plano", "77 Avenue N, Plano", false)]
+    // A road's number can stand against its class.
+    [InlineData("Blue trailer, FM1460, Georgetown", "Blue trailer, CR201, Georgetown", false)]
+    [InlineData("12500 FM1460, Georgetown", "FM1460, Georgetown", true)]
+    [InlineData("12500 FM1460, Georgetown", "12600 FM 1460, Georgetown", true)]
+    // A street that is called what a street type or a direction is.
     [InlineData("12 Bend Dr, Plano", "14 Bend Dr, Plano", true)]
+    [InlineData("14 N Bend Dr, Plano", "22 N Cove Ct, Plano", false)]
+    [InlineData("14 Bend Dr N, Plano", "30 Loop Dr N, Plano", false)]
+    [InlineData("14 N Bend Dr, Plano", "22 Bend Dr, Plano", true)]
+    [InlineData("14 N Loop, Plano", "22 N Cove, Plano", false)]
+    [InlineData("14 North St, Plano", "22 N Street, Plano", true)]
     public void Another_street_is_told_by_its_number_and_name(string shown, string sent, bool isCorrection) =>
         Assert.Equal(isCorrection ? $"Quellinger residence, {sent}" : sent,
             Kept(Copy($"Quellinger residence, {shown}", Home), Sent(sent, Home)).PrimaryAddress!.Address);

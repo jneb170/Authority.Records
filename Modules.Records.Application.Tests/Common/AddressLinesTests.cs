@@ -238,12 +238,16 @@ public class AddressLinesTests
     [InlineData("12 N Harborview Ln Apt 4, Plano", new[] { "12", "HARBORVIEW" })]
     [InlineData("Harborview Ln & Oak St, Plano", new[] { "HARBORVIEW", "OAK" })]
     [InlineData("12500 FM 1460, Georgetown", new[] { "12500", "1460" })]
+    [InlineData("12500 FM1460, Georgetown", new[] { "12500", "1460" })]
+    [InlineData("IH35E, Dallas", new[] { "35E" })]
     [InlineData("4521 N Avenue K, Plano", new[] { "4521", "K" })]
     [InlineData("77 Avenue N, Plano", new[] { "77", "N" })]
     [InlineData("4521 E 15th, Plano", new[] { "4521", "15TH" })]
     // A street that is called what a street type or a direction is.
     [InlineData("14 Bend Dr, Plano", new[] { "14", "BEND" })]
-    [InlineData("14 North St, Plano", new[] { "14", "NORTH" })]
+    [InlineData("14 N Bend Dr, Plano", new[] { "14", "BEND" })]
+    [InlineData("14 Bend Dr N, Plano", new[] { "14", "BEND" })]
+    [InlineData("14 North Street, Plano", new[] { "14", "N ST" })]
     [InlineData("Homeless", new string[0])]
     public void A_street_is_told_by_its_number_and_its_name(string address, string[] names) => Assert.Equal(names, AddressLines.StreetNames(address));
 
