@@ -129,7 +129,7 @@ internal static class AuditLogNameRows
     private const string RefusedForAHiddenCustodyName = "\"" + nameof(HiddenCustodyNameException) + "\"";
 
     /// <summary>
-    /// How it says that an arrest or a citation may not be taken off an incident, because something on it holds the name of a victim who has a pseudonym there: the
+    /// How it says that an arrest or a citation may not be taken off an incident, because something on it holds, or could hold, the name of a victim who has a pseudonym there: the
     /// row is the arrest's or the citation's, which says of no incident that it is on it.
     /// </summary>
     private const string RefusedToTakeAnArrestOff = "\"" + ArrestPseudonyms.HeldCode + "\"";
@@ -194,8 +194,8 @@ internal static class AuditLogNameRows
     /// without it (<see cref="HiddenPlaceNamesException"/>), and only an arrest or a citation with such an address the change of that; the same save of
     /// any other goes through. So does that of a juvenile's custody record that hides nobody's name, where another refuses its change, or an answer that
     /// would take it away (<see cref="HiddenCustodyNameException"/>).</item>
-    /// <item>Only an arrest or a citation that holds a protected victim's name or details (<see cref="ArrestPseudonyms"/>, <see cref="CitationPseudonyms"/>) is held on
-    /// the incident that gives the pseudonym: another comes off it.</item>
+    /// <item>Only an incident with a pseudonym holds an arrest or a citation on it, for what names the victim there or could (<see cref="ArrestPseudonyms"/>: any file, and a
+    /// custody record's names that are withheld from the caller, whoever they are; <see cref="CitationPseudonyms"/>): one on another incident comes off.</item>
     /// <item>Why a lock was taken over is asked right after a refusal that names its record, and is recorded where it showed a holder a protected
     /// name. An agency that records every read has the row of each, and all go: were only those left out, a missing one would tell.</item>
     /// </list>
