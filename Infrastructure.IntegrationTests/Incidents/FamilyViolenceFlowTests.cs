@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Incidents;
+using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
@@ -218,6 +219,31 @@ public sealed class FamilyViolenceFlowTests : FamilyViolenceHarness
         Assert.All(saved.Points, p => Assert.Null(p.Law));
         Assert.Equal([("FosterHome", "incident.family-violence.foster-home"), ("SuspectMilitary", "incident.family-violence.suspect-military")],
             Failures(await RefusedAsync(incidentId, new("Yes", FosterHome: false, SuspectMilitary: false))));
+    }
+
+    [Fact]
+    public async Task Elsewhere_a_yes_is_counted_only_beside_an_offense_against_a_person_or_a_robbery()
+    {
+        await StateIsAsync("OK");
+        var incidentId = await CreateIncidentAsync();
+        async Task<bool> CountedAsync()
+        {
+            await using var db = CreateDb();
+            return (await db.IncidentFacts.SingleAsync(f => f.IncidentId == incidentId)).FamilyViolence;
+        }
+
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        await Send(new SaveIncidentOffenseCommand(incidentId, null, "290", new IncidentOffenseDetails
+        {
+            AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "20",
+        }));
+        await SaveAsync(incidentId, new("Yes"));
+        Assert.False(await CountedAsync());
+
+        await AssaultAsync(incidentId, "ST");
+        Assert.True(await CountedAsync());
+        await SaveAsync(incidentId, new("No"));
+        Assert.False(await CountedAsync());
     }
 
     [Fact]

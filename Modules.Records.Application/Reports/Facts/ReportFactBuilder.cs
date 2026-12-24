@@ -249,10 +249,11 @@ internal static class ReportFactBuilder
             .ToList();
         var familyViolence = agency.State.HasTexasNibrsAddendum
             ? TexasFamilyViolence.Evaluate(incident).Effective == true
-            // Elsewhere too the officer's own yes or no in the family violence section goes before the relationships (post-MVP item 7).
+            // Elsewhere too the officer's own yes or no in the family violence section goes before the relationships (post-MVP item 7), and as
+            // there a yes counts only beside an offense that family violence is decided for.
             : incident.FamilyViolenceAnswer switch
             {
-                FamilyViolenceAnswers.Yes => true,
+                FamilyViolenceAnswers.Yes => offenses.Any(o => NibrsOffenseGroups.IsPersonCrimeOrRobbery(o.OffenseCode)),
                 FamilyViolenceAnswers.No => false,
                 _ => NibrsOffenseGroups.IsFamilyViolence(
                     offenses.Select(o => o.OffenseCode),

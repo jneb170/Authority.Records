@@ -9,7 +9,8 @@ violence call has facts that a sergeant and the prosecutor check every time. Not
       a report is submitted (off by default), the lethality setting, the incident report print, court orders, the public lists. One additive
       migration. Opus `xhigh`, 3 rounds.
 - [ ] **PR 2: the screens.** The section on the incident, the check before submit on by default for Texas, a label for each point, a demo
-      incident that has it. No migration. Opus `high`, 2 rounds, one of them by an Opus `xhigh` reviewer.
+      incident that has it. Before the check is on by default: whether a linked arrest whose charge an officer marked as family violence is a sign of it
+      too (D9), which today it is not, asked only of arrests the reader may see. No migration. Opus `high`, 2 rounds, one of them by an Opus `xhigh` reviewer.
 
 ## The law
 
@@ -58,8 +59,8 @@ owner may change.
 | D12 | **A victim the reader may not see is left out of everything they get**, as from the report's people: the read, what is owed, the count of those not listed and the check before submit, which then asks for a victim although one is recorded. A save that names such a person is refused with the words for one who is not on the report. Their save leaves that victim as recorded and is never refused for one, not even for a "no" that does not go with what is recorded, because the refusal would say that there is somebody. Whoever may see the victim then sees both, and has to settle it with their own save |
 | D13 | **"No" keeps only the notice**, because the law owes it on any call that *may* involve family violence, whatever the officer then finds |
 | D14 | **Required before submit** (ruled): `IncidentRequiredFields` takes "FamilyViolence". Where it is asked, a report that shows signs of family violence needs the answer, and one answered Yes or Possible needs its victims and each one's notice. **On by default for Texas once the screens exist** (PR 2); until then an agency can choose it and none has it |
-| D15 | **The public lists keep more back.** The media blotter reduces a report answered Yes **or Possible**, in every state; and in Texas one answered No that a relationship contradicts, unless the officer's own NIBRS answer settles it. The agency's figures count by the answer: Yes and No, in every state, and the reports' own words for how family violence is counted say so |
-| D16 | **Court orders.** The section goes with its report, and a victim's row with their entry on it. When an offender is taken out of a report that stays, the earlier violence, who asked for the emergency order (an arrest comes before one), the suspect's military service and its notice are emptied, because nothing there says whose they are; the rest is the victim's and stays. The section gets a new version, so one read before the order cannot be saved over it. Where a mistaken identity order puts somebody else in a victim's place on the report, the section does not follow, and that victim is entered in it again |
+| D15 | **The public lists keep more back.** The media blotter reduces a report answered Yes **or Possible**, in every state; and in Texas one answered No that a relationship contradicts, unless the officer's own NIBRS answer settles it. The agency's figures count by the answer: Yes and No, in every state, on a report with a crime against a person or a robbery, and the reports' own words for how family violence is counted say so |
+| D16 | **Court orders.** The section goes with its report, and a victim's row with their entry on it. When an offender is taken out of a report that stays, the earlier violence, who asked for the emergency order (an arrest comes before one), the suspect's military service and its notice are emptied, because nothing there says whose they are; the rest is the victim's or the place's and stays, the foster home with it, which names nobody. The section gets a new version, so one read before the order cannot be saved over it. Where a mistaken identity order puts somebody else in a victim's place on the report, the section does not follow, and that victim is entered in it again |
 
 ## Not in this item
 
