@@ -43,6 +43,27 @@ public sealed class RecordRestrictionApiTests(ApiTestHost host) : IClassFixture<
         Assert.Equal("Victim is a public figure.", view.GetProperty("ledger")[0].GetProperty("reason").GetString());
         Assert.True(view.GetProperty("canRestrict").GetBoolean());
 
+        // The author still opens their own report, and is told that it is marked, not why, by whom or who else may look (1.3R PR 10).
+        var told = await JsonAsync(await author.GetAsync(restrictions));
+        Assert.Equal("Sensitive", told.GetProperty("categories")[0].GetString());
+        Assert.True(told.GetProperty("detailsWithheld").GetBoolean());
+        Assert.Equal(0, told.GetProperty("ledger").GetArrayLength() + told.GetProperty("users").GetArrayLength() + told.GetProperty("units").GetArrayLength());
+        Assert.DoesNotContain("public figure", told.GetRawText(), StringComparison.Ordinal);
+        Assert.False(view.GetProperty("detailsWithheld").GetBoolean());
+        var marks = $"/api/v1/records/incidents/{incidentId}/restriction-marks";
+        foreach (var (reader, mayMark) in new[] { (author, false), (supervisor, true) })
+        {
+            var carried = await JsonAsync(await reader.GetAsync(marks));
+            Assert.Equal("Sensitive", carried.GetProperty("categories")[0].GetString());
+            Assert.Equal(mayMark, carried.GetProperty("canRestrict").GetBoolean());
+        }
+        await Problem.ReadAsync(await outsider.GetAsync(marks), HttpStatusCode.NotFound);
+
+        // Whom the list may name is for those who may set one.
+        await Problem.ReadAsync(await author.GetAsync("/api/v1/records/access-list-choices"), HttpStatusCode.Forbidden);
+        var choices = await JsonAsync(await supervisor.GetAsync("/api/v1/records/access-list-choices"));
+        Assert.Contains(choices.GetProperty("users").EnumerateArray(), u => u.GetProperty("userId").GetGuid() == outsiderAccount.UserId);
+
         var supervisorId = view.GetProperty("users")[0].GetProperty("userId").GetGuid();
         // The whole list is sent: a missing array is refused, not read as "nobody".
         await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/records/incidents/{incidentId}/access-list",

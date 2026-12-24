@@ -281,6 +281,10 @@ vi.mock('../../api/lookups', async (original) => ({
 let photos: unknown[] = [];
 // Why no stop can be recorded from the arrest, as its page tells the stop section (tested by itself).
 let stopBlocked: string | undefined;
+// The restrictions line is the shared panel's, tested on its own (components/RestrictionsPanel.test.tsx).
+vi.mock('../../components/RestrictionsPanel', () => ({
+  RestrictionsPanel: (props: object) => <span data-testid="restrictions">{JSON.stringify(props)}</span>,
+}));
 vi.mock('../field-contacts/StopOnRecord', () => ({
   StopOnRecord: ({ record: of }: { record: { blocked?: string } }) => {
     stopBlocked = of.blocked;
@@ -424,6 +428,16 @@ describe('the arrest record', () => {
     expect(screen.queryByRole('link', { name: /classic view/ })).toBeNull();
     expect(container.querySelector(`a[href="/arrests/${base.recordNumber}"]`)).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('shows the arrest’s restrictions in its header', async () => {
+    mount();
+    expect(JSON.parse((await screen.findByTestId('restrictions')).textContent)).toEqual({
+      type: 'arrests',
+      id,
+      noun: 'arrest',
+      recordKey: ['arrests', 'detail', id],
+    });
   });
 
   it('offers Print report only with records.print and arrest.read', async () => {

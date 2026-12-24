@@ -21,7 +21,18 @@ public static class RestrictionApiEndpoints
                     ? TypedResults.Ok(found)
                     : ApiProblems.NotFound())
             .Produces<RecordRestrictionsDto>()
-            .WithSummary("A record's restrictions, the ledger of those people applied and lifted, and its access list");
+            .WithSummary("A record's restrictions, the ledger of those people applied and lifted, and its access list")
+            .WithDescription("Every reader of the record is given its categories. A ledger entry (the reason, who and when) is given to those "
+                + "whose role opens its category and to whoever applied or lifted it; the list to those whose role opens every category a "
+                + "person put on the record. detailsWithheld says that a mark the record carries now has more to it than this reader is given.");
+
+        records.MapGet("/restriction-marks", async (string type, Guid id, ISender sender, CancellationToken ct) =>
+                await sender.Send(new GetRecordRestrictionMarksQuery(RecordType(type), id), ct) is { } found
+                    ? TypedResults.Ok(found)
+                    : ApiProblems.NotFound())
+            .Produces<RecordRestrictionMarksDto>()
+            .WithSummary("Which restrictions a record carries, and whether you may mark it")
+            .WithDescription("For the top of the record's own page. No reason, name or list: GET restrictions has those, and is recorded as a view of the record.");
 
         records.MapPost("/restrictions", async (string type, Guid id, RestrictRecordRequest body, ISender sender, CancellationToken ct) =>
             {
@@ -58,6 +69,13 @@ public static class RestrictionApiEndpoints
                 + "unit past those categories only: a unit's default restriction wrote it, or it came with a field contact from the "
                 + "record that was made from. It stays as it is while the user or unit stays on the list; to let them past everything "
                 + "the record carries, take them off in one request and name them again in another.");
+
+        api.MapGet("/records/access-list-choices", (ISender sender, CancellationToken ct) => sender.Send(new GetAccessListChoicesQuery(), ct))
+            .WithTags("Restrictions")
+            .Produces<AccessListChoicesDto>()
+            .WithSummary("The users and units a record's access list may name")
+            .WithDescription("The agency's active users, by name, with their badge or ID number, demo visitor accounts left out, and its active "
+                + "units in tree order. Needs record.restrict.");
 
         // A unit's default restriction (PR 4c): the records it owns carry it from their creation.
         api.MapPut("/units/{unitId:guid}/default-restriction", async (Guid unitId, SetUnitDefaultRestrictionRequest body, ISender sender, CancellationToken ct) =>

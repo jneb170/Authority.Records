@@ -22,6 +22,7 @@ import { PseudonymCorrection, textWithheldHint } from '../../components/Pseudony
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { RestrictionsPanel } from '../../components/RestrictionsPanel';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { OfficersSection } from './OfficersSection';
@@ -534,6 +535,15 @@ function IncidentEditor({
           <>
             <StatusBadge status={incident.status} />
             <span>Created {formatInstant(utcInstant(incident.createdAtUtc), zone, clock)}</span>
+            {/* A deleted report has no restrictions to read (the route answers 404 for it). */}
+            {!incident.isDeleted && (
+              <RestrictionsPanel
+                type="incidents"
+                id={incident.id}
+                noun="incident"
+                recordKey={incidentKeys.detail(incident.id)}
+              />
+            )}
           </>
         }
         actions={

@@ -33,6 +33,7 @@ import { PrintReportButton } from '../../components/DownloadButtons';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { RestrictionsPanel } from '../../components/RestrictionsPanel';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
@@ -881,6 +882,7 @@ function ArrestEditor({
             <StatusBadge status={arrest.status} />
             {arrest.isFinalized && <span className={styles.final}>Final</span>}
             {arrest.isLocked && <LockBadge isYou={arrest.lockedByUserId === user.userId} holder={holderName} />}
+            <RestrictionsPanel type="arrests" id={arrest.id} noun="arrest" recordKey={arrestKeys.detail(arrest.id)} />
           </>
         }
         actions={
