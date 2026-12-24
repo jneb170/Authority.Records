@@ -6,7 +6,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import type { Inventory, InventoryLine } from './inventoryApi';
+import type { CountedItem, Inventory, InventoryLine } from './inventoryApi';
 import { locations, settings } from './testEvidence';
 
 const navigate = vi.fn();
@@ -80,6 +80,7 @@ const line = (over: Partial<InventoryLine> = {}): InventoryLine => ({
   recordedByName: 'Terry Technician',
   item: {
     id: 'i1',
+    tagOnly: false,
     categoryCode: 'GeneralEvidence',
     statusThen: 'InStorage',
     locationIdThen: 'loc-main',
@@ -159,6 +160,46 @@ describe('InventoryScreen', () => {
     // Its report prints only once it is completed.
     expect(screen.queryByRole('button', { name: /discrepancy report/ })).not.toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('counts an item under a legal hold as a tag on a shelf', async () => {
+    const held = {
+      ...Object.fromEntries(Object.keys(line().item ?? {}).map((key) => [key, null])),
+      id: 'i7',
+      tagOnly: true as const,
+      locationIdNow: 'loc-gen',
+      locationPathNow: 'Main property room / General shelving',
+    };
+    answers.set(
+      `GET ${one}`,
+      count({
+        lines: {
+          items: [
+            line({
+              tagNumber: 'E26-00077',
+              result: 'Missing',
+              scannedLocationId: null,
+              scannedLocationPath: null,
+              item: held,
+            }),
+          ],
+          pageNumber: 1,
+          pageSize: 50,
+          totalCount: 1,
+        } as Inventory['lines'],
+      }),
+    );
+    show();
+    const table = await screen.findByRole('grid', { name: 'Discrepancies' });
+    const row = (await within(table).findByText('E26-00077')).closest('[role="row"]') as HTMLElement;
+    expect([...row.querySelectorAll('[role="rowheader"], [role="gridcell"]')].map((c) => c.textContent)).toEqual([
+      'E26-00077',
+      'Missing',
+      'CategoryLegal hold',
+      'Scanned inNot scanned',
+      'System had it in—',
+      'NowMain property room / General shelving',
+    ]);
   });
 
   it('records each scan where the last location label was scanned, and says what the count makes of it', async () => {
@@ -443,7 +484,7 @@ describe('InventoryScreen', () => {
   });
 
   it('says what waits for a second person, never only the shelf', () => {
-    const item = line().item as NonNullable<InventoryLine['item']>;
+    const item = line().item as Extract<CountedItem, { tagOnly: false }>;
     expect(placeNow(item)).toBe('Main property room');
     expect(placeNow({ ...item, isReportedMissingNow: true })).toBe(
       'Main property room; reported missing, not confirmed yet',

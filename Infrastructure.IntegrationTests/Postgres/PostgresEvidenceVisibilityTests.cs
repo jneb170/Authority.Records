@@ -3,6 +3,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -177,8 +178,8 @@ public sealed class PostgresEvidenceVisibilityTests : IDisposable
                 .Select(i => i.Id).ToListAsync()).Order());
         }
 
-        // A sealed report's item: no role qualifies for it (D11), so a reader who holds every other category does not see it
-        // (closing for evidence RecordAccess.SeesEveryRestriction's short-cut until 1.20); a custodian does.
+        // A sealed report's item (roadmap 1.20): nobody sees it but a custodian of records, whatever other category they hold; the property
+        // room, within its scope, is told of it by its tag alone.
         var sealedReport = await ReportAsync(Database.AgencyId);
         var sealedItem = await ItemAsync(Database.AgencyId, locker, Other, North, sealedReport);
         await using (var app = Writer(Database.AgencyId))
@@ -194,8 +195,37 @@ public sealed class PostgresEvidenceVisibilityTests : IDisposable
                 .Select(i => i.Id).ToListAsync();
             Assert.Equal([restricted], seen);
         }
+        foreach (var (scope, told) in new[] { (PermissionScope.Agency, true), (PermissionScope.Unit, true), (PermissionScope.Own, false) })
+        {
+            await using var custodian = Reader(scope, Permissions.EvidenceCustody);
+            Assert.False(await custodian.EvidenceItems.WhereVisibleTo(custodian.Access).AnyAsync(i => i.Id == sealedItem));
+            Assert.Equal(told ? [sealedItem] : [], await custodian.EvidenceItems.WhereTagOnlyTo(custodian.Access).Select(i => i.Id).ToArrayAsync());
+            Assert.Equal(told, await custodian.EvidenceItems.WhereVisibleOrTagOnlyTo(custodian.Access).AnyAsync(i => i.Id == sealedItem));
+        }
+
+        // The list, in every order: it comes after the others but in the order of the tags, and a filter that would tell more leaves it out.
         await using (var custodian = Reader(PermissionScope.Agency, Permissions.EvidenceCustody))
-            Assert.True(await custodian.EvidenceItems.WhereVisibleTo(custodian.Access).AnyAsync(i => i.Id == sealedItem));
+        {
+            var list = new GetEvidenceItemsPageHandler(custodian, new TestTenantProvider(Database.TenantId, Database.AgencyId), new Utc());
+            async Task<IReadOnlyList<EvidenceItemListItemDto>> ListAsync(GetEvidenceItemsPageQuery query) =>
+                (await list.Handle(query with { PageSize = 100 }, CancellationToken.None)).Items;
+            foreach (var sort in new[] { EvidenceListSortFields.Intake, EvidenceListSortFields.Due, EvidenceListSortFields.Tag })
+                foreach (var descending in new[] { false, true })
+                {
+                    var rows = await ListAsync(new(SortField: sort, SortDescending: descending));
+                    Assert.Equal(7, rows.Count);
+                    Assert.Equal(sealedItem, Assert.Single(rows, r => r.TagOnly).Id);
+                    // The newest tag of them all, so by tag it is the last going up and the first going down.
+                    Assert.Equal(sealedItem, rows[sort == EvidenceListSortFields.Tag && descending ? 0 : ^1].Id);
+                }
+            Assert.Equal([sealedItem], (await ListAsync(new(OnHold: true))).Select(r => r.Id));
+            Assert.DoesNotContain(await ListAsync(new(Status: EvidenceStatus.Submitted)), r => r.TagOnly);
+        }
+        await using (var records = Reader(PermissionScope.Agency, Permissions.EvidenceCustody, Permissions.RestrictedSealed))
+        {
+            Assert.True(await records.EvidenceItems.WhereVisibleTo(records.Access).AnyAsync(i => i.Id == sealedItem));
+            Assert.Empty(await records.EvidenceItems.WhereTagOnlyTo(records.Access).ToListAsync());
+        }
 
         // Without evidence.read, nothing.
         await using var none = new AppDbContext(
@@ -204,6 +234,11 @@ public sealed class PostgresEvidenceVisibilityTests : IDisposable
             new TestDomainEventDispatcher(),
             recordAccess: new FixedAccess(RecordAccess.For(Database.AgencyId, Officer.UserId, p => p == Permissions.EvidenceCustody)));
         Assert.Equal(0, await none.EvidenceItems.WhereVisibleTo(none.Access).CountAsync());
+    }
+
+    private sealed class Utc : IAgencyTimeZoneProvider
+    {
+        public TimeZoneInfo GetTimeZone(Guid agencyId) => TimeZoneInfo.Utc;
     }
 
     private sealed class FixedAccess(RecordAccess access) : IRecordAccessContext

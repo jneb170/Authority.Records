@@ -27,8 +27,8 @@ import { claimFocus } from '../../layout/focusHeading';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { locationsQuery } from './api';
-import { locationLabel } from './display';
-import { EvidencePrintPointer, useEvidenceLabels } from './EvidenceParts';
+import { locationLabel, tagOnlyWhere } from './display';
+import { EvidencePrintPointer, LegalHoldBadge, useEvidenceLabels } from './EvidenceParts';
 import { DiscrepancyReport } from './EvidencePrints';
 import { InventoryStatusBadge, kindsToRun } from './InventoriesScreen';
 import {
@@ -37,6 +37,7 @@ import {
   inventoryKeys,
   inventoryQuery,
   type Inventory,
+  type CountedItem,
   type InventoryLine,
   type InventoryView,
 } from './inventoryApi';
@@ -419,13 +420,12 @@ function ResultBadge({ result }: { result: InventoryResult }) {
   );
 }
 
-type CountedItem = NonNullable<InventoryLine['item']>;
-
 /**
  * Where the system has the item now. An act that waits for a second person has not moved it, so what waits is said: a
  * destruction its witness has not confirmed, a report that it is missing.
  */
 export function placeNow(item: CountedItem): string {
+  if (item.tagOnly) return tagOnlyWhere({ locationPath: item.locationPathNow });
   const where =
     item.statusNow === 'InStorage' && item.disposedKindNow
       ? `Recorded as destroyed from ${item.locationPathNow ?? 'storage'}, not confirmed by the witness yet`
@@ -459,7 +459,9 @@ const lineColumns = (categoryLabel: (code: string) => string): DataColumn<Invent
     header: 'Category',
     width: 7,
     cell: (l) =>
-      l.item ? (
+      l.item?.tagOnly ? (
+        <LegalHoldBadge />
+      ) : l.item ? (
         categoryLabel(l.item.categoryCode)
       ) : (
         <span className={styles.muted}>
@@ -478,7 +480,11 @@ const lineColumns = (categoryLabel: (code: string) => string): DataColumn<Invent
     header: 'System had it in',
     width: 9,
     cell: (l) =>
-      l.item ? (l.item.locationPathThen ?? statusLabels[l.item.statusThen]) : <span className={styles.muted}>—</span>,
+      l.item && !l.item.tagOnly ? (
+        (l.item.locationPathThen ?? statusLabels[l.item.statusThen])
+      ) : (
+        <span className={styles.muted}>—</span>
+      ),
   },
   {
     id: 'now',

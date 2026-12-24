@@ -64,7 +64,8 @@ public sealed record RemoveDispositionItemsCommand(Guid RequestId, IReadOnlyList
 
 /// <summary>
 /// Cancels a request, with the reason (D14): a holder of <c>evidence.custody</c> or of <c>evidence.approve-disposition</c> who may read it,
-/// though not all of it, since cancelling lets nothing go. What was carried out stays so, and the request is then completed.
+/// though not all of it, since cancelling lets nothing go. What was carried out stays so, and the request is then completed. Not while an item
+/// on it is from a report sealed to them (roadmap 1.20): that waits for a custodian of records.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.EvidenceDisposition, SubjectKey = nameof(RequestId))]
@@ -338,7 +339,7 @@ public sealed class RequestEvidenceDispositionHandler(
         var now = DateTime.UtcNow;
         var today = EvidenceItemRules.AgencyDate(timeZones, agencyId, now);
 
-        var (items, refusals) = await EvidenceItemRules.NamedAsync(db, agencyId, request.ItemIds, request.Tags, cancellationToken);
+        var (items, refusals, onLegalHold) = await EvidenceItemRules.NamedAsync(db, agencyId, request.ItemIds, request.Tags, takesTagOnly: false, cancellationToken);
         var asked = request.Terms;
         // A return with nobody named goes back to the owner the report records (D17).
         if (request.Kind == EvidenceDispositionKind.ReturnToOwner && asked.RecipientNameId is null)
@@ -349,7 +350,7 @@ public sealed class RequestEvidenceDispositionHandler(
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, items, cancellationToken);
         foreach (var item in items)
             refusals.Refuse(item, checks.Verdict(item.Id, request.Kind, terms).Problems);
-        refusals.ThrowIfRefused(items);
+        refusals.ThrowIfRefused(items.Concat(onLegalHold.Values));
 
         var disposition = EvidenceDispositionRequest.Open(tenant.GetJurisdictionId(), agencyId, request.Kind, items.Select(i => i.Id).ToList(),
             terms, actor, now, today, recipientName);
@@ -381,14 +382,14 @@ public sealed class ChangeDispositionRequestHandler(
         var (terms, recipientName) = await EvidenceDispositionTermsCheck.CheckedAsync(db, currentUser, settings, agencyId, tenant.GetJurisdictionId(), disposition.Kind, request.Terms,
             disposition.Terms, today, cancellationToken);
 
-        var (added, refusals) = await EvidenceItemRules.NamedAsync(db, agencyId, request.AddItemIds, request.AddTags, cancellationToken);
+        var (added, refusals, onLegalHold) = await EvidenceItemRules.NamedAsync(db, agencyId, request.AddItemIds, request.AddTags, takesTagOnly: false, cancellationToken);
         await refusals.RefuseRequestedAsync(db, agencyId, added, cancellationToken);
         var onIt = disposition.OpenItemIds.Select(id => access.Seen[id]).ToList();
         var items = onIt.Concat(added.Where(a => !onIt.Contains(a))).ToList();
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, items, cancellationToken);
         foreach (var item in items)
             refusals.Refuse(item, checks.Verdict(item.Id, disposition.Kind, terms).Problems);
-        refusals.ThrowIfRefused(items);
+        refusals.ThrowIfRefused(items.Concat(onLegalHold.Values));
 
         // Items first: changed terms set the sign-offs aside, and items are not added once there were any.
         var addedIds = added.Select(i => i.Id).ToList();
@@ -435,6 +436,7 @@ public sealed class CancelEvidenceDispositionHandler(
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
         var access = await EvidenceDispositionAccess.FindAsync(db, currentUser, agencyId, actor.UserId, request.RequestId, cancellationToken);
         access.Request.RequireOpen();
+        access.RequireNoneSealed();
         access.RequireNoneAwaitWitness();
         access.Request.Cancel(request.Reason, actor, DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);

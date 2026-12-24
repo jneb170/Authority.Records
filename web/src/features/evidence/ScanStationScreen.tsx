@@ -16,11 +16,19 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { claimFocus } from '../../layout/focusHeading';
-import { byTagQuery, locationsQuery, maxPageSize, type BatchRefusal, type EvidenceListItem, type HandOff } from './api';
+import {
+  byTagQuery,
+  locationsQuery,
+  maxPageSize,
+  type BatchRefusal,
+  type EvidenceListItem,
+  type HandOff,
+  type TagOnlyItem,
+} from './api';
 import { CustodyActForm, actDone, actLabels, actPermission, type BatchKind } from './CustodyActForm';
 import { storageLocationByCode, whereText } from './display';
 import { ItemLabelsButton, ReceiptButton } from './EvidencePrints';
-import { EvidencePrintPointer, StatusBadge, useEvidenceLabels } from './EvidenceParts';
+import { EvidencePrintPointer, ItemBadge, useEvidenceLabels } from './EvidenceParts';
 import { TagScanField } from './TagField';
 import { addTags } from './tagInput';
 import styles from './evidence.module.css';
@@ -207,6 +215,12 @@ export function ScanStationScreen() {
               kinds={kinds}
               target={{ tags: tags.slice(0, maxPageSize) }}
               targetError={targetError}
+              // Kept for the other tags, whose act may be a late one: the server refuses a time for these alone, tag by tag.
+              whenNote={
+                lookups.some((l) => l.data?.tagOnly)
+                  ? 'Leave it blank with a tag under a legal hold on the list.'
+                  : undefined
+              }
               scannedLocation={scannedLocation}
               settings={settings}
               label="Record an act on the tags scanned"
@@ -243,9 +257,9 @@ function ScannedTag({
   onRemove,
 }: {
   tag: string;
-  lookup: { data?: EvidenceListItem | undefined; error: unknown } | undefined;
+  lookup: { data?: EvidenceListItem | TagOnlyItem | undefined; error: unknown } | undefined;
   refusal: BatchRefusal | undefined;
-  where: (item: EvidenceListItem) => string;
+  where: (item: EvidenceListItem | TagOnlyItem) => string;
   onRemove: () => void;
 }) {
   const item = lookup?.data;
@@ -263,7 +277,7 @@ function ScannedTag({
           ) : (
             <span className={styles.tag}>{tag}</span>
           )}{' '}
-          {item && <StatusBadge status={item.status} />}
+          {item && <ItemBadge item={item} />}
         </span>
         <span className={styles.muted}>
           {item

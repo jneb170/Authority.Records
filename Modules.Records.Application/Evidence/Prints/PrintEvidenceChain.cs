@@ -93,12 +93,14 @@ public sealed class PrintEvidenceChainHandler(
         var counts = await CountsAsync(agencyId, item.Id, cancellationToken);
         var reports = await EvidencePrintRules.ReportNumbersAsync(db,
             holds.Where(h => h.OwnerId is not null).Select(h => (h.OwnerType!, h.OwnerId!.Value)).Append((item.OwnerType, item.OwnerId)).Distinct().ToList(), cancellationToken);
-        var (release, pseudonyms, toJuvenile) = await ReleaseAsync(agencyId, item, chain, onRequests, holds, printer, cancellationToken);
+        var sealedRequests = await EvidenceRecipients.WithSealedItemAsync(db, agencyId, onRequests.Select(r => r.Id).ToList(), cancellationToken);
+        var (release, pseudonyms, toJuvenile) = await ReleaseAsync(agencyId, item, chain, onRequests, sealedRequests, holds, printer, cancellationToken);
 
         var ofVictim = (await EvidencePrintRules.VictimVehiclesAsync(db, [item], pseudonyms, cancellationToken)).Count > 0;
         var content = new EvidenceChainContent(item, chain, check, release, toJuvenile, requests, holds, counts, reports,
             // The page of the same vehicle under another tag may give the numbers this paper withholds.
             ofVictim ? [] : await OtherTagsAsync(agencyId, item, cancellationToken),
+            sealedRequests,
             // Roadmap 1.9 D24: a copy taken from a vehicle record withholds the vehicle's identifiers from a reader of no vehicles.
             WithholdsVehicle: item.IntakeCopy.TakenFromVehicle && !currentUser.HasPermission(Permissions.VehicleRead),
             WithholdsVictimVehicle: ofVictim);
@@ -141,7 +143,7 @@ public sealed class PrintEvidenceChainHandler(
         for (var attempt = 1; ; attempt++)
         {
             var item = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking().FirstOrDefaultAsync(i => i.Id == itemId, cancellationToken)
-                ?? throw new InvalidOperationException(EvidenceItemRules.NotFoundMessage);
+                ?? throw await EvidenceItemRules.NotFoundAsync(db, agencyId, [itemId], cancellationToken);
             var chain = await EvidenceItemRules.ChainAsync(db, agencyId, itemId, cancellationToken);
             var requests = await RequestsAsync(itemId, cancellationToken);
             var isUnchanged = item.LastSequence == await EvidenceItemRules.Visible(db, agencyId).AsNoTracking().Where(i => i.Id == itemId)
@@ -214,7 +216,7 @@ public sealed class PrintEvidenceChainHandler(
     /// </summary>
     private async Task<(EvidenceChainRelease? Release, PseudonymSubstitution Pseudonyms, bool ToJuvenile)> ReleaseAsync(
         Guid agencyId, EvidenceItem item, IReadOnlyList<EvidenceCustodyEvent> chain, IReadOnlyList<EvidenceDispositionRequest> onRequests,
-        IReadOnlyList<EvidenceHoldDto> holds, ReportPrinter printer, CancellationToken cancellationToken)
+        IReadOnlySet<Guid> sealedRequests, IReadOnlyList<EvidenceHoldDto> holds, ReportPrinter printer, CancellationToken cancellationToken)
     {
         var everNamed = await EvidencePrintRules.EverNamedAsync(db, item.JurisdictionId, onRequests, cancellationToken);
         var pseudonyms = await EvidencePrintRules.PseudonymsAsync(db, currentUser,
@@ -223,8 +225,9 @@ public sealed class PrintEvidenceChainHandler(
             return (null, pseudonyms, false);
 
         var (recipient, isHidden, areWordsHidden) = await EvidenceRecipients.OfChainAsync(db, currentUser, agencyId, chain, cancellationToken);
+        var hasSealedItem = release.DispositionRequestId is { } request && sealedRequests.Contains(request);
         var (said, toJuvenile) = await EvidencePrintRecipients.SayAsync(db, currentUser, item.JurisdictionId, recipient, release.RecipientName, isHidden, areWordsHidden,
-            everNamed, release.OccurredAtUtc, pseudonyms, printer, cancellationToken);
+            hasSealedItem, everNamed, release.OccurredAtUtc, pseudonyms, printer, cancellationToken);
         return (said, pseudonyms, toJuvenile);
     }
 

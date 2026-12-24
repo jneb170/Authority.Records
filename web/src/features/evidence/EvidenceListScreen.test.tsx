@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { EvidenceListParams } from './api';
-import { aListItem, locations, settings } from './testEvidence';
+import { aListItem, aTagOnlyItem, locations, settings } from './testEvidence';
 
 const navigate = vi.fn();
 vi.mock('@tanstack/react-router', () => ({
@@ -94,6 +94,42 @@ describe('EvidenceListScreen', () => {
     expect(within(table).getByText('Overdue')).toBeInTheDocument();
     expect(screen.getByText('2 items')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('tells an item under a legal hold by its tag and its shelf, and leaves the rest of its row blank', async () => {
+    answers.set('GET /api/v1/evidence', {
+      items: [
+        aListItem(),
+        aTagOnlyItem(),
+        aTagOnlyItem({ id: 'id-3', tagNumber: 'E26-00078', locationId: null, locationPath: null }),
+      ],
+      pageNumber: 1,
+      pageSize: 50,
+      totalCount: 3,
+    });
+    show(withDefaults({}));
+    const table = await screen.findByRole('grid', { name: 'Evidence: All evidence' });
+    const cells = async (tag: string) => {
+      const row = (await within(table).findByText(tag)).closest('[role="row"]') as HTMLElement;
+      return [...row.querySelectorAll('[role="rowheader"], [role="gridcell"]')].map((c) => c.textContent);
+    };
+    // Each cell carries its column's name for the cards of a narrow screen.
+    expect(await cells('E26-00077')).toEqual([
+      'E26-00077',
+      'Legal hold',
+      'Category—',
+      'WhereMain property room / General shelving',
+      'Intake recorded—',
+      'Due back—',
+    ]);
+    expect(await cells('E26-00078')).toEqual([
+      'E26-00078',
+      'Legal hold',
+      'Category—',
+      'WhereNot on a shelf',
+      'Intake recorded—',
+      'Due back—',
+    ]);
   });
 
   it('asks for the user’s own items on "Held by me", and the oldest due first on "Overdue"', async () => {

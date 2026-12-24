@@ -1,6 +1,6 @@
 // How an evidence item's place and people read on the screens. The server sends ids, names as they were recorded, a
 // location's path and an outside party's code; a party's name comes from the agency's picklist (`partyLabel`).
-import type { Endpoint, EvidenceItem, EvidenceListItem, EvidenceLocation, PicklistItem } from './api';
+import type { Endpoint, EvidenceItem, EvidenceListItem, EvidenceLocation, PicklistItem, TagOnlyItem } from './api';
 import { statusLabels } from './labels';
 
 export type PartyLabel = (code: string) => string;
@@ -27,6 +27,7 @@ export function endpointText(endpoint: Endpoint | null | undefined, partyLabel: 
 
 type Placed = Pick<
   EvidenceListItem,
+  | 'tagOnly'
   | 'status'
   | 'disposedKind'
   | 'locationPath'
@@ -37,11 +38,19 @@ type Placed = Pick<
   | 'pendingMissingEventId'
 >;
 
+/** Where an item told by its tag alone is: its shelf, or that it is on none, never why. */
+export const tagOnlyWhere = (item: { locationPath: string | null }) => item.locationPath ?? 'Not on a shelf';
+
 /**
  * Where the item is now, in a few words: a location's path, who has it, or what it waits for; and that it was reported missing,
  * while that waits for a second person. The list's CSV says the same (ExportEvidenceList.cs).
  */
-export function whereText(item: Placed, partyLabel: PartyLabel, meId?: string): string {
+export function whereText(
+  item: Placed | Pick<TagOnlyItem, 'tagOnly' | 'locationPath'>,
+  partyLabel: PartyLabel,
+  meId?: string,
+): string {
+  if (item.tagOnly) return tagOnlyWhere(item);
   const where = placeText(item, partyLabel, meId);
   return item.pendingMissingEventId ? `${where}; reported missing, not confirmed yet` : where;
 }

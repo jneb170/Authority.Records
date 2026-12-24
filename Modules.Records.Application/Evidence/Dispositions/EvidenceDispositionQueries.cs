@@ -57,7 +57,7 @@ public static class EvidenceDispositionSortFields
 }
 
 /// <summary>One disposition request in the list of them.</summary>
-/// <param name="ItemCount">The items still on it that the caller sees.</param>
+/// <param name="ItemCount">The items still on it that the caller sees: not one its page tells them of by its tag alone.</param>
 public sealed record EvidenceDispositionListItemDto(
     Guid Id,
     long RecordNumber,
@@ -77,7 +77,8 @@ public sealed record EvidenceDispositionListItemDto(
 /// <param name="WordsWithheld">
 /// The reasons, notes, references, prosecutor's particulars, whom a return goes back to and what the state's law asks for are left out: they are for whoever works on it, who holds
 /// <c>evidence.custody</c> or <c>evidence.approve-disposition</c> or is the case officer of an item on it. And only where they may see everyone
-/// the request gives, or gave, its items back to, as what was typed may name them.
+/// the request gives, or gave, its items back to, as what was typed may name them, and no item was ever on it from a report sealed to them
+/// (roadmap 1.20): it is then said neither what was typed nor whom the items go to, or are kept by.
 /// </param>
 /// <param name="PartNotShown">
 /// Part of the request is out of the caller's sight, so they can neither change what it asks for nor decide it. A holder of
@@ -144,6 +145,10 @@ public sealed record EvidenceDispositionTermsDto(
     DateTime RecordedAtUtc);
 
 /// <summary>An item on a disposition request.</summary>
+/// <param name="TagOnly">
+/// Still on the request, under a legal hold, and told by its tag and where it is kept alone, as <see cref="EvidenceItemDto.TagOnly"/>: whatever
+/// else is asked of it waits for a custodian of records. Everything else is null, empty or false.
+/// </param>
 /// <param name="State">Where it stands on the request: open, or how it left it.</param>
 /// <param name="SignOffsNeeded">
 /// The sign-offs it still needs before it can be approved, on the terms in force. None once it has left the request. That the prosecutor's stands
@@ -182,9 +187,10 @@ public sealed record EvidenceDispositionTermsDto(
 public sealed record EvidenceDispositionItemDto(
     Guid ItemId,
     string TagNumber,
-    string CategoryCode,
-    string RetentionClass,
-    EvidenceStatus Status,
+    bool TagOnly,
+    string? CategoryCode,
+    string? RetentionClass,
+    EvidenceStatus? Status,
     string? LocationPath,
     EvidenceDispositionItemState State,
     DateTime? EndedAtUtc,
@@ -202,7 +208,15 @@ public sealed record EvidenceDispositionItemDto(
     EvidenceDispositionOutcomeDto? Outcome,
     IReadOnlyList<EvidenceDispositionSignOffDto> SignOffs,
     IReadOnlyList<EvidenceDispositionDecisionDto> Decisions,
-    IReadOnlyList<EvidenceDispositionDecisionDto> EarlierDenials);
+    IReadOnlyList<EvidenceDispositionDecisionDto> EarlierDenials)
+{
+    /// <summary>An item still on the request that the reader is told of by its tag alone (<see cref="EvidenceItemRules.TagOnly"/>).</summary>
+    internal static EvidenceDispositionItemDto OfTagOnly(EvidenceItem item) => new(
+        item.Id, item.TagNumber, TagOnly: true, CategoryCode: null, RetentionClass: null, Status: null, item.LocationPath,
+        EvidenceDispositionItemState.Open, EndedAtUtc: null, EndedByName: null, SignOffsNeeded: [], Blockers: [], MayGoOn: null,
+        ProsecutorMustAttest: null, AttestationsNeeded: [], IsCaseOfficer: false, CallerMaySignAsCaseOfficer: false, CallerMayRecordProsecutor: false,
+        CallerMayDecide: false, CallerMayCarryOut: false, Outcome: null, SignOffs: [], Decisions: [], EarlierDenials: []);
+}
 
 /// <summary>How an item was carried out: who did it, when, on which version of the terms, and by which event of its chain.</summary>
 /// <param name="AwaitsWitness">It is a destruction whose witness has not confirmed it, so the item is not disposed of yet.</param>
@@ -291,8 +305,12 @@ public sealed class GetEvidenceDispositionHandler(
         var recipients = worksOnThis
             ? await EvidenceRecipients.SurvivorsAsync(db, disposition.JurisdictionId, disposition.TermsVersions.Select(t => t.RecipientNameId).OfType<Guid>().ToList(), cancellationToken)
             : new Dictionary<Guid, Guid>();
-        var hidden = await EvidenceRecipients.UnseenAsync(db, currentUser, disposition.JurisdictionId, recipients.Values.Distinct().ToList(), cancellationToken);
-        var seesWords = worksOnThis && hidden.Count == 0;
+        // An item from a report sealed to them is, or was, on it: whom that one goes to is not told, and what was typed is about it too.
+        var hasSealed = access.Sealed.Count > 0;
+        var hidden = hasSealed
+            ? recipients.Values.ToHashSet()
+            : await EvidenceRecipients.UnseenAsync(db, currentUser, disposition.JurisdictionId, recipients.Values.Distinct().ToList(), cancellationToken);
+        var seesWords = worksOnThis && !hasSealed && hidden.Count == 0;
         var seesOrders = db.Access.CanReadCourtOrders;
         // Deleted from the index since: for whoever is shown them, as everyone else is told that part of the request is out of their sight.
         var recipientGone = seesWords && disposition.RecipientNameId is { } to
@@ -330,7 +348,7 @@ public sealed class GetEvidenceDispositionHandler(
             var awaitsWitness = access.AwaitingWitness.Contains(item.Id);
             var verdict = verdicts.GetValueOrDefault(item.Id);
             return new EvidenceDispositionItemDto(
-                item.Id, item.TagNumber, item.CategoryCode, item.RetentionClass, item.Status, item.LocationPath, row.State, row.EndedAtUtc, row.EndedByName,
+                item.Id, item.TagNumber, TagOnly: false, item.CategoryCode, item.RetentionClass, item.Status, item.LocationPath, row.State, row.EndedAtUtc, row.EndedByName,
                 Needed(item.Id),
                 verdict is null ? [] : verdict.Problems.Select(p => p.Code)
                     .Concat(awaitsWitness && !disposition.IsApproved(item.Id, checks.People[item.Id]) ? [EvidenceDispositionRequest.NotApprovedCode] : [])
@@ -367,7 +385,7 @@ public sealed class GetEvidenceDispositionHandler(
         Guid? RecipientOf(EvidenceDispositionTermsVersion t) => t.RecipientNameId is { } named && recipients.TryGetValue(named, out var now) && !hidden.Contains(now) ? now : null;
 
         var versions = disposition.TermsVersions.OrderByDescending(t => t.Version).Select(t => new EvidenceDispositionTermsDto(
-            t.Version, seesWords ? t.Reason : null, t.PartyCode, seesWords ? t.PartyReference : null, t.DestructionMethodCode, t.ReviewOn,
+            t.Version, seesWords ? t.Reason : null, hasSealed ? null : t.PartyCode, seesWords ? t.PartyReference : null, t.DestructionMethodCode, t.ReviewOn,
             seesOrders ? t.CourtOrderId : null, seesOrders && t.OrderDirectsDisposition,
             seesWords ? t.OrderCourt : null, seesWords ? t.OrderNumber : null, seesWords ? t.Terms.State : null,
             RecipientOf(t), RecipientOf(t) is null ? null : t.RecipientName, RecipientNotShown: worksOnThis && t.RecipientNameId is not null && RecipientOf(t) is null,
@@ -381,7 +399,8 @@ public sealed class GetEvidenceDispositionHandler(
             disposition.Kind == EvidenceDispositionKind.Destroy
                 ? EvidenceDestructionWitness.IsRequired(settings.Effective(ConfigurationKeys.EvidenceDestructionWitness))
                 : null,
-            shown.OrderBy(i => i.TagNumber, StringComparer.Ordinal).Select(i => Item(last[i.Id], i)).ToList());
+            shown.Select(i => Item(last[i.Id], i)).Concat(access.TagOnly.Values.Select(EvidenceDispositionItemDto.OfTagOnly))
+                .OrderBy(i => i.TagNumber, StringComparer.Ordinal).ToList());
     }
 
     /// <summary>What was carried out of each item, by the item's id, with the destructions (<paramref name="awaiting"/>) that wait for their witness.</summary>

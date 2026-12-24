@@ -4,18 +4,29 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
-import { evidenceKeys, maxPageSize } from './api';
+import { evidenceKeys, maxPageSize, type EvidenceListItem, type Seen } from './api';
 import type { DispositionKind, DispositionStatus } from './labels';
 
-export type Disposition = components['schemas']['EvidenceDispositionDto'];
-export type DispositionItem = components['schemas']['EvidenceDispositionItemDto'];
+type ItemOnTheWire = components['schemas']['EvidenceDispositionItemDto'];
+
+/** An item on the request that the user sees. */
+export type DispositionItem = Seen<ItemOnTheWire, 'categoryCode' | 'retentionClass' | 'status'>;
+/** One still on it that they are told of by its tag alone (api.ts, `TagOnlyItem`): no step is theirs to take on it. */
+export type TagOnlyDispositionItem = Pick<ItemOnTheWire, 'itemId' | 'tagNumber' | 'locationPath'> & { tagOnly: true };
+export type Disposition = Omit<components['schemas']['EvidenceDispositionDto'], 'items'> & {
+  items: (DispositionItem | TagOnlyDispositionItem)[];
+};
+
+/** The items on the request that the user sees: the others are told by their tag alone. */
+export const seenItems = (d: Pick<Disposition, 'items'>) => d.items.filter((i): i is DispositionItem => !i.tagOnly);
 export type DispositionTerms = components['schemas']['EvidenceDispositionTermsDto'];
 export type DispositionListItem = components['schemas']['EvidenceDispositionListItemDto'];
 export type TermsRequest = components['schemas']['EvidenceDispositionTermsRequest'];
 export type StateTerms = components['schemas']['EvidenceStateTerms'];
 export type SignOffRequest = components['schemas']['SignOffEvidenceDispositionRequest'];
 export type CarryOutRequest = components['schemas']['CarryOutEvidenceDispositionRequest'];
-export type EligibleItem = components['schemas']['EligibleEvidenceDto'];
+/** An item that may go: never one told by its tag alone, which a legal hold keeps. */
+export type EligibleItem = Omit<components['schemas']['EligibleEvidenceDto'], 'item'> & { item: EvidenceListItem };
 export type RecipientName = components['schemas']['NameDto'];
 
 /** The most items one act carries out (CarryOutEvidenceDispositionCommand.MaxItems). */
@@ -80,16 +91,22 @@ export const itemDispositionsQuery = (item: string) =>
 export const dispositionQuery = (id: string) =>
   queryOptions({
     queryKey: dispositionKeys.detail(id),
-    queryFn: ({ signal }) =>
-      unwrap(() => api.GET('/api/v1/evidence-dispositions/{id}', { signal, params: { path: { id } } })),
+    queryFn: async ({ signal }) =>
+      (await unwrap(() =>
+        api.GET('/api/v1/evidence-dispositions/{id}', { signal, params: { path: { id } } }),
+      )) as Disposition,
   });
 
 /** The items whose time to be kept has run, with why (D13): the earliest intake first. It takes no filter. */
 export const eligibleQuery = (page: number, pageSize: number) =>
   queryOptions({
     queryKey: [...evidenceKeys.all, 'eligible', page, pageSize],
-    queryFn: ({ signal }) =>
-      unwrap(() => api.GET('/api/v1/evidence/eligible', { signal, params: { query: { page, pageSize } } })),
+    queryFn: async ({ signal }) => {
+      const found = await unwrap(() =>
+        api.GET('/api/v1/evidence/eligible', { signal, params: { query: { page, pageSize } } }),
+      );
+      return { ...found, items: found.items as EligibleItem[] };
+    },
     placeholderData: keepPreviousData,
   });
 
