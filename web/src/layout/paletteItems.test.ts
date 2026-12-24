@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { Permissions } from '../auth/permissions';
 import { visibleNavigation } from './navigation';
-import { isPaletteKey, paletteHint, paletteItems } from './paletteItems';
+import { isPaletteKey, paletteHint, paletteItems, type PaletteLink } from './paletteItems';
 
 const all = visibleNavigation(Object.values(Permissions), false);
 const some = visibleNavigation([Permissions.recordsRead, Permissions.incidentRead], false);
 
+/** The choices off a record, where every one is a link. */
+const links = (sections: typeof all, text: string) => paletteItems(sections, text) as PaletteLink[];
+
 describe('paletteItems', () => {
-  const to = (sections: typeof all, text: string) => paletteItems(sections, text).map((i) => i.to);
+  const to = (sections: typeof all, text: string) => links(sections, text).map((i) => i.to);
 
   it('offers only screens of the navigation, filtered by the typed text', () => {
     const labels = paletteItems(some, '').map((i) => i.label);
@@ -16,7 +19,7 @@ describe('paletteItems', () => {
     expect(to(some, 'arrest')).toEqual(['/search']);
   });
   it('offers classic-view screens never (they have no route here)', () => {
-    expect(paletteItems(all, '').every((i) => i.to.startsWith('/'))).toBe(true);
+    expect(links(all, '').every((i) => i.to.startsWith('/'))).toBe(true);
     expect(to(all, 'Nicknames')).toEqual(['/search']);
   });
   it('turns a record number into by-number routes for the types the user may read', () => {
@@ -39,8 +42,36 @@ describe('paletteItems', () => {
   });
 });
 
+describe('the open screen’s sections (roadmap 1.23 D18)', () => {
+  const report = [
+    { id: 'sec-narratives', label: 'Narratives' },
+    { id: 'sec-vehicles', label: 'Vehicles', errors: 2 },
+  ];
+  const kinds = (text: string) => paletteItems(all, text, report).map((i) => `${i.kind} ${i.label}`);
+
+  it('are offered on a record, filtered by the typed text, and none elsewhere', () => {
+    const offered = paletteItems(all, '', report).filter((i) => i.kind === 'section');
+    expect(offered).toEqual([
+      { key: 'section:sec-narratives', label: 'Narratives', kind: 'section', sectionId: 'sec-narratives' },
+      { key: 'section:sec-vehicles', label: 'Vehicles', kind: 'section', sectionId: 'sec-vehicles' },
+    ]);
+    expect(paletteItems(all, 'narratives', report).filter((i) => i.kind === 'section')).toHaveLength(1);
+    expect(paletteItems(all, '').some((i) => i.kind === 'section')).toBe(false);
+  });
+  it('never shadow a screen of the same name, which stays the first choice, and come before the search', () => {
+    expect(kinds('vehicles')).toEqual([
+      'screen Vehicles',
+      'section Vehicles',
+      'search Search all records for “vehicles”',
+    ]);
+  });
+  it('are not offered for a record number', () => {
+    expect(paletteItems(all, '10000', report).some((i) => i.kind === 'section')).toBe(false);
+  });
+});
+
 describe('the search item (roadmap 1.14)', () => {
-  const search = (sections: typeof all, text: string) => paletteItems(sections, text).find((i) => i.kind === 'search');
+  const search = (sections: typeof all, text: string) => links(sections, text).find((i) => i.kind === 'search');
 
   it('appears once 3 letters or digits are typed, not at 2', () => {
     expect(search(all, 'jo')).toBeUndefined();
