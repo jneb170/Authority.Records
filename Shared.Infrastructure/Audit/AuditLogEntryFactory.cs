@@ -1271,6 +1271,9 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Arrest", "TrackingUpdated", $"Arrest numbers changed: {string.Join(", ", tracking.ChangedFields)}.");
             case ArrestCustodyUpdatedDomainEvent arrestCustody:
                 return new AuditLogMetadata("Information", "Arrest", "CustodyUpdated", CustodyChange(arrestCustody));
+            // Which parts changed, never what they say: whether it is family violence is read on the incident, under its own checks (post-MVP item 7).
+            case IncidentFamilyViolenceUpdatedDomainEvent familyViolence:
+                return new AuditLogMetadata("Information", "Incident", "FamilyViolenceUpdated", $"Family violence section changed: {string.Join(", ", familyViolence.ChangedParts)}.");
             case IncidentArrestLinkReportingChangedDomainEvent arrestLink:
                 return new AuditLogMetadata("Information", "Arrest", "NibrsLinkReportingChanged", arrestLink.ReportAsArrestee
                     ? "Arrest now reported as the linked incident's arrestee (NIBRS), which clears the incident."

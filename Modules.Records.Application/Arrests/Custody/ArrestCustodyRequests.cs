@@ -78,7 +78,10 @@ public sealed record ArrestCustodyDto(
     string? AtFiling,
     JuvenileCustodyDto? Juvenile);
 
-/// <summary>A time of the custody record: the clock in the arrest's zone, that zone's label at the time ("CDT"), and the instant.</summary>
+/// <summary>
+/// A time of the custody record, or of an incident's family violence section: the clock in the record's zone, that zone's label at the time
+/// ("CDT"), and the instant.
+/// </summary>
 public sealed record CustodyTimeDto(DateTime At, string Zone, DateTime AtUtc);
 
 /// <param name="Fields">The fields asked under this answer: <c>facility</c>, <c>place</c>, <c>booked-at</c>, <c>medical-release-at</c>,

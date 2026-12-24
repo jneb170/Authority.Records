@@ -1383,6 +1383,57 @@ public sealed record JuvenileCustodyRequest(
         CaseHandling, CaseHandledAt?.ToTime());
 }
 
+/// <summary>An incident's whole family violence section (post-MVP item 7): a field left out is cleared, and no answer clears the section.</summary>
+/// <param name="ExpectedVersion">The read's <c>version</c>; null when the incident has no section yet. An older one is a 409.</param>
+/// <param name="Answer">Yes, Possible or No (the read's <c>choices.answers</c>). Under No only the victims and their notices are taken.</param>
+/// <param name="EarlierViolence">Yes, No or Unknown (<c>choices.earlierViolence</c>).</param>
+/// <param name="OrderRequestedBy">Who asked for an emergency protective order (<c>choices.orderRequesters</c>).</param>
+/// <param name="FosterHome">Taken where the read's <c>asksByStateLaw</c> is true, as <paramref name="SuspectMilitary"/> is.</param>
+/// <param name="FosterHomeReportedAt">With <paramref name="FosterHome"/> true.</param>
+/// <param name="MilitaryNoticeAt">With <paramref name="SuspectMilitary"/> true.</param>
+/// <param name="Victims">Every victim, empty for none: one left out is taken off the section. Leaving the list out is a 400.</param>
+/// <param name="EntryTimeZoneId">The IANA zone the times were typed in: the read's <c>timeZoneId</c>, which is used when left out.</param>
+public sealed record FamilyViolenceRequest(
+    Guid? ExpectedVersion = null,
+    string? Answer = null,
+    bool? ChildrenPresent = null,
+    bool? DeadlyWeapon = null,
+    string? EarlierViolence = null,
+    string? OrderRequestedBy = null,
+    bool? FosterHome = null,
+    CustodyTimeRequest? FosterHomeReportedAt = null,
+    bool? SuspectMilitary = null,
+    CustodyTimeRequest? MilitaryNoticeAt = null,
+    IReadOnlyList<FamilyViolenceVictimRequest>? Victims = null,
+    string? EntryTimeZoneId = null)
+{
+    public Modules.Records.Application.Incidents.FamilyViolence.SaveFamilyViolenceCommand ToCommand(Guid incidentId) => new(
+        incidentId, ExpectedVersion,
+        new(Answer, ChildrenPresent, DeadlyWeapon, EarlierViolence, OrderRequestedBy, FosterHome, FosterHomeReportedAt?.ToTime(), SuspectMilitary,
+            MilitaryNoticeAt?.ToTime(), Victims?.Select(v => v?.ToInput()!).ToList()),
+        EntryTimeZoneId);
+}
+
+/// <param name="InvolvementId">The entry of a person on the incident, as its people give it (<c>involvementId</c>). Not an organization, and not
+/// an entry in the role Suspect or Arrestee: somebody who is a victim as well has another entry as one.</param>
+/// <param name="NoticeGivenAt">When they were given the written notice, or <paramref name="NoticeNotGiven"/>, not both.</param>
+/// <param name="NoticeNotGiven">Child, NotPresent, Refused, Medical or Other (<c>choices.noticeReasons</c>).</param>
+/// <param name="Injury">None, Reported, Visible or Serious (<c>choices.injuries</c>).</param>
+/// <param name="InjuriesPhotographed">With an injury only.</param>
+/// <param name="Lethality">HighDanger, NotHighDanger, Declined or NotDone (<c>choices.lethalityResults</c>), where the read's <c>asksLethality</c> is true.</param>
+public sealed record FamilyViolenceVictimRequest(
+    Guid InvolvementId,
+    CustodyTimeRequest? NoticeGivenAt = null,
+    string? NoticeNotGiven = null,
+    bool? BreathingImpeded = null,
+    string? Injury = null,
+    bool? InjuriesPhotographed = null,
+    string? Lethality = null)
+{
+    public Modules.Records.Application.Incidents.FamilyViolence.FamilyViolenceVictimInput ToInput() =>
+        new(InvolvementId, NoticeGivenAt?.ToTime(), NoticeNotGiven, BreathingImpeded, Injury, InjuriesPhotographed, Lethality);
+}
+
 /// <summary>A time on the clock of the zone the save names, with no offset.</summary>
 /// <param name="Choice">Which of the two, for a time that happens twice when daylight saving time ends.</param>
 public sealed record CustodyTimeRequest(

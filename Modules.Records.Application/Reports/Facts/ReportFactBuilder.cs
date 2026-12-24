@@ -249,9 +249,16 @@ internal static class ReportFactBuilder
             .ToList();
         var familyViolence = agency.State.HasTexasNibrsAddendum
             ? TexasFamilyViolence.Evaluate(incident).Effective == true
-            : NibrsOffenseGroups.IsFamilyViolence(
-                offenses.Select(o => o.OffenseCode),
-                incident.Victims.SelectMany(v => v.RelationshipList).Select(r => r.Code));
+            // Elsewhere too the officer's own yes or no in the family violence section goes before the relationships (post-MVP item 7), and as
+            // there a yes counts only beside an offense that family violence is decided for.
+            : incident.FamilyViolenceAnswer switch
+            {
+                FamilyViolenceAnswers.Yes => offenses.Any(o => NibrsOffenseGroups.IsPersonCrimeOrRobbery(o.OffenseCode)),
+                FamilyViolenceAnswers.No => false,
+                _ => NibrsOffenseGroups.IsFamilyViolence(
+                    offenses.Select(o => o.OffenseCode),
+                    incident.Victims.SelectMany(v => v.RelationshipList).Select(r => r.Code)),
+            };
         var clearanceDate = incident.ExceptionalClearanceDate is { } cleared ? ReportDate.Of(cleared) : (ReportDate?)null;
 
         var columns = new IncidentColumnsTemplate

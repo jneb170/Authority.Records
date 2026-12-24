@@ -639,10 +639,11 @@ internal static class MediaBlotter
         return incidents.ToDictionary(i => i.Id, i =>
         {
             var codes = i.Offenses.Select(o => o.OffenseCode).ToList();
-            // D5: the Texas addendum's flag where the state has it, else the relationship rule.
-            var familyViolence = state.HasTexasNibrsAddendum
+            // D5: the Texas addendum's flag where the state has it, else the relationship rule; and, in every state, what the
+            // incident's family violence section says or leaves open (post-MVP item 7).
+            var familyViolence = ReducesBySection(i, state) || (state.HasTexasNibrsAddendum
                 ? ReducesAsFamilyViolence(TexasFamilyViolence.Evaluate(i))
-                : NibrsOffenseGroups.IsFamilyViolence(codes, i.Victims.SelectMany(v => v.RelationshipList).Select(r => r.Code));
+                : NibrsOffenseGroups.IsFamilyViolence(codes, i.Victims.SelectMany(v => v.RelationshipList).Select(r => r.Code)));
             return new IncidentPublicFacts(
                 i.IncidentNum,
                 codes.Any(sensitive.Contains), // unfounded ones included (D39(b))
@@ -659,6 +660,16 @@ internal static class MediaBlotter
     /// relationship (OK or CO) still waits for the officer to say whether it is family violence. The facts count only a yes (D5).
     /// </summary>
     internal static bool ReducesAsFamilyViolence(TexasFamilyViolenceIndicator indicator) => indicator.Effective == true || indicator.NeedsChoice;
+
+    /// <summary>
+    /// Whether the incident's family violence section reduces a row whatever the offense is: it says yes, or that it may be. A "no" that a
+    /// relationship on the same report contradicts reduces too, in Texas, where that answer would otherwise turn the flag off: one of the two
+    /// is wrong, and which is not for a public list to guess. The officer's own answer in the NIBRS section still settles it.
+    /// </summary>
+    internal static bool ReducesBySection(Incident incident, StateProfile state) =>
+        FamilyViolenceAnswers.Concerns(incident.FamilyViolenceAnswer)
+        || (state.HasTexasNibrsAddendum && incident is { FamilyViolenceAnswer: FamilyViolenceAnswers.No, TexasFamilyViolenceOverride: null }
+            && TexasFamilyViolence.RelationshipMayBeFamily(incident));
 
     /// <summary>
     /// The incidents an arrest or citation linked to them (any day, read to decide) concerns a juvenile by its NIBRS segment's

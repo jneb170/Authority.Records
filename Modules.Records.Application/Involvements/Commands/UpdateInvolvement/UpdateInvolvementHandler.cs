@@ -3,6 +3,7 @@ using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -57,6 +58,7 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
 
         var moved = involvement.MoveToRole(request.RoleId, sequenceNumber, request.InvolvedOn, userId);
         InvolvementRules.Add(_dbContext, moved);
+        await FamilyViolenceSections.FollowAsync(_dbContext, involvement, moved, cancellationToken);
 
         await InvolvementRules.SaveAsync(_dbContext, cancellationToken);
         return moved.Id;

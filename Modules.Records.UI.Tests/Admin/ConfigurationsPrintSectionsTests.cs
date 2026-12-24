@@ -57,8 +57,8 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         var page = Render(Setting(ConfigurationKeys.IncidentPrintSectionsOff, "narratives,case", "narratives,case"));
 
         var row = RowOf(page, ConfigurationKeys.IncidentPrintSectionsOff);
-        Assert.Contains("Persons, Offenses and charges, Property, Attachments, Arrests and citations", row.TextContent);
-        Assert.Contains("Default: Persons, Offenses and charges, Property, Narratives, Attachments, Arrests and citations, Case", row.TextContent);
+        Assert.Contains("Persons, Offenses and charges, Family violence, Property, Attachments, Arrests and citations", row.TextContent);
+        Assert.Contains("Default: Persons, Offenses and charges, Family violence, Property, Narratives, Attachments, Arrests and citations, Case", row.TextContent);
     }
 
     [Fact]

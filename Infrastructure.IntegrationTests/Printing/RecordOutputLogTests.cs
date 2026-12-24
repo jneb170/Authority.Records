@@ -239,8 +239,9 @@ public sealed class RecordOutputLogTests : IDisposable
         await using var read = CreateContext();
         var chosen = await PrintSettings.ReadAsync(read, new Directory("Example PD"), AgencyA, default);
         Assert.Equal("City of Example Police Department", chosen.HeaderText);
-        // A section added after the agency saved its choice (attachments, roadmap 1.8 PR 7a) prints until it is left out too.
-        Assert.Equal([PrintSections.Persons, PrintSections.Attachments, PrintSections.Case], chosen.IncidentSections);
+        // A section added after the agency saved its choice (attachments, roadmap 1.8 PR 7a; family violence, post-MVP item 7) prints
+        // until it is left out too.
+        Assert.Equal([PrintSections.Persons, PrintSections.FamilyViolence, PrintSections.Attachments, PrintSections.Case], chosen.IncidentSections);
         Assert.Equal([PrintSections.Attachments], chosen.ArrestSections);
         Assert.Equal([PrintSections.Tasks, PrintSections.Filings, PrintSections.Attachments], chosen.CaseSections);
         Assert.Equal($"{ConfigurationKeys.PrintInternalCopyLine} Dissemination is logged.", chosen.Marking);

@@ -195,6 +195,11 @@ public static class CourtOrderStoreCatalog
         Row("IncidentContributors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentTexasSexOffenses", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentTexasPrecursors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
+        // The family violence section (post-MVP item 7): codes, times and yes or no, never text. A victim's row goes with their entry on the
+        // report; what it says of the suspect is emptied when the offender is taken out of a report that stays (CourtOrderRemoval.FindSegmentsAsync).
+        Row("IncidentFamilyViolences", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
+        Row("IncidentFamilyViolenceVictims", CourtOrderStoreClass.PartOf, Incidents)
+            .GoesWith("SectionId", "IncidentFamilyViolences").GoesWith("InvolvementId", "NameInvolvements"),
         // A record's restriction flags and who took part in it (roadmap 1.3): each row is one incident's, arrest's or
         // citation's, by RecordType and RecordId, and goes with it, so none is left saying that a user worked a record
         // that is gone, or that a removed record was a juvenile's. A case or a name carries one mark, that it is held (D29).
