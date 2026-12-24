@@ -346,9 +346,7 @@ function Editor({
   // Of an ended version, what is not as it is now is what the reader came for, so it stands before the fields.
   const hasEnded = mapping.version.status === 'Earlier' || mapping.version.status === 'Discarded';
   const draft = versions.find((v) => v.status === 'Draft');
-  const changes = (
-    <VersionChanges connectionId={connection.id} mapping={mapping} lines={lines} versions={versions} />
-  );
+  const changes = <VersionChanges connectionId={connection.id} mapping={mapping} lines={lines} versions={versions} />;
 
   return (
     <>
@@ -368,7 +366,7 @@ function Editor({
       )}
       {hasEnded && canConfigure && (
         <div className={styles.strip}>
-          {canOpen && <OnRecentLink connection={connection} mappingId={mapping.version.id} />}
+          {mapping.recentRefusal === null && <OnRecentLink connection={connection} mappingId={mapping.version.id} />}
           {draft && (
             <p className={styles.note}>
               To bring version {mapping.version.number} back, first put version {draft.number} live or discard it: there
@@ -451,7 +449,6 @@ function Editor({
           connection={connection}
           mapping={mapping}
           isDirty={isDirty}
-          canTry={canOpen}
           canActivate={
             hasPermission(user, Permissions.interfaceActivate) &&
             connection.status !== 'Retired' &&
@@ -528,18 +525,17 @@ function BeforeLive({
   connection,
   mapping,
   isDirty,
-  canTry,
   canActivate,
   onOutcome,
 }: {
   connection: Connection;
   mapping: Mapping;
   isDirty: boolean;
-  /** They may run it on the messages that came. */
-  canTry: boolean;
   canActivate: boolean;
   onOutcome: (outcome: Outcome) => void;
 }) {
+  // The server says who may run it on the messages that came: the ones who may open them.
+  const canTry = mapping.recentRefusal === null;
   return (
     <section aria-labelledby="live-title" className={styles.section}>
       <h2 id="live-title">Put it live</h2>

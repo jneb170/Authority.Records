@@ -20,7 +20,16 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { todayIn } from '../admin/dates';
-import { canHelp, daysText, differenceText, headline, isSendable, restText, standingText } from './againstDue';
+import {
+  canHelp,
+  daysText,
+  differenceText,
+  fieldsText,
+  headline,
+  isSendable,
+  restText,
+  standingText,
+} from './againstDue';
 import { connectionQuery, type Connection } from './api';
 import { ConnectionNotFound } from './ConnectionScreen';
 import { DaysForm } from './DaysForm';
@@ -206,22 +215,27 @@ function Answer({
           r.compared > 0 && <p>{restText(r)}</p>
         )}
       </StatusMessage>
-      <div ref={outcome} tabIndex={-1} className={styles.notices}>
-        {ended && 'error' in ended && (
-          <ProblemMessage error={ended.error} action="Could not send it again" onDismiss={() => setEnded(undefined)} />
-        )}
-        {ended && 'sent' in ended && (
-          <StatusMessage
-            key={ended.sent}
-            kind="success"
-            title={recordAgainTitle(ended.sent, allHeldUp)}
-            dismissible
-            onDismiss={() => setEnded(undefined)}
-          >
-            <p>{recordAgainText(allHeldUp)}</p>
-          </StatusMessage>
-        )}
-      </div>
+      {ended && (
+        <div ref={outcome} tabIndex={-1} className={styles.notices}>
+          {'error' in ended ? (
+            <ProblemMessage
+              error={ended.error}
+              action="Could not send it again"
+              onDismiss={() => setEnded(undefined)}
+            />
+          ) : (
+            <StatusMessage
+              key={ended.sent}
+              kind="success"
+              title={recordAgainTitle(ended.sent, allHeldUp)}
+              dismissible
+              onDismiss={() => setEnded(undefined)}
+            >
+              <p>{recordAgainText(allHeldUp)}</p>
+            </StatusMessage>
+          )}
+        </div>
+      )}
       {r.differences.map((d) => (
         <Group
           key={d.difference}
@@ -230,6 +244,13 @@ function Answer({
           listed={r.records.filter((x) => x.difference === d.difference)}
           other={connection.name}
           when={when}
+          mayReplay={mayReplay}
+          note={
+            // Turning a rule on makes nothing due, so what was there before it is most of what never went in its first weeks.
+            d.difference === 'NeverSent' && r.ruleLiveSinceUtc && r.ruleLiveSinceUtc.slice(0, 10) >= r.from
+              ? `One from before the rule went live, ${when(r.ruleLiveSinceUtc)}, goes by itself only once it changes.`
+              : undefined
+          }
           sendCell={maySend && isSendable(d.difference) ? sendCell : undefined}
         />
       ))}
@@ -278,6 +299,8 @@ function Group({
   listed,
   other,
   when,
+  mayReplay,
+  note,
   sendCell,
 }: {
   kind: DifferenceKind;
@@ -285,6 +308,8 @@ function Group({
   listed: readonly SentDifference[];
   other: string;
   when: (utc: string) => string;
+  mayReplay: boolean;
+  note: string | undefined;
   sendCell: ((d: SentDifference) => ReactNode) | undefined;
 }) {
   const text = differenceText[kind];
@@ -303,7 +328,7 @@ function Group({
           {
             id: 'fields',
             header: 'What differs',
-            cell: (d: SentDifference) => d.fields?.join(', ') ?? 'Not known: what was sent is no longer kept',
+            cell: (d: SentDifference) => fieldsText(d.fields),
             wraps: true,
             width: 14,
           },
@@ -320,17 +345,27 @@ function Group({
           },
         ]
       : []),
-    {
-      id: 'sent',
-      header: 'Arrived',
-      cell: (d) =>
-        [d.sentUtc ? when(d.sentUtc) : 'Never', d.mayHaveIt && 'a later message was not confirmed']
-          .filter(Boolean)
-          .join('; '),
-      wraps: true,
-      width: 11.5,
-    },
-    { id: 'now', header: 'Under way', cell: standingText, wraps: true, width: 11 },
+    // Neither column stands there to say "Never" or "Nothing" of every line.
+    ...(listed.some((d) => d.sentUtc !== null || d.mayHaveIt)
+      ? [
+          {
+            id: 'sent',
+            header: 'Arrived',
+            cell: (d: SentDifference) =>
+              [
+                d.sentUtc ? when(d.sentUtc) : 'Never',
+                d.mayHaveIt && (d.sentUtc ? 'a later message was not confirmed' : 'a message was not confirmed'),
+              ]
+                .filter(Boolean)
+                .join('; '),
+            wraps: true,
+            width: 11.5,
+          },
+        ]
+      : []),
+    ...(listed.some((d) => d.standing !== 'NothingDue')
+      ? [{ id: 'now', header: 'Under way', cell: standingText, wraps: true, width: 11 }]
+      : []),
     ...(sendCell ? [{ id: 'again', header: 'Send again', cell: sendCell, wraps: true, width: 9 }] : []),
   ];
   const id = `differs-${kind}`;
@@ -339,7 +374,9 @@ function Group({
       <h2 id={id}>
         {text.title(other)}: {count(records)}
       </h2>
-      <p className={styles.note}>{text.next(other)}</p>
+      <p className={styles.note}>
+        {text.next(other, mayReplay)} {note}
+      </p>
       {listed.length > 0 && (
         <DataTable
           label={`${text.title(other)}, the latest first`}

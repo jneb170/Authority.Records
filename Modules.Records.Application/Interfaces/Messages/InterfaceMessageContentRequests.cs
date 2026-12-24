@@ -133,7 +133,7 @@ public sealed class GetInterfaceMessageContentHandler(
     public async Task<InterfaceMessageContentDto> Handle(GetInterfaceMessageContentQuery request, CancellationToken cancellationToken)
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
-        var message = await db.InterfaceMessages.AsNoTracking()
+        var message = await db.InterfaceMessages.AsNoTracking().ToldTo(db.Access)
                           .FirstOrDefaultAsync(m => m.Id == request.MessageId && m.AgencyId == agencyId, cancellationToken)
                       ?? throw new InvalidOperationException(InterfaceMessageReading.NotFound);
         var connections = await InterfaceMessageReading.ConnectionsAsync(db, agencyId, cancellationToken);

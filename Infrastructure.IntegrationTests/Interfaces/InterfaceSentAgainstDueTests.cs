@@ -297,6 +297,47 @@ public sealed class InterfaceSentAgainstDueTests : InterfaceDeliveryHarness
     }
 
     [Fact]
+    public async Task One_whose_later_message_was_never_answered_is_no_match_though_the_last_that_arrived_says_what_would_go_now()
+    {
+        var connection = await SendingAsync(Told);
+        var arrest = await ArrestAsync("AR-26-0893");
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Delivered("TOLD"));
+        await DeliverAsync();
+        ActWithout();
+        Assert.Equal(1, (await CompareAsync(connection)).AsSent);
+
+        await CorrectAsync(arrest, 5);
+        await SayItChangedAsync(arrest);
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.TimedOut, "Too late."));
+        await DeliverAsync();
+        await CorrectAsync(arrest, 2);
+
+        ActWithout();
+        var report = await CompareAsync(connection);
+        var told = Assert.Single(report.Records);
+        Assert.Equal((0, InterfaceSentDifference.OutOfDate, true), (report.AsSent, told.Difference, told.MayHaveIt));
+        Assert.Empty(told.Fields!);
+    }
+
+    [Fact]
+    public async Task What_they_say_with_a_repeat_they_had_is_not_heard_of_a_record_an_order_took_a_person_off()
+    {
+        var connection = await SendingAsync(Told);
+        var arrest = await ArrestAsync("AR-26-0894");
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.TimedOut, "Too late."));
+        await DeliverAsync();
+        await using (var db = CreateDb())
+            await db.InterfaceSendStates.IgnoreQueryFilters().Where(s => s.RecordId == arrest).ExecuteUpdateAsync(s => s.SetProperty(x => x.UnheardUntilDelivered, true));
+
+        // After a restored backup what they had can be a later message, about that person.
+        Teller.Does = (_, _) => Task.FromResult(InterfaceDeliveryOutcome.Delivered("THEIRS", alreadyHad: true) with { BookingNumber = "26-000777" });
+        await DeliverAsync(TimeSpan.FromMinutes(5));
+        Assert.Equal((InterfaceSendOutcome.Sent, false), ((await StateAsync(connection, arrest))!.Outcome, (await StateAsync(connection, arrest))!.UnheardUntilDelivered));
+        await using (var db = CreateDb())
+            Assert.Empty(await db.InterfaceOutsideReferences.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
     public async Task The_same_message_tried_again_that_they_had_is_delivered()
     {
         var connection = await SendingAsync(Told);

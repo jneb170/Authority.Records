@@ -7,7 +7,11 @@ const messages = (n: number) => `${count(n)} recent ${n === 1 ? 'message' : 'mes
 /** What the run found, in one line: what would newly need a person comes before what only comes out another way. */
 export function recentHeadline(r: OnRecent): { kind: 'success' | 'warning' | 'info'; title: string } {
   const read = r.messages - r.notRead;
-  if (r.messages === 0) return { kind: 'info', title: 'There is no recent message to try it on' };
+  if (r.messages === 0)
+    return {
+      kind: 'info',
+      title: r.leftOut > 0 ? 'There is no recent message you may try it on' : 'There is no recent message to try it on',
+    };
   if (read === 0) return { kind: 'warning', title: `None of the ${messages(r.messages)} could be read` };
   if (r.comparedWith === null)
     return r.held > 0

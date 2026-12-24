@@ -1,6 +1,6 @@
 // The words and the comparisons of roadmap 1G.0 PR 15b, on their own: two versions of a mapping or of a rule, a run on recent messages, and
 // what was sent against what is due.
-import { canHelp, differenceText, headline, restText, standingText } from './againstDue';
+import { canHelp, differenceText, fieldsText, headline, restText, standingText } from './againstDue';
 import type { SentAgainstDue, SentDifference } from './ledger';
 import type { MappingLine, OnRecent, RecentMessage } from './mappingApi';
 import { linesOf } from './matching';
@@ -80,14 +80,20 @@ const run = (change: Partial<OnRecent> = {}): OnRecent => ({
   fields: [],
   heldFor: [],
   examples: [],
-  examplesRefusal: null,
-  examplesWithheld: 0,
+  leftOut: 0,
   ...change,
+});
+
+it('says which fields differ, that nobody knows, or that only a later message could differ', () => {
+  expect(fieldsText(['Charges', 'Weight'])).toBe('Charges, Weight');
+  expect(fieldsText(null)).toBe('Not known: what was sent is no longer kept');
+  expect(fieldsText([])).toBe('Nothing, unless the later message arrived after all');
 });
 
 describe('a run on recent messages', () => {
   it.each([
     [{ messages: 0, same: 0, oldestUtc: null }, 'info', 'There is no recent message to try it on'],
+    [{ messages: 0, same: 0, oldestUtc: null, leftOut: 3 }, 'info', 'There is no recent message you may try it on'],
     [{}, 'success', 'All 10 recent messages come out as with version 3, live now'],
     [{ messages: 1, same: 1 }, 'success', 'The recent message comes out as with version 3, live now'],
     [{ same: 6, different: 4 }, 'info', '4 of 10 recent messages come out another way than with version 3'],

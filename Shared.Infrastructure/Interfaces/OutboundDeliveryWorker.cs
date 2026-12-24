@@ -495,12 +495,14 @@ public sealed class OutboundDeliveryWorker(
                 using var engine = InterfaceEngineWork.Begin();
                 var turned = outcome is null ? null : await NoteAsync(db, served, outcome, timeout.Token);
                 var state = await StateAsync(db, served, stateId, timeout.Token);
+                // A repeat they had already, of a record that an order took a person off: after a restored backup, what they had can be a later one, about that person.
+                var ofSomebodyElse = state is { UnheardUntilDelivered: true } && outcome is { AlreadyHad: true };
                 if (state is not null && state.TryId == tryId)
                     end(state, Now);
                 // What the other system calls the person is so whichever try asked it (D24), as long as this is a message they have: an order that took
                 // the person off the arrest while it was on its way had the state forget it.
                 if (state is not null && messageId is { } ours && (state.SentMessageId == ours || state.PendingMessageId == ours || state.UnansweredMessageId == ours)
-                    && outcome?.BookingNumber is { } number)
+                    && !ofSomebodyElse && outcome?.BookingNumber is { } number)
                     await OutsideReferences.SayAsync(db, state, InterfaceReferenceKind.BookingNumber, number, asOfUtc: null, ours, Now, timeout.Token);
                 // The last line that tells of the message: it can have left twice, long apart (InterfaceLedger.TellsOfAsync).
                 if (state is not null && answer is { } said && await db.InterfaceLedgerEntries.IgnoreQueryFilters()

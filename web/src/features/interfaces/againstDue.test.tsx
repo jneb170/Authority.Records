@@ -164,10 +164,21 @@ it('puts the most pressing first, each with what to do about it, and is accessib
   expect(await rowOf('A-26-0002')).toHaveTextContent('Charges, Weight');
   expect(await rowOf('A-26-0002')).toHaveTextContent('Dec 21, 2026, 12:00 CST');
   expect(await rowOf('A-26-0003')).toHaveTextContent('Not known: what was sent is no longer kept');
-  expect(await rowOf('A-26-0004')).toHaveTextContent('Never; a later message was not confirmed');
+  expect(await rowOf('A-26-0004')).toHaveTextContent('Never; a message was not confirmed');
   expect(await rowOf('A-26-0004')).toHaveTextContent('Failed. Not one of our codes.');
   expect(screen.getByText(/correct the arrest, and it goes by itself/)).toBeInTheDocument();
+  expect(
+    screen.getByText(/One from before the rule went live, Dec 1, 2026, 09:00 CST, goes by itself only once it changes/),
+  ).toBeInTheDocument();
   expect((await axe(container)).violations).toEqual([]);
+});
+
+it('leaves out a column that would say the same nothing of every line', async () => {
+  answer = found({ ...never, mayHaveIt: false, standing: 'NothingDue', failedBecause: null }, name);
+  open();
+  await rowOf('A-26-0004');
+  expect(screen.queryByRole('columnheader', { name: 'Under way' })).toBeNull();
+  expect(screen.getAllByRole('columnheader', { name: 'Arrived' })).toHaveLength(1);
 });
 
 it('sends again only what sending mends, asked first, and marks it without comparing again', async () => {
@@ -196,6 +207,7 @@ it('offers no sending to who may not, or where nothing can go', async () => {
   await rowOf('A-26-0002');
   expect(screen.queryByRole('button', { name: /Send again/ })).toBeNull();
   expect(screen.queryByText(/Nothing can be sent again now/)).toBeNull();
+  expect(screen.getAllByText(/Sending it again takes the permission interface\.replay\./)).toHaveLength(2);
   unmount();
 
   permissions = custodian;

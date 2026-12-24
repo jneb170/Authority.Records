@@ -5,19 +5,26 @@ import { count } from './messages';
 
 export const arrests = (n: number) => `${count(n)} ${n === 1 ? 'arrest' : 'arrests'}`;
 
+/** What the reader is told to do where sending again helps, which takes a permission of its own. */
+const again = (maySend: boolean) =>
+  maySend ? 'Send it again.' : 'Sending it again takes the permission interface.replay.';
+
 /** Each difference: its heading, and what a person does about it. `other` is the connection's name. */
-export const differenceText: Record<DifferenceKind, { title: (other: string) => string; next: (other: string) => string }> = {
+export const differenceText: Record<
+  DifferenceKind,
+  { title: (other: string) => string; next: (other: string, maySend: boolean) => string }
+> = {
   HeldBackNow: {
     title: (other) => `${other} has it, and it may not leave now`,
     next: (other) => `Nothing tells ${other} by itself. Decide whether somebody has to.`,
   },
   OutOfDate: {
     title: (other) => `${other} has it as it was before`,
-    next: () => 'What would go now is not what was sent. Send it again.',
+    next: (_, maySend) => `What would go now is not what was sent. ${again(maySend)}`,
   },
   NeverSent: {
     title: (other) => `${other} never got it`,
-    next: () => 'The rule sends it, and it has not arrived. Send it.',
+    next: (_, maySend) => `The rule sends it, and it has not arrived. ${again(maySend)}`,
   },
   NoLongerSent: {
     title: (other) => `${other} has it, and the rule is no longer for it`,
@@ -71,3 +78,9 @@ export const standingText = (d: SentDifference): string =>
     : d.standing === 'Failed'
       ? `Failed. ${d.failedBecause ?? ''}`.trim()
       : 'Nothing';
+
+/** Which fields differ from the message that arrived. None where they do not, and a later message may have arrived that says something else. */
+export const fieldsText = (fields: readonly string[] | null) =>
+  fields === null
+    ? 'Not known: what was sent is no longer kept'
+    : fields.join(', ') || 'Nothing, unless the later message arrived after all';

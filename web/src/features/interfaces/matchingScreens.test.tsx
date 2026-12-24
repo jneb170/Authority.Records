@@ -753,8 +753,7 @@ describe('a version on recent messages', () => {
           callIds: [],
         },
       ],
-      examplesRefusal: null,
-      examplesWithheld: 1,
+      leftOut: 1,
     };
     mapping = aMapping({ version: { number: 2 }, beforeLive: [] });
     versions = [mapping.version];
@@ -768,20 +767,19 @@ describe('a version on recent messages', () => {
     expect(screen.getByText('Kind has a code nobody has answered (2)')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Match codes' })).toBeInTheDocument();
     expect(screen.getByRole('row', { name: 'Title THEFT Empty' })).toBeInTheDocument();
-    expect(screen.getByText(/^1 more is counted and not shown/)).toBeInTheDocument();
+    expect(screen.getByText(/1 more was left out: you may not see what it is about\./)).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
 
     await userEvent.click(screen.getByRole('button', { name: 'Put version 2 live' }));
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('2 of 11 recent messages would be held');
   });
 
-  it('gives who may open no such message the counts alone, and why', async () => {
-    onRecent = { ...onRecent, examples: [], examplesWithheld: 0, examplesRefusal: 'This takes call.remarks.' };
+  it('is not run for who may open no such message: it says why, and offers the test with a sample', async () => {
+    mapping = { ...mapping, recentRefusal: 'It reads them. This takes call.remarks.' };
     await recentPage();
-    expect(
-      await screen.findByText('The messages themselves are not shown. This takes call.remarks.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /Messages to look at/ })).toBeNull();
+    expect(await screen.findByText('It reads them. This takes call.remarks.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Test it with a sample of your own' })).toBeInTheDocument();
+    expect(runOnRecent).not.toHaveBeenCalled();
   });
 
   it('runs once when it opens, and again only when asked', async () => {
@@ -789,13 +787,6 @@ describe('a version on recent messages', () => {
     await waitFor(() => expect(runOnRecent).toHaveBeenCalledExactlyOnceWith(mappingId));
     await userEvent.click(await screen.findByRole('button', { name: 'Run it again' }));
     await waitFor(() => expect(runOnRecent).toHaveBeenCalledTimes(2));
-  });
-
-  it('is not run for one who may not open messages', async () => {
-    permissions = ['interface.read', 'interface.configure'];
-    await recentPage();
-    expect(screen.getByText('You may not try it on messages')).toBeInTheDocument();
-    expect(runOnRecent).not.toHaveBeenCalled();
   });
 });
 

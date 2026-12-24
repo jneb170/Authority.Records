@@ -61,7 +61,9 @@ export function VersionChanges({
   return (
     <section aria-labelledby="changes-title" className={styles.section}>
       <h2 id="changes-title" tabIndex={-1}>
-        {against ? `What differs from version ${against.number}${against.status === 'Live' ? ', live now' : ''}` : 'Compare'}
+        {against
+          ? `What differs from version ${against.number}${against.status === 'Live' ? ', live now' : ''}`
+          : 'Compare'}
       </h2>
       {(others.length > 1 || !against) && (
         <div className={styles.typeChoice}>

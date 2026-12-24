@@ -330,11 +330,17 @@ public sealed class JailAnswersTests : InterfaceDeliveryHarness
         Assert.NotNull(await Send(new GetInterfaceMessageQuery(read.Id)));
         Assert.Equal((3, 1, 1, false), await CountedAsync());
         Assert.Equal([InterfaceMessageOutcome.Held, InterfaceMessageOutcome.Waiting], await GroupsAsync());
+        // Nor does the audit row of what this reader was shown tell its readers of the others.
+        Assert.Equal([held.Id], (await PageAsync()).GetAuditSubjects().Select(s => s.RecordId!.Value));
 
         ActWith(Permissions.Agency.Except([without]).ToHashSet());
         Assert.Equal((1, 1, true), await ToldAsync());
         Assert.Equal(held.Id, Assert.Single((await PageAsync()).Items).Id);
         Assert.Null(await Send(new GetInterfaceMessageQuery(read.Id)));
+        Assert.Equal("Message not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetInterfaceMessageContentQuery(read.Id)))).Message);
+        Assert.Equal("Message not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ProcessInterfaceMessageAgainCommand(read.Id)))).Message);
         Assert.NotNull(await Send(new GetInterfaceMessageQuery(held.Id)));
         Assert.Equal((1, 0, 1, true), await CountedAsync());
         Assert.Equal([InterfaceMessageOutcome.Held], await GroupsAsync());

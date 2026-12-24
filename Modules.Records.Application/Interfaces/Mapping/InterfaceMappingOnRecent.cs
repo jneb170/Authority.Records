@@ -13,8 +13,8 @@ using Modules.Records.Domain.Entities.Interfaces;
 namespace Modules.Records.Application.Interfaces.Mapping;
 
 // The test bench on what really came (roadmap 1G.0 PR 15b, D32): a draft, or an earlier version somebody would bring back, run on the connection's last messages beside the
-// version that is live. Nothing is applied, held or counted by it. How many come out differently, and in which of our fields, is for who opens content at all; what a
-// message says is for who could open that message (InterfaceMessageContents).
+// version that is live. Nothing is applied, held or counted by it. All of it is for who could open those messages (InterfaceMessageContents), the counts too: whoever writes
+// the draft chooses what it asks of a value, so how many messages it holds is an answer about what they say.
 
 /// <summary>One of our fields that comes out differently, and in how many of the messages.</summary>
 public sealed record InterfaceRecentFieldDto(string Field, string Name, int Messages);
@@ -27,7 +27,7 @@ public sealed record InterfaceRecentHeldDto(InterfaceHeldCause Cause, string Rea
 /// <param name="Live">Null where the live version leaves it empty, or skips or lacks the item.</param>
 public sealed record InterfaceRecentChangeDto(int Item, string Field, string Name, string? Live, string? Now);
 
-/// <summary>One message that comes out differently, or that the version would hold, for a reader who may open it.</summary>
+/// <summary>One message that comes out differently, or that the version would hold.</summary>
 /// <param name="LiveOutcome"><c>Held</c>, <c>Skipped</c> or <c>Mapped</c> by the live version; null when nothing was compared.</param>
 /// <param name="NowOutcome">The same by the version that was run.</param>
 /// <param name="Reason">Why the version would hold it; null when it would not.</param>
@@ -38,7 +38,7 @@ public sealed record InterfaceRecentMessageDto(
 
 /// <summary>A mapping version run on the connection's last messages of its type (<see cref="RunInterfaceMappingOnRecentQuery"/>).</summary>
 /// <param name="ComparedWith">The number of the live version each was also run through; null when none is live, or it is the one that was run.</param>
-/// <param name="Messages">How many messages were run: the last ones whose content is kept, repeats left out.</param>
+/// <param name="Messages">How many messages were run: the last ones whose content is kept, less repeats and <paramref name="LeftOut"/>.</param>
 /// <param name="OldestUtc">When the first of them came; null when there are none.</param>
 /// <param name="Mapped">By the version that was run, as are <paramref name="Held"/> and <paramref name="Skipped"/>.</param>
 /// <param name="NotRead">Messages that cannot be opened or read, by any version: they are in no other count.</param>
@@ -47,13 +47,12 @@ public sealed record InterfaceRecentMessageDto(
 /// <param name="HeldOnlyLive">Of those compared: how many the live one holds and the version would take.</param>
 /// <param name="Fields">Of those both take: which of our fields come out differently, the most met first.</param>
 /// <param name="Examples">The latest of those that come out differently or would be held, at most <see cref="RunInterfaceMappingOnRecentHandler.MostExamples"/>.</param>
-/// <param name="ExamplesRefusal">Why the reader is shown no message, in plain words; null when they may open messages of the type.</param>
-/// <param name="ExamplesWithheld">How many of the latest were passed over because they are about a record the reader may not see.</param>
+/// <param name="LeftOut">Messages that are about a record the reader may not see: they were not run, and are in no other number.</param>
 public sealed record InterfaceMappingOnRecentDto(
     Guid MappingId, int Number, int? ComparedWith, int Messages, DateTime? OldestUtc, int Mapped, int Held, int Skipped, int NotRead,
     int Same, int Different, int HeldOnlyNow, int HeldOnlyLive,
     IReadOnlyList<InterfaceRecentFieldDto> Fields, IReadOnlyList<InterfaceRecentHeldDto> HeldFor,
-    IReadOnlyList<InterfaceRecentMessageDto> Examples, string? ExamplesRefusal, int ExamplesWithheld) : IAuditSubjects
+    IReadOnlyList<InterfaceRecentMessageDto> Examples, int LeftOut) : IAuditSubjects
 {
     /// <summary>Each message shown is opened, as is each call it is about (D32).</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => Examples.SelectMany(e =>
@@ -62,7 +61,7 @@ public sealed record InterfaceMappingOnRecentDto(
 
 /// <summary>
 /// Runs one version of a connection's mapping on the last messages of its type, beside the version that is live, with today's crosswalk answers for both. It applies
-/// nothing. Needs interface.content too, as every run on real content does; what a message says is shown only to who could open the message.
+/// nothing. Needs interface.content too, and what the message type takes to open, as reading the messages one by one does.
 /// </summary>
 [RequiresPermission(Permissions.InterfaceConfigure)]
 [Audited(AuditKind.Admin)]
@@ -81,12 +80,14 @@ public sealed class RunInterfaceMappingOnRecentHandler(
 
     public async Task<InterfaceMappingOnRecentDto> Handle(RunInterfaceMappingOnRecentQuery request, CancellationToken cancellationToken)
     {
-        InterfaceMappingSampleRules.RequireContent(currentUser, "Trying a mapping on messages that came");
+        InterfaceMappingSampleRules.RequireContent(currentUser, Doing);
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var connection = await InterfaceConnectionRules.FindAsync(db, agencyId, request.ConnectionId, cancellationToken);
         var mapping = await InterfaceMappingRules.FindAsync(db, agencyId, request.ConnectionId, request.MappingId, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var (connector, type) = InterfaceMappingRules.RequireMappedType(registry, connection, settings.State, mapping.MessageTypeKey, mapping.MessageTypeVersion);
+        if (Refusal(currentUser, db.Access, type) is { } refusal)
+            throw new UnauthorizedAccessException(refusal);
         var receiver = InterfaceMappingSampleRules.Receiver(connector);
         var live = await db.InterfaceMappings.AsNoTracking().FirstOrDefaultAsync(
             m => m.ConnectionId == connection.Id && m.AgencyId == agencyId && m.MessageTypeKey == type.Key && m.MessageTypeVersion == type.Version
@@ -105,13 +106,10 @@ public sealed class RunInterfaceMappingOnRecentHandler(
                         && m.ContentDigest != null && m.ContentClearedUtc == null)
             .OrderByDescending(m => m.ReceivedUtc).ThenByDescending(m => m.BatchPosition ?? 0).ThenByDescending(m => m.Id)
             .Take(MostMessages).ToListAsync(cancellationToken);
-        var refusal = InterfaceMessageContents.TypeRefusal(currentUser, db.Access, type);
-        var withheld = refusal is null
-            ? (await InterfaceMessageReading.ToItemsAsync(db, new Dictionary<Guid, InterfaceMessageReading.Connection> { [asked.Id] = asked }, recent, cancellationToken))
-                .Where(i => i.RecordWithheld).Select(i => i.Id).ToHashSet()
-            : [];
+        var items = (await InterfaceMessageReading.ToItemsAsync(db, new Dictionary<Guid, InterfaceMessageReading.Connection> { [asked.Id] = asked }, recent, cancellationToken))
+            .ToDictionary(i => i.Id);
 
-        var (run, mapped, held, skipped, notRead, same, heldOnlyNow, heldOnlyLive, passedOver, bytes) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0L);
+        var (run, mapped, held, skipped, notRead, same, heldOnlyNow, heldOnlyLive, leftOut, bytes) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0L);
         var oldest = (DateTime?)null;
         var fields = new Dictionary<string, int>(StringComparer.Ordinal);
         var heldFor = new Dictionary<(InterfaceHeldCause Cause, string Reason), int>();
@@ -126,9 +124,17 @@ public sealed class RunInterfaceMappingOnRecentHandler(
             if (stored is null)
                 continue; // Its days ended since the list was read.
             bytes += stored.Length;
+            var read = await ReadAsync(receiver, message, type, stored, cancellationToken);
+            // Asked as for opening the message, and before anything is made of it.
+            var calls = read is { Readable: true } ? await InterfaceMessageContents.CallsAsync(db, message, type, read.Items, cancellationToken) : [];
+            if (items[message.Id].RecordWithheld || calls is null)
+            {
+                leftOut++;
+                continue;
+            }
             run++;
             oldest = message.ReceivedUtc;
-            if (await ReadAsync(receiver, message, type, stored, cancellationToken) is not { Readable: true } reading)
+            if (read is not { Readable: true } reading)
             {
                 notRead++;
                 continue;
@@ -166,16 +172,10 @@ public sealed class RunInterfaceMappingOnRecentHandler(
             else if (!now.Held)
                 continue;
 
-            if (refusal is not null || examples.Count >= MostExamples)
-                continue;
-            // What the message is about is asked as for opening it, one at a time and only until enough are found.
-            if (withheld.Contains(message.Id) || await InterfaceMessageContents.CallsAsync(db, message, type, reading.Items, cancellationToken) is not { } calls)
-            {
-                passedOver++;
-                continue;
-            }
-            examples.Add(new InterfaceRecentMessageDto(
-                message.Id, message.ReceivedUtc, before?.Outcome, now.Outcome, now.Held ? now.Verdict.Reason : null, changes.Take(MostChanges).ToList(), calls));
+            if (examples.Count < MostExamples)
+                examples.Add(new InterfaceRecentMessageDto(
+                    message.Id, message.ReceivedUtc, before?.Outcome, now.Outcome, now.Held ? now.Verdict.Reason : null, changes.Take(MostChanges).ToList(),
+                    calls.Append(items[message.Id].CallId ?? Guid.Empty).Where(id => id != Guid.Empty).Distinct().ToList()));
         }
 
         return new InterfaceMappingOnRecentDto(
@@ -185,8 +185,19 @@ public sealed class RunInterfaceMappingOnRecentHandler(
                 .Select(f => new InterfaceRecentFieldDto(f.Key, filled.Field(f.Key)!.Name, f.Value)).ToList(),
             heldFor.OrderByDescending(h => h.Value).ThenBy(h => h.Key.Reason, StringComparer.Ordinal)
                 .Select(h => new InterfaceRecentHeldDto(h.Key.Cause, h.Key.Reason, h.Value)).ToList(),
-            examples, refusal, passedOver);
+            examples, leftOut);
     }
+
+    private const string Doing = "Trying a mapping on messages that came";
+
+    /// <summary>
+    /// Why the reader may not run a mapping on messages of <paramref name="type"/>, in plain words; null when they may. The counts would tell them what the messages say as
+    /// surely as the messages do: a line that splits a caller's number at three digits of their choice leaves a field empty just where the number holds them.
+    /// </summary>
+    public static string? Refusal(ICurrentUserContext currentUser, RecordAccess access, InterfaceMessageType type) =>
+        !currentUser.HasPermission(Permissions.InterfaceContent) ? $"{Doing} takes the permission {Permissions.InterfaceContent}."
+        : InterfaceMessageContents.TypeRefusal(currentUser, access, type) is { } why ? $"{Doing} reads them. {why}"
+        : null;
 
     /// <summary>What a version makes of a message's items, and what the inbound worker would do with it.</summary>
     private sealed record Made(IReadOnlyList<InterfaceMappedItem> Items, InterfaceMappingVerdict Verdict)

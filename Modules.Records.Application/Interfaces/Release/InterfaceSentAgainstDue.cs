@@ -248,6 +248,11 @@ public sealed class GetInterfaceSentAgainstDueHandler(
             {
                 counted.Found.Add(new Found(InterfaceSentDifference.OutOfDate, id, state, fields, []));
             }
+            else if ((state.PendingMessageId ?? state.UnansweredMessageId) is not null)
+            {
+                // The last one that arrived says what would go now, but one that went after it was never answered, and they may have that one (InterfaceSendState.EndIfNothingNew).
+                counted.Found.Add(new Found(InterfaceSentDifference.OutOfDate, id, state, [], []));
+            }
             else
             {
                 counted.AsSent++;

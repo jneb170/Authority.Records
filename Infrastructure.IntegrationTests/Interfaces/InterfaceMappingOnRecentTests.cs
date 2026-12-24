@@ -12,8 +12,8 @@ using Modules.Records.Domain.Entities.Interfaces;
 namespace Infrastructure.IntegrationTests.Interfaces;
 
 /// <summary>
-/// A mapping version run on the last messages that came (roadmap 1G.0 PR 15b, D32): beside the live version, with nothing applied; what differs in counts and in our fields'
-/// names for who opens content, and what a message says only for who could open that message.
+/// A mapping version run on the last messages that came (roadmap 1G.0 PR 15b, D32): beside the live version, with nothing applied; only for who could open the messages, and of
+/// those only the ones they could open, in every number.
 /// </summary>
 public sealed class InterfaceMappingOnRecentTests : CallHarness
 {
@@ -71,7 +71,7 @@ public sealed class InterfaceMappingOnRecentTests : CallHarness
         Assert.Equal(("Mapped", "Mapped", (string?)null), (example.LiveOutcome, example.NowOutcome, example.Reason));
         var change = Assert.Single(example.Changes);
         Assert.Equal((1, CallForServiceMessage.CallerName, CallerName, (string?)null), (change.Item, change.Field, change.Live, change.Now));
-        Assert.Equal(((string?)null, 0), (run.ExamplesRefusal, run.ExamplesWithheld));
+        Assert.Equal(0, run.LeftOut);
         // Each message shown was opened, and so was the call it is about.
         Assert.Equal([(AuditSubjects.InterfaceMessage, example.MessageId), (AuditSubjects.CallForService, (await StoredCallAsync("R-1")).Id)],
             run.GetAuditSubjects().Select(s => (s.RecordType, s.RecordId!.Value)));
@@ -127,26 +127,27 @@ public sealed class InterfaceMappingOnRecentTests : CallHarness
     [Theory]
     [InlineData(Permissions.CallRemarks)]
     [InlineData(Permissions.RestrictedJuvenile)]
-    public async Task Who_could_not_open_a_message_is_told_the_counts_and_why_no_message_is_shown(string without)
+    public async Task Who_could_not_open_such_messages_is_told_no_count_either_and_the_mapping_says_why_beforehand(string without)
     {
         var connection = await DispatchAsync();
         await ImportAsync(connection, new Row("U-1") { Caller = CallerName });
         var draft = await DraftAsync(connection.Id, lines => lines.Where(l => l.To != CallForServiceMessage.CallerName));
 
+        // Whoever writes the draft chooses what it asks of a value, so a count is an answer about what the messages say.
         Hold(without);
-        var run = await RunAsync(connection, draft);
-        Assert.Equal((1, 1), (run.Messages, run.Different));
-        Assert.Empty(run.Examples);
-        Assert.Contains(without, run.ExamplesRefusal);
-        Assert.DoesNotContain("Quillfeather", JsonSerializer.Serialize(run), StringComparison.Ordinal);
-        Assert.Empty(run.GetAuditSubjects());
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => RunAsync(connection, draft));
+        Assert.Contains(without, refused.Message);
+        Assert.Equal(refused.Message, (await Send(new GetInterfaceMappingQuery(connection.Id, draft))).RecentRefusal);
+        Hold();
+        Assert.Null((await Send(new GetInterfaceMappingQuery(connection.Id, draft))).RecentRefusal);
+        Assert.Equal((1, 1), ((await RunAsync(connection, draft)).Messages, (await RunAsync(connection, draft)).Different));
     }
 
     [Fact]
-    public async Task A_message_about_a_record_the_reader_may_not_see_is_counted_and_not_shown()
+    public async Task A_message_about_a_record_the_reader_may_not_see_is_not_run_and_is_in_no_number_but_that_of_those_left_out()
     {
         var connection = await DispatchAsync();
-        await ImportAsync(connection, new Row("V-1") { Caller = CallerName });
+        await ImportAsync(connection, new Row("V-1") { Caller = CallerName }, new Row("V-2"));
         As(Officer);
         var number = await Send(new CreateIncidentCommand(Details(), FromCallId: (await StoredCallAsync("V-1")).Id));
         Guid incident;
@@ -159,8 +160,9 @@ public sealed class InterfaceMappingOnRecentTests : CallHarness
 
         Hold();
         var run = await RunAsync(connection, draft);
-        Assert.Equal((2, 2), (run.Messages, run.ExamplesWithheld));
+        Assert.Equal((1, 1, 0, 2), (run.Messages, run.Same, run.Different, run.LeftOut));
         Assert.Empty(run.Examples);
+        Assert.Empty(run.Fields);
         Assert.DoesNotContain("Quillfeather", JsonSerializer.Serialize(run), StringComparison.Ordinal);
     }
 

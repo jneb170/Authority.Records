@@ -741,7 +741,12 @@ function Versions({
   const hasOther = live !== undefined && rules.length > 1;
   const canBring = (r: Rule) =>
     r.status !== 'Live' && r.status !== 'Draft' && !(live && sameTerms(termsOf(r), termsOf(live)));
-  const by = (utc: string | null, who: string | null) => (utc ? `${when(utc)}, ${who ?? ''}` : '');
+  const by = (did: string, utc: string | null, who: string | null) =>
+    utc && (
+      <span>
+        {did} {when(utc)}, {who ?? ''}
+      </span>
+    );
   const columns: DataColumn<Rule>[] = [
     {
       id: 'number',
@@ -752,27 +757,29 @@ function Versions({
       width: 7,
     },
     { id: 'status', header: 'Status', cell: (r) => <VersionMark status={r.status} />, phone: 'badge', width: 8 },
-    { id: 'says', header: 'Rule', cell: ruleLine, wraps: true, width: 16 },
-    ...(hasOther
-      ? [
-          {
-            id: 'differs',
-            header: `Unlike version ${live.number}, live now`,
-            cell: (r: Rule) => (r.id === live.id ? '—' : ruleChanges(r, live, type).join('. ') || 'The same'),
-            wraps: true,
-            width: 14,
-          },
-        ]
-      : []),
-    { id: 'edited', header: 'Last changed', cell: (r) => by(r.lastEditedUtc, r.lastEditedBy), wraps: true, width: 11 },
+    // What the live one says stands at the top of the page, so another is told by what is not the same.
+    hasOther
+      ? {
+          id: 'differs',
+          header: `Unlike version ${live.number}, live now`,
+          cell: (r) => (r.id === live.id ? '—' : ruleChanges(r, live, type).join('. ') || 'The same'),
+          wraps: true,
+          width: 14,
+        }
+      : { id: 'says', header: 'Rule', cell: ruleLine, wraps: true, width: 14 },
     {
-      id: 'live',
-      header: 'Went live',
-      cell: (r) => by(r.wentLiveUtc, r.wentLiveBy) || 'Never',
+      id: 'history',
+      header: 'When, and by whom',
+      cell: (r) => (
+        <span className={styles.lines}>
+          {by('Changed', r.lastEditedUtc, r.lastEditedBy)}
+          {by('Live', r.wentLiveUtc, r.wentLiveBy) ?? <span>Never live</span>}
+          {by('Ended', r.endedUtc, r.endedBy)}
+        </span>
+      ),
       wraps: true,
-      width: 11,
+      width: 20,
     },
-    { id: 'ended', header: 'Ended', cell: (r) => by(r.endedUtc, r.endedBy) || 'No', wraps: true, width: 11 },
     ...(onBringBack && rules.some(canBring)
       ? [
           {

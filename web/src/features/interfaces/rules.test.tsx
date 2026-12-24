@@ -216,7 +216,9 @@ describe('the rule', () => {
     expect(row(1)).toHaveTextContent('The same');
     expect(within(row(1)).queryByRole('button')).toBeNull();
     await userEvent.click(button('Bring back version 2'));
-    expect(await screen.findByText(/This is what version 2 said. Save the draft, then put it live/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/This is what version 2 said. Save the draft, then put it live/),
+    ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Change the rule' })).toHaveFocus());
     expect(screen.getByRole('radio', { name: /^The report/ })).toBeChecked();
     expect(saveDraft).not.toHaveBeenCalled();

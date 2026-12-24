@@ -107,7 +107,8 @@ public sealed record InterfaceMessageListItemDto(
 public sealed record InterfaceMessagePageDto(
     IReadOnlyList<InterfaceMessageListItemDto> Items, int TotalCount, int PageNumber, int PageSize, int Days, bool RecordCallsLeftOut) : IAuditSubjects
 {
-    public IEnumerable<AuditSubject> GetAuditSubjects() => Items.SelectMany(i => i.GetAuditSubjects());
+    /// <summary>Less the calls that <see cref="InterfaceMessageReading.ToldTo"/> keeps from some: the audit row, and its count, would tell its readers of them.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Items.Where(i => !InterfaceMessageReading.IsKeptFromSome(i)).SelectMany(i => i.GetAuditSubjects());
 }
 
 /// <summary>One try at a message. <paramref name="MappingVersion"/> is the mapping it used; null for a try that got no further than reading.</summary>
@@ -267,6 +268,10 @@ internal static class InterfaceMessageReading
             ? messages.Where(m => m.TestMode || m.Outcome == InterfaceMessageOutcome.Held || m.Outcome == InterfaceMessageOutcome.Failed
                                   || !AboutOurRecords.Contains(m.MessageTypeKey))
             : messages;
+
+    /// <summary>Whether <see cref="ToldTo"/> leaves the message out for some readers.</summary>
+    public static bool IsKeptFromSome(InterfaceMessageListItemDto message) =>
+        !message.TestMode && message.Outcome is not (InterfaceMessageOutcome.Held or InterfaceMessageOutcome.Failed) && AboutOurRecords.Contains(message.MessageTypeKey);
 
     /// <summary>
     /// Whether the reader is to be told that <see cref="ToldTo"/> leaves calls out: a connection's connector takes such calls in this release. Never whether any came.

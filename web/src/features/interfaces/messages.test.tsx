@@ -657,7 +657,9 @@ describe('messages by day', () => {
       recordCallsLeftOut: true,
     });
     days({ from: '2026-01-05', to: '2026-01-05' });
-    expect(await screen.findByText(/is neither listed nor counted here unless it is held or failed/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/is neither listed nor counted here unless it is held or failed/),
+    ).toBeInTheDocument();
   });
 
   it('checks the call numbers only when asked', async () => {

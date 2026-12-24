@@ -1,7 +1,7 @@
 // A version of the mapping tried on the messages that came (roadmap 1G.0 PR 15b, D32): the last ones still kept, each run through it and
 // through the live version, with today's answers to codes. How many come out another way, in which fields, and what would be held; and
-// some of the messages, field by field, for who may open what such a message carries. Nothing is stored or changed by it. It reads content,
-// so it takes interface.content beside interface.configure, and each run is recorded: it runs when the page opens and when asked.
+// some of the messages, field by field. Nothing is stored or changed by it. It is for who may open such messages, the counts too: whoever
+// writes a draft chooses what it asks of a value (`recentRefusal` says why not). Each run is recorded: it runs when the page opens and when asked.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -35,9 +35,6 @@ export function RecentMessagesScreen({ connectionId, search }: { connectionId: s
 }
 
 function RecentMessages({ connection, when, search }: PageParts & { search: MatchSearch }) {
-  const user = useCurrentUser();
-  const canOpen =
-    hasPermission(user, Permissions.interfaceConfigure) && hasPermission(user, Permissions.interfaceContent);
   const { types, type, version, mapping, isLoading, error } = useMapping(connection, search);
   const navigate = useNavigate();
   const [live, setLive] = useState<string>();
@@ -88,14 +85,23 @@ function RecentMessages({ connection, when, search }: PageParts & { search: Matc
         <ProblemMessage error={error} action="Could not load the matches" />
       ) : isLoading || (version && !mapping) ? (
         <p role="status">Loading the matches…</p>
-      ) : !canOpen ? (
-        <StatusMessage kind="info" title="You may not try it on messages">
-          <p>It reads what other systems sent, so it takes the permission to open what a message carries.</p>
-        </StatusMessage>
       ) : !mapping ? (
         <StatusMessage kind="info" title="Nothing is matched yet">
           <p>Match their fields to ours first. This page shows what comes of it.</p>
           <FieldsLink connection={connection} text="Match fields" />
+        </StatusMessage>
+      ) : mapping.recentRefusal !== null ? (
+        <StatusMessage kind="info" title="You may not try it on messages that came">
+          <p>{mapping.recentRefusal}</p>
+          <p>
+            <Link
+              to="/admin/interfaces/connections/$connectionId/sample"
+              params={{ connectionId: connection.id }}
+              search={{ mapping: mapping.version.id }}
+            >
+              Test it with a sample of your own
+            </Link>
+          </p>
         </StatusMessage>
       ) : (
         <Result
@@ -173,7 +179,9 @@ function Result({
         <p>
           {r.oldestUtc
             ? `Messages since ${when(r.oldestUtc)}, repeats left out, with today’s answers to codes. Nothing was stored, and no record changed.`
-            : 'None that this connection received is still kept. The test with a sample needs none.'}
+            : r.leftOut === 0 && 'None that this connection received is still kept. The test with a sample needs none.'}
+          {r.leftOut > 0 &&
+            ` ${count(r.leftOut)} more ${r.leftOut === 1 ? 'was' : 'were'} left out: you may not see what ${r.leftOut === 1 ? 'it is' : 'they are'} about.`}
         </p>
       </StatusMessage>
       <div className={styles.actions}>
@@ -252,42 +260,52 @@ function Totals({ connection, mapping, run: r }: { connection: Connection; mappi
   );
 }
 
-function Examples({ connection, run: r, when }: { connection: Connection; run: OnRecent; when: (utc: string) => string }) {
-  if (r.examplesRefusal !== null)
-    return <p className={styles.note}>The messages themselves are not shown. {r.examplesRefusal}</p>;
-  if (r.examples.length === 0 && r.examplesWithheld === 0) return null;
+function Examples({
+  connection,
+  run: r,
+  when,
+}: {
+  connection: Connection;
+  run: OnRecent;
+  when: (utc: string) => string;
+}) {
+  if (r.examples.length === 0) return null;
   return (
     <section aria-labelledby="examples-title" className={styles.section}>
       <h2 id="examples-title">Messages to look at, the latest first</h2>
-      {r.examples.length > 0 && (
-        <ol className={styles.items}>
-          {r.examples.map((m, i) => (
-            <li key={m.messageId}>
-              <details open={i === 0} className={styles.item}>
-                <summary>
-                  {when(m.receivedUtc)}, {comesOut(m)}
-                </summary>
-                <Example connection={connection} message={m} run={r} />
-              </details>
-            </li>
-          ))}
-        </ol>
-      )}
-      {r.examplesWithheld > 0 && (
-        <p className={styles.note}>
-          {count(r.examplesWithheld)} more {r.examplesWithheld === 1 ? 'is' : 'are'} counted and not shown: you may not
-          see what {r.examplesWithheld === 1 ? 'it is' : 'they are'} about.
-        </p>
-      )}
+      <ol className={styles.items}>
+        {r.examples.map((m, i) => (
+          <li key={m.messageId}>
+            <details open={i === 0} className={styles.item}>
+              <summary>
+                {when(m.receivedUtc)}, {comesOut(m)}
+              </summary>
+              <Example connection={connection} message={m} run={r} />
+            </details>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
 
-function Example({ connection, message: m, run: r }: { connection: Connection; message: RecentMessage; run: OnRecent }) {
+function Example({
+  connection,
+  message: m,
+  run: r,
+}: {
+  connection: Connection;
+  message: RecentMessage;
+  run: OnRecent;
+}) {
   const hasItems = m.changes.some((c) => c.item > 1);
   return (
     <div className={styles.itemBody}>
-      {m.reason && <p className={styles.plain}>Version {r.number} would hold it: {m.reason}</p>}
+      {m.reason && (
+        <p className={styles.plain}>
+          Version {r.number} would hold it: {m.reason}
+        </p>
+      )}
       {m.changes.length > 0 && (
         <table className={styles.changes} aria-label="What comes out another way">
           <thead>

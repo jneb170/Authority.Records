@@ -23041,6 +23041,12 @@
             },
             "type": "array"
           },
+          "recentRefusal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "sample": {
             "oneOf": [
               {
@@ -23064,7 +23070,8 @@
           "beforeLive",
           "secondPersonRequired",
           "fields",
-          "sample"
+          "sample",
+          "recentRefusal"
         ],
         "type": "object"
       },
@@ -23264,16 +23271,6 @@
             },
             "type": "array"
           },
-          "examplesRefusal": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "examplesWithheld": {
-            "format": "int32",
-            "type": "integer"
-          },
           "fields": {
             "items": {
               "$ref": "#/components/schemas/InterfaceRecentFieldDto"
@@ -23295,6 +23292,10 @@
             "type": "integer"
           },
           "heldOnlyNow": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "leftOut": {
             "format": "int32",
             "type": "integer"
           },
@@ -23351,8 +23352,7 @@
           "fields",
           "heldFor",
           "examples",
-          "examplesRefusal",
-          "examplesWithheld"
+          "leftOut"
         ],
         "type": "object"
       },
