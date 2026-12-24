@@ -942,6 +942,104 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>
+    /// Whoever wrote the report, and its officers, are somebody else too: the copy names them, so "Officer [A.B.]" for John Garcia would tell
+    /// who A.B. is. The officers of an arrest count while it is on the report.
+    /// </summary>
+    [Theory]
+    [InlineData("writer", "Maria Garcia Lopez|Lopez")]
+    [InlineData("assisting officer", "Maria Garcia Lopez|Lopez")]
+    [InlineData("arresting officer", "Maria Garcia Lopez|Lopez")]
+    [InlineData("arresting officer, arrest deleted", "Garcia|Maria Garcia Lopez|Lopez")]
+    [InlineData("nobody", "Garcia|Maria Garcia Lopez|Lopez")]
+    public async Task A_word_of_a_compound_name_that_an_officer_on_the_report_has_is_left_to_the_clerk(string who, string withheld)
+    {
+        UserNames[UserA] = who == "writer" ? "John Garcia" : "Preparer Pat";
+        var report = await ReportAsync(("Garcia Lopez", "Maria", Adult, "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report",
+            "Officer Garcia met Maria Garcia Lopez there. Ms. Lopez was calm."));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-REL20");
+        await using (var db = CreateDb())
+        {
+            if (who == "assisting officer")
+                db.OfficersOfRecord.Add(OfficerOfRecord.FromOtherAgency(await db.Incidents.SingleAsync(i => i.Id == report.IncidentId),
+                    "John Garcia", "Travis County Sheriff", null, 0, UserA, DateTime.UtcNow));
+            if (who.StartsWith("arresting officer", StringComparison.Ordinal))
+            {
+                db.OfficersOfRecord.RemoveRange(await db.OfficersOfRecord.Where(o => o.OwnerId == arrestId).ToListAsync());
+                db.OfficersOfRecord.Add(OfficerOfRecord.ForUser(OfficerOwner.Of(await db.Arrests.SingleAsync(a => a.Id == arrestId)),
+                    OfficerOfRecordRoles.Arresting, UserB, "John Garcia", null, 0, UserA, DateTime.UtcNow));
+            }
+            await db.SaveChangesAsync();
+            if (who.EndsWith("deleted", StringComparison.Ordinal))
+                await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.IsDeleted, true));
+        }
+
+        var narrative = Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."));
+
+        Assert.Equal(withheld.Split('|'), WithheldIn(narrative));
+        Assert.StartsWith($"Report\n{UserNames[UserA]}, ", narrative.Value, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Somebody who is on the report only by a record that was deleted, taken off it or is held for a court order is nowhere on the copy: a word
+    /// of a protected person's name that they have too is withheld, as with nobody.
+    /// </summary>
+    [Theory]
+    [InlineData("arrest", "", "Maria Garcia Lopez|Lopez")]
+    [InlineData("arrest", "deleted", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
+    [InlineData("arrest", "taken off", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
+    [InlineData("citation", "", "Maria Garcia Lopez|Lopez")]
+    [InlineData("citation", "deleted", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
+    [InlineData("witness on an arrest", "", "Maria Garcia Lopez|Lopez")]
+    [InlineData("witness on an arrest", "deleted", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
+    [InlineData("witness on an arrest", "held", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
+    public async Task Somebody_whose_record_is_not_on_the_report_any_more_shares_no_word_of_a_compound_name(string on, string since, string withheld)
+    {
+        var report = await ReportAsync(("Garcia Lopez", "Maria", Adult, "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report",
+            "John Garcia struck Maria Garcia Lopez twice. Ms. Garcia left, and Ms. Lopez called."));
+        Guid recordId;
+        if (on == "citation")
+        {
+            var cited = await CreateNameAsync("Garcia", "John", Adult);
+            await using var db = CreateDb();
+            var issued = DateTime.UtcNow.Date.AddDays(-3);
+            var citation = new Citation(JurisdictionId, AgencyA, "Speeding", issued, "CT-26-REL20");
+            citation.UpdateDetails("Speeding", issued, null, "CT-26-REL20", cited, new UserModificationContext(UserA));
+            db.Citations.Add(citation);
+            db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, report.IncidentId, citation.Id, UserA));
+            await db.SaveChangesAsync();
+            recordId = citation.Id;
+        }
+        else if (on == "arrest")
+            recordId = await ArrestAsync(report, Adult, "AR-26-REL21", "Garcia", "John");
+        else
+        {
+            recordId = await ArrestAsync(report, Adult, "AR-26-REL22");
+            await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, recordId, await CreateNameAsync("Garcia", "John", Adult),
+                await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        }
+        if (since == "held")
+            await HoldForCourtOrderAsync(AuditSubjects.Arrest, recordId);
+        await using (var db = CreateDb())
+        {
+            if (since == "taken off")
+            {
+                await db.Arrests.Where(a => a.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(a => a.PrimaryIncidentId, report.IncidentId));
+                await db.IncidentArrestLinks.Where(l => l.ArrestId == recordId).ExecuteDeleteAsync();
+            }
+            if (since == "deleted" && on == "citation")
+                await db.Citations.Where(c => c.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsDeleted, true));
+            else if (since == "deleted")
+                await db.Arrests.Where(a => a.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(a => a.IsDeleted, true));
+        }
+
+        Assert.Equal(withheld.Split('|'), WithheldIn(Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."))));
+    }
+
+    /// <summary>
     /// The screens mask a victim's name for a preparer without <c>records.pseudonym</c>, and refuse them a text with a masked word that the copy
     /// would print: a word of a compound name is one the copy withholds by itself.
     /// </summary>

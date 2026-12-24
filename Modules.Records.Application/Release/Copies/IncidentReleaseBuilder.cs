@@ -197,7 +197,11 @@ public sealed class IncidentReleaseBuilder(
 
         var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
-        var protections = await ReleaseProtections.LoadAsync(db, incident.Id, p, withVehicleNumbers: true, cancellationToken);
+        var narratives = p.Can(Permissions.RecordsRead)
+            ? await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken)
+            : [];
+        var writers = await StaffNamesAsync(narratives.Select(n => n.CreatedBy).Append(incident.CreatedBy), cancellationToken);
+        var protections = await ReleaseProtections.LoadAsync(db, incident.Id, p, writers.Values.ToList(), cancellationToken);
         var elements = new List<ReleaseElement>();
         var number = string.IsNullOrWhiteSpace(incident.Details.IncidentNum) ? $"#{incident.RecordNumber}" : incident.Details.IncidentNum;
 
@@ -213,11 +217,10 @@ public sealed class IncidentReleaseBuilder(
         elements.Add(Plain("incident.reported-on", OffenseReport, "Reported on", p.ReportedOn(incident), basic: true));
         elements.Add(await LocationAsync(incident, protections, p, cancellationToken));
         elements.Add(await OffensesAsync(incident.Id, p, cancellationToken));
-        var authors = await StaffNamesAsync([incident.CreatedBy], cancellationToken);
         // A draft the interface engine started (roadmap 1G.0, D17) was created by nobody: the officer who answers for it wrote it.
         elements.Add(Plain("incident.officer", OffenseReport, "Reporting officer",
             incident.CreatedBy == Guid.Empty && incident.Officers.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting) is { } reporting
-                ? reporting.Name : authors.GetValueOrDefault(incident.CreatedBy, "Unknown"),
+                ? reporting.Name : writers.GetValueOrDefault(incident.CreatedBy, "Unknown"),
             basic: true));
         elements.Add(new ReleaseElement("incident.description", OffenseReport, "Description",
             string.IsNullOrWhiteSpace(incident.Details.Description) ? "None entered." : incident.Details.Description,
@@ -251,8 +254,6 @@ public sealed class IncidentReleaseBuilder(
         // ---- Narratives ----
         if (p.Can(Permissions.RecordsRead))
         {
-            var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken);
-            var names = await StaffNamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
             var (narrative, supplement) = (0, 0);
             foreach (var n in narratives)
             {
@@ -263,7 +264,7 @@ public sealed class IncidentReleaseBuilder(
                 var label = n.IsSupplement ? $"Supplement {++supplement}" : $"Narrative {++narrative}";
                 var standing = n.IsSupplement && ReviewStatuses.AwaitsApproval(n.SupplementReviewStatus ?? "") ? " (not approved)" : "";
                 elements.Add(new ReleaseElement($"narrative.{n.Id}", Narratives, label + standing,
-                    $"{n.Title}\n{names.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}\n\n{n.Content}",
+                    $"{n.Title}\n{writers.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}\n\n{n.Content}",
                     IsFreeText: true, IsBasic: false, StartsUndecidedInBasic: false, ReleaseProtection.None, null, null, [])
                 { WithheldLabel = label });
             }
@@ -612,8 +613,9 @@ internal sealed class ReleaseProtections
     private readonly List<ProtectedTerm> _wordsWithinNames = [];
 
     /// <summary>
-    /// The words of the names of everybody on the report whom nothing protects. One that is also a word of a protected person's compound name
-    /// is left to the clerk: "John [A.B.]" for John Garcia would tell the requester that A.B. is a Garcia.
+    /// The words of the names of everybody on the report whom nothing protects, and of its officers and writers, whom the copy names. One that
+    /// is also a word of a protected person's compound name is left to the clerk: "John [A.B.]" for John Garcia would tell the requester that
+    /// A.B. is a Garcia.
     /// </summary>
     private readonly HashSet<string> _wordsOfOthers = new(StringComparer.Ordinal);
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
@@ -714,9 +716,12 @@ internal sealed class ReleaseProtections
     private static void Protect<TKey>(Dictionary<TKey, string?> addresses, TKey address, string? under) where TKey : notnull =>
         addresses[address] = addresses.TryGetValue(address, out var before) && before != under ? null : under;
 
-    /// <param name="withVehicleNumbers">False only for output with no text that somebody typed, where a plate or VIN could be.</param>
+    /// <param name="writers">
+    /// The names of the staff who wrote the report and its narratives. Null only for output with no text that somebody typed, where a plate, a
+    /// VIN or a word of a name could be.
+    /// </param>
     public static async Task<ReleaseProtections> LoadAsync(
-        IApplicationDbContext db, Guid incidentId, ReportPrinter p, bool withVehicleNumbers, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid incidentId, ReportPrinter p, IReadOnlyCollection<string>? writers, CancellationToken cancellationToken)
     {
         var access = db.Access;
         var result = new ReleaseProtections();
@@ -765,7 +770,7 @@ internal sealed class ReleaseProtections
             .Select(c => new { c.Id, c.DefendantNameId, c.IssueDate, c.IsDeleted })
             .ToListAsync(cancellationToken);
         var citationSnapshots = await ReleaseDecideReads.CitationSnapshotsAsync(db, access, citations.Select(c => c.Id).ToList(), cancellationToken);
-        var vehicleNumbers = !withVehicleNumbers ? new HashSet<string>() : await ReleaseDecideReads.VehicleNumbersAsync(
+        var vehicleNumbers = writers is null ? new HashSet<string>() : await ReleaseDecideReads.VehicleNumbersAsync(
             db, access, incidentId, arrests.Select(a => a.Id).ToList(), citations.Select(c => c.Id).ToList(), cancellationToken);
 
         // The people listed on the linked arrests and citations themselves (D12 covers everyone on the incident and on
@@ -1030,17 +1035,30 @@ internal sealed class ReleaseProtections
             ? (null, nondisclosure)
             : (pseudonymOf.GetValueOrDefault(person), null);
 
-        // Everybody else whose name can be in the text or on the copy: not one who can be a protected person under another name record, nor
-        // the person of a record that is held, whose own names are withheld below.
-        var ofHeld = arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, NameId: c.DefendantNameId)))
-            .Where(r => held.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>().Select(Person).ToHashSet();
+        // Everybody else whose name is on the copy or can be in its text, by the entries that stand: a record that was deleted or taken off
+        // the report puts nobody on it. Not one who can be a protected person under another name record, nor the person of a record that is
+        // held, whose own names are withheld below.
+        var standing = arrests.Where(a => !a.IsDeleted && arrestIds.Contains(a.Id)).Select(a => a.Id)
+            .Concat(citations.Where(c => !c.IsDeleted).Select(c => c.Id)).Except(held).ToHashSet();
+        var ofRecords = arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, NameId: c.DefendantNameId))).ToList();
+        var ofHeld = ofRecords.Where(r => held.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>().Select(Person).ToHashSet();
         var guarded = guardOf.Where(g => g.Value != Guard.None).Select(g => Named(g.Key)).ToList();
-        var others = onTheReport.Select(x => x.Key).Where(person => guardOf.GetValueOrDefault(person) == Guard.None && !ofHeld.Contains(person)).Select(Named)
-            .Concat(unnamed.Where(a => !held.Contains(a.Id) && !unnamedNondisclosed.Contains(a.Id)).Select(a => a.Person))
-            .Concat(citations.Where(c => c.DefendantNameId is null && !held.Contains(c.Id) && !nondisclosedRecords.Contains(c.Id))
+        var others = involvements.Select(x => x.NameId)
+            .Concat(onRecords.Where(x => standing.Contains(x.OwnerId)).Select(x => x.NameId))
+            .Concat(ofRecords.Where(r => standing.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>())
+            .Select(Person).Distinct()
+            .Where(person => guardOf.GetValueOrDefault(person) == Guard.None && !ofHeld.Contains(person)).Select(Named)
+            .Concat(unnamed.Where(a => standing.Contains(a.Id) && !unnamedNondisclosed.Contains(a.Id)).Select(a => a.Person))
+            .Concat(citations.Where(c => c.DefendantNameId is null && standing.Contains(c.Id) && !nondisclosedRecords.Contains(c.Id))
                 .Select(c => citationSnapshots.GetValueOrDefault(c.Id)).OfType<ReleaseDecideReads.SnapshotFacts>().Select(Copy));
         result._wordsOfOthers.UnionWith(others.Where(other => !guarded.Any(other.CanBe)).SelectMany(other => other.Names)
             .SelectMany(n => new[] { n.Last, n.First, n.Middle }).SelectMany(Printing.PrintPseudonyms.Words));
+        if (writers is not null)
+        {
+            var officers = await db.OfficersOfRecord.AsNoTracking().Where(o => o.OwnerId == incidentId || standing.Contains(o.OwnerId))
+                .Select(o => o.Name).ToListAsync(cancellationToken);
+            result._wordsOfOthers.UnionWith(officers.Concat(writers).SelectMany(Printing.PrintPseudonyms.Words));
+        }
 
         // ---- The protection applied to every involvement of a protected person, whatever its role ----
         var addresses = new Dictionary<Guid, string?>();
@@ -1373,7 +1391,7 @@ internal sealed class ReleaseProtections
     /// <summary>
     /// The name whole, each part of it, and the words of a compound part (<see cref="Printing.PrintPseudonyms.WordsWithin"/>, which the internal
     /// prints replace), in any case though one can be an ordinary word ("White"), as a name of one word is. Not a word that somebody else on
-    /// the report has too (<see cref="_wordsOfOthers"/>).
+    /// the report has too (<see cref="_wordsOfOthers"/>), but for a name of one word with a hyphen, each part of which the finder looks for.
     /// </summary>
     /// <param name="nameType">A business is only its whole name: "house" does not say that it is Harbor House.</param>
     private void AddPersonTerms(string? nameType, string? last, string? first, string? middle, string? pseudonym, string? under = null)
