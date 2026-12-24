@@ -598,17 +598,20 @@ public static class ReleaseSpanFinder
     /// The same right behind a word: any behind one that ends with a figure ("FM 544" in "FM 5441"); and behind a month the year, a counted day or a day with
     /// its year ("May2026", "May5th", "May5, 2026"), but not a time ("May2015hrs").
     /// </summary>
-    private static string NoFigureBehind(string word) =>
-        char.IsNumber(word[^1]) ? @"(?!\p{N})"
-        : IsMonth(word) ? @"(?!(?:19|20)\d\d(?![\p{L}\p{N}])|\d{1,2}(?:(?:st|nd|rd|th)(?!\p{L})|(?:\s*,\s*|\s+)(?:19|20)\d\d(?![\p{L}\p{N}])))"
-        : "";
+    private static string NoFigureBehind(string word)
+    {
+        const string Year = @"(?:19|20)\d\d(?!\p{N}|h(?:(?:ou)?rs?)?(?!\p{L}))";
+        return char.IsNumber(word[^1]) ? @"(?!\p{N})"
+            : IsMonth(word) ? $@"(?!{Year}|\d{{1,2}}(?:(?:st|nd|rd|th)(?!\p{{L}})|(?:\s*,\s*|\s+){Year}))"
+            : "";
+    }
 
     internal static bool IsMonth(string word) => MonthNames.Any(names => names.Contains(word, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>What is written right behind a figure and is also a name, or a part of one with a hyphen ("St-Pierre"): "1st", "8oz", "5.2ng", "18wheeler".</summary>
     private static readonly HashSet<string> Counted = new((
         "st nd rd th am pm min mins sec secs hr hrs mo mos yr yrs yo day days week weeks in ft foot yd yard yards mi mile miles mm cm km oz lb lbs pound pounds " +
-        "gal cal ga gr mg kg ml pack packs round rounds door way story lane lanes block blocks page pages man ton tons gauge gage ball ng wheeler wheelers").Split(' '), StringComparer.OrdinalIgnoreCase);
+        "gal cal ga gr mg kg ml pack packs round rounds door way story lane lanes block blocks page pages man ton tons gauge ball ng wheeler wheelers").Split(' '), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// A phone number by its digits, with any spaces, hyphens, dots, slashes or brackets between them: as recorded, without
