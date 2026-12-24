@@ -86,12 +86,15 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
 
     private AuditLogReadModel SearchedBy(string request, params AuditSubject[] found) => Logged(AuditKind.Search, nameof(AuditKind.Search), request, found);
 
-    private AuditLogReadModel Logged(AuditKind kind, string act, string request, params AuditSubject[] found) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+    private AuditLogReadModel Logged(AuditKind kind, string act, string request, params AuditSubject[] found) =>
+        AuditLogReadModel.CreateAccess(Entry(kind, act, request, found), "Custodian");
+
+    private AuditAccessEntry Entry(AuditKind kind, string act, string request, params AuditSubject[] found) => new()
     {
         Category = AuditCategories.Of(kind), ActionType = act, EventType = request, RequestName = request,
         Outcome = AuditOutcomes.Succeeded, Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = JurisdictionId,
         AgencyId = AgencyA, UserId = Custodian, Source = "Web", Message = "Searched.", Payload = "{\"Term\":\"typed\"}", Subjects = found,
-    }, "Custodian");
+    };
 
     private static void AssertSealed(AuditLogEntryDto full, AuditLogEntryDto shown)
     {
@@ -208,7 +211,8 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
     public async Task Every_kind_of_record_counts_wherever_the_search_lists_it()
     {
         var open = (await OfOneNumberAsync())[AuditSubjects.Incident];
-        var closed = (await OfOneNumberAsync("26-FND08"))[AuditSubjects.Incident];
+        var ofOneNumber = await OfOneNumberAsync("26-FND08");
+        var closed = ofOneNumber[AuditSubjects.Incident];
         Guid caseId;
         await using (var db = CreateDb())
         {
@@ -217,8 +221,11 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
             await db.SaveChangesAsync();
             caseId = opened.Id;
         }
-        await SealAsync(AuditSubjects.Incident, closed.Id);
-        var contact = await SealedContactAsync();
+        foreach (var (type, record) in ofOneNumber)
+            await SealAsync(type, record.Id);
+        var numbers = ofOneNumber.ToDictionary(r => r.Key, r => r.Value.Number);
+        numbers[AuditSubjects.FieldContact] = await SealedContactAsync();
+        Assert.Equal(RestrictableRecordTypes.All.Order(), numbers.Keys.Order());
         var marked = new Dictionary<string, Guid>();
         foreach (var type in RestrictableRecordTypes.All)
             await SealAsync(type, marked[type] = Guid.NewGuid());
@@ -229,14 +236,20 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
         // By number alone, as a search lists it and as a row from before rows were stamped names its own.
         AuditLogReadModel[] byNumber =
         [
-            Searched(first, AuditSubject.ByNumber(AuditSubjects.Incident, closed.Number)), Searched(first, AuditSubject.ByNumber(AuditSubjects.FieldContact, contact)),
-            Logged(AuditKind.View, nameof(AuditKind.View), "Viewed", AuditSubject.ByNumber(AuditSubjects.FieldContact, contact)),
+            .. numbers.Select(n => Searched(first, AuditSubject.ByNumber(n.Key, n.Value))),
+            .. numbers.Select(n => Logged(AuditKind.View, nameof(AuditKind.View), "Viewed" + n.Key, AuditSubject.ByNumber(n.Key, n.Value))),
         ];
+        // The numbers are the agency's: the same ones on a row of no agency are not its records.
+        var elsewhere = numbers.Select(n => AuditLogReadModel.CreateAccess(
+            Entry(AuditKind.Search, nameof(AuditKind.Search), nameof(SearchAllQuery), first, AuditSubject.ByNumber(n.Key, n.Value)) with { AgencyId = null }, "Custodian")).ToList();
         var plain = Searched(first, AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid()));
         await using (var db = CreateDb())
         {
-            db.AuditLogReadModels.AddRange([.. sealedRows.Values, .. byNumber, plain]);
+            db.AuditLogReadModels.AddRange([.. sealedRows.Values, .. byNumber, .. elsewhere, plain]);
             await db.SaveChangesAsync();
+            var viewed = byNumber.Where(r => r.Category != AuditCategories.Search).Select(r => r.Id).ToList();
+            Assert.Equal(viewed.Count, await db.AuditLogReadModels.Where(r => viewed.Contains(r.Id) && r.RestrictedRecordId != null)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.RestrictedRecordId, (Guid?)null)));
         }
 
         AsReaderWithout(Permissions.RestrictedSealed);
@@ -244,10 +257,14 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
         Assert.All(sealedRows, r => Assert.Equal((r.Key, AuditLogQueryExecutor.SealedRecordType), (r.Key, shown[r.Value.Id].RecordType)));
         Assert.All(byNumber, r => Assert.Equal((r.EventType, AuditLogQueryExecutor.SealedRecordType), (r.EventType, shown[r.Id].RecordType)));
         Assert.Equal((AuditSubjects.Incident, "Searched.", false), (shown[plain.Id].RecordType, shown[plain.Id].Message, shown[plain.Id].RecordRestricted));
-        var ofReports = (await RowsAsync(new(RecordType: AuditSubjects.Incident, UserId: Custodian))).Select(r => r.Id).ToList();
-        Assert.Contains(plain.Id, ofReports);
-        Assert.DoesNotContain(ofReports, sealedRows.Values.Concat(byNumber).Select(r => r.Id).Contains);
-        Assert.DoesNotContain(await RowsAsync(new(RecordType: AuditSubjects.FieldContact, UserId: Custodian)), r => byNumber.Any(n => n.Id == r.Id));
+        var masked = sealedRows.Values.Concat(byNumber).Select(r => r.Id).ToHashSet();
+        foreach (var type in RestrictableRecordTypes.All)
+        {
+            var ofType = (await RowsAsync(new(RecordType: type, UserId: Custodian))).ToDictionary(r => r.Id);
+            Assert.DoesNotContain(ofType.Keys, masked.Contains);
+            if (type == AuditSubjects.Incident)
+                Assert.All(elsewhere.Append(plain), r => Assert.Equal(("Searched.", false), (ofType[r.Id].Message, ofType[r.Id].RecordRestricted)));
+        }
     }
 
     /// <summary>A sealed field contact, by its number.</summary>
