@@ -22,7 +22,9 @@ namespace Modules.Records.Application.Roles.Commands;
 /// not have is "Role not found."); a retired role is refused until reinstated (<see cref="RoleRetiredException"/>); a custom
 /// role always stores its grants and is reset to its <c>BasedOn</c> default (R2, R8); every save records the default it was
 /// made against (R9); and a change that widens restricted access needs the request's confirmation (R10,
-/// <see cref="RestrictedAccessConfirmation"/>), named on the change's audit row.
+/// <see cref="RestrictedAccessConfirmation"/>), named on the change's audit row. Permissions a role's default gained are accepted
+/// here too (<see cref="AcceptDefaultsAsync"/>, R9), with the one exception to D37 (<see cref="PendingDefaults"/>). A change to a
+/// role the editor holds is marked so on its audit row (R24).
 /// </remarks>
 internal static class AgencyRoleWriter
 {
@@ -148,10 +150,12 @@ internal static class AgencyRoleWriter
 
         var storedDefaults = RoleGrants.Stored(defaults).ToArray();
         var grants = RoleGrants.Stored(chosen);
+        var ownAccess = editorIsInRole?.Invoke(roleName) == true;
         if (row is null)
         {
             row = AgencyRole.Create(jurisdictionId, agencyId, roleName);
-            row.SetPermissions(grants, storedDefaults, confirmed: confirmed, savedByEditor: true, reset: reset);
+            row.SetPermissions(grants, storedDefaults, confirmed: confirmed, savedByEditor: true, reset: reset,
+                changesEditorsOwnAccess: ownAccess);
 
             // Choosing the default for a role never changed changes nothing, and needs no row.
             if (!row.IsCustomized)
@@ -161,10 +165,78 @@ internal static class AgencyRoleWriter
         else
         {
             // A role on its legacy basis (1.3 PR 6, D26) holds its legacy set as well: a change is recorded against that.
-            row.SetPermissions(grants, storedDefaults, RoleGrants.StoredFallback(row), confirmed, savedByEditor: true, reset: reset);
+            row.SetPermissions(grants, storedDefaults, RoleGrants.StoredFallback(row), confirmed, savedByEditor: true, reset: reset,
+                changesEditorsOwnAccess: ownAccess);
         }
 
         await SaveAsync(db, roles, agencyId, isNew, cancellationToken);
+        return row.Version;
+    }
+
+    /// <summary>
+    /// Gives <paramref name="roleName"/> of the active agency <paramref name="permissions"/>, which its default gained since the
+    /// role was last saved (roadmap 1.3R, R9), each at the default's scope, beside what the role stores. What is not accepted
+    /// stays pending. Whether the editor may accept each is <see cref="PendingDefaults"/>'s answer (D37, or the owner's
+    /// exception); the separation rules and R10 apply as to any change. Refuses one that is not pending, and one that needs
+    /// a permission the role neither holds nor accepts with it. Returns the role's new version.
+    /// </summary>
+    public static async Task<long> AcceptDefaultsAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenant,
+        IAgencyRolePermissions roles,
+        IAgencyModules modules,
+        ICurrentUserContext currentUser,
+        ISeparationOfDuties separation,
+        string roleName,
+        IReadOnlyCollection<string> permissions,
+        long expectedVersion,
+        bool confirmRestrictedAccess,
+        CancellationToken cancellationToken)
+    {
+        var agencyId = ActiveAgency(tenant);
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken, refuseRetired: true);
+
+        var ownRole = currentUser.IsInRole(roleName);
+        var pending = PendingDefaults.Read(roleName, row, roles.ScopesGrantedBy(agencyId, currentUser.IsInRole), ownRole);
+        var asked = permissions.ToHashSet(StringComparer.Ordinal);
+        var notPending = asked.Except(pending.Select(p => p.Permission), StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        if (row is null || notPending.Count > 0)
+            throw new InvalidOperationException(
+                $"Only a permission the role's default gained since the role was last saved can be accepted, and the role does not hold it yet. Not one of those: {string.Join(", ", notPending)}.");
+
+        var accepted = pending.Where(p => asked.Contains(p.Permission)).ToList();
+        var refused = accepted.Where(p => p.Refusal is not null).ToList();
+        if (refused.Count > 0)
+            throw new UnauthorizedAccessException(
+                $"You can't accept {string.Join(" ", refused.Select(p => $"{p.Permission} at {PermissionScopes.NameOf(p.Scope)} scope: {p.Refusal}"))}");
+
+        // A permission only with what it requires (D34), as a role's save asks: what the role lacks is accepted with it.
+        var lacking = accepted
+            .Select(p => (p.Permission, Lacks: p.Needs.Where(n => !asked.Contains(n)).ToList()))
+            .Where(p => p.Lacks.Count > 0)
+            .Select(p => $"{p.Permission} needs {string.Join(" and ", p.Lacks)}")
+            .ToList();
+        if (lacking.Count > 0)
+            throw new InvalidOperationException(
+                $"A role holds a permission only together with what it needs: {string.Join("; ", lacking)}. Accept both, or give the role what is missing first.");
+
+        // D37 is decided above, permission by permission, so it is not asked again (no editor given).
+        var current = RoleGrants.Held(roleName, row);
+        var chosen = new Dictionary<string, PermissionScope>(current, StringComparer.Ordinal);
+        foreach (var grant in accepted)
+            chosen[grant.Permission] = grant.Scope;
+        var confirmed = await CheckGrantAsync(agencyId, roles, modules, separation, editorIsInRole: null, roleName, current, chosen,
+            confirmRestrictedAccess, cancellationToken);
+
+        row.AcceptDefaults(
+            accepted.Select(p => PermissionScopes.Grant(p.Permission, p.Scope)).ToArray(),
+            RoleGrants.Stored(RoleGrants.DefaultsOf(roleName, row)).ToArray(),
+            pending.Select(p => p.Permission).Where(p => !asked.Contains(p)).ToArray(),
+            confirmed,
+            accepted.Where(p => !p.HeldByEditor).Select(p => p.Permission).ToArray(),
+            changesEditorsOwnAccess: ownRole);
+        await SaveAsync(db, roles, agencyId, isNew: false, cancellationToken);
         return row.Version;
     }
 
@@ -265,7 +337,7 @@ internal static class AgencyRoleWriter
         var confirmed = await CheckGrantAsync(agencyId, roles, modules, separation, held ? currentUser.IsInRole : null, roleName,
             none, grants, held ? confirmRestrictedAccess : null, cancellationToken);
 
-        row.Reinstate(confirmed);
+        row.Reinstate(confirmed, changesEditorsOwnAccess: currentUser.IsInRole(roleName));
         await SaveAsync(db, roles, agencyId, isNew: false, cancellationToken);
         return row.Version;
     }
@@ -430,7 +502,7 @@ internal static class AgencyRoleWriter
     /// the restricted access confirmed, which the change's audit row names.
     /// </summary>
     /// <param name="editorIsInRole">The editor's roles, held to D37; null where nothing is granted to anyone (Super's reset, a
-    /// role nobody holds reinstated).</param>
+    /// role nobody holds reinstated) and where the caller decided it (a default's permissions accepted, R9).</param>
     /// <param name="confirmRestrictedAccess">The request's R10 confirmation; null where none is asked.</param>
     private static async Task<IReadOnlyList<string>> CheckGrantAsync(
         Guid agencyId,

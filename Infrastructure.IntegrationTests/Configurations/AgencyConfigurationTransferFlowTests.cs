@@ -534,6 +534,25 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task An_import_that_changes_a_role_the_importer_holds_says_so_on_its_row()
+    {
+        // Roadmap 1.3R, R24, as a save on the Roles screen does.
+        _tenant.AgencyId = AgencyA;
+        var own = await ExportAsync(new AdminUser()) with
+        {
+            Roles = [new ExportedRole(RoleNames.Admin, [.. RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.NameMerge)])],
+        };
+        _tenant.AgencyId = AgencyB;
+
+        await ImportAsync(own, (await PreviewAsync(own, false)).BaseFingerprint, false);
+
+        await using var read = CreateContext();
+        Assert.Contains(await read.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AgencyId == AgencyB && a.RecordType == "Role").Select(a => a.Message).ToListAsync(),
+            m => m.StartsWith("Role Admin changed (changes the editor's own access)") && m.Contains("removed name.merge"));
+    }
+
+    [Fact]
     public async Task A_grant_travels_with_its_scope_and_an_import_gives_no_scope_the_importer_cannot()
     {
         // Roadmap 1.3, PR 5: a role's grant is a permission and its scope, written permission@scope in the file (D24).
@@ -562,6 +581,10 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         {
             var stored = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Officer);
             Assert.Contains("incident.read@unit", stored.EffectiveGrants(RolePermissions.For(RoleNames.Officer)));
+            // The importer holds Admin, not Officer: nothing of their own changed (1.3R, R24).
+            Assert.DoesNotContain(await read.AuditLogReadModels.IgnoreQueryFilters()
+                .Where(a => a.AgencyId == AgencyB && a.RecordType == "Role").Select(a => a.Message).ToListAsync(),
+                m => m.Contains("own access"));
         }
 
         // A scope a permission does not take, or one that cannot be read, is refused by name.

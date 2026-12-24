@@ -141,7 +141,9 @@ public sealed class RolesPageScopeTests : IDisposable
             Basis: null,
             Kind: "Default",
             BasedOn: null,
-            IsRetired: false);
+            IsRetired: false,
+            DefaultGrants: [new RoleGrantDto(Permissions.IncidentRead, "agency"), new RoleGrantDto(Permissions.IncidentWrite, "own")],
+            Pending: []);
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {

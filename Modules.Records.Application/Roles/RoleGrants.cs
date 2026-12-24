@@ -119,17 +119,21 @@ public static class RoleGrants
     /// </summary>
     public static IReadOnlyList<string> NotHeldBy(
         IEnumerable<KeyValuePair<string, PermissionScope>> widened, IReadOnlyDictionary<string, PermissionScope> editorHolds)
-    {
-        var refused = new List<string>();
-        foreach (var (permission, scope) in widened)
-        {
-            if (!editorHolds.TryGetValue(permission, out var held))
-                refused.Add(permission);
-            else if (scope > held)
-                refused.Add($"{permission} at {PermissionScopes.NameOf(scope)} scope (you hold it at {PermissionScopes.NameOf(held)})");
-        }
-        return refused;
-    }
+        => BeyondEditor(widened, editorHolds)
+            .Select(g => g.Held is { } held
+                ? $"{g.Permission} at {PermissionScopes.NameOf(g.Scope)} scope (you hold it at {PermissionScopes.NameOf(held)})"
+                : g.Permission)
+            .ToList();
+
+    /// <summary>
+    /// Of <paramref name="widened"/>, each grant the editor may not give (D37), with the narrower scope they hold it at; null when
+    /// they don't hold it: <see cref="NotHeldBy"/> before it is worded, for the preview of a role (1.3R, R7).
+    /// </summary>
+    public static IEnumerable<(string Permission, PermissionScope Scope, PermissionScope? Held)> BeyondEditor(
+        IEnumerable<KeyValuePair<string, PermissionScope>> widened, IReadOnlyDictionary<string, PermissionScope> editorHolds)
+        => widened
+            .Select(g => (Permission: g.Key, Scope: g.Value, Held: editorHolds.TryGetValue(g.Key, out var held) ? held : (PermissionScope?)null))
+            .Where(g => g.Held is null || g.Scope > g.Held);
 
     /// <summary>The grants as stored: the permission name at agency scope, <c>permission@scope</c> otherwise (D24).</summary>
     public static IReadOnlySet<string> Stored(IReadOnlyDictionary<string, PermissionScope> grants)

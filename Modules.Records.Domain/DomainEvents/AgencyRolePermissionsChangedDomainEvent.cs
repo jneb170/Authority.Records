@@ -6,6 +6,9 @@ namespace Modules.Records.Domain.DomainEvents;
 /// (null on a default role keeping the code's) and the restricted-access permissions whose widening the request confirmed
 /// (R10, empty when none needed it). A reset of a custom role (R8), which never follows a default (R2), is marked by
 /// <paramref name="Reset"/> with the default it was given, <paramref name="BasedOn"/> (null for a role made empty).
+/// <paramref name="AcceptedFromDefault"/> marks permissions accepted from the role's default, which gained them since the role
+/// was last saved (R9); <paramref name="AcceptedWithoutHolding"/> names those the editor accepted without holding them, as the
+/// code's grant. <paramref name="ChangesEditorsOwnAccess"/> marks a change to a role the editor holds (R24).
 /// </summary>
 public sealed record AgencyRolePermissionsChangedDomainEvent(
     Guid AgencyRoleId,
@@ -18,5 +21,8 @@ public sealed record AgencyRolePermissionsChangedDomainEvent(
     string? RoleDisplayName = null,
     string[]? Confirmed = null,
     bool Reset = false,
-    string? BasedOn = null)
+    string? BasedOn = null,
+    bool AcceptedFromDefault = false,
+    string[]? AcceptedWithoutHolding = null,
+    bool ChangesEditorsOwnAccess = false)
     : DomainEvent;

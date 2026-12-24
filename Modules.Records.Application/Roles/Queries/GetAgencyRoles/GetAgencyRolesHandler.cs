@@ -6,7 +6,8 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 
-public sealed class GetAgencyRolesHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class GetAgencyRolesHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyRolePermissions roles, ICurrentUserContext currentUser)
     : IRequestHandler<GetAgencyRolesQuery, IReadOnlyList<AgencyRoleDto>>
 {
     public async Task<IReadOnlyList<AgencyRoleDto>> Handle(GetAgencyRolesQuery request, CancellationToken cancellationToken)
@@ -27,18 +28,22 @@ public sealed class GetAgencyRolesHandler(IApplicationDbContext db, ITenantProvi
             .ThenBy(r => r.RoleName, StringComparer.Ordinal)
             .Select(r => r.RoleName);
 
+        // What the caller holds, for whether they may accept what a role's default gained (1.3R, R9).
+        var callerHolds = roles.ScopesGrantedBy(agencyId, currentUser.IsInRole);
+
         return RoleNames.Agency.Concat(custom)
             .Select(role => (Role: role, Row: stored.GetValueOrDefault(role)))
             .Where(r => request.IncludeRetired || r.Row?.IsRetired != true)
-            .Select(r => Describe(r.Role, r.Row))
+            .Select(r => Describe(r.Role, r.Row, PendingDefaults.Read(r.Role, r.Row, callerHolds, currentUser.IsInRole(r.Role))))
             .ToList();
     }
 
-    private static AgencyRoleDto Describe(string role, AgencyRole? row)
+    private static AgencyRoleDto Describe(string role, AgencyRole? row, IReadOnlyList<PendingDefault> pending)
     {
         var isCustom = !AgencyRoleNames.IsDefaultKey(role);
         // A custom role is compared with the default it is based on (1.3R, R8); a default role with its own.
-        var defaults = InCatalogueOrder(RoleGrants.DefaultsOf(role, row).Keys.ToHashSet(StringComparer.Ordinal));
+        var defaultGrants = RoleGrants.DefaultsOf(role, row);
+        var defaults = InCatalogueOrder(defaultGrants.Keys.ToHashSet(StringComparer.Ordinal));
         // As the resolver does (RoleGrants.Held): a stored role always holds its locked permissions, and only agency
         // permissions at a scope they may be held at (InCatalogueOrder keeps the catalogue's order).
         var grants = RoleGrants.Held(role, row);
@@ -56,7 +61,10 @@ public sealed class GetAgencyRolesHandler(IApplicationDbContext db, ITenantProvi
             row?.IsLegacy == true ? AgencyRole.LegacyBasis : null,
             (isCustom ? AgencyRoleKind.Custom : AgencyRoleKind.Default).ToString(),
             isCustom ? row?.BasedOn : null,
-            row?.IsRetired == true);
+            row?.IsRetired == true,
+            defaults.Select(p => new RoleGrantDto(p, PermissionScopes.NameOf(defaultGrants[p]))).ToList(),
+            pending.Select(p => new PendingDefaultDto(
+                p.Permission, PermissionScopes.NameOf(p.Scope), p.Needs, p.Refusal is null, p.Refusal is null && !p.HeldByEditor, p.Refusal)).ToList());
     }
 
     private static IReadOnlyList<string> InCatalogueOrder(IReadOnlySet<string> permissions)

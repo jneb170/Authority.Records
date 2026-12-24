@@ -217,14 +217,16 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// <summary>
     /// Reinstates a retired role (roadmap 1.3R, R5): it grants again what it kept. Reinstating a role someone holds is a grant
     /// to them, which the application checks (D37, R10); <paramref name="confirmed"/> names the restricted-access permissions
-    /// the request confirmed, for the audit row.
+    /// the request confirmed, and <paramref name="changesEditorsOwnAccess"/> says the editor holds the role (R24), for the
+    /// audit row.
     /// </summary>
-    public void Reinstate(IReadOnlyCollection<string>? confirmed = null)
+    public void Reinstate(IReadOnlyCollection<string>? confirmed = null, bool changesEditorsOwnAccess = false)
     {
         if (!IsRetired)
             throw new InvalidOperationException("The role is not retired.");
         RetiredAtUtc = null;
-        AddDomainEvent(new AgencyRoleReinstatedDomainEvent(Id, JurisdictionId, AgencyId, RoleName, DisplayName, Sorted(confirmed)));
+        AddDomainEvent(new AgencyRoleReinstatedDomainEvent(
+            Id, JurisdictionId, AgencyId, RoleName, DisplayName, Sorted(confirmed), changesEditorsOwnAccess));
     }
 
     /// <summary>True when the role follows its default together with its legacy set (<see cref="Basis"/>, D26).</summary>
@@ -286,13 +288,15 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// data step, the demo, an import), which leaves what the row was last saved against.</param>
     /// <param name="reset">True for a reset to the default (R8): a default role then follows it, which its row says already;
     /// a custom role's row says it was given its <see cref="BasedOn"/> default.</param>
+    /// <param name="changesEditorsOwnAccess">True when the editor holds the role (R24), for the audit row.</param>
     public void SetPermissions(
         IReadOnlyCollection<string> permissions,
         IReadOnlyCollection<string> defaults,
         IReadOnlyCollection<string>? fallback = null,
         IReadOnlyCollection<string>? confirmed = null,
         bool savedByEditor = false,
-        bool reset = false)
+        bool reset = false,
+        bool changesEditorsOwnAccess = false)
     {
         ArgumentNullException.ThrowIfNull(permissions);
         ArgumentNullException.ThrowIfNull(defaults);
@@ -321,7 +325,56 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
 
         AddDomainEvent(new AgencyRolePermissionsChangedDomainEvent(
             Id, JurisdictionId, AgencyId, RoleName, added, removed, FollowsDefault: !IsCustomized, DisplayName, Sorted(confirmed),
-            Reset: reset && IsCustom, BasedOn: reset && IsCustom ? BasedOn : null));
+            Reset: reset && IsCustom, BasedOn: reset && IsCustom ? BasedOn : null,
+            ChangesEditorsOwnAccess: changesEditorsOwnAccess));
+    }
+
+    /// <summary>
+    /// Gives the role <paramref name="accepted"/>, permissions its default gained since the row was last saved (roadmap 1.3R,
+    /// R9), beside the grants it stores, which stay as they are. <see cref="DefaultsSeen"/> moves to the default now less
+    /// <paramref name="stillPending"/>, so what was not accepted stays pending. A default role that then holds exactly its
+    /// default stores no list and follows it from then on, as in <see cref="SetPermissions"/>. The application decides what
+    /// is pending and who may accept it. Refuses a role that stores no list: it follows its default, so nothing is pending.
+    /// </summary>
+    /// <param name="accepted">The accepted grants, each at the default's scope.</param>
+    /// <param name="defaults">The role's default grants now: its own, or a custom role's <see cref="BasedOn"/> default.</param>
+    /// <param name="stillPending">The permissions (names) the default gained that this acceptance leaves pending.</param>
+    /// <param name="confirmed">The restricted-access permissions the request confirmed (R10), for the audit row.</param>
+    /// <param name="withoutHolding">Of the accepted permissions, those the editor does not hold and accepted as the code's grant
+    /// (R9's exception to D37), for the audit row.</param>
+    /// <param name="changesEditorsOwnAccess">True when the editor holds the role (R24), for the audit row.</param>
+    public void AcceptDefaults(
+        IReadOnlyCollection<string> accepted,
+        IReadOnlyCollection<string> defaults,
+        IReadOnlyCollection<string> stillPending,
+        IReadOnlyCollection<string>? confirmed = null,
+        IReadOnlyCollection<string>? withoutHolding = null,
+        bool changesEditorsOwnAccess = false)
+    {
+        ArgumentNullException.ThrowIfNull(accepted);
+        ArgumentNullException.ThrowIfNull(defaults);
+        ArgumentNullException.ThrowIfNull(stillPending);
+        if (Permissions is null)
+            throw new InvalidOperationException("The role follows its default, so none of the default's permissions is pending.");
+
+        var given = Normalize(accepted);
+        var defaultSet = Normalize(defaults);
+        if (given.Count == 0 || !given.IsSubsetOf(defaultSet))
+            throw new ArgumentException("Only grants of the role's default are accepted.", nameof(accepted));
+
+        // A stored grant the release no longer reads (a scope the permission may not be held at) gives way to the default's.
+        var previous = Parse(Permissions);
+        var permissions = given.Select(PermissionOf).ToHashSet(StringComparer.Ordinal);
+        var chosen = Normalize(previous.Where(g => !permissions.Contains(PermissionOf(g))).Concat(given));
+        var added = chosen.Except(previous, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var removed = previous.Except(chosen, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+
+        Permissions = !IsCustom && chosen.SetEquals(defaultSet) ? null : Stored(chosen);
+        DefaultsSeen = Stored(defaultSet.Where(g => !stillPending.Contains(PermissionOf(g), StringComparer.Ordinal)));
+
+        AddDomainEvent(new AgencyRolePermissionsChangedDomainEvent(
+            Id, JurisdictionId, AgencyId, RoleName, added, removed, FollowsDefault: !IsCustomized, DisplayName, Sorted(confirmed),
+            AcceptedFromDefault: true, AcceptedWithoutHolding: Sorted(withoutHolding), ChangesEditorsOwnAccess: changesEditorsOwnAccess));
     }
 
     private static HashSet<string> Normalize(IEnumerable<string> permissions)
