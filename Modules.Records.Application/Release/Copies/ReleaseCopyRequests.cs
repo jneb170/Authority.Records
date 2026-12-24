@@ -601,7 +601,7 @@ internal sealed class WorkbenchScreen
     public string? Shown(ReleaseElement e) =>
         _screens.IsEmpty || IsStreetOfIncident(e) ? e.Value : ScreenFor(e).Masked(e.Value);
 
-    private static bool IsStreetOfIncident(ReleaseElement e) => e is { Key: "incident.location", IsFreeText: false };
+    private static bool IsStreetOfIncident(ReleaseElement e) => e is { Key: "incident.location", IsFreeText: false } or { IsIncidentStreet: true };
 
     /// <summary>
     /// Including the element, withholding <paramref name="clerkSpans"/> as well, would put on the copy something this

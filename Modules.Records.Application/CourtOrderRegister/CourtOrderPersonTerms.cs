@@ -50,10 +50,10 @@ internal sealed partial class CourtOrderPersonTerms
             terms.AddBirth(name.DateOfBirth);
             foreach (var birth in name.OtherDatesOfBirth)
                 terms.AddBirth(birth);
-            terms.AddIdentifier(name.DriversLicenseNumber, ReleaseSpanKind.LicenceOrPlate);
+            terms.AddIdentifier(name.DriversLicenseNumber, ReleaseSpanKind.LicenceOrId);
             terms.AddIdentifier(name.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
             foreach (var identifier in name.Identifiers)
-                terms.AddIdentifier(identifier, ReleaseSpanKind.LicenceOrPlate);
+                terms.AddIdentifier(identifier, ReleaseSpanKind.LicenceOrId);
             terms.AddPhones(name.Phones);
         }
         foreach (var copy in (await ReleaseDecideReads.ArrestSnapshotsAsync(db, access, Of(CourtOrders.ArrestRecord), cancellationToken)).Values
@@ -61,7 +61,7 @@ internal sealed partial class CourtOrderPersonTerms
         {
             terms.AddName(copy.LastOrBusinessName, copy.FirstName, copy.MiddleName);
             terms.AddBirth(copy.DateOfBirth);
-            terms.AddIdentifier(copy.DriversLicenseNumber, ReleaseSpanKind.LicenceOrPlate);
+            terms.AddIdentifier(copy.DriversLicenseNumber, ReleaseSpanKind.LicenceOrId);
             terms.AddIdentifier(copy.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
             terms.AddPhones(copy.Phones);
         }
@@ -91,9 +91,12 @@ internal sealed partial class CourtOrderPersonTerms
         // where to look first, so one text has no more of them than a decision can take.
         var plain = text.Replace('@', ' ');
         var anybodys = ReleaseSpanFinder.Find(plain, _state, [], []).Select(s => (s.Start, s.Length)).ToHashSet();
+        // "Reyes-2026-00000001" fits a VIN's pattern: whatever a mark is of anybody, their name in it makes it theirs.
+        var names = anybodys.Count == 0 ? [] : _terms.SelectMany(ReleaseSpanFinder.TermPatterns).ToList();
         var own = _identifiers.Select(i => Digits(i.Value)).Where(d => d.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var theirs = ReleaseSpanFinder.Find(plain, _state, _terms, _identifiers)
-            .Where(s => !anybodys.Contains((s.Start, s.Length)) || own.Contains(Digits(text.Substring(s.Start, s.Length))))
+            .Where(s => !anybodys.Contains((s.Start, s.Length)) || own.Contains(Digits(text.Substring(s.Start, s.Length)))
+                || ReleaseSpanFinder.FoldApostrophes(plain.Substring(s.Start, s.Length)) is var marked && names.Any(n => n.IsMatch(marked)))
             .Select(s => new CourtOrderTextSpan(s.Start, s.Length)).Take(CourtOrderTexts.MaxSpans / 2).ToList();
         if (theirs.Count == 0)
             return [];

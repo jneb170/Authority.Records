@@ -206,6 +206,18 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         Assert.Equal(["Quillfeather", "QUILLFEATHER", "marlowe.quillfeather@example.org"], Marked(content).Except(["04/12/1990"]));
     }
 
+    /// <summary>A run of 17 characters that passes a VIN's check digit is nobody's, unless the person's name is in it.</summary>
+    [Fact]
+    public async Task A_run_that_looks_like_a_vin_is_marked_only_with_the_persons_name_in_it()
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new SaveNameAliasCommand(r.NameId, null, null, "Reyes", "Marlowe", null));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Tags Reyes-000000000005 and Marsh-000000000004 were read."));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        Assert.Equal(["Reyes-000000000005"], Marked(Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content")));
+    }
+
     /// <summary>What only a record the clerk cannot open says of the person is not given away by a mark on a report they can.</summary>
     [Fact]
     public async Task A_mark_says_nothing_of_a_record_the_clerk_may_not_open()
