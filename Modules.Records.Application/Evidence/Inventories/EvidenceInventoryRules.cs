@@ -179,7 +179,7 @@ internal static class EvidenceInventoryRules
 
     /// <summary>
     /// The lines of a count with these sequence numbers, by tag, as the caller may see them: only an item they may see is shown as more than its
-    /// tag (D24).
+    /// tag (D24), and one they are told of by its tag alone with where it is kept now.
     /// </summary>
     public static async Task<List<EvidenceInventoryLineDto>> LinesAsync(
         IApplicationDbContext db, Guid agencyId, Guid inventoryId, List<int> sequences, CancellationToken cancellationToken)
@@ -190,14 +190,17 @@ internal static class EvidenceInventoryRules
             .OrderBy(l => l.TagNumber, StringComparer.Ordinal)
             .ToList();
         var ids = lines.Where(l => l.EvidenceItemId is not null).Select(l => l.EvidenceItemId!.Value).ToList();
-        var seen = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking()
+        var seen = await EvidenceItemRules.VisibleOrTagOnly(db, agencyId).AsNoTracking()
             .Where(i => ids.Contains(i.Id))
             .Select(i => new { i.Id, i.CategoryCode, i.Status, i.LocationId, i.LocationPath, i.DisposedKind, i.PendingMissingEventId })
             .ToDictionaryAsync(i => i.Id, cancellationToken);
-        EvidenceInventoryItemDto? Item(EvidenceInventoryLine line) => line.EvidenceItemId is { } id && seen.TryGetValue(id, out var item)
-            ? new EvidenceInventoryItemDto(id, item.CategoryCode, line.ItemStatus!.Value, line.ItemLocationId, line.ItemLocationPath,
-                item.Status, item.LocationId, item.LocationPath, item.DisposedKind, item.PendingMissingEventId is not null)
-            : null;
+        var tagOnly = await EvidenceItemRules.TagOnlyAmongAsync(db, agencyId, seen.Keys, cancellationToken);
+        EvidenceInventoryItemDto? Item(EvidenceInventoryLine line) => line.EvidenceItemId is not { } id || !seen.TryGetValue(id, out var item) ? null
+            : tagOnly.Contains(id)
+                ? new EvidenceInventoryItemDto(id, TagOnly: true, CategoryCode: null, StatusThen: null, LocationIdThen: null, LocationPathThen: null,
+                    StatusNow: null, item.LocationId, item.LocationPath, DisposedKindNow: null, IsReportedMissingNow: false)
+                : new EvidenceInventoryItemDto(id, TagOnly: false, item.CategoryCode, line.ItemStatus!.Value, line.ItemLocationId, line.ItemLocationPath,
+                    item.Status, item.LocationId, item.LocationPath, item.DisposedKind, item.PendingMissingEventId is not null);
         return lines.Select(l => new EvidenceInventoryLineDto(l.Sequence, l.TagNumber, l.Result,
             l.ScannedLocationId, l.ScannedLocationPath, l.RecordedAtUtc, l.RecordedByName, Item(l))).ToList();
     }

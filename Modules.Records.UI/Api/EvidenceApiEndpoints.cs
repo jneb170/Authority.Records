@@ -174,7 +174,7 @@ public static class EvidenceApiEndpoints
     {
         const string whatIsShown = "reason says why, and onUnseenReport that it comes from a report you may not see (ownerType and ownerId are null). "
             + "holdId, court, orderNumber, note, who placed it and when are given only with evidence.hold and the report itself. A LegalHold with "
-            + "nothing else is one you may not have the particulars of.";
+            + "nothing else is one you may not have the particulars of. An item you are told of by its tag alone (tagOnly of GET /evidence/{id}) has that one and nothing else.";
         const string placing = "Needs evidence.hold. reason (required) is CourtOrder (a court's order to keep it: court and orderNumber are required, and go with "
             + "no other reason), LegalHold (pending civil or discovery matters), Prosecutor (their request to keep it) or Other (note is required). The rest of the "
             + "list are holds the records give, and are refused (400). ";
@@ -271,7 +271,7 @@ public static class EvidenceApiEndpoints
             .WithSummary("One page of the requests to dispose of evidence")
             .WithDescription("Needs evidence.read; it lists the requests with an item you may see, and those with an item whose case officer you are. Every filter is optional: status, kind, "
                 + "itemId (those the item is or was on) and awaitingMySignOff (those still open with an item that needs your sign-off as the case officer, an approved one too where the rules have come to ask for it; not those you may only sign for in place of an officer who left). sort is requested (the default, newest first) or number. "
-                + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. itemCount counts the items still on it that you may see.");
+                + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. itemCount counts the items still on it that you may see, not one its page gives by its tag alone.");
         dispositions.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetEvidenceDispositionQuery(id), ct) is { } disposition ? Results.Ok(disposition) : ApiProblems.NotFound("evidence disposition"))
             .Produces<EvidenceDispositionDto>()
@@ -285,7 +285,9 @@ public static class EvidenceApiEndpoints
                 + "stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class, custody reason or seizure basis, or that it was found after it was missing. An approval stops counting too once whoever gave it has had another part in the item, say by moving it. It is then given again. "
                 + "partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references, "
                 + "prosecutor's particulars and what the state's law asks for are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it, "
-                + "who may see everyone the request gives, or gave before it was changed, its items back to.");
+                + "who may see everyone the request gives, or gave before it was changed, its items back to. An item with tagOnly is under a legal hold: its tag and where it is kept are "
+                + "given and nothing else. Where one is or was on the request, wordsWithheld and partNotShown are true and nobody it gives its items to is named, partyCode included; a custodian "
+                + "of records does the rest, its cancelling too (422 evidence.legal-hold).");
         dispositions.MapPost("/", async (RequestEvidenceDispositionRequest body, ISender sender, CancellationToken ct) =>
             {
                 var opened = await sender.Send(new RequestEvidenceDispositionCommand(
@@ -379,7 +381,8 @@ public static class EvidenceApiEndpoints
             .WithSummary("One evidence count: its totals and a page of its tags, the discrepancies unless asked otherwise")
             .WithDescription("show is Discrepancies (found elsewhere, unexpected, unknown and missing), StillToFind, MovedDuringCount, Found or All, by tag. "
                 + "Each tag once, as its last scan or the completion left it. item is null for an unknown tag, and for an item you may not "
-                + "see, which shows as its tag only; it says where the system had the item then and where it is now.");
+                + "see, which shows as its tag only; it says where the system had the item then and where it is now. Of an item you are told of by its tag "
+                + "alone (item.tagOnly) it says only where it is kept now.");
         counts.MapPost("/{id:guid}/scans", (Guid id, RecordInventoryScansRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new RecordInventoryScansCommand(id, body.LocationId, body.Tags ?? []), ct))
             .WithSummary("Record up to 200 tags scanned in one of the counted locations")
@@ -438,6 +441,7 @@ public static class EvidenceApiEndpoints
             .WithDescription($"One label for each item of itemIds and then of tags, 1 to {RecordOutputs.MaxSubjects} together, each item once: the agency, the tag "
                 + "and its barcode, the category and the intake date, and the report and item number only when you may see that report. It never "
                 + "names a person, an owner, a value or an offense. On the agency's label stock (EvidenceLabelSize, EvidenceBarcodeSymbology). "
+                + "Of an item you are told of by its tag alone (tagOnly), the agency, the tag and its barcode only. "
                 + "Answers the PDF; an item you may not see is a 404 and nothing is printed.");
         items.MapPost("/receipts", (PrintEvidenceReceiptRequest body, ISender sender, CancellationToken ct) =>
                 ReportAsync(sender, new PrintEvidenceReceiptCommand(body.HandOffs ?? []), ct))
@@ -474,6 +478,8 @@ public static class EvidenceApiEndpoints
 
     private static void MapItems(RouteGroupBuilder items)
     {
+        const string tagOnly = "tagOnly says that the item is under a legal hold and that you, a holder of evidence.custody, are told its tag and where it is kept "
+            + "(locationId and locationPath, null while it is on no shelf) and no more: every other field is null. ";
         items.MapGet("/", ([AsParameters] EvidenceListParameters parameters, ISender sender, CancellationToken ct) => sender.Send(parameters.ToQuery(), ct))
             .WithSummary("One page of the agency's evidence items, filtered and sorted")
             .WithDescription("Every filter is optional: status, locationId (that location and every one beneath it), custodyReason, retentionClass, "
@@ -482,7 +488,8 @@ public static class EvidenceApiEndpoints
                 + "Arrest or Citation, and ownerId). sort is intake (the default, newest first), tag or due; the tag breaks ties. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. It lists what your "
                 + "evidence.read scope covers (own, assigned, unit, division or agency), and an item taken in from a restricted report only "
-                + "if you qualify for that report or hold evidence.custody, which shows the item without its report.");
+                + "if you qualify for that report or hold evidence.custody, which shows the item without its report. " + tagOnly + "With no filter, or by "
+                + "locationId, heldByMe or onHold, such an item is listed too, after the others unless sort is tag; by any other filter it is not.");
         items.MapPost("/", async (TakeEvidenceInRequest body, ISender sender, CancellationToken ct) =>
             {
                 var taken = await sender.Send(new TakeEvidenceInCommand(
@@ -506,7 +513,8 @@ public static class EvidenceApiEndpoints
             .WithSummary("One evidence item: what it is, its values, where it is and what waits on it")
             .WithDescription("ownerType, ownerId and reportItemNumber name the report it was taken in from only when you may see that report, "
                 + "and the intake copy's description is shown only then, screened as the report's is. A copy taken from a vehicle "
-                + "record withholds the vehicle's identifiers without vehicle.read (vehicleDetailsWithheld). version is what PUT /notes sends back.");
+                + "record withholds the vehicle's identifiers without vehicle.read (vehicleDetailsWithheld). version is what PUT /notes sends back. "
+                + tagOnly + "Its chain is a 404, and an act on it other than Moved and CheckedIn is 422 evidence.legal-hold.");
         items.MapGet("/{id:guid}/chain", async (Guid id, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetEvidenceChainQuery(id), ct) is { } chain ? Results.Ok(chain) : ApiProblems.NotFound("evidence item"))
             .Produces<EvidenceChainDto>()
@@ -517,11 +525,11 @@ public static class EvidenceApiEndpoints
                 await sender.Send(new FindEvidenceByTagQuery(tag), ct) is [var item] ? Results.Ok(item) : ApiProblems.NotFound("evidence item"))
             .Produces<EvidenceItemListItemDto>()
             .WithSummary("The evidence item with this tag, typed or scanned")
-            .WithDescription("A tag is 4 to 30 letters, digits and dashes, matched without regard to case.");
+            .WithDescription("A tag is 4 to 30 letters, digits and dashes, matched without regard to case. " + tagOnly);
         items.MapGet("/mine", (ISender sender, CancellationToken ct) => sender.Send(new GetMyEvidenceQuery(), ct))
             .WithSummary("What waits on you: items you hold, hand-offs to receive, submissions to accept, acts to witness, your submissions not yet accepted")
             .WithDescription("toReceive are received through /evidence/confirmations; toAccept, submissions handed to you as custodian, are accepted or "
-                + "rejected through /evidence/custody-events.");
+                + "rejected through /evidence/custody-events. " + tagOnly + "Such an item is in holding only.");
         items.MapGet("/people", (ISender sender, CancellationToken ct) => sender.Send(new GetEvidencePeopleQuery(), ct))
             .WithSummary("The agency's users an act may name: a witness, the person an item goes to, or a custodian")
             .WithDescription("Active users of the agency who hold evidence.intake and evidence.read, by name, isCustodian for those who hold "
@@ -546,7 +554,9 @@ public static class EvidenceApiEndpoints
                 + "checking out and in, extending, recounting, resealing, reporting missing and found need evidence.custody; resubmitting, "
                 + "handing over, withdrawing and returning from a party evidence.intake; confirming an item missing "
                 + "evidence.approve-disposition. Any item refused refuses the batch: 422 evidence.batch.refused with refusals, each the item's "
-                + "tag (or the id sent, for an item not found), the rule's code and message. Two acts on one item at once: 409.");
+                + "tag (or the id sent, for an item not found), the rule's code and message. Two acts on one item at once: 409. An item you are told of by its "
+                + "tag alone (tagOnly) takes Moved and CheckedIn, without occurredAt (evidence.legal-hold.time); anything else, and whatever else stands in the way, is "
+                + "evidence.legal-hold, and sequence and version are null for it.");
         items.MapPost("/confirmations", (ConfirmEvidenceActRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new ConfirmEvidenceActCommand(body.ItemId, body.EventId, body.OccurredAt?.UtcDateTime, body.Reason), ct))
             .WithSummary("Confirm, in your own session, the act that names you: receive a hand-off, or witness a submission, recount, reseal or destruction")

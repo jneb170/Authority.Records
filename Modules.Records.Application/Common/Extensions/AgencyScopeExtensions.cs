@@ -378,23 +378,63 @@ internal static class AgencyScopeExtensions
     /// <summary>
     /// The active agency's evidence items the user sees (roadmap 1.11, D23 and D24): none without <c>evidence.read</c> (its
     /// module on); those its scope covers (<see cref="EvidenceInScope"/>); and of those taken in from a report that carries a
-    /// restriction (juvenile, sensitive, internal or sealed), only what a holder of <c>evidence.custody</c> sees within that scope,
+    /// restriction (juvenile, sensitive or internal), only what a holder of <c>evidence.custody</c> sees within that scope,
     /// or a user who qualifies for the report (<see cref="WhereEvidenceReportAllows{T}"/>: the categories they hold, their part in
-    /// it, or its access list; for a sealed one only a custodian of records). A custodian of evidence who does not qualify sees the
+    /// it, or its access list). Of a sealed report, only a custodian of records: the property room is told of its items by
+    /// <see cref="WhereTagOnlyTo"/>. A custodian of evidence who does not qualify sees the
     /// item and its chain, never the report: whether a read may name the report is the report's own read
     /// (<c>EvidenceItemViews.VisibleReportsAsync</c>: its type, scope, restrictions and deletion). Another agency's item is
     /// never seen, whatever the property item it holds. Every read, count and list of items, and every command's lookup of the
     /// items it names, goes through this, so an item the user may not see reads as one that does not exist.
     /// </summary>
-    public static IQueryable<EvidenceItem> WhereVisibleTo(this IQueryable<EvidenceItem> query, RecordAccess access)
+    public static IQueryable<EvidenceItem> WhereVisibleTo(this IQueryable<EvidenceItem> query, RecordAccess access) =>
+        query.WhereEvidenceReadCovers(access).WhereEvidenceReportAllows(access, i => i.OwnerId);
+
+    /// <summary>
+    /// The items a holder of <c>evidence.custody</c> is told of by their tag, their shelf and "legal hold" alone (roadmap 1.20; the owner's
+    /// ruling of 23 December 2026): those <c>evidence.read</c>'s scope covers that were taken in from a report whose seal is closed to them.
+    /// None for anyone else, to whom such an item is one that does not exist, nor for a custodian of records, who sees it in full. Never
+    /// one <see cref="WhereVisibleTo(IQueryable{EvidenceItem}, RecordAccess)"/> shows: whoever asks for these shows no more of them.
+    /// </summary>
+    internal static IQueryable<EvidenceItem> WhereTagOnlyTo(this IQueryable<EvidenceItem> query, RecordAccess access) =>
+        access.IsToldOfSealedEvidence() ? query.WhereEvidenceReadCovers(access).WhereReportSealedTo(access) : query.Where(_ => false);
+
+    /// <summary>
+    /// Both: the items the user sees and those they are told of by their tag alone. For a read that shows each as it may
+    /// (<c>EvidenceItemRules.TagOnlyAmongAsync</c> says which are which).
+    /// </summary>
+    internal static IQueryable<EvidenceItem> WhereVisibleOrTagOnlyTo(this IQueryable<EvidenceItem> query, RecordAccess access) =>
+        // The holder of evidence.custody sees every item in scope, but for the sealed ones they are told of.
+        access.IsToldOfSealedEvidence() ? query.WhereEvidenceReadCovers(access) : query.WhereVisibleTo(access);
+
+    /// <summary>True for a user who may be told of an item by its tag alone: a holder of <c>evidence.custody</c> to whom the agency's seals are closed.</summary>
+    internal static bool IsToldOfSealedEvidence(this RecordAccess access) =>
+        access.ScopeFor(Permissions.EvidenceCustody) is not null && access.EvidenceSealsHidden();
+
+    /// <summary>
+    /// The items taken in from a report whose seal is closed to the user (<see cref="SealsClosedTo"/>), whether or not they are told that
+    /// there are any: to decide with what of a shared thing (a request, a hold) would tell of one.
+    /// </summary>
+    internal static IQueryable<EvidenceItem> WhereReportSealedTo(this IQueryable<EvidenceItem> query, RecordAccess access)
+    {
+        if (!access.EvidenceSealsHidden())
+            return query.Where(_ => false);
+        var closed = access.RestrictedRecords!.SealsClosedTo(access);
+        return query.Where(i => closed.Contains(i.OwnerId));
+    }
+
+    /// <summary>An evidence item is its agency's own, as its report is: a custodian of records, of that agency, has none closed to them.</summary>
+    private static bool EvidenceSealsHidden(this RecordAccess access) =>
+        !SystemAccess.IsActive && !access.SeesEverySeal && access.SealedRecordsHidden;
+
+    /// <summary>The active agency's items <c>evidence.read</c>'s scope covers, whatever mark their report carries: none without the permission.</summary>
+    private static IQueryable<EvidenceItem> WhereEvidenceReadCovers(this IQueryable<EvidenceItem> query, RecordAccess access)
     {
         if (access.AgencyId == Guid.Empty || access.ScopeFor(Permissions.EvidenceRead) is not { } scope)
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
         query = query.Where(i => i.AgencyId == agencyId);
-        if (!SystemAccess.IsActive && EvidenceInScope(access, scope) is { } inScope)
-            query = query.Where(inScope);
-        return query.WhereEvidenceReportAllows(access, i => i.OwnerId);
+        return !SystemAccess.IsActive && EvidenceInScope(access, scope) is { } inScope ? query.Where(inScope) : query;
     }
 
     /// <summary>
@@ -452,15 +492,25 @@ internal static class AgencyScopeExtensions
 
     /// <summary>
     /// Keeps the rows whose report (<paramref name="recordId"/>), the one an evidence item was taken in from, lets
-    /// <paramref name="access"/>'s user see the item (D24): every row for a holder of <c>evidence.custody</c>; otherwise a report
+    /// <paramref name="access"/>'s user see the item (D24): for a holder of <c>evidence.custody</c>, every row but those of a report whose
+    /// seal is closed to them (the owner's ruling of 23 December 2026); otherwise a report
     /// that carries no restriction they do not qualify for, or one they took part in or are listed on, as
     /// <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/> tests it. What <see cref="WhereVisibleTo(IQueryable{EvidenceItem}, RecordAccess)"/> applies,
     /// and, for a decision about another user (one an act names), on their access carrying this context's restriction tables.
     /// </summary>
     internal static IQueryable<T> WhereEvidenceReportAllows<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId)
     {
-        if (access.ScopeFor(Permissions.EvidenceCustody) is not null
-            || RecordAllows(access) is not { } allows)
+        Expression<Func<Guid, bool>>? allows;
+        if (access.ScopeFor(Permissions.EvidenceCustody) is null)
+            allows = RecordAllows(access);
+        else if (!access.EvidenceSealsHidden())
+            allows = null;
+        else
+        {
+            var closed = access.RestrictedRecords!.SealsClosedTo(access);
+            allows = id => !closed.Contains(id);
+        }
+        if (allows is null)
             return query;
         var body = new ReplaceParameter(allows.Parameters[0], recordId.Body).Visit(allows.Body);
         return query.Where(Expression.Lambda<Func<T, bool>>(body, recordId.Parameters[0]));

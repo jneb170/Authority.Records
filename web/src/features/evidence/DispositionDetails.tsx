@@ -41,6 +41,7 @@ export function DispositionDetails({ event: e }: { event: CustodyEvent }) {
               : 'They took it themselves.'}
         </p>
       )}
+      {!isReturn && e.wordsWithheld && <p>What was written about it is withheld.</p>}
       {e.identificationSeen && (
         <p>Identification shown: {identificationLabels[e.identificationSeen as Identification].toLowerCase()}</p>
       )}

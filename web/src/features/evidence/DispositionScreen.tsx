@@ -15,19 +15,21 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { codeLabel, formatDate, personText } from './display';
+import { codeLabel, formatDate, personText, tagOnlyWhere } from './display';
 import {
   destructionMethods,
   dispositionQuery,
+  seenItems,
   type Disposition,
   type DispositionItem,
   type DispositionTerms,
+  type TagOnlyDispositionItem,
 } from './dispositionApi';
-import { isOpen, leavesProsecutorToOthers, whyNoDecision } from './offeredSteps';
+import { isOpen, leavesProsecutorToOthers, waitsOnLegalHold, whyNoDecision } from './offeredSteps';
 import { DispositionSteps, MergedRecipient } from './DispositionSteps';
-import { termsLabels } from './dispositionTerms';
+import { goesToAParty, termsLabels } from './dispositionTerms';
 import { DispositionStatusBadge } from './DispositionsScreen';
-import { EvidencePrintPointer, StatusBadge, useEvidenceLabels } from './EvidenceParts';
+import { EvidencePrintPointer, LegalHoldBadge, StatusBadge, useEvidenceLabels } from './EvidenceParts';
 import { DispositionRecord } from './EvidencePrints';
 import {
   blockerText,
@@ -79,11 +81,11 @@ function RequestView({ request, settings }: { request: Disposition; settings: Ag
   const doneRef = useRef<HTMLDivElement>(null);
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
   const noDecision = whyNoDecision(request, user);
-  const setAside = request.items.some(
+  const setAside = seenItems(request).some(
     (i) => i.outcome?.awaitsWitness && i.blockers.includes('evidence.disposition.not-approved'),
   );
   // One whose approval was set aside cannot be confirmed, nor yet one the rules ask for a sign-off of since: that is said instead.
-  const mine = request.items.filter(
+  const mine = seenItems(request).filter(
     (i) =>
       i.outcome?.awaitsWitness &&
       i.outcome.witnessUserId === user.userId &&
@@ -121,11 +123,18 @@ function RequestView({ request, settings }: { request: Disposition; settings: Ag
           </StatusMessage>
         )}
       </div>
-      {request.partNotShown && (
-        <StatusMessage kind="info">
-          Part of this request is out of your sight: an item, an order, or whom it goes back to. Someone who may see all
-          of it decides it and carries it out.
+      {waitsOnLegalHold(request) ? (
+        <StatusMessage kind="info" title="This request waits for a custodian of records">
+          An item on it is under a legal hold: only its tag and its shelf are shown to you. The other items can be taken
+          off the request and asked for on one of their own.
         </StatusMessage>
+      ) : (
+        request.partNotShown && (
+          <StatusMessage kind="info">
+            Part of this request is out of your sight: an item, an order, or whom it goes back to. Someone who may see
+            all of it decides it and carries it out.
+          </StatusMessage>
+        )
       )}
       {mine.length > 0 && (
         <StatusMessage kind="info">
@@ -240,7 +249,7 @@ function Terms({ request, terms: t }: { request: Disposition; terms: Disposition
       )}
       {t.recipientNotShown && (
         <Fact label="Goes back to" wide>
-          Someone you may not see in the name index.
+          Someone who is not shown to you.
         </Fact>
       )}
       {request.kind === 'ReturnToOwner' && !t.recipientName && !t.recipientNotShown && (
@@ -249,6 +258,9 @@ function Terms({ request, terms: t }: { request: Disposition; terms: Disposition
         </Fact>
       )}
       {t.partyCode && <Fact label="Outside party">{labels.party(t.partyCode)}</Fact>}
+      {!t.partyCode && request.wordsWithheld && goesToAParty(request.kind) && (
+        <Fact label="Outside party">Not shown to you.</Fact>
+      )}
       {t.partyReference && <Fact label="Their reference">{t.partyReference}</Fact>}
       {t.destructionMethodCode && (
         <Fact label="How it is destroyed">{codeLabel(methods.data)(t.destructionMethodCode)}</Fact>
@@ -347,11 +359,34 @@ function Items({ request, when }: { request: Disposition; when: (utc: string) =>
         Items <span className={styles.muted}>({request.items.length.toLocaleString()})</span>
       </h2>
       <ul className={styles.chain}>
-        {request.items.map((item) => (
-          <ItemRow key={item.itemId} item={item} when={when} />
-        ))}
+        {request.items.map((item) =>
+          item.tagOnly ? (
+            <TagOnlyRow key={item.itemId} item={item} />
+          ) : (
+            <ItemRow key={item.itemId} item={item} when={when} />
+          ),
+        )}
       </ul>
     </section>
+  );
+}
+
+/** An item on the request told by its tag alone: its shelf and that it is under a legal hold, and no step on it. */
+function TagOnlyRow({ item: i }: { item: TagOnlyDispositionItem }) {
+  return (
+    <li className={styles.event}>
+      <div className={styles.eventHead}>
+        <Link
+          to="/evidence/$evidenceId"
+          params={{ evidenceId: i.itemId }}
+          className={`${styles.tag} ${styles.targetLink}`}
+        >
+          {i.tagNumber}
+        </Link>
+        <LegalHoldBadge />
+      </div>
+      <p>{tagOnlyWhere(i)}</p>
+    </li>
   );
 }
 

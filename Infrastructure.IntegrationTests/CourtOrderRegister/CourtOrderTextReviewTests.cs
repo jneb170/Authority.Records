@@ -612,6 +612,57 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
             await db.EvidenceItems.Select(i => ValueTuple.Create(i.IntakeCopy.Description, i.HolderPartyPersonName)).SingleAsync());
     }
 
+    /// <summary>One text is typed for every item of a request to dispose of evidence, so with a sealed report's item on it the text may be about that one.</summary>
+    [Fact]
+    public async Task What_was_typed_on_a_disposal_with_a_sealed_reports_item_is_read_by_a_custodian_of_records_alone()
+    {
+        var r = await WithoutTextArrestAsync();
+        var other = (await ArrestAsync()).IncidentId;
+        async Task<Guid> ItemAsync(Guid incident, string tag) => await PlantAsync("EvidenceItems", ("PropertyItemId", Guid.NewGuid()),
+            ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", incident), ("Status", EvidenceStatus.InStorage), ("TagNumber", tag));
+        var (item, beside) = (await ItemAsync(r.IncidentId, "E-26-1"), await ItemAsync(other, "E-26-2"));
+        var request = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", 9002L));
+        foreach (var on in new[] { item, beside })
+            await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", on));
+        var signOff = await PlantAsync("EvidenceSignOffs", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item), ("DocumentReference", "Letter about both coats"));
+        var decision = await PlantAsync("EvidenceDispositionDecisions", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item), ("Note", "Both coats may go."));
+        var burned = await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("DispositionRequestId", request), ("Reason", "Both coats were burned."));
+        var moved = await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Reason", "Moved to the vault."), ("Sequence", 2));
+        var terms = await PlantAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", request), ("Reason", "Both coats are moth-eaten."), ("Version", 1));
+        // Of a request with this item alone.
+        var alone = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", 9003L));
+        await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", alone), ("EvidenceItemId", item), ("State", EvidenceDispositionItemState.Removed));
+        var ownTerms = await PlantAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", alone), ("Reason", "It is moth-eaten."), ("Version", 1));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        // Nothing is sealed: whoever carries orders out reads them all.
+        ActWith(Clerk.Where(p => p != Permissions.RestrictedSealed).ToHashSet());
+        Assert.Equal((4, 0), ((await TextsAsync(orderId)).Texts.Count, (await TextsAsync(orderId)).HiddenUnread));
+
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(other, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        var review = await TextsAsync(orderId);
+        Assert.Equal(("Moved to the vault.", 3), (Assert.Single(review.Texts).Text, review.HiddenUnread));
+        // What was typed on the request itself, once an order's reach leads to one.
+        await using (var db = CreateDb())
+        {
+            (string Store, Guid Row)[] all =
+            [
+                ("EvidenceDispositionRequests", request), ("EvidenceDispositionTerms", terms), ("EvidenceSignOffs", signOff), ("EvidenceDispositionDecisions", decision),
+                ("EvidenceCustodyEvents", burned), ("EvidenceCustodyEvents", moved), ("EvidenceDispositionRequests", alone), ("EvidenceDispositionTerms", ownTerms),
+            ];
+            var withheld = await CourtOrderTextReading.BesideSealedEvidenceAsync(db, AgencyA,
+                all.Select(t => new CourtOrderText(Guid.Empty, t.Store, t.Row, "Reason", "", "", null, false, false, [], [], false)).ToList(), CancellationToken.None);
+            Assert.Equal(all[..5].ToHashSet(), withheld);
+        }
+
+        ActWith(Clerk);
+        Assert.Equal((4, 0), ((await TextsAsync(orderId)).Texts.Count, (await TextsAsync(orderId)).HiddenUnread));
+    }
+
     /// <summary>Dispatch's own words are kept under a key of their own: they are opened to be read, and what is left is kept as it was.</summary>
     [Fact]
     public async Task A_calls_remarks_are_opened_redacted_and_kept_under_the_key_again()
