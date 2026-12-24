@@ -21,6 +21,7 @@ using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
 using Modules.Records.Application.Narratives.Queries.GetNarrativeById;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -112,6 +113,18 @@ public sealed class ArrestReviewPseudonymTests : ArrestCustodyHarness, IAsyncLif
         ActInRole(RoleNames.Supervisor, Holder);
         await Send(new TakeOverArrestLockCommand(arrestId, reason));
         await Send(new ReleaseArrestLockCommand(arrestId));
+        ActAs(UserA, AgencyA);
+    }
+
+    /// <summary>As <see cref="TakenOverAsync"/>, the lock of a narrative of the arrest that names nobody.</summary>
+    private async Task NarrativeTakenOverAsync(Guid arrestId, string reason)
+    {
+        ActWith(Holder);
+        var narrativeId = await NarrativeAsync(NarrativeOwnerTypes.Arrest, arrestId, "Transport");
+        await Send(new AcquireNarrativeLockCommand(narrativeId));
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Supervisor, Holder);
+        await Send(new TakeOverNarrativeLockCommand(narrativeId, reason));
         ActAs(UserA, AgencyA);
     }
 
@@ -230,7 +243,8 @@ public sealed class ArrestReviewPseudonymTests : ArrestCustodyHarness, IAsyncLif
 
     /// <summary>
     /// Off the incident the comment would be read as written, so it holds the arrest there, as a narrative does. So would the reason of a lock
-    /// takeover on a report not approved yet, which only the audit log keeps, withheld while the arrest is on the incident.
+    /// takeover on a report not approved yet, which only the audit log keeps, withheld while the arrest is on the incident; and that of a
+    /// narrative's lock, which whoever lost it is told.
     /// </summary>
     [Theory]
     [InlineData("comment", false)]
@@ -238,6 +252,8 @@ public sealed class ArrestReviewPseudonymTests : ArrestCustodyHarness, IAsyncLif
     [InlineData("amendment", true)]
     [InlineData("takeover", false)]
     [InlineData("takeover", true)]
+    [InlineData("narrative takeover", false)]
+    [InlineData("narrative takeover", true)]
     public async Task Only_one_who_may_see_the_name_takes_the_arrest_off_while_its_review_names_the_victim(string typed, bool byThePage)
     {
         var (arrestId, _) = await OnTheReportAsync();
@@ -245,6 +261,7 @@ public sealed class ArrestReviewPseudonymTests : ArrestCustodyHarness, IAsyncLif
         {
             case "comment": await ReturnedAsync(arrestId, Written); break;
             case "amendment": await AmendedAsync(arrestId, "Checked.", Written); break;
+            case "narrative takeover": await NarrativeTakenOverAsync(arrestId, Written); break;
             default: await TakenOverAsync(arrestId, Written); break;
         }
 

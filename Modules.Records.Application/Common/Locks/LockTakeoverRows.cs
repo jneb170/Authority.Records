@@ -13,12 +13,13 @@ internal static class LockTakeoverRows
     public const string ActionType = "LockOverridden";
 
     /// <summary>
-    /// Why the record's lock was ever taken over, as typed, whatever the caller may read of the log: only to decide, never to show.
+    /// Why the lock of any of the records was ever taken over, as typed, whatever the caller may read of the log: only to decide, never to show.
     /// </summary>
-    public static async Task<IReadOnlyList<string>> ReasonsAsync(IApplicationDbContext db, Guid recordId, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyList<string>> ReasonsAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken)
     {
         var payloads = await db.AuditLogReadModels.AsNoTracking()
-            .Where(a => a.AggregateId == recordId && a.ActionType == ActionType)
+            .Where(a => recordIds.Contains(a.AggregateId) && a.ActionType == ActionType)
             .Select(a => a.Payload).ToListAsync(cancellationToken);
         return payloads.Select(p => TryRead(p, out _, out var reason) ? reason : string.Empty).Where(r => r.Length > 0).ToList();
     }
