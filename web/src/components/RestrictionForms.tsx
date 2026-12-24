@@ -403,7 +403,12 @@ export function AccessListForm({
           record.id,
           listed.filter((l) => !l.isUnit).map((l) => l.id),
           listed.filter((l) => l.isUnit).map((l) => l.id),
-          { users: users.map((u) => u.userId), units: units.map((u) => u.unitId) },
+          // What the changes were made to, not the record's list of now: a read that came in under the open form is one
+          // its reader has not seen.
+          {
+            users: before.filter((l) => !l.isUnit).map((l) => l.id),
+            units: before.filter((l) => l.isUnit).map((l) => l.id),
+          },
         ),
       'The list is saved.',
     );
@@ -414,6 +419,7 @@ export function AccessListForm({
       <p>
         The marks do not keep them out of this {record.noun}. Each still needs a role that opens {record.noun}s. A unit
         stands for everybody assigned to it or to a unit beneath it.
+        {before.some((l) => l.limitedTo) && ' Where the list names a mark, they get past that mark only.'}
       </p>
       <CourtNote carried={carried} />
       {choices.error ? (
@@ -468,7 +474,7 @@ export function AccessListForm({
                 </span>
                 <Button
                   variant="quiet"
-                  aria-label={`Take ${l.name} off the list`}
+                  aria-label={`Take ${l.name}${detail ? ` (${detail})` : ''} off the list`}
                   onPress={() => {
                     setListed(listed.filter((other) => other.key !== l.key));
                     focusBox();

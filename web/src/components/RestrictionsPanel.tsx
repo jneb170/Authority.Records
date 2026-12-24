@@ -310,6 +310,9 @@ function Restrictions({
     );
 
   const who = whoOpens(data.categories, marked.length > 0);
+  const markIt = data.canRestrict && unmarked.length > 0 && (
+    <Button onPress={() => show({ name: 'mark', choices: unmarked })}>Mark it {markChoice(unmarked)}</Button>
+  );
   return (
     <>
       {title(`Who can open this ${record.noun}`)}
@@ -320,14 +323,13 @@ function Restrictions({
         {marked.length > 0 && data.canRestrict && (
           <Button onPress={() => show({ name: 'list' })}>Change the list</Button>
         )}
+        {!carried && markIt}
       </div>
       {carried && (
         <section className={styles.section} aria-labelledby="restrictions-why">
           <h3 id="restrictions-why">Why it is restricted</h3>
           {carried}
-          {data.canRestrict && unmarked.length > 0 && (
-            <Button onPress={() => show({ name: 'mark', choices: unmarked })}>Mark it {markChoice(unmarked)}</Button>
-          )}
+          {markIt}
         </section>
       )}
       <PastMarks entries={past} opensByRole={data.opensByRole} />
@@ -397,7 +399,9 @@ function PastMarks({ entries, opensByRole }: { entries: RestrictionEntry[]; open
   // The server leaves out, without a word, a mark this reader's role does not open: so it is said to them always, whether
   // or not there is one.
   const leftOut = !byHand.every((mark) => opensByRole.includes(mark)) && (
-    <p className={styles.muted}>Earlier marks of a kind your role does not open are not listed.</p>
+    <p className={styles.muted}>
+      {entries.length === 0 ? 'Earlier marks' : 'Others'} of a kind your role does not open are not listed.
+    </p>
   );
   if (entries.length === 0) return leftOut || null;
   return (

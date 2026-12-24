@@ -264,9 +264,7 @@ describe('what the dialog tells', () => {
     const dialog = await opened('Who can open this');
     await userEvent.click(await within(dialog).findByText('Earlier marks (1)'));
     expect(within(dialog).getByText('Lifted: Arrest made.')).toBeInTheDocument();
-    expect(
-      within(dialog).getByText('Earlier marks of a kind your role does not open are not listed.'),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Others of a kind your role does not open are not listed.')).toBeInTheDocument();
   });
 
   it.each([
@@ -451,6 +449,10 @@ describe('lifting', () => {
     expect(await within(dialog).findByText('Sensitive is lifted.')).toBeInTheDocument();
     expect(within(dialog).getByText('It carries no mark.')).toBeInTheDocument();
     expect(sent).toContain(`POST incidents/${id}/restrictions/Sensitive/lift {"reason":"Arrest made."}`);
+
+    // The last mark lifted by mistake, or to be marked as the other kind, is put right from here.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark it Sensitive or Internal' }));
+    expect(within(dialog).getByRole('heading', { name: /^Mark this incident/ })).toBeInTheDocument();
   });
 
   it.each([
@@ -529,6 +531,10 @@ describe('the list', () => {
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual(['Olga Officer · badge A-1', 'Burglary · unit in Investigations']);
+    // What tells two of one name apart is said of their buttons too.
+    expect(
+      within(dialog).getByRole('button', { name: 'Take Olga Officer (badge A-1) off the list' }),
+    ).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save the list' }));
     expect(await within(dialog).findByText('The list is saved.')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
@@ -560,6 +566,39 @@ describe('the list', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save the list' }));
     expect(await within(dialog).findByText('Nothing was saved.')).toBeInTheDocument();
     expect(within(dialog).getByRole('list', { name: 'On the list' })).toHaveTextContent(/^Oscar Officer$/);
+  });
+
+  it('is saved as a change to the list it was opened on, not to one read since, which the server then refuses', async () => {
+    sensitive();
+    const { client } = mount();
+    const dialog = await openList();
+    const before = reads();
+    sensitive({
+      users: [{ userId: 'oscar', name: 'Oscar Officer', addedAtUtc: '2026-12-02T18:30:00Z', limitedTo: null }],
+    });
+    await client.invalidateQueries();
+    expect(reads()).toBe(before + 1);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Take Sam Sergeant off the list' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save the list' }));
+    await waitFor(() =>
+      expect(sent).toContain(
+        `PUT incidents/${id}/access-list {"userIds":[],"unitIds":[],"fromUserIds":["sam"],"fromUnitIds":[]}`,
+      ),
+    );
+  });
+
+  it.each([
+    ['one mark only', ['Sensitive'], true],
+    ['every mark', null, false],
+  ])('says what a name of a mark on it means where somebody gets past %s', async (_, limitedTo, said) => {
+    sensitive({
+      users: [{ userId: 'sam', name: 'Sam Sergeant', addedAtUtc: '2026-12-01T18:30:00Z', limitedTo }],
+    });
+    mount();
+    const dialog = await openList();
+    expect(within(dialog).queryByText(/Where the list names a mark, they get past that mark only\./) !== null).toBe(
+      said,
+    );
   });
 
   it('says that the reader can no longer open a record that is gone when it is saved', async () => {
