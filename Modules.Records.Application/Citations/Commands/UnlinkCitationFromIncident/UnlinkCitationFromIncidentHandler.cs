@@ -15,14 +15,17 @@ public sealed class UnlinkCitationFromIncidentHandler : IRequestHandler<UnlinkCi
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
     private readonly EvidenceLinkHolds? _linkHolds;
+    private readonly ICurrentUserContext? _currentUser;
 
     public UnlinkCitationFromIncidentHandler(
-        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext, EvidenceLinkHolds? linkHolds = null)
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext, EvidenceLinkHolds? linkHolds = null,
+        ICurrentUserContext? currentUser = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
         _linkHolds = linkHolds;
+        _currentUser = currentUser;
     }
 
     public async Task Handle(UnlinkCitationFromIncidentCommand request, CancellationToken cancellationToken)
@@ -50,6 +53,9 @@ public sealed class UnlinkCitationFromIncidentHandler : IRequestHandler<UnlinkCi
         // Not from a voided or archived incident (the conductor's ruling, IncidentLinkRules).
         await IncidentLinkRules.EndLinksAsync(
             _dbContext, _linkHolds, InvolvementOwnerTypes.Citation, citation.Id, [request.IncidentId], cancellationToken);
+        // The citation is held as it was read: a save at the same moment that links a field contact to it, which is not asked about below, conflicts with this one.
+        _dbContext.TouchConcurrencyToken(citation);
+        await CitationPseudonyms.LeaveIncidentsAsync(_dbContext, _currentUser, citation.Id, [request.IncidentId], cancellationToken);
 
         link.Unlink(userId);
         _dbContext.IncidentCitationLinks.Remove(link);

@@ -71,7 +71,7 @@ public sealed class UpdateFieldContactHandler(FieldContactServices services, Off
         var (contact, authority) = await services.FindAsync(request.FieldContactId, request.ExpectedVersion, cancellationToken);
         authority.EnsureMayChange(request.Reason);
         var settings = await services.SettingsAsync(contact, cancellationToken);
-        // What a victim's pseudonym on a linked incident, or on a linked arrest's, hid from this caller comes back as they were shown it, and is kept (1.27).
+        // What a victim's pseudonym on a linked incident, or on a linked arrest's or citation's, hid from this caller comes back as they were shown it, and is kept (1.27).
         var kept = await FieldContactPseudonyms.KeepHiddenAsync(services.Db, services.CurrentUser, contact, request.Details, cancellationToken);
         var details = await FieldContactRules.ResolveAsync(services.Db, services.Tenant, settings, request.Details, contact, cancellationToken, kept);
 
@@ -174,10 +174,13 @@ public sealed class FieldContactLinkHandlers(FieldContactServices services) :
         {
             if (contact.Kind == FieldContactKind.MotorVehicleStop)
                 await StopRecords.HoldForStopAsync(services.Db, request.RecordType, request.RecordId, contact.Id, cancellationToken);
-            // Held as it was read: a save that takes the arrest off an incident at this moment asked its contacts what they hide (1.27), and not this one.
+            // Held as it was read: a save that takes the arrest or citation off an incident at this moment asked its contacts what they hide (1.27), and not this one.
             else if (request.RecordType == InvolvementOwnerTypes.Arrest)
                 services.Db.TouchConcurrencyToken(await services.Db.Arrests.WhereVisibleTo(services.Db.Access)
                     .SingleAsync(a => a.Id == request.RecordId, cancellationToken));
+            else if (request.RecordType == InvolvementOwnerTypes.Citation)
+                services.Db.TouchConcurrencyToken(await services.Db.Citations.WhereVisibleTo(services.Db.Access)
+                    .SingleAsync(c => c.Id == request.RecordId, cancellationToken));
             await services.Db.SaveChangesAsync(cancellationToken);
         }
         return FieldContactRules.Saved(contact, settings);
