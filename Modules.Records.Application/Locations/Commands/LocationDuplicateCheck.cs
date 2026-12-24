@@ -34,6 +34,24 @@ internal static class LocationDuplicateCheck
     }
 
     /// <summary>
+    /// Whether a save changes what its address is matched by: its kind, or its number, streets, unit, city, state or ZIP code as they are
+    /// compared. Another county, or the same street written otherwise, has the matches it had. A place's names are the caller's to compare.
+    /// </summary>
+    public static async Task<bool> ChangesWhatMatchesAsync(
+        IApplicationDbContext db, Guid jurisdictionId, LocationContent now, LocationContent next, CancellationToken cancellationToken)
+    {
+        return await ComparedAsync(now) != await ComparedAsync(next);
+
+        async Task<(string, string?, string?, string?, string?, string?, string?, Guid?, string?)> ComparedAsync(LocationContent content)
+        {
+            var keys = await LocationMatchKeyBuilder.OfAsync(db, jurisdictionId, LocationKeyParts.Of(content), cancellationToken);
+            return (content.Kind, LocationMatchKeyBuilder.Number(content.StreetNumber), keys.StreetKey, keys.CrossStreetKey,
+                keys.UnitKey, LocationMatchKeyBuilder.UnitType(content.UnitType, content.AptSuite),
+                keys.CityKey, content.StateId, LocationMatchProfile.Zip5Of(content.Zip));
+        }
+    }
+
+    /// <summary>
     /// Refuses the save while a strong match has not been confirmed as another place, and answers those that were, for the change row. The
     /// matches are the ones the caller may see (<see cref="LocationMatchFinder"/>), so one who reads no locations is refused nothing.
     /// </summary>

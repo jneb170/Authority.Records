@@ -8,6 +8,7 @@ using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtec
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Locations.Commands;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Queries.FindLocationMatches;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
@@ -92,6 +93,13 @@ internal static class AuditLogNameRows
     /// that victim, so to a reader these rows are withheld from, they show no record and no record's number finds them.
     /// </summary>
     internal static readonly string[] FiledUnderWhatTheyFound = [.. NameLookups, nameof(CreateNameCommand), nameof(CreateLocationCommand)];
+
+    /// <summary>
+    /// The requests filed under the record they were asked about whose row also lists those they were refused for: a location's save that matches
+    /// others, by a name it has. To a reader these rows are withheld from, only their own record's number finds them: another's would say that the
+    /// two have a name in common, and the one can be a protected victim's home.
+    /// </summary>
+    internal static readonly string[] ListWhatTheyMatched = [nameof(SaveLocationCommand)];
 
     /// <summary>How the payload of a refused request says that its file was withheld for a protected victim.</summary>
     private const string RefusedAsWithheld = "\"" + nameof(AttachmentWithheldException) + "\"";

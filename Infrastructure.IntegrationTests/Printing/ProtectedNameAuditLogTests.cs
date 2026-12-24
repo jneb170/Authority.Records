@@ -24,7 +24,9 @@ using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Locations.Commands;
+using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Queries.FindLocationMatches;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
@@ -439,7 +441,8 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
     [Fact]
     public async Task A_duplicate_check_of_a_place_says_nothing_of_what_it_found()
     {
-        // The search for matches, and the create refused for them, are lookups of the index by a place's name too.
+        // The search for matches, and the create or save refused for them, are lookups of the index by a place's name too.
+        var (homes, saves) = (new List<long>(), new List<long>());
         foreach (var (nameId, surname) in new[] { ((await VictimAsync()).NameId, Surname), (await CreateNameAsync("Bystanderson", "Lee", Adult), "Bystanderson") })
         {
             var place = new CreateLocationCommand("", "Plano", Kind: LocationKinds.NamedPlace, PlaceNames: [$"{surname} residence"]);
@@ -451,16 +454,38 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
             }
             await Send(new FindLocationMatchesQuery(LocationKinds.NamedPlace, City: "Plano", PlaceNames: place.PlaceNames));
             await Assert.ThrowsAsync<PossibleDuplicateLocationException>(() => Send(place with { CheckMatches = true }));
+            // One of the same name in another city, that is to move to this one.
+            var elsewhere = await Send(place with { City = "Allen" });
+            Guid id, version;
+            await using (var db = CreateDb())
+                (id, version) = await db.Locations.Where(l => l.RecordNumber == elsewhere).Select(l => new ValueTuple<Guid, Guid>(l.Id, l.ContentVersion)).SingleAsync();
+            await Send(new AcquireLocationLockCommand(id));
+            await Assert.ThrowsAsync<PossibleDuplicateLocationException>(() => Send(new SaveLocationCommand(
+                id, LocationKinds.NamedPlace, City: "Plano", PlaceNames: place.PlaceNames, ExpectedVersion: version, CheckMatches: true)));
+            homes.Add(number);
+            saves.Add(elsewhere);
         }
 
         var checks = (await InFullAsync()).Values.Where(r => r.EventType == nameof(FindLocationMatchesQuery)
-            || (r.EventType == nameof(CreateLocationCommand) && r.Outcome != AuditOutcomes.Succeeded)).ToList();
-        Assert.Equal(4, checks.Count);
+            || (r.EventType is nameof(CreateLocationCommand) or nameof(SaveLocationCommand) && r.Outcome != AuditOutcomes.Succeeded)).ToList();
+        Assert.Equal(6, checks.Count);
+        async Task<int> RefusedSavesAsync(long number, string? type) =>
+            (await RowsAsync(Search(number: number, type: type))).Values.Count(r => r.EventType == nameof(SaveLocationCommand));
+        foreach (var number in homes.Concat(saves))
+            Assert.Equal(1, await RefusedSavesAsync(number, "Location"));
 
         AsCommand();
         var shown = await RowsAsync();
         Assert.All(checks, r => AssertDetailsWithheld(r, shown[r.Id]));
         await AssertNotFoundByWhatTheySayAsync(checks);
+        // The number of the place that was saved finds its refusal, and the number of the home that it matched does not.
+        foreach (var type in new[] { null, "Location" })
+        {
+            foreach (var number in saves)
+                Assert.Equal(1, await RefusedSavesAsync(number, type));
+            foreach (var number in homes)
+                Assert.Equal(0, await RefusedSavesAsync(number, type));
+        }
     }
 
     [Fact]

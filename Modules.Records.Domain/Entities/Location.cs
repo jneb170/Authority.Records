@@ -324,7 +324,7 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
         [.. (string.IsNullOrWhiteSpace(first) ? others : others.Prepend(first.Trim())).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>The location as a save would send it back.</summary>
-    private LocationContent Content() => new()
+    public LocationContent Content() => new()
     {
         Kind = Kind,
         StreetNumber = StreetNumber,

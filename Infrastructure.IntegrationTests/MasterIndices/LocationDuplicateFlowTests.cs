@@ -253,6 +253,8 @@ public sealed class LocationDuplicateFlowTests : MasterIndexHarness
         await Send(Save(other, "123", "Gate code at the office"));
         Assert.Null(await ConfirmedOnTheRowAsync(other));
         await Send(Save(there, "123", "Dog in the yard"));
+        // Nor is what says the same of where it is: a county, the rest of a ZIP code, the street written another way.
+        await Send(Save(there, "123") with { StreetAddress = "north MAIN street", County = "Collin", Zip = "75074-1234" });
         // A caller that cannot ask saves as before.
         await Send(Save(other, "0123") with { CheckMatches = false });
 
