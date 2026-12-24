@@ -345,8 +345,9 @@ public static class AuthApiEndpoints
     }
 
     private static IResult GetCurrentUser(
-        HttpContext http, ClaimsPrincipal user, ICurrentUserContext currentUser, IAgencyRolePermissions roles, IAgencyModules modules) =>
-        TypedResults.Ok(Describe(user, http.Features.Get<ActiveAgencyFeature>(), currentUser.IsDemoUser, roles, modules));
+        HttpContext http, ClaimsPrincipal user, ICurrentUserContext currentUser, IAgencyRolePermissions roles, IUserAgencyRoles userRoles,
+        IAgencyModules modules) =>
+        TypedResults.Ok(Describe(user, http.Features.Get<ActiveAgencyFeature>(), currentUser.IsDemoUser, roles, userRoles, modules));
 
     /// <summary>
     /// Moves the session to another of the account's agencies (classic B0, D6 to D8) through
@@ -359,6 +360,7 @@ public static class AuthApiEndpoints
         ActiveAgencySwitcher agencies,
         ICurrentUserContext currentUser,
         IAgencyRolePermissions roles,
+        IUserAgencyRoles userRoles,
         IAgencyModules modules)
     {
         // A body that names no agency is a malformed request, not a refusal to record (the Contract's 400 validation).
@@ -372,7 +374,7 @@ public static class AuthApiEndpoints
         return result.Outcome switch
         {
             ActiveAgencySwitchOutcome.Switched or ActiveAgencySwitchOutcome.AlreadyActive =>
-                TypedResults.Ok(Describe(user, result.Active, currentUser.IsDemoUser, roles, modules)),
+                TypedResults.Ok(Describe(user, result.Active, currentUser.IsDemoUser, roles, userRoles, modules)),
             ActiveAgencySwitchOutcome.SessionEnded => ApiProblems.ForStatus(StatusCodes.Status401Unauthorized),
             ActiveAgencySwitchOutcome.SessionLocked => ApiProblems.SessionLocked(),
             ActiveAgencySwitchOutcome.ChangedMeanwhile => ApiProblems.Problem(StatusCodes.Status409Conflict,
@@ -392,30 +394,34 @@ public static class AuthApiEndpoints
         // A new session works in the home agency, or where the resolver sends it when it cannot (D3, D4).
         var active = await agencies.NewSessionAsync(user, principal, signInManager.Context.RequestAborted);
         return Describe(principal, active, DemoUserMatching.IsDemoPrincipal(principal, DemoEmail(configuration)),
-            services.GetRequiredService<IAgencyRolePermissions>(), services.GetRequiredService<IAgencyModules>());
+            services.GetRequiredService<IAgencyRolePermissions>(), services.GetRequiredService<IUserAgencyRoles>(),
+            services.GetRequiredService<IAgencyModules>());
     }
 
     /// <summary>
     /// The one description of a signed-in user, for <c>/me</c>, a sign-in and a switch: everything in the agency the session
     /// works in (<paramref name="active"/>, classic B0, D10, D11), as <see cref="HttpCurrentUserContext"/> decides each
-    /// request's permissions; a jurisdiction-level permission by the user's own roles and home agency.
+    /// request's permissions, and the roles they hold there (roadmap 1.3R, R12); a jurisdiction-level permission by the user's
+    /// own roles and home agency.
     /// </summary>
     private static CurrentUserResponse Describe(
-        ClaimsPrincipal user, ActiveAgencyFeature? active, bool isDemo, IAgencyRolePermissions roles, IAgencyModules modules)
+        ClaimsPrincipal user, ActiveAgencyFeature? active, bool isDemo, IAgencyRolePermissions roles, IUserAgencyRoles userRoles,
+        IAgencyModules modules)
     {
         // None (Guid.Empty, an account none of whose agencies it may work in now) is reported as null, as for Super.
         var agencyId = active is { AgencyId: var working } && working != Guid.Empty ? working : (Guid?)null;
         var home = GuidClaim(user, "agency") is { } own && own != Guid.Empty ? own : (Guid?)null;
-        var userId = GuidClaim(user, ClaimTypes.NameIdentifier) ?? Guid.Empty;
+        var held = ActiveAgencyPermissions.RolesOf(userRoles, user, agencyId ?? Guid.Empty);
         return new(
-            UserId: userId,
+            UserId: GuidClaim(user, ClaimTypes.NameIdentifier) ?? Guid.Empty,
             Email: user.FindFirst(ClaimTypes.Email)?.Value ?? user.FindFirst(ClaimTypes.Name)?.Value,
             DisplayName: user.FindFirst(RecordsUserClaimsPrincipalFactory.FullNameClaimType)?.Value,
             AgencyId: agencyId,
             JurisdictionId: GuidClaim(user, "jurisdiction"),
-            Roles: user.FindAll(ClaimTypes.Role).Select(c => c.Value).Order(StringComparer.Ordinal).ToArray(),
+            Roles: held,
+            RoleNames: held.Select(role => roles.NameOf(agencyId ?? Guid.Empty, role)).ToArray(),
             Permissions: Permissions.All
-                .Where(p => ActiveAgencyPermissions.IsGranted(roles, agencyId ?? Guid.Empty, home ?? Guid.Empty, userId, p, user.IsInRole))
+                .Where(p => ActiveAgencyPermissions.IsGranted(roles, userRoles, user, agencyId ?? Guid.Empty, p))
                 .ToArray(),
             IsDemoUser: isDemo,
             SwitchedOffModules: SwitchedOffModules.Of(modules, agencyId ?? Guid.Empty)

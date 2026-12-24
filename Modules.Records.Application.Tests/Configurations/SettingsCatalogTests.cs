@@ -139,6 +139,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.CaseClosureApproval)]
     [InlineData(ConfigurationKeys.CaseFilingChecklistMode)]
     [InlineData(ConfigurationKeys.PropertyDuplicateMatch)]
+    [InlineData(ConfigurationKeys.LocationDuplicateOnCreate)]
     [InlineData(ConfigurationKeys.PropertyStolenNotice)]
     [InlineData(ConfigurationKeys.VehicleDuplicateMatch)]
     [InlineData(ConfigurationKeys.VehicleDuplicateVinMatch)]
@@ -171,6 +172,7 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.CaseIntakeMode => CaseIntakeModes.All,
             ConfigurationKeys.CaseClosureApproval => CaseClosureApprovalModes.All,
             ConfigurationKeys.PropertyDuplicateMatch => PropertyDuplicateMatchModes.All,
+            ConfigurationKeys.LocationDuplicateOnCreate => LocationDuplicateOnCreateModes.All,
             ConfigurationKeys.PropertyStolenNotice => PropertyStolenNoticeModes.All,
             ConfigurationKeys.VehicleDuplicateMatch => VehicleDuplicateMatchModes.All,
             ConfigurationKeys.VehicleDuplicateVinMatch => VehicleDuplicateVinMatchModes.All,
@@ -856,6 +858,7 @@ public sealed class SettingsCatalogTests
         // What a new location must carry (roadmap 1.12, D2), read by CreateLocation and SaveLocation through AgencySettings.
         { ConfigurationKeys.LocationRequiredFields, null }, { ConfigurationKeys.LocationRequiredFields, " county, zip " },
         { ConfigurationKeys.LocationRequiredFields, "none" }, { ConfigurationKeys.LocationRequiredFields, "Zip,Beat" },
+        { ConfigurationKeys.LocationDuplicateOnCreate, null }, { ConfigurationKeys.LocationDuplicateOnCreate, " Advise " }, { ConfigurationKeys.LocationDuplicateOnCreate, "Block" },
         { ConfigurationKeys.CaseFilingChecklistMode, "Block" }, { ConfigurationKeys.CaseFilingChecklistMode, "Stop" },
         { ConfigurationKeys.PropertyDuplicateMatch, null }, { ConfigurationKeys.PropertyDuplicateMatch, " Advise " }, { ConfigurationKeys.PropertyDuplicateMatch, "Block" },
         { ConfigurationKeys.PropertyStolenNotice, null }, { ConfigurationKeys.PropertyStolenNotice, " AgencyName " }, { ConfigurationKeys.PropertyStolenNotice, "Everything" },
@@ -950,6 +953,7 @@ public sealed class SettingsCatalogTests
                 Assert.Equal(OrganizationRequiredFields.FromSetting(stored), OrganizationRequiredFields.FromSetting(resolved)); break;
             case ConfigurationKeys.LocationRequiredFields:
                 Assert.Equal(LocationRequiredFields.FromSetting(stored), LocationRequiredFields.FromSetting(resolved)); break;
+            case ConfigurationKeys.LocationDuplicateOnCreate: Assert.Equal(LocationDuplicateOnCreateModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.PropertyDuplicateMatch: Assert.Equal(PropertyDuplicateMatchModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.PropertyStolenNotice: Assert.Equal(PropertyStolenNoticeModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.ProtectionOrderExpiringSoonDays:

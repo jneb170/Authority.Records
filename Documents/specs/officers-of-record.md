@@ -81,7 +81,8 @@ recommendations stand under the project's rule, and the owner can change them:
   (when any), "Approved by" (name and time, when approved and review applies; "Last approved by … (changed since)" once
   the report has changed after that approval) and "Clearance" ("Cleared exceptionally: reason, date", "Cleared by
   arrest", "Not cleared", or "Not shown" to a printer who cannot read arrests or when an arrest a restriction hides from
-  them is linked as the arrestee), before "Entered by".
+  them is linked as the arrestee; a sealed arrest is not told of, so beside one alone it reads "Not cleared": 3.3, Progress,
+  "Before PR 7b, what stands beside a sealed record"), before "Entered by".
 - **Screen.** The incident editor has an "Officers" card after "When and where": read mode lists them; edit mode stages a
   reporting officer (from those who may report), assisting officers from the agency, or an officer of another agency by
   name, agency and badge, sent whole with the save (`officers.ts`, `OfficersSection.tsx`). The incident list has an

@@ -23,7 +23,11 @@ using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.Locations.Commands;
+using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Commands.SaveLocation;
+using Modules.Records.Application.Locations.Queries.FindLocationMatches;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
@@ -189,12 +193,15 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         nameof(GetLocationsPageQuery), nameof(SearchLocationsQuery), nameof(ExportLocationListCommand),
     ];
 
+    /// <summary>The same of the location index's duplicate check, which nobody does with a name.</summary>
+    private static readonly string[] PlaceChecks = [nameof(FindLocationMatchesQuery), nameof(CreateLocationCommand)];
+
     /// <summary>The row as a holder reads it, but for what it says and the request it was written in.</summary>
     private static void AssertDetailsWithheld(AuditLogEntryDto full, AuditLogEntryDto shown)
     {
         Assert.False(full.NameDetailsWithheld);
         // A search, a list or a refused creation is filed under the first name it found: a holder's finds are not everybody's.
-        if (Finds.Contains(full.EventType))
+        if (Finds.Contains(full.EventType) || PlaceChecks.Contains(full.EventType))
             full = full with { RecordNumber = null, NavigationUrl = null, AggregateId = Guid.Empty };
         Assert.Equal(full with { Message = AuditLogNameRows.WithheldMessage, Payload = string.Empty, CorrelationId = null, NameDetailsWithheld = true }, shown);
     }
@@ -429,6 +436,56 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         await AssertNotFoundByWhatTheySayAsync(searches);
 
         static bool Says(AuditLogEntryDto row, string text) => (row.Message + row.Payload).Contains(text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_duplicate_check_of_a_place_says_nothing_of_what_it_found()
+    {
+        // The search for matches, and the create or save refused for them, are lookups of the index by a place's name too.
+        var (homes, saves) = (new List<long>(), new List<long>());
+        foreach (var (nameId, surname) in new[] { ((await VictimAsync()).NameId, Surname), (await CreateNameAsync("Bystanderson", "Lee", Adult), "Bystanderson") })
+        {
+            var place = new CreateLocationCommand("", "Plano", Kind: LocationKinds.NamedPlace, PlaceNames: [$"{surname} residence"]);
+            var number = await Send(place);
+            await using (var db = CreateDb())
+            {
+                var home = await db.Locations.Where(l => l.RecordNumber == number).Select(l => l.Id).SingleAsync();
+                await db.Names.Where(n => n.Id == nameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.PrimaryLocationId, home));
+            }
+            await Send(new FindLocationMatchesQuery(LocationKinds.NamedPlace, City: "Plano", PlaceNames: place.PlaceNames));
+            await Assert.ThrowsAsync<PossibleDuplicateLocationException>(() => Send(place with { CheckMatches = true }));
+            // One of the same name in another city, that is to move to this one.
+            var elsewhere = await Send(place with { City = "Allen" });
+            Guid id, version;
+            await using (var db = CreateDb())
+                (id, version) = await db.Locations.Where(l => l.RecordNumber == elsewhere).Select(l => new ValueTuple<Guid, Guid>(l.Id, l.ContentVersion)).SingleAsync();
+            await Send(new AcquireLocationLockCommand(id));
+            await Assert.ThrowsAsync<PossibleDuplicateLocationException>(() => Send(new SaveLocationCommand(
+                id, LocationKinds.NamedPlace, City: "Plano", PlaceNames: place.PlaceNames, ExpectedVersion: version, CheckMatches: true)));
+            homes.Add(number);
+            saves.Add(elsewhere);
+        }
+
+        var checks = (await InFullAsync()).Values.Where(r => r.EventType == nameof(FindLocationMatchesQuery)
+            || (r.EventType is nameof(CreateLocationCommand) or nameof(SaveLocationCommand) && r.Outcome != AuditOutcomes.Succeeded)).ToList();
+        Assert.Equal(6, checks.Count);
+        async Task<int> RefusedSavesAsync(long number, string? type) =>
+            (await RowsAsync(Search(number: number, type: type))).Values.Count(r => r.EventType == nameof(SaveLocationCommand));
+        foreach (var number in homes.Concat(saves))
+            Assert.Equal(1, await RefusedSavesAsync(number, "Location"));
+
+        AsCommand();
+        var shown = await RowsAsync();
+        Assert.All(checks, r => AssertDetailsWithheld(r, shown[r.Id]));
+        await AssertNotFoundByWhatTheySayAsync(checks);
+        // The number of the place that was saved finds its refusal, and the number of the home that it matched does not.
+        foreach (var type in new[] { null, "Location" })
+        {
+            foreach (var number in saves)
+                Assert.Equal(1, await RefusedSavesAsync(number, type));
+            foreach (var number in homes)
+                Assert.Equal(0, await RefusedSavesAsync(number, type));
+        }
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -38,6 +39,9 @@ public sealed class MugshotEndpointTests : IAsyncLifetime
     private readonly Guid _jurisdictionB = Guid.NewGuid();
     private readonly Guid _agencyA = Guid.NewGuid();
 
+    /// <summary>Who holds what: the test scheme's user holds the role their request names.</summary>
+    private static readonly GivenUserAgencyRoles Accounts = new();
+
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly string _contentRoot = Directory.CreateTempSubdirectory("mugshot-endpoint-tests-").FullName;
     private WebApplication _app = default!;
@@ -63,6 +67,7 @@ public sealed class MugshotEndpointTests : IAsyncLifetime
         services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<ITenantProvider, HttpTenantProvider>();
         services.AddScoped<ICurrentUserContext, HttpCurrentUserContext>();
+        services.AddSingleton<IUserAgencyRoles>(Accounts);
         services.AddScoped<IDomainEventDispatcher, NoOpDomainEventDispatcher>();
         services.AddApplication();
         services.Configure<MugshotStorageOptions>(o => o.StoragePath = "mugshot-store");
@@ -253,14 +258,18 @@ public sealed class MugshotEndpointTests : IAsyncLifetime
             if (!Request.Headers.TryGetValue(JurisdictionHeader, out var jurisdiction))
                 return Task.FromResult(AuthenticateResult.NoResult());
 
+            var userId = Guid.NewGuid();
             var identity = new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+                new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
                 new Claim("jurisdiction", jurisdiction.ToString()),
                 new Claim("agency", Request.Headers[AgencyHeader].ToString()),
             ], SchemeName);
             if (Request.Headers.TryGetValue(RoleHeader, out var role) && !string.IsNullOrEmpty(role))
+            {
                 identity.AddClaim(new Claim(ClaimTypes.Role, role.ToString()));
+                Accounts.Give(userId, role.ToString());
+            }
 
             var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
             return Task.FromResult(AuthenticateResult.Success(ticket));

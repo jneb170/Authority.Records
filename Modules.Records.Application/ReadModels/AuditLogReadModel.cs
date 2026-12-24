@@ -90,6 +90,29 @@ public sealed class AuditLogReadModel
             RestrictedRecordId = recordId;
     }
 
+    /// <summary>
+    /// Marks the row of a list or an export with each record of <paramref name="sealedRecords"/> that a court had sealed when it was read
+    /// (roadmap 1.20; 3.3 D25), as a line after the records it lists (<see cref="AuditSubjects.SealedRecord"/>). The audit viewer shows it as a
+    /// sealed record's row for as long as one of them is sealed. A row from before the seal has no such line and stays as it was: what it says
+    /// was on everybody's list then. Only before the save: the lines are part of the content the row's MAC covers.
+    /// </summary>
+    /// <returns>The lines that are saved with the row. None where the writer inserts the list itself (<see cref="ListedSubjects"/>).</returns>
+    public IReadOnlyList<AuditEntrySubjectReadModel> MarkSealed(IEnumerable<Guid> sealedRecords)
+    {
+        var listed = ListedSubjects;
+        // From 1 on a row of one record, which has no list and is the first of one.
+        var next = listed.Count == 0 ? 1 : listed[^1].Ordinal + 1;
+        var marks = sealedRecords.Distinct()
+            .Select((id, i) => AuditEntrySubjectReadModel.Create(Id, next + i, AuditSubject.ById(AuditSubjects.SealedRecord, id))).ToList();
+        if (_insertedSeparately.Count > 0)
+        {
+            _insertedSeparately = [.. _insertedSeparately, .. marks];
+            return [];
+        }
+        _subjects.AddRange(marks);
+        return marks;
+    }
+
     // Roadmap 1.4 PR 5 (Documents/specs/1.4-complete-audit.md, "Integrity"): tamper evidence. Every column below is
     // written by the persistence layer only: the row MAC when the row is saved, the chain when the sealer reaches it.
 

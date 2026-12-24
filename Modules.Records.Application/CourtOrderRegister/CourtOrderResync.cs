@@ -6,6 +6,7 @@ using Modules.Records.Application.FieldContacts.DomainEventHandlers;
 using Modules.Records.Application.Incidents.DomainEventHandlers;
 using Modules.Records.Application.Involvements.DomainEventHandlers;
 using Modules.Records.Application.Names.DomainEventHandlers;
+using Modules.Records.Application.Names.Duplicates;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Narratives.DomainEventHandlers;
@@ -30,6 +31,7 @@ internal static class CourtOrderResync
             await NameReadModelSync.SyncAsync(db, id, cancellationToken);
             await NameMatchKeyReadModelSync.SyncAsync(db, id, cancellationToken);
         }
+        await MatchesOfRemovedDetails.ForgetAsync(db, jurisdictionId, survivors.NamesThatLostADetail, cancellationToken);
         foreach (var id in survivors.Incidents)
         {
             await IncidentReadModelSync.SyncAsync(db, id, cancellationToken);

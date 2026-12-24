@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Search.Sources;
@@ -15,29 +16,34 @@ namespace Modules.Records.Application.Locations;
 /// one text ("North Main Street"), and beside a road's number ("Highway 75 North"), so both ways to record a street have one key.
 /// Numbers and ordinals stay as written.
 /// </summary>
-public static class LocationMatchKeyBuilder
+public static partial class LocationMatchKeyBuilder
 {
     /// <summary>
     /// Works out the location's keys and sets them. Every handler that makes a location or saves its details calls this before it
     /// saves; one that did not would leave the location without keys until the next start.
     /// </summary>
-    public static async Task SetAsync(IApplicationDbContext db, Location location, CancellationToken cancellationToken)
+    public static async Task SetAsync(IApplicationDbContext db, Location location, CancellationToken cancellationToken) =>
+        location.SetMatchKeys(await OfAsync(db, location.JurisdictionId, new LocationKeyParts(
+            location.StreetNumber,
+            location.PreDirectionId, location.StreetAddress, location.StreetTypeId, location.PostDirectionId,
+            location.CrossPreDirectionId, location.CrossStreetName, location.CrossStreetTypeId, location.CrossPostDirectionId,
+            location.City, location.AptSuite, location.AllPlaceNames), cancellationToken));
+
+    /// <summary>The keys of these parts, with the jurisdiction's picklists.</summary>
+    public static async Task<LocationMatchKeys> OfAsync(
+        IApplicationDbContext db, Guid jurisdictionId, LocationKeyParts parts, CancellationToken cancellationToken)
     {
         var ids = new[]
         {
-            location.PreDirectionId, location.StreetTypeId, location.PostDirectionId,
-            location.CrossPreDirectionId, location.CrossStreetTypeId, location.CrossPostDirectionId,
+            parts.PreDirectionId, parts.StreetTypeId, parts.PostDirectionId,
+            parts.CrossPreDirectionId, parts.CrossStreetTypeId, parts.CrossPostDirectionId,
         }.OfType<Guid>().Distinct().ToList();
         var values = ids.Count == 0
             ? new Dictionary<Guid, string>()
             : await db.PicklistItems.AsNoTracking()
-                .Where(p => p.JurisdictionId == location.JurisdictionId && ids.Contains(p.Id))
+                .Where(p => p.JurisdictionId == jurisdictionId && ids.Contains(p.Id))
                 .ToDictionaryAsync(p => p.Id, p => p.Value, cancellationToken);
-        location.SetMatchKeys(Of(new LocationKeyParts(
-            location.StreetNumber,
-            location.PreDirectionId, location.StreetAddress, location.StreetTypeId, location.PostDirectionId,
-            location.CrossPreDirectionId, location.CrossStreetName, location.CrossStreetTypeId, location.CrossPostDirectionId,
-            location.City, location.AptSuite, location.AllPlaceNames), values));
+        return Of(parts, values);
     }
 
     /// <summary>The keys of these parts.</summary>
@@ -66,6 +72,17 @@ public static class LocationMatchKeyBuilder
             digits++;
         return digits is > 0 and <= 9 ? int.Parse(text[..digits], NumberStyles.None, CultureInfo.InvariantCulture) : null;
     }
+
+    /// <summary>
+    /// The whole street number, for telling one from another: "123B", "123 b" and "123-B" are the same, and "1234-1240" is not "1234".
+    /// Null when it has no letter or digit.
+    /// </summary>
+    public static string? Number(string? streetNumber) =>
+        string.Join(' ', NumberPart().Matches(streetNumber ?? "").Select(m => m.Value.ToUpperInvariant().TrimStart('0') is { Length: > 0 } part ? part : "0"))
+            is { Length: > 0 } number ? number : null;
+
+    [GeneratedRegex(@"\p{Nd}+|\p{L}+|\p{No}", RegexOptions.CultureInvariant)]
+    private static partial Regex NumberPart();
 
     /// <summary>
     /// "N MAIN ST" of the street's parts. What the street's own text says of its direction or type is read only where its part does
@@ -135,15 +152,30 @@ public static class LocationMatchKeyBuilder
     public static string? Unit(string? aptSuite)
     {
         var words = Words(aptSuite);
-        var numbers = words.Where(w => !UnitWords.Contains(w)).ToList();
+        var numbers = words.Where(w => !UnitWords.ContainsKey(w)).ToList();
         return Joined(numbers.Count > 0 ? numbers : words);
     }
 
-    /// <summary>The unit types (<see cref="LocationUnitTypes"/>) and how they are written out.</summary>
-    private static readonly IReadOnlySet<string> UnitWords = new HashSet<string>(LocationUnitTypes.All, StringComparer.Ordinal)
+    /// <summary>
+    /// What a unit's number numbers, one of <see cref="LocationUnitTypes"/>: as recorded, else the word beside the last number of the unit's
+    /// text ("Bldg 2 Apt 4" is an apartment), because no location from before the type had its own field has one. Null when neither says, or
+    /// only that it is a unit.
+    /// </summary>
+    public static string? UnitType(string? unitType, string? aptSuite)
     {
-        "APARTMENT", "SUITE", "BUILDING", "FLOOR", "ROOM", "SPACE", "TRAILER", "NO", "NUMBER",
-    };
+        var words = Words(aptSuite);
+        var number = words.FindLastIndex(w => !UnitWords.ContainsKey(w));
+        var type = LocationUnitTypes.Find(unitType) ?? TypeAt(number - 1) ?? TypeAt(number + 1);
+        return type == LocationUnitTypes.Unit ? null : type;
+
+        string? TypeAt(int at) => at >= 0 && at < words.Count ? UnitWords.GetValueOrDefault(words[at]) : null;
+    }
+
+    /// <summary>The words for a unit, as their code and written out, each with its type; the last two say only that a number follows.</summary>
+    private static readonly IReadOnlyDictionary<string, string?> UnitWords = LocationUnitTypes.All
+        .SelectMany(t => new[] { t, LocationUnitTypes.Label(t).ToUpperInvariant() }.Distinct(), (type, word) => (Word: word, Type: (string?)type))
+        .Append(("NO", null)).Append(("NUMBER", null))
+        .ToDictionary(w => w.Word, w => w.Type, StringComparer.Ordinal);
 
     private static bool IsDirection(string word) => AddressWords.DirectionForms(word).Count > 0;
 
@@ -210,4 +242,12 @@ public sealed record LocationKeyParts(
     string? StreetNumber,
     Guid? PreDirectionId, string? StreetAddress, Guid? StreetTypeId, Guid? PostDirectionId,
     Guid? CrossPreDirectionId, string? CrossStreetName, Guid? CrossStreetTypeId, Guid? CrossPostDirectionId,
-    string? City, string? AptSuite, IReadOnlyList<string> PlaceNames);
+    string? City, string? AptSuite, IReadOnlyList<string> PlaceNames)
+{
+    /// <summary>The parts of a location that is not saved, or not as it will be.</summary>
+    public static LocationKeyParts Of(LocationContent content) => new(
+        content.StreetNumber,
+        content.PreDirectionId, content.StreetAddress, content.StreetTypeId, content.PostDirectionId,
+        content.CrossPreDirectionId, content.CrossStreetName, content.CrossStreetTypeId, content.CrossPostDirectionId,
+        content.City, content.AptSuite, content.PlaceNames);
+}

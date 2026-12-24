@@ -6,6 +6,7 @@ namespace Modules.Records.Domain.DomainEvents;
 /// <summary>A location was added to the master index.
 /// <para>What roadmap 1.12 added is at the end, each with a default, so that an event stored before it still reads.</para>
 /// </summary>
+/// <param name="ConfirmedDifferentFrom">The locations it matched that the person who saved it said are other places (D12). Null when there were none.</param>
 public sealed record LocationCreatedDomainEvent(
     Guid LocationId,
     Guid JurisdictionId,
@@ -28,4 +29,5 @@ public sealed record LocationCreatedDomainEvent(
     double? Longitude = null,
     string? CoordinateSource = null,
     int? CoordinateAccuracyMeters = null,
-    string? GeocodeQuality = null) : DomainEvent;
+    string? GeocodeQuality = null,
+    IReadOnlyList<Guid>? ConfirmedDifferentFrom = null) : DomainEvent;

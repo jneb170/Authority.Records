@@ -124,6 +124,7 @@ function mount(history: RouterHistory = createMemoryHistory({ initialEntries: ['
     agencyId: 'agency-a',
     permissions: ['records.read'],
     roles: ['Supervisor'],
+    roleNames: ['Shift supervisor'],
     isDemoUser: false,
     switchedOffModules: [],
   } as unknown as CurrentUser);

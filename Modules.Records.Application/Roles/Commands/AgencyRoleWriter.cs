@@ -315,12 +315,15 @@ internal static class AgencyRoleWriter
             throw new InvalidOperationException($"The {roles.NameOf(agencyId, roleName)} role is not retired.");
 
         var grants = RoleGrants.Held(roleName, row);
-        var held = (await store.GetRoleHoldersAsync(agencyId, roleName, cancellationToken)).Count > 0;
+        var holders = await store.GetRoleHoldersAsync(agencyId, roleName, cancellationToken);
+        var held = holders.Count > 0;
         var none = new Dictionary<string, PermissionScope>(StringComparer.Ordinal);
         var confirmed = await CheckGrantAsync(db, agencyId, roles, modules, separation, held ? currentUser.IsInRole : null, roleName,
             none, grants, held ? confirmRestrictedAccess : null, cancellationToken);
 
-        row.Reinstate(confirmed, changesEditorsOwnAccess: currentUser.IsInRole(roleName));
+        // Asked of the holders: while the role is retired nobody is "in" it, its holders included (ICurrentUserContext.IsInRole).
+        var editor = tenant.GetUserId();
+        row.Reinstate(confirmed, changesEditorsOwnAccess: holders.Any(h => h.UserId == editor));
         await SaveAsync(db, roles, agencyId, isNew: false, cancellationToken);
         return row.Version;
     }

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Application.Locations.Commands;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Vehicles;
@@ -25,7 +26,7 @@ public static partial class RequestExceptionClassifier
         OperationCanceledException => AuditOutcomes.Cancelled,
         DbUpdateConcurrencyException => AuditOutcomes.Conflict,
         ValidationException or DomainException or PossibleDuplicateNameException or PossibleDuplicatePropertyException
-            or PossibleDuplicateVehicleException
+            or PossibleDuplicateVehicleException or PossibleDuplicateLocationException
             or DemoLimitExceededException or AuditLookupLimitExceededException
             or Charges.Commands.ImportDpsOffenseCodes.DpsOffenseCodeFileException => AuditOutcomes.Rejected,
         InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid.Message) => AuditOutcomes.NotFound,

@@ -148,6 +148,54 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal("location.kind-not-address", Problem.Code(refused));
     }
 
+    // ---- The duplicate check (roadmap 1.12 PR 4, D12) ----
+
+    [Fact]
+    public async Task ALocationThatIsThere_IsAMatch_AndStopsACreateOrASaveThatAsks_UntilItIsConfirmedAsAnotherPlace()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var street = Unique("Maple");
+        var there = await CreateLocationAsync(client, street);
+
+        var found = await client.PostAsync("/api/v1/locations/matches", new { streetAddress = street.ToUpperInvariant(), city = "plano" });
+        Assert.Equal(HttpStatusCode.OK, found.StatusCode);
+        var match = Assert.Single((await found.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).EnumerateArray());
+        Assert.Equal(there, match.GetProperty("locationId").GetGuid());
+        Assert.Equal((street, "Plano", "Address", false, false),
+            (match.GetProperty("streetLine").GetString(), match.GetProperty("city").GetString(), match.GetProperty("kind").GetString(),
+             match.GetProperty("isDeleted").GetBoolean(), match.GetProperty("hasConflicts").GetBoolean()));
+        Assert.Equal("SAME_ADDRESS", Assert.Single(match.GetProperty("evidence").EnumerateArray()).GetProperty("code").GetString());
+        var nothing = await Problem.ReadAsync(await client.PostAsync("/api/v1/locations/matches", new { city = "Plano" }), HttpStatusCode.BadRequest);
+        Assert.True(nothing.GetProperty("errors").TryGetProperty("StreetAddress", out _), nothing.GetRawText());
+
+        async Task RefusedAsync(HttpResponseMessage response)
+        {
+            var refused = await Problem.ReadAsync(response, HttpStatusCode.Conflict);
+            Assert.Equal("location.possible-duplicate", Problem.Code(refused));
+            Assert.Equal(there, Assert.Single(refused.GetProperty("matches").EnumerateArray()).GetProperty("locationId").GetGuid());
+            Assert.DoesNotContain(street, refused.GetProperty("detail").GetString());
+        }
+
+        await RefusedAsync(await client.PostAsync("/api/v1/locations", new { streetAddress = street, city = "Plano", checkMatches = true }));
+        // The ids answer a question that was asked.
+        var unasked = await Problem.ReadAsync(await client.PostAsync("/api/v1/locations",
+            new { streetAddress = street, city = "Plano", confirmedDifferentFrom = new[] { there } }), HttpStatusCode.BadRequest);
+        Assert.True(unasked.GetProperty("errors").TryGetProperty("ConfirmedDifferentFrom", out _), unasked.GetRawText());
+
+        var created = await client.PostAsync("/api/v1/locations", new { streetAddress = $"{street} Ext", city = "Plano", checkMatches = true });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("id").GetGuid();
+        await RefusedAsync(await client.SaveAsync($"/api/v1/locations/{id}", new { kind = "Address", streetAddress = street, city = "Plano", checkMatches = true }));
+        Assert.Equal(HttpStatusCode.OK, (await client.SaveAsync($"/api/v1/locations/{id}",
+            new { kind = "Address", streetAddress = street, city = "Plano", checkMatches = true, confirmedDifferentFrom = new[] { there } })).StatusCode);
+
+        // The save of a street address form does not ask, so a body that does says the kind.
+        var dropped = await Problem.ReadAsync(
+            await client.SaveAsync($"/api/v1/locations/{id}", new { streetAddress = street, city = "Plano", checkMatches = true }), HttpStatusCode.BadRequest);
+        Assert.True(dropped.GetProperty("errors").TryGetProperty("Kind", out _), dropped.GetRawText());
+    }
+
     // ---- The point (roadmap 1.12 PR 3, D4, D10) ----
 
     [Fact]
