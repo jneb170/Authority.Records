@@ -130,8 +130,8 @@ internal static class DemoCountyJail
         sender.Send(new StoreInterfaceSigningSecretCommand(id, RandomNumberGenerator.GetHexString(64, lowercase: true)));
 
     /// <summary>
-    /// The rule of the connection made here, until it has had one live; then the arrests, while nothing was ever due on it. By what was due and not by
-    /// the people's names: a court's order takes a name away, and the arrest must not be made again for it.
+    /// The rule of the connection made here, until it has had one live; then the arrests, while nothing was ever due on it and the jail never called. By that
+    /// and not by the people's names: a court's order takes a name away, and with an arrest what was due and sent of it; what the jail told us stays.
     /// </summary>
     private static async Task EnsureRuleAndArrestsAsync(IServiceProvider sp, AppDbContext db, Guid agencyId, ILogger logger)
     {
@@ -153,7 +153,8 @@ internal static class DemoCountyJail
         else if (rules.All(r => r.Status != InterfaceRuleStatus.Live))
             return;
         if (await db.InterfaceSendStates.IgnoreQueryFilters().AnyAsync(s => s.ConnectionId == id)
-            || await db.InterfaceLedgerEntries.IgnoreQueryFilters().AnyAsync(e => e.ConnectionId == id))
+            || await db.InterfaceLedgerEntries.IgnoreQueryFilters().AnyAsync(e => e.ConnectionId == id)
+            || await db.InterfaceMessages.IgnoreQueryFilters().AnyAsync(m => m.ConnectionId == id))
             return;
 
         var officers = await DemoOfficers.FindAsync(sp.GetRequiredService<UserManager<ApplicationUser>>());

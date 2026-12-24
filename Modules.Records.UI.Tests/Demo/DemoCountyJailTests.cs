@@ -128,6 +128,13 @@ public sealed class DemoCountyJailTests(DemoInterfacesTests.CallingHost host) : 
         admin = await host.CreateUserAsync(RoleNames.Admin, agencyId, jurisdictionId: jurisdictionId); // the earlier session is over
         Assert.True((await host.SendAsAsync(admin, new GetInterfaceSendingQuery(jail))).SecretEndsUtc > ends);
 
+        // Orders that remove both arrests take what was due and sent of them as well: neither is made again.
+        var made = await ArrestCountAsync();
+        await InScopeAsync(async db => await db.InterfaceSendStates.IgnoreQueryFilters().Where(s => s.ConnectionId == jail).ExecuteDeleteAsync()
+            + await db.InterfaceLedgerEntries.IgnoreQueryFilters().Where(e => e.ConnectionId == jail).ExecuteDeleteAsync());
+        await StartAgainAsync();
+        Assert.Equal(made, await ArrestCountAsync());
+
         // Paused or with its rule off, it stays so; retired, it is not made again, and no arrest is.
         await host.SendAsAsync(admin, new PauseInterfaceConnectionCommand(jail, await VersionAsync(admin, jail)));
         await StartAgainAsync();
