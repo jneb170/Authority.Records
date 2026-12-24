@@ -1,6 +1,6 @@
 // Roadmap 1.23 rules R6 and R7 (Documents/specs/1.23-field-usable-layout.md, "The rules"), at the laptop profile
 // (playwright.config.ts): the incident editor by keyboard alone, with the mode bar stuck to the bottom of the screen
-// (PR 6a) and the header stuck to the top. R7's Ctrl+K to a section comes with the Sections menu (PR 6b).
+// (PR 6a) and the header stuck to the top, and Ctrl+K to a screen and to a section of the report (PR 6b).
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import { openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
@@ -76,6 +76,67 @@ test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => 
   noErrors();
 });
 
+test('Ctrl+K goes to a section of the report and to a screen, and the Sections menu works by keyboard (R7, D18)', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const palette = page.getByRole('combobox', { name: /Go to a screen/ });
+  const here = page.getByRole('group', { name: 'On this screen' });
+
+  // Off a record there is nothing to go to on the screen.
+  await page.keyboard.press('Control+K');
+  await expect(palette).toBeFocused();
+  await expect(here).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await openFreeIncident(page, 0);
+  await page.keyboard.press('Control+K');
+  await palette.fill('attach');
+  await expect(here.getByRole('option')).toHaveText(['Attachments']);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 2, name: 'Attachments' })).toBeFocused();
+  expect((await focused(page)).covered).toBe('');
+
+  // The menu: it opens on the bar's button, lists the page's sections in order, each with a heading it can focus, and
+  // Escape closes it without letting go of the record.
+  await modifyByKey(page);
+  const button = page.getByRole('button', { name: 'Sections' });
+  await button.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Sections' });
+  await expect(menu).toBeVisible();
+  const labels = await menu.getByRole('menuitem').allTextContents();
+  expect(labels.length).toBeGreaterThan(10);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expect(page.getByRole('group', { name: 'Editing' })).toBeVisible();
+  const tops: number[] = [];
+  for (const [i, label] of labels.entries()) {
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    for (let down = 0; down < i; down++) await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('menuitem', { name: label, exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(menu).toHaveCount(0);
+    const heading = page.locator('h2:focus');
+    await expect(heading).toContainText(label);
+    expect((await focused(page)).covered, label).toBe('');
+    tops.push(await heading.evaluate((h) => h.getBoundingClientRect().top + window.scrollY));
+  }
+  // The last, the Record card, stands beside the first section at this width; the rest run down the page.
+  expect(labels.at(-1)).toBe('Record');
+  expect(tops.slice(0, -1)).toEqual([...tops.slice(0, -1)].sort((a, b) => a - b));
+
+  await page.keyboard.press('Control+K');
+  await palette.fill('locations');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: 'Locations' })).toBeFocused();
+  noErrors();
+});
+
 test('Tab from the first field visits the form in order, then Release and Save, never under the header or the bar (R6, R7)', async ({
   page,
 }) => {
@@ -120,7 +181,11 @@ test('Tab from the first field visits the form in order, then Release and Save, 
   expect(covered, 'R6: a focused control under the header or the bar').toEqual([]);
   expect(reachedSave, 'Tab reaches the bar’s Save').toBe(true);
   expect(visited).toEqual(fields);
-  expect(slotStops.map((t) => t.replace(/\s+/g, ' ').replace(/(Release|Save).*/, '$1'))).toEqual(['Release', 'Save']);
+  expect(slotStops.map((t) => t.replace(/\s+/g, ' ').replace(/(Release|Save).*/, '$1'))).toEqual([
+    'Sections',
+    'Release',
+    'Save',
+  ]);
 
   // And back: Shift+Tab from Save to the first field, nothing focused under the header or the bar.
   first = await focused(page);
