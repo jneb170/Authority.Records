@@ -43,7 +43,9 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<IncidentCitationLink> IncidentCitationLinks { get; set; } = null!;
     public DbSet<ArrestChargeLink> ArrestChargeLinks { get; set; } = null!;
     public DbSet<ArrestTracking> ArrestTrackings => throw new NotImplementedException();
-    // Read when an arrest is taken off an incident (post-MVP item 6): none is recorded here.
+    // Read when an arrest is taken off an incident (roadmap 1.17): none is recorded here.
+    public DbSet<FieldContact> FieldContacts { get; set; } = null!;
+    // As well (post-MVP item 6): none is recorded here.
     public DbSet<ArrestCustody> ArrestCustodies { get; set; } = null!;
     public DbSet<IncidentFamilyViolence> IncidentFamilyViolences { get; set; } = null!;
     public DbSet<CitationChargeLink> CitationChargeLinks { get; set; } = null!;
@@ -178,6 +180,12 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         ConfigureEntity<VictimPseudonym>(modelBuilder);
         ConfigureEntity<Attachment>(modelBuilder);
         ConfigureEntity<NarrativeLink>(modelBuilder);
+        ConfigureEntity<FieldContact>(modelBuilder);
+        modelBuilder.Entity<FieldContact>(contact =>
+        {
+            contact.OwnsMany(x => x.Links);
+            contact.Ignore(x => x.Persons).Ignore(x => x.Vehicles).Ignore(x => x.Actions).Ignore(x => x.StopData);
+        });
     }
 
     private static void ConfigureEntity<TEntity>(ModelBuilder modelBuilder)

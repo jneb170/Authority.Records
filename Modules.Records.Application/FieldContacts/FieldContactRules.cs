@@ -165,7 +165,7 @@ internal static class FieldContactRules
     /// find, taken as its record is now; one the contact already holds is kept as it is, with the copy taken then, even when
     /// its record is hidden from the caller. A picklist value already on the contact is accepted though since switched off.
     /// </summary>
-    /// <param name="kept">What a victim's pseudonym on a linked incident hid from the caller, which the save keeps; null for a new contact.</param>
+    /// <param name="kept">What a victim's pseudonym on a linked incident, or on a linked arrest's, hid from the caller, which the save keeps; null for a new contact.</param>
     public static async Task<FieldContactDetails> ResolveAsync(
         IApplicationDbContext db, ITenantProvider tenant, AgencySettings settings, FieldContactEntry entry, FieldContact? existing,
         CancellationToken cancellationToken, FieldContactPseudonyms.Kept? kept = null)

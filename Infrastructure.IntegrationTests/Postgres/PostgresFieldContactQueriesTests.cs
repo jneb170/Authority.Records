@@ -58,7 +58,7 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
 
     /// <summary>A detention submitted by <paramref name="submitter"/>, two people on it, its reporting officer named and its row written.</summary>
     private async Task<FieldContact> ContactAsync(
-        Guid? unit, int daysAgo, Guid? author = null, Guid? submitter = null, Guid? officer = null, Guid? incident = null,
+        Guid? unit, int daysAgo, Guid? author = null, Guid? submitter = null, Guid? officer = null, Guid? incident = null, Guid? arrest = null,
         FieldContactPersonInput[]? persons = null, FieldContactVehicleInput[]? vehicles = null)
     {
         var (by, submits) = (author ?? Author, submitter ?? author ?? Author);
@@ -91,6 +91,8 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         contact.AcquireLock(context, TimeSpan.FromMinutes(15));
         if (incident is { } linked)
             contact.AddLink(InvolvementOwnerTypes.Incident, linked, null, context);
+        if (arrest is { } custody)
+            contact.AddLink(InvolvementOwnerTypes.Arrest, custody, null, context);
         contact.Submit(new FieldContactSubmitRules([], new HashSet<Guid>()), context);
         contact.ReleaseLock(context);
         app.FieldContacts.Add(contact);
@@ -100,6 +102,16 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         app.FieldContactReadModels.Add(FieldContactReadModel.From(contact));
         await app.SaveChangesAsync();
         return contact;
+    }
+
+    /// <summary>An arrest linked to <paramref name="incident"/>.</summary>
+    private async Task<Guid> ArrestOnAsync(Guid incident)
+    {
+        await using var app = Database.CreateAppContext();
+        var arrest = new ArrestFactory().Create(Database.TenantId, Database.AgencyId, null, DateTime.UtcNow.AddDays(-2), "AR-" + incident.ToString("N")[..6]);
+        app.AddRange(arrest, new IncidentArrestLink(Database.TenantId, incident, arrest.Id, Author));
+        await app.SaveChangesAsync();
+        return arrest.Id;
     }
 
     private AppDbContext ContextFor(PermissionScope read, PermissionScope review) => new(
@@ -162,7 +174,8 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
 
     /// <summary>
     /// The searches and the sections of PR 4c in each shape their SQL takes: people, vehicles and places joined in at each scope
-    /// of the read, and a contact tied to an incident with a victim's pseudonym left out of a person's or a vehicle's results.
+    /// of the read, and a contact tied to an incident with a victim's pseudonym, or to an arrest on one, left out of a person's or a
+    /// vehicle's results.
     /// </summary>
     [PostgresFact]
     public async Task Searches_and_sections_find_by_person_vehicle_and_place_and_leave_out_who_is_hidden_on_postgres()
@@ -190,6 +203,7 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
             vehicles: [OnRecord("ABC1234") with { PlateStateCode = "TX" }]);
         var tied = await ContactAsync(South, 3, incident: incident, persons: [Named(victim), Named(known)], vehicles: [OnRecord("ABC1239")]);
         var untied = await ContactAsync(North, 4, persons: [Named(victim)]);
+        var onArrest = await ContactAsync(South, 5, arrest: await ArrestOnAsync(incident), persons: [Named(victim)], vehicles: [OnRecord("ABC1238")]);
 
         async Task<List<Guid>> FindAsync(SearchFieldContactsQuery search, PermissionScope scope = PermissionScope.Agency, params string[] without)
         {
@@ -201,11 +215,11 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         // Someone who may see the true names.
         Assert.Equal([plain.Id, tied.Id], await FindAsync(new(Name: "o'sample jordan 5/20/1990")));
         Assert.Equal([plain.Id], await FindAsync(new(Name: "O'Sample"), PermissionScope.Unit));
-        Assert.Equal([tied.Id, untied.Id], await FindAsync(new(NameId: victim.Id, DateOfBirth: new DateOnly(1990, 5, 20))));
-        Assert.Equal([plain.Id, tied.Id], await FindAsync(new(PlatePattern: "abc123?", PlateStateCode: "TX")));
+        Assert.Equal([tied.Id, untied.Id, onArrest.Id], await FindAsync(new(NameId: victim.Id, DateOfBirth: new DateOnly(1990, 5, 20))));
+        Assert.Equal([plain.Id, tied.Id, onArrest.Id], await FindAsync(new(PlatePattern: "abc123?", PlateStateCode: "TX")));
         Assert.Equal([plain.Id], await FindAsync(new(PlatePattern: "ABC1234", VehicleId: car.Id, Name: "O'Sample", From: DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-5)))));
         Assert.Equal([untied.Id], await FindAsync(new(LocationId: untied.LocationId)));
-        Assert.Equal([plain.Id, tied.Id, untied.Id], await FindAsync(new(AddressContains: "main, austin")));
+        Assert.Equal([plain.Id, tied.Id, untied.Id, onArrest.Id], await FindAsync(new(AddressContains: "main, austin")));
 
         // Someone who may not: neither the person nor the vehicle says which contact the pseudonym is on.
         Assert.Empty(await FindAsync(new(Name: "Pseudovictim"), without: pseudonym));
@@ -213,6 +227,7 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         Assert.Equal([plain.Id], await FindAsync(new(PlatePattern: "ABC12*"), without: pseudonym));
         Assert.Equal([plain.Id], await FindAsync(new(NameId: known.Id, VehicleId: car.Id), without: pseudonym));
         Assert.Equal([tied.Id], await FindAsync(new(LocationId: tied.LocationId), without: pseudonym));
+        Assert.Equal([onArrest.Id], await FindAsync(new(LocationId: onArrest.LocationId), without: pseudonym));
 
         await using var context = ContextFor(PermissionScope.Agency, PermissionScope.Agency);
         var sections = SearchHandlers(context, pseudonym);
@@ -253,11 +268,12 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
     }
 
     [PostgresFact]
-    public async Task A_change_of_an_incidents_pseudonyms_moves_the_version_of_the_contacts_linked_to_it_on_postgres()
+    public async Task A_change_of_an_incidents_pseudonyms_moves_the_version_of_the_contacts_that_lead_to_it_on_postgres()
     {
         var (incident, other) = (Guid.NewGuid(), Guid.NewGuid());
         var linked = await ContactAsync(South, 2, incident: incident);
-        var elsewhere = await ContactAsync(South, 2, incident: other);
+        var onItsArrest = await ContactAsync(South, 2, arrest: await ArrestOnAsync(incident));
+        var elsewhere = await ContactAsync(South, 2, incident: other, arrest: await ArrestOnAsync(other));
 
         // Whoever changes the pseudonym reads neither contact.
         await using (var db = ContextFor(PermissionScope.Own, PermissionScope.Own))
@@ -270,6 +286,7 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         await using var after = Database.CreateAppContext();
         var versions = await after.FieldContacts.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.ContentVersion);
         Assert.NotEqual(linked.ContentVersion, versions[linked.Id]);
+        Assert.NotEqual(onItsArrest.ContentVersion, versions[onItsArrest.Id]);
         Assert.Equal(elsewhere.ContentVersion, versions[elsewhere.Id]);
     }
 
