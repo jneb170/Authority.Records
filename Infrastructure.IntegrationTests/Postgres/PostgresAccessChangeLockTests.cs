@@ -100,9 +100,14 @@ public sealed class PostgresAccessChangeLockTests
         await (await next.WaitAsync(Guard))!.DisposeAsync();
         Assert.Equal(["0"], database.Query("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'"));
 
-        // No agency, no turn to wait for.
+        // Nothing named, no turn to wait for; the people of no agency share one.
         Assert.Null(await ours.TakeAsync([]));
-        Assert.Null(await ours.TakeAsync([Guid.Empty]));
+        var shared = await ours.TakeAsync([Guid.Empty]);
+        var meanwhile = theirs.TakeAsync([Guid.Empty, north]);
+        await WaitedForAsync(database);
+        Assert.False(meanwhile.IsCompleted);
+        await shared!.DisposeAsync();
+        await (await meanwhile.WaitAsync(Guard))!.DisposeAsync();
     }
 
     // ---- Set-up ----

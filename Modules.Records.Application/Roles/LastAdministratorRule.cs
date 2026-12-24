@@ -22,8 +22,9 @@ namespace Modules.Records.Application.Roles;
 /// </para>
 /// <para>
 /// <b>Not asked</b> by what no person decides on the day: an assignment that reaches its last day (it was asked when the administrator
-/// beside it was taken away), a demo visitor's account that is removed (never counted), and the lock-out of an account nobody has
-/// used (roadmap 1.5 PR 8), which happens all the same.
+/// beside it was taken away), a demo visitor's account that is removed (never counted), the lock-out of an account nobody has
+/// used (roadmap 1.5 PR 8), which happens all the same, and the start-up setting that makes an existing account the first Super user
+/// (<c>SuperUserBootstrapper</c>, which logs a warning): whoever runs the host decides that, and no page is open to refuse it on.
 /// </para>
 /// <para>
 /// The checks and the saves they cover take turns (<see cref="EnterAsync(Guid, CancellationToken)"/>), so two administrators cannot
@@ -63,13 +64,18 @@ public sealed class LastAdministratorRule(
 
     /// <summary>
     /// As <see cref="EnterAsync(Guid, CancellationToken)"/>, in each agency <paramref name="userId"/> belongs to, whose administrator they may
-    /// be, and in <paramref name="andIn"/>, those the save adds. Nobody is found for an id that is no account's: <paramref name="andIn"/> alone.
+    /// be, and in <paramref name="andIn"/>, those the save adds. The people of no agency take turns with each other, so one whom another
+    /// instance makes an agency's administrator meanwhile is seen as one. Nobody is found for an id that is no account's:
+    /// <paramref name="andIn"/> alone.
     /// </summary>
     public Task<IAsyncDisposable> EnterForUserAsync(Guid userId, IEnumerable<Guid> andIn, CancellationToken cancellationToken)
     {
         var added = andIn.ToList();
         return EnterAsync(
-            async () => (await store.FindAsync(userId, cancellationToken))?.Agencies.Union(added).ToList() ?? added, cancellationToken);
+            async () => await store.FindAsync(userId, cancellationToken) is { } account
+                ? (account.Agencies.Count > 0 ? account.Agencies : [Guid.Empty]).Union(added).ToList()
+                : added,
+            cancellationToken);
     }
 
     private async Task<IAsyncDisposable> EnterAsync(Func<Task<IReadOnlyCollection<Guid>>> agenciesNow, CancellationToken cancellationToken)

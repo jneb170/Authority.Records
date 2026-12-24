@@ -9,8 +9,8 @@ namespace Modules.Records.Application.Abstractions;
 public interface IAccessChangeLock
 {
     /// <summary>
-    /// Waits for, and holds until the result is disposed, the turn of each of <paramref name="agencies"/>, taken together and always in
-    /// the same order, so two changes that share agencies never wait on each other. Null, with nothing held, for a store one process has
+    /// Waits for, and holds until the result is disposed, the turn of each of <paramref name="agencies"/> (<see cref="Guid.Empty"/>: the
+    /// one the people of no agency share), taken together and always in the same order, so two changes that share agencies never wait on each other. Null, with nothing held, for a store one process has
     /// to itself (the tests' SQLite).
     /// </summary>
     /// <exception cref="TimeoutException">Another instance keeps one too long; nothing is held. <c>LastAdministratorRule</c> refuses the

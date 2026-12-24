@@ -208,6 +208,23 @@ public sealed class LastAdministratorRuleTests
     }
 
     [Fact]
+    public async Task Somebody_of_no_agency_waits_for_a_turn_too_so_an_agency_added_meanwhile_is_seen()
+    {
+        var turns = _f.Turns;
+        turns.Shared = true;
+        _f.Account(Blake, [RoleNames.Admin], []);
+        turns.Before = () => _f.Account(Blake, [RoleNames.Admin], [North]);
+
+        await using (await _f.Administrators().EnterForUserAsync(Blake, [], default))
+        {
+            Assert.Equal(2, turns.Taken.Count);
+            Assert.Equal([Guid.Empty], turns.Taken[0]);
+            Assert.Equal([North], turns.Taken[1]);
+        }
+        Assert.Equal(0, turns.Held);
+    }
+
+    [Fact]
     public async Task A_turn_not_had_in_time_is_a_refusal_whose_message_is_shown()
     {
         _f.Turns.Before = () => throw new TimeoutException("Of the store.");

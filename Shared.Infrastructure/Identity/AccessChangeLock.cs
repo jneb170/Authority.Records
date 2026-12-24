@@ -23,7 +23,7 @@ public sealed class AccessChangeLock(IServiceScopeFactory scopes) : IAccessChang
 
     public async Task<IAsyncDisposable?> TakeAsync(IReadOnlyCollection<Guid> agencies, CancellationToken cancellationToken = default)
     {
-        var keys = agencies.Where(a => a != Guid.Empty).Select(KeyOf).Distinct().Order().ToArray();
+        var keys = agencies.Select(KeyOf).Distinct().Order().ToArray();
         if (keys.Length == 0)
             return null;
 
