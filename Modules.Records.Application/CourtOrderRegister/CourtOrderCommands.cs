@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Printing;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -449,7 +450,7 @@ internal static class CourtOrderRules
     {
         var readable = new HashSet<Guid>();
         var withheld = await WithheldLinesAsync(db, user, access, order.ScopeLines, cancellationToken);
-        var seesVictims = access.ScopeFor(Permissions.RecordsPseudonym) == PermissionScope.Agency;
+        var seesVictims = await SeesEveryVictimAsync(db, user, access, cancellationToken);
         foreach (var group in order.ScopeLines.Where(l => !withheld.Contains(l.Id) && (seesVictims || !MayHaveTakenVictim(l))).GroupBy(l => l.RecordType))
         {
             var set = await ReadableIdsAsync(db, access, group.Key, group.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
@@ -457,7 +458,7 @@ internal static class CourtOrderRules
             // A line carried out names a record that is gone, so whether they could open it can no longer be asked: it is shown to
             // whoever reads every record of its kind, one that was restricted or deleted only to whoever could see any such record.
             // One the person was taken out of is there and is asked, unless another order removed it since: whether a victim's name was kept
-            // from them on it can then not be asked either.
+            // from them on it can then not be asked either (of a report or its case it never can, once the line is carried out: MayHaveTakenVictim).
             foreach (var line in group.Where(l => l.PersonNameId is null || access.CanReadNames))
                 if (set.Contains(line.RecordId)
                     || (line.JournalEntryId is not null && ReadsEveryRecordLike(access, line)
@@ -475,6 +476,15 @@ internal static class CourtOrderRules
     private static bool MayHaveTakenVictim(CourtOrderScopeLine line) =>
         line.JournalEntryId is not null && line.Disposition is CourtOrders.Remove or CourtOrders.Obliterate
         && line.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord;
+
+    /// <summary>
+    /// Whether no victim's name is kept from the caller on any report of the agency: they hold <c>records.pseudonym</c> for all of it, or its screens show true
+    /// names (<see cref="PseudonymScreens"/>).
+    /// </summary>
+    private static async Task<bool> SeesEveryVictimAsync(
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CancellationToken cancellationToken) =>
+        (user.HasPermission(Permissions.RecordsPseudonym) && access.ScopeFor(Permissions.RecordsPseudonym) == PermissionScope.Agency)
+        || !await PseudonymScreens.IsOnAsync(db, access.AgencyId, cancellationToken);
 
     private static bool ReadsEveryRecordLike(RecordAccess access, CourtOrderScopeLine line) =>
         CanReadType(access, line.RecordType)

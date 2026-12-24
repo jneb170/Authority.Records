@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
@@ -212,7 +213,10 @@ public sealed class CourtOrderHiddenReportTests : CourtOrderSharedReportHarness
             Assert.False(line.Readable);
             TellsNothingOf(r.VictimId, line);
             TellsNothingOf(r.IncidentId, line);
+            // The search still finds the report by an arrest linked to it.
+            TellsNothingOf(r.IncidentId, await CandidatesAsync(orderId));
             AsHolder();
+            Assert.Single((await CandidatesAsync(orderId)).Candidates, c => c.RecordId == r.IncidentId && c.ScopeLineId == line.Id);
         }
         await HiddenAsync();
 
@@ -222,6 +226,24 @@ public sealed class CourtOrderHiddenReportTests : CourtOrderSharedReportHarness
             Assert.False(await db.VictimPseudonyms.AnyAsync());
         await HiddenAsync();
         Assert.Equal(r.VictimId, Assert.Single((await GetAsync(orderId)).ScopeLines).PersonNameId);
+    }
+
+    /// <summary>Outside Texas an agency's screens may show true names: nothing was kept from anybody, so nothing is once the line is carried out.</summary>
+    [Fact]
+    public async Task With_true_names_on_its_screens_an_agency_shows_the_line_to_whoever_can_open_the_report()
+    {
+        var r = await SharedReportAsync();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.VictimId, r.VictimEntry);
+        await ConfirmAsync(orderId);
+        await CarryOutAsync(orderId);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.Off));
+
+        AsReader();
+        var line = Assert.Single((await GetAsync(orderId)).ScopeLines);
+        Assert.Equal((true, (Guid?)r.IncidentId, (Guid?)r.VictimId), (line.Readable, line.RecordId, line.PersonNameId));
+        Assert.Single((await CandidatesAsync(orderId)).Candidates, c => c.RecordId == r.IncidentId && c.ScopeLineId == line.Id);
     }
 
     [Fact]
