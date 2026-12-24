@@ -1464,6 +1464,8 @@ public sealed class SettingsCatalogTests
         public Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<UserRoleAccount?>(null);
         public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<UserRoleAccount>>([]);
+        public Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AccountWithoutHomeAgency>>([]);
         public Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
             Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<UserAccountRefusal>>([]);
