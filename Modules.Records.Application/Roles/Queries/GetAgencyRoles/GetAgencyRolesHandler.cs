@@ -64,7 +64,7 @@ public sealed class GetAgencyRolesHandler(
             row?.IsRetired == true,
             defaults.Select(p => new RoleGrantDto(p, PermissionScopes.NameOf(defaultGrants[p]))).ToList(),
             pending.Select(p => new PendingDefaultDto(
-                p.Permission, PermissionScopes.NameOf(p.Scope), p.Needs, p.Refusal is null, p.Refusal is null && !p.HeldByEditor, p.Refusal)).ToList());
+                p.Permission, PermissionScopes.NameOf(p.Scope), p.Needs, p.CanAccept, p.CanAccept && !p.HeldByEditor, p.Refusal ?? p.Unmet)).ToList());
     }
 
     private static IReadOnlyList<string> InCatalogueOrder(IReadOnlySet<string> permissions)

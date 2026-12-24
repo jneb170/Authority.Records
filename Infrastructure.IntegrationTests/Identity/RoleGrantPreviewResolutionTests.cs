@@ -212,7 +212,7 @@ public sealed class RoleGrantPreviewResolutionTests : OrganizationHarness
         preview = await Send(new PreviewRoleGrantsQuery(null, grants));
 
         Assert.Equal(OrganizationScopes.Units, preview.OrganizationScope);
-        Assert.Equal("reports of their unit and the units under it, those no unit owns, and those they wrote or are assigned to",
+        Assert.Equal("reports of their unit and the units under it, those no unit owns, and those they wrote, are the reporting officer of, or are assigned to",
             LineOf(preview, Permissions.IncidentWrite).ScopeText);
         // An agency outside Texas never has a Texas statute cited to it.
         Assert.DoesNotContain("Family Code", Assert.Single(preview.Restricted).Text);

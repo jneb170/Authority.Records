@@ -211,7 +211,12 @@ internal static class AgencyRoleWriter
             throw new UnauthorizedAccessException(
                 $"You can't accept {string.Join(" ", refused.Select(p => $"{p.Permission} at {PermissionScopes.NameOf(p.Scope)} scope: {p.Refusal}"))}");
 
-        // A permission only with what it requires (D34), as a role's save asks: what the role lacks is accepted with it.
+        // A permission only with what it requires (D34), as a role's save asks: what the role lacks is accepted with it, so one
+        // whose need cannot be is not accepted at all.
+        var unmet = accepted.Where(p => p.Unmet is not null).ToList();
+        if (unmet.Count > 0)
+            throw new InvalidOperationException(
+                $"You can't accept {string.Join(" ", unmet.Select(p => $"{p.Permission}: {p.Unmet}"))}");
         var lacking = accepted
             .Select(p => (p.Permission, Lacks: p.Needs.Where(n => !asked.Contains(n)).ToList()))
             .Where(p => p.Lacks.Count > 0)
@@ -219,7 +224,7 @@ internal static class AgencyRoleWriter
             .ToList();
         if (lacking.Count > 0)
             throw new InvalidOperationException(
-                $"A role holds a permission only together with what it needs: {string.Join("; ", lacking)}. Accept both, or give the role what is missing first.");
+                $"A role holds a permission only together with what it needs: {string.Join("; ", lacking)}. Accept them together.");
 
         // D37 is decided above, permission by permission, so it is not asked again (no editor given).
         var current = RoleGrants.Held(roleName, row);

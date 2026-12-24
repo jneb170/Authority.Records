@@ -21,12 +21,18 @@ public sealed class RoleGrantPreviewTests
     [InlineData(Permissions.IncidentWrite, PermissionScope.Assigned,
         "only reports they wrote or are the reporting officer of, and those of a case they investigate or have an open task on")]
     [InlineData(Permissions.IncidentRead, PermissionScope.Unit,
-        "reports of their unit and the units under it, those no unit owns, and those they wrote or are assigned to")]
+        "reports of their unit and the units under it, those no unit owns, and those they wrote, are the reporting officer of, or are assigned to")]
     [InlineData(Permissions.ArrestRead, PermissionScope.Division,
-        "arrests of their division and the units under it, those no unit owns, and those they wrote or are assigned to")]
+        "arrests of their division and the units under it, those no unit owns, and those they wrote, are the arresting officer of, or are assigned to")]
+    [InlineData(Permissions.CitationRead, PermissionScope.Unit,
+        "citations of their unit and the units under it, those no unit owns, and those they wrote or are assigned to")]
     [InlineData(Permissions.ArrestRead, PermissionScope.Own, "only arrests they wrote or are the arresting officer of")]
     [InlineData(Permissions.CitationWrite, PermissionScope.Own, "only citations they wrote")]
-    [InlineData(Permissions.FieldContactRead, PermissionScope.Own, "only field contacts they wrote")]
+    // A case brings its report, arrests and citations, never a field contact (RecordRestrictionStamper.SyncCaseGrantsAsync).
+    [InlineData(Permissions.FieldContactRead, PermissionScope.Own, "only field contacts they wrote or are the reporting officer of")]
+    [InlineData(Permissions.FieldContactRead, PermissionScope.Assigned, "only field contacts they wrote or are the reporting officer of")]
+    [InlineData(Permissions.FieldContactWrite, PermissionScope.Unit,
+        "field contacts of their unit and the units under it, those no unit owns, and those they wrote or are the reporting officer of")]
     [InlineData(Permissions.CaseRead, PermissionScope.Own, "only cases on reports they wrote or are the reporting officer of")]
     [InlineData(Permissions.CaseWork, PermissionScope.Assigned,
         "only cases they investigate or have an open task on, and cases on reports they wrote or are the reporting officer of")]
@@ -36,7 +42,7 @@ public sealed class RoleGrantPreviewTests
     [InlineData(Permissions.RecordsPrint, PermissionScope.Own, "only records they wrote or are the reporting or arresting officer of")]
     [InlineData(Permissions.RestrictedJuvenile, PermissionScope.Unit, "records of their unit and the units under it, and those no unit owns")]
     [InlineData(Permissions.RecordsRoute, PermissionScope.Unit,
-        "records of their unit and the units under it, those no unit owns, and those they wrote or are assigned to, moved only to one of those units")]
+        "records of their unit and the units under it, those no unit owns, and those they wrote, are the reporting or arresting officer of, or are assigned to, moved only to one of those units")]
     [InlineData(Permissions.IncidentRead, PermissionScope.Agency, "the whole agency")]
     [InlineData(Permissions.NameRead, PermissionScope.Agency, "the whole index, which the agencies of the jurisdiction share")]
     [InlineData(Permissions.VehicleWrite, PermissionScope.Agency, "the whole index, which the agencies of the jurisdiction share")]

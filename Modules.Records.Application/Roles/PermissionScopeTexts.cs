@@ -43,7 +43,7 @@ internal static class PermissionScopeTexts
         ModuleCatalog.Incidents => "reports they wrote or are the reporting officer of",
         ModuleCatalog.Arrests => "arrests they wrote or are the arresting officer of",
         ModuleCatalog.Citations => "citations they wrote",
-        ModuleCatalog.FieldContacts => "field contacts they wrote",
+        ModuleCatalog.FieldContacts => "field contacts they wrote or are the reporting officer of",
         ModuleCatalog.Cases => "cases on reports they wrote or are the reporting officer of",
         ModuleCatalog.Evidence => "items they submitted, hold, or must receive or confirm",
         _ => "records they wrote or are the reporting or arresting officer of",
@@ -53,6 +53,8 @@ internal static class PermissionScopeTexts
     {
         ModuleCatalog.Cases => $"cases they investigate or have an open task on, and {Own(permission)}",
         ModuleCatalog.Evidence => $"{Own(permission)}, and items of a report whose case they investigate or have an open task on",
+        // A case brings its report and the arrests and citations linked to it, never a field contact: no more than own.
+        ModuleCatalog.FieldContacts => Own(permission),
         _ => $"{Own(permission)}, and those of a case they investigate or have an open task on",
     };
 
@@ -62,8 +64,19 @@ internal static class PermissionScopeTexts
         Permissions.RestrictedJuvenile or Permissions.RestrictedSensitive or Permissions.RestrictedInternal
             => $"records of {units}, and those no unit owns",
         // The scope covers the unit a record is moved to as well (D38).
-        Permissions.RecordsRoute => $"records of {units}, those no unit owns, and those they wrote or are assigned to, moved only to one of those units",
-        _ => $"{Noun(permission)} of {units}, those no unit owns, and those they {(ModuleOf(permission) == ModuleCatalog.Evidence ? "submitted, hold" : "wrote")} or are assigned to",
+        Permissions.RecordsRoute => $"records of {units}, those no unit owns, and those they {Part(permission)}, moved only to one of those units",
+        _ => $"{Noun(permission)} of {units}, those no unit owns, and those they {Part(permission)}",
+    };
+
+    // What brings a record within unit and division scope whatever its unit: the assigned scope's reach.
+    private static string Part(string permission) => ModuleOf(permission) switch
+    {
+        ModuleCatalog.Citations => "wrote or are assigned to",
+        ModuleCatalog.Evidence => "submitted, hold or are assigned to",
+        ModuleCatalog.FieldContacts => "wrote or are the reporting officer of",
+        ModuleCatalog.Arrests => "wrote, are the arresting officer of, or are assigned to",
+        ModuleCatalog.Incidents or ModuleCatalog.Cases => "wrote, are the reporting officer of, or are assigned to",
+        _ => "wrote, are the reporting or arresting officer of, or are assigned to",
     };
 
     private static string Noun(string permission) => ModuleOf(permission) switch

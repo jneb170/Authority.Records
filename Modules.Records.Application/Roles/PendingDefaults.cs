@@ -46,7 +46,7 @@ public static class PendingDefaults
         if (pending.Count == 0)
             return [];
         var held = RoleGrants.Held(role, row);
-        return pending.Select(p =>
+        var read = pending.Select(p =>
         {
             var editorHoldsIt = editorHolds.TryGetValue(p.Key, out var scope) && scope >= p.Value;
             return new PendingDefault(
@@ -54,8 +54,28 @@ public static class PendingDefaults
                 p.Value,
                 PermissionCatalog.Requires(p.Key).Where(r => !held.ContainsKey(r)).Order(StringComparer.Ordinal).ToList(),
                 editorHoldsIt,
-                (editorHoldsIt ? null : Refusal(p.Key, editorHoldsRole)) ?? SwitchesOn(p.Key, held, editorHolds));
+                (editorHoldsIt ? null : Refusal(p.Key, editorHoldsRole)) ?? SwitchesOn(p.Key, held, editorHolds),
+                Unmet: null);
         }).ToList();
+        return WithUnmetNeeds(read);
+    }
+
+    /// <summary>
+    /// Marks each permission that needs one this editor cannot accept with it: a need the agency took from the role, so the default
+    /// did not gain it, or one that is pending and refused, or itself waits for such a need.
+    /// </summary>
+    private static IReadOnlyList<PendingDefault> WithUnmetNeeds(List<PendingDefault> pending)
+    {
+        while (true)
+        {
+            var acceptable = pending.Where(p => p.CanAccept).Select(p => p.Permission).ToHashSet(StringComparer.Ordinal);
+            var marked = pending.Select(p => p.CanAccept && p.Needs.Where(n => !acceptable.Contains(n)).ToList() is { Count: > 0 } unmet
+                ? p with { Unmet = $"It needs {string.Join(" and ", unmet)}, which the role does not hold and you can't accept with it." }
+                : p).ToList();
+            if (marked.Count(p => p.CanAccept) == acceptable.Count)
+                return marked;
+            pending = marked;
+        }
     }
 
     /// <summary>
@@ -73,7 +93,8 @@ public static class PendingDefaults
     /// <summary>
     /// Why accepting <paramref name="permission"/> would give, besides itself, what only someone who holds it gives; null when it
     /// would not. A role stored before a release may keep a permission without what it now needs, which grants nothing (D34);
-    /// accepting that need switches the kept one on.
+    /// accepting that need switches the kept one on. (In a role the editor holds there is nothing more to ask: whoever may accept
+    /// the need there holds it already, and with it what the role keeps.)
     /// </summary>
     private static string? SwitchesOn(
         string permission, IReadOnlyDictionary<string, PermissionScope> held, IReadOnlyDictionary<string, PermissionScope> editorHolds)
@@ -105,6 +126,12 @@ public static class PendingDefaults
 /// <param name="Scope">The scope the default holds it at, which accepting gives.</param>
 /// <param name="Needs">What it requires (D34) that the role does not hold: accepted only together with these, when they are pending too.</param>
 /// <param name="HeldByEditor">Whether the editor holds it at least at <paramref name="Scope"/> (D37); when not, accepting it uses the exception.</param>
-/// <param name="Refusal">Why this editor may not accept it; null when they may.</param>
+/// <param name="Refusal">Why this editor may not give it; null when they may.</param>
+/// <param name="Unmet">Why it cannot be accepted though this editor may give it: it needs what cannot be accepted with it; null
+/// when it does not.</param>
 public sealed record PendingDefault(
-    string Permission, PermissionScope Scope, IReadOnlyList<string> Needs, bool HeldByEditor, string? Refusal);
+    string Permission, PermissionScope Scope, IReadOnlyList<string> Needs, bool HeldByEditor, string? Refusal, string? Unmet)
+{
+    /// <summary>Whether this editor may accept it, together with what it <see cref="Needs"/>.</summary>
+    public bool CanAccept => Refusal is null && Unmet is null;
+}

@@ -533,10 +533,13 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
     }
 
-    [Fact]
-    public async Task What_an_import_takes_from_a_role_is_not_offered_back_as_gained_by_its_default()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_an_import_takes_from_a_role_is_not_offered_back_as_gained_by_its_default(bool editedBefore)
     {
-        // Roadmap 1.3R, R9: agency B never changed Officer, so the role holds what its default gained since roles became data.
+        // Roadmap 1.3R, R9: agency B never changed Officer, or changed it before its default gained anything and was given what
+        // it gained since by a change no editor saw the defaults for, so the role holds it.
         var gained = RolePermissions.For(RoleNames.Officer)
             .Except(RolePermissions.AsOfRoleEditor(RoleNames.Officer).Select(AgencyRole.PermissionOf)).ToList();
         Assert.Contains(Permissions.FieldContactRead, gained);
@@ -546,6 +549,8 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             Roles = [new ExportedRole(RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Except(gained)])],
         };
         _tenant.AgencyId = AgencyB;
+        if (editedBefore)
+            await StoreEditedRoleAsync(RoleNames.Officer, without: Permissions.CitationWrite);
 
         await ImportAsync(file, (await PreviewAsync(file, false)).BaseFingerprint, false);
 
@@ -555,8 +560,22 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         Assert.Empty(Modules.Records.Application.Roles.PendingDefaults.Of(RoleNames.Officer, officer));
     }
 
-    [Fact]
-    public async Task An_import_that_changes_a_role_the_importer_holds_says_so_on_its_row()
+    /// <summary>A role of agency B with a row of its own: its default now less <paramref name="without"/>, last saved against no default.</summary>
+    private async Task StoreEditedRoleAsync(string role, string without)
+    {
+        await using var db = CreateContext();
+        var row = AgencyRole.Create(JurisdictionId, AgencyB, role);
+        var defaults = Modules.Records.Application.Roles.RoleGrants.StoredDefaults(role);
+        row.SetPermissions([.. defaults.Where(g => AgencyRole.PermissionOf(g) != without)], defaults);
+        Assert.Null(row.DefaultsSeen);
+        db.AgencyRoles.Add(row);
+        await db.SaveChangesAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_import_that_changes_a_role_the_importer_holds_says_so_on_its_row(bool editedBefore)
     {
         // Roadmap 1.3R, R24, as a save on the Roles screen does.
         _tenant.AgencyId = AgencyA;
@@ -565,6 +584,8 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             Roles = [new ExportedRole(RoleNames.Admin, [.. RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.NameMerge)])],
         };
         _tenant.AgencyId = AgencyB;
+        if (editedBefore)
+            await StoreEditedRoleAsync(RoleNames.Admin, without: Permissions.NameWrite);
 
         await ImportAsync(own, (await PreviewAsync(own, false)).BaseFingerprint, false);
 

@@ -104,13 +104,22 @@ public static class RoleGrants
 
     /// <summary>
     /// The grants a change from <paramref name="before"/> to <paramref name="after"/> gives: a permission the role did not
-    /// hold, or one it now holds at a wider scope. Removing a permission or narrowing its scope gives nothing.
+    /// hold, one it now holds at a wider scope, or one it kept without what it needs, which granted nothing (D34) until the
+    /// change adds the need. Removing a permission or narrowing its scope gives nothing.
     /// </summary>
     public static IReadOnlyList<KeyValuePair<string, PermissionScope>> Widened(
         IReadOnlyDictionary<string, PermissionScope> before, IReadOnlyDictionary<string, PermissionScope> after)
-        => after.Where(g => !before.TryGetValue(g.Key, out var held) || g.Value > held)
+    {
+        return after.Where(g => !before.TryGetValue(g.Key, out var held) || g.Value > held || SwitchedOn(g.Key))
             .OrderBy(g => g.Key, StringComparer.Ordinal)
             .ToList();
+
+        bool SwitchedOn(string permission)
+        {
+            var needs = PermissionCatalog.Requires(permission);
+            return !needs.All(before.ContainsKey) && needs.All(after.ContainsKey);
+        }
+    }
 
     /// <summary>
     /// Of <paramref name="widened"/>, what the editor may not grant (D37: nobody grants what they do not hold, nor wider than

@@ -227,8 +227,67 @@ public sealed class AcceptDefaultPermissionsTests : OrganizationHarness
         ActAs(AdminB, AgencyB, Editor, HolderKey);
         var technician = await RoleAsync(RoleNames.EvidenceTechnician);
         Assert.True(Assert.Single(technician.Pending).CanAccept);
+        // What is switched on is restricted access given, so it is confirmed as such, and the row names it (R10).
+        var asked = await Assert.ThrowsAsync<ConfirmationRequiredException>(() =>
+            Send(new AcceptDefaultPermissionsCommand(RoleNames.EvidenceTechnician, [Permissions.EvidenceRead], technician.Version, false)));
+        Assert.Equal([Permissions.EvidenceCustody], asked.Permissions);
         await Send(new AcceptDefaultPermissionsCommand(RoleNames.EvidenceTechnician, [Permissions.EvidenceRead], technician.Version, true));
         Assert.Empty((await RoleAsync(RoleNames.EvidenceTechnician)).Pending);
+        Assert.Contains("(confirmed as restricted access or limited to units: evidence.custody): added evidence.read", Assert.Single(await RoleMessagesAsync()));
+    }
+
+    [Fact]
+    public async Task An_ordinary_save_switches_on_what_a_role_keeps_only_for_an_editor_who_holds_it()
+    {
+        // The same role, given evidence.read by a save of its grants (D37) instead of an acceptance.
+        await StoreAsync(EditorRole(Permissions.EvidenceRead, Permissions.EvidenceIntake, Permissions.EvidenceManage), Holder(Permissions.EvidenceCustody),
+            Edited(RoleNames.EvidenceTechnician, without: [], unseen: [Permissions.EvidenceRead]));
+        ActAs(AdminB, AgencyB, Editor);
+        var technician = await RoleAsync(RoleNames.EvidenceTechnician);
+        SetAgencyRoleGrantsCommand Save(bool confirm) => new(RoleNames.EvidenceTechnician,
+            [.. technician.Grants.Select(g => new RoleGrantInput(g.Permission, g.Scope)), new(Permissions.EvidenceRead, "agency")], technician.Version, confirm);
+
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(Save(confirm: true)));
+        Assert.EndsWith("You don't hold: evidence.custody.", refused.Message);
+
+        ActAs(AdminB, AgencyB, Editor, HolderKey);
+        await Assert.ThrowsAsync<ConfirmationRequiredException>(() => Send(Save(confirm: false)));
+        await Send(Save(confirm: true));
+        Assert.Contains(Permissions.EvidenceRead, (await RoleAsync(RoleNames.EvidenceTechnician)).Permissions);
+    }
+
+    [Fact]
+    public async Task What_needs_a_permission_that_cannot_be_accepted_with_it_cannot_be_accepted()
+    {
+        // The agency took arrests from Supervisor, then the default gained arrest.delete, which needs arrest.read.
+        await StoreAsync(Edited(RoleNames.Supervisor, without: [Permissions.ArrestRead, Permissions.ArrestWrite, Permissions.ArrestApprove],
+            unseen: [Permissions.ArrestDelete]));
+
+        var supervisor = await RoleAsync(RoleNames.Supervisor);
+        var pending = Assert.Single(supervisor.Pending);
+        Assert.Equal([Permissions.ArrestRead], pending.Needs);
+        Assert.Equal((false, false, "It needs arrest.read, which the role does not hold and you can't accept with it."),
+            (pending.CanAccept, pending.WithoutHolding, pending.Refusal));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new AcceptDefaultPermissionsCommand(RoleNames.Supervisor, [Permissions.ArrestDelete], supervisor.Version, true)));
+        Assert.Equal($"You can't accept arrest.delete: {pending.Refusal}", refused.Message);
+        Assert.Empty(await RoleMessagesAsync());
+    }
+
+    [Fact]
+    public async Task What_needs_a_pending_permission_the_editor_may_not_accept_waits_with_it()
+    {
+        // evidence.read would switch on custody, which the editor does not hold, so what needs evidence.read waits as well.
+        await StoreAsync(EditorRole(Permissions.EvidenceRead),
+            Edited(RoleNames.EvidenceTechnician, without: [], unseen: [Permissions.EvidenceRead, Permissions.EvidenceManage]));
+        ActAs(AdminB, AgencyB, Editor);
+
+        var technician = await RoleAsync(RoleNames.EvidenceTechnician);
+        var manage = technician.Pending.Single(p => p.Permission == Permissions.EvidenceManage);
+        Assert.False(manage.CanAccept);
+        Assert.StartsWith("It needs evidence.read", manage.Refusal);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new AcceptDefaultPermissionsCommand(
+            RoleNames.EvidenceTechnician, [Permissions.EvidenceRead, Permissions.EvidenceManage], technician.Version, true)));
     }
 
     [Fact]

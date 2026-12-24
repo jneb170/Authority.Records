@@ -44,7 +44,7 @@ public static class RoleApiEndpoints
                 + "scopes, to compare it with. pending is what that default gained since the role was last saved: each with the scope it "
                 + "comes at, what it needs that the role does not hold, whether you may accept it (canAccept, and refusal in words when "
                 + "not) and whether that is without holding it yourself (withoutHolding). POST /roles/{role}/accept-defaults accepts them; "
-                + "saving the role's grants, or resetting it, leaves nothing pending.");
+                + "a save that changes the role's grants, or a reset, leaves nothing pending.");
 
         roles.MapPost("/preview", (PreviewRoleGrantsRequest request, ISender sender, CancellationToken ct) =>
                 sender.Send(new PreviewRoleGrantsQuery(
