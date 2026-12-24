@@ -14,7 +14,7 @@ import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { maxPageSize, myEvidenceQuery, type EvidenceListItem, type MyEvidence } from './api';
+import { maxPageSize, myEvidenceQuery, type EvidenceListItem, type MyEvidence, type TagOnlyItem } from './api';
 import { todayIn } from './actTime';
 import { ConfirmDestructions } from './ConfirmDestructions';
 import { listColumns } from './EvidenceListScreen';
@@ -140,7 +140,7 @@ function GroupCard({
   children,
 }: {
   group: Group;
-  rows: EvidenceListItem[];
+  rows: (EvidenceListItem | TagOnlyItem)[];
   columns: ReturnType<typeof listColumns>;
   children?: ReactNode;
 }) {

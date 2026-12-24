@@ -250,8 +250,8 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 var disposition = await EvidenceDispositionAccess.FindOrDefaultAsync(
                     _db, _currentUser, evidenceAgencyId, userId, request.RecordId, cancellationToken);
                 // A recipient the caller may not see is answered as a wrong guess at them is; one before whom they may not see, as any part of the
-                // request out of their sight.
-                if (disposition is null || disposition.Request.RecipientNameId != request.FromNameId
+                // request out of their sight. Of a request with an item from a report sealed to them no guess is told right (1.20).
+                if (disposition is null || disposition.Sealed.Count > 0 || disposition.Request.RecipientNameId != request.FromNameId
                     || await EvidenceRecipients.IsUnseenAsync(_db, _currentUser, jurisdictionId, request.FromNameId, cancellationToken))
                     throw NotFound();
                 disposition.RequireSeesAll();

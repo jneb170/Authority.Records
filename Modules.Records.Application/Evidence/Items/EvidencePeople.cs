@@ -94,9 +94,9 @@ internal sealed class EvidencePeople(
 
     /// <summary>
     /// D24 for a person an act names on an item taken in from <paramref name="reportId"/>: when the report carries a restriction
-    /// (juvenile, sensitive, internal or sealed), they see the item only if they hold <c>evidence.custody</c> or qualify for the
-    /// report (the categories they hold, their part in it, its access list), so one who does neither is refused here rather than
-    /// named to an item they would never see. Read past the actor's own visibility: it decides, and answers only with the rule's
+    /// (juvenile, sensitive or internal), they see the item only if they hold <c>evidence.custody</c> or qualify for the
+    /// report (the categories they hold, their part in it, its access list), and when it is sealed only as a custodian of records
+    /// (roadmap 1.20), so one who does neither is refused here rather than named to an item they would never see. Read past the actor's own visibility: it decides, and answers only with the rule's
     /// code, in the words of any refusal of a person who cannot act. For the people an act names, and the person a correction
     /// leaves a hand-off waiting on; not for a correction's history or the actor.
     /// </summary>
