@@ -145,7 +145,7 @@ internal static class AuditLogQueryExecutor
     /// <param name="Deleted">Its record was deleted and the reader may not see deleted records (D30).</param>
     /// <param name="Restricted">Its record is restricted and the reader does not qualify (PR 4c).</param>
     /// <param name="Pseudonym">It is tied to an incident whose victim's pseudonym the reader may not see past (1.27 PR 3).</param>
-    /// <param name="AboutName">It is about a name record, and the reader may not see every protected victim's true name
+    /// <param name="AboutName">It is about a name record or a change to a location, and the reader may not see every protected victim's true name
     /// (<see cref="AuditLogNameRows"/>).</param>
     /// <param name="Sealed">It names a record a court sealed and the reader is no custodian of records (3.3 D25): nothing of the
     /// record is shown, not even its type or number (<see cref="AsSealed"/>). For a search, any record it found; for a list or an export, any
