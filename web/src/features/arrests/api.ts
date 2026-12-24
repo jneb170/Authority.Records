@@ -84,6 +84,8 @@ export const arrestKeys = {
   review: (id: string) => ['arrests', 'detail', id, 'review'] as const,
   /** What the arrest still lacks (roadmap 2.6): under the detail key, so every change to the arrest reads it again. */
   readiness: (id: string) => ['arrests', 'detail', id, 'readiness'] as const,
+  /** Where the agency's rules send it (roadmap 1G.0): under the detail key, so every change to the arrest reads it again. */
+  sending: (id: string) => ['arrests', 'detail', id, 'sending'] as const,
   /** Set in this tab's cache once the arrest is deleted here (ArrestActions); never fetched. */
   deleted: (id: string) => ['arrests', 'deleted', id] as const,
 };
@@ -346,6 +348,15 @@ export const arrestReviewQuery = (id: string) =>
   queryOptions({
     queryKey: arrestKeys.review(id),
     queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/arrests/{id}/review', { signal, params: { path: { id } } })),
+    retry: false,
+  });
+
+/** Where the agency's live rules send the arrest, and what stands in the way (roadmap 1G.0 PR 14). */
+export const arrestSendingQuery = (id: string) =>
+  queryOptions({
+    queryKey: arrestKeys.sending(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/{id}/sending', { signal, params: { path: { id } } })),
     retry: false,
   });
 

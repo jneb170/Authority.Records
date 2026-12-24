@@ -51,6 +51,11 @@ public sealed class LocationReadModel
     public DateTime? VerifiedAtUtc { get; private set; }
     public Guid? VerifiedByUserId { get; private set; }
 
+    // Roadmap 1.12 PR 4 (D31): the keys the list and the search compare. Never part of an answer.
+    public int? StreetNumberValue { get; private set; }
+    public string? StreetKey { get; private set; }
+    public string? CrossStreetKey { get; private set; }
+
     public bool IsLocked { get; private set; }
     public Guid? LockedByUserId { get; private set; }
     public Guid CreatedBy { get; private set; }
@@ -121,6 +126,9 @@ public sealed class LocationReadModel
         VerificationStatus   = location.VerificationStatus;
         VerifiedAtUtc        = location.VerifiedAtUtc;
         VerifiedByUserId     = location.VerifiedByUserId;
+        StreetNumberValue    = location.StreetNumberValue;
+        StreetKey            = location.StreetKey;
+        CrossStreetKey       = location.CrossStreetKey;
         IsLocked        = location.IsLocked;
         LockedByUserId  = location.IsLocked ? location.LockedByUserId : null;
         CreatedBy       = location.CreatedBy;

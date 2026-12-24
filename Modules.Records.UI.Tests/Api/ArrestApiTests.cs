@@ -1134,6 +1134,20 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal("Archived", (await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/archive"))).GetProperty("status").GetString());
     }
 
+    /// <summary>1G.0 PR 14: where no rule sends arrests the answer is empty, and says that court orders are left out to who is not told of them.</summary>
+    [Fact]
+    public async Task WhereAnArrestIsSent_IsToldToWhoReadsIt_AndIsEmptyWhereNoRuleSendsOne()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await CreateArrestAsync(officer);
+
+        var sending = await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/sending"));
+
+        Assert.Empty(sending.GetProperty("destinations").EnumerateArray());
+        Assert.True(sending.GetProperty("courtOrdersLeftOut").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"/api/v1/arrests/{Guid.NewGuid()}/sending")).StatusCode);
+    }
+
     [Fact]
     public async Task ADeletedArrest_IsGoneFromEveryRouteButRestore()
     {
@@ -1141,7 +1155,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var id = await CreateArrestAsync(supervisor);
 
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/arrests/{id}")).StatusCode);
-        foreach (var route in new[] { $"/api/v1/arrests/{id}", $"/api/v1/arrests/{id}/charges", $"/api/v1/arrests/{id}/tracking", $"/api/v1/arrests/{id}/custody", $"/api/v1/arrests/{id}/incidents", $"/api/v1/arrests/{id}/narratives" })
+        foreach (var route in new[] { $"/api/v1/arrests/{id}", $"/api/v1/arrests/{id}/charges", $"/api/v1/arrests/{id}/tracking", $"/api/v1/arrests/{id}/custody", $"/api/v1/arrests/{id}/sending", $"/api/v1/arrests/{id}/incidents", $"/api/v1/arrests/{id}/narratives" })
             Assert.Equal(HttpStatusCode.NotFound, (await supervisor.GetAsync(route)).StatusCode);
 
         var restored = await JsonAsync(await supervisor.PostAsync($"/api/v1/arrests/{id}/restore"));
@@ -1367,6 +1381,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/charges"),
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/tracking"),
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/custody"),
+            await otherAgency.GetAsync($"/api/v1/arrests/{id}/sending"),
             await otherAgency.PutAsync($"/api/v1/arrests/{id}/custody", new { answer = "Jail" }),
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/readiness"),
             await otherAgency.PostAsync($"/api/v1/arrests/{id}/lock"),
@@ -1479,7 +1494,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             "/api/v1/arrests", "/api/v1/arrests/{id}", "/api/v1/arrests/by-number/{recordNumber}", "/api/v1/arrests/{id}/restore",
             "/api/v1/arrests/{id}/open", "/api/v1/arrests/{id}/finalize", "/api/v1/arrests/{id}/close", "/api/v1/arrests/{id}/archive",
             "/api/v1/arrests/{id}/readiness", "/api/v1/arrests/{id}/lock", "/api/v1/arrests/{id}/lock/renew", "/api/v1/arrests/{id}/lock/take-over",
-            "/api/v1/arrests/{id}/charges", "/api/v1/arrests/{id}/tracking", "/api/v1/arrests/{id}/custody", "/api/v1/arrests/{id}/incidents", "/api/v1/arrests/{id}/narratives", "/api/v1/incidents/{id}/arrests",
+            "/api/v1/arrests/{id}/charges", "/api/v1/arrests/{id}/tracking", "/api/v1/arrests/{id}/custody", "/api/v1/arrests/{id}/sending", "/api/v1/arrests/{id}/incidents", "/api/v1/arrests/{id}/narratives", "/api/v1/incidents/{id}/arrests",
         })
             Assert.True(paths.TryGetProperty(path, out _), path);
 

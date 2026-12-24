@@ -1,7 +1,6 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Roles;
 using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
-using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
 
 namespace Modules.Records.Application.Tests.Authorization;
 
@@ -197,17 +196,11 @@ public sealed class DefaultRoleSetTests
             "A role holds a permission only together with what it needs: case.work needs case.read; incident.write needs incident.read. Give the role both, or neither.",
             PermissionCatalog.MissingRequirements([Permissions.IncidentWrite, Permissions.CaseWork, Permissions.NameRead]));
 
-        var permissions = new SetAgencyRolePermissionsValidator().Validate(
-            new SetAgencyRolePermissionsCommand(RoleNames.Officer, [Permissions.IncidentWrite, Permissions.NameRead], 0));
-        Assert.Contains(permissions.Errors, e => e.ErrorMessage.Contains("incident.write needs incident.read", StringComparison.Ordinal));
-        Assert.True(new SetAgencyRolePermissionsValidator().Validate(
-            new SetAgencyRolePermissionsCommand(RoleNames.Officer, [Permissions.IncidentWrite, Permissions.IncidentRead], 0)).IsValid);
-
-        // Grants: at any scope.
+        // At any scope.
         var grants = new SetAgencyRoleGrantsValidator().Validate(new SetAgencyRoleGrantsCommand(RoleNames.Officer,
-            [new RoleGrantInput(Permissions.IncidentWrite, "own"), new RoleGrantInput(Permissions.NameRead, "agency")], 0));
+            [new RoleGrantInput(Permissions.IncidentWrite, "own"), new RoleGrantInput(Permissions.NameRead, "agency")], 0, false));
         Assert.Contains(grants.Errors, e => e.ErrorMessage.Contains("incident.write needs incident.read", StringComparison.Ordinal));
         Assert.True(new SetAgencyRoleGrantsValidator().Validate(new SetAgencyRoleGrantsCommand(RoleNames.Officer,
-            [new RoleGrantInput(Permissions.IncidentWrite, "own"), new RoleGrantInput(Permissions.IncidentRead, "unit")], 0)).IsValid);
+            [new RoleGrantInput(Permissions.IncidentWrite, "own"), new RoleGrantInput(Permissions.IncidentRead, "unit")], 0, false)).IsValid);
     }
 }

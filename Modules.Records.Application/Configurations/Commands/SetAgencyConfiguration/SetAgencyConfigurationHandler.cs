@@ -74,7 +74,8 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
                 _dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), definition, value, cancellationToken);
 
         // Asked last, once nothing else refuses the value (roadmap 1.3R, R10).
-        var confirmed = RestrictedAccessConfirmation.Require(opened, request.ConfirmRestrictedAccess);
+        var confirmed = await RestrictedAccessConfirmation.RequireAsync(
+            _dbContext, agencyId, opened, request.ConfirmRestrictedAccess, cancellationToken);
         return await StoreAsync(
             _dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), request.Key, value, cancellationToken, request.Locked, confirmed);
     }
@@ -262,7 +263,8 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         }
         var (from, to) = (settings.Effective(definition.Key), definition.Resolve(null, settings.State));
         EnsureMayMove(definition, currentUser, from, to);
-        return RestrictedAccessConfirmation.Require(Opened(roles, modules, agencyId, definition, from, to), confirmRestrictedAccess);
+        return await RestrictedAccessConfirmation.RequireAsync(
+            db, agencyId, Opened(roles, modules, agencyId, definition, from, to), confirmRestrictedAccess, cancellationToken);
     }
 
     /// <summary>

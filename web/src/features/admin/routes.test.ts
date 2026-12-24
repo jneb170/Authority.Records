@@ -1,5 +1,5 @@
 // Each administration route answers "Page not found" to a user without the permission its requests need (R23): the
-// structure, personnel and a person's unit assignments to admin.org, the modules and the settings by role to admin.roles. The server refuses the
+// structure, personnel and a person's unit assignments to admin.org, the modules, the roles and the settings by role to admin.roles. The server refuses the
 // requests on its own; this pins that the screens are not opened to the wrong holder.
 import { createRootRoute, isNotFound } from '@tanstack/react-router';
 import { vi } from 'vitest';
@@ -28,6 +28,9 @@ const needs: Record<string, string> = {
   '/admin/personnel': 'admin.org',
   '/admin/personnel/$userId': 'admin.org',
   '/admin/modules': 'admin.roles',
+  '/admin/roles': 'admin.roles',
+  '/admin/roles/new': 'admin.roles',
+  '/admin/roles/$role': 'admin.roles',
   '/admin/roles/settings': 'admin.roles',
 };
 

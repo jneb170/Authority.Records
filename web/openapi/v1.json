@@ -2334,6 +2334,51 @@
         },
         "type": "object"
       },
+      "ArrestDestinationDto": {
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/ArrestSendingAnswer"
+          },
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "jail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "needs": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestSendingNeed"
+            },
+            "type": "array"
+          },
+          "party": {
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceReasonDto"
+            },
+            "type": "array"
+          },
+          "stopped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connectionId",
+          "party",
+          "jail",
+          "answer",
+          "needs",
+          "reasons",
+          "stopped"
+        ],
+        "type": "object"
+      },
       "ArrestDto": {
         "properties": {
           "agencyId": {
@@ -3119,6 +3164,41 @@
           "arrestNum"
         ],
         "type": "object"
+      },
+      "ArrestSendingAnswer": {
+        "enum": [
+          "Goes",
+          "Waits",
+          "HeldBack"
+        ]
+      },
+      "ArrestSendingDto": {
+        "properties": {
+          "courtOrdersLeftOut": {
+            "type": "boolean"
+          },
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestDestinationDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "destinations",
+          "courtOrdersLeftOut"
+        ],
+        "type": "object"
+      },
+      "ArrestSendingNeed": {
+        "enum": [
+          "Person",
+          "Charge",
+          "Custody",
+          "Jail",
+          "Approval",
+          "Opening"
+        ]
       },
       "ArrestTrackingDto": {
         "properties": {
@@ -23652,6 +23732,9 @@
           "name": {
             "type": "string"
           },
+          "sentByRule": {
+            "type": "boolean"
+          },
           "version": {
             "format": "int32",
             "type": "integer"
@@ -23662,7 +23745,8 @@
           "version",
           "direction",
           "name",
-          "description"
+          "description",
+          "sentByRule"
         ],
         "type": "object"
       },
@@ -24301,6 +24385,12 @@
           "name": {
             "type": "string"
           },
+          "neverSent": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceReasonDto"
+            },
+            "type": "array"
+          },
           "triggers": {
             "items": {
               "$ref": "#/components/schemas/InterfaceTriggerDto"
@@ -24318,7 +24408,8 @@
           "name",
           "description",
           "triggers",
-          "fields"
+          "fields",
+          "neverSent"
         ],
         "type": "object"
       },
@@ -24497,11 +24588,18 @@
           },
           "name": {
             "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
           "key",
-          "name"
+          "name",
+          "note"
         ],
         "type": "object"
       },
@@ -26020,68 +26118,6 @@
         ],
         "type": "object"
       },
-      "LocationListParameters": {
-        "properties": {
-          "addressContains": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "city": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "commonPlaceName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "descending": {
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
-          "page": {
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "pageSize": {
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "sort": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "stateId": {
-            "format": "uuid",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "zip": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "type": "object"
-      },
       "LocationMapSettingsDto": {
         "properties": {
           "mapsApiKey": {
@@ -26439,6 +26475,121 @@
           "streetAddress",
           "city"
         ],
+        "type": "object"
+      },
+      "LocationSearchRequest": {
+        "properties": {
+          "addressContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "commonPlaceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nearLatitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "nearLongitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "placeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "radiusMeters": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streetNumberFrom": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "streetNumberTo": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "zip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "LockHolderResponse": {
@@ -35173,6 +35324,12 @@
           "description": {
             "type": "string"
           },
+          "heldOnlyBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "module": {
             "type": "string"
           },
@@ -35210,7 +35367,8 @@
           "scopable",
           "scopes",
           "requires",
-          "restrictedAccess"
+          "restrictedAccess",
+          "heldOnlyBy"
         ],
         "type": "object"
       },
@@ -59009,6 +59167,38 @@
         ]
       }
     },
+    "/api/v1/arrests/{id}/sending": {
+      "get": {
+        "description": "One entry for each connected system, such as a jail's, that a live rule sends arrests such as this one to: it Goes (and goes again when it changes), Waits for what needs lists, or is HeldBack for reasons. Empty when no rule is for it: nothing is connected, or the person was not taken to a jail. It states the rules, never what became of this arrest: whether it was sent, waits or failed is not told here. courtOrdersLeftOut is true, on every arrest, for a reader to whom an order can hold one back without this saying so. stopped: nothing goes to that system now, whatever the record.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestSendingDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Where the agency's live rules send the arrest, and what stands in the way",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
     "/api/v1/arrests/{id}/stop-contact": {
       "post": {
         "description": "Needs fieldcontact.write and arrest.read. Makes the stop with the record's person as its driver, its place and time, the arresting officer as its reporting officer, links it, records the stop data and submits it when nothing is missing; otherwise it stays a draft and missing says why. The driver's race or ethnicity is never taken from the record: ask for it. The stop takes the record's restrictions. Refused in an agency whose state has no stop data recorded. With stopNumber it links that stop instead, by whoever may link it (POST /field-contacts/{id}/links). Either is refused when a stop is already recorded for the record (stop-contact-exists).",
@@ -74529,7 +74719,7 @@
     },
     "/api/v1/interfaces/connections/{id}/would-send": {
       "get": {
-        "description": "Needs interface.configure. Sends nothing and writes nothing. For up to 31 days of the agency's calendar: how many records the message (messageType: arrest-for-booking) would have carried, how many would have been held back and why, and how many it is not for. trigger is Recorded (the default: an arrest with a charge, bound for the jail) or Approved (once approved as well); facilityId narrows it to one booking facility. records lists at most 200, and only those the caller may see; notListed counts the rest. courtOrdersLeftOut says that some or all court orders are not taken into account, because the caller does not both carry orders out and read the register: what would really go may be less. 422 interface.release.not-sent when the connection does not send that message.",
+        "description": "Needs interface.configure. Sends nothing and writes nothing. For up to 31 days of the agency's calendar: how many records the message (messageType: arrest-for-booking) would have carried, how many would have been held back and why, and how many it is not for. trigger is Recorded (the default: an arrest with a charge, bound for the jail) or Approved (once approved as well); facilityId narrows it to one booking facility. records lists at most 200, and only those the caller may see; notListed counts the rest. courtOrdersLeftOut says that some or all court orders are not taken into account, because the caller does not both carry orders out and read the register: what would really go may be less. An arrest that carries a court's mark is then in no count at all, whether it would go or not. 422 interface.release.not-sent when the connection does not send that message.",
         "parameters": [
           {
             "in": "path",
@@ -75165,7 +75355,7 @@
     },
     "/api/v1/locations": {
       "get": {
-        "description": "Every filter is optional and ignores case: addressContains matches the street, \"number street\" or the common place name, city and commonPlaceName are contains, zip is starts-with. pageSize defaults to 50; over 200 is a 400.",
+        "description": "Every filter is optional and ignores case: addressContains matches the street (either street of an intersection, or both, \"15th St & K Ave\"), \"number street\" or any of the place's names, city and commonPlaceName are contains, zip is starts-with. pageSize defaults to 50; over 200 is a 400.",
         "parameters": [
           {
             "in": "query",
@@ -75358,7 +75548,7 @@
                     "type": "null"
                   },
                   {
-                    "$ref": "#/components/schemas/LocationListParameters"
+                    "$ref": "#/components/schemas/LocationSearchRequest"
                   }
                 ]
               }
@@ -75406,7 +75596,7 @@
     },
     "/api/v1/locations/search": {
       "post": {
-        "description": "The same filters, limits and answer as GET /locations. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "description": "The filters, limits and answer of GET /locations, and more filters, which only this takes. kind is a kind of location. streetNumberFrom and streetNumberTo are a range of street numbers, both included, on the street in addressContains, which then matches the street alone; a street number counts by the digits it begins with, so \"1234-1240\" is 1234, \"91-1030\" is 91 and \"N54W16164\" is in no range. crossStreetContains finds the intersections with that street. placeName matches any of a place's names. nearLatitude, nearLongitude and radiusMeters (10 to 5000), given together, find the locations with a point that near, nearest first unless sort says otherwise. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -75416,7 +75606,7 @@
                     "type": "null"
                   },
                   {
-                    "$ref": "#/components/schemas/LocationListParameters"
+                    "$ref": "#/components/schemas/LocationSearchRequest"
                   }
                 ]
               }
@@ -85310,7 +85500,7 @@
     },
     "/api/v1/roles/{role}/accept-defaults": {
       "post": {
-        "description": "permissions names some of the role's pending (GET /roles); each is given at the default's scope, beside what the role holds, and the others stay pending. You may accept one you hold at least at that scope. One you don't hold you may accept too, as the recommended default's own grant, which the change's audit row then says, unless it is restricted access, of the Administration or Audit module, or for a role you hold. In no case may it switch on a permission that the role keeps without what it needs and you don't hold (403, forbidden, naming each and why). One that is not pending, or that needs a permission the role neither holds nor accepts with it, is refused (422, refused), and so is one that adds to a conflict the agency enforces, which canAccept does not look at. Restricted access, or a permission of a module limited to units, needs confirmRestrictedAccess: true (422, confirmation-required). 404 for a key the agency does not have; 422, role-retired, for a retired role. Answers the role's new version.",
+        "description": "permissions names some of the role's pending (GET /roles); each is given at the default's scope, beside what the role holds, and the others stay pending. You may accept one you hold at least at that scope. One you don't hold you may accept too, as the recommended default's own grant, which the change's audit row then says, unless it is restricted access, of the Administration or Audit module, or for a role you hold. In no case may it switch on a permission that the role keeps without what it needs and you don't hold (403, forbidden, naming each and why). One that is not pending, or that needs a permission the role neither holds nor accepts with it, is refused (422, refused). One that adds to a conflict the agency enforces, which canAccept does not look at, is refused too (403, separation-of-duties, naming the rule). Restricted access, or a permission of a module limited to units, needs confirmRestrictedAccess: true (422, confirmation-required). 404 for a key the agency does not have; 422, role-retired, for a retired role. Answers the role's new version.",
         "parameters": [
           {
             "in": "path",
@@ -85392,7 +85582,7 @@
     },
     "/api/v1/roles/{role}/reinstate": {
       "post": {
-        "description": "The role grants again what it kept. When anyone holds it, that is a grant to them: you must hold everything it grants, at a scope at least as wide (403, forbidden), and restricted access, or a permission of a module limited to units, needs confirmRestrictedAccess: true (422, confirmation-required). Refused when it would add to a conflict the agency enforces (422), and for a role that is not retired (422, refused). Answers the role's new version. 404 for a key the agency does not have.",
+        "description": "The role grants again what it kept. When anyone holds it, that is a grant to them: you must hold everything it grants, at a scope at least as wide (403, forbidden), and restricted access, or a permission of a module limited to units, needs confirmRestrictedAccess: true (422, confirmation-required). Refused when it would add to a conflict the agency enforces (403, separation-of-duties, naming the rule), and for a role that is not retired (422, refused). Answers the role's new version. 404 for a key the agency does not have.",
         "parameters": [
           {
             "in": "path",

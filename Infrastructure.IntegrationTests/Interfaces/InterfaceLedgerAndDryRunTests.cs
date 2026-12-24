@@ -314,12 +314,14 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         Assert.Equal((0, told ? 1 : 0), (answer.Sent, answer.Withheld));
         Assert.Equal(told ? 1 : 0, (await LedgerPageAsync()).TotalCount);
 
-        // The arrest says itself that it is so marked, so who may see it is told also when they may not read the register: never that it would go.
+        // Who may not read the register is told of no named record that an order held it back (the owner's ruling), though this one says itself that it is so
+        // marked: it is left out, and never said to go.
         AsInterfaceAdmin(without: Permissions.RestrictedNondisclosure);
         ActAs(UserB, AgencyA);
         var unread = await AskAsync(connection);
-        Assert.Equal((0, told ? 1 : 0), (unread.Sent, unread.Withheld));
-        Assert.Equal(told ? [InterfaceWithheldReason.UnderNondisclosure] : [], unread.Reasons.Select(r => r.Reason));
+        Assert.Equal((0, 0, 0, 0, true), (unread.Sent, unread.Withheld, unread.NotMatched, unread.NotListed, unread.CourtOrdersLeftOut));
+        Assert.Empty(unread.Records);
+        Assert.Empty(unread.Reasons);
 
         AsCustodian();
         var all = await AskAsync(connection);

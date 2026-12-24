@@ -110,7 +110,8 @@ public sealed class GetSuggestionCountsHandler(IApplicationDbContext db, ITenant
     }
 }
 
-public sealed class GetSuggestionHandler(IApplicationDbContext db, ISender sender, IUserLookupService users, TimeProvider? time = null)
+public sealed class GetSuggestionHandler(
+    IApplicationDbContext db, ISender sender, IUserLookupService users, ICurrentUserContext user, TimeProvider? time = null)
     : IRequestHandler<GetSuggestionQuery, SuggestionDto?>
 {
     /// <summary>The most places shown: enough to choose from, few enough to read.</summary>
@@ -159,7 +160,8 @@ public sealed class GetSuggestionHandler(IApplicationDbContext db, ISender sende
         string? address = null;
         if (incident.LocationId is { } locationId
             && await db.LocationReadModels.AsNoTracking().WhereVisibleTo(db.Access).FirstOrDefaultAsync(l => l.Id == locationId, cancellationToken) is { } location)
-            address = LocationAddressFormatter.ShortAddress((await LocationAddressFormatter.ToDtosAsync(db, incident.JurisdictionId, [location], cancellationToken))[0]);
+            address = LocationAddressFormatter.ShortAddress((await LocationAddressFormatter.ToDtosAsync(
+                db, user, incident.JurisdictionId, [location], cancellationToken))[0]);
         return new SuggestedReportDto(
             incident.Id, incident.RecordNumber, incident.IncidentNum, incident.Status.ToString(), incident.ReviewStatus, incident.ContentVersion,
             incident.CFSNum, incident.ReportedOnUtc, incident.LocationId, address);

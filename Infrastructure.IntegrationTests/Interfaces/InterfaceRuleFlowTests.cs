@@ -46,6 +46,38 @@ public sealed class InterfaceRuleFlowTests : InterfaceDeliveryHarness
     }
 
     [Fact]
+    public async Task A_rule_is_told_what_it_cannot_have_sent_as_the_decision_has_it()
+    {
+        // Texas, a jail: no answer of its table lets any of these go there, and an arrest goes before its approval.
+        Assert.Equal(
+            [InterfaceWithheldReason.HeldForCourtOrder, InterfaceWithheldReason.SealedByOrder, InterfaceWithheldReason.AboutAChild, InterfaceWithheldReason.AgeNotKnown,
+                InterfaceWithheldReason.RestrictedByAgency, InterfaceWithheldReason.UnderNondisclosure],
+            await NeverSentAsync(SendingJail));
+        // A system of the agency's own that keeps children's records apart is sent them, and an arrest under nondisclosure.
+        Assert.Equal([InterfaceWithheldReason.HeldForCourtOrder, InterfaceWithheldReason.SealedByOrder, InterfaceWithheldReason.AgeNotKnown, InterfaceWithheldReason.RestrictedByAgency],
+            await NeverSentAsync(SendingApart));
+
+        async Task<IEnumerable<InterfaceWithheldReason>> NeverSentAsync(string connectorKey)
+        {
+            var connection = await ConnectionAsync(connectorKey: connectorKey);
+            var never = Assert.Single((await Send(new GetInterfaceRulesQuery(connection.Id))).MessageTypes).NeverSent;
+            Assert.All(never, n => Assert.Equal(InterfaceKindLabels.Of(n.Reason), n.Label));
+            return never.Select(n => n.Reason);
+        }
+    }
+
+    [Fact]
+    public async Task Where_no_arrest_report_is_approved_the_trigger_says_when_the_message_goes()
+    {
+        var connection = await ConnectionAsync(connectorKey: SendingJail);
+        async Task<string?[]> NotesAsync() => Assert.Single((await Send(new GetInterfaceRulesQuery(connection.Id))).MessageTypes).Triggers.Select(t => t.Note).ToArray();
+
+        Assert.Equal([null, "This agency does not review arrest reports, so the message goes when the arrest is opened."], await NotesAsync());
+        await SetSettingAsync(ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Arrest);
+        Assert.Equal([null, null], await NotesAsync());
+    }
+
+    [Fact]
     public async Task A_draft_sends_nothing_and_goes_live_and_the_version_before_it_ends()
     {
         var jail = await JailAsync();

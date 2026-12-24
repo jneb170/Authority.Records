@@ -23,6 +23,10 @@ using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
+using Modules.Records.Application.Locations.Queries.SearchLocations;
 using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Mugshots.Queries.GetMugshotsByOwner;
@@ -112,6 +116,15 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         return (victim, incidentId, await PseudonymAsync(await VictimOnAsync(incidentId, victim)));
     }
 
+    /// <summary>The person's home, a place named for them.</summary>
+    private async Task HomeOfAsync(Guid nameId, string surname, string street)
+    {
+        var number = await Send(new CreateLocationCommand(street, "Plano", "9", Kind: LocationKinds.Address, PlaceNames: [$"{surname} residence"]));
+        await using var db = CreateDb();
+        var home = await db.Locations.Where(l => l.RecordNumber == number).Select(l => l.Id).SingleAsync();
+        await db.Names.Where(n => n.Id == nameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.PrimaryLocationId, home));
+    }
+
     private async Task<long> NumberAsync(Guid nameId)
     {
         await using var db = CreateDb();
@@ -168,11 +181,12 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
     private static bool Names(AuditLogEntryDto row, params Guid[] ids) =>
         ids.Any(id => row.AggregateId == id || row.Payload.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The requests whose row is filed under the first name they found.</summary>
+    /// <summary>The requests whose row is filed under the first record they found.</summary>
     private static readonly string[] Finds =
     [
         nameof(GetNamesPageQuery), nameof(SearchNamesQuery), nameof(SearchAllQuery), nameof(ExportNameListCommand),
         nameof(GetNameDuplicateCandidatesQuery), nameof(SearchFieldContactsQuery), nameof(CreateNameCommand),
+        nameof(GetLocationsPageQuery), nameof(SearchLocationsQuery), nameof(ExportLocationListCommand),
     ];
 
     /// <summary>The row as a holder reads it, but for what it says and the request it was written in.</summary>
@@ -288,6 +302,8 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         await Assert.ThrowsAsync<DomainException>(() => Send(new UnclearAttachmentOfProtectedNamesCommand(victims[3], "Cleared by mistake")));
         var bystanders = await WorkOnAsync(bystander, "Bystanderson", "Lee");
         await CreateNameAsync("Afterward", "Ann", Adult);
+        await HomeOfAsync(victim, Surname, "Harborview Ln");
+        await HomeOfAsync(bystander, "Bystanderson", "Lakeside Dr");
         // One search that returned both, whichever it lists first; and those of a user who may not see the victim, whose searches
         // return the bystander alone, whose attempts at the victim's file are refused, and who is stopped at a likely duplicate.
         await Send(new GetNamesPageQuery(new NameSearchCriteria(DateOfBirthFrom: Adult, DateOfBirthTo: Adult)));
@@ -299,6 +315,9 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
             await Send(new SearchNamesQuery(NameContains: surname));
             await Send(new SearchAllQuery(surname));
             await Send(new SearchFieldContactsQuery(Name: surname));
+            await Send(new GetLocationsPageQuery(PlaceName: surname));
+            await Send(new SearchLocationsQuery(CommonPlaceName: surname));
+            await Send(new ExportLocationListCommand(new GetLocationsPageQuery(PlaceName: surname)));
         }
         await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new GetAttachmentQuery(victims[3])));
         await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new DownloadAttachmentCommand(victims[3])));
@@ -375,6 +394,61 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         var shown = await RowsAsync();
         Assert.All(searches, r => AssertDetailsWithheld(r, shown[r.Id]));
         await AssertNotFoundByWhatTheySayAsync(searches);
+    }
+
+    [Fact]
+    public async Task A_location_search_says_nothing_of_what_was_typed_whatever_it_found()
+    {
+        // The victim's home is named for her, so what a holder typed to find it is not kept in words, and a non-holder's search
+        // for it finds nothing. Either, beside the rows of a search for anyone else's place, would say who is protected.
+        await HomeOfAsync((await VictimAsync()).NameId, Surname, "Harborview Ln");
+        await HomeOfAsync(await CreateNameAsync("Bystanderson", "Lee", Adult), "Bystanderson", "Lakeside Dr");
+        ActAs(UserA, AgencyA);
+        foreach (var permissions in new[] { Holder, NonHolder })
+        {
+            ActWith(permissions);
+            foreach (var place in new[] { Surname, "Bystanderson" })
+            {
+                // Sorted another way the second time: the same list again within minutes is not recorded again.
+                await Send(new GetLocationsPageQuery(PlaceName: place, SortDescending: permissions == Holder));
+                await Send(new SearchLocationsQuery(AddressContains: place));
+                await Send(new ExportLocationListCommand(new GetLocationsPageQuery(CommonPlaceName: place)));
+            }
+        }
+
+        string[] lookups = [nameof(GetLocationsPageQuery), nameof(SearchLocationsQuery), nameof(ExportLocationListCommand)];
+        var searches = (await InFullAsync()).Values
+            .Where(r => lookups.Contains(r.EventType) || r.Payload.Contains("\"OutputType\":\"LocationList\"")).ToList();
+        Assert.Equal(16, searches.Count); // each export has its output's row as well
+        // As stored, they do differ: what the holder typed for the victim's is not in them.
+        Assert.Equal((3, 6), (searches.Count(r => Says(r, Surname)), searches.Count(r => Says(r, "Bystanderson"))));
+
+        AsCommand();
+        var shown = await RowsAsync();
+        Assert.All(searches, r => AssertDetailsWithheld(r, shown[r.Id]));
+        await AssertNotFoundByWhatTheySayAsync(searches);
+
+        static bool Says(AuditLogEntryDto row, string text) => (row.Message + row.Payload).Contains(text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task The_view_of_a_place_reads_the_same_whether_or_not_it_named_a_protected_person()
+    {
+        // A place's row is withheld from nobody, so it may not say that the place holds a name its reader may not know.
+        await HomeOfAsync((await VictimAsync()).NameId, Surname, "Harborview Ln");
+        await HomeOfAsync(await CreateNameAsync("Bystanderson", "Lee", Adult), "Bystanderson", "Lakeside Dr");
+        ActAs(UserA, AgencyA);
+        ActWith(Holder);
+        long[] numbers;
+        await using (var db = CreateDb())
+            numbers = await db.Locations.Where(l => l.StreetAddress == "Harborview Ln" || l.StreetAddress == "Lakeside Dr").Select(l => l.RecordNumber).ToArrayAsync();
+        foreach (var number in numbers)
+            await Send(new GetLocationByRecordNumberQuery(number));
+
+        AsCommand();
+        var views = (await RowsAsync()).Values.Where(r => r.EventType == nameof(GetLocationByRecordNumberQuery)).Select(r => r.Message).ToList();
+        Assert.Equal(numbers.Select(n => $"Viewed location {n} (GetLocationByRecordNumber).").Order(), views.Order());
+        Assert.DoesNotContain((await RowsAsync(Search(text: "1 more"))).Values, r => r.EventType == nameof(GetLocationByRecordNumberQuery));
     }
 
     [Fact]

@@ -67,7 +67,7 @@ public sealed class GetRecordRelationshipsHandler(
 
             AddGroup(groups, "Location", location is null
                 ? []
-                : [CreateLocationItem(location, "Incident location")]);
+                : [await LocationItemAsync(location, "Incident location", cancellationToken)]);
         }
 
         var arrests = await dbContext.IncidentArrestLinkReadModels
@@ -187,7 +187,7 @@ public sealed class GetRecordRelationshipsHandler(
 
             AddGroup(groups, "Location", location is null
                 ? []
-                : [CreateLocationItem(location, "Arrest location")]);
+                : [await LocationItemAsync(location, "Arrest location", cancellationToken)]);
         }
 
         var suspectName = arrest.NameId.HasValue
@@ -241,7 +241,7 @@ public sealed class GetRecordRelationshipsHandler(
 
             AddGroup(groups, "Location", location is null
                 ? []
-                : [CreateLocationItem(location, "Citation location")]);
+                : [await LocationItemAsync(location, "Citation location", cancellationToken)]);
         }
 
         return new RecordRelationshipsDto(
@@ -302,7 +302,7 @@ public sealed class GetRecordRelationshipsHandler(
 
             AddGroup(groups, "Primary Location", primaryLocation is null
                 ? []
-                : [CreateLocationItem(primaryLocation, "Primary location")]);
+                : [await LocationItemAsync(primaryLocation, "Primary location", cancellationToken)]);
         }
 
         if (name.SecondaryLocationId.HasValue)
@@ -316,7 +316,7 @@ public sealed class GetRecordRelationshipsHandler(
 
             AddGroup(groups, "Secondary Location", secondaryLocation is null
                 ? []
-                : [CreateLocationItem(secondaryLocation, "Secondary location")]);
+                : [await LocationItemAsync(secondaryLocation, "Secondary location", cancellationToken)]);
         }
 
         return new RecordRelationshipsDto(
@@ -397,7 +397,7 @@ public sealed class GetRecordRelationshipsHandler(
             .ToList());
 
         return new RecordRelationshipsDto(
-            CreateSource(location),
+            CreateSource(location, await WordsAsync(location, cancellationToken)),
             groups);
     }
 
@@ -456,12 +456,12 @@ public sealed class GetRecordRelationshipsHandler(
             name.NameType,
             RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Name, name.RecordNumber));
 
-    private static RecordRelationshipSourceDto CreateSource(LocationReadModel location) =>
+    private static RecordRelationshipSourceDto CreateSource(LocationReadModel location, PlaceWords words) =>
         new(
             RecordRelationshipRecordTypes.Location,
             location.RecordNumber,
-            BuildLocationTitle(location),
-            BuildLocationSubtitle(location),
+            BuildLocationTitle(location, words),
+            BuildLocationSubtitle(location, words),
             RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Location, location.RecordNumber));
 
     /// <summary>
@@ -515,14 +515,22 @@ public sealed class GetRecordRelationshipsHandler(
             RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Name, name.RecordNumber),
             relationshipLabel);
 
-    private static RecordRelationshipItemDto CreateLocationItem(LocationReadModel location, string relationshipLabel) =>
-        new(
+    private async Task<RecordRelationshipItemDto> LocationItemAsync(
+        LocationReadModel location, string relationshipLabel, CancellationToken cancellationToken)
+    {
+        var words = await WordsAsync(location, cancellationToken);
+        return new(
             RecordRelationshipRecordTypes.Location,
             location.RecordNumber,
-            BuildLocationTitle(location),
-            BuildLocationSubtitle(location),
+            BuildLocationTitle(location, words),
+            BuildLocationSubtitle(location, words),
             RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Location, location.RecordNumber),
             relationshipLabel);
+    }
+
+    /// <summary>What this caller is shown of the place's words: not a protected person's name (roadmap 1.12).</summary>
+    private Task<PlaceWords> WordsAsync(LocationReadModel location, CancellationToken cancellationToken) =>
+        ScreenPseudonyms.ForPlacesAsync(dbContext, currentUser, [location], cancellationToken);
 
     private static string BuildIncidentTitle(IncidentReadModel incident) =>
         string.IsNullOrWhiteSpace(incident.IncidentNum)
@@ -560,30 +568,30 @@ public sealed class GetRecordRelationshipsHandler(
         return name.LastOrBusinessName;
     }
 
-    private static string BuildLocationTitle(LocationReadModel location) =>
-        !string.IsNullOrWhiteSpace(location.CommonPlaceName)
-            ? location.CommonPlaceName
-            : LocationAddressText.PlaceLabel(location) is { } place
+    private static string BuildLocationTitle(LocationReadModel location, PlaceWords words) =>
+        words.FirstName(location.Id, location.CommonPlaceName) is { } name && !string.IsNullOrWhiteSpace(name)
+            ? name
+            : LocationAddressText.PlaceLabel(location, words) is { } place
                 ? place
-                : !string.IsNullOrWhiteSpace(location.Address)
-                    ? location.Address
-                    : $"{location.StreetAddress}, {location.City}";
+                : AddressOf(location, words);
 
-    private static string? BuildLocationSubtitle(LocationReadModel location)
+    private static string AddressOf(LocationReadModel location, PlaceWords words) =>
+        words.Address(location.Id, location.Address) is { } address && !string.IsNullOrWhiteSpace(address)
+            ? address
+            : $"{location.StreetAddress}, {location.City}";
+
+    private static string? BuildLocationSubtitle(LocationReadModel location, PlaceWords words)
     {
         // A place that is not a street address (roadmap 1.12): what the title leaves out of its name, description, streets and address.
         if (location.Kind != LocationKinds.Address)
         {
-            var title = BuildLocationTitle(location);
-            var rest = new[] { LocationAddressText.PlaceLabel(location), LocationAddressText.PlaceDetail(location) }.Where(t => t is not null && t != title);
+            var title = BuildLocationTitle(location, words);
+            var rest = new[] { LocationAddressText.PlaceLabel(location, words), LocationAddressText.PlaceDetail(location, words) }.Where(t => t is not null && t != title);
             return NullIfWhiteSpace(string.Join(", ", rest)) ?? NullIfWhiteSpace(location.City);
         }
 
-        var address = !string.IsNullOrWhiteSpace(location.Address)
-            ? location.Address
-            : $"{location.StreetAddress}, {location.City}";
-
-        return NullIfWhiteSpace(address == BuildLocationTitle(location) ? location.City : address);
+        var address = AddressOf(location, words);
+        return NullIfWhiteSpace(address == BuildLocationTitle(location, words) ? location.City : address);
     }
 
     private static string? NullIfWhiteSpace(string? value) =>

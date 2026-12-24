@@ -257,12 +257,11 @@ Surveyed 2026-11-26 across `Modules.Records.Application`, `Shared.Infrastructure
   that letter in capitals ("DAÑO") on neither.
 - **Already lower-case both sides, so unchanged:** the list pages
   (`GetIncidentsPageHandler`, `GetArrestsPageHandler`, `GetCitationsPageHandler`,
-  `GetLocationsPageHandler`) and `Names/Queries/SearchNames/NameSearchCriteria.cs`.
+  `GetLocationsPageHandler`), `SearchLocationsHandler` (since 1.12 PR 4a, through the list's filters) and `Names/Queries/SearchNames/NameSearchCriteria.cs`.
 - **Compare against stored upper-case keys, so unchanged:** name matching
   (`NameMatchKeyReadModel`, `NameNickname`, `MatchNormalizer`) and every Identity lookup
   (`NormalizedEmail`, `NormalizedUserName`, the role's `NormalizedName`).
-- **Use `string.Contains` with no normalisation:** `SearchIncidentsHandler.cs:38-41`,
-  `SearchLocationsHandler.cs:32-46`, `Cases/Queries/GetCases/GetCasesQuery.cs:82`,
+- **Use `string.Contains` with no normalisation:** `SearchIncidentsHandler.cs:38-41`, `Cases/Queries/GetCases/GetCasesQuery.cs:82`,
   `Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs:132-136`. EF translates `Contains`
   to `instr` on SQLite, which is case-sensitive **[unverified]**, so these are believed
   to be case-sensitive on both databases. PR 3 checks one of them on both before deciding they

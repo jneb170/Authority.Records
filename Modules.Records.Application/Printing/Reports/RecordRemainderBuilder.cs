@@ -315,7 +315,7 @@ internal sealed class RecordRemainderBuilder(
             return;
         }
         var name = await sender.Send(new GetNameByIdQuery(nameId), cancellationToken);
-        var profile = await sender.Send(new GetNameProfileQuery(nameId), cancellationToken);
+        var profile = await sender.Send(new GetNameProfileQuery(nameId) { AsRecorded = true }, cancellationToken);
         if (name is null || profile is null)
         {
             _notIncluded.Add("The name's profile" + NotAvailable);

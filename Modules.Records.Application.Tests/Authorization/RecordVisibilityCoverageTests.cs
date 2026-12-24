@@ -619,6 +619,40 @@ public sealed class RecordVisibilityCoverageTests
         Assert.True(stale.Count == 0, "Lower or remove these entries: " + string.Join(", ", stale));
     }
 
+    /// <summary>
+    /// What a place's names hold compared with a text: the first name's column, the keys of all of them, or the text of one in a statement
+    /// that reads <c>LocationPlaceNames</c>.
+    /// </summary>
+    private static readonly Regex PlaceNameTest = new(
+        @"(?:\bCommonPlaceName|\.\s*NameKey|\bLocationPlaceNames\b[^;]*?\.\s*Name)\s*!?\s*(?:\.\s*(?:ToLower|ToUpper|Contains|StartsWith|EndsWith|Equals)\w*\s*\(|==\s*(?!null\b))"
+        + @"|\b(?:Like|Contains|Equals)\s*\(\s*\w+\s*\.\s*(?:CommonPlaceName|NameKey)\b(?!\s*\()", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Roadmap 1.12 PR 4: a protected person's home that is named for them would answer who lives there to a caller who typed their name,
+    /// so a search by a place's name passes its test through <c>PlaceNameScreen</c>. The two files below are the only ones that make such
+    /// a test, and hand none on without the screen; every search of locations takes its tests from them.
+    /// </summary>
+    [Fact]
+    public void A_places_names_are_searched_only_through_the_screen_for_protected_people()
+    {
+        var found = Sources().Where(s => PlaceNameTest.IsMatch(s.Code)).ToList();
+        Assert.Equal(["Locations/Queries/LocationFilters.cs", "Search/Sources/LocationSearchSource.cs"], found.Select(s => s.Path).Order(StringComparer.Ordinal));
+        Assert.All(found, s => Assert.Matches(@"\.ByFirstName\s*\(", s.Code));
+        // The rows of the names are read through the screen too, never from their table.
+        Assert.All(found, s => Assert.Matches(@"\.Names\(db\)", s.Code));
+        Assert.All(found, s => Assert.DoesNotContain("LocationPlaceNames", s.Code));
+
+        Assert.Matches(PlaceNameTest, "l => l.CommonPlaceName != null && l.CommonPlaceName.ToLower().Contains(text)");
+        Assert.Matches(PlaceNameTest, "l => l.CommonPlaceName == typed");
+        Assert.Matches(PlaceNameTest, "n => EF.Functions.Like(n.NameKey, pattern, SearchText.Escape)");
+        Assert.Matches(PlaceNameTest, "n => n.NameKey != null && n.NameKey.Contains(key)");
+        Assert.Matches(PlaceNameTest, "n => n.NameKey == key");
+        Assert.Matches(PlaceNameTest, "n => keys.Contains(n.NameKey)");
+        Assert.Matches(PlaceNameTest, "db.LocationPlaceNames.Where(n => n.Name.ToLower().Contains(text));");
+        Assert.DoesNotMatch(PlaceNameTest, "l => l.CommonPlaceName != null");
+        Assert.DoesNotMatch(PlaceNameTest, "db.LocationPlaceNames.Where(n => ids.Contains(n.LocationId)).Select(n => new { n.LocationId, n.Name, n.NameKey });");
+    }
+
     [Fact]
     public void The_scan_finds_an_unfiltered_read_and_passes_a_filtered_one()
     {

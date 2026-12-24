@@ -94,13 +94,17 @@ public sealed class SearchAllHandler(
         var sources = SearchSources.For(term)
             .Where(s => s.IsReadable(access) && (request.Kind is null || request.Kind == s.Kind))
             .ToList();
-        // The pseudonym rule is decided once, and only when a name group runs (D12): a name group that ran without it would
-        // list no name.
-        var names = sources.Any(s => s is NameSearchSource)
+        // The pseudonym rule is decided once, and only when a group runs that finds a record by a name (D12): one that ran
+        // without it would find none by it.
+        var findsPlaces = sources.Any(s => s is LocationSearchSource) && !term.IsRecordNumberOnly;
+        var names = findsPlaces || sources.Any(s => s is NameSearchSource)
             ? await ScreenPseudonyms.ForNameSearchAsync(db, user, cancellationToken, settings)
             : NameSearchScreen.NoName;
+        var placeNames = findsPlaces
+            ? await ScreenPseudonyms.ForPlaceNameSearchAsync(db, names, cancellationToken)
+            : PlaceNameScreen.NoPlaceName;
         // The type as stored, whatever its letter case (the validator refused one that is no type).
-        var context = new SearchContext(db, access, jurisdictionId, term, settings, today, names,
+        var context = new SearchContext(db, user, access, jurisdictionId, term, settings, today, names, placeNames,
             OrganizationTypes.Find(request.OrganizationType), request.OrganizationTypeNotRecorded,
             sources.Any(s => s is NameSearchSource)
                 ? await ClosedNameDetails.IdsAsync(db, jurisdictionId, nameIds: null, cancellationToken)

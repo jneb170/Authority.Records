@@ -25,6 +25,7 @@ public sealed class CreateLocationHandler : IRequestHandler<CreateLocationComman
                 _dbContext, _tenantProvider.GetAgencyId(), content, coordinatesOnly: false, cancellationToken);
 
         var location = new LocationFactory().Create(jurisdictionId, content);
+        await LocationMatchKeyBuilder.SetAsync(_dbContext, location, cancellationToken);
 
         _dbContext.Locations.Add(location);
         await _dbContext.SaveChangesAsync(cancellationToken);

@@ -232,6 +232,12 @@ internal sealed class NameSearchScreen
     /// <summary>True when no name may be listed (the caller works in no agency).</summary>
     public bool ListsNoName { get; }
 
+    /// <summary>The names left out for this caller; null when none is.</summary>
+    internal ProtectedNames? LeftOut => _leftOut;
+
+    /// <summary>For a holder of <see cref="Permissions.RecordsPseudonym"/>: every protected name; null for anyone else.</summary>
+    internal ProtectedNames? ShownToHolder => _shownToHolder;
+
     /// <summary><paramref name="names"/> as this caller may find them: by record id, whatever reading would match.</summary>
     public IQueryable<NameReadModel> Findable(IQueryable<NameReadModel> names)
     {

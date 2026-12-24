@@ -28,6 +28,8 @@ import {
   type ArrestReview,
   type ArrestReviewStep,
 } from './api';
+import { joined, sentByApproval } from './arrestDestinations';
+import { SentOnApproval, useArrestSending } from './ArrestSending';
 import styles from './ArrestReview.module.css';
 
 /**
@@ -109,6 +111,8 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
     ...arrestReviewQuery(arrest.id),
     enabled: unlessDeleted(queryClient, arrest.id),
   });
+  // What an approval sends to another system (roadmap 1G.0 PR 14). A failure to read it is told on its own card.
+  const { data: sendingRules } = useArrestSending(arrest.id);
   // The decision being asked about, with the submission it was asked on, so the server says what happened meanwhile
   // (`arrest.review.not-pending`, `arrest.review.stale`) rather than that an id is missing.
   const [asking, setAsking] = useState<{ step: 'approve' | 'approveNow' | 'return'; reviewId: string | null }>();
@@ -125,6 +129,7 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
   if (!showsArrestReview(review)) return null;
 
   const steps = arrestReviewSteps(review, held);
+  const approvalSendsTo = sentByApproval(sendingRules);
   const why = arrestWithheldReason(
     review,
     hasPermission(user, Permissions.arrestApprove),
@@ -243,6 +248,8 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
           />
         )}
       </div>
+      {/* For who is about to approve it, or reads that it waits. */}
+      {(review.reviewStatus === 'Pending' || steps.includes('approveNow')) && <SentOnApproval sending={sendingRules} />}
       {steps.length > 0 && (
         <div role="group" aria-label="Arrest review actions" className={styles.actions}>
           {steps.map((step) => (
@@ -334,6 +341,7 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
         {asking?.step === 'approveNow'
           ? 'It is recorded as a self-approval, which your agency allows. A draft arrest opens. It is not finalized.'
           : 'A draft arrest is opened by the approval. It is not finalized: that stays the officer’s step.'}
+        {approvalSendsTo.length > 0 && ` It is then sent to ${joined(approvalSendsTo)}.`}
       </ConfirmDialog>
       {asking?.step === 'return' && (
         <ReturnReviewDialog

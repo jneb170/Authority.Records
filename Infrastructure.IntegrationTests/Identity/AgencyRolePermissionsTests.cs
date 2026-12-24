@@ -8,7 +8,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Domain.Common;
-using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
+using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
@@ -131,19 +131,20 @@ public sealed class AgencyRolePermissionsTests : IDisposable
             Assert.False(roles.IsGranted(AgencyB, Permissions.IncidentRead, r => r == RoleNames.Dispatcher));
         }
 
-        // The Roles page shows it as changed, on its legacy basis; saving it as it stands keeps it so.
+        // The Roles screens show it as changed, on its legacy basis; saving it as it stands keeps it so.
         ActAs(RoleNames.Admin, AgencyA);
         var officer = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Officer);
         Assert.True(officer.IsCustomized);
         Assert.Equal(AgencyRole.LegacyBasis, officer.Basis);
         Assert.Equal("Patrol officer", officer.DisplayName);
         Assert.Contains(new RoleGrantDto(Permissions.IncidentWrite, "agency"), officer.Grants);
-        Assert.Equal(version, await SetOfficer(officer.Permissions, version));
+        Assert.Equal(version, await Send(new SetAgencyRoleGrantsCommand(
+            RoleNames.Officer, [.. officer.Grants.Select(g => new RoleGrantInput(g.Permission, g.Scope))], version, false)));
         await using (var db = CreateDb())
             Assert.True((await db.AgencyRoles.SingleAsync(r => r.RoleName == RoleNames.Officer)).IsLegacy);
 
         // A reset puts it on the new default, recorded as removing what it kept.
-        await Send(new Modules.Records.Application.Roles.Commands.ResetAgencyRole.ResetAgencyRoleCommand(RoleNames.Officer, version));
+        await Send(new Modules.Records.Application.Roles.Commands.ResetAgencyRole.ResetAgencyRoleCommand(RoleNames.Officer, version, true));
         officer = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Officer);
         Assert.False(officer.IsCustomized);
         Assert.Null(officer.Basis);
@@ -175,24 +176,10 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         Assert.True(CurrentUserHas(Permissions.NameWrite));
         Assert.True(CurrentUserHas(Permissions.NameRead));
 
-        // The Roles page cannot store such a role; the refusal names both.
+        // No save stores such a role; the refusal names both.
         ActAs(RoleNames.Admin, AgencyB);
         var refused = await Assert.ThrowsAsync<ValidationException>(() => SetOfficer([Permissions.IncidentWrite, Permissions.NameRead], 0));
         Assert.Contains("incident.write needs incident.read", refused.Message);
-    }
-
-    [Fact]
-    public async Task A_permission_ticked_back_on_the_Roles_page_takes_its_default_scope()
-    {
-        // 1.3 PR 6's review: the Officer's default holds incident.write at own scope; taking it off and putting it back on the
-        // Roles page, which chooses no scope, must not give it agency-wide.
-        ActAs(RoleNames.Admin, AgencyB);
-        var version = await SetOfficer(RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentWrite), expectedVersion: 0);
-        await SetOfficer(RolePermissions.For(RoleNames.Officer), version);
-
-        var officer = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Officer);
-        Assert.Contains(new RoleGrantDto(Permissions.IncidentWrite, "own"), officer.Grants);
-        Assert.False(officer.IsCustomized);
     }
 
     [Fact]
@@ -209,7 +196,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         }
 
         ActAs(RoleNames.Admin, AgencyA);
-        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(RoleSaves.Of(
             RoleNames.Dispatcher, [.. RolePermissions.For(RoleNames.Dispatcher).Where(p => p is Permissions.NameRead), Permissions.NameWrite], 0)));
         Assert.Contains(Permissions.NameWrite, refused.Message);
     }
@@ -238,7 +225,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         Task<long> waiting;
         using (await Modules.Records.Application.Roles.LastAdministratorRule.SerializeAsync(default))
         {
-            waiting = Send(new SetAgencyRolePermissionsCommand(
+            waiting = Send(RoleSaves.Of(
                 RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.AuditRead], dispatcher.Version));
             var during = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
             Assert.DoesNotContain(Permissions.AuditRead, during.Permissions);
@@ -258,7 +245,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
 
         ActAs(RoleNames.Admin, AgencyA);
         var dispatcher = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
-        await Send(new SetAgencyRolePermissionsCommand(
+        await Send(RoleSaves.Of(
             RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.AuditRead], dispatcher.Version));
 
         ActAs(RoleNames.Dispatcher, AgencyA);
@@ -299,17 +286,17 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         ActAs(RoleNames.Admin, AgencyA);
         var admin = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Admin);
         var withoutAudit = admin.Permissions.Where(p => p != Permissions.AuditRead).ToList();
-        var version = await Send(new SetAgencyRolePermissionsCommand(RoleNames.Admin, withoutAudit, admin.Version));
+        var version = await Send(RoleSaves.Of(RoleNames.Admin, withoutAudit, admin.Version));
         Assert.False(CurrentUserHas(Permissions.AuditRead));
 
         // Nor may they give it to another role, or back to their own, a reset to the default included.
         var dispatcher = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
-        var toDispatcher = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+        var toDispatcher = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(RoleSaves.Of(
             RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.AuditRead, Permissions.RecordsExport], dispatcher.Version)));
         Assert.Contains("You don't hold: audit.read.", toDispatcher.Message);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(RoleSaves.Of(
             RoleNames.Admin, [.. withoutAudit, Permissions.AuditRead], version)));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(RoleSaves.Of(
             RoleNames.Admin, RolePermissions.For(RoleNames.Admin).ToList(), version)));
         Assert.False(CurrentUserHas(Permissions.AuditRead));
         ActAs(RoleNames.Dispatcher, AgencyA);
@@ -317,18 +304,18 @@ public sealed class AgencyRolePermissionsTests : IDisposable
 
         // What they hold they may still give, and what a role already has may stay.
         ActAs(RoleNames.Admin, AgencyA);
-        await Send(new SetAgencyRolePermissionsCommand(
+        await Send(RoleSaves.Of(
             RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.RecordsExport], dispatcher.Version));
         var command = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Command);
         Assert.Contains(Permissions.AuditRead, command.Permissions);
-        await Send(new SetAgencyRolePermissionsCommand(
+        await Send(RoleSaves.Of(
             RoleNames.Command, command.Permissions.Where(p => p != Permissions.RecordsExport).ToList(), command.Version));
         Assert.Contains(Permissions.AuditRead, (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Command).Permissions);
 
         // Another agency's administrators are not affected.
         ActAs(RoleNames.Admin, AgencyB);
         var dispatcherB = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
-        await Send(new SetAgencyRolePermissionsCommand(
+        await Send(RoleSaves.Of(
             RoleNames.Dispatcher, [.. dispatcherB.Permissions, Permissions.AuditRead], dispatcherB.Version));
     }
 
@@ -339,7 +326,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         // default, so it cannot put it on a role, its own or another; only the Records role holds it by default.
         ActAs(RoleNames.Admin, AgencyA);
         var supervisor = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Supervisor);
-        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(RoleSaves.Of(
             RoleNames.Supervisor, [.. supervisor.Permissions, Permissions.ProtectionOrderConfidential], supervisor.Version)));
         Assert.Contains(Permissions.ProtectionOrderConfidential, refused.Message);
     }
@@ -351,9 +338,9 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         ActAs(RoleNames.Admin, AgencyA);
         var custodian = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.CustodianOfRecords);
         Assert.Contains(Permissions.RestrictedSealed, custodian.Permissions);
-        var kept = await Assert.ThrowsAsync<ValidationException>(() => Send(new SetAgencyRolePermissionsCommand(
+        var kept = await Assert.ThrowsAsync<ValidationException>(() => Send(RoleSaves.Of(
             RoleNames.CustodianOfRecords, custodian.Permissions.Where(p => p != Permissions.RestrictedSealed).ToList(), custodian.Version)));
-        Assert.Contains("always keeps restricted.sealed, so someone in the agency can always open a sealed record", kept.Message);
+        Assert.Contains("always keeps restricted.sealed, agency-wide, so someone in the agency can always open a sealed record", kept.Message);
 
         // An editor who holds it, and may change roles, still gives it to nobody else (D37 would let them give what they hold). A
         // row written around the command gives another role nothing either.
@@ -374,7 +361,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         foreach (var name in new[] { RoleNames.RecordsSupervisor, RoleNames.Records, RoleNames.Command, RoleNames.Admin })
         {
             var role = roles.Single(r => r.Name == name);
-            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetAgencyRolePermissionsCommand(
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(RoleSaves.Of(
                 name, [.. role.Permissions, Permissions.RestrictedSealed], role.Version)));
             Assert.Contains("Only the Custodian of records role can hold restricted.sealed", refused.Message);
         }
@@ -399,7 +386,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
     {
         ActAs(RoleNames.Admin, AgencyA);
 
-        var ex = await Assert.ThrowsAsync<ValidationException>(() => Send(new SetAgencyRolePermissionsCommand(
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => Send(RoleSaves.Of(
             RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.AdminRoles).ToList(), 0)));
         Assert.Contains("always keeps admin.roles and admin.users", ex.Message);
     }
@@ -413,7 +400,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
     {
         ActAs(RoleNames.Admin, AgencyA);
 
-        await Assert.ThrowsAsync<ValidationException>(() => Send(new SetAgencyRolePermissionsCommand(role, [permission], 0)));
+        await Assert.ThrowsAsync<ValidationException>(() => Send(RoleSaves.Of(role, [permission], 0)));
     }
 
     [Theory]
@@ -577,7 +564,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         Assert.Contains("Dispatcher cannot edit records or see who holds a lock in this agency", ex.Message);
 
         var dispatcher = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
-        await Send(new SetAgencyRolePermissionsCommand(
+        await Send(RoleSaves.Of(
             RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.RecordsWrite], dispatcher.Version));
 
         await Send(setting);
@@ -585,7 +572,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         // A takeover also needs records.read (1.25 PR 15): a role that edits records without it is refused too.
         var supervisor = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Supervisor);
         // records.write and records.delete go with it: a role holds them only with records.read (D34).
-        await Send(new SetAgencyRolePermissionsCommand(
+        await Send(RoleSaves.Of(
             RoleNames.Supervisor,
             supervisor.Permissions.Where(p => p is not (Permissions.RecordsRead or Permissions.RecordsWrite or Permissions.RecordsDelete)).ToList(),
             supervisor.Version));
@@ -594,7 +581,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
     }
 
     private Task<long> SetOfficer(IEnumerable<string> permissions, long expectedVersion)
-        => Send(new SetAgencyRolePermissionsCommand(RoleNames.Officer, permissions.ToList(), expectedVersion));
+        => Send(RoleSaves.Of(RoleNames.Officer, permissions.ToList(), expectedVersion));
 
     private bool CurrentUserHas(string permission)
     {

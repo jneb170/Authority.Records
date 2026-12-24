@@ -36,12 +36,11 @@ public sealed record WouldBeSentRecordDto(
 /// <param name="Records">Those the person asking may see, newest first; at most <see cref="GetWouldBeSentHandler.MaxListed"/>.</param>
 /// <param name="NotListed">How many more were counted: past that many, or not theirs to see.</param>
 /// <param name="CourtOrdersLeftOut">
-/// Some or all court orders are left out of it, because the person asking does not both carry them out and read the register: a record
+/// Some or all court orders are left out of it, because the person asking does not both carry them out and read the register. A record
 /// that only an order in the register holds back is counted as if there were no order, since they can see the record itself and would
-/// find it missing here (one under nondisclosure, only for who does not read the register, and not one marked so, which says it
-/// itself); one that is sealed or held for an order
-/// is in no count of who carries none out. True for such a person whether or not there are any, so that it
-/// tells them nothing.
+/// find it missing here (<see cref="InterfaceReleaseReading.AsToldTo"/>). One that carries a court's mark is in no count
+/// (<see cref="InterfaceReleaseReading.MayBeToldOf"/>): sealed or nondisclosed, for who does not read the register; held for an order, for who does not
+/// both read it and carry orders out. True for such a person whether or not there are any, so that it tells them nothing.
 /// </param>
 public sealed record WouldBeSentDto(
     string MessageType, DateOnly From, DateOnly To, string? ReleaseTable, int Sent, int Withheld, int NotMatched,
@@ -100,7 +99,8 @@ public sealed class GetWouldBeSentHandler(IApplicationDbContext db, ITenantProvi
             throw new DomainException("interface.release.not-sent", "This connection does not send that message.");
 
         List<Guid> ids;
-        // Every arrest of the period, those hidden from the person asking too: they are counted, and never listed.
+        // Every arrest of the period, those hidden from the person asking too: they are counted, and never listed. Those that a court has marked are
+        // taken out below, once the marks are read.
         using (SystemAccess.Begin())
             ids = await InterfaceReleaseReading.ArrestsOf(db, agencyId, settings, request.From, request.To)
                 .OrderByDescending(a => a.ArrestedAt).ThenBy(a => a.Id)
@@ -157,8 +157,8 @@ internal static class InterfaceReleaseReading
 
     /// <summary>
     /// The facts without what only the register says and the person may not learn. Leaving the record out instead would tell them: it
-    /// is in their own list of arrests, so its absence here would name it (3.3, D21). That a record is marked as under an order of
-    /// nondisclosure is no secret of the register's: whoever may see such a record is told so on it (3.3, D15).
+    /// is in their own list of arrests, so its absence here would name it (3.3, D21). A record that carries a court's mark is another matter
+    /// (<see cref="MayBeToldOf"/>, which is asked of what this leaves).
     /// </summary>
     public static InterfaceReleaseFacts AsToldTo(RecordAccess access, InterfaceReleaseFacts facts) => facts with
     {
@@ -166,9 +166,17 @@ internal static class InterfaceReleaseReading
         UnderNondisclosure = facts.UnderNondisclosure && (facts.MarkedNondisclosed || access.CanReadCourtOrders),
     };
 
-    /// <summary>Whether the person may be told, by a count or a number, that the record is there: a mark of a court hides it from their lists too.</summary>
+    /// <summary>
+    /// Whether the person may be told, by a count, a number or a line, what the decision makes of the record. One that carries a court's mark is left out for
+    /// whoever does not read the register, though they may open the record and find the mark on its print and among its restrictions (3.3, D15): no screen tells
+    /// them that a named record was held back for an order (the owner's ruling of 23 December 2026). It is left out whatever the decision is, so one that goes
+    /// all the same, to a system of the agency's own, is too. That it is left out says no more than the mark does. The ledger tells of some such lines
+    /// (<see cref="InterfaceLedgerReading.ShownTo"/>); this is the stricter of the two.
+    /// </summary>
     public static bool MayBeToldOf(RecordAccess access, InterfaceReleaseFacts facts) =>
-        (!facts.HeldForCourtOrder || CarriesOutOrders(access)) && !(facts.Sealed && access.SealedRecordsHidden) && !(facts.MarkedNondisclosed && HidesNondisclosed(access));
+        (!facts.HeldForCourtOrder || !LeavesOutCourtOrders(access))
+        && (!facts.Sealed || (access.CanReadCourtOrders && !access.SealedRecordsHidden))
+        && (!facts.MarkedNondisclosed || (access.CanReadCourtOrders && !HidesNondisclosed(access)));
 
     /// <summary>The agency keeps records marked as under nondisclosure to a permission the person does not hold (3.3, D15).</summary>
     public static bool HidesNondisclosed(RecordAccess access) => (access.HiddenWhateverTheirPart & (int)RecordRestrictions.Nondisclosed) != 0;

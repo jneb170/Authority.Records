@@ -1,11 +1,11 @@
 // Search before create (rms-data-entry: duplicate master records are the most expensive data-quality problem an RMS
 // has). The new-location form asks the index for the street it is about to create, once each time the user leaves
 // the street or city field, never per keystroke. It never blocks the create: two units at one address are separate
-// records. It over-matches rather than misses; a proper server-side check waits for roadmap 1.12
+// records. It over-matches rather than misses; a proper server-side check waits for roadmap 1.12 PR 4b
 // (Documents/specs/web-locations.md).
 //
-// The server matches `addressContains` as a contains on the street name, or on "number street name" as one string
-// (GetLocationsPageHandler). A location may be stored with its direction and type in the street name ("N Maple Ave")
+// The server matches `addressContains` on the street name, and with a number on "number street name" as the street is
+// stored (LocationFilters.Address). A location may be stored with its direction and type in the street name ("N Maple Ave")
 // or as picklist items around a bare name ("Maple"), so the check asks:
 //   - the bare street name in the city, which both ways of storing contain (the street, up to 50 rows);
 //   - with a number, "number name" and "number direction name", which find that number however long the street is.
