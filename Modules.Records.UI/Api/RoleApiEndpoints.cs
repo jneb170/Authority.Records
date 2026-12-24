@@ -105,7 +105,7 @@ public static class RoleApiEndpoints
             .WithDescription("The role grants again what it kept. When anyone holds it, that is a grant to them: you must hold "
                 + "everything it grants, at a scope at least as wide (403, forbidden), and restricted access, or a permission of a "
                 + "module limited to units, needs confirmRestrictedAccess: true (422, confirmation-required). Refused when it would add "
-                + "to a conflict the agency enforces (422), and for a role that is not retired (422, refused). Answers the role's new "
+                + "to a conflict the agency enforces (403, separation-of-duties, naming the rule), and for a role that is not retired (422, refused). Answers the role's new "
                 + "version. 404 for a key the agency does not have.");
 
         roles.MapPut("/{role}/grants", async (string role, SetAgencyRoleGrantsRequest request, ISender sender, CancellationToken ct) =>
@@ -131,8 +131,8 @@ public static class RoleApiEndpoints
                 + "too, as the recommended default's own grant, which the change's audit row then says, unless it is restricted access, of the "
                 + "Administration or Audit module, or for a role you hold. In no case may it switch on a permission that the "
                 + "role keeps without what it needs and you don't hold (403, forbidden, naming each and why). One that is not pending, or "
-                + "that needs a permission the role neither holds nor accepts with it, is refused (422, refused), and so is one that adds "
-                + "to a conflict the agency enforces, which canAccept does not look at. Restricted access, or a permission of a "
+                + "that needs a permission the role neither holds nor accepts with it, is refused (422, refused). One that adds to a "
+                + "conflict the agency enforces, which canAccept does not look at, is refused too (403, separation-of-duties, naming the rule). Restricted access, or a permission of a "
                 + "module limited to units, needs confirmRestrictedAccess: true (422, confirmation-required). 404 for a key the agency "
                 + "does not have; 422, role-retired, for a retired role. Answers the role's new version.");
 

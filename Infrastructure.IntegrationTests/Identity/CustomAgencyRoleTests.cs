@@ -8,7 +8,6 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Roles;
 using Modules.Records.Application.Roles.Commands.ResetAgencyRole;
 using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
-using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
@@ -132,9 +131,9 @@ public sealed class CustomAgencyRoleTests : IDisposable
         Assert.Equal(RolePermissions.For(RoleNames.Officer).Order(StringComparer.Ordinal), listed.Permissions.Order(StringComparer.Ordinal));
 
         var grants = await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new SetAgencyRoleGrantsCommand(
-            RoleNames.Officer, [new RoleGrantInput(Permissions.IncidentRead, "agency")], listed.Version)));
+            RoleNames.Officer, [new RoleGrantInput(Permissions.IncidentRead, "agency")], listed.Version, false)));
         Assert.Equal(RoleNames.Officer, grants.Role);
-        await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new ResetAgencyRoleCommand(RoleNames.Officer, listed.Version)));
+        await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new ResetAgencyRoleCommand(RoleNames.Officer, listed.Version, false)));
     }
 
     [Fact]
@@ -157,11 +156,11 @@ public sealed class CustomAgencyRoleTests : IDisposable
         ActAs(RoleNames.Admin, AgencyA);
         Assert.Equal(RoleNames.Agency, (await Send(new GetAgencyRolesQuery(IncludeRetired: true))).Select(r => r.Name));
         var missing = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetAgencyRoleGrantsCommand(
-            "custom-zzzzzzzzzzzz", [new RoleGrantInput(Permissions.IncidentRead, "agency")], 0)));
+            "custom-zzzzzzzzzzzz", [new RoleGrantInput(Permissions.IncidentRead, "agency")], 0, false)));
         Assert.Equal("Role not found.", missing.Message);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ResetAgencyRoleCommand("custom-zzzzzzzzzzzz", 0)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ResetAgencyRoleCommand("custom-zzzzzzzzzzzz", 0, false)));
         // A key shaped as neither is refused before anything is read.
-        await Assert.ThrowsAsync<ValidationException>(() => Send(new ResetAgencyRoleCommand("Ghost", 0)));
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new ResetAgencyRoleCommand("Ghost", 0, false)));
     }
 
     [Fact]
@@ -174,12 +173,12 @@ public sealed class CustomAgencyRoleTests : IDisposable
         ActAs(RoleNames.Admin, AgencyA);
         var reserve = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == Reserve);
 
-        var version = await Send(new SetAgencyRoleGrantsCommand(Reserve, [new RoleGrantInput(Permissions.IncidentRead, "agency")], reserve.Version));
+        var version = await Send(new SetAgencyRoleGrantsCommand(Reserve, [new RoleGrantInput(Permissions.IncidentRead, "agency")], reserve.Version, false));
         Assert.True(version > reserve.Version);
         Assert.Equal(Permissions.IncidentRead, (await RowAsync(Reserve)).Permissions);
 
         // Reset gives it the default it is based on as that is now, stored as its own list: it does not follow it (R2, R8).
-        await Send(new ResetAgencyRoleCommand(Reserve, version));
+        await Send(new ResetAgencyRoleCommand(Reserve, version, true));
         var row = await RowAsync(Reserve);
         Assert.NotNull(row.Permissions);
         Assert.True(RoleGrants.Held(row).OrderBy(g => g.Key).SequenceEqual(RoleGrants.Defaults(RoleNames.Officer).OrderBy(g => g.Key)));
@@ -188,7 +187,7 @@ public sealed class CustomAgencyRoleTests : IDisposable
         // A role made empty is based on no default: a reset leaves it holding nothing.
         var volunteer = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == "custom-000000000001");
         Assert.Empty(volunteer.DefaultPermissions);
-        await Send(new ResetAgencyRoleCommand("custom-000000000001", volunteer.Version));
+        await Send(new ResetAgencyRoleCommand("custom-000000000001", volunteer.Version, false));
         Assert.Equal(string.Empty, (await RowAsync("custom-000000000001")).Permissions);
     }
 
@@ -200,7 +199,7 @@ public sealed class CustomAgencyRoleTests : IDisposable
 
         await Send(new SetAgencyRoleGrantsCommand(RoleNames.Officer,
             officer.Grants.Where(g => g.Permission != Permissions.CaseWork).Select(g => new RoleGrantInput(g.Permission, g.Scope)).ToList(),
-            officer.Version));
+            officer.Version, false));
 
         var row = await RowAsync(RoleNames.Officer);
         Assert.Equal(string.Join(' ', RoleGrants.StoredDefaults(RoleNames.Officer).Order(StringComparer.Ordinal)), row.DefaultsSeen);
@@ -252,25 +251,6 @@ public sealed class CustomAgencyRoleTests : IDisposable
         var message = (await RoleMessagesAsync()).Last();
         Assert.Contains("It now follows the default.", message);
         Assert.StartsWith("Role Command changed (confirmed as restricted access or limited to units: restricted.sensitive): added restricted.sensitive", message);
-    }
-
-    [Fact]
-    public async Task The_blazor_roles_page_asks_no_confirmation_until_the_react_screen_replaces_it()
-    {
-        await AdminAlsoHoldsAsync(Permissions.RestrictedJuvenile);
-        ActAs(RoleNames.Admin, AgencyA);
-        var officer = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Officer);
-
-        // The page's three saves send no confirmation (null): its save, its "Use the Default", and "Use the Default" followed
-        // by a change. Nothing is checked or recorded as confirmed.
-        var version = await Send(new SetAgencyRolePermissionsCommand(RoleNames.Officer, [.. officer.Permissions, Permissions.RestrictedJuvenile], officer.Version));
-        Assert.Contains(Permissions.RestrictedJuvenile, Roles().For(AgencyA, RoleNames.Officer));
-        version = await Send(new ResetAgencyRoleCommand(RoleNames.Officer, version));
-        Assert.DoesNotContain(Permissions.RestrictedJuvenile, Roles().For(AgencyA, RoleNames.Officer));
-        await Send(new SetAgencyRoleGrantsCommand(RoleNames.Officer,
-            [.. officer.Grants.Select(g => new RoleGrantInput(g.Permission, g.Scope)), new(Permissions.RestrictedJuvenile, "agency")], version));
-        Assert.Contains(Permissions.RestrictedJuvenile, Roles().For(AgencyA, RoleNames.Officer));
-        Assert.All(await RoleMessagesAsync(), m => Assert.DoesNotContain("confirmed", m));
     }
 
     [Fact]

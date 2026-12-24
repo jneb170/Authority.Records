@@ -607,7 +607,6 @@ Modules.Records.Application.Roles.Commands.ResetAgencyRole.ResetAgencyRoleComman
 Modules.Records.Application.Roles.Commands.ResetAgencyRoleAsSuper.ResetAgencyRoleAsSuperCommand	Super	-
 Modules.Records.Application.Roles.Commands.RetireAgencyRole.RetireAgencyRoleCommand	Admin	administration
 Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants.SetAgencyRoleGrantsCommand	Admin	administration
-Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand	Admin	administration
 Modules.Records.Application.Roles.Commands.SetSeparationRule.SetSeparationRuleCommand	Admin	administration
 Modules.Records.Application.Roles.Commands.SetUserRoles.SetUserRolesCommand	Admin	administration
 Modules.Records.Application.Roles.Commands.UpdateAgencyRole.UpdateAgencyRoleCommand	Admin	administration

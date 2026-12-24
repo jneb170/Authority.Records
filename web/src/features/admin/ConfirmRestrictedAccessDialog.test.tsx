@@ -77,6 +77,15 @@ describe('the restricted access question', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
+  it('says why restricted access is kept apart, in the server’s words', async () => {
+    const reason = 'Opens records about children. (Family Code 58.008(b)(2))';
+    const juvenile = { permission: 'restricted.juvenile', area: 'Restricted records', description: 'See juvenile records', reason };
+    await start(vi.fn().mockRejectedValue(refused({ opens: [juvenile, { ...opens[0], reason: null }] })));
+    const [first, second] = within(await screen.findByRole('alertdialog')).getAllByRole('listitem');
+    expect(first).toHaveTextContent(`Restricted records: See juvenile records ${reason}`);
+    expect(second).toHaveTextContent(/^Records release: See release requests$/);
+  });
+
   it.each(['Cancel', 'Escape'])('sends nothing more after %s', async (way) => {
     const send = vi.fn().mockRejectedValue(refused());
     const u = await start(send);

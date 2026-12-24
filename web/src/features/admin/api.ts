@@ -8,6 +8,7 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import { mySettingsQuery } from '../../api/mySettings';
+import { sessionQuery } from '../../auth/session';
 import type { components } from '../../api/schema.gen';
 
 export type OrgUnit = components['schemas']['OrgUnitDto'];
@@ -41,7 +42,14 @@ export const adminKeys = {
   modules: ['admin', 'modules'] as const,
   settings: ['admin', 'settings'] as const,
   roles: ['admin', 'roles'] as const,
+  // Under roles: a change to a role refreshes them all.
+  allRoles: ['admin', 'roles', 'all'] as const,
   roleSettings: ['admin', 'roles', 'settings'] as const,
+  permissions: ['admin', 'permissions'] as const,
+  // Not under roles: each read is a line of the audit trail, so a save does not ask again for what it is about to replace.
+  rolePreview: (role: string | null, version: number, grants: string) =>
+    ['admin', 'role-preview', role, version, grants] as const,
+  permissionHolders: (permission: string) => ['admin', 'permission-holders', permission] as const,
 };
 
 /** Every unit, inactive ones included: the administrator sees the whole structure, inactive units marked. */
@@ -157,6 +165,90 @@ export const setModule = (key: string, body: SetModuleRequest) =>
  */
 export const setModuleUnits = (key: string, body: SetModuleUnitsRequest) =>
   unwrap(() => api.PUT('/api/v1/modules/{key}/units', { params: { path: { key } }, body }));
+
+export type AgencyRole = components['schemas']['AgencyRoleDto'];
+export type RoleGrant = components['schemas']['RoleGrantDto'];
+export type PermissionEntry = components['schemas']['PermissionCatalogEntryDto'];
+export type PermissionHolders = components['schemas']['PermissionHoldersDto'];
+export type RolePreview = components['schemas']['RoleGrantPreviewDto'];
+
+/** Every role of the agency, retired ones included, for the roles screens (roadmap 1.3R PR 6; admin.roles). */
+export const allRolesQuery = queryOptions({
+  queryKey: adminKeys.allRoles,
+  queryFn: ({ signal }) =>
+    unwrap(() => api.GET('/api/v1/roles', { params: { query: { includeRetired: true } }, signal })),
+});
+
+/** Every permission an agency's roles may hold, with its module, words, scopes and needs: the code's, the same everywhere. */
+export const permissionCatalogQuery = queryOptions({
+  queryKey: adminKeys.permissions,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/permissions', { signal })),
+  staleTime: Infinity,
+});
+
+/** The most users one page of a permission's holders gives (ListPaging.MaxPageSize). */
+const holdersPage = 200;
+
+/**
+ * Who holds a permission in the agency, and through which roles. Read only when the answer is shown: its audit row names them.
+ * Nothing of it is kept: the change just made may have taken it from somebody, so each question reads it anew, and once.
+ */
+export const permissionHoldersQuery = (permission: string) =>
+  queryOptions({
+    queryKey: adminKeys.permissionHolders(permission),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/permissions/{permission}/holders', {
+          params: { path: { permission }, query: { Page: 1, PageSize: holdersPage } },
+          signal,
+        }),
+      ),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+
+/**
+ * What somebody with the role can see and do, in the server's words (R7): of a role as saved (`grants` null), of a set not yet
+ * saved for it, or of a set for no role yet (`role` null). `version` is the role's, so a save asks again.
+ */
+export const rolePreviewQuery = (role: string | null, version: number, grants: RoleGrant[] | null) =>
+  queryOptions({
+    queryKey: adminKeys.rolePreview(role, version, JSON.stringify(grants)),
+    queryFn: ({ signal }) => unwrap(() => api.POST('/api/v1/roles/preview', { body: { role, grants }, signal })),
+  });
+
+export const createRole = (body: components['schemas']['CreateAgencyRoleRequest']) =>
+  unwrap(() => api.POST('/api/v1/roles', { body }));
+
+/** On a default role a null name or description puts back the standard one. */
+export const updateRole = (role: string, body: components['schemas']['UpdateAgencyRoleRequest']) =>
+  unwrap(() => api.PUT('/api/v1/roles/{role}', { params: { path: { role } }, body }));
+
+export const setRoleGrants = (role: string, body: components['schemas']['SetAgencyRoleGrantsRequest']) =>
+  unwrap(() => api.PUT('/api/v1/roles/{role}/grants', { params: { path: { role } }, body }));
+
+export const resetRole = (role: string, body: components['schemas']['ResetAgencyRoleRequest']) =>
+  unwrap(() => api.POST('/api/v1/roles/{role}/reset', { params: { path: { role } }, body }));
+
+export const acceptRoleDefaults = (role: string, body: components['schemas']['AcceptDefaultPermissionsRequest']) =>
+  unwrap(() => api.POST('/api/v1/roles/{role}/accept-defaults', { params: { path: { role } }, body }));
+
+export const retireRole = (role: string, body: components['schemas']['RetireAgencyRoleRequest']) =>
+  unwrap(() => api.POST('/api/v1/roles/{role}/retire', { params: { path: { role } }, body }));
+
+export const reinstateRole = (role: string, body: components['schemas']['ReinstateAgencyRoleRequest']) =>
+  unwrap(() => api.POST('/api/v1/roles/{role}/reinstate', { params: { path: { role } }, body }));
+
+/**
+ * After a change to a role: everything read about the roles, and what the administrator has themselves, since the role may be one
+ * of theirs: their permissions (/auth/me, which the menu follows) and their starting screen.
+ */
+export const refreshRoles = (client: QueryClient) =>
+  Promise.all([
+    client.invalidateQueries({ queryKey: adminKeys.roles }),
+    client.invalidateQueries({ queryKey: sessionQuery.queryKey }),
+    client.invalidateQueries({ queryKey: mySettingsQuery.queryKey }),
+  ]);
 
 export type RoleSettings = components['schemas']['RoleSettingsDto'];
 export type SettingByRole = components['schemas']['SettingByRoleDto'];

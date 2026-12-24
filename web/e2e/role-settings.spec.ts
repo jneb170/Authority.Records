@@ -37,9 +37,9 @@ test('a role’s people start on the screen it was given, unless they choose the
   test.setTimeout(120_000);
   const noErrors = watchForErrors(page);
   await signInAsAdmin(page);
-  // From the classic Roles page, which links here until its React screens come.
-  await page.goto('/admin/roles');
-  await page.getByRole('link', { name: 'Settings by role' }).last().click();
+  // From the roles, whose list links here.
+  await page.goto('/app/admin/roles');
+  await page.getByRole('main').getByRole('link', { name: 'Settings by role' }).click();
   await expect(h1(page, 'Settings by role')).toBeVisible();
   // As the demo comes: the records clerks start on the search.
   await expect(byRole(page).getByRole('listitem').filter({ hasText: 'Records clerk' })).toContainText('Search');

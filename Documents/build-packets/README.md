@@ -371,7 +371,6 @@ Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 
 | [1.3R-pr5a](1.3R-pr5a.md) | one answer to "which roles here today" | L | Opus `xhigh` |  | 1.3R PR 3a (best after 3b); 1.3 PR 7 |
 | [1.3R-pr5b](1.3R-pr5b.md) | role assignments with dates | L | Opus `xhigh` | proposed | 1.3R PR 5a; 1.3 PR 7 |
 | [1.3R-pr5c](1.3R-pr5c.md) | the agency or non-agency marker | S | Opus `xhigh` |  | 1.3R PR 5a (in practice after 5b) |
-| [1.3R-pr6](1.3R-pr6.md) | the roles screens | L | Opus `xhigh` | proposed | 1.3R PR 2, 3a and 4; 1.3 PR 7 |
 | [1.3R-pr7](1.3R-pr7.md) | the person screen | M | Opus `xhigh` |  | 1.3R PR 2, 5b, 5c and 6 |
 | [1.3R-pr8a](1.3R-pr8a.md) | one source for role membership | M | Opus `xhigh` |  | 1.3R PR 7 |
 | [1.3R-pr8b](1.3R-pr8b.md) | delete the kept standing roles | S | Opus `xhigh` |  | 1.3R PR 8a **deployed** in an earlier release |

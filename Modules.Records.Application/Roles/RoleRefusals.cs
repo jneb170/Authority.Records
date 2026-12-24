@@ -3,9 +3,11 @@ namespace Modules.Records.Application.Roles;
 /// <summary>
 /// A change to a role or to the agency's structure that widens restricted access without saying so (roadmap 1.3R, R10): refused, naming each permission that
 /// needs the confirmation, until the request carries <c>confirmRestrictedAccess</c>. A 422 <see cref="Code"/> over HTTP, with
-/// <see cref="Permissions"/>.
+/// <see cref="Permissions"/> and <see cref="Reasons"/>.
 /// </summary>
-public sealed class ConfirmationRequiredException(IReadOnlyList<string> permissions)
+/// <param name="permissions">What needs the confirmation.</param>
+/// <param name="reasons">Of these, why each restricted-access permission is kept apart, in the agency's state.</param>
+public sealed class ConfirmationRequiredException(IReadOnlyList<string> permissions, IReadOnlyDictionary<string, string>? reasons = null)
     : InvalidOperationException(
         $"This change gives restricted access, or access to a module limited to some units: {string.Join(", ", permissions)}. Confirm it to save the change.")
 {
@@ -14,6 +16,13 @@ public sealed class ConfirmationRequiredException(IReadOnlyList<string> permissi
 
     /// <summary>What needs the confirmation: each permission widened that is restricted access or of a module limited to units.</summary>
     public IReadOnlyList<string> Permissions { get; } = permissions;
+
+    /// <summary>
+    /// What each restricted-access permission among <see cref="Permissions"/> opens and why it is kept apart, with the law the
+    /// agency's state has on file (<c>RestrictedAccessTexts</c>), for the screen that asks. None for one that only a module's
+    /// limit to units brings here.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Reasons { get; } = reasons ?? new Dictionary<string, string>();
 }
 
 /// <summary>
