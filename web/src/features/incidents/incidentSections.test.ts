@@ -1,20 +1,38 @@
-// The incident's list for the Sections menu (roadmap 1.23 D18) against the screens' source: a section whose id is wrong is
-// left out of the menu without a word, and a field in no section is an error the menu does not count.
-import { readdirSync, readFileSync } from 'node:fs';
+// The incident's list for the Sections menu (roadmap 1.23 D18) against the source of the screen: a section whose id is
+// wrong is left out of the menu without a word, and a field in no section is an error the menu does not count.
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { familyViolenceHeadingId } from './familyViolence';
 import { incidentFormSchema } from './incidentForm';
 import { incidentSections } from './incidentSections';
 
-const features = resolve(import.meta.dirname, '..');
-const sources = readdirSync(features, { recursive: true, encoding: 'utf8' })
-  .filter((f) => /^(incidents|evidence)[\\/].*(?<!\.test)\.tsx?$/.test(f) && !f.endsWith('incidentSections.ts'))
-  .map((f) => readFileSync(resolve(features, f), 'utf8'))
-  .join('\n');
+// The files that render the report's headings: a section in a file of its own is added here.
+const sources = [
+  'IncidentScreen.tsx',
+  'OfficersSection.tsx',
+  'FamilyViolenceSection.tsx',
+  'review/ReviewSlot.tsx',
+  'review/ReopenRequestSlot.tsx',
+  '../evidence/DigitalEvidenceCard.tsx',
+  '../evidence/HoldsPanel.tsx',
+].map((f) => readFileSync(resolve(import.meta.dirname, f), 'utf8'));
 
-it.each(incidentSections.map((s) => [s.label, s.id]))('%s is the heading %s of a card', (_, id) => {
-  // An h2's own id, the id given to the component that renders the heading, or the constant both sides import.
-  const heading = new RegExp(`<h2\\s+id="${id}"|\\bheadingId="${id}"|HeadingId = '${id}'`);
-  expect(sources).toMatch(heading);
+// An h2 that takes the focus, or a component given the id for the h2 it renders. Other components take a headingId too,
+// but only to name themselves by a heading the screen renders, so theirs prove nothing.
+const headings = sources
+  .flatMap((s) => [
+    ...(s.match(/<h2\b[^>]*>/g) ?? []).filter((tag) => tag.includes('tabIndex={-1}')),
+    ...(s.match(/<(IncidentArrestsSection|IncidentCitationsSection)\b[^>]*>/g) ?? []),
+    ...(s.match(/<HoldsCard\b[^>]*>/g) ?? []).filter((tag) => tag.includes('headingLevel="section"')),
+  ])
+  .flatMap((tag) => {
+    // The family violence section's h2 takes the constant the list imports, under this name.
+    if (tag.includes(' id={headingId}')) return [familyViolenceHeadingId];
+    return /\b(?:id|headingId)="([^"]+)"/.exec(tag)?.[1] ?? [];
+  });
+
+it.each(incidentSections.map((s) => [s.label, s.id]))('%s is the heading %s of the report', (_, id) => {
+  expect(headings).toContain(id);
 });
 
 it('holds every field of the form in one section', () => {
