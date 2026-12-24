@@ -26494,8 +26494,10 @@
             ]
           },
           "checkMatches": {
-            "default": false,
-            "type": "boolean"
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "city": {
             "type": [
@@ -51115,8 +51117,10 @@
             ]
           },
           "checkMatches": {
-            "default": false,
-            "type": "boolean"
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "city": {
             "type": [

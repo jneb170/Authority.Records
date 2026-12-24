@@ -952,7 +952,7 @@ public static class SettingsCatalog
             Description = "What saving a new location does when the index already has one with the same address and unit, the same two streets, " +
                           "or, for a named place, the same name in the same city. Confirm saves once the user has said that it is a different " +
                           "place; Advise saves, and the matches are only shown. It is asked of a changed address too. Two units of one " +
-                          "building are never the same place, and a scanned licence's address uses the location that is there. Until the " +
+                          "building are never the same place, and a scanned license's address uses the location that is there. Until the " +
                           "location form can ask, only an API client that says it can is stopped.",
             Kind = SettingKind.Choice,
             // The agencies of a region share one location index, so the region may say it for them.

@@ -191,12 +191,15 @@ public sealed class ProtectedNameAuditLogTests : MasterIndexHarness, IAsyncLifet
         nameof(GetLocationsPageQuery), nameof(SearchLocationsQuery), nameof(ExportLocationListCommand),
     ];
 
+    /// <summary>The same of the location index's duplicate check, which nobody does with a name.</summary>
+    private static readonly string[] PlaceChecks = [nameof(FindLocationMatchesQuery), nameof(CreateLocationCommand)];
+
     /// <summary>The row as a holder reads it, but for what it says and the request it was written in.</summary>
     private static void AssertDetailsWithheld(AuditLogEntryDto full, AuditLogEntryDto shown)
     {
         Assert.False(full.NameDetailsWithheld);
         // A search, a list or a refused creation is filed under the first name it found: a holder's finds are not everybody's.
-        if (Finds.Contains(full.EventType))
+        if (Finds.Contains(full.EventType) || PlaceChecks.Contains(full.EventType))
             full = full with { RecordNumber = null, NavigationUrl = null, AggregateId = Guid.Empty };
         Assert.Equal(full with { Message = AuditLogNameRows.WithheldMessage, Payload = string.Empty, CorrelationId = null, NameDetailsWithheld = true }, shown);
     }
