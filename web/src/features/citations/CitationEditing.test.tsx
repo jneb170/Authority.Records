@@ -1651,6 +1651,20 @@ describe('charges and incidents, staged in Modify and sent with the save', () =>
     expect(screen.queryByText(/Could not save the citation/)).toBeNull();
   });
 
+  it('shows on the Incidents section that a victim hidden on a field contact keeps the citation on one', async () => {
+    const detail = 'Only a user who may see the victim’s name can take the citation off it.';
+    saveAnswer = new ApiProblem(422, { status: 422, code: 'citation.pseudonym', title: 'Refused', detail });
+    await modify();
+    await link222();
+    await save();
+    const incidents = screen.getByRole('region', { name: 'Incidents' });
+    expect(await within(incidents).findByText(new RegExp(detail))).toBeInTheDocument();
+    expect(within(incidents).getByText(/The incident links were not saved/)).toBeInTheDocument();
+    // Everything staged is kept.
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+    expect(screen.queryByText(/Could not save the citation/)).toBeNull();
+  });
+
   it('shows a charge not in effect on the issue date on the Charges section, in the server’s words', async () => {
     saveAnswer = new ApiProblem(422, {
       status: 422,
