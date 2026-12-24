@@ -13,6 +13,7 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.ProtectionOrders.Commands;
 using Modules.Records.Application.ProtectionOrders.Queries;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -685,6 +686,50 @@ public sealed class CourtOrderSealRegisterTests : MasterIndexHarness
         // Without the register it is an order that is not there.
         ActWith(Everything.Except([Permissions.CourtOrderRead]).ToHashSet());
         Assert.Null(await Send(new GetCourtOrderClosesWithQuery(order)));
+    }
+
+    /// <summary>
+    /// The people on a report are named in two places, its people and its crime data, and a merge can leave a line on the retired name in either. Each person is one, and the
+    /// order's subject is none of the others wherever they are named.
+    /// </summary>
+    [Fact]
+    public async Task Each_person_closes_with_a_report_once_whatever_names_them_and_the_subject_never_does()
+    {
+        var subject = await CreateNameAsync("Quillfeather", "Marlowe", JuvenileBirth);
+        var subjectAsWell = await CreateNameAsync("Quillfeather", "Marlo", JuvenileBirth);
+        var other = await CreateNameAsync("Ottoline", "Brack", new DateTime(1971, 1, 1));
+        var otherAsWell = await CreateNameAsync("Ottolin", "Brack", new DateTime(1971, 1, 1));
+        var report = await CreateIncidentAsync();
+        foreach (var name in new[] { subject, subjectAsWell })
+            await InvolveAsync(report, name, "Suspect");
+        foreach (var name in new[] { other, otherAsWell })
+            await InvolveAsync(report, name, "Victim");
+        await Send(new AcquireIncidentLockCommand(report));
+        foreach (var name in new[] { subject, subjectAsWell })
+            await Send(new SaveIncidentOffenderCommand(report, null, new IncidentOffenderDetails { NameId = name }));
+        foreach (var name in new[] { other, otherAsWell })
+            await Send(new SaveIncidentVictimCommand(report, null, new IncidentVictimDetails { VictimType = "I", NameId = name }));
+        await Send(new MergeNamesCommand(subject, subjectAsWell, [], "Same person"));
+        await Send(new MergeNamesCommand(other, otherAsWell, [], "Same person"));
+        await using (var db = CreateDb())
+        {
+            // What makes the test: each retired name is still on the report, as a person and in its crime data.
+            var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == report);
+            Assert.Equal(new Guid?[] { subject, subjectAsWell }.Order(), incident.Offenders.Select(o => o.NameId).Order());
+            Assert.Equal(new Guid?[] { other, otherAsWell }.Order(), incident.Victims.Select(v => v.NameId).Order());
+            Assert.Equal(4, await db.NameInvolvements.CountAsync(i => i.OwnerId == report && i.UnlinkedAtUtc == null));
+        }
+
+        var order = await LogAsync();
+        AsCustodian();
+        await AddAsync(order, CourtOrders.IncidentRecord, report);
+        var item = Assert.Single((await Send(new GetCourtOrderClosesWithQuery(order)))!.Reports);
+        Assert.Equal((other, 0), (Assert.Single(item.OtherPeople!).NameId, item.OtherPeopleNotShown));
+
+        ActWith(Everything.Except([Permissions.NameRead]).ToHashSet());
+        item = Assert.Single((await Send(new GetCourtOrderClosesWithQuery(order)))!.Reports);
+        Assert.Null(item.OtherPeople);
+        Assert.Equal(1, item.OtherPeopleNotShown);
     }
 
     /// <summary>1.3, D22 and 1.27: who is on a report is on what closes with it, so the trail says of the report what opening it says, and nothing of an order.</summary>
