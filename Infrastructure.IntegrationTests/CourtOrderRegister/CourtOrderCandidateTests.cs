@@ -326,7 +326,7 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_sealed_record_is_neither_proposed_nor_counted_for_anyone()
+    public async Task A_sealed_record_is_neither_proposed_nor_counted_for_anyone_but_a_custodian()
     {
         var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
         var incident = await CreateIncidentAsync();
@@ -335,13 +335,17 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         await RestrictAsync(incident, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed);
         var logged = await LogAsync();
 
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSealed])));
         var found = await CandidatesAsync(logged.Id);
         Assert.Empty(found.Candidates);
         Assert.Equal(0, found.HiddenCount);
         Assert.Equal(0, found.UndecidedCount);
-        // Nothing is left to decide, so the order can be closed as having no records: the custodian's own search comes
-        // with sealing (PR 7).
+        // Nothing is left for this clerk to decide, so they can propose to close the order as having no records. A custodian of records, who is
+        // shown both, confirms it (CourtOrderSealRegisterTests).
         await Send(new ProposeCourtOrderCloseCommand(logged.Id, null, CourtOrders.NoRecords, "Searched."));
+        ActWith(Clerk);
+        Assert.Equal([arrest, incident], (await CandidatesAsync(logged.Id)).Candidates.Where(c => c.IsSealed).Select(c => c.RecordId)
+            .OrderBy(id => id == incident));
     }
 
     [Fact]
@@ -711,10 +715,12 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         var sealedArrest = await ArrestOfAsync(person, DaysAgo(30), incident);
         await RestrictAsync(sealedArrest, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed);
         var logged = await LogAsync();
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSealed])));
         var found = await CandidatesAsync(logged.Id);
         // The incident is on the list only through the sealed arrest, so it is not on it, and nothing is counted.
         Assert.DoesNotContain(found.Candidates, c => c.RecordId == incident || c.RecordId == sealedArrest);
         Assert.Equal(0, found.HiddenCount);
+        ActWith(Clerk);
 
         // Three strangers' arrests on the matter's day, set aside together; one is sensitive.
         var day = DaysAgo(50);

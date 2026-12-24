@@ -368,12 +368,19 @@ internal static class AgencyScopeExtensions
 
     /// <summary>
     /// The active agency's court orders, for users who can read the register (roadmap 1.20, decision D21). The register
-    /// names people a court has ordered the agency to forget or to shield, so no other permission opens it.
+    /// names people a court has ordered the agency to forget or to shield, so no other permission opens it. An order to seal is worked by all of them
+    /// until it is carried out; from then on, and after a lift, only a custodian of records sees it, whatever its lines did: it says whose records are
+    /// sealed. The one place this is written.
     /// </summary>
     public static IQueryable<CourtOrder> WhereVisibleTo(this IQueryable<CourtOrder> query, RecordAccess access)
-        => !access.CanReadCourtOrders || access.AgencyId == Guid.Empty
-            ? query.Where(_ => false)
-            : query.Where(x => x.AgencyId == access.AgencyId);
+    {
+        if (!access.CanReadCourtOrders || access.AgencyId == Guid.Empty)
+            return query.Where(_ => false);
+        var ofAgency = query.Where(x => x.AgencyId == access.AgencyId);
+        return access.SealedRecordsHidden
+            ? ofAgency.Where(x => x.Effect != CourtOrders.Seal || x.CarriedOutAtUtc == null)
+            : ofAgency;
+    }
 
     /// <summary>
     /// The active agency's evidence items the user sees (roadmap 1.11, D23 and D24): none without <c>evidence.read</c> (its
@@ -636,9 +643,13 @@ internal static class AgencyScopeExtensions
     /// custodian of records, those of the agency they are signed in to. For what is shared by the agencies of a jurisdiction (a detail in
     /// the index, a photograph, the audit log); an agency's own records are never another's to read.
     /// </summary>
-    internal static IQueryable<Guid> SealsClosedTo(this IQueryable<RestrictedRecord> restricted, RecordAccess access)
+    /// <param name="asCustodian">
+    /// As they are closed to a custodian of records of the reader's agency, whoever reads: for a question about a record that a custodian put on a court order,
+    /// answered without saying of which record it is.
+    /// </param>
+    internal static IQueryable<Guid> SealsClosedTo(this IQueryable<RestrictedRecord> restricted, RecordAccess access, bool asCustodian = false)
     {
-        var (all, agencyId) = (access.SealedRecordsHidden, access.AgencyId);
+        var (all, agencyId) = (access.SealedRecordsHidden && !asCustodian, access.AgencyId);
         return restricted.Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && (all || r.AgencyId != agencyId)).Select(r => r.RecordId);
     }
 
