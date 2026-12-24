@@ -19059,6 +19059,138 @@
         ],
         "type": "object"
       },
+      "FindLocationMatchesQuery": {
+        "properties": {
+          "aptSuite": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPostDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossPreDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crossStreetTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "excludeLocationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "latitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "longitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "placeNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "postDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "preDirectionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streetAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streetNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streetTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "FindNameMatchesRequest": {
         "properties": {
           "dateOfBirth": {
@@ -26212,6 +26344,80 @@
         ],
         "type": "object"
       },
+      "LocationMatchDto": {
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/MatchEvidenceDto"
+            },
+            "type": "array"
+          },
+          "hasConflicts": {
+            "type": "boolean"
+          },
+          "isDeleted": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "placeNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "score": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "streetLine": {
+            "type": "string"
+          },
+          "strength": {
+            "$ref": "#/components/schemas/MatchStrength"
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "locationId",
+          "recordNumber",
+          "kind",
+          "streetLine",
+          "unit",
+          "city",
+          "zip",
+          "placeNames",
+          "isDeleted",
+          "score",
+          "strength",
+          "hasConflicts",
+          "evidence"
+        ],
+        "type": "object"
+      },
       "LocationOrganizationContactDto": {
         "properties": {
           "contactItemId": {
@@ -26357,6 +26563,12 @@
               "string"
             ]
           },
+          "checkMatches": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "city": {
             "type": [
               "null",
@@ -26373,6 +26585,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "confirmedDifferentFrom": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "coordinateAccuracyMeters": {
@@ -51031,6 +51253,12 @@
               "string"
             ]
           },
+          "checkMatches": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "city": {
             "type": [
               "null",
@@ -51047,6 +51275,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "confirmedDifferentFrom": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "coordinateAccuracyMeters": {
@@ -75626,7 +75864,7 @@
         ]
       },
       "post": {
-        "description": "201 with the record; or with only { recordNumber } when your roles may create but not read it.",
+        "description": "201 with the record; or with only { recordNumber } when your roles may create but not read it. With checkMatches, a strong match in the index is a 409 (location.possible-duplicate) listing the matches, where the agency's LocationDuplicateOnCreate is Confirm: send again with each one's id in confirmedDifferentFrom, or use the location that is there.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -75778,6 +76016,40 @@
         ]
       }
     },
+    "/api/v1/locations/matches": {
+      "post": {
+        "description": "The parts of a location as far as they are typed, at least a street, a place name or coordinates. At most 20. A strong match has the same kind and the same address and unit, the same two streets in either order, or, for a named place, one of its names in the same city. The others only support: another unit of the building, another kind of place at the address, a point within 15 meters. excludeLocationId leaves out the location being edited. A deleted location, marked so, is listed only for users who may see deleted ones. A POST so that an address never travels in a URL. Nothing is created or changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindLocationMatchesQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LocationMatchDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Search before create: the locations that may be the one described, best first, with what matched",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
     "/api/v1/locations/search": {
       "post": {
         "description": "The filters, limits and answer of GET /locations, and more filters, which only this takes. kind is a kind of location. streetNumberFrom and streetNumberTo are a range of street numbers, both included, on the street in addressContains, which then matches the street alone; a street number counts by the digits it begins with, so \"1234-1240\" is 1234, \"91-1030\" is 91 and \"N54W16164\" is in no range. crossStreetContains finds the intersections with that street. placeName matches any of a place's names. nearLatitude, nearLongitude and radiusMeters (10 to 5000), given together, find the locations with a point that near, nearest first unless sort says otherwise. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
@@ -75869,7 +76141,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field in the body; a field left out is cleared.",
+        "description": "Replaces every field in the body; a field left out is cleared. With checkMatches, a save that changes the kind or the address, or gives a named place a new name, meets the duplicate check as a create does (409 location.possible-duplicate).",
         "parameters": [
           {
             "in": "path",

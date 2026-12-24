@@ -529,6 +529,9 @@ public sealed record LocationSearchRequest(
 /// <param name="CoordinateSource">Where the point came from: Geocoder, Gps, MapPin, Typed or Unspecified. Left out, it is Unspecified.</param>
 /// <param name="CoordinateAccuracyMeters">How far off the point can be, in whole meters, as a GPS says it.</param>
 /// <param name="GeocodeQuality">How close a geocoder's match was: Rooftop, Interpolated, Center or Approximate.</param>
+/// <param name="CheckMatches">Send true when your user can be asked about a location that may be this one. Under the agency's LocationDuplicateOnCreate
+/// a strong match is then a 409 <c>location.possible-duplicate</c> that lists the <c>matches</c>. Left out, the location is always created.</param>
+/// <param name="ConfirmedDifferentFrom">With <paramref name="CheckMatches"/>: the ids of the matches the user said are other places.</param>
 public sealed record LocationRequest(
     string? StreetAddress,
     string? City,
@@ -559,7 +562,9 @@ public sealed record LocationRequest(
     double? Longitude = null,
     string? CoordinateSource = null,
     int? CoordinateAccuracyMeters = null,
-    string? GeocodeQuality = null)
+    string? GeocodeQuality = null,
+    bool? CheckMatches = null,
+    IReadOnlyList<Guid>? ConfirmedDifferentFrom = null)
 {
     public CreateLocationCommand ToCommand() => new(
         StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
@@ -568,7 +573,8 @@ public sealed record LocationRequest(
         Coordinates, CommonPlaceName, Comments, Address,
         Kind, CrossPreDirectionId, CrossStreetName, CrossStreetTypeId, CrossPostDirectionId,
         UnitType, County, PlaceDescription, PlaceNames, PremiseTypeCode, Floors,
-        Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality);
+        Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality,
+        CheckMatches ?? false, ConfirmedDifferentFrom);
 }
 
 /// <summary>
@@ -597,6 +603,9 @@ public sealed record LocationRequest(
 /// and another is Unspecified. Legacy, a point read from text recorded before the numbers, is only taken back for the same point.</param>
 /// <param name="CoordinateAccuracyMeters">How far off the point can be, in whole meters, as a GPS says it.</param>
 /// <param name="GeocodeQuality">How close a geocoder's match was: Rooftop, Interpolated, Center or Approximate.</param>
+/// <param name="CheckMatches">As on create, for a save that changes the kind or the address, or gives a named place a new name. Any other save is
+/// refused for no match.</param>
+/// <param name="ConfirmedDifferentFrom">With <paramref name="CheckMatches"/>: the ids of the matches the user said are other places.</param>
 public sealed record UpdateLocationRequest(
     string? StreetAddress,
     string? City,
@@ -628,7 +637,9 @@ public sealed record UpdateLocationRequest(
     double? Longitude = null,
     string? CoordinateSource = null,
     int? CoordinateAccuracyMeters = null,
-    string? GeocodeQuality = null)
+    string? GeocodeQuality = null,
+    bool? CheckMatches = null,
+    IReadOnlyList<Guid>? ConfirmedDifferentFrom = null)
 {
     public UpdateLocationDetailsCommand ToCommand(Guid id) => new(
         id, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
@@ -644,7 +655,8 @@ public sealed record UpdateLocationRequest(
         UnitType, AptSuite, County, StateId, CountryId, Zip, Coordinates,
         PlaceDescription, CommonPlaceName, PlaceNames, PremiseTypeCode, Floors,
         Comments, Address, ExpectedVersion,
-        Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality);
+        Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality,
+        CheckMatches ?? false, ConfirmedDifferentFrom);
 
     /// <summary>
     /// A field only <see cref="ToSaveCommand"/> carries was sent: without <see cref="Kind"/> the save would drop it and answer as if
@@ -654,7 +666,8 @@ public sealed record UpdateLocationRequest(
         CrossPreDirectionId is not null || CrossStreetName is not null || CrossStreetTypeId is not null || CrossPostDirectionId is not null
         || UnitType is not null || County is not null || PlaceDescription is not null || PlaceNames is not null
         || PremiseTypeCode is not null || Floors is not null
-        || Latitude is not null || Longitude is not null || CoordinateSource is not null || CoordinateAccuracyMeters is not null || GeocodeQuality is not null;
+        || Latitude is not null || Longitude is not null || CoordinateSource is not null || CoordinateAccuracyMeters is not null || GeocodeQuality is not null
+        || CheckMatches is true || ConfirmedDifferentFrom is not null;
 }
 
 /// <summary>

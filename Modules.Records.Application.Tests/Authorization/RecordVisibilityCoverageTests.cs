@@ -184,6 +184,10 @@ public sealed class RecordVisibilityCoverageTests
         // The merge preview counts links per agency the way NameMergeLinkView does (D35): through WhereRestrictionsAllow
         // in a helper, and the record ids it reads come from rows filtered by it.
         ["Names/Merging/Queries/GetNameMergePreview/GetNameMergePreviewHandler.cs"] = 5,
+        // The reports a sealed arrest or citation is linked to, and their cases, whoever may see them (roadmap 1.20; 3.3 D25): their rows are
+        // written again in the save that seals, as the projections write them, each row twice: once to hold it, once with what was counted. Ids,
+        // counts and arrest times go from row to row; nothing is shown.
+        ["Incidents/SealedBesideReports.cs"] = 4,
         // D22's access log resolves a filing an export asked for to its incident, to record the open or the refusal; what it
         // reads goes to the audit trail only.
         ["Common/Audit/RestrictedRecordAccessLog.cs"] = 1,
@@ -629,15 +633,17 @@ public sealed class RecordVisibilityCoverageTests
 
     /// <summary>
     /// Roadmap 1.12 PR 4: a protected person's home that is named for them would answer who lives there to a caller who typed their name,
-    /// so a search by a place's name passes its test through <c>PlaceNameScreen</c>. The two files below are the only ones that make such
-    /// a test, and hand none on without the screen; every search of locations takes its tests from them.
+    /// so a search by a place's name passes its test through <c>PlaceNameScreen</c>. The three files below are the only ones that make such
+    /// a test, and hand none on without the screen; every search of locations, and every match of one by a name, takes its tests from them.
     /// </summary>
     [Fact]
     public void A_places_names_are_searched_only_through_the_screen_for_protected_people()
     {
         var found = Sources().Where(s => PlaceNameTest.IsMatch(s.Code)).ToList();
-        Assert.Equal(["Locations/Queries/LocationFilters.cs", "Search/Sources/LocationSearchSource.cs"], found.Select(s => s.Path).Order(StringComparer.Ordinal));
-        Assert.All(found, s => Assert.Matches(@"\.ByFirstName\s*\(", s.Code));
+        const string finder = "Locations/LocationMatchFinder.cs";
+        Assert.Equal([finder, "Locations/Queries/LocationFilters.cs", "Search/Sources/LocationSearchSource.cs"], found.Select(s => s.Path).Order(StringComparer.Ordinal));
+        // The match finder compares whole names by their keys, which every name has a row of.
+        Assert.All(found.Where(s => s.Path != finder), s => Assert.Matches(@"\.ByFirstName\s*\(", s.Code));
         // The rows of the names are read through the screen too, never from their table.
         Assert.All(found, s => Assert.Matches(@"\.Names\(db\)", s.Code));
         Assert.All(found, s => Assert.DoesNotContain("LocationPlaceNames", s.Code));

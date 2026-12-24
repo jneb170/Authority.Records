@@ -101,7 +101,7 @@ internal static partial class LocationFilters
                     + ((l.Longitude ?? 0) - longitude) * east * (((l.Longitude ?? 0) - longitude) * east);
     }
 
-    private static (double Latitude, double Longitude) MetersPerDegree(double latitude)
+    internal static (double Latitude, double Longitude) MetersPerDegree(double latitude)
     {
         const double meters = Reports.Queries.HotSpotGrid.MetersPerDegree;
         // Never zero, so that a point at a pole can be asked about.

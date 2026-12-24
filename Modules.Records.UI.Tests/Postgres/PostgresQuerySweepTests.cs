@@ -17,6 +17,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestsByJurisdiction;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Commands.FileCase;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
+using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Commands.SetFilingCaseNumber;
 using Modules.Records.Application.Cases.Queries.GetCaseAssignees;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
@@ -32,6 +33,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Nibrs.Arrestees;
@@ -467,6 +469,27 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             runs += 2;
         }
 
+        // The duplicate check (D12): each kind's strong lookup and the three that support, for a user who may see deleted locations and one who may not.
+        (object Body, JsonElement? Found)[] probes =
+        [
+            (new { streetNumber = Text(numbered, "streetNumber"), streetAddress = MixCase(Text(numbered, "streetAddress")!), streetTypeId = Text(numbered, "streetTypeId"),
+                preDirectionId = Text(numbered, "preDirectionId"), postDirectionId = Text(numbered, "postDirectionId"), aptSuite = Text(numbered, "aptSuite"),
+                city = MixCase(Text(numbered, "city")!), stateId = Text(numbered, "stateId"), zip = Text(numbered, "zip"), placeNames = new[] { "Nowhere" } }, numbered),
+            (new { kind = "Intersection", streetAddress = "15th St", crossStreetName = "K Ave", city = "Plano" }, null),
+            (new { kind = "NamedPlace", placeNames = new[] { MixCase(Text(named, "commonPlaceName")!), "Nowhere" }, city = Text(named, "city"), zip = Text(named, "zip") }, named),
+            (new { kind = "NamedPlace", placeNames = new[] { "Nowhere" }, zip = "75074" }, null),
+            (new { kind = "CoordinatesOnly", latitude, longitude, excludeLocationId = numbered.GetProperty("id").GetGuid() }, placed.GetProperty("id").GetGuid() == numbered.GetProperty("id").GetGuid() ? null : placed),
+        ];
+        using (var officer = await SignedInAsync(OfficerEmail))
+            foreach (var (body, found) in probes)
+            {
+                Assert.True((await officer.PostAsync("/api/v1/locations/matches", body)).IsSuccessStatusCode);
+                var matches = await ReadOkAsync(await client.PostAsync("/api/v1/locations/matches", body), "locations/matches");
+                if (found is { } expected)
+                    Assert.Contains(matches.EnumerateArray(), m => m.GetProperty("locationId").GetGuid() == expected.GetProperty("id").GetGuid());
+                runs += 2;
+            }
+
         // The older search, which no screen sends: it ignores case as the list does.
         Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(AddressContains: MixCase(street))), l => l.Id == id);
         Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(City: MixCase(city), Zip: zip)), l => l.Id == id);
@@ -805,6 +828,53 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         {
             await ReadAsync(db => db.Set<RestrictedRecord>().Where(r => r.RecordId == arrest).ExecuteDeleteAsync());
         }
+    }
+
+    /// <summary>
+    /// The seal is written as the check after a restore writes it, with nobody signed in and no agency to ask for. The host then has no user
+    /// or jurisdiction to give, and refuses instead of answering; the report's counts and its case's clock are redone all the same.
+    /// </summary>
+    [PostgresFact]
+    public async Task ASealWrittenWithNobodySignedIn_TakesItsArrestAndCitationOutOfTheReportsCounts_AndTheCasesClock()
+    {
+        using var client = await SignedInAsync(OfficerEmail);
+        var report = await ApiRecords.CreateCompleteIncidentAsync(client);
+        var review = await SendAsync(OfficerEmail, new SubmitIncidentForReviewCommand(report));
+        await SendAsync(AdminEmail, new ApproveIncidentReportCommand(report, review));
+        var arrest = await ApiRecords.CreateArrestAsync(client, incidentId: report);
+        var citation = await ApiRecords.CreateCitationAsync(client, incidentRecordNumbers:
+            [await ReadAsync(db => db.Incidents.IgnoreQueryFilters().Where(i => i.Id == report).Select(i => i.RecordNumber).SingleAsync())]);
+        var openedCase = await SendAsync(AdminEmail, new OpenCaseCommand(report));
+        var (_, jurisdictionId, agencyId) = await UserAsync(OfficerEmail);
+
+        Task<(int Arrests, int Citations)> CountsAsync() => ReadAsync(async db =>
+        {
+            var row = await db.IncidentReadModels.IgnoreQueryFilters().SingleAsync(i => i.Id == report);
+            return (row.ArrestCount, row.CitationCount);
+        });
+        Task<DateTime?> UnfiledAsync() => ReadAsync(db => db.CaseReadModels.IgnoreQueryFilters().Where(c => c.Id == openedCase).Select(c => c.UnfiledArrestAtUtc).SingleAsync());
+        Assert.Equal((1, 1), await CountsAsync());
+        Assert.NotNull(await UnfiledAsync());
+
+        async Task MarkAsync(bool isSealed) => await ReadAsync(async db =>
+        {
+            foreach (var (id, type) in new[] { (arrest, RestrictableRecordTypes.Arrest), (citation, RestrictableRecordTypes.Citation) })
+            {
+                if (isSealed)
+                    db.Set<RestrictedRecord>().Add(new RestrictedRecord(id, jurisdictionId, agencyId, type, RecordRestrictions.Sealed, DateTime.UtcNow));
+                else
+                    db.Set<RestrictedRecord>().Remove(await db.Set<RestrictedRecord>().SingleAsync(r => r.RecordId == id));
+            }
+            return await db.SaveChangesAsync();
+        });
+
+        await MarkAsync(isSealed: true);
+        Assert.Equal((0, 0), await CountsAsync());
+        Assert.Null(await UnfiledAsync());
+
+        await MarkAsync(isSealed: false);
+        Assert.Equal((1, 1), await CountsAsync());
+        Assert.NotNull(await UnfiledAsync());
     }
 
     [PostgresFact]

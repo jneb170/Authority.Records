@@ -594,7 +594,7 @@ internal static class MediaBlotter
 
     /// <summary>
     /// True when the caller could not settle what protects the people: the protections could not be read, or an age waits on a record
-    /// under an order of nondisclosure that the caller may not see, and so is not told of (roadmap 1.20; 3.3 D25).
+    /// under an order of nondisclosure, or on a sealed one, that the caller may not see, and so is not told of (roadmap 1.20; 3.3 D25).
     /// </summary>
     private static bool CannotBeRead(ReleaseProtections? protections) => protections is null || protections.UnknownAges.Any(u => u.IsHidden);
 

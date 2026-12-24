@@ -29,6 +29,7 @@ public sealed class SaveLocationHandler(
         if (LocationRules.Check(content).FirstOrDefault(problem => LocationContents.LacksName(content, problem)) is { } nameless
             && !(location.Kind == LocationKinds.NamedPlace && kept.ShowsNoName))
             throw new ValidationException([new ValidationFailure(nameless.Field, nameless.Message)]);
+        var namesSent = content.PlaceNames;
         content = content with
         {
             PlaceNames = kept.Names(content.PlaceNames),
@@ -40,6 +41,9 @@ public sealed class SaveLocationHandler(
             Coordinates = content is { Latitude: null, Coordinates: { } sent } ? kept.Coordinates(sent)?.Trim() : content.Coordinates,
         };
         var addressChanges = location.ChangesAddress(content);
+        var asks = request.CheckMatches
+            && ((content.Kind == LocationKinds.NamedPlace && kept.AddsAName(namesSent))
+                || (addressChanges && await LocationDuplicateCheck.ChangesWhatMatchesAsync(dbContext, jurisdictionId, location.Content(), content, cancellationToken)));
         var pointChanges = (location.Latitude, location.Longitude) != (content.Latitude, content.Longitude);
         // Text that nobody has read as a point is kept by a save that gives none, so sending it back says nothing.
         var unreadText = location.Latitude is null ? location.Coordinates?.Trim() : null;
@@ -56,6 +60,12 @@ public sealed class SaveLocationHandler(
         if (addressChanges || pointChanges)
             await LocationContents.EnsureRequiredFieldsAsync(
                 dbContext, tenantProvider.GetAgencyId(), content, coordinatesOnly: !addressChanges, cancellationToken);
+
+        // Nor is a location that was in the index twice before asked about by a save that leaves what matches as it was. Whether it
+        // has a new name, and what its names match, goes by those that were sent and shown: one that was not shown must not make a difference.
+        if (asks)
+            location.ConfirmDifferentFrom(await LocationDuplicateCheck.EnsureConfirmedAsync(
+                dbContext, currentUser, jurisdictionId, tenantProvider.GetAgencyId(), request, content with { PlaceNames = namesSent }, location.Id, cancellationToken));
 
         await LocationMatchKeyBuilder.SetAsync(dbContext, location, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.DomainEventHandlers;
 using Modules.Records.Application.ReadModels;
@@ -15,6 +16,8 @@ public sealed class CreateLocationHandlerTests
 {
     private static readonly Guid TestJurisdictionId = Guid.NewGuid();
 
+    private static readonly ICurrentUserContext TestUser = new NoPermissions();
+
     private static ITenantProvider CreateTenantProvider() =>
         new TestTenantProvider(TestJurisdictionId);
 
@@ -26,7 +29,7 @@ public sealed class CreateLocationHandlerTests
         // Arrange
         await using var db      = TestDbContextFactory.Create();
         var tenantProvider      = CreateTenantProvider();
-        var handler             = new CreateLocationHandler(db, tenantProvider);
+        var handler             = new CreateLocationHandler(db, tenantProvider, TestUser);
         var command             = new CreateLocationCommand("Main St", "Springfield");
 
         // Act
@@ -46,7 +49,7 @@ public sealed class CreateLocationHandlerTests
         // Arrange
         await using var db = TestDbContextFactory.Create();
         var stateId        = Guid.NewGuid();
-        var handler        = new CreateLocationHandler(db, CreateTenantProvider());
+        var handler        = new CreateLocationHandler(db, CreateTenantProvider(), TestUser);
         var command        = new CreateLocationCommand(
             "Oak Ave", "Shelbyville",
             StreetNumber:    "456",
@@ -75,7 +78,7 @@ public sealed class CreateLocationHandlerTests
     {
         // Arrange
         await using var db = TestDbContextFactory.Create();
-        var handler        = new CreateLocationHandler(db, CreateTenantProvider());
+        var handler        = new CreateLocationHandler(db, CreateTenantProvider(), TestUser);
         var command        = new CreateLocationCommand("Elm St", "Capital City");
 
         // Act
@@ -92,7 +95,7 @@ public sealed class CreateLocationHandlerTests
     {
         // Arrange
         await using var db = TestDbContextFactory.Create();
-        var handler        = new CreateLocationHandler(db, CreateTenantProvider());
+        var handler        = new CreateLocationHandler(db, CreateTenantProvider(), TestUser);
         var command        = new CreateLocationCommand("Park Blvd", "Metro");
 
         // Act — capture the location entity's domain events before SaveChanges clears them
@@ -114,7 +117,7 @@ public sealed class CreateLocationHandlerTests
     {
         // Arrange
         await using var db = TestDbContextFactory.Create();
-        var handler        = new CreateLocationHandler(db, CreateTenantProvider());
+        var handler        = new CreateLocationHandler(db, CreateTenantProvider(), TestUser);
 
         // Act
         await handler.Handle(new CreateLocationCommand("First St",  "City A"), CancellationToken.None);
@@ -272,6 +275,14 @@ public sealed class CreateLocationHandlerTests
     #endregion
 
     #region Test ITenantProvider
+
+    /// <summary>Asked for nothing by a create that does not check for duplicates.</summary>
+    private sealed class NoPermissions : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => false;
+        public bool HasPermission(string permission) => false;
+        public bool IsDemoUser => false;
+    }
 
     private sealed class TestTenantProvider : ITenantProvider
     {
