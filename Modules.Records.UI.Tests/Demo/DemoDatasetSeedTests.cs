@@ -290,6 +290,15 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Equal((8, 31), (closed.ClosedOn!.Value.Month, closed.ClosedOn.Value.Day));
         Assert.True(closed.ClosedOn.Value.Year < DateTime.UtcNow.Year);
 
+        // Every seeded place has its point as numbers (roadmap 1.12, D4), so it is on the maps from the first start.
+        var places = await db.Locations.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+        Assert.NotEmpty(places);
+        Assert.All(places, l =>
+        {
+            Assert.Equal((CoordinateSources.Geocoder, false), (l.CoordinateSource, l.CoordinatesUnreadable));
+            Assert.Equal(GeoCoordinates.Text(l.Latitude!.Value, l.Longitude!.Value), l.Coordinates);
+        });
+
         // The stores the reports name are at their seeded places.
         foreach (var store in new[] { "Walgreens", "7-Eleven", "Walmart Neighborhood Market" })
         {

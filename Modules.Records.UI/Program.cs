@@ -113,6 +113,10 @@ builder.Services.AddHostedService<RecordTimeBackfillService>();
 // started, so a large index never delays /health; until it has run the finder looks names up by both forms.
 builder.Services.AddHostedService<Shared.Infrastructure.Persistence.OrganizationMatchKeyBackfillService>();
 
+// Roadmap 1.12 PR 3 (D11): once, read the coordinate text of the locations from before the numbers into latitude and longitude. In the
+// background for the same reason; until it has run, those locations are on no map.
+builder.Services.AddHostedService<Shared.Infrastructure.Persistence.LocationBackfillService>();
+
 // Report facts (roadmap 1.21, D34): the first fill of every agency, the hourly refresh and the records a save queued.
 // Registered here, in the one deployed host, so two processes never work the queue at once.
 builder.Services.Configure<Shared.Infrastructure.Reports.ReportFactsWorkerOptions>(

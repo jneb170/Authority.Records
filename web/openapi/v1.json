@@ -25385,11 +25385,27 @@
               "string"
             ]
           },
+          "coordinateAccuracyMeters": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "coordinateSource": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "coordinates": {
             "type": [
               "null",
               "string"
             ]
+          },
+          "coordinatesUnreadable": {
+            "type": "boolean"
           },
           "countryId": {
             "format": "uuid",
@@ -25446,6 +25462,12 @@
               "integer"
             ]
           },
+          "geocodeQuality": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -25460,11 +25482,25 @@
           "kind": {
             "type": "string"
           },
+          "latitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
           "lockedByUserId": {
             "format": "uuid",
             "type": [
               "null",
               "string"
+            ]
+          },
+          "longitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
             ]
           },
           "modifiedBy": {
@@ -25839,6 +25875,19 @@
               "string"
             ]
           },
+          "coordinateAccuracyMeters": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "coordinateSource": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "coordinates": {
             "type": [
               "null",
@@ -25892,10 +25941,30 @@
               "integer"
             ]
           },
+          "geocodeQuality": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "kind": {
             "type": [
               "null",
               "string"
+            ]
+          },
+          "latitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "longitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
             ]
           },
           "placeDescription": {
@@ -49841,6 +49910,19 @@
               "string"
             ]
           },
+          "coordinateAccuracyMeters": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "coordinateSource": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "coordinates": {
             "type": [
               "null",
@@ -49901,10 +49983,30 @@
               "integer"
             ]
           },
+          "geocodeQuality": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "kind": {
             "type": [
               "null",
               "string"
+            ]
+          },
+          "latitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "longitude": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
             ]
           },
           "placeDescription": {

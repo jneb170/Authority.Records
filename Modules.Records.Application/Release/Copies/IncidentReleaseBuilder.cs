@@ -683,7 +683,7 @@ internal sealed class ReleaseProtections
     public bool IsProtectedAddress(Guid locationId, string streetLine, out string? under)
     {
         var byId = _protectedAddressIds.TryGetValue(locationId, out var idUnder);
-        var byStreet = _protectedStreetLines.TryGetValue(NormaliseStreet(streetLine), out var streetUnder);
+        var byStreet = _protectedStreetLines.TryGetValue(Printing.PrintPseudonyms.NormaliseStreet(streetLine), out var streetUnder);
         under = byId && byStreet ? (idUnder == streetUnder ? idUnder : null) : byId ? idUnder : streetUnder;
         return byId || byStreet;
     }
@@ -1011,7 +1011,7 @@ internal sealed class ReleaseProtections
             foreach (var line in AddressLines.Of(address))
             {
                 result.AddTerms([line], null, under);
-                Protect(result._protectedStreetLines, NormaliseStreet(line), under);
+                Protect(result._protectedStreetLines, Printing.PrintPseudonyms.NormaliseStreet(line), under);
             }
         }
         void ProtectAddresses(ReleaseDecideReads.SnapshotFacts snapshot, string? under)
@@ -1106,7 +1106,7 @@ internal sealed class ReleaseProtections
         foreach (var address in await ReleaseDecideReads.StreetLinesAsync(db, access, addresses.Keys.ToList(), cancellationToken))
         {
             var under = addresses[address.Id];
-            Protect(result._protectedStreetLines, NormaliseStreet(address.StreetLine), under);
+            Protect(result._protectedStreetLines, Printing.PrintPseudonyms.NormaliseStreet(address.StreetLine), under);
             result.AddTerms([address.StreetLine], null, under);
         }
 
@@ -1402,9 +1402,6 @@ internal sealed class ReleaseProtections
             static string Key(string? value) => Printing.PrintPseudonyms.NameKey(value ?? "");
         }
     }
-
-    private static string NormaliseStreet(string street) =>
-        string.Join(' ', street.ToUpperInvariant().Split([' ', '\t', '.', ','], StringSplitOptions.RemoveEmptyEntries));
 }
 
 /// <summary>The decide-only reads the protections need beyond <c>AgencyScopeExtensions</c>' overloads.</summary>
@@ -1641,7 +1638,8 @@ internal static class ReleaseDecideReads
                     LocationKinds.NamedPlace => [street, written, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City)],
                     LocationKinds.DescribedPlace =>
                         [street, written, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City)],
-                    _ => [l.Coordinates, .. OneLine(l.Address, l.City)],
+                    // Its point as it is stored, and with every decimal, as a copy made before the numbers can have it.
+                    _ => [l.Coordinates, GeoCoordinates.WithEveryDecimal(l.Coordinates), .. OneLine(l.Address, l.City)],
                 };
                 // "Trailer" finds nothing alone, and would be withheld wherever a text says it.
                 return lines.Where(line => !string.IsNullOrWhiteSpace(line))

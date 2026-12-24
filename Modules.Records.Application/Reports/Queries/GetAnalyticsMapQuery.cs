@@ -4,7 +4,6 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
-using Modules.Records.Application.Common.Queries.GetMapMarkers;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Running;
 using Modules.Records.Application.Reports.Standard;
@@ -31,8 +30,8 @@ public enum AnalyticsMapWindow
 /// in the window that the reader may open, read from the report facts by the lists' own rule (D10), never from the read
 /// models the maintenance rebuild empties. It is internal and record-level, so it is audited as a List naming every
 /// record mapped, as the classic home map was. Needs <see cref="Permissions.ReportsRun"/>, then <c>location.read</c>,
-/// checked in the handler. It reads the coordinates only of the locations of the records it returns, parsed by
-/// <see cref="MarkerCoordinates"/>.
+/// checked in the handler. It reads the latitude and longitude only of the locations of the records it returns
+/// (roadmap 1.12, D25), never the coordinate text.
 /// </summary>
 [RequiresPermission(Permissions.ReportsRun)]
 [Audited(AuditKind.List)]
@@ -124,18 +123,18 @@ public sealed class GetAnalyticsMapHandler(
             var coordinates = locationIds.Count == 0
                 ? []
                 : await db.Locations.AsNoTracking()
-                    .Where(l => locationIds.Contains(l.Id) && l.Coordinates != null && l.Coordinates != string.Empty)
-                    .Select(l => new { l.Id, l.Coordinates })
-                    .ToDictionaryAsync(l => l.Id, l => l.Coordinates, cancellationToken);
+                    .Where(l => locationIds.Contains(l.Id) && l.Latitude != null && l.Longitude != null)
+                    .Select(l => new { l.Id, Latitude = l.Latitude!.Value, Longitude = l.Longitude!.Value })
+                    .ToDictionaryAsync(l => l.Id, l => (l.Latitude, l.Longitude), cancellationToken);
             var labels = await LabelsAsync(points.Where(p => coordinates.ContainsKey(p.LocationId!.Value)).Select(p => (p.Type, p.Id)).ToList(), cancellationToken);
 
             var markers = new List<AnalyticsMapMarker>();
             foreach (var p in points.OrderBy(p => p.When).ThenBy(p => p.Number))
             {
-                if (!coordinates.TryGetValue(p.LocationId!.Value, out var stored) || !MarkerCoordinates.TryParse(stored, out var lat, out var lng))
+                if (!coordinates.TryGetValue(p.LocationId!.Value, out var point))
                     continue;
                 var label = labels.GetValueOrDefault((p.Type, p.Id)) is { Length: > 0 } number ? number : $"#{p.Number}";
-                markers.Add(new AnalyticsMapMarker(p.Type, p.Id, p.Number, label, lat, lng, p.Date, p.AtUtc, p.Estimated));
+                markers.Add(new AnalyticsMapMarker(p.Type, p.Id, p.Number, label, point.Latitude, point.Longitude, p.Date, p.AtUtc, p.Estimated));
             }
             // Audited as a List naming every record mapped (D21): no more than the audit row names, refused rather than cut.
             if (markers.Count > Common.Behaviors.AuditBehavior<object, object>.MaxListSubjects)

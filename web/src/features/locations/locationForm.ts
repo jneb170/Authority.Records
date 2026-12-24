@@ -53,9 +53,10 @@ export function locationValues(location?: Location): LocationFormValues {
 }
 
 /**
- * What roadmap 1.12 PR 2 added to the contract. This form does not show these fields yet (PR 8), so it sends none of
+ * What roadmap 1.12 PRs 2 and 3 added to the contract. This form does not show these fields yet (PR 8), so it sends none of
  * them, `kind` least of all: a PUT that says the kind saves the location whole, and would clear every field here that
- * the form does not know. Without `kind` the server keeps them. PR 8 removes this list.
+ * the form does not know. Without `kind` the server keeps them, and reads the point from `coordinates` when that changed. PR 8
+ * removes this list.
  */
 type FieldsNotShownYet =
   | 'kind'
@@ -68,7 +69,12 @@ type FieldsNotShownYet =
   | 'placeDescription'
   | 'placeNames'
   | 'premiseTypeCode'
-  | 'floors';
+  | 'floors'
+  | 'latitude'
+  | 'longitude'
+  | 'coordinateSource'
+  | 'coordinateAccuracyMeters'
+  | 'geocodeQuality';
 
 type LocationBody = Required<Omit<LocationRequest, FieldsNotShownYet>>;
 type UpdateLocationBody = Required<Omit<UpdateLocationRequest, FieldsNotShownYet>>;
@@ -124,8 +130,8 @@ export function toUpdateLocationRequest(
 }
 
 /**
- * "32.7767, -96.797" as a latitude and longitude, or null when the text is not that. The server accepts any text up
- * to 100 characters (CreateLocationCommandValidator), so this only drives a hint and the map, never a refusal.
+ * "32.7767, -96.797" as a latitude and longitude, or null when the text is not that. It drives the map and a hint; the server
+ * decides (GeoCoordinates.TryReadPoint), and refuses new text that is no point (422 `location.coordinates-unreadable`).
  */
 export function parseCoordinates(value: string | null | undefined): { lat: number; lng: number } | null {
   const match = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(value ?? '');

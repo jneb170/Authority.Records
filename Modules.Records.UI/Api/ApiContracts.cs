@@ -453,7 +453,8 @@ public sealed record FindNameMatchesRequest(
 /// (<c>GET /api/v1/picklists/{type}</c>).
 /// </summary>
 /// <param name="Address">The full address as one line, when it was captured that way.</param>
-/// <param name="Coordinates">"latitude, longitude".</param>
+/// <param name="Coordinates">The point as text, "latitude, longitude", from a caller that does not send the two numbers, which decide where both
+/// are sent. Text that is no point is a 422 <c>location.coordinates-unreadable</c>.</param>
 /// <param name="Kind">What the location is: Address, Intersection (two streets and a city, no number or unit), NamedPlace (a name, with a
 /// city or coordinates), DescribedPlace (a description, with a city or coordinates) or CoordinatesOnly. Left out, it is an Address.</param>
 /// <param name="CrossStreetName">An intersection's second street; the three beside it are its directions and type, as the street's are.</param>
@@ -463,6 +464,10 @@ public sealed record FindNameMatchesRequest(
 /// <paramref name="CommonPlaceName"/> out, or send the same name.</param>
 /// <param name="PremiseTypeCode">What the premises are: a NIBRS location type code (data element 9).</param>
 /// <param name="Floors">From 0 to 200.</param>
+/// <param name="Latitude">The point in decimal degrees, with <paramref name="Longitude"/>: both or neither, kept to six decimals.</param>
+/// <param name="CoordinateSource">Where the point came from: Geocoder, Gps, MapPin, Typed or Unspecified. Left out, it is Unspecified.</param>
+/// <param name="CoordinateAccuracyMeters">How far off the point can be, in whole meters, as a GPS says it.</param>
+/// <param name="GeocodeQuality">How close a geocoder's match was: Rooftop, Interpolated, Center or Approximate.</param>
 public sealed record LocationRequest(
     string? StreetAddress,
     string? City,
@@ -488,7 +493,12 @@ public sealed record LocationRequest(
     string? PlaceDescription = null,
     IReadOnlyList<string>? PlaceNames = null,
     string? PremiseTypeCode = null,
-    int? Floors = null)
+    int? Floors = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    string? CoordinateSource = null,
+    int? CoordinateAccuracyMeters = null,
+    string? GeocodeQuality = null)
 {
     public CreateLocationCommand ToCommand() => new(
         StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
@@ -496,7 +506,8 @@ public sealed record LocationRequest(
         StateId, CountryId, Zip, AptSuite,
         Coordinates, CommonPlaceName, Comments, Address,
         Kind, CrossPreDirectionId, CrossStreetName, CrossStreetTypeId, CrossPostDirectionId,
-        UnitType, County, PlaceDescription, PlaceNames, PremiseTypeCode, Floors);
+        UnitType, County, PlaceDescription, PlaceNames, PremiseTypeCode, Floors,
+        Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality);
 }
 
 /// <summary>
@@ -509,6 +520,10 @@ public sealed record LocationRequest(
 /// <param name="Kind">Sent, the location is saved whole: every field is replaced, the ones below included. Left out, only the fields
 /// above are, the location's others stay as they are, and a location that is not a street address is refused (422
 /// <c>location.kind-not-address</c>); a field below sent without it is a 400 <c>validation</c> naming <c>Kind</c>.</param>
+/// <param name="Coordinates">With <paramref name="Kind"/>, not read: send the point as <paramref name="Latitude"/> and <paramref name="Longitude"/>.
+/// It may be sent back as it was read, and a point given in it alone is a 400 <c>validation</c>. Without <paramref name="Kind"/> it is the point as
+/// text, "latitude, longitude": sent back as it was read it changes nothing, blank it takes the point away, and new text that is no point is a
+/// 422 <c>location.coordinates-unreadable</c>.</param>
 /// <param name="CrossStreetName">An intersection's second street; the three beside it are its directions and type, as the street's are.</param>
 /// <param name="UnitType">What <paramref name="AptSuite"/> numbers: APT, STE, UNIT, LOT, BLDG, FL, RM, SPC or TRLR.</param>
 /// <param name="PlaceDescription">Where it is, in words, for a place with no address.</param>
@@ -516,6 +531,11 @@ public sealed record LocationRequest(
 /// <paramref name="CommonPlaceName"/> out, or send the same name.</param>
 /// <param name="PremiseTypeCode">What the premises are: a NIBRS location type code (data element 9).</param>
 /// <param name="Floors">From 0 to 200.</param>
+/// <param name="Latitude">The point in decimal degrees, with <paramref name="Longitude"/>: both or neither, kept to six decimals.</param>
+/// <param name="CoordinateSource">Where the point came from: Geocoder, Gps, MapPin, Typed or Unspecified. Left out, the same point keeps its source
+/// and another is Unspecified. Legacy, a point read from text recorded before the numbers, is only taken back for the same point.</param>
+/// <param name="CoordinateAccuracyMeters">How far off the point can be, in whole meters, as a GPS says it.</param>
+/// <param name="GeocodeQuality">How close a geocoder's match was: Rooftop, Interpolated, Center or Approximate.</param>
 public sealed record UpdateLocationRequest(
     string? StreetAddress,
     string? City,
@@ -542,7 +562,12 @@ public sealed record UpdateLocationRequest(
     string? PlaceDescription = null,
     IReadOnlyList<string>? PlaceNames = null,
     string? PremiseTypeCode = null,
-    int? Floors = null)
+    int? Floors = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    string? CoordinateSource = null,
+    int? CoordinateAccuracyMeters = null,
+    string? GeocodeQuality = null)
 {
     public UpdateLocationDetailsCommand ToCommand(Guid id) => new(
         id, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
@@ -557,7 +582,8 @@ public sealed record UpdateLocationRequest(
         CrossPreDirectionId, CrossStreetName, CrossStreetTypeId, CrossPostDirectionId,
         UnitType, AptSuite, County, StateId, CountryId, Zip, Coordinates,
         PlaceDescription, CommonPlaceName, PlaceNames, PremiseTypeCode, Floors,
-        Comments, Address, ExpectedVersion);
+        Comments, Address, ExpectedVersion,
+        Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality);
 
     /// <summary>
     /// A field only <see cref="ToSaveCommand"/> carries was sent: without <see cref="Kind"/> the save would drop it and answer as if
@@ -566,7 +592,8 @@ public sealed record UpdateLocationRequest(
     public bool HasFieldsOfAWholeSave() =>
         CrossPreDirectionId is not null || CrossStreetName is not null || CrossStreetTypeId is not null || CrossPostDirectionId is not null
         || UnitType is not null || County is not null || PlaceDescription is not null || PlaceNames is not null
-        || PremiseTypeCode is not null || Floors is not null;
+        || PremiseTypeCode is not null || Floors is not null
+        || Latitude is not null || Longitude is not null || CoordinateSource is not null || CoordinateAccuracyMeters is not null || GeocodeQuality is not null;
 }
 
 /// <summary>

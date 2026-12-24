@@ -55,7 +55,7 @@ export function LocationFields({
   const coordinates = useWatch({ control, name: 'coordinates' });
   const coordinatesWarning =
     !isReadOnly && coordinates.trim() && !parseCoordinates(coordinates)
-      ? 'This does not read as latitude, longitude (for example 33.0198, -96.6989). It can still be saved.'
+      ? 'This does not read as latitude, longitude (for example 33.0198, -96.6989). Correct or clear it: new coordinates are saved only when they can be read.'
       : undefined;
 
   return (

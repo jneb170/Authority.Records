@@ -243,9 +243,11 @@ internal static partial class DemoDataset
             CountryId: Lookup(await loadPicklist(PicklistTypes.Country), "US"),
             Zip: Zip,
             AptSuite: court.Apt,
-            Coordinates: FormatCoordinates(court.Lat, court.Lng),
             CommonPlaceName: court.PlaceName,
-            Address: address));
+            Address: address,
+            Latitude: court.Lat,
+            Longitude: court.Lng,
+            CoordinateSource: CoordinateSources.Geocoder));
 
         return await db.Locations.AsNoTracking()
             .Where(l => l.RecordNumber == recordNumber)
