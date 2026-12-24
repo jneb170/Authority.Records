@@ -110,7 +110,7 @@ field key ring, the message store and the inbound worker; mapping with the CSV, 
 changes, the crosswalk store and the sample preview; calls for service from a file or from a dispatch system that calls in
 with a key over HTTPS, with our own published contract, and the suggestions they make; the release table of Texas and the
 decision whether a record may leave, the `arrest-for-booking` message and the ledger; sending by rule over signed HTTPS,
-what a jail says back and the cancel message, against a simulated jail only, since live traffic is off;
+what a jail says back and the cancel message, against a simulated jail only (the demo's seed has one, with a rule), since live traffic is off;
 `Documents/area-maps/interfaces.md`): one message store, monitor, key scheme, release decision by kind of destination
 and ledger for every interface. Design a new interface as a connector of that engine, not as a port of its own, and read the specification's
 "Decisions taken" first: several of this skill's general patterns are narrowed there (a key is not a service identity

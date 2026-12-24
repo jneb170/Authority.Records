@@ -66,8 +66,8 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
 
         // The copy of an address begins with its place's name, which can name somebody protected on another report (roadmap 1.12).
         string? AddressNow(Guid nameId) => LocationAddressText.Format(homes.GetValueOrDefault(nameId), PlaceWords.AsRecorded);
-        var address = request.AsRecorded ? (_, text) => text : await ScreenPseudonyms.ForCopiedAddressesAsync(_dbContext, _currentUser,
-            involvements.SelectMany(x => new[] { (x.NameId, x.Snapshot?.Address), (x.NameId, AddressNow(x.NameId)) }), cancellationToken);
+        var address = request.AsRecorded ? (_, _, left) => left : await ScreenPseudonyms.ForCopiedAddressesAsync(_dbContext, _currentUser,
+            involvements.SelectMany(x => new[] { ((Guid?)x.NameId, x.Snapshot?.Address), (x.NameId, AddressNow(x.NameId)) }), cancellationToken);
 
         var labelIds = involvements.Select(x => x.RoleId)
             .Concat(involvements.Where(x => x.Snapshot is not null).SelectMany(x => SnapshotPicklistIds(x.Snapshot!)))
@@ -93,7 +93,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
                 // A deleted record is not compared: there is nothing to refresh the copy from. Nor is an address that differs only in what the
                 // caller is not shown: that it does would say something is hidden.
                 var addressNow = AddressNow(name.Id);
-                if (address(name.Id, addressNow) == address(name.Id, x.Snapshot?.Address))
+                if (address(name.Id, addressNow, addressNow) == address(name.Id, x.Snapshot?.Address, x.Snapshot?.Address))
                     addressNow = x.Snapshot?.Address;
                 var differs = canReadNames && !name.IsDeleted
                     && (x.Snapshot is null || !x.Snapshot.HasSameValuesAs(ReportPersonSnapshot.Of(name, addressNow, Guid.Empty)));
@@ -144,10 +144,11 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         // citation is linked to) is shown by it, unless the caller may see the true name, which is audited.
         var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
         var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        var recorded = involvements.ToDictionary(x => x.Id, x => x.Snapshot?.Address);
         return new ReportPersonsDto(
             // The report's own pseudonyms first: they say who, where the other rule only leaves a name out.
             people.Select(p => Screen(p, screen))
-                .Select(p => p.Snapshot is { } copy ? p with { Snapshot = copy with { Address = address(p.NameId, copy.Address) } } : p).ToList(),
+                .Select(p => p.Snapshot is { } copy ? p with { Snapshot = copy with { Address = address(p.NameId, recorded[p.InvolvementId], copy.Address) } } : p).ToList(),
             arresteeDtos.Select(a => Screen(a, screen)).ToList());
     }
 

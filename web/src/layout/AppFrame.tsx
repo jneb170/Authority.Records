@@ -12,6 +12,7 @@ import { Dialog, Modal } from 'react-aria-components';
 import { Menu, X } from 'lucide-react';
 import { focusAfterDialog, focusWhenPresent } from '../components/focusAfterDialog';
 import { ActionSlot, ModalOverlay } from './actionSlot';
+import { useMenuAtCurrentEntry } from './menuPlace';
 import styles from './AppFrame.module.css';
 
 export interface AppFrameProps {
@@ -80,6 +81,7 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
   if (navOpen && !narrow) setNavOpen(false);
   const close = () => setNavOpen(false);
   const menuRef = useRef<HTMLButtonElement>(null);
+  const sidebarRef = useMenuAtCurrentEntry(!narrow);
   // Escape, Close or the scrim: the focus goes back to Menu. React Aria gives it back to what had it when the drawer
   // opened, which is the page itself where a tap does not focus a button (Safari), so it is put on Menu after that.
   const dismiss = () => {
@@ -102,7 +104,7 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
       </a>
       {!narrow && (
         <nav aria-label="Primary" className={styles.sidebar} id="app-sidebar">
-          <div className={styles.sidebarInner}>
+          <div ref={sidebarRef} className={styles.sidebarInner}>
             {brand}
             {navLinks}
           </div>

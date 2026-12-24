@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Sending;
@@ -18,6 +19,9 @@ public abstract class JailContractTests : InterfaceConnectorContract
 {
     protected static readonly DateTimeOffset Now = new(2026, 12, 23, 18, 0, 0, TimeSpan.Zero);
     protected static readonly InterfaceSecretText Agreed = new("kT7wQ2mZ9xR4vB6nL8pJ3hF5dS1gY0cA"u8.ToArray());
+
+    /// <summary>The time at both ends.</summary>
+    protected StoppedClock Clock { get; } = new(Now);
 
     protected abstract CountyJail Jail { get; }
 
@@ -88,6 +92,29 @@ public abstract class JailContractTests : InterfaceConnectorContract
         Assert.NotNull(given.BookingNumber);
         Assert.NotEqual(given.OtherSystemReference, given.BookingNumber);
         Assert.Equal((given.BookingNumber, given.BookingNumber), (again.BookingNumber, corrected.BookingNumber));
+    }
+
+    /// <summary>What the demo's jail that calls back asks (PR 15): each arrest until its person is booked, since it first came, and none that was cancelled.</summary>
+    [Fact]
+    public async Task The_jail_has_an_arrest_to_book_from_when_it_first_came_until_it_is_booked_or_cancelled()
+    {
+        var connection = Guid.NewGuid();
+        var (first, other) = (Delivery(sequence: 1), Delivery(sequence: 1) with { RecordKey = "Arrest:another", MessageId = Guid.NewGuid() });
+        await Sender.SendAsync(first, Context(connection), CancellationToken.None);
+        await Sender.SendAsync(other, Context(connection), CancellationToken.None);
+
+        Assert.Equal([(first.RecordKey, Now), (other.RecordKey, Now)], Jail.ToBook(connection).Select(a => (a.Record, a.TakenAt)));
+        Assert.Empty(Jail.ToBook(Guid.NewGuid()));
+
+        // A correction that comes later does not start the wait again.
+        Clock.Now = Now.AddMinutes(1);
+        await Sender.SendAsync(first with { Sequence = 2, MessageId = Guid.NewGuid() }, Context(connection), CancellationToken.None);
+        Assert.Equal(Now, Jail.ToBook(connection).Single(a => a.Record == first.RecordKey).TakenAt);
+
+        await Sender.SendAsync(Cancels(other, 2), Context(connection), CancellationToken.None);
+        Assert.Equal([first.RecordKey], Jail.ToBook(connection).Select(a => a.Record));
+        Jail.Book(connection, first.RecordKey);
+        Assert.Empty(Jail.ToBook(connection));
     }
 
     [Fact]
@@ -171,7 +198,7 @@ public sealed class CountyJailConnectorContractTests : JailContractTests
     protected override CountyJail Jail => _connector!.Jail;
 
     protected override IInterfaceSender CreateSender(ILoggerFactory logs) =>
-        _connector = new CountyJailConnector(new InterfaceFileReader(), new StoppedClock(Now), logs.CreateLogger<CountyJailConnector>());
+        _connector = new CountyJailConnector(new InterfaceFileReader(), Clock, logs.CreateLogger<CountyJailConnector>());
 
     [Fact]
     public async Task A_jail_told_not_to_answer_answers_nothing_until_it_is_told_to()
@@ -185,6 +212,40 @@ public sealed class CountyJailConnectorContractTests : JailContractTests
         var again = await Sender.SendAsync(Delivery(), Context(connection), CancellationToken.None);
 
         Assert.Equal((InterfaceFailureCause.NoAnswer, InterfaceOutcomeKind.Delivered, InterfaceOutcomeKind.Delivered), (silent.Cause, elsewhere.Kind, again.Kind));
+    }
+
+    /// <summary>It remembers nothing over a restart, so a number must come from the arrest: counted, another person would get one that was given already.</summary>
+    [Fact]
+    public async Task An_arrest_has_the_same_booking_number_at_a_jail_that_started_again_and_no_other_arrest_has_it()
+    {
+        var connection = Guid.NewGuid();
+        var arrest = Delivery(sequence: 1);
+        var given = (await Sender.SendAsync(arrest, Context(connection), CancellationToken.None)).BookingNumber;
+        var elsewhere = (await Sender.SendAsync(arrest, Context(Guid.NewGuid()), CancellationToken.None)).BookingNumber;
+
+        var restarted = new CountyJailConnector(new InterfaceFileReader(), new StoppedClock(Now), NullLogger<CountyJailConnector>.Instance);
+        await restarted.SendAsync(arrest with { RecordKey = "Arrest:another", MessageId = Guid.NewGuid() }, Context(connection), CancellationToken.None);
+        await restarted.SendAsync(arrest, Context(connection), CancellationToken.None);
+
+        var held = restarted.Jail.Arrests(connection);
+        Assert.Equal(given, held[1].BookingNumber);
+        Assert.Equal(3, new[] { given, elsewhere, held[0].BookingNumber }.Distinct().Count());
+    }
+
+    /// <summary>How an administrator sees a jail that is down, from the screens (PR 15): by the secret alone, and by no other.</summary>
+    [Fact]
+    public async Task The_jail_answers_nothing_while_the_secret_asks_it_not_to()
+    {
+        var connection = Guid.NewGuid();
+        var silent = Context(connection) with { Secret = new InterfaceSecretText(Encoding.ASCII.GetBytes(CountyJail.SilentSecret + "2mZ9xR4vB6nL8pJ3hF5dS1gY0cA")) };
+        var arrest = Delivery(sequence: 1);
+
+        var sent = await Sender.SendAsync(arrest, silent, CancellationToken.None);
+        var asked = await ((IInterfaceChecker)Sender).CheckAsync(silent, CancellationToken.None);
+        Assert.Equal((InterfaceFailureCause.NoAnswer, InterfaceFailureCause.NoAnswer), (sent.Cause, asked.Cause));
+        Assert.Empty(Jail.Arrests(connection));
+
+        Assert.Equal(InterfaceOutcomeKind.Delivered, (await Sender.SendAsync(arrest, Context(connection), CancellationToken.None)).Kind);
     }
 
     /// <summary>The jail checks the signature by the contract's words, not with the code that made it: each part of the message that is changed on the way is noticed.</summary>
@@ -226,18 +287,18 @@ public sealed class CountyJailConnectorContractTests : JailContractTests
 /// <summary>The connector to a real jail passes the same contract over a real TLS connection, to a server of the test's on this machine.</summary>
 public sealed class JailHttpsConnectorContractTests : JailContractTests, IDisposable
 {
-    private readonly CountyJail _jail = new(new StoppedClock(Now));
+    private CountyJail? _jail;
     private JailServer? _server;
 
     public override Type ConnectorType => typeof(JailHttpsConnector);
 
-    protected override CountyJail Jail => _jail;
+    protected override CountyJail Jail => _jail ??= new CountyJail(Clock);
 
     protected override IInterfaceSender CreateSender(ILoggerFactory logs)
     {
-        _server = new JailServer(request => _jail.Line(base.Context(Guid.Parse(request.Headers.GetValues(InterfaceRequestSignature.ConnectionHeader).Single()))));
+        _server = new JailServer(request => Jail.Line(base.Context(Guid.Parse(request.Headers.GetValues(InterfaceRequestSignature.ConnectionHeader).Single()))));
         return new JailHttpsConnector(
-            new ApprovedAddressHandlers((_, _) => Task.FromResult<IPAddress[]>([IPAddress.Loopback]), _server.Trusted), new InterfaceFileReader(), new StoppedClock(Now), logs.CreateLogger<JailHttpsConnector>());
+            new ApprovedAddressHandlers((_, _) => Task.FromResult<IPAddress[]>([IPAddress.Loopback]), _server.Trusted), new InterfaceFileReader(), Clock, logs.CreateLogger<JailHttpsConnector>());
     }
 
     protected override InterfaceSendContext Context(Guid connectionId)
@@ -256,8 +317,10 @@ public sealed class JailHttpsConnectorContractTests : JailContractTests, IDispos
     public void Dispose() => _server?.Dispose();
 }
 
-/// <summary>A clock that stands still.</summary>
-internal sealed class StoppedClock(DateTimeOffset now) : TimeProvider
+/// <summary>A clock that stands still until a test moves it.</summary>
+public sealed class StoppedClock(DateTimeOffset now) : TimeProvider
 {
-    public override DateTimeOffset GetUtcNow() => now;
+    public DateTimeOffset Now { get; set; } = now;
+
+    public override DateTimeOffset GetUtcNow() => Now;
 }

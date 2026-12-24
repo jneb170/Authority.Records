@@ -11,11 +11,13 @@ public sealed class GetCitationByIdHandler : IRequestHandler<GetCitationByIdQuer
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetCitationByIdHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetCitationByIdHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<CitationDto?> Handle(GetCitationByIdQuery request, CancellationToken cancellationToken)
@@ -28,6 +30,6 @@ public sealed class GetCitationByIdHandler : IRequestHandler<GetCitationByIdQuer
         if (rm is null)
             return null;
 
-        return (await CitationDtoMapper.ToDtosAsync([rm], _dbContext, cancellationToken)).Single();
+        return (await CitationDtoMapper.ToDtosAsync([rm], _dbContext, _currentUser, cancellationToken, request.AsRecorded)).Single();
     }
 }

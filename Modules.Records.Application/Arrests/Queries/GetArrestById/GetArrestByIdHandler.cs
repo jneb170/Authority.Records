@@ -11,11 +11,13 @@ public sealed class GetArrestByIdHandler : IRequestHandler<GetArrestByIdQuery, A
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetArrestByIdHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetArrestByIdHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<ArrestDto?> Handle(GetArrestByIdQuery request, CancellationToken cancellationToken)
@@ -28,7 +30,7 @@ public sealed class GetArrestByIdHandler : IRequestHandler<GetArrestByIdQuery, A
         if (rm is null)
             return null;
 
-        var arrest = (await ArrestDtoMapper.ToDtosAsync([rm], _dbContext, cancellationToken)).Single();
+        var arrest = (await ArrestDtoMapper.ToDtosAsync([rm], _dbContext, _currentUser, cancellationToken, request.AsRecorded)).Single();
         // Post-MVP item 1, PR 2: the arrest's officers of record.
         return arrest with { Officers = await OfficersOfRecordReader.ForArrestAsync(_dbContext, arrest.Id, cancellationToken) };
     }
