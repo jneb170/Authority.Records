@@ -245,6 +245,12 @@
   margin-left: var(--space-5);
 }
 
+/* The input the keyboard is on is smaller than the box drawn for it: keep the whole box and its focus ring clear of the
+   header and the bar with Save (1.23 D15). */
+.permission input {
+  scroll-margin-block: var(--space-5);
+}
+
 .permission .marks {
   display: flex;
   flex-wrap: wrap;

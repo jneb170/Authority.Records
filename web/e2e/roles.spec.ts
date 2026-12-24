@@ -121,8 +121,13 @@ test('a standard role is changed and follows the default again', async ({ page }
               const el = document.activeElement;
               const bar = document.getElementById('main-actions');
               if (!el || !bar || bar.contains(el)) return resolve('');
-              const [at, edge] = [el.getBoundingClientRect(), bar.getBoundingClientRect()];
-              resolve(at.bottom > edge.top + 0.5 && at.top < edge.bottom - 0.5 ? (el.closest('label')?.textContent ?? el.tagName) : '');
+              // A checkbox's own input is hidden and smaller than its row, which is what must show.
+              const [at, edge] = [(el.closest('label') ?? el).getBoundingClientRect(), bar.getBoundingClientRect()];
+              resolve(
+                at.bottom > edge.top + 0.5 && at.top < edge.bottom - 0.5
+                  ? (el.closest('label')?.textContent ?? el.tagName)
+                  : '',
+              );
             }),
           ),
         ),
@@ -133,7 +138,10 @@ test('a standard role is changed and follows the default again', async ({ page }
   await saved(page, 'Dispatcher is saved.');
   try {
     await page.goto('/app/admin/roles');
-    const row = page.getByRole('list', { name: 'Standard roles' }).getByRole('listitem').filter({ hasText: 'Dispatcher' });
+    const row = page
+      .getByRole('list', { name: 'Standard roles' })
+      .getByRole('listitem')
+      .filter({ hasText: 'Dispatcher' });
     await expect(row.getByText('Changed', { exact: true })).toBeVisible();
     await openRole(page, 'Dispatcher');
   } finally {
