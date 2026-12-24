@@ -11579,6 +11579,12 @@
             },
             "type": "array"
           },
+          "roleNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "roles": {
             "items": {
               "type": "string"
@@ -11603,6 +11609,7 @@
           "agencyId",
           "jurisdictionId",
           "roles",
+          "roleNames",
           "permissions",
           "isDemoUser",
           "switchedOffModules",

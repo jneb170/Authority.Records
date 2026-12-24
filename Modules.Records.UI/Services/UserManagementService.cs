@@ -132,10 +132,9 @@ public sealed class UserManagementService(
         if (agencies is null || agencies.Count == 0)
             return agencies;
 
-        var callerRoles = await GetCallerStoredRolesAsync(accounts);
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
-        return UserRoleAssignmentRule.Reach(rolePermissions, callerRoles.Contains, agencies).ToHashSet();
+        return UserRoleAssignmentRule.Reach(rolePermissions, await GetCallerAccountAsync(scope)).ToHashSet();
     }
 
     /// <summary>
@@ -181,17 +180,16 @@ public sealed class UserManagementService(
     /// when the caller holds, in each of those agencies, every permission the role grants there: here, the roles a user
     /// already holds in an agency added to them (a role itself is given through <c>UserRoleAssignment</c>, 1.3 PR 7b).
     /// </summary>
-    private async Task<IdentityResult?> RoleGrantRefusalAsync(AccountsContextLease accounts, IReadOnlySet<Guid> callerAgencies, IEnumerable<(string Role, Guid AgencyId)> grants)
+    private async Task<IdentityResult?> RoleGrantRefusalAsync(IReadOnlySet<Guid> callerAgencies, IEnumerable<(string Role, Guid AgencyId)> grants)
     {
         var list = grants.ToList();
         if (list.Count == 0)
             return null;
 
-        var callerRoles = await GetCallerStoredRolesAsync(accounts);
         // Resolved per call, in a scope of its own, as every lookup of this service is: it takes no context of its own.
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
-        var refusal = UserRoleAssignmentRule.Refusal(rolePermissions, callerRoles.Contains, callerAgencies, list);
+        var refusal = UserRoleAssignmentRule.Refusal(rolePermissions, await GetCallerAccountAsync(scope), callerAgencies, list);
         return refusal is null
             ? null
             : IdentityResult.Failed(new IdentityError { Code = UserRoleAssignmentRule.RoleNotHeldCode, Description = refusal });
@@ -227,17 +225,13 @@ public sealed class UserManagementService(
     }
 
     /// <summary>
-    /// The caller's roles as stored, not as their sign-in or open circuit remembers them, so an administrator whose
-    /// roles were just taken away cannot keep giving them from an open tab (D37).
+    /// The caller's account as stored, not as their sign-in or open circuit remembers it, so an administrator whose
+    /// roles were just taken away cannot keep giving them from an open tab (D37); null, who holds nothing, when there is none.
     /// </summary>
-    private async Task<IReadOnlySet<string>> GetCallerStoredRolesAsync(AccountsContextLease accounts)
-    {
-        var callerId = await GetCallerIdAsync();
-        var caller = callerId is null ? null : await accounts.Users.FindByIdAsync(callerId);
-        return caller is null
-            ? new HashSet<string>(StringComparer.Ordinal)
-            : (await accounts.Users.GetRolesAsync(caller)).ToHashSet(StringComparer.Ordinal);
-    }
+    private async Task<UserRoleAccount?> GetCallerAccountAsync(IServiceScope scope) =>
+        Guid.TryParse(await GetCallerIdAsync(), out var callerId)
+            ? await scope.ServiceProvider.GetRequiredService<IUserRoleStore>().FindAsync(callerId)
+            : null;
 
     /// <summary>
     /// The refusal of resetting the sign-in of <paramref name="user"/> (password, authenticator app, or the email a
@@ -251,12 +245,15 @@ public sealed class UserManagementService(
         if (callerAgencies is null || user.Id == await GetCallerIdAsync())
             return null;
 
-        var targetRoles = await accounts.Users.GetRolesAsync(user);
-        var targetAgencies = await AgencyMembership.GetAgencyIdsAsync(accounts.Context, user.Id);
-        var callerRoles = await GetCallerStoredRolesAsync(accounts);
         using var scope = serviceScopeFactory.CreateScope();
+        var target = Guid.TryParse(user.Id, out var userId)
+            ? await scope.ServiceProvider.GetRequiredService<IUserRoleStore>().FindAsync(userId)
+            : null;
+        // Gone meanwhile: there is no sign-in to reset.
+        if (target is null)
+            return Refused();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
-        if (UserRoleAssignmentRule.RefusesAccountTakeover(rolePermissions, callerRoles.Contains, callerAgencies, targetRoles, targetAgencies))
+        if (UserRoleAssignmentRule.RefusesAccountTakeover(rolePermissions, await GetCallerAccountAsync(scope), callerAgencies, target))
             return IdentityResult.Failed(new IdentityError
             {
                 Code = UserRoleAssignmentRule.AccountTakeoverCode,
@@ -266,8 +263,7 @@ public sealed class UserManagementService(
         // The takeover rule leaves restricted access out, as giving a role does (D27): the administrator who resets a
         // supervisor's password need not see juvenile records. But the reset lets them sign in as someone who does, so
         // under D27's Warn mode it is recorded as a grant is, before the reset, and refused when it cannot be recorded.
-        var held = targetAgencies.SelectMany(agencyId => targetRoles.Select(role => (role, agencyId))).ToList();
-        return await AuditRestrictedAccessGivenAsync(accounts, user.Id, held, RestrictedAccessGrant.SignInReset);
+        return await AuditRestrictedAccessGivenAsync(user.Id, UserRoleAssignmentRule.HeldBy(target), RestrictedAccessGrant.SignInReset);
     }
 
     /// <summary>
@@ -299,20 +295,19 @@ public sealed class UserManagementService(
     /// cannot be written, or when an agency enforces the separation of user administration from restricted access (1.3 PR 7c).
     /// </summary>
     private async Task<IdentityResult?> AuditRestrictedAccessGivenAsync(
-        AccountsContextLease accounts, string targetUserId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants,
+        string targetUserId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants,
         RestrictedAccessGrant kind = RestrictedAccessGrant.RoleGiven)
     {
         if (grants.Count == 0)
             return null;
 
-        var callerRoles = await GetCallerStoredRolesAsync(accounts);
         var caller = await callerResolver.GetAsync();
         using var scope = serviceScopeFactory.CreateScope();
         var refusal = await RestrictedAccessGivenAudit.WriteAsync(
             scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>(),
             scope.ServiceProvider.GetRequiredService<ISeparationOfDuties>(),
-            callerRoles.Contains,
+            await GetCallerAccountAsync(scope),
             (Guid.TryParse(caller.FindFirst("jurisdiction")?.Value, out var jurisdiction) ? jurisdiction : null,
                 Guid.TryParse(caller.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var callerId) ? callerId : null),
             // The caller's own origin (the circuit's or the request's), not one from the new scope, which knows neither and
@@ -503,7 +498,7 @@ public sealed class UserManagementService(
             grantList = currentRoles
                 .SelectMany(role => finalAgencies.Where(a => !targetAgencies.Contains(a)).Select(agency => (role, agency)))
                 .ToList();
-            if (await RoleGrantRefusalAsync(accounts, callerAgencies, grantList) is { } refusal)
+            if (await RoleGrantRefusalAsync(callerAgencies, grantList) is { } refusal)
                 return refusal;
         }
 
@@ -519,7 +514,7 @@ public sealed class UserManagementService(
             });
 
         // Restricted access given under D27's Warn mode is recorded before anything is saved (fail closed).
-        if (await AuditRestrictedAccessGivenAsync(accounts, userId, grantList) is { } unaudited)
+        if (await AuditRestrictedAccessGivenAsync(userId, grantList) is { } unaudited)
             return unaudited;
 
         user.FirstName = firstName;
