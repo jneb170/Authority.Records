@@ -187,8 +187,8 @@ internal sealed record VictimVehicles(
     private const string VictimRole = "Victim";
 
     /// <summary>
-    /// Every report one of <paramref name="names"/> is a victim on, whichever report is being shown: in the role Victim, or in any role with
-    /// a pseudonym in force, on it or on an incident the arrest is linked to.
+    /// Every report one of <paramref name="names"/> is a victim on, whichever report is being shown: in the role Victim, as a victim in the
+    /// incident's NIBRS section, or in any role with a pseudonym in force, on it or on an incident the arrest is linked to.
     /// </summary>
     private static async Task<IReadOnlyList<(string OwnerType, Guid OwnerId, Guid NameId)>> VictimOnAsync(
         IApplicationDbContext db, IReadOnlyList<Guid> names, CancellationToken cancellationToken)
@@ -200,6 +200,10 @@ internal sealed record VictimVehicles(
                 .Where(i => names.Contains(i.NameId)
                     && ((!i.IsDeleted && i.UnlinkedAtUtc == null && victim.Contains(i.RoleId)) || inForce.Any(p => p.InvolvementId == i.Id)))
                 .Select(i => new { i.OwnerType, i.OwnerId, i.NameId }).ToListAsync(cancellationToken))
+            // Whatever role the report gives them: a complainant is often its victim in the NIBRS section.
+            .Concat(await db.Incidents.AsNoTracking().ReadToDecide(access)
+                .SelectMany(i => i.Victims, (i, v) => new { i.Id, v.NameId }).Where(v => v.NameId != null && names.Contains(v.NameId.Value))
+                .Select(v => new { OwnerType = InvolvementOwnerTypes.Incident, OwnerId = v.Id, NameId = v.NameId!.Value }).ToListAsync(cancellationToken))
             // The name the pseudonym was recorded for, which its entry on the report may no longer name.
             .Concat(await inForce.Where(p => names.Contains(p.NameId)).Select(p => new { p.OwnerType, p.OwnerId, p.NameId }).ToListAsync(cancellationToken))
             .Select(r => (r.OwnerType, r.OwnerId, r.NameId)).Distinct().ToList();
