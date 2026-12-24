@@ -29,6 +29,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - cases
 - names
 - locations
+- the geofile (1.12 PR 5a: `/area-layers`, a layer's `/versions` with the multipart import, a version's `/areas`, its `/activate` and its delete while a draft; 422 `area.import-refused` with `problems`, 422 `area.import-demo`, 409 `area.version-not-draft`, `area.version-date-taken`)
 - property
 - vehicles (1.9 PR 5: `/vehicles` with its plates, people, statuses, lock and searches, `/incidents/{id}/vehicles`)
 - persons on an incident
@@ -303,6 +304,7 @@ in the remarks on `ApiProblems`:
 | 409 | `evidence-inventory.open` | A count of the location, or of one above or beneath it, is already open (`EvidenceInventoryCodes.AlreadyOpen`, roadmap 1.11 PR 6); it does not say of which kind |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
 | 409 | `location.possible-duplicate` | The location duplicate check (roadmap 1.12 PR 4b) on a create or a save that sends `checkMatches`, with `matches` |
+| 409 | `area.version-not-draft`, `area.version-date-taken`, `area.version-replaces` | An area version somebody put in force meanwhile, which is not activated again or deleted; a second version of one date without `replacesVersionId`, or with another version's (roadmap 1.12 PR 5a): read the versions again |
 | 409 | `property.possible-duplicate` | The property item duplicate check (1.10, D9), with `matches`, `reasonRequired`, `reasonMissing` |
 | 409 | `vehicle.possible-duplicate` | The vehicle duplicate check (1.9, D10) on a create, a VIN change or a restore, with `matches`, `blocked`, `vinIndexed`, `reasonRequired`, `reasonMissing` |
 | 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata. An attachment over the host's `Attachments:MaxUploadMegabytes` (the reader stops one byte past it, and answers Kestrel's own refusal of a longer body alike; no audit row) or over the agency's or the demo's limit (the validator's `too-large` error code, audited), both with `errors` keyed `Upload` |
@@ -310,6 +312,7 @@ in the remarks on `ApiProblems`:
 | 422 | `incident.link.voided`, `incident.link.archived` | A link to or from a voided or archived incident (`IncidentLinkRefusedException`, 1.25 PR 8), with `incidentId` and `incidentRecordNumber` |
 | 422 | `confirmation-required` | A change to a role, or to the structure (a module, its unit limit, a unit's parent, an assignment, `OrganizationScope`; 1.3R PR 4a), that gives or widens restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess: true` (roadmap 1.3R, R10), with `permissions` naming each and `opens` describing each (`permission`, `area`, `description`, and for restricted access the `reason` it is kept apart, with the law the agency's state has on file): nothing changed |
 | 422 | `dps-file-refused` | A DPS import's file that is not the workbook it reads, or holds rows it cannot read, or is far larger than any DPS file once unpacked (`DpsOffenseCodeFileException`, 1.25 PR 14), with the reader's message |
+| 422 | `area.import-refused` | A boundary file or address-range table nothing was loaded from (roadmap 1.12 PR 5a), with `problems`: a `number` (the feature or the line) and a `message`, at most a list's worth |
 | 422 | `role-retired` | A change to a retired role (roadmap 1.3R, R5): reinstate it first |
 | 422 | `evidence.legal-hold` | An act or a print of an evidence item the caller is told of by its tag alone (`tagOnly`, of a report sealed to them: roadmap 1.20), whatever else stands in its way; in a batch it is the item's refusal (`EvidenceItemRules.LegalHoldCode`) |
 | 422 | `attachment-limit-reached` | An upload or a restore on a record that holds as many attachments as the agency allows (1.8, D11) |
