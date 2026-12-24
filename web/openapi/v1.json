@@ -26413,6 +26413,65 @@
         ],
         "type": "object"
       },
+      "LocationAreaDto": {
+        "properties": {
+          "addressMatched": {
+            "type": "boolean"
+          },
+          "areaCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "areaName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "layerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "layerKind": {
+            "type": "string"
+          },
+          "layerName": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "parentCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "layerId",
+          "layerKind",
+          "layerName",
+          "versionId",
+          "effectiveOn",
+          "method",
+          "addressMatched",
+          "areaCode",
+          "areaName",
+          "parentCode"
+        ],
+        "type": "object"
+      },
       "LocationDto": {
         "properties": {
           "address": {
@@ -77008,6 +77067,41 @@
           }
         },
         "summary": "Save the location's details (requires the lock while someone else may hold it)",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
+    "/api/v1/locations/{id}/areas": {
+      "get": {
+        "description": "Roadmap 1.12. One entry for each of the agency's area layers with a version in force today, by the layer's name; none when it has no such layer. method says how it is known: AddressRange (the layer's table of streets has the address, and addressMatched is true), Polygon (the location's point is in the area), NoCoordinates (not known: no table has the address, and the location has no point) or OutsideAreas; with the last two there is no area. Another agency that shares the location has areas of its own, which are not told here.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LocationAreaDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Which beat, district and other area of your agency's layers the location is in today",
         "tags": [
           "Locations"
         ]
