@@ -52,7 +52,7 @@ public static class ReleaseReasons
     private static readonly IReadOnlyList<ReleaseReason> Neutral =
     [
         new(Protected, "Protected person (a child, or a victim under a pseudonym)", "Confidential by law", NeedsRuling: false, NeedsNote: false, IsSystem: true),
-        new(Identifier, "Identifying number or address (licence, ID, plate, social security, card, e-mail)", "Confidential identifier", NeedsRuling: false, NeedsNote: false, IsSystem: true),
+        new(Identifier, "Identifying number or address (licence, ID, plate, VIN, social security, card, e-mail)", "Confidential identifier", NeedsRuling: false, NeedsNote: false, IsSystem: true),
         new(Nondisclosure, "Under a court order restricting disclosure to the public", "Restricted by court order", NeedsRuling: false, NeedsNote: false, IsSystem: true),
         new(Privacy, "Personal privacy", "Personal privacy", NeedsRuling: true, NeedsNote: false),
         new(Other, "Other (state the law relied on)", "Withheld under law", NeedsRuling: true, NeedsNote: true),
@@ -109,7 +109,7 @@ public static class ReleaseReasons
             ReleaseSpanKind.SocialSecurity => Find(state, TexasSocialSecurity)!,
             ReleaseSpanKind.Email => Find(state, TexasEmail)!,
             ReleaseSpanKind.Card => Find(state, TexasCard)!,
-            ReleaseSpanKind.LicenceOrPlate => Find(state, TexasMotorVehicle)!,
+            ReleaseSpanKind.LicenceOrId or ReleaseSpanKind.VehicleNumber => Find(state, TexasMotorVehicle)!,
             _ => ProtectedFor(state),
         };
 }
@@ -126,5 +126,10 @@ public enum ReleaseSpanKind
     SocialSecurity,
     Email,
     Card,
-    LicenceOrPlate,
+
+    /// <summary>A driver's licence, a state ID or another number of a person's identification.</summary>
+    LicenceOrId,
+
+    /// <summary>The plate or VIN of a vehicle.</summary>
+    VehicleNumber,
 }

@@ -81,4 +81,24 @@ public sealed record LocationDto(
 
     /// <summary>Unverified, or Verified when a person has confirmed the location (D8).</summary>
     public string VerificationStatus { get; init; } = LocationVerificationStatuses.Unverified;
+
+    /// <summary>In decimal degrees, with <see cref="Longitude"/>: both or neither. <see cref="Coordinates"/> is the same point as text (D4, D10).</summary>
+    public double? Latitude { get; init; }
+
+    public double? Longitude { get; init; }
+
+    /// <summary>
+    /// Where the point came from: Geocoder, Gps, MapPin, Typed, Unspecified (nobody said) or Legacy (read from text recorded before
+    /// the numbers). Null when there is no point.
+    /// </summary>
+    public string? CoordinateSource { get; init; }
+
+    /// <summary>How far off the point can be, in whole meters, where its source said.</summary>
+    public int? CoordinateAccuracyMeters { get; init; }
+
+    /// <summary>How close the geocoder's match was: Rooftop, Interpolated, Center or Approximate.</summary>
+    public string? GeocodeQuality { get; init; }
+
+    /// <summary><see cref="Coordinates"/> is text that could not be read as a point, so the location is on no map until somebody gives one.</summary>
+    public bool CoordinatesUnreadable { get; init; }
 }

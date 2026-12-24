@@ -2,6 +2,8 @@ using Infrastructure.IntegrationTests.Calls;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Calls;
@@ -12,6 +14,7 @@ using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Interfaces;
 
 namespace Infrastructure.IntegrationTests.Suggestions;
 
@@ -36,6 +39,29 @@ public abstract class SuggestionHarness : CallHarness
 
     /// <summary>A call dispatch says needs a report: <see cref="CallHarness.Row"/> with the disposition RPT.</summary>
     protected static Row Needed(string number) => new(number) { Dispo = "RPT" };
+
+    /// <summary>Has draft reports made from agency A's calls (D17), which is off unless an agency chooses it.</summary>
+    protected Task DraftsOnAsync() => SettingAsync(ConfigurationKeys.InterfaceCallDrafts, "On");
+
+    /// <summary>Stores agency A's value of a setting.</summary>
+    protected async Task SettingAsync(string key, string value)
+    {
+        await using var db = CreateDb();
+        if (await db.AgencyConfigurations.SingleOrDefaultAsync(c => c.AgencyId == AgencyA && c.Key == key) is { } stored)
+            stored.Update(value);
+        else
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, key, value));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// One pass of the worker that makes the drafts, or of <paramref name="workers"/> at once, with no signed-in user, as the host runs
+    /// it. Returns how many it made or left to a person.
+    /// </summary>
+    protected Task<int> MakeDraftsAsync(int workers = 1) => AsTheHost(async () => (await Task.WhenAll(Enumerable.Range(0, workers)
+        .Select(_ => new CallDraftWorker(
+            Provider, new StartedLifetime(), Options.Create(new CallDraftWorkerOptions()), Time, Logs.Factory.CreateLogger<CallDraftWorker>())
+            .RunOnceAsync(CancellationToken.None)))).Sum());
 
     /// <summary>The queue as the acting user sees it.</summary>
     protected Task<SuggestionPageDto> QueueAsync(SuggestionQueueView view = SuggestionQueueView.Open) => Send(new GetSuggestionsPageQuery(view));

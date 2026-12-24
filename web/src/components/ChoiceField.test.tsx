@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
 import { ChoiceField, yesNo, yesNoText, yesNoValue } from './ChoiceField';
 
 function Question({ error, isRequired }: { error?: string; isRequired?: boolean }) {
@@ -51,4 +52,18 @@ it('says its error, and that it is required', () => {
 it('reads and writes a yes or no, and tells no from no answer', () => {
   expect([true, false, null, undefined].map(yesNoText)).toEqual(['yes', 'no', '', '']);
   expect(['yes', 'no', ''].map(yesNoValue)).toEqual([true, false, null]);
+});
+
+it('chooses no answer by an arrow key pressed on its help', async () => {
+  const chosen = vi.fn();
+  render(<ChoiceField label="Was a search made?" options={yesNo} value="" onChange={chosen} help="Of the vehicle." />);
+  await userEvent.tab();
+  expect(screen.getByRole('button', { name: 'Help' })).toHaveFocus();
+  await userEvent.keyboard('{ArrowDown}{ArrowRight}');
+  expect(chosen).not.toHaveBeenCalled();
+  await userEvent.keyboard('{Enter}');
+  expect(await screen.findByRole('dialog', { name: 'Help: Was a search made?' })).toBeInTheDocument();
+  await userEvent.keyboard('{Escape}{ArrowDown}');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(chosen).not.toHaveBeenCalled();
 });

@@ -1,8 +1,9 @@
+using FluentValidation;
+using FluentValidation.Results;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
-using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Locations.Commands.SaveLocation;
 
@@ -21,10 +22,16 @@ public sealed class SaveLocationHandler(
 
         var content = await LocationContents.OfAsync(dbContext, jurisdictionId, request, cancellationToken);
         var addressChanges = location.ChangesAddress(content);
-        var pointChanges = !GeoCoordinates.Same(location.Coordinates, content.Coordinates);
+        var pointChanges = (location.Latitude, location.Longitude) != (content.Latitude, content.Longitude);
+        // Text that nobody has read as a point is kept by a save that gives none, so sending it back says nothing.
+        var unreadText = location.Latitude is null ? location.Coordinates?.Trim() : null;
 
         // The lock and the version first, so a caller who does not hold the location is told that and nothing else.
         location.Save(content, modificationContext, request.ExpectedVersion);
+
+        if (content is { Latitude: null, Coordinates: { } text } && text != unreadText)
+            throw new ValidationException([new ValidationFailure(nameof(request.Coordinates),
+                "With the location's kind, send its point as latitude and longitude. The coordinate text is not read.")]);
 
         // What the agency asks for is asked of a save that says where the location is, not of one that adds a name or a comment to a
         // location recorded before the agency asked (Documents/rulings/1.12.md). New coordinates are asked to be coordinates.

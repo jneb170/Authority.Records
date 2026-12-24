@@ -414,7 +414,7 @@ function PersonCard({
       {/* The name record, for a reader of names (the API gives its number only to one). */}
       {p.nameRecordNumber != null && !p.nameRecordDeleted && (
         <p>
-          <Link to="/names/$nameId" params={{ nameId: p.nameId }}>
+          <Link to="/names/$nameId" params={{ nameId: p.nameId }} className="standaloneLink">
             Open name No. {p.nameRecordNumber}
           </Link>
         </p>

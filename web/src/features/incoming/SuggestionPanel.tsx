@@ -51,7 +51,16 @@ import {
   type Rejection,
   type Suggestion,
 } from './api';
-import { fieldNames, kindLabels, refusalLabels, rejectionLabels, reportName, statusLabels, titleOf } from './labels';
+import {
+  fieldNames,
+  kindLabels,
+  noDraftReasons,
+  refusalLabels,
+  rejectionLabels,
+  reportName,
+  statusLabels,
+  titleOf,
+} from './labels';
 import styles from './incoming.module.css';
 
 /** What was done about a suggestion, for the queue to say and to go on from. */
@@ -140,6 +149,8 @@ function Panel({
   const formId = useId();
   const item = s.suggestion;
   const isNew = item.kind === 'NewReport';
+  // A draft the engine started by itself (D17): nobody accepted it, and it is undone as an accept is.
+  const automatic = !item.answeredBy && Boolean(item.draftedFor);
   const parts = partsOf(s);
   const zone = settings.timeZoneId;
   const when = (utc: string) => formatInstant(utcInstant(utc), zone, settings.timeDisplayFormat);
@@ -271,6 +282,11 @@ function Panel({
                 Tried by {item.lastRefusedBy}, {when(item.lastRefusedUtc)}.
               </p>
             )}
+          </StatusMessage>
+        )}
+        {!refused && item.canAnswer && !item.lastRefusal && item.noDraft && (
+          <StatusMessage kind="info" title="No draft was started automatically">
+            <p>{noDraftReasons[item.noDraft]}</p>
           </StatusMessage>
         )}
         {!item.canAnswer && <Answered suggestion={s} when={when} />}
@@ -412,7 +428,7 @@ function Panel({
             <div className={styles.answerBar}>
               <Button isPending={busy === 'undo'} isDisabled={locked} onPress={() => setAsking('undo')}>
                 <Undo2 aria-hidden="true" />
-                Undo the accept…
+                {automatic ? 'Undo the draft…' : 'Undo the accept…'}
               </Button>
             </div>
           )}
@@ -436,7 +452,7 @@ function Panel({
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={asking === 'undo'}
-        title="Undo the accept?"
+        title={automatic ? 'Undo the draft?' : 'Undo the accept?'}
         confirmLabel="Undo it"
         onCancel={() => setAsking(undefined)}
         onConfirm={() => {
@@ -547,6 +563,10 @@ function Answered({
     who && at ? `By ${who}, ${when(at)}.` : who ? `By ${who}.` : undefined;
   const lines: ReactNode[] = [];
   if (item.answeredBy) lines.push(by(item.answeredBy, item.answeredUtc));
+  else if (item.draftedFor)
+    lines.push(
+      `The draft was started automatically for ${item.draftedFor}${item.answeredUtc ? `, ${when(item.answeredUtc)}` : ''}. Nobody accepted it.`,
+    );
   if (item.rejection) lines.push(`${rejectionLabels[item.rejection]}.`);
   if (item.undoneBy) lines.push(`Undone by ${item.undoneBy}${item.undoneUtc ? `, ${when(item.undoneUtc)}` : ''}.`);
   if (item.status === 'BeingAccepted') lines.push('Someone is accepting it now. Look again in a moment.');

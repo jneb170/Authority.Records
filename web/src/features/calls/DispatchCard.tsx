@@ -1,5 +1,5 @@
 // What dispatch has to do with a report, on the report's page (roadmap 1G.0 PR 8): the calls it was started from or linked
-// to, and each suggestion accepted into it, with who accepted it and who undid it (D15). Nothing shows for a report no
+// to, and each suggestion accepted into it, with who accepted it, or whose draft was started by itself (D17), and who undid it (D15). Nothing shows for a report no
 // other system had a part in. Read-only: undoing is done in Incoming review.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -73,7 +73,10 @@ export function DispatchCard({ incidentId, settings }: { incidentId: string; set
             <li key={s.id}>
               <p>{sourceText(s)}.</p>
               <p className={styles.muted}>
-                Accepted by {s.acceptedBy}, {when(s.acceptedUtc)}.
+                {s.acceptedBy
+                  ? `Accepted by ${s.acceptedBy}`
+                  : `Draft started automatically${s.draftedFor ? ` for ${s.draftedFor}` : ''}`}
+                , {when(s.acceptedUtc)}.
               </p>
               {s.undoneBy && s.undoneUtc ? (
                 <p className={styles.muted}>
@@ -82,7 +85,7 @@ export function DispatchCard({ incidentId, settings }: { incidentId: string; set
               ) : (
                 hasPermission(user, Permissions.interfaceReview) && (
                   <Link className="standaloneLink" to="/incoming" search={{ view: 'Accepted', item: s.suggestionId }}>
-                    See what was accepted, or undo it
+                    {s.acceptedBy ? 'See what was accepted, or undo it' : 'See it in Incoming review, or undo it'}
                   </Link>
                 )
               )}

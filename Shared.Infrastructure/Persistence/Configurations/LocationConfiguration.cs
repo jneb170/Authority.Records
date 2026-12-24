@@ -45,6 +45,11 @@ internal sealed class LocationConfiguration : IEntityTypeConfiguration<Location>
         builder.Property(x => x.PremiseTypeCode).HasMaxLength(2);
         builder.Property(x => x.VerificationStatus).HasMaxLength(20).IsRequired().HasDefaultValue(LocationVerificationStatuses.Unverified);
 
+        // The point (D4): the numbers, and what they came from. The text beside them stays until PR 10.
+        builder.Property(x => x.CoordinateSource).HasMaxLength(20);
+        builder.Property(x => x.GeocodeQuality).HasMaxLength(20);
+        builder.Property(x => x.CoordinatesUnreadable).IsRequired().HasDefaultValue(false);
+
         builder.HasMany(x => x.PlaceNames).WithOne().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(nameof(Location.PlaceNames)).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Ignore(x => x.AllPlaceNames);

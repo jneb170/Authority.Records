@@ -102,7 +102,8 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         // The seeded weeks' reports and arrests: the year of history is not written in this host (DemoHistoryTests).
         var weeksIncidents = DemoOfficers.ForIncidents.Where(p => !DemoHistory.IsKey(p.Key)).ToList();
         var weeksArrests = DemoOfficers.ForArrests.Where(p => !DemoHistory.IsKey(p.Key)).ToList();
-        Assert.Equal(weeksIncidents.Count,
+        // And the family violence report's, which is no report of the weeks (DemoFamilyViolence).
+        Assert.Equal(weeksIncidents.Count + 1,
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Reporting && ids.Contains(o.UserId!.Value)));
         Assert.Equal(weeksIncidents.Sum(p => p.Value.Assisting.Length),
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Assisting));
@@ -120,6 +121,46 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
             .SingleAsync(w => w.WarrantNumber == "W-26-00871");
         var service = Assert.Single(served.Services);
         Assert.Equal((first.Id, DemoOfficers.WarrantServedBy), (service.ArrestId, service.ByText));
+    }
+
+    /// <summary>
+    /// Post-MVP item 7: a visitor meets one report with its family violence section begun and the written notice still owed, whenever the demo
+    /// was reset. Every other seeded report that waits or is open owes none.
+    /// </summary>
+    [Fact]
+    public async Task One_seeded_draft_owes_the_written_notice_of_its_family_violence_section()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var incidents = await db.Incidents.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+        var report = Assert.Single(incidents, i => i.CFSNum == DemoFamilyViolence.Cfs);
+        Assert.Equal((RecordStatus.Draft, FamilyViolenceAnswers.Yes), (report.Status, report.FamilyViolenceAnswer));
+
+        var section = await db.IncidentFamilyViolences.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        var entry = section.Entry(report.FamilyViolenceAnswer);
+        Assert.False(entry.IsComplete);
+        Assert.Equal((true, FamilyViolenceInjuries.Visible, null), (entry.VictimList.Single().BreathingImpeded, entry.VictimList.Single().Injury, entry.VictimList.Single().InjuriesPhotographed));
+        // Its victim's relationship and its charge are signs too, so the report needs the section even with the answer taken back.
+        Assert.True(FamilyViolenceCall.IsSignaled(report, [], arrestShows: false, StateProfile.Texas));
+        Assert.Equal(
+            "22.01(b)(2)(B)",
+            await (from link in db.IncidentChargeLinks.IgnoreQueryFilters() where link.IncidentId == report.Id
+                   join charge in db.Charges.IgnoreQueryFilters() on link.ChargeId equals charge.Id
+                   select charge.StatuteCitation).SingleAsync());
+        // No other has a sign of any kind (FamilyViolenceCall.IsSignaled): a relationship, a charge by its own statute, or an arrest's mark.
+        Assert.All(incidents.Where(i => i.Id != report.Id), i => Assert.False(FamilyViolenceCall.IsSignaled(i, [], arrestShows: false, StateProfile.Texas)));
+        var charges = await (from link in db.IncidentChargeLinks.IgnoreQueryFilters() where link.IncidentId != report.Id
+                             join charge in db.Charges.IgnoreQueryFilters() on link.ChargeId equals charge.Id
+                             select new { charge.State, charge.StatuteCode, charge.StatuteCitation }).ToListAsync();
+        Assert.NotEmpty(charges);
+        Assert.DoesNotContain(charges, c => FamilyViolenceCall.IsFamilyViolence(new StatuteSection(c.State, c.StatuteCode, c.StatuteCitation)));
+        var arrested = await (from link in db.IncidentArrestLinks.IgnoreQueryFilters()
+                              join line in db.ArrestChargeLinks.IgnoreQueryFilters() on link.ArrestId equals line.ArrestId
+                              join charge in db.Charges.IgnoreQueryFilters() on line.ChargeId equals charge.Id
+                              select new { line.FamilyViolence, charge.State, charge.StatuteCode, charge.StatuteCitation }).ToListAsync();
+        Assert.NotEmpty(arrested);
+        Assert.DoesNotContain(arrested, c => c.FamilyViolence == true
+                                             || FamilyViolenceCall.IsFamilyViolence(new StatuteSection(c.State, c.StatuteCode, c.StatuteCitation)));
     }
 
     [Fact]
@@ -289,6 +330,15 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Equal("Downtown Plano Video", closed.LastOrBusinessName);
         Assert.Equal((8, 31), (closed.ClosedOn!.Value.Month, closed.ClosedOn.Value.Day));
         Assert.True(closed.ClosedOn.Value.Year < DateTime.UtcNow.Year);
+
+        // Every seeded place has its point as numbers (roadmap 1.12, D4), so it is on the maps from the first start.
+        var places = await db.Locations.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+        Assert.NotEmpty(places);
+        Assert.All(places, l =>
+        {
+            Assert.Equal((CoordinateSources.Geocoder, false), (l.CoordinateSource, l.CoordinatesUnreadable));
+            Assert.Equal(GeoCoordinates.Text(l.Latitude!.Value, l.Longitude!.Value), l.Coordinates);
+        });
 
         // The stores the reports name are at their seeded places.
         foreach (var store in new[] { "Walgreens", "7-Eleven", "Walmart Neighborhood Market" })
@@ -489,6 +539,49 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
             RegionSettingRows.LoadAsync(context, region, [limit, closeRule], CancellationToken.None);
         Task<int> ChangeRows() => db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
             .CountAsync(a => a.JurisdictionId == region && a.AgencyId == null && a.EventType == "RegionSettingChanged");
+    }
+
+    /// <summary>
+    /// A database from when the demo was Riverbend: the places still at their old points move to downtown Plano, with the point as numbers
+    /// (roadmap 1.12), whether theirs was read into numbers before or is still text. What the seed says nothing of stays, and a location
+    /// that is anywhere else is left alone.
+    /// </summary>
+    [Fact]
+    public async Task A_place_still_at_its_old_point_moves_to_its_current_one_and_keeps_what_the_seed_does_not_say()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var before = await Places(db);
+        var (asText, asNumbers) = (before["Harrington Library"], before["Public Storage"]);
+
+        await db.Locations.IgnoreQueryFilters().Where(l => l.Id == asText.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(l => l.StreetAddress, "Riverbend").SetProperty(l => l.City, "Riverbend")
+            .SetProperty(l => l.County, "Hays").SetProperty(l => l.PlaceDescription, "Behind the water tower")
+            .SetProperty(l => l.Coordinates, "30.0651,-97.9377").SetProperty(l => l.CoordinateSource, (string?)null)
+            .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
+        await db.Locations.IgnoreQueryFilters().Where(l => l.Id == asNumbers.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(l => l.City, "Riverbend")
+            .SetProperty(l => l.Coordinates, "30.0782,-97.9611").SetProperty(l => l.CoordinateSource, CoordinateSources.Legacy)
+            .SetProperty(l => l.Latitude, 30.0782).SetProperty(l => l.Longitude, -97.9611));
+
+        await DemoSeeder.SeedAsync(_host.Services, scope.ServiceProvider.GetRequiredService<ILogger<DemoDatasetSeedTests>>());
+
+        using var after = _host.Services.CreateScope();
+        var now = await Places(after.ServiceProvider.GetRequiredService<AppDbContext>());
+        foreach (var was in new[] { asText, asNumbers })
+        {
+            var moved = now.Values.Single(l => l.Id == was.Id);
+            Assert.Equal((was.StreetAddress, was.City, was.Coordinates), (moved.StreetAddress, moved.City, moved.Coordinates));
+            Assert.Equal((was.Latitude, was.Longitude, CoordinateSources.Geocoder), (moved.Latitude, moved.Longitude, moved.CoordinateSource));
+            Assert.Null(moved.LockedByUserId);
+        }
+        Assert.Equal(("Hays", "Behind the water tower"), (now["Harrington Library"].County, now["Harrington Library"].PlaceDescription));
+        Assert.Equal(before["Walgreens"].ContentVersion, now["Walgreens"].ContentVersion);
+
+        static async Task<Dictionary<string, Location>> Places(AppDbContext context) =>
+            await context.Locations.IgnoreQueryFilters().AsNoTracking()
+                .Where(l => l.CommonPlaceName == "Harrington Library" || l.CommonPlaceName == "Public Storage" || l.CommonPlaceName == "Walgreens")
+                .ToDictionaryAsync(l => l.CommonPlaceName!);
     }
 
     /// <summary>The real host with the demo seeder on, capturing warnings.</summary>

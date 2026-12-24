@@ -416,7 +416,8 @@ internal static class MediaBlotter
         public async Task<ReleaseProtections?> ProtectionsAsync(Guid incidentId)
         {
             if (!_protections.TryGetValue(incidentId, out var p))
-                _protections[incidentId] = p = await TryAsync(() => ReleaseProtections.LoadAsync(_db, incidentId, _printer, _cancellationToken));
+                // The blotter prints no text that somebody typed, so it needs no plate or VIN to look for.
+                _protections[incidentId] = p = await TryAsync(() => ReleaseProtections.LoadAsync(_db, incidentId, _printer, withVehicleNumbers: false, _cancellationToken));
             return p;
         }
     }

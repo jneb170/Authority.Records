@@ -1067,9 +1067,21 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("CoordinateAccuracyMeters")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CoordinateSource")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("Coordinates")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("CoordinatesUnreadable")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid?>("CountryId")
                         .HasColumnType("uuid");
@@ -1100,6 +1112,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<int?>("Floors")
                         .HasColumnType("integer");
 
+                    b.Property<string>("GeocodeQuality")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<bool>("IsLocked")
                         .HasColumnType("boolean");
 
@@ -1113,8 +1129,14 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(20)")
                         .HasDefaultValue("Address");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
                     b.Property<Guid?>("LockedByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
 
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uuid");
@@ -9533,6 +9555,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("DraftedForUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -9946,6 +9971,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("DraftDueUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DraftTries")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid?>("DraftedForUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -9978,6 +10014,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("NoDraftReason")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
 
                     b.Property<string>("ProposedJson")
                         .IsRequired()
@@ -10024,6 +10064,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("CallId");
 
                     b.HasIndex("ConnectionId");
+
+                    b.HasIndex("DraftDueUtc")
+                        .HasFilter("\"DraftDueUtc\" IS NOT NULL");
 
                     b.HasIndex("AgencyId", "Status", "MadeUtc");
 
@@ -10501,9 +10544,21 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("ContentVersion")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("CoordinateAccuracyMeters")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CoordinateSource")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("Coordinates")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("CoordinatesUnreadable")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid?>("CountryId")
                         .HasColumnType("uuid");
@@ -10540,6 +10595,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<int?>("Floors")
                         .HasColumnType("integer");
 
+                    b.Property<string>("GeocodeQuality")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -10553,6 +10612,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(20)")
                         .HasDefaultValue("Address");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
                     b.Property<DateTime?>("LockedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -10561,6 +10623,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("LockedByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
 
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");

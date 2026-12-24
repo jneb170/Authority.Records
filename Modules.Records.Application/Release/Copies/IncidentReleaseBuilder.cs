@@ -19,12 +19,14 @@ using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Reports.Public;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Release.Copies;
@@ -68,6 +70,9 @@ public sealed record ReleaseElement(
     /// protected person's name is the street's or the city's, and withholding it would tell the word (roadmap 1.12).
     /// </summary>
     internal IReadOnlyList<(int Start, int End)> PlainStretches { get; init; } = [];
+
+    /// <summary>The incident's own street and city, given as text because of a number in it: screens still show it whole (roadmap 1.27).</summary>
+    internal bool IsIncidentStreet { get; init; }
 
     /// <summary>
     /// The copy prints the element among its section's fields, not as a text below them: a value, and any address, so that where an address
@@ -192,7 +197,7 @@ public sealed class IncidentReleaseBuilder(
 
         var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
-        var protections = await ReleaseProtections.LoadAsync(db, incident.Id, p, cancellationToken);
+        var protections = await ReleaseProtections.LoadAsync(db, incident.Id, p, withVehicleNumbers: true, cancellationToken);
         var elements = new List<ReleaseElement>();
         var number = string.IsNullOrWhiteSpace(incident.Details.IncidentNum) ? $"#{incident.RecordNumber}" : incident.Details.IncidentNum;
 
@@ -209,7 +214,11 @@ public sealed class IncidentReleaseBuilder(
         elements.Add(await LocationAsync(incident, protections, p, cancellationToken));
         elements.Add(await OffensesAsync(incident.Id, p, cancellationToken));
         var authors = await StaffNamesAsync([incident.CreatedBy], cancellationToken);
-        elements.Add(Plain("incident.officer", OffenseReport, "Reporting officer", authors.GetValueOrDefault(incident.CreatedBy, "Unknown"), basic: true));
+        // A draft the interface engine started (roadmap 1G.0, D17) was created by nobody: the officer who answers for it wrote it.
+        elements.Add(Plain("incident.officer", OffenseReport, "Reporting officer",
+            incident.CreatedBy == Guid.Empty && incident.Officers.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting) is { } reporting
+                ? reporting.Name : authors.GetValueOrDefault(incident.CreatedBy, "Unknown"),
+            basic: true));
         elements.Add(new ReleaseElement("incident.description", OffenseReport, "Description",
             string.IsNullOrWhiteSpace(incident.Details.Description) ? "None entered." : incident.Details.Description,
             IsFreeText: true, IsBasic: true, StartsUndecidedInBasic: true, ReleaseProtection.None, null, null, []));
@@ -358,11 +367,14 @@ public sealed class IncidentReleaseBuilder(
             { PlainStretches = city.Length > 0 ? [(text.Length - city.Length, text.Length)] : [] };
         }
         var address = Join(", ", street, location.City);
-        return protections.HasProtectedPerson
+        var element = protections.HasProtectedPerson
             ? Plain("incident.location", OffenseReport, "Location", address, basic: true,
                 ReleaseProtection.NeedsLocationConfirmation, protections.LocationConfirmationKey(locationId),
                 "A protected person is on this report: confirm the location is not their residence or a shelter.")
             : Plain("incident.location", OffenseReport, "Location", address, basic: true);
+        return protections.HoldsANumber(address)
+            ? element with { IsFreeText = true, StartsUndecidedInBasic = true, PlainStretches = [(0, address.Length)], IsIncidentStreet = true }
+            : element;
     }
 
     private async Task<ReleaseElement> OffensesAsync(Guid incidentId, ReportPrinter p, CancellationToken cancellationToken)
@@ -423,13 +435,14 @@ public sealed class IncidentReleaseBuilder(
                 basic: false, identifying.Item1, identifying.Item2, identifying.Item3));
             // An address can lead with words somebody typed about the place (roadmap 1.12: "Trailer behind Rhea's shop"), which can name
             // anyone on the report: that is text, whose names the copy withholds and the rest of which the clerk reads. So is one that reads
-            // as a street and a city and has a word of a protected person's name: no rule tells for certain whose the word is.
+            // as a street and a city and has a word of a protected person's name (no rule tells for certain whose the word is), or a number the
+            // copy withholds ("2003 Honda ABC1234, Austin, TX").
             elements.Add(Plain($"{key}.contact", Persons, $"{label}, address and phone",
                 Join("; ", s?.Address, s?.Phone is null ? null : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)) is { Length: > 0 } contact ? contact : "Not recorded",
                 basic: false, identifying.Item1, identifying.Item2, identifying.Item3) with
                 {
                     IsFreeText = identifying.Item1 != ReleaseProtection.Withheld
-                        && (AddressLines.MayHoldTypedText(s?.Address) || protections.HoldsAName(s?.Address)),
+                        && (AddressLines.MayHoldTypedText(s?.Address) || protections.HoldsAName(s?.Address) || protections.HoldsANumber(s?.Address)),
                     // The address is trimmed and comes first in the value, so its stretches stand where they do in it.
                     PlainStretches = AddressLines.PlainStretches(s?.Address?.Trim()),
                 });
@@ -607,6 +620,9 @@ internal sealed class ReleaseProtections
     public bool HoldsAName(string? text) => text is { Length: > 0 } && ReleaseSpanFinder.FoldApostrophes(text) is var folded
         && NameWords.Concat(_wordsWithinNames).Distinct().SelectMany(ReleaseSpanFinder.TermPatterns).Any(pattern => pattern.IsMatch(folded));
 
+    /// <summary>The text has a number in it that a copy withholds: a recorded one of anybody or any vehicle on the record, or a VIN.</summary>
+    public bool HoldsANumber(string? text) => text is { Length: > 0 } && ReleaseSpanFinder.HoldsNumber(text, Identifiers);
+
     /// <summary>
     /// Whether the caller may be told that an order of nondisclosure withholds something (3.3 D25): they can open every record under one
     /// here, the report among them. To say it of one they cannot open would tell them that it exists, whatever keeps it from them.
@@ -683,7 +699,7 @@ internal sealed class ReleaseProtections
     public bool IsProtectedAddress(Guid locationId, string streetLine, out string? under)
     {
         var byId = _protectedAddressIds.TryGetValue(locationId, out var idUnder);
-        var byStreet = _protectedStreetLines.TryGetValue(NormaliseStreet(streetLine), out var streetUnder);
+        var byStreet = _protectedStreetLines.TryGetValue(Printing.PrintPseudonyms.NormaliseStreet(streetLine), out var streetUnder);
         under = byId && byStreet ? (idUnder == streetUnder ? idUnder : null) : byId ? idUnder : streetUnder;
         return byId || byStreet;
     }
@@ -692,7 +708,9 @@ internal sealed class ReleaseProtections
     private static void Protect<TKey>(Dictionary<TKey, string?> addresses, TKey address, string? under) where TKey : notnull =>
         addresses[address] = addresses.TryGetValue(address, out var before) && before != under ? null : under;
 
-    public static async Task<ReleaseProtections> LoadAsync(IApplicationDbContext db, Guid incidentId, ReportPrinter p, CancellationToken cancellationToken)
+    /// <param name="withVehicleNumbers">False only for output with no text that somebody typed, where a plate or VIN could be.</param>
+    public static async Task<ReleaseProtections> LoadAsync(
+        IApplicationDbContext db, Guid incidentId, ReportPrinter p, bool withVehicleNumbers, CancellationToken cancellationToken)
     {
         var access = db.Access;
         var result = new ReleaseProtections();
@@ -741,7 +759,8 @@ internal sealed class ReleaseProtections
             .Select(c => new { c.Id, c.DefendantNameId, c.IssueDate, c.IsDeleted })
             .ToListAsync(cancellationToken);
         var citationSnapshots = await ReleaseDecideReads.CitationSnapshotsAsync(db, access, citations.Select(c => c.Id).ToList(), cancellationToken);
-        var plates = await ReleaseDecideReads.PlatesAsync(db, access, citations.Select(c => c.Id).ToList(), cancellationToken);
+        var vehicleNumbers = !withVehicleNumbers ? new HashSet<string>() : await ReleaseDecideReads.VehicleNumbersAsync(
+            db, access, incidentId, arrests.Select(a => a.Id).ToList(), citations.Select(c => c.Id).ToList(), cancellationToken);
 
         // The people listed on the linked arrests and citations themselves (D12 covers everyone on the incident and on
         // its linked arrests and citations).
@@ -783,18 +802,18 @@ internal sealed class ReleaseProtections
         DateTime? OffenseOf(Guid? arrestId) => arrestId is { } id && arrestOffenses.TryGetValue(id, out var on) ? on : null;
         ReleaseDecideReads.NameFacts? NameOf(Guid? nameId) => nameId is { } id ? names.GetValueOrDefault(Person(id)) ?? names.GetValueOrDefault(id) : null;
 
-        // Every recorded licence, ID and social security number of anyone on the record, and the linked citations'
-        // plates, are withheld from free text (D15).
+        // Every recorded licence, ID and social security number of anyone on the record, and every plate and VIN of a vehicle on
+        // it, are withheld from free text (D15).
         foreach (var name in names.Values)
         {
-            result.AddIdentifier(name.DriversLicenseNumber, ReleaseSpanKind.LicenceOrPlate);
+            result.AddIdentifier(name.DriversLicenseNumber, ReleaseSpanKind.LicenceOrId);
             result.AddIdentifier(name.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
             foreach (var identifier in name.Identifiers)
-                result.AddIdentifier(identifier, ReleaseSpanKind.LicenceOrPlate);
+                result.AddIdentifier(identifier, ReleaseSpanKind.LicenceOrId);
         }
         foreach (var snapshot in arrestSnapshots.Values.Concat(citationSnapshots.Values))
         {
-            result.AddIdentifier(snapshot.DriversLicenseNumber, ReleaseSpanKind.LicenceOrPlate);
+            result.AddIdentifier(snapshot.DriversLicenseNumber, ReleaseSpanKind.LicenceOrId);
             result.AddIdentifier(snapshot.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
         }
         // The state ID number on a linked arrest, however it is written: with the state's letters, or without its leading zeros.
@@ -802,9 +821,9 @@ internal sealed class ReleaseProtections
         foreach (var stateId in await db.ArrestTrackings.AsNoTracking().Where(t => ownArrestIds.Contains(t.ArrestId) && t.StateIdNumber != null)
                      .Select(t => t.StateIdNumber!).ToListAsync(cancellationToken))
             foreach (var written in AuditIdentifierTokens.Spellings(AuditIdentifier.StateIdNumber, stateId))
-                result.AddIdentifier(written, ReleaseSpanKind.LicenceOrPlate);
-        foreach (var plate in plates)
-            result.AddIdentifier(plate, ReleaseSpanKind.LicenceOrPlate);
+                result.AddIdentifier(written, ReleaseSpanKind.LicenceOrId);
+        foreach (var number in vehicleNumbers)
+            result.AddIdentifier(number, ReleaseSpanKind.VehicleNumber);
 
         // Every date of birth a record copied for a person counts wherever that person is judged (any of them could be
         // the true one; an age is settled only when all agree).
@@ -1011,7 +1030,7 @@ internal sealed class ReleaseProtections
             foreach (var line in AddressLines.Of(address))
             {
                 result.AddTerms([line], null, under);
-                Protect(result._protectedStreetLines, NormaliseStreet(line), under);
+                Protect(result._protectedStreetLines, Printing.PrintPseudonyms.NormaliseStreet(line), under);
             }
         }
         void ProtectAddresses(ReleaseDecideReads.SnapshotFacts snapshot, string? under)
@@ -1106,7 +1125,7 @@ internal sealed class ReleaseProtections
         foreach (var address in await ReleaseDecideReads.StreetLinesAsync(db, access, addresses.Keys.ToList(), cancellationToken))
         {
             var under = addresses[address.Id];
-            Protect(result._protectedStreetLines, NormaliseStreet(address.StreetLine), under);
+            Protect(result._protectedStreetLines, Printing.PrintPseudonyms.NormaliseStreet(address.StreetLine), under);
             result.AddTerms([address.StreetLine], null, under);
         }
 
@@ -1402,9 +1421,6 @@ internal sealed class ReleaseProtections
             static string Key(string? value) => Printing.PrintPseudonyms.NameKey(value ?? "");
         }
     }
-
-    private static string NormaliseStreet(string street) =>
-        string.Join(' ', street.ToUpperInvariant().Split([' ', '\t', '.', ','], StringSplitOptions.RemoveEmptyEntries));
 }
 
 /// <summary>The decide-only reads the protections need beyond <c>AgencyScopeExtensions</c>' overloads.</summary>
@@ -1588,18 +1604,80 @@ internal static class ReleaseDecideReads
                     new[] { s.PrimaryLocationId, s.SecondaryLocationId }.OfType<Guid>().ToList())
                 : null!);
 
-    /// <summary>The linked citations' plates, read to decide (a citation's vehicle is not an aggregate: its agency is checked here).</summary>
-    public static async Task<IReadOnlyList<string>> PlatesAsync(
-        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> citationIds, CancellationToken cancellationToken)
+    /// <summary>
+    /// The plates and VINs of every vehicle on the report, on its linked arrests and citations and on the field contacts linked to any of
+    /// them, in normal form, read to decide: a vehicle or an item taken off one of the reports since included, because the text may still say
+    /// its number (a record no longer linked, or a vehicle taken off a contact, leaves nothing to read). Each vehicle by every number it is
+    /// recorded with, a plate it no longer has among them. Gov't Code 552.130 covers what relates to a vehicle's title or registration,
+    /// whoever the vehicle belongs to; year, make, model and color describe it, and stay.
+    /// </summary>
+    public static async Task<IReadOnlySet<string>> VehicleNumbersAsync(
+        IApplicationDbContext db, RecordAccess access, Guid incidentId, IReadOnlyList<Guid> arrestIds, IReadOnlyList<Guid> citationIds,
+        CancellationToken cancellationToken)
     {
-        if (citationIds.Count == 0)
-            return [];
         if (access.AgencyId == Guid.Empty)
             throw new InvalidOperationException("Protections cannot be read without an active agency.");
-        return await db.CitationVehicles.AsNoTracking()
-            .Where(v => citationIds.Contains(v.CitationId) && v.AgencyId == access.AgencyId && v.PlateNumber != null && v.PlateNumber != "")
-            .Select(v => v.PlateNumber!)
+        List<Guid> records = [incidentId, .. arrestIds, .. citationIds];
+        string[] types = [InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation];
+        var vehicles = new HashSet<Guid>();
+        var numbers = new HashSet<string>(StringComparer.Ordinal);
+        void Add(Guid? vehicleId, string? plate = null, string? vin = null)
+        {
+            if (vehicleId is { } id)
+                vehicles.Add(id);
+            if (VictimVehicles.SeenPlate(plate) is { } seen)
+                numbers.Add(seen);
+            if (VictimVehicles.SeenVin(vin) is { } normal)
+                numbers.Add(normal);
+        }
+
+        foreach (var entry in await db.VehicleInvolvements.AsNoTracking().ReadToDecide(access)
+                     .Where(i => types.Contains(i.OwnerType) && records.Contains(i.OwnerId))
+                     .Select(i => new { i.VehicleId }).ToListAsync(cancellationToken))
+            Add(entry.VehicleId);
+
+        // A vehicle listed as property (stolen, recovered, evidence): the item names its record, or holds the VIN itself when it was entered
+        // before items named one (1.9 D24). On a vehicle a serial number is a VIN.
+        var listed = await db.PropertyInvolvements.AsNoTracking().ReadToDecide(access)
+            .Where(i => types.Contains(i.OwnerType) && records.Contains(i.OwnerId))
+            .Select(i => new { i.PropertyItemId, Copied = i.Snapshot == null ? null : i.Snapshot.SerialNumber, Code = i.Snapshot == null ? null : i.Snapshot.PropertyDescriptionCode })
             .ToListAsync(cancellationToken);
+        var itemIds = listed.Select(i => i.PropertyItemId).Distinct().ToList();
+        var items = itemIds.Count == 0 ? [] : await db.PropertyItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(p => itemIds.Contains(p.Id))
+            .Select(p => new { p.Id, p.VehicleId, p.SerialNumber, p.PropertyDescriptionCode })
+            .ToListAsync(cancellationToken);
+        static bool IsVehicle(string? code) => code is not null && NibrsCodes.MotorVehicleDescriptions.Contains(code);
+        foreach (var item in items.Where(p => p.VehicleId is not null || IsVehicle(p.PropertyDescriptionCode)))
+            Add(item.VehicleId, vin: item.SerialNumber);
+        foreach (var entry in listed.Where(i => IsVehicle(i.Code)))
+            Add(null, vin: entry.Copied);
+
+        // A citation's vehicle is its own copy, with a plate and no VIN: the vehicle record it was linked to has both.
+        if (citationIds.Count > 0)
+        {
+            foreach (var cited in await db.CitationVehicles.AsNoTracking()
+                         .Where(v => citationIds.Contains(v.CitationId) && v.AgencyId == access.AgencyId && v.PlateNumber != null)
+                         .Select(v => new { v.PlateNumber }).ToListAsync(cancellationToken))
+                Add(null, cited.PlateNumber);
+            foreach (var link in await db.CitationVehicleLinks.AsNoTracking()
+                         .Where(l => citationIds.Contains(l.CitationId) && l.VehicleId != null)
+                         .Select(l => new { l.VehicleId }).ToListAsync(cancellationToken))
+                Add(link.VehicleId);
+        }
+
+        // The stop that led to the report: a contact's vehicle may be known by its plate alone.
+        foreach (var seen in await db.FieldContacts.AsNoTracking().ReadToDecide(access)
+                     .Where(c => c.Links.Any(l => types.Contains(l.RecordType) && records.Contains(l.RecordId)))
+                     .SelectMany(c => c.Vehicles)
+                     .Select(v => new { v.VehicleId, v.PlateNumber, Vin = v.Snapshot == null ? null : v.Snapshot.Vin })
+                     .ToListAsync(cancellationToken))
+            Add(seen.VehicleId, seen.PlateNumber, seen.Vin);
+
+        var (plates, vins) = await VictimVehicles.PlatesAndVinsOfAsync(db, [.. vehicles], shownTo: access.AgencyId, cancellationToken);
+        numbers.UnionWith(plates);
+        numbers.UnionWith(vins);
+        return numbers;
     }
 
     /// <summary>
@@ -1617,7 +1695,7 @@ internal static class ReleaseDecideReads
             .Select(l => new
             {
                 l.Id, l.JurisdictionId, l.Kind, l.StreetNumber, l.PreDirectionId, l.StreetAddress, l.StreetTypeId, l.PostDirectionId, l.CrossStreetName,
-                l.Address, l.City, l.CommonPlaceName, l.PlaceDescription, l.Coordinates,
+                l.Address, l.City, l.CommonPlaceName, l.PlaceDescription, l.Coordinates, l.Latitude, l.Longitude,
                 OtherNames = l.PlaceNames.Where(n => n.SortOrder > 0).Select(n => n.Name).ToList(),
             })
             .ToListAsync(cancellationToken);
@@ -1633,15 +1711,17 @@ internal static class ReleaseDecideReads
                 // With the direction and the street type its picklists give, as a print writes it: "100 N Larkspur Ln".
                 var written = LocationAddressFormatter.StreetLine(
                     l.StreetNumber, labelOf(l.PreDirectionId), l.StreetAddress, labelOf(l.StreetTypeId), labelOf(l.PostDirectionId));
+                // Its text and its numbers, which a version from before the numbers can have left saying two places.
+                string?[] point = [l.Coordinates, l is { Latitude: { } latitude, Longitude: { } longitude } ? GeoCoordinates.Text(latitude, longitude) : null];
                 IEnumerable<string?> lines = l.Kind switch
                 {
                     LocationKinds.Address => [street, written],
                     // Its one-line address, which the server writes, has the street types that the names alone lack.
                     LocationKinds.Intersection => [street, l.Address?.Split(',')[0]],
-                    LocationKinds.NamedPlace => [street, written, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City)],
+                    LocationKinds.NamedPlace => [street, written, l.CommonPlaceName, .. l.OtherNames, .. OneLine(l.Address, l.City), .. point.Where(IsPoint)],
                     LocationKinds.DescribedPlace =>
-                        [street, written, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City)],
-                    _ => [l.Coordinates, .. OneLine(l.Address, l.City)],
+                        [street, written, LocationAddressFormatter.PlaceText(l.Kind, null, l.PlaceDescription, null), .. OneLine(l.Address, l.City), .. point.Where(IsPoint)],
+                    _ => [.. point, .. OneLine(l.Address, l.City)],
                 };
                 // "Trailer" finds nothing alone, and would be withheld wherever a text says it.
                 return lines.Where(line => !string.IsNullOrWhiteSpace(line))
@@ -1649,6 +1729,8 @@ internal static class ReleaseDecideReads
                     .Where(line => AddressLines.TellsAPlace(line)).Distinct().Select(line => (l.Id, line));
             })
             .ToList();
+
+        static bool IsPoint(string? text) => GeoCoordinates.TryRead(text, out _, out _);
 
         // The street of a place whose record gives it only in its one-line address; its city alone says nothing.
         static IEnumerable<string> OneLine(string? address, string city) => AddressLines.Of(address).Where(line =>

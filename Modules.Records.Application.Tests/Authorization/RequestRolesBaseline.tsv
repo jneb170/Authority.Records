@@ -598,6 +598,7 @@ Modules.Records.Application.Reports.Saved.SaveReportCodeGroupCommand	Admin,Analy
 Modules.Records.Application.Reports.Saved.SaveReportCommand	Admin,Analyst,Command,Records,RecordsSupervisor,Supervisor	reports
 Modules.Records.Application.Reports.Saved.ShareReportCodeGroupCommand	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	reports
 Modules.Records.Application.Reports.Saved.ShareReportCommand	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	reports
+Modules.Records.Application.Roles.Commands.AcceptDefaultPermissions.AcceptDefaultPermissionsCommand	Admin	administration
 Modules.Records.Application.Roles.Commands.AddPermissionConflict.AddPermissionConflictCommand	Admin	administration
 Modules.Records.Application.Roles.Commands.CreateAgencyRole.CreateAgencyRoleCommand	Admin	administration
 Modules.Records.Application.Roles.Commands.ReinstateAgencyRole.ReinstateAgencyRoleCommand	Admin	administration
@@ -617,6 +618,7 @@ Modules.Records.Application.Roles.Queries.GetPermissionCatalog.GetPermissionCata
 Modules.Records.Application.Roles.Queries.GetPermissionHolders.GetPermissionHoldersQuery	Admin	administration
 Modules.Records.Application.Roles.Queries.GetSeparationRules.GetSeparationRulesQuery	Admin	administration
 Modules.Records.Application.Roles.Queries.GetSeparationRuleUsers.GetSeparationRuleUsersQuery	Admin	administration
+Modules.Records.Application.Roles.Queries.PreviewRoleGrants.PreviewRoleGrantsQuery	Admin	administration
 Modules.Records.Application.Users.Commands.CreateUserAccount.CreateUserAccountCommand	Admin	administration
 Modules.Records.Application.Users.Commands.DeleteUserAccount.DeleteUserAccountCommand	Admin	administration
 Modules.Records.Application.Users.Commands.ResetUserAuthenticator.ResetUserAuthenticatorCommand	Admin	administration

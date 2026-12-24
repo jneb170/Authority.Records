@@ -38,6 +38,8 @@ namespace Modules.Records.Application
             services.AddTransient<Common.Locks.RecordLockStateResolver>();
             // An incident's officers of record (post-MVP item 1), named in the saves that create and change the report.
             services.AddTransient<Officers.OfficersOfRecordWriter>();
+            // Starts the draft report of a call dispatch says needs one (roadmap 1G.0, D17), for the worker that does.
+            services.AddTransient<Interfaces.Suggestions.CallDraftMaker>();
             services.AddTransient<Evidence.Holds.EvidenceLinkHolds>();
             services.AddTransient<CourtOrderRegister.CourtOrderTextReading>();
             services.AddTransient<CourtOrderRegister.CourtOrderRecordTrail>();

@@ -10,8 +10,8 @@ namespace Modules.Records.Application.Calls;
 /// <summary>
 /// Applies a mapped <c>call-for-service</c> message to the agency's calls (roadmap 1G.0 PR 5a, D10): adds the call, or replaces
 /// it by the newer message, and names it on the message (D36). The only writer of a call. It never saves an incident, a link
-/// to one or any other record (D24), and makes no report from a call that needs one (D17): it makes a suggestion a person
-/// accepts (<see cref="CallSuggestionWriter"/>, PR 5b).
+/// to one or any other record (D24), and makes no report from a call that needs one: it makes a suggestion (<see cref="CallSuggestionWriter"/>,
+/// PR 5b), which a person accepts, or the engine's draft maker where the agency has chosen that (<see cref="CallDraftMaker"/>, D17).
 /// </summary>
 /// <remarks>
 /// The inbound worker calls it inside the message's own save, so the call and the message's outcome are kept together or not

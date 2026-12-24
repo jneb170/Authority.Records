@@ -41,6 +41,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 | `web/src/maps/` | Google's Maps script loader (`loadGoogleMaps.ts`) and the map settings query (`mapSettings.ts`), shared by the location map and the analytics page's activity map |
 | `web/src/time/zonedTime.ts` | Instants in an IANA zone, the agency's clock-change rules |
 | `web/src/time/typedTime.ts` | A time of day as typed (1430, 14:30, 2:30p) and a date-and-time field's value |
+| `web/src/time/enteredTime.ts` | A time entered on a record's clock and sent as wall-clock time: what to say of one the clocks skipped or repeated, and which of the two was meant (the arrest's custody record, the family violence section) |
 | `web/src/features/<area>/` | One area's screens |
 | `web/e2e/` | Playwright tests against the published host |
 | `web/src/prototypes/` | The theme prototypes (`prototypes.html`, dev only; `Documents/frontend-prototypes/`) |

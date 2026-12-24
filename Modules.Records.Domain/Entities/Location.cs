@@ -74,8 +74,31 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
     /// <summary>Apartment, suite, or unit number.</summary>
     public string? AptSuite { get; private set; }
 
-    /// <summary>Latitude/longitude or other coordinate string.</summary>
+    // --- The point (D4, D10) ---
+
+    /// <summary>In decimal degrees, to six decimals, with <see cref="Longitude"/>: both or neither.</summary>
+    public double? Latitude { get; private set; }
+
+    public double? Longitude { get; private set; }
+
+    /// <summary>One of <see cref="CoordinateSources"/>; null only when there is no point.</summary>
+    public string? CoordinateSource { get; private set; }
+
+    /// <summary>How far off the point can be, in whole meters, where its source said.</summary>
+    public int? CoordinateAccuracyMeters { get; private set; }
+
+    /// <summary>One of <see cref="GeocodeQualities"/>, where a geocoder said.</summary>
+    public string? GeocodeQuality { get; private set; }
+
+    /// <summary>
+    /// The point as text ("33.0198,-96.6989"), written from the numbers by every save, for the version of the program that knows only the
+    /// text (it goes in PR 10). With no numbers it is text recorded before them, which nobody has read yet or which is not a point
+    /// (<see cref="CoordinatesUnreadable"/>): it stays as it is until somebody gives the point or clears it.
+    /// </summary>
     public string? Coordinates { get; private set; }
+
+    /// <summary>The recorded coordinate text is not a point, so a person must say where the location is (<c>LocationCoordinatesBackfill</c>).</summary>
+    public bool CoordinatesUnreadable { get; private set; }
 
     /// <summary>
     /// Informal name for the location (e.g. "City Hall", "Riverside Park"): the first of <see cref="AllPlaceNames"/>, kept in its
@@ -147,7 +170,13 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
     /// <summary>For <see cref="Factories.LocationFactory"/>.</summary>
     internal Location(Guid jurisdictionId, LocationContent content)
     {
-        var next = Checked(content);
+        var next = Checked(content.WithPointRead());
+        if (next.Latitude is null && next.Coordinates is not null)
+            throw UnreadableCoordinates();
+        if (next.CoordinateSource == CoordinateSources.Legacy)
+            throw NotALegacyPoint();
+        if (next.Latitude is not null)
+            next = next with { CoordinateSource = next.CoordinateSource ?? CoordinateSources.Unspecified };
 
         Id             = Guid.NewGuid();
         JurisdictionId = jurisdictionId;
@@ -157,12 +186,15 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
         AddDomainEvent(new LocationCreatedDomainEvent(
             Id, JurisdictionId, CommonPlaceName, StreetAddress, City, StateId,
             Kind, CrossPreDirectionId, CrossStreetName, CrossStreetTypeId, CrossPostDirectionId, UnitType, County,
-            PlaceDescription, AllPlaceNames, PremiseTypeCode, Floors));
+            PlaceDescription, AllPlaceNames, PremiseTypeCode, Floors,
+            Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality));
     }
 
     /// <summary>
     /// Saves the whole location: what <paramref name="content"/> leaves out is cleared. Refuses content its kind does not
     /// allow (<see cref="LocationRules"/>). A change to where it is clears its verification.
+    /// <para>The point is the content's numbers; its coordinate text is not read. Content without them clears the point, but not
+    /// text that was never read as one (<see cref="Coordinates"/>), which it does not say anything about.</para>
     /// </summary>
     /// <param name="content">The location as it is to be.</param>
     /// <param name="context">Who saves it.</param>
@@ -172,7 +204,7 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
     {
         EnsureCanModify(context);
         EnsureVersion(expectedVersion, "location");
-        var next = Checked(content);
+        var next = WithPointOf(Checked(content));
 
         if (MovesTo(next))
             ClearVerification();
@@ -189,6 +221,8 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
     /// The save of a caller that knows only a street address's first fields (D9: the React screen before PR 8, the demo). It
     /// changes those and leaves the rest as they are, and refuses a location of any other kind, which it could not show. Of
     /// the place names it replaces the first; a blank one takes the first away, so that the next becomes it.
+    /// <para>It gives the point as text (D10). Text it changed is read into the numbers, and refused when it is not a point; text it
+    /// sends back as it is stored, or as another way to write the same point, changes nothing (<see cref="WithPointFrom"/>).</para>
     /// </summary>
     public void UpdateDetails(
         string streetAddress,
@@ -205,14 +239,17 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
         string? commonPlaceName,
         string? comments,
         string? address,
-        IModificationContext context)
+        IModificationContext context,
+        Guid? expectedVersion = null)
     {
         EnsureCanModify(context);
         if (Kind != LocationKinds.Address)
             throw new DomainException("location.kind-not-address",
                 $"This location is not a street address ({LocationKinds.Label(Kind).ToLowerInvariant()}), so a form for street addresses cannot save it.");
+        // Before the coordinate text is read: whether it was changed is told against the version it was read with.
+        EnsureVersion(expectedVersion, "location");
 
-        var next = Content() with
+        var next = WithPointFrom(coordinates, Content() with
         {
             StreetAddress = streetAddress,
             City = city,
@@ -226,10 +263,9 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
             AptSuite = aptSuite,
             // It said what the number it was saved with is. That form's box can hold the type too ("Ste 200").
             UnitType = string.Equals((aptSuite ?? "").Trim(), (AptSuite ?? "").Trim(), StringComparison.Ordinal) ? UnitType : null,
-            Coordinates = coordinates,
             Comments = comments,
             Address = address,
-        };
+        });
         if (MovesTo(next))
             ClearVerification();
         Apply(next);
@@ -261,6 +297,11 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
         StateId = StateId,
         CountryId = CountryId,
         Zip = Zip,
+        Latitude = Latitude,
+        Longitude = Longitude,
+        CoordinateSource = CoordinateSource,
+        CoordinateAccuracyMeters = CoordinateAccuracyMeters,
+        GeocodeQuality = GeocodeQuality,
         Coordinates = Coordinates,
         PlaceDescription = PlaceDescription,
         PlaceNames = AllPlaceNames,
@@ -277,6 +318,53 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
             throw new DomainException(first.Code, first.Message);
         return content.Normalized();
     }
+
+    /// <summary>
+    /// A full save's point. The source is what the save says; left out, the same point keeps its own, and another's is unspecified. Only
+    /// the point that was read from old text stays <see cref="CoordinateSources.Legacy"/>.
+    /// </summary>
+    private LocationContent WithPointOf(LocationContent next)
+    {
+        if (next.Latitude is null)
+            return next with { Coordinates = Latitude is null ? Coordinates : null };
+
+        var same = IsAt(next.Latitude.Value, next.Longitude!.Value);
+        if (next.CoordinateSource == CoordinateSources.Legacy && !(same && CoordinateSource == CoordinateSources.Legacy))
+            throw NotALegacyPoint();
+        return next with { CoordinateSource = next.CoordinateSource ?? (same ? CoordinateSource : null) ?? CoordinateSources.Unspecified };
+    }
+
+    /// <summary>
+    /// The point that an older caller's text gives (D10), onto content that has the stored one. The stored point stands, with its source,
+    /// when the text comes back as it is stored: text that nobody could read, and text that an older version of the program changed
+    /// under the numbers, are not this save's doing (Documents/rulings/1.12.md).
+    /// </summary>
+    private LocationContent WithPointFrom(string? coordinates, LocationContent content)
+    {
+        var text = string.IsNullOrWhiteSpace(coordinates) ? null : coordinates.Trim();
+        var isPoint = GeoCoordinates.TryReadPoint(text, out var latitude, out var longitude);
+        if (text == (string.IsNullOrWhiteSpace(Coordinates) ? null : Coordinates.Trim()) || (isPoint && IsAt(latitude, longitude)))
+            return content;
+        if (text is not null && !isPoint)
+            throw UnreadableCoordinates();
+        return content with
+        {
+            Latitude = isPoint ? latitude : null,
+            Longitude = isPoint ? longitude : null,
+            CoordinateSource = isPoint ? CoordinateSources.Unspecified : null,
+            CoordinateAccuracyMeters = null,
+            GeocodeQuality = null,
+            Coordinates = null,
+        };
+    }
+
+    private bool IsAt(double latitude, double longitude) => Latitude == latitude && Longitude == longitude;
+
+    private static DomainException UnreadableCoordinates() => new("location.coordinates-unreadable",
+        "The coordinates cannot be read. Give them as latitude, longitude in decimal degrees, for example 33.0198, -96.6989, or leave them out.");
+
+    private static DomainException NotALegacyPoint() => new("location.coordinate-source",
+        $"Say where these coordinates came from: {string.Join(", ", CoordinateSources.Given)}. {CoordinateSources.Legacy} is only for a point that was recorded as text.");
 
     /// <summary>Copies the location's own columns; the place names are <see cref="SetPlaceNames"/>'s.</summary>
     private void Apply(LocationContent next)
@@ -298,7 +386,13 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
         StateId              = next.StateId;
         CountryId            = next.CountryId;
         Zip                  = next.Zip;
-        Coordinates          = next.Coordinates;
+        Latitude             = next.Latitude;
+        Longitude            = next.Longitude;
+        CoordinateSource     = next.CoordinateSource;
+        CoordinateAccuracyMeters = next.CoordinateAccuracyMeters;
+        GeocodeQuality       = next.GeocodeQuality;
+        Coordinates          = next is { Latitude: { } latitude, Longitude: { } longitude } ? GeoCoordinates.Text(latitude, longitude) : next.Coordinates;
+        CoordinatesUnreadable = CoordinatesUnreadable && Latitude is null && Coordinates is not null;
         PlaceDescription     = next.PlaceDescription;
         PremiseTypeCode      = next.PremiseTypeCode;
         Floors               = next.Floors;
@@ -345,7 +439,7 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
     /// <summary>
     /// Whether the content says the location is somewhere else than it does now, which a person's confirmation does not cover.
     /// Another name for the same place, its premise type, its floors and a comment are not where it is; a named place's own name
-    /// is, because it is all that says where. The same point written another way is the same point, and an intersection's one-line
+    /// is, because it is all that says where. The same point from another source is the same point, and an intersection's one-line
     /// address is only its two streets again, as the picklists label them today.
     /// </summary>
     private bool MovesTo(LocationContent content)
@@ -355,7 +449,8 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
         return ChangesAddress(next)
             || now.PlaceDescription != next.PlaceDescription
             || (next.Kind != LocationKinds.Intersection && now.Address != next.Address)
-            || !GeoCoordinates.Same(now.Coordinates, next.Coordinates)
+            || (now.Latitude, now.Longitude) != (next.Latitude, next.Longitude)
+            || (next.Latitude is null && now.Coordinates != next.Coordinates)
             || (next.Kind == LocationKinds.NamedPlace && now.PlaceNames.FirstOrDefault() != next.PlaceNames.FirstOrDefault());
     }
 
@@ -371,7 +466,8 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
             Id, StreetNumber, PreDirectionId, StreetAddress, StreetTypeId, PostDirectionId,
             City, StateId, CountryId, Zip, AptSuite, Coordinates, CommonPlaceName, Comments, Address,
             Kind, CrossPreDirectionId, CrossStreetName, CrossStreetTypeId, CrossPostDirectionId, UnitType, County,
-            PlaceDescription, AllPlaceNames, PremiseTypeCode, Floors, VerificationStatus));
+            PlaceDescription, AllPlaceNames, PremiseTypeCode, Floors, VerificationStatus,
+            Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality));
 
     /// <summary>
     /// Acquires the modify lock and records the agency whose configured timeout governs it.

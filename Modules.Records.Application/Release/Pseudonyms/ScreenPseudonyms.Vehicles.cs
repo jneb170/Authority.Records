@@ -40,7 +40,7 @@ internal sealed partial class ScreenPseudonyms
         var screens = await HidingScreensAsync(db, user, reports, cancellationToken);
         if (screens.Count == 0)
             return new HashSet<(string, Guid)>();
-        var (plates, vins) = vehicleId is { } id ? await VictimVehicles.NumbersOfAsync(db, id, cancellationToken) : (new HashSet<string>(), new HashSet<string>());
+        var (plates, vins) = vehicleId is { } id ? await VictimVehicles.PlatesAndVinsOfAsync(db, [id], shownTo: null, cancellationToken) : (new HashSet<string>(), new HashSet<string>());
         return screens.Where(s => s.Screen.MatchesVehicle(vehicleId, vin: vin)
                 || plates.Any(p => s.Screen.MatchesVehicle(null, plate: p)) || vins.Any(v => s.Screen.MatchesVehicle(null, vin: v)))
             .Select(s => s.Report).ToHashSet();

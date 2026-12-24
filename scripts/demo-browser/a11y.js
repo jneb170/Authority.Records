@@ -125,10 +125,11 @@ const DEFAULT_PAGES = [
     // Roadmap 1.23 PR 4: the navigation drawer, a modal at 52 rem and below (D12).
     { route: '/app/', clicks: ['button[aria-label="Menu"]'], waitFor: '[role="dialog"] nav', as: 'navigation drawer', profiles: ['phone', 'tablet-portrait'] },
     { route: '/app/incidents' },
-    { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident' },
-    { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
+    // The stalking report by its number, so that it stays the same one whatever the demo adds to the list.
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW], as: 'incident' },
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
     // Roadmap 1.8 PR 6: the attachments section and its upload dialog.
-    { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
     // Roadmap 1.8 PR 8b: the seeded files (Demo/DemoAttachments.cs): the burglary's scene drawing, its preview, and the
     // harassment case's consent form (a PDF, offered for download only).
     { route: '/app/incidents?q=26-004512', clicks: ['[role="row"][data-href]'], waitFor: 'button:has-text("Preview")', as: 'incident with attachments' },
@@ -140,6 +141,9 @@ const DEFAULT_PAGES = [
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the
     // seeded 7-Eleven robbery, whose arrestee is linked to the arrest.
     { route: '/app/incidents?q=26-004588', clicks: ['[role="row"][data-href]'], waitFor: '#nibrs-arrestees', as: 'incident nibrs arrestees' },
+    // The family violence section (post-MVP item 7), on the seeded draft that owes its victim's notice: read, and its form open.
+    { route: '/app/incidents?q=26-004597', clicks: ['[role="row"][data-href]'], waitFor: 'section[aria-labelledby="sec-family-violence"] li', as: 'incident family violence' },
+    { route: '/app/incidents?q=26-004597', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")', 'button:has-text("Change the family violence section")'], waitFor: 'button:has-text("Save the family violence section")', as: 'incident family violence editing' },
     // A lifecycle dialog (roadmap 1.23 PR 4, R4): Reopen on the seeded closed assault, opened and left unanswered.
     { route: '/app/incidents?q=26-004530', clicks: ['[role="row"][data-href]', 'button:text-is("Reopen")'], waitFor: '[role="alertdialog"]', as: 'incident reopen dialog' },
     { route: '/app/names/by-number/10000/relationships', as: 'name relationships' },

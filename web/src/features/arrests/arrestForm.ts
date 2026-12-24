@@ -9,17 +9,12 @@ import { heightError, heightInches, heightText } from '../../components/typedHei
 import { resolveLocal, toLocalInput } from '../../time/zonedTime';
 import type { Arrest, NameSnapshot, NameSnapshotRequest, UpdateArrestRequest } from './api';
 import type { ReconciledLinks } from './links';
+import { AmbiguousChoice, whichTimeOptions } from '../../time/enteredTime';
 import { toWallInput, wallClockParts } from './wallClock';
 
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'> | undefined;
 
-/** AmbiguousTimeChoice: 1 the first of the two times (daylight), 0 the second (standard). */
-export const AmbiguousChoice = { daylight: 1, standard: 0 } as const;
-
-export const arrestedAtChoices = [
-  { id: 'earlier', label: 'The first one (daylight time)' },
-  { id: 'later', label: 'The second one (standard time)' },
-];
+export { AmbiguousChoice, whichTimeOptions as arrestedAtChoices };
 
 const max = (n: number) => z.string().max(n, `Must be ${n} characters or fewer.`);
 

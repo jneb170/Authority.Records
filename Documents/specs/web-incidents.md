@@ -492,7 +492,8 @@ rule, permission or API changed.
   agency's `IncidentRequiredFields`): "Everything your agency requires is on the report", or "Missing, though your
   agency requires it:" with each item a link to the field that supplies it (the readiness panel's targets, one
   constant in `IncidentScreen.tsx`; an item with no field on the screen is text). Submitting already needs them, so a
-  waiting report lacks one only when the setting changed after it was submitted. On a draft, where approving opens the
+  waiting report lacks one only when the setting changed after it was submitted, or when the family violence section is asked for by
+  an arrest that the reviewer may see and the author may not (`Documents/specs/family-violence.md`, D9). On a draft, where approving opens the
   report and the approve command refuses one that lacks a required item, the line adds that approving is refused until
   it is added and the report should be returned. Approve is not held back on the client: the server decides.
 - **NIBRS.** The counts of the NIBRS view (`GET /incidents/{id}/nibrs`, the NIBRS card's own read and cache, so they
