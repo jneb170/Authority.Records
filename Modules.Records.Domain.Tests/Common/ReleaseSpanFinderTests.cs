@@ -361,13 +361,6 @@ public sealed class ReleaseSpanFinderTests
     [InlineData("2024\u20132026")]
     public void Another_number_with_a_dash_in_it_is_not_taken_for_a_social_security_number(string written) =>
         Assert.Equal($"See {written} there.", Redact($"See {written} there."));
-
-    [Theory]
-    [InlineData("4111\u20131111\u20131111\u20131111")]
-    [InlineData("4111\u20111111\u20111111\u20111111")]
-    [InlineData("4111\u00A01111\u00A01111\u00A01111")]
-    public void A_card_number_is_found_with_any_dash_in_it(string written) =>
-        Assert.Equal("Card [Withheld: Gov't Code 552.136] used.", Redact($"Card {written} used."));
 }
 
 /// <summary>

@@ -601,7 +601,7 @@ internal sealed class PrintPseudonyms
     }
 
     /// <summary>A name's words in one form for comparing: upper case, apostrophes straightened, hyphenated parts apart.</summary>
-    private static IEnumerable<string> Words(string? value) =>
+    internal static IEnumerable<string> Words(string? value) =>
         string.IsNullOrWhiteSpace(value)
             ? []
             : ReleaseSpanFinder.FoldApostrophes(value).ToUpperInvariant()

@@ -605,8 +605,17 @@ internal sealed class ReleaseProtections
     /// </summary>
     public List<ProtectedTerm> WholeNames { get; } = [];
 
-    /// <summary>Each protected person's surname, first name and middle name, and the words of those that are compound ("Garcia" of "Garcia Lopez").</summary>
+    /// <summary>Each protected person's surname, first name and middle name, and the words of a compound one that say who they are by themselves.</summary>
     public List<ProtectedTerm> NameWords { get; } = [];
+
+    // Every word of a compound name ("Garcia" of "Garcia Lopez"), one that a copy leaves too.
+    private readonly List<ProtectedTerm> _wordsWithinNames = [];
+
+    /// <summary>
+    /// The words of the names of everybody on the report whom nothing protects. One that is also a word of a protected person's compound name
+    /// is left to the clerk: "John [A.B.]" for John Garcia would tell the requester that A.B. is a Garcia.
+    /// </summary>
+    private readonly HashSet<string> _wordsOfOthers = new(StringComparer.Ordinal);
     public List<(string Value, ReleaseSpanKind Kind)> Identifiers { get; } = [];
     public List<ReleaseAgeConfirmation> RequiredConfirmations { get; } = [];
     public string? Refusal { get; private set; }
@@ -615,7 +624,7 @@ internal sealed class ReleaseProtections
 
     /// <summary>The text has a protected person's surname, first name or middle name in it, or a word of one that is compound.</summary>
     public bool HoldsAName(string? text) => text is { Length: > 0 } && ReleaseSpanFinder.FoldApostrophes(text) is var folded
-        && NameWords.Distinct().SelectMany(ReleaseSpanFinder.TermPatterns).Any(pattern => pattern.IsMatch(folded));
+        && NameWords.Concat(_wordsWithinNames).Distinct().SelectMany(ReleaseSpanFinder.TermPatterns).Any(pattern => pattern.IsMatch(folded));
 
     /// <summary>The text has a number in it that a copy withholds: a recorded one of anybody or any vehicle on the record, or a VIN.</summary>
     public bool HoldsANumber(string? text) => text is { Length: > 0 } && ReleaseSpanFinder.HoldsNumber(text, Identifiers);
@@ -846,17 +855,18 @@ internal sealed class ReleaseProtections
             Births(copied, NameOf(nameId)).Concat(nameId is { } id ? copiedBirths.GetValueOrDefault(Person(id)) ?? [] : []).ToList();
 
         // Everybody by the names the report and its records have for them, and their name records.
-        var onTheReport = involvements.Select(x => (NameId: (Guid?)x.NameId, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName))
-            .Concat(onRecords.Select(x => (NameId: (Guid?)x.NameId, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName)))
+        var onTheReport = involvements.Select(x => (NameId: (Guid?)x.NameId, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName))
+            .Concat(onRecords.Select(x => (NameId: (Guid?)x.NameId, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName)))
             .Concat(arrests.Select(a => (a.NameId, Snapshot: arrestSnapshots.GetValueOrDefault(a.Id)))
                 .Concat(citations.Select(c => (NameId: c.DefendantNameId, Snapshot: citationSnapshots.GetValueOrDefault(c.Id))))
-                .Select(r => (r.NameId, r.Snapshot?.LastOrBusinessName, r.Snapshot?.FirstName)))
+                .Select(r => (r.NameId, r.Snapshot?.LastOrBusinessName, r.Snapshot?.FirstName, r.Snapshot?.MiddleName)))
             .Where(x => x.NameId is not null)
-            .ToLookup(x => Person(x.NameId!.Value), x => (Last: x.LastOrBusinessName, First: x.FirstName));
+            .ToLookup(x => Person(x.NameId!.Value), x => (Last: x.LastOrBusinessName, First: x.FirstName, Middle: x.MiddleName));
         NamedPerson Named(Guid person) => new(
-            [.. onTheReport[person], .. names.GetValueOrDefault(person) is { } n ? n.Aliases.Select(a => ((string?)a.Last, a.First)).Prepend((n.LastOrBusinessName, n.FirstName)) : []],
+            [.. onTheReport[person], .. names.GetValueOrDefault(person) is { } n
+                ? n.Aliases.Select(a => ((string?)a.Last, a.First, a.Middle)).Prepend((n.LastOrBusinessName, n.FirstName, n.MiddleName)) : []],
             BirthsOf(person, null));
-        static NamedPerson Copy(ReleaseDecideReads.SnapshotFacts s) => new([(s.LastOrBusinessName, s.FirstName)], [s.DateOfBirth]);
+        static NamedPerson Copy(ReleaseDecideReads.SnapshotFacts s) => new([(s.LastOrBusinessName, s.FirstName, s.MiddleName)], [s.DateOfBirth]);
 
         // An arrest or a citation of the person another report's order names is under that order on every report it is on: that report's
         // own copy withholds it, and to print it here would tell what the order keeps from the public. One of somebody else is not.
@@ -1019,6 +1029,18 @@ internal sealed class ReleaseProtections
         (string? Pseudonym, string? Under) Terms(Guid person) => guardOf.GetValueOrDefault(person) == Guard.Nondisclosed
             ? (null, nondisclosure)
             : (pseudonymOf.GetValueOrDefault(person), null);
+
+        // Everybody else whose name can be in the text or on the copy: not one who can be a protected person under another name record, nor
+        // the person of a record that is held, whose own names are withheld below.
+        var ofHeld = arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, NameId: c.DefendantNameId)))
+            .Where(r => held.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>().Select(Person).ToHashSet();
+        var guarded = guardOf.Where(g => g.Value != Guard.None).Select(g => Named(g.Key)).ToList();
+        var others = onTheReport.Select(x => x.Key).Where(person => guardOf.GetValueOrDefault(person) == Guard.None && !ofHeld.Contains(person)).Select(Named)
+            .Concat(unnamed.Where(a => !held.Contains(a.Id) && !unnamedNondisclosed.Contains(a.Id)).Select(a => a.Person))
+            .Concat(citations.Where(c => c.DefendantNameId is null && !held.Contains(c.Id) && !nondisclosedRecords.Contains(c.Id))
+                .Select(c => citationSnapshots.GetValueOrDefault(c.Id)).OfType<ReleaseDecideReads.SnapshotFacts>().Select(Copy));
+        result._wordsOfOthers.UnionWith(others.Where(other => !guarded.Any(other.CanBe)).SelectMany(other => other.Names)
+            .SelectMany(n => new[] { n.Last, n.First, n.Middle }).SelectMany(Printing.PrintPseudonyms.Words));
 
         // ---- The protection applied to every involvement of a protected person, whatever its role ----
         var addresses = new Dictionary<Guid, string?>();
@@ -1349,15 +1371,18 @@ internal sealed class ReleaseProtections
     }
 
     /// <summary>
-    /// The name whole, each part of it, and each word of a compound part that <see cref="Printing.PrintPseudonyms.WordsWithin"/> gives. Those
-    /// are the words the internal prints and screens replace, in any case though one can be an ordinary word ("White"): who may not see the
-    /// victim's name is shown them masked, and could not mark what the copy left.
+    /// The name whole, each part of it, and the words of a compound part (<see cref="Printing.PrintPseudonyms.WordsWithin"/>, which the internal
+    /// prints replace), in any case though one can be an ordinary word ("White"), as a name of one word is. Not a word that somebody else on
+    /// the report has too (<see cref="_wordsOfOthers"/>).
     /// </summary>
-    /// <param name="nameType">A business is only its whole name: "house" is no part of who "Harbor House" is.</param>
+    /// <param name="nameType">A business is only its whole name: "house" does not say that it is Harbor House.</param>
     private void AddPersonTerms(string? nameType, string? last, string? first, string? middle, string? pseudonym, string? under = null)
     {
         string?[] parts = [last, first, middle];
-        var words = TermsOf(nameType == NameTypes.Business ? parts : parts.Concat(parts.SelectMany(Printing.PrintPseudonyms.WordsWithin)), pseudonym, under).ToList();
+        var within = TermsOf(parts.SelectMany(Printing.PrintPseudonyms.WordsWithin), pseudonym, under).ToList();
+        _wordsWithinNames.AddRange(within);
+        var words = TermsOf(parts, pseudonym, under)
+            .Concat(within.Where(word => nameType != NameTypes.Business && !_wordsOfOthers.Contains(word.Text))).ToList();
         var whole = TermsOf([Full(first, middle, last), Full(first, null, last)], pseudonym, under).ToList();
         Terms.AddRange(words.Concat(whole));
         NameWords.AddRange(words);
@@ -1406,7 +1431,7 @@ internal sealed class ReleaseProtections
             : string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
 
     /// <summary>Somebody by every name and date of birth the records give them.</summary>
-    private sealed record NamedPerson(IReadOnlyList<(string? Last, string? First)> Names, IReadOnlyList<DateTime?> Births)
+    private sealed record NamedPerson(IReadOnlyList<(string? Last, string? First, string? Middle)> Names, IReadOnlyList<DateTime?> Births)
     {
         /// <summary>
         /// True when the two share a name and no date of birth tells them apart. A first name or a date of birth that one of them

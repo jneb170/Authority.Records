@@ -914,8 +914,36 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>
-    /// The screens mask a victim's name for a preparer without <c>records.pseudonym</c>, who cannot mark what they cannot read: every
-    /// character they see masked is one the copy withholds by itself, a word of a compound name among them.
+    /// A word of the name that somebody else on the report has too is the clerk's to mark: "John [A.B.]" beside John Garcia's arrest would tell
+    /// that A.B. is a Garcia. The same victim listed again, with no pseudonym on that entry, is not somebody else. An address with the word in
+    /// it is still text the clerk reads.
+    /// </summary>
+    [Theory]
+    [InlineData("Garcia", "John", "Maria Garcia Lopez|Lopez")]
+    [InlineData("Garcia Lopez", "Maria", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
+    public async Task A_word_of_a_compound_name_that_somebody_else_on_the_report_has_is_left_to_the_clerk(string last, string first, string withheld)
+    {
+        var report = await ReportAsync(("Garcia Lopez", "Maria", Adult, "Victim"), (last, first, Adult, "Witness"),
+            ("Complainanta", "Rhea", Adult, "Witness"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report",
+            "John Garcia struck Maria Garcia Lopez twice. Ms. Garcia left, and Ms. Lopez called."));
+        await using (var db = CreateDb())
+        {
+            db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[2])).Snapshot!)
+                .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = "4521 Garcia St, Dallas, TX 75201";
+            await db.SaveChangesAsync();
+        }
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        Assert.Equal(withheld.Split('|'), WithheldIn(Assert.Single(Of(copy, "narrative."))));
+        Assert.True(Element(copy, $"person.{report.People[2]}.contact").IsFreeText);
+    }
+
+    /// <summary>
+    /// The screens mask a victim's name for a preparer without <c>records.pseudonym</c>, and refuse them a text with a masked word that the copy
+    /// would print: a word of a compound name is one the copy withholds by itself.
     /// </summary>
     [Fact]
     public async Task What_the_workbench_masks_of_a_compound_name_the_copy_withholds()
