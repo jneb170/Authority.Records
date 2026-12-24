@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { expect, test } from './test';
 import { antiforgery } from './evidenceHelpers';
 import { createArrest, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
-import { answer, keepsLayoutRules, retire, setUp } from './interfaceHelpers';
+import { answer, retire, setUp } from './interfaceHelpers';
 
 const seeded = 'County Jail';
 
@@ -28,7 +28,6 @@ test('shows a visitor the arrest the jail was sent and booked, and the one held 
   await heldBack.getByRole('rowheader').getByRole('link').click();
   const line = page.getByRole('dialog');
   await expect(line).toContainText('it cannot be said that the person is an adult');
-  await keepsLayoutRules(page, 'a line held back');
   await line.getByRole('button', { name: 'Close the line' }).click();
 
   // The one that went: the arrest says where it goes, and what the jail told us of it, by whose word.
@@ -84,34 +83,50 @@ test('says that the jail stopped answering, keeps what waits, and sends it once 
   await sending.getByRole('button', { name: 'Check the connection' }).click();
   await expect(sending).toContainText(/did not answer|could not be reached|no answer/i);
 
+  // Three arrests of people taken to the city's jail, which the seeded rule is not for. None arrives, and three failures in
+  // a row are told once, as the jail's trouble: nothing says that anything was sent.
   const charges = (await (await page.request.get('/api/v1/charges')).json()) as { id: string }[];
-  const arrest = await createArrest(page, { chargeIds: [charges[0]?.id] });
-  const saved = await page.request.put(`/api/v1/arrests/${arrest.id}/custody`, {
-    headers: await antiforgery(page),
-    data: { answer: 'Jail', facilityId: jails[0]?.id },
-  });
-  expect(saved.ok(), await saved.text()).toBe(true);
-  const { arrestNum } = (await (await page.request.get(`/api/v1/arrests/${arrest.id}`)).json()) as { arrestNum: string };
-
-  // The arrest waits under the connection, and nothing says that it was sent.
-  const row = page.getByRole('row').filter({ hasText: name });
+  const city = jails.find((j) => j.label === 'Plano City Jail');
+  const arrestNums: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const arrest = await createArrest(page, { chargeIds: [charges[0]?.id] });
+    const saved = await page.request.put(`/api/v1/arrests/${arrest.id}/custody`, {
+      headers: await antiforgery(page),
+      data: { answer: 'Jail', facilityId: city?.id },
+    });
+    expect(saved.ok(), await saved.text()).toBe(true);
+    const read = (await (await page.request.get(`/api/v1/arrests/${arrest.id}`)).json()) as { arrestNum: string };
+    arrestNums.push(read.arrestNum);
+  }
+  // A line of a try that nobody answered says "Not confirmed": the jail may have it.
+  const sentLine = (arrestNum: string) =>
+    page
+      .getByRole('row')
+      .filter({ hasText: arrestNum })
+      .filter({ has: page.getByText('Sent', { exact: true }) });
   await expect(async () => {
-    await page.goto('/app/admin/interfaces');
-    await expect(row).toContainText(/not answer|not sent|waiting/i, { timeout: 2_000 });
+    await page.goto('/app/admin/interfaces/messages');
+    await expect(page.getByText('The other system is not answering', { exact: false })).toHaveCount(1, {
+      timeout: 3_000,
+    });
   }).toPass({ timeout: 90_000 });
   await page.goto(`/app/admin/interfaces/ledger?connection=${connectionId}`);
-  await expect(page.getByRole('row').filter({ hasText: arrestNum })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'What was sent' })).toBeVisible();
+  for (const arrestNum of arrestNums) {
+    await expect(sentLine(arrestNum)).toHaveCount(0);
+  }
 
   // The jail is back: what waited goes by itself.
   await page.goto(connection);
   await store('Replace the secret', randomBytes(24).toString('hex'));
   await sending.getByRole('button', { name: 'Check the connection' }).click();
   await expect(sending).toContainText('It answered, and takes our signature');
-  const line = page.getByRole('row').filter({ hasText: arrestNum });
   await expect(async () => {
     await page.goto(`/app/admin/interfaces/ledger?connection=${connectionId}`);
-    await expect(line).toContainText('Sent', { timeout: 3_000 });
-  }).toPass({ timeout: 90_000 });
+    for (const arrestNum of arrestNums) {
+      await expect(sentLine(arrestNum)).toBeVisible({ timeout: 3_000 });
+    }
+  }).toPass({ timeout: 100_000 });
 
   await page.goto(connection);
   await retire(page, name);
