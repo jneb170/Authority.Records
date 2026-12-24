@@ -239,13 +239,16 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
             .. numbers.Select(n => Searched(first, AuditSubject.ByNumber(n.Key, n.Value))),
             .. numbers.Select(n => Logged(AuditKind.View, nameof(AuditKind.View), "Viewed" + n.Key, AuditSubject.ByNumber(n.Key, n.Value))),
         ];
-        // The numbers are the agency's: the same ones on a row of no agency are not its records.
-        var elsewhere = numbers.Select(n => AuditLogReadModel.CreateAccess(
-            Entry(AuditKind.Search, nameof(AuditKind.Search), nameof(SearchAllQuery), first, AuditSubject.ByNumber(n.Key, n.Value)) with { AgencyId = null }, "Custodian")).ToList();
+        // The numbers are the agency's: a filter does not take the same ones on a row of no agency for its records. (Beside a row of the
+        // agency's that names them, the page does: Documents/build-packets/1.20-pr7.md.)
+        AuditLogReadModel OfNoAgency(AuditKind kind, string act, string request, params AuditSubject[] found) =>
+            AuditLogReadModel.CreateAccess(Entry(kind, act, request, found) with { AgencyId = null }, "Custodian");
+        var elsewhere = numbers.Select(n => OfNoAgency(AuditKind.Search, nameof(AuditKind.Search), nameof(SearchAllQuery), first, AuditSubject.ByNumber(n.Key, n.Value))).ToList();
+        var viewedElsewhere = numbers.ToDictionary(n => n.Key, n => OfNoAgency(AuditKind.View, nameof(AuditKind.View), "Viewed" + n.Key, AuditSubject.ByNumber(n.Key, n.Value)));
         var plain = Searched(first, AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid()));
         await using (var db = CreateDb())
         {
-            db.AuditLogReadModels.AddRange([.. sealedRows.Values, .. byNumber, .. elsewhere, plain]);
+            db.AuditLogReadModels.AddRange([.. sealedRows.Values, .. byNumber, .. elsewhere, .. viewedElsewhere.Values, plain]);
             await db.SaveChangesAsync();
             var viewed = byNumber.Where(r => r.Category != AuditCategories.Search).Select(r => r.Id).ToList();
             Assert.Equal(viewed.Count, await db.AuditLogReadModels.Where(r => viewed.Contains(r.Id) && r.RestrictedRecordId != null)
@@ -262,6 +265,8 @@ public sealed class SearchedRecordAuditLogTests : MasterIndexHarness
         {
             var ofType = (await RowsAsync(new(RecordType: type, UserId: Custodian))).ToDictionary(r => r.Id);
             Assert.DoesNotContain(ofType.Keys, masked.Contains);
+            if (viewedElsewhere.TryGetValue(type, out var viewedThere))
+                Assert.Equal((type, false), (ofType[viewedThere.Id].RecordType, ofType[viewedThere.Id].RecordRestricted));
             if (type == AuditSubjects.Incident)
                 Assert.All(elsewhere.Append(plain), r => Assert.Equal(("Searched.", false), (ofType[r.Id].Message, ofType[r.Id].RecordRestricted)));
         }
