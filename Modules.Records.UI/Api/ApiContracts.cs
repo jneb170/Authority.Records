@@ -614,8 +614,8 @@ public sealed record StartAmendmentRequest(string? Reason);
 public sealed record ReopenRequestDecisionRequest(Guid? RequestId, string? Reason);
 
 /// <summary>
-/// Sent with a 409 when the caller's own lock was taken over (issue #127): who took it, when, and the reason they
-/// gave. Changes the caller made since their last save were not saved.
+/// Sent with a 409 when the caller's own lock was taken over (issue #127): who took it, when, and the reason they gave, as the
+/// caller may read it (<c>GetLockTakeoverNoticeQuery</c>). Changes the caller made since their last save were not saved.
 /// </summary>
 public sealed record LockTakenOverResponse(Guid UserId, string? DisplayName, DateTimeOffset TakenAt, string Reason);
 
