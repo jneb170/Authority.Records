@@ -100,6 +100,24 @@ public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
         Assert.Equal((after.Message, after.Payload, after.RecordNumber, false), (lifted.Message, lifted.Payload, lifted.RecordNumber, lifted.RecordRestricted));
     }
 
+    /// <summary>A list's row is filed under the first record on it, with its number and type: where that is the sealed one, the row is one about it, whenever it was written.</summary>
+    [Fact]
+    public async Task A_list_filed_under_a_record_reads_as_a_sealed_records_even_from_before_the_seal()
+    {
+        await ReportAsync();
+        var closed = await ReportAsync();
+        AsCustodian();
+        await Send(new GetIncidentsPageQuery());
+        var before = (await RowsAsync()).First(r => r.EventType == nameof(GetIncidentsPageQuery));
+        Assert.Equal((AuditSubjects.Incident, closed.Number), (before.RecordType, before.RecordNumber));
+        await SealAsync(AuditSubjects.Incident, closed.Id);
+
+        AsReaderWithout(Permissions.RestrictedSealed);
+        AssertSealed(before, (await RowsAsync()).Single(r => r.Id == before.Id));
+        foreach (var asked in (AuditLogSearchRequest[])[new(RecordType: AuditSubjects.Incident), new(ActionType: before.ActionType), new(RecordNumber: closed.Number)])
+            Assert.DoesNotContain(await RowsAsync(asked), r => r.Id == before.Id);
+    }
+
     /// <summary>An export says how many records it had twice: on its own row, and on the row of the entry in the output log that the same request wrote.</summary>
     [Fact]
     public async Task Every_row_of_an_export_that_had_a_sealed_record_in_it_read_as_a_sealed_records()

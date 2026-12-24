@@ -99,6 +99,38 @@ public sealed class AuditTombstoneTests : IAsyncLifetime
         await AssertVerifiesAsync();
     }
 
+    /// <summary>
+    /// A narrative that goes, listed alone, leaves the mark of the sealed arrest it was on, which stays. The mark is nothing that was listed, so
+    /// the entry is still about the narrative alone and says nothing more; the same where the narrative was the last of several.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_mark_that_stays_keeps_nothing_of_what_the_entry_said_of_a_record_that_went(int records)
+    {
+        var (arrest, narratives) = (Guid.NewGuid(), new[] { Guid.NewGuid(), Guid.NewGuid() });
+        await using (var db = _h.RawRecords())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(arrest, AuditIntegrityHarness.Jurisdiction, AuditIntegrityHarness.AgencyA, AuditSubjects.Arrest,
+                RecordRestrictions.Sealed, new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Utc)));
+            var links = narratives.Select((id, i) =>
+                new NarrativeLink(AuditIntegrityHarness.Jurisdiction, id, NarrativeOwnerTypes.Arrest, arrest, AuditIntegrityHarness.User, i)).ToList();
+            links.ForEach(link => link.ClearDomainEvents()); // this context would write their rows with no MAC
+            db.AddRange(links);
+            await db.SaveChangesAsync();
+        }
+        var id = await _h.AccessAsync("Listed (GetNarratives).", """{"Term":"burglary"}""", AuditKind.List,
+            subjects: narratives.Take(records).Select(n => AuditSubject.ById(AuditSubjects.Narrative, n)).ToArray());
+        Assert.Equal((AuditSubjects.SealedRecord, (Guid?)arrest), (await _h.SubjectsOfAsync(id)).Select(s => (s.RecordType, s.RecordId)).Last());
+
+        await _h.TombstoneAsync(Removal(narratives[..records]));
+
+        var row = await _h.RowAsync(id);
+        Assert.Equal((AuditTombstone.Message, AuditTombstone.Payload), (row.Message, row.Payload));
+        Assert.Equal([(Guid?)arrest], (await _h.SubjectsOfAsync(id)).Select(s => s.RecordId).Where(r => r is not null));
+        await AssertVerifiesAsync();
+    }
+
     /// <summary>What was typed into a search can be the person's name: it goes with the last of what was found, and with any of it where the caller asks.</summary>
     [Fact]
     public async Task What_was_asked_goes_with_all_that_was_found_and_with_some_of_it_where_the_caller_says_so()

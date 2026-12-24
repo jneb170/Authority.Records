@@ -30,7 +30,8 @@ internal static class MatchesOfRemovedDetails
             if (scores[pair.Id] is { } score)
                 pair.MatchedAgain(score);
             else
-                // A pair that nothing makes one any more says by being there that something did, whatever was decided of it.
+                // A pair that nothing makes one any more says by being there that something did, whatever was decided of it. A merged one can go
+                // for less: what its retired name was matched on is on the other since. The merge says that the two were, and one undone is found again.
                 db.NameDuplicateCandidates.Remove(pair);
 
         foreach (var merge in await db.NameMerges

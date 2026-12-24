@@ -976,7 +976,8 @@ internal static class AuditLogQueryExecutor
     /// The rows on the page of a list or an export that had a sealed record on it when it was read, by the mark written then
     /// (<see cref="AuditLogReadModel.MarkSealed"/>), while the seal stands and is closed to the reader: how many records it held, and by what it
     /// was narrowed, tell of that one too. So do the other rows of the same request: an export's change row says both again. A list read before
-    /// the seal has no mark, and keeps its text: it was everybody's list then.
+    /// the seal has no mark, and keeps its text: it was everybody's list then. Not one filed under the sealed record itself, its first: that row
+    /// has the record's number and type, and is a row about it like any other (<see cref="SealedRowsAsync"/>), whoever read the list.
     /// <para>
     /// Not the reader's own (<see cref="NotTheReaders"/>): a file handed out before the seal, downloaded again, would say that a record in it is
     /// sealed now.
@@ -1012,7 +1013,8 @@ internal static class AuditLogQueryExecutor
 
     /// <summary>
     /// The rows somebody else than the reader wrote. A reader's own list, export or read of this log says only what they asked for and were
-    /// given: were it to read as a sealed record's, it would tell them that what they asked for is sealed.
+    /// given: were it to read as a sealed record's, it would tell them that what they asked for is sealed. This spares them the marks and the
+    /// numbers alone: a row of theirs that is filed under a sealed record still reads as one about it (<see cref="SealedRowsAsync"/>).
     /// </summary>
     private static Expression<Func<AuditLogReadModel, bool>> NotTheReaders(Guid reader) => r => r.UserId == null || r.UserId != reader;
 
@@ -1208,15 +1210,19 @@ internal static class AuditLogQueryExecutor
             return null;
         var numbers = await SealedNumbersAsync(db, ids, cancellationToken);
         var asked = numbers.Select(n => n.Number).Distinct().ToList();
-        // Told by the number in the statement, so that only the reads by one of these are loaded: every read of the log has a row.
+        // Told by the number in the statement, so that only the reads by one of these are loaded: every read of the log has a row. Whether it was
+        // filtered by a number at all is asked first: nearly none is, and to look for each number in every one takes seconds in a long log.
         var filters = asked.SelectMany(n => new[] { $"{NumberFilter}{n},", $"{NumberFilter}{n}}}" }).ToList();
-        var reads = await visible.Where(x => x.Category == AuditCategories.AuditRead && filters.Any(by => x.Payload.Contains(by)))
+        var reads = await visible.Where(x => x.Category == AuditCategories.AuditRead && x.Payload.Contains(NumberFilter) && filters.Any(by => x.Payload.Contains(by)))
             .Select(x => new AuditRead(x.Id, x.AgencyId, x.UserId, x.Payload)).ToListAsync(cancellationToken);
+        // With the type too, which the indexes on a number begin with.
+        string[] types = [.. RestrictableRecordTypes.All];
         var ofNoAgency = visible.Where(x => x.AgencyId == null);
-        var naming = await ofNoAgency.Where(x => x.RestrictedRecordId == null && x.RecordNumber != null && asked.Contains(x.RecordNumber.Value))
+        var naming = await ofNoAgency
+            .Where(x => x.RestrictedRecordId == null && types.Contains(x.RecordType) && x.RecordNumber != null && asked.Contains(x.RecordNumber.Value))
             .Select(x => new { x.Id, x.RecordType, Number = x.RecordNumber!.Value }).ToListAsync(cancellationToken);
         naming.AddRange(await ofNoAgency.Where(x => x.Category == AuditCategories.Search).SelectMany(x => x.Subjects)
-            .Where(s => s.RecordId == null && s.RecordNumber != null && asked.Contains(s.RecordNumber.Value))
+            .Where(s => s.RecordId == null && types.Contains(s.RecordType) && s.RecordNumber != null && asked.Contains(s.RecordNumber.Value))
             .Select(s => new { Id = s.AuditEntryId, s.RecordType, Number = s.RecordNumber!.Value }).ToListAsync(cancellationToken));
         var evidence = await EvidenceAnyAgency(db).Where(i => ids.Contains(i.OwnerId)).Select(i => i.Id).ToListAsync(cancellationToken);
         var holds = await HoldsAnyAgency(db)
