@@ -345,6 +345,47 @@ public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
     }
 
     /// <summary>
+    /// A row that names a case alone, and no report, reads in the super-user's viewer as every agency's cases do, a sealed report's like an open one's, and
+    /// so no filter may leave out the one and not the other: that would tell which report is sealed. In the agency's log the page itself says it.
+    /// </summary>
+    [Fact]
+    public async Task A_sealed_reports_case_reads_as_any_case_to_a_super_user_whatever_they_filter_by()
+    {
+        var (open, closed) = (await ReportAsync(), await ReportAsync());
+        async Task<AuditLogReadModel> ReadAsync(Guid incidentId)
+        {
+            await using var db = CreateDb();
+            var opened = CaseFactory.Open(await db.Incidents.SingleAsync(i => i.Id == incidentId), UserA, DateTime.UtcNow);
+            db.Add(opened);
+            await db.SaveChangesAsync();
+            return Logged(AuditKind.View, nameof(AuditKind.View), "Viewed", AuditSubject.ById(AuditSubjects.Case, opened.Id));
+        }
+        var (ofOpen, ofClosed) = (await ReadAsync(open.Id), await ReadAsync(closed.Id));
+        await SealAsync(AuditSubjects.Incident, closed.Id);
+        await SaveAsync(ofOpen, ofClosed);
+        // As written before rows were stamped with their report, which says it to everybody.
+        await using (var db = CreateDb())
+            Assert.Equal(2, await db.AuditLogReadModels.Where(r => (r.Id == ofOpen.Id || r.Id == ofClosed.Id) && r.RestrictedRecordId != null)
+                .ExecuteUpdateAsync(r => r.SetProperty(x => x.RestrictedRecordId, (Guid?)null)));
+
+        ActAs(Reader, Guid.Empty);
+        ActInRole(RoleNames.Super);
+        foreach (var asked in (AuditLogSearchRequest[])[new(), new(RecordType: AuditSubjects.Case), new(Category: AuditCategories.Of(AuditKind.View))])
+        {
+            var rows = (await Send(new GetSuperAuditLogsQuery(Asked(asked)))).Items.ToDictionary(r => r.Id);
+            Assert.All(new[] { ofOpen, ofClosed }, r => Assert.Equal(
+                (AuditSubjects.Case, AuditLogQueryExecutor.RestrictedMessage, string.Empty, true),
+                (rows[r.Id].RecordType, rows[r.Id].Message, rows[r.Id].Payload, rows[r.Id].RecordRestricted)));
+        }
+
+        AsReaderWithout(Permissions.RestrictedSealed);
+        Assert.Equal(AuditLogQueryExecutor.SealedRecordType, (await RowsAsync()).Single(r => r.Id == ofClosed.Id).RecordType);
+        var ofCases = (await RowsAsync(new(RecordType: AuditSubjects.Case))).Select(r => r.Id).ToList();
+        Assert.Contains(ofOpen.Id, ofCases);
+        Assert.DoesNotContain(ofClosed.Id, ofCases);
+    }
+
+    /// <summary>
     /// Whoever reads the log by a sealed record's number leaves the number on their row. It is masked like any other row about the record, whenever
     /// it was written; what the reader typed themselves is not, or typing one number after another would tell which are sealed.
     /// </summary>

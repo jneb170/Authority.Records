@@ -1389,7 +1389,10 @@ internal static class AuditLogQueryExecutor
         // A filing's row has the filing's id, typed as a case's or as its own: one that says no incident (a filing moved to another name) is found by it.
         var filings = await db.CaseFilings.IgnoreQueryFilters(TenantFilters).AsNoTracking()
             .Where(f => ids.Contains(f.IncidentId)).Select(f => f.Id).ToListAsync(cancellationToken);
-        ids.AddRange(await db.Cases.ReadToDecide(access).Where(c => ids.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken));
+        // The reader's own agency's alone, as the page finds a row's case (NamedRecordsAsync): it closes another's alike, sealed or not, and a filter that left out
+        // the sealed one's would say which it is. A Super user is of no agency, and may have no jurisdiction to ask by either.
+        if (access.AgencyId != Guid.Empty)
+            ids.AddRange(await db.Cases.ReadToDecide(access).Where(c => ids.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken));
         ids.AddRange(filings);
         return new SealedNames(ids, written, access.AgencyId,
             numbers.Where(n => n.AgencyId == access.AgencyId).ToLookup(n => n.Type, n => n.Number),
@@ -1406,6 +1409,9 @@ internal static class AuditLogQueryExecutor
     {
         var ids = new List<(string Type, Guid Id)>();
         bool Wants(string type) => recordType is null || recordType == type;
+        // A platform reader (no access given) reads every jurisdiction and has none of their own for the tenant filters: they are lifted for it.
+        IQueryable<T> AnyTenantsForPlatform<T>(IQueryable<T> query) where T : class =>
+            access is null ? query.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency]) : query;
 
         // A deleted incident's or field contact's number is withheld from a reader who may not see deleted ones (D30), so it
         // finds nothing, like a number that does not exist. Deleted arrests, citations, names and locations leave their read
@@ -1453,16 +1459,16 @@ internal static class AuditLogQueryExecutor
         // front end. The read model's filters keep another agency's hidden items out.
         if (Wants(AuditSubjects.PropertyItem))
             await AddAggregateIdsAsync(AuditSubjects.PropertyItem,
-                db.PropertyItemReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+                AnyTenantsForPlatform(db.PropertyItemReadModels).Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
                 ids,
                 cancellationToken);
 
         // Vehicles (roadmap 1.9), from the aggregate so a deleted vehicle's history (its delete included) is still
         // found; a deleted vehicle has no read-model row. Only the soft-delete filter is lifted: the agency filter
-        // still keeps another agency's unidentified vehicles out.
+        // still keeps another agency's unidentified vehicles out. For a platform reader the tenant filters are too.
         if (Wants(AuditSubjects.Vehicle))
             await AddAggregateIdsAsync(AuditSubjects.Vehicle,
-                db.Vehicles.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                db.Vehicles.IgnoreQueryFilters(access is null ? TenantFilters : [QueryFilterNames.SoftDelete])
                     .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
                 ids,
                 cancellationToken);
@@ -1472,7 +1478,7 @@ internal static class AuditLogQueryExecutor
         // whom this search cannot yet tell apart. Its rows are still found by type, user and date.
         if (Wants(AuditSubjects.ProtectionOrder))
             await AddAggregateIdsAsync(AuditSubjects.ProtectionOrder,
-                db.ProtectionOrders
+                AnyTenantsForPlatform(db.ProtectionOrders)
                     .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
                 ids,
                 cancellationToken);

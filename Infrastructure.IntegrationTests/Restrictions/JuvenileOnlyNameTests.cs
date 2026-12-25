@@ -365,6 +365,28 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         });
     }
 
+    /// <summary>
+    /// A Super user reads every jurisdiction's rows and has none of their own to ask an agency's field contact holds by: the page that names
+    /// a hidden name is read all the same, that name's rows withheld and the others' not.
+    /// </summary>
+    [Fact]
+    public async Task The_super_users_viewer_reads_a_page_that_names_a_hidden_name_and_withholds_its_rows()
+    {
+        var people = await ReportAsync();
+
+        ActAs(Holder, Guid.Empty);
+        ActInRole(RoleNames.Super);
+        var rows = (await Send(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(RecordType: "Name", PageSize: 200)))).Items;
+
+        var hidden = rows.Where(r => r.AggregateId == people.Juvenile).ToList();
+        Assert.NotEmpty(hidden);
+        Assert.All(hidden, r => Assert.Equal(
+            (true, AuditLogQueryExecutor.RestrictedMessage, string.Empty, null), (r.RecordRestricted, r.Message, r.Payload, r.NavigationUrl)));
+        var open = rows.Where(r => r.AggregateId == people.Witness).ToList();
+        Assert.NotEmpty(open);
+        Assert.All(open, r => Assert.False(r.RecordRestricted));
+    }
+
     [Fact]
     public async Task The_audit_viewer_withholds_the_rows_of_a_file_on_a_hidden_name_as_the_names_own()
     {

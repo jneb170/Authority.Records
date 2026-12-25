@@ -167,7 +167,7 @@ public sealed class AuditLogOfMarkedRecordsTests : AuditLogOfRecordsHarness
         Assert.Contains(await ReadAsync(Reader, RoleNames.Admin), r => r.EventType == nameof(GetRecordRestrictionsQuery) && r.UserId == Commander);
         // A platform administrator is of no agency, and took part in nothing.
         ActAs(Guid.NewGuid(), Guid.Empty);
-        ActWith(RolePermissions.For(RoleNames.Super));
+        ActInRole(RoleNames.Super);
         AssertSaysWhoAndWhen((await Send(new GetSuperAuditLogsQuery(Asked()))).Items);
         // Whose role opens such records reads all of it, having taken part or not.
         foreach (var user in new[] { Custodian, UserA })

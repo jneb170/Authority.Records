@@ -733,6 +733,23 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             }
         }
 
+        // A name closed to them (1.3, D15) asks what its records are, a field contact's retention among it. Asked for by number, so that its
+        // rows are on the page whatever the other tests of the class wrote.
+        var closed = await ReadAsync(async db => await (from j in db.JuvenileOnlyNameRecords
+                                                        join n in db.Names.IgnoreQueryFilters() on j.NameId equals n.Id
+                                                        orderby n.RecordNumber
+                                                        select n.RecordNumber).FirstAsync());
+        var aboutClosed = (await SendAsync(SuperEmail, new GetSuperAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: closed, SubjectRecordType: "Name")))).Items;
+        Assert.NotEmpty(aboutClosed);
+        Assert.All(aboutClosed, i => Assert.Equal((true, string.Empty), (i.RecordRestricted, i.Payload)));
+        runs++;
+
+        // A number is looked for in every type's table at once when no type is asked for, whichever agency's the record is.
+        var vehicle = await ReadAsync(db => db.Vehicles.IgnoreQueryFilters().OrderBy(v => v.RecordNumber).Select(v => new { v.Id, v.RecordNumber }).FirstAsync());
+        Assert.Contains((await SendAsync(SuperEmail, new GetSuperAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: vehicle.RecordNumber)))).Items,
+            i => i.AggregateId == vehicle.Id);
+        runs++;
+
         // What former jurisdiction administrators left (roadmap 3.11 PR 13c): the accounts, then the counts of whoever writes no
         // reports, this Super user among them.
         await SendAsync(SuperEmail, new GetFormerAdministratorTemplatesQuery());
