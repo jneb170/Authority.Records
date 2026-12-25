@@ -94,6 +94,8 @@ export interface Somebody {
   name: string;
   /** Shown with their true name, and a pseudonym to use on what leaves. */
   protectedName?: boolean;
+  /** Shown by a pseudonym, or as withheld. */
+  withheld?: boolean;
 }
 
 function personOf(p: ReportPerson): Somebody {
@@ -102,7 +104,12 @@ function personOf(p: ReportPerson): Somebody {
     : p.nameWithheld && !p.snapshot?.displayName
       ? 'Name withheld'
       : personName(p);
-  return { id: idOf(p.nameId), name, protectedName: Boolean(p.pseudonym) && !p.nameWithheld };
+  return {
+    id: idOf(p.nameId),
+    name,
+    protectedName: Boolean(p.pseudonym) && !p.nameWithheld,
+    withheld: p.nameWithheld,
+  };
 }
 
 function arresteeOf(a: LinkedArrestee): Somebody {
@@ -110,6 +117,7 @@ function arresteeOf(a: LinkedArrestee): Somebody {
     id: idOf(a.nameId),
     name: a.nameWithheld && !a.displayName ? 'Name withheld' : a.displayName,
     protectedName: Boolean(a.pseudonym) && !a.nameWithheld,
+    withheld: a.nameWithheld,
   };
 }
 

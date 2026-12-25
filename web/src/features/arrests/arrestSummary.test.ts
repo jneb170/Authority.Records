@@ -78,6 +78,11 @@ describe('the arrest’s header', () => {
       lines: ['No linked name'],
       muted: true,
     });
+    // Linked, and the server sent no name: never "none".
+    expect(cell('Who', {}, arrest(null, { nameId: 'n1' }), { name: undefined })).toMatchObject({
+      lines: ['Name not shown to you'],
+      muted: true,
+    });
   });
 
   it('keeps the mugshot, named for a screen reader', () => {

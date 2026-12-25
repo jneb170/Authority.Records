@@ -16,7 +16,7 @@ export interface CitationSources {
   location: Source<Location> | undefined;
 }
 
-type Cited = Pick<Citation, 'atTimeOfName' | 'defendantName' | 'offenseDetails' | 'courtAppearanceZone' | 'isIssued'>;
+type Cited = Pick<Citation, 'atTimeOfName' | 'offenseDetails' | 'courtAppearanceZone' | 'isIssued'>;
 
 /**
  * The violation the citation is written for, or its first charge. The first is a line of its own on the citation, so how
@@ -40,8 +40,12 @@ function headlineOf(citation: Cited, charges: CitationSources['charges']): { hea
   return { headline: others.length > 0 ? `${first.offenseName} + ${others.length} more` : first.offenseName };
 }
 
-function whoCell({ atTimeOfName: copy, defendantName }: Cited): SummaryCell {
-  const name = snapshotName(copy) ?? (defendantName || undefined);
+/**
+ * The defendant from the copy made at the time alone, as the Defendant part has them: `defendantName` is the name index's
+ * own, which the server sends to a reader without name.read too.
+ */
+function whoCell({ atTimeOfName: copy }: Cited): SummaryCell {
+  const name = snapshotName(copy);
   return {
     label: 'Who',
     lines: [name ?? 'No defendant recorded'],

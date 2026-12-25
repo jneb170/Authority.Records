@@ -20,7 +20,7 @@ export interface ArrestSources {
 }
 
 export interface ArrestWords {
-  /** The arrested person as the page names them; undefined when nobody is linked. */
+  /** The arrested person as the page names them; undefined when nobody is linked, or the server sent no name. */
   name: string | undefined;
   /** The arrest's time on the clock of its own zone. */
   arrestedAt: string;
@@ -29,7 +29,7 @@ export interface ArrestWords {
   timeDisplayFormat: string;
 }
 
-type Arrested = Pick<Arrest, 'atTimeOfName' | 'arrestedAt' | 'primaryMugshotUrl' | 'recordNumber'>;
+type Arrested = Pick<Arrest, 'atTimeOfName' | 'nameId' | 'arrestedAt' | 'primaryMugshotUrl' | 'recordNumber'>;
 
 /** "Robbery + 2 more", in the order the arrest lists its charges. */
 export function firstCharge(charges: readonly Pick<RecordCharge, 'offenseName'>[]): string | undefined {
@@ -55,7 +55,8 @@ function whoCell(arrest: Arrested, { sex }: ArrestSources, name: string | undefi
   const age = ageOn(copy?.dateOfBirth, arrest.arrestedAt);
   return {
     label: 'Who',
-    lines: [name ?? 'No linked name'],
+    // Linked and not named: the Details part then links the record without its name.
+    lines: [name ?? (arrest.nameId ? 'Name not shown to you' : 'No linked name')],
     muted: !name,
     // From the copy made at the time, so with no copy nothing is said of either.
     notes: !copy

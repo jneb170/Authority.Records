@@ -42,8 +42,9 @@ type Part = Pick<Exclude<SummaryCell, { loading: true }>, 'lines' | 'notes' | 'm
 
 /**
  * The report's victims, then who was arrested; undefined where nothing is said of them. The arrested are the report's own
- * people too, never the page's list of arrests: that list names a protected victim who was also arrested in full. When
- * nobody is there nothing is said, since the server leaves out an arrest this reader may not see without saying so.
+ * people too, never the page's list of arrests: that list names a protected victim who was also arrested in full, so when
+ * one of the arrested is withheld nothing is said of any, or the two together would say who the pseudonym is. Nor is
+ * anything said when nobody is there: the server leaves out an arrest this reader may not see without saying so.
  */
 function whoPart({ report, persons, nibrs }: CaseSources): Part | 'loading' | undefined {
   if (report.status === 'hidden') return { lines: [noReport], muted: true };
@@ -59,7 +60,8 @@ function whoPart({ report, persons, nibrs }: CaseSources): Part | 'loading' | un
   if (nibrs.status === 'loading' || nibrs.status === 'notRead') return 'loading';
   const reported = nibrs.status === 'read' ? nibrs.data : undefined;
   const victims = victimsOf(persons.data, reported);
-  const arrested = arrestedOf(persons.data);
+  const everyone = arrestedOf(persons.data);
+  const arrested = everyone.some((p) => p.withheld) ? [] : everyone;
   return {
     lines: victims.length > 0 ? namesOf(victims) : [reported ? 'No victim listed' : 'Not known'],
     muted: victims.length === 0,

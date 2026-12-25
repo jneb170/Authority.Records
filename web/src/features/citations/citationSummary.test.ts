@@ -56,12 +56,13 @@ describe('the citation’s header', () => {
     expect(say(noPrimary, { charges: failed }).sentence).toBe('The charges could not be read.');
   });
 
-  it('names the defendant from the copy made then, else as the server names them', () => {
+  it('names the defendant from the copy made then alone, as the Defendant part does', () => {
     expect(cell('Who')).toMatchObject({ lines: ['Reyes, Ana'], notes: ['Born Nov 21, 1990'] });
-    expect(cell('Who', citation({ atTimeOfName: null }))).toMatchObject({ lines: ['Reyes, Ana (now)'], notes: [] });
-    expect(cell('Who', citation({ atTimeOfName: null, defendantName: null }))).toMatchObject({
+    // The name index's own name comes to a reader without name.read too, so it is not used.
+    expect(cell('Who', citation({ atTimeOfName: null }))).toMatchObject({
       lines: ['No defendant recorded'],
       muted: true,
+      notes: [],
     });
     const business = { nameType: 'Business', lastOrBusinessName: 'Acme Hauling', dateOfBirth: null };
     expect(cell('Who', citation({ atTimeOfName: business }))).toMatchObject({
