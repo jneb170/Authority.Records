@@ -365,6 +365,28 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         });
     }
 
+    /// <summary>
+    /// A Super user reads every jurisdiction's rows and has none of their own to ask an agency's field contact holds by: the page that names
+    /// a hidden name is read all the same, that name's rows withheld and the others' not.
+    /// </summary>
+    [Fact]
+    public async Task The_super_users_viewer_reads_a_page_that_names_a_hidden_name_and_withholds_its_rows()
+    {
+        var people = await ReportAsync();
+
+        ActAs(Holder, Guid.Empty);
+        ActInRole(RoleNames.Super);
+        var rows = (await Send(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(RecordType: "Name", PageSize: 200)))).Items;
+
+        var hidden = rows.Where(r => r.AggregateId == people.Juvenile).ToList();
+        Assert.NotEmpty(hidden);
+        Assert.All(hidden, r => Assert.Equal(
+            (true, AuditLogQueryExecutor.RestrictedMessage, string.Empty, null), (r.RecordRestricted, r.Message, r.Payload, r.NavigationUrl)));
+        var open = rows.Where(r => r.AggregateId == people.Witness).ToList();
+        Assert.NotEmpty(open);
+        Assert.All(open, r => Assert.False(r.RecordRestricted));
+    }
+
     [Fact]
     public async Task The_audit_viewer_withholds_the_rows_of_a_file_on_a_hidden_name_as_the_names_own()
     {
@@ -702,6 +724,47 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
             Parties = read.Parties.Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId)).ToList(),
         }, read.Version));
         Assert.Equal("County Court at Law No. 2", (await Send(new GetProtectionOrderByIdQuery(orderId)))!.IssuingCourtName);
+    }
+
+    /// <summary>
+    /// A Super user, to whom the juvenile's rows say only who read what and when, is not told by an order's number that the order is about them. The
+    /// order's own rows are found.
+    /// </summary>
+    [Fact]
+    public async Task An_orders_number_finds_for_a_super_user_no_row_of_the_hidden_name_that_lists_it()
+    {
+        var people = await ReportAsync();
+        // Two, so that a list of the juvenile's orders, filed under the first it found, lists another.
+        Guid[] orders = [(await OrderRestrainingTheJuvenileAsync(people)).OrderId, (await OrderRestrainingTheJuvenileAsync(people)).OrderId];
+        ActAsReader(Reader.Holder);
+        Assert.Equal(2, (await Send(new GetProtectionOrdersForNameQuery(people.Juvenile)))!.Count);
+        var first = (await Send(new GetProtectionOrdersPageQuery(NameId: people.Juvenile))).Items[0].Id;
+        var orderId = orders.Single(o => o != first);
+        long number;
+        await using (var db = CreateDb())
+            number = await db.ProtectionOrders.Where(o => o.Id == orderId).Select(o => o.RecordNumber).SingleAsync();
+
+        async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(AuditLogSearchRequest asked)
+        {
+            ActAs(Holder, Guid.Empty);
+            ActInRole(RoleNames.Super);
+            return (await Send(new GetSuperAuditLogsQuery(asked))).Items;
+        }
+        Assert.Contains(await RowsAsync(new(RecordType: "Name", PageSize: 200)),
+            r => r.AggregateId == people.Juvenile && r.EventType == nameof(GetProtectionOrdersForNameQuery) && r.RecordRestricted);
+        foreach (var type in new[] { "ProtectionOrder", null })
+        {
+            var found = await RowsAsync(new(RecordNumber: number, SubjectRecordType: type, PageSize: 200));
+            Assert.NotEmpty(found);
+            Assert.All(found, r => Assert.Equal(("ProtectionOrder", orderId, false), (r.RecordType, r.AggregateId, r.RecordRestricted)));
+        }
+
+        // A deleted order's number is no record's (D30): its rows are still found by type.
+        ActAs(UserA, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Admin));
+        await Send(new SoftDeleteProtectionOrderCommand(orderId, "Entered twice"));
+        Assert.Contains(await RowsAsync(new(RecordType: "ProtectionOrder", PageSize: 200)), r => r.AggregateId == orderId && r.ActionType == "Created");
+        Assert.DoesNotContain(await RowsAsync(new(RecordNumber: number, PageSize: 200)), r => r.AggregateId == orderId);
     }
 
     /// <summary>An active warrant on <paramref name="subject"/>, entered by records staff who qualify for Juvenile.</summary>

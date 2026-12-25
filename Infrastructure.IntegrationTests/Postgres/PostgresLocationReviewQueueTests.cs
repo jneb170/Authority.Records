@@ -4,12 +4,17 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
+using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Locations.Queries.GetLocationReviewQueue;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Persistence;
@@ -49,14 +54,14 @@ public sealed class PostgresLocationReviewQueueTests : AreaFlowHarness
     {
         await using (var db = CreateDb())
             Assert.True(db.Database.IsNpgsql());
-        // Used by an incident, by a citation, and by none, of each: matched by the address table; in a beat; in none; with no point.
+        // Used by a report of each kind, and by none, of each: matched by the address table; in a beat; in none; with no point.
         var places = new List<(Guid Id, string Expected)>();
         var number = 100;
         foreach (var (longitude, inTheTable, reasons) in new (double?, bool, string)[]
         {
             (-96.75, true, ""), (-96.75, false, "Unverified"), (-96, false, "Unverified,OutsideAreas"), (null, false, "Unverified,NoCoordinates"),
         })
-            foreach (var used in new Func<Guid, Task>?[] { ByAnIncident, ByACitation, null })
+            foreach (var used in new Func<Guid, Task>?[] { ByAnIncident, ByACitation, ByAnArrest, ByAFieldContact, null })
             {
                 number += 2;
                 var place = await PlaceAsync($"{(inTheTable ? number : number + 1000)}", longitude);
@@ -82,6 +87,16 @@ public sealed class PostgresLocationReviewQueueTests : AreaFlowHarness
     private async Task ByAnIncident(Guid place) => await Send(new CreateIncidentCommand(
         new IncidentDetails { IncidentNum = NextIncidentNumber("26-R"), LocalNum = string.Empty, Description = "Disturbance" },
         new DateTime(2025, 3, 10, 18, 0, 0, DateTimeKind.Utc), LocationId: place));
+
+    private async Task ByAnArrest(Guid place) => await Send(new CreateArrestCommand(
+        await CreateNameAsync("Sample", "Jordan", new DateTime(1988, 2, 2)), new DateTime(2025, 3, 11, 9, 0, 0), [], LocationId: place));
+
+    private async Task ByAFieldContact(Guid place) => await Send(new CreateFieldContactCommand(new FieldContactEntry
+    {
+        Kind = FieldContactKind.Consensual, ReasonId = (await Send(new GetFieldContactOptionsQuery())).Reasons[0].Id,
+        ContactedAt = new DateTimeOffset(2025, 3, 13, 18, 0, 0, TimeSpan.Zero), LocationId = place,
+        Persons = [new() { Role = FieldContactPersonRole.Contacted, DescriptionAtTime = "Tall, green jacket" }],
+    }));
 
     private async Task ByACitation(Guid place) => await Send(new CreateCitationCommand("Speeding", new DateTime(2025, 3, 12, 9, 0, 0), [], LocationId: place));
 }

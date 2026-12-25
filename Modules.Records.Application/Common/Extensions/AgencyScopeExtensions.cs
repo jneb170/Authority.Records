@@ -1045,8 +1045,8 @@ internal static class AgencyScopeExtensions
         if (FieldContactKept(access) is null)
             return null;
         var agencyId = access.AgencyId;
-        // Without the contacts to ask, none is known to be kept (fails closed).
-        if (access.RecordUnits?.FieldContacts.WhereNotExpired(access, c => c.Id, c => c.ContactedAtUtc) is not { } unexpired)
+        // Without the contacts to ask, none is known to be kept (fails closed). A reader of no agency has none, nor a jurisdiction for their holds' filter to ask by (a Super user).
+        if (agencyId == Guid.Empty || access.RecordUnits?.FieldContacts.WhereNotExpired(access, c => c.Id, c => c.ContactedAtUtc) is not { } unexpired)
             return (agency, type, _) => type != RestrictableRecordTypes.FieldContact || agency != agencyId;
         return (agency, type, id) => type != RestrictableRecordTypes.FieldContact || agency != agencyId || unexpired.Any(c => c.Id == id);
     }

@@ -22,9 +22,13 @@ using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Printing.Export;
+using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
+using Modules.Records.Application.ProtectionOrders.Queries;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
+using Modules.Records.Application.Vehicles.Queries;
+using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
 
@@ -94,10 +98,37 @@ internal static class AuditLogNameRows
     internal static readonly string[] VehicleLists = [nameof(GetFieldContactsForVehicleQuery)];
 
     /// <summary>
-    /// The shared index records whose number finds the rows about them, and none of another record that lists them, for a reader from whom a
-    /// protected victim is hidden: a report's row that lists the vehicle put on it, or the item that is one, would tie the two.
+    /// The lists of another index that can be asked for by a person's name record, and the look at which of a page's names have a warrant. The row says
+    /// whose they are and is filed under the first record it found: the order that protects a protected victim, or an item that a report which hides
+    /// them says is theirs. A page of names leaves the protected one out for who may not see them, so its row would say which is missing. One asked
+    /// for by any person is withheld alike, and one asked for by none is not. (<c>NameRowTests</c> holds them to those there are.)
     /// </summary>
-    internal static readonly string[] FoundOnlyByTheirOwnRows = [AuditSubjects.Vehicle, AuditSubjects.PropertyItem];
+    internal static readonly string[] ListsByAPerson =
+    [
+        nameof(GetProtectionOrdersPageQuery), nameof(GetPropertyItemsPageQuery), nameof(GetVehiclesPageQuery), nameof(GetWarrantsPageQuery),
+        nameof(GetActiveWarrantsForNamesQuery),
+    ];
+
+    /// <summary>How the payload of one says whose it is (<c>NameId</c>, <c>OwnerNameId</c>, <c>PersonNameId</c>, <c>SubjectNameId</c>): what was not asked for is not written.</summary>
+    private const string AskedForByAPerson = nameof(GetProtectionOrdersPageQuery.NameId) + "\":\"";
+
+    /// <summary>How it says that it was asked for by several.</summary>
+    private const string AskedForByPeople = nameof(GetActiveWarrantsForNamesQuery.NameIds) + "\":[";
+
+    /// <summary>
+    /// A party of an order moved to another name by a merge. An order's own rows say that a victim on its report has a pseudonym, and this one,
+    /// beside them, which names it has as a party.
+    /// </summary>
+    private static readonly string OrderPartyMoved = AuditEventTypeFormatter.FromType(typeof(ProtectionOrderPartyNameMovedDomainEvent));
+
+    /// <summary>
+    /// The records whose number finds the rows about them and their like, and none of another kind of record that lists them, for a reader from whom a
+    /// protected victim is hidden: a report's row that lists the vehicle put on it, or the item that is one, would tie the two. So would the row of whoever read
+    /// the orders on the person whom a protection order protects, beside the order's own row, which says that a victim on its report has a pseudonym.
+    /// In the super-user's log their numbers never find a row that only lists them: one of a restricted report, or about a name closed to the reader, would be
+    /// tied to them too.
+    /// </summary>
+    internal static readonly string[] FoundOnlyByTheirOwnRows = [AuditSubjects.Vehicle, AuditSubjects.PropertyItem, AuditSubjects.ProtectionOrder];
 
     /// <summary>
     /// The requests whose row is filed under the first record they found, not one they were asked about: the lookups, and a name's or a
@@ -241,20 +272,25 @@ internal static class AuditLogNameRows
     /// <summary>
     /// A row about a name: typed as one or as a part of one, a photo of a person included; a lookup of the name or the location
     /// index, or its list exported; a change to a location, its lock's included, or one that was refused (for the locations it matches, too, so
-    /// the ids of those confirmed as other places are withheld with the names); a change to an agency's hazard note on one; a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>); about a file on one; saying that a name owns or is the subject of what it is about; or, for a refused
-    /// change or a comparison, listing a name among its records. A list of other records is theirs, though it was asked for by
-    /// a person's name.
+    /// the ids of those confirmed as other places are withheld with the names); a change to an agency's hazard note on one; a vehicle's list of the contacts it is on (<see cref="VehicleLists"/>);
+    /// a list of orders, property, vehicles or warrants asked for by a person's record (<see cref="ListsByAPerson"/>); a party of an order moved to another; about a file on one; saying that a name owns or is
+    /// the subject of what it is about; or, for a refused change or a comparison, listing a name among its records. A list of other records asked for by a
+    /// person's typed name is theirs.
     /// </summary>
     internal static Expression<Func<AuditLogReadModel, bool>> AboutAName(IQueryable<Guid> files)
     {
         var nameTypes = NameTypes;
         var lookups = NameLookups;
         var vehicleLists = VehicleLists;
+        var byAPerson = ListsByAPerson;
+        var partyMoved = OrderPartyMoved;
         var others = OtherRecordTypes;
         var output = OutputRecorded;
         return x => nameTypes.Contains(x.RecordType)
             || lookups.Contains(x.EventType)
             || vehicleLists.Contains(x.EventType)
+            || (byAPerson.Contains(x.EventType) && (x.Payload.Contains(AskedForByAPerson) || x.Payload.Contains(AskedForByPeople)))
+            || x.EventType == partyMoved
             || x.RecordType == AuditSubjects.PremiseNote
             || (x.RecordType == AuditSubjects.Location && x.EventType != output
                 && (x.Category == AuditCategories.Change || x.Category == AuditCategories.Command))
