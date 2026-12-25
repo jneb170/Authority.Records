@@ -22,7 +22,12 @@ public sealed class GetLocationReviewQueueHandler(
     public async Task<PagedResult<LocationReviewQueueItemDto>> Handle(GetLocationReviewQueueQuery request, CancellationToken cancellationToken)
     {
         var jurisdictionId = tenant.GetJurisdictionId();
-        var tests = await TestsAsync(cancellationToken);
+        // One day and one moment for the whole answer, so a row that was found has the reason it was found by.
+        var today = DateOnly.FromDateTime(clock.Now);
+        var lastLapsed = PremiseNote.LastLapsedReviewDay(
+            today, (await AgencySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken)).EffectiveInt(ConfigurationKeys.PremiseNoteLapseDays));
+        var recentSinceUtc = DateTime.UtcNow.AddDays(-LocationReviewReasons.RecentDays);
+        var tests = Tests(today, lastLapsed, recentSinceUtc);
         var asked = request.Reasons is { Count: > 0 } reasons ? reasons : LocationReviewReasons.All;
 
         var locations = db.LocationReadModels.AsNoTracking().Where(l => l.JurisdictionId == jurisdictionId).WhereVisibleTo(db.Access);
@@ -37,13 +42,16 @@ public sealed class GetLocationReviewQueueHandler(
             .ThenBy(l => l.Id)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
-        // Each row's reasons are what the same tests say of it.
+        // Each row's reasons are what the same tests say of it, asked of the reports at these locations alone.
         var ids = rows.Select(l => l.Id).ToList();
         var why = ids.ToDictionary(id => id, _ => new List<string>());
         if (ids.Count > 0)
+        {
+            var ofThese = Tests(today, lastLapsed, recentSinceUtc, ids);
             foreach (var reason in LocationReviewReasons.All)
-                foreach (var id in await locations.Where(l => ids.Contains(l.Id)).Where(tests[reason]).Select(l => l.Id).ToListAsync(cancellationToken))
+                foreach (var id in await locations.Where(l => ids.Contains(l.Id)).Where(ofThese[reason]).Select(l => l.Id).ToListAsync(cancellationToken))
                     why[id].Add(reason);
+        }
 
         var shown = await LocationAddressFormatter.ToDtosAsync(db, currentUser, jurisdictionId, rows, cancellationToken);
         return new PagedResult<LocationReviewQueueItemDto>(
@@ -54,15 +62,18 @@ public sealed class GetLocationReviewQueueHandler(
     /// What each reason asks of a location. A person's verification settles what a person can see for themselves: that the location is right though the
     /// agency's table does not have it, is no intersection, or is outside every area. It does not give a point where there is none, or review a note.
     /// </summary>
-    private async Task<IReadOnlyDictionary<string, Expression<Func<LocationReadModel, bool>>>> TestsAsync(CancellationToken cancellationToken)
+    /// <param name="among">The only locations they will be asked of, so that no report anywhere else is read; null for any.</param>
+    private IReadOnlyDictionary<string, Expression<Func<LocationReadModel, bool>>> Tests(
+        DateOnly today, DateOnly lastLapsed, DateTime recentSinceUtc, IReadOnlyList<Guid>? among = null)
     {
         var agencyId = tenant.GetAgencyId();
-        var today = DateOnly.FromDateTime(clock.Now);
-        var lastLapsed = PremiseNote.LastLapsedReviewDay(
-            today, (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).EffectiveInt(ConfigurationKeys.PremiseNoteLapseDays));
-
         var used = UsedByReports(enteredSinceUtc: null);
-        var usedLately = UsedByReports(enteredSinceUtc: DateTime.UtcNow.AddDays(-LocationReviewReasons.RecentDays));
+        var usedLately = UsedByReports(recentSinceUtc);
+        if (among is not null)
+        {
+            used = used.Where(id => among.Contains(id));
+            usedLately = usedLately.Where(id => among.Contains(id));
+        }
 
         // The agency's own layers: another's beats say nothing of what this one has to look at.
         var areas = db.LocationAreaAssignments.AsNoTracking().Where(a => a.AgencyId == agencyId);
