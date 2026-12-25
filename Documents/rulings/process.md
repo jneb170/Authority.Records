@@ -223,6 +223,7 @@ Answered by: the owner
 Source: the daily token-efficiency check of 22 December (in chat, no PR)
 
 - **An Opus build hands over before its first review round.** It hands over when the build is finished, before round 1, with its state in the PR, and again past about 300K tokens at a review-round boundary. No review round, security review or test is skipped. This corrects the 14 December (about 01:45 UTC) "Builders hand over instead of compacting" bullet: builders do compact on their own, at about 384K. Carried out in: `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md` ("Context hygiene" 5).
+  Corrected: see [the decision of 25 December](#owner-decision-25-december-1621-utc) (the number is now about 250K).
 - **Every build brief names a short reading list** of the exact files and sections to start from. Carried out in: `Documents/conductor-runs.md` ("Context hygiene" 1).
 - **The daily token check runs on Sonnet at medium effort, as a fresh-session task.** A fresh session can read the other threads, which corrects the 14 December (about 01:45 UTC) "The daily token check runs in the conductor" bullet. Carried out in: `Documents/conductor-runs.md` ("Context hygiene" 8); a scheduled task's model cannot be set in this project, so the task's prompt has each run switch itself.
 
@@ -232,6 +233,6 @@ Answered by: the owner ("All as recommended", to the coordinator's post of 15:57
 Source: a token-saving suggestion (in chat, no PR)
 
 - **A builder hands over at about 250K tokens of context, at a review-round boundary**, not 300K. This corrects the
-  number in the 23 December (about 00:38 UTC) "hands over before its first review round" bullet. No review round, security
+  number in the 23 December (about 00:38 UTC) "hands over before its first review round" bullet ([above](#owner-decisions-23-december-about-0038-utc)). No review round, security
   review or test is skipped. Carried out in: `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md`
   ("Context hygiene" 5).
