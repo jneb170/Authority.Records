@@ -96,7 +96,7 @@ SECONDS_PER_TEST = 0.8
 # For a PostgreSQL class with no row, a new one most of all: each starts databases of its own.
 SECONDS_PER_POSTGRES_TEST = 3.3
 # This class turns parallel running off, so its time adds to its shard's wall time on top of everything else
-# there, where the other classes run four at a time: it weighs four times its own time.
+# there, where nearly every other class runs four at a time: it weighs four times its own time.
 SERIAL_CLASSES = {"Postgres.PostgresNibrsSubmissionTests": 4}
 CLASS_SECONDS: dict[str, int] = {
     "Postgres.PostgresCourtOrderExecutorTests": 413,
