@@ -221,7 +221,8 @@ public sealed class RestrictedRecordAccessLog(
             organization is null ? null : () => organization.For(agencyId, userId).UnitsAndAncestors,
             permission => held.TryGetValue(permission, out var scope) ? scope : null,
             organization is null ? null : () => CurrentRecordAccess.For(organization, agencyId, userId),
-            organization is null ? null : () => organization.NondisclosureByPermissionOnly(agencyId));
+            organization is null ? null : () => organization.NondisclosureByPermissionOnly(agencyId),
+            organization is null ? null : () => organization.FieldContactCutoffs(agencyId));
     }
 
     private static Guid SignedIn(Func<Guid> read)

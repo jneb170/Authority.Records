@@ -20,7 +20,9 @@ namespace Modules.Records.UI.Demo;
 /// <item>a consensual encounter with a person of the name index;</item>
 /// <item>a detention of two people with a frisk, waiting for a supervisor's review;</item>
 /// <item>a contact with a juvenile nobody identified, which the estimated age restricts;</item>
-/// <item>the motor vehicle stop the seeded stop sign citation was written on, linked to it, with its stop data.</item>
+/// <item>the motor vehicle stop the seeded stop sign citation was written on, linked to it, with its stop data;</item>
+/// <item>two encounters of more than three years ago, past the default retention period (PR 6a): one expired, on the retention queue alone,
+/// and one the records clerk keeps on hold.</item>
 /// </list>
 /// Each is submitted by its reporting officer, so a supervisor who signs in can review the one that waits. Built with the domain
 /// factory and the aggregate's methods, as the warrants are, so the seed runs also where the module is switched off
@@ -44,8 +46,10 @@ internal static class DemoFieldContacts
             foreach (var type in new[] { PicklistTypes.FieldContactReason, PicklistTypes.FieldContactPersonRole, PicklistTypes.FieldContactAction })
                 await sender.Send(new SeedDefaultPicklistItemsCommand(type));
 
-            var officers = await DemoOfficers.FindAsync(sp.GetRequiredService<UserManager<ApplicationUser>>());
-            await new Seeding(db, jurisdictionId, agencyId, officers).RunAsync(logger);
+            var users = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            var officers = await DemoOfficers.FindAsync(users);
+            var clerk = Guid.TryParse((await users.FindByEmailAsync(DemoRelease.Clerk.Email))?.Id, out var id) ? id : (Guid?)null;
+            await new Seeding(db, jurisdictionId, agencyId, officers, clerk).RunAsync(logger);
         }
         catch (Exception ex)
         {
@@ -53,7 +57,7 @@ internal static class DemoFieldContacts
         }
     }
 
-    private sealed class Seeding(AppDbContext db, Guid jurisdictionId, Guid agencyId, IReadOnlyDictionary<string, Guid> officers)
+    private sealed class Seeding(AppDbContext db, Guid jurisdictionId, Guid agencyId, IReadOnlyDictionary<string, Guid> officers, Guid? clerkId)
     {
         private static readonly TimeZoneInfo Zone = AgencyTimeZone.FromConfigValue(ConfigurationKeys.DefaultTimeZoneId);
 
@@ -122,7 +126,31 @@ internal static class DemoFieldContacts
                 Actions = [await ActionAsync("Released")],
             });
             await TryAsync(logger, "the motor vehicle stop", DemoOfficers.Chen, StopAsync, StopCitationAsync);
+            await TryAsync(logger, "the expired encounter", DemoOfficers.Chen, _ => OldEncounterAsync(1160,
+                "A man was photographing the pavilion after dark. He said he was a student working on a class project and went on his way.",
+                "Male, about 6'0\", navy windbreaker, camera on a tripod"));
+            await TryAsync(logger, "the encounter on hold", DemoOfficers.Ramirez, _ => OldEncounterAsync(1200,
+                "A woman was walking between parked cars with a flashlight. She said she had dropped her keys, and found them while I was there.",
+                "Female, short gray hair, red raincoat"), hold: "The parked car burglaries of that month are being looked at again. Ask investigations before this goes.");
         }
+
+        /// <summary>A consensual encounter longer ago than contacts are kept for by default, with somebody nobody identified.</summary>
+        private async Task<FieldContactDetails> OldEncounterAsync(int daysAgo, string narrative, string description) => new()
+        {
+            Kind = FieldContactKind.Consensual,
+            ReasonId = await PicklistAsync(PicklistTypes.FieldContactReason, "SuspiciousPerson"),
+            ContactedAt = DaysAgo(daysAgo, 21, 35),
+            LocationId = await PlaceAsync("Haggard Park"),
+            Narrative = narrative,
+            Persons =
+            [
+                new FieldContactPersonInput
+                {
+                    Role = FieldContactPersonRole.Contacted, EstimatedAgeLow = 30, EstimatedAgeHigh = 40, DescriptionAtTime = description,
+                },
+            ],
+            Actions = [await ActionAsync("Released")],
+        };
 
         /// <summary>The stop the seeded stop sign citation was written on: its time and place, its defendant driving.</summary>
         private async Task<FieldContactDetails> StopAsync(Guid officerId)
@@ -164,9 +192,12 @@ internal static class DemoFieldContacts
                 .FirstAsync();
         }
 
-        /// <summary>Enters, links and submits one contact as its officer would, and names them its reporting officer.</summary>
+        /// <summary>
+        /// Enters, links and submits one contact as its officer would, and names them its reporting officer. With <paramref name="hold"/>, why,
+        /// the records clerk keeps it for another ninety days.
+        /// </summary>
         private async Task TryAsync(ILogger logger, string what, DemoOfficers.Officer officer, Func<Guid, Task<FieldContactDetails>> build,
-            Func<Task<Citation>>? citation = null)
+            Func<Task<Citation>>? citation = null, string? hold = null)
         {
             try
             {
@@ -190,6 +221,12 @@ internal static class DemoFieldContacts
                 db.FieldContacts.Add(contact);
                 db.OfficersOfRecord.Add(OfficerOfRecord.ForUser(OfficerOwner.Of(contact), OfficerOfRecordRoles.Reporting, officerId,
                     $"{officer.FirstName} {officer.LastName}", officer.Badge, position: 0, officerId, DateTime.UtcNow));
+                if (hold is not null)
+                {
+                    var today = DateOnly.FromDateTime(AgencyTimeZone.ToAgencyTime(DateTime.UtcNow, Zone));
+                    db.FieldContactHolds.Add(contact.PlaceHold(hold, today.AddDays(90), today,
+                        new UserModificationContext(clerkId ?? throw new InvalidOperationException("The demo records clerk has no account."))));
+                }
                 await db.SaveChangesAsync();
             }
             catch (Exception ex)

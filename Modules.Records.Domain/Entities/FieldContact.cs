@@ -115,7 +115,7 @@ public sealed record FieldContactSubmitRules(
 /// "known offender" (D9). Its events carry ids, the kind and typed reasons only, never a name, a description, the narrative
 /// or a legal basis (D20a). A draft may be incomplete; what a submitted contact needs is checked when it is submitted.
 /// </remarks>
-public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTenant, IUnitOwned
+public sealed partial class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTenant, IUnitOwned
 {
     /// <summary>What the record is called where a record's type is stored: events, links, restrictions.</summary>
     public const string RecordType = nameof(FieldContact);

@@ -400,7 +400,9 @@ internal static class RestrictableRecords
 
         // The record's own read model carries its owning unit, which decides the holder's unit and division grants (PR 5).
         var access = (await users.ForAsync(record.AgencyId, holder, cancellationToken))
-            .WithRestrictionSources(db.RestrictedRecords, db.RecordAccessGrants, db.RecordAccessListEntries);
+            .WithRestrictionSources(db.RestrictedRecords, db.RecordAccessGrants, db.RecordAccessListEntries,
+                // A contact past its period that a report or a hold keeps is one the holder still sees (1.17, D19).
+                fieldContactKeeping: db.Access.FieldContactKeeping);
         var sees = record.RecordType switch
         {
             RestrictableRecordTypes.Incident => await db.IncidentReadModels.AsNoTracking().WhereVisibleTo(access)

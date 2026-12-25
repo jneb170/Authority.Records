@@ -55,6 +55,7 @@ public sealed class LockExpiryBehavior<TRequest, TResponse>(IServiceProvider ser
             IReadOnlyList<FieldContactListItemDto> l => await resolver.ApplyAsync(l, cancellationToken),
             PagedResult<FieldContactListItemDto> p => await resolver.ApplyAsync(p, cancellationToken),
             FieldContactsOnNameDto n => await resolver.ApplyAsync(n, cancellationToken),
+            FieldContactRetentionQueueDto q => await resolver.ApplyAsync(q, cancellationToken),
             IReadOnlyList<IncidentDto> l => await resolver.ApplyAsync(l, cancellationToken),
             IReadOnlyList<ArrestDto> l => await resolver.ApplyAsync(l, cancellationToken),
             IReadOnlyList<CitationDto> l => await resolver.ApplyAsync(l, cancellationToken),

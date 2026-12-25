@@ -575,6 +575,45 @@ public sealed class FieldContactLinkedRecordPseudonymTests : FieldContactHarness
         Assert.Equal(held.Incident, Assert.Single((await ViewAsync(contact)).Links).RecordId);
     }
 
+    /// <summary>
+    /// Why a contact was put on hold, or let go, is shown on its page and in the retention queue under the incident's pseudonyms (roadmap 1.17,
+    /// D19), so with nothing else on it that names the victim, that alone holds the link and keeps the record on the incident.
+    /// </summary>
+    [Theory]
+    [InlineData(Arrest, false)]
+    [InlineData(Arrest, true)]
+    [InlineData(Citation, false)]
+    [InlineData(Citation, true)]
+    public async Task So_does_the_reason_of_a_hold_or_of_its_release(string type, bool released)
+    {
+        const string Naming = "Alma Pseudovictim asked for it.";
+        var held = await CaseAsync(type);
+        var record = await RecordOnAsync(type, held.Incident, held.Other);
+        var contact = (await CreateAsync(Named(held.Other))).Id;
+        await LinkAsync(contact, type, record);
+        var hold = (await Send(new PlaceFieldContactHoldCommand(contact, released ? "Asked for." : Naming, new DateOnly(2027, 1, 15)))).HoldId;
+        if (released)
+            await Send(new ReleaseFieldContactHoldCommand(contact, hold, Naming));
+        async Task<string?> ShownAsync()
+        {
+            var shown = Assert.Single((await ViewAsync(contact)).Retention!.Holds);
+            return released ? shown.ReleaseReason : shown.Reason;
+        }
+
+        AsReader();
+        Assert.Equal("[A.B.] asked for it.", await ShownAsync());
+        Assert.True(Assert.Single((await ViewAsync(contact)).Links).HeldByPseudonym);
+        await RefusedAsync(FieldContactPseudonyms.HeldCode, () => UnlinkAsync(contact, type, record));
+        Assert.Equal(ContactHeldMessage(type), (await RefusedAsync(HeldCode(type), () => TakeOffAsync(type, record, held.Incident))).Message);
+        Assert.True(await IsOnAsync(record, held.Incident));
+
+        // Off the incident, which one who may see the name decides, the reason is shown as it was typed.
+        AsHolder();
+        await TakeOffAsync(type, record, held.Incident);
+        AsReader();
+        Assert.Equal(Naming, await ShownAsync());
+    }
+
     /// <summary>The record's page takes it off an incident too: by the link, and an arrest's by another primary incident in place of one with no link.</summary>
     [Theory]
     [InlineData(Arrest, false)]

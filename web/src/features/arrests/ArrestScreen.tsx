@@ -83,11 +83,13 @@ import { IncidentLinks } from './IncidentLinks';
 import { dropHandover, peekHandover } from './handover';
 import { hasLinkChanges, noLinks, reconcileLinks, stageCharges, type StagedLinks } from './links';
 import { ArrestActions } from './ArrestActions';
+import { ArrestHeader } from './ArrestHeader';
 import { ArrestReadiness } from './ArrestReadiness';
 import { ArrestReviewPanel } from './ArrestReview';
 import { ArrestSending } from './ArrestSending';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { OfficersSection } from '../incidents/OfficersSection';
+import { isSettledReview } from '../incidents/review/isSettledReview';
 import {
   answeringOf,
   arrestOfficerParts,
@@ -859,6 +861,21 @@ function ArrestEditor({
     ? `${when(snapshot.lastCopiedAtUtc)}${who(snapshot.lastCopiedByUserId) ? ` by ${who(snapshot.lastCopiedByUserId)}` : ''}`
     : undefined;
 
+  // Supervisor review (roadmap 1.1 PR 7): shown only where the agency reviews arrest reports, or it was reviewed. An
+  // approval with nothing left to do stays in its place below who, what, when and where; any other stands above them
+  // (owner, 24 December 2026). Once used up there it stays for the visit, so nothing open in it closes.
+  const [reviewUsedAbove, setReviewUsedAbove] = useState(false);
+  const reviewBelow = isSettledReview(review) && !editing && !reviewUsedAbove;
+  const reviewPanel = (
+    <ArrestReviewPanel
+      arrest={arrest}
+      held={editing || lock.mode === 'acquiring' || dirty || blocked !== undefined || heldByOther}
+      zone={zone}
+      clock={clock}
+      onUse={() => !reviewBelow && setReviewUsedAbove(true)}
+    />
+  );
+
   return (
     <>
       <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
@@ -871,17 +888,15 @@ function ArrestEditor({
           <li aria-current="page">Arrest #{arrest.recordNumber}</li>
         </ol>
       </nav>
-      <PageHeader
-        eyebrow={`Arrest · #${arrest.recordNumber}`}
-        pin={{ recordType: 'Arrest', recordId: arrest.id }}
-        title={title}
+      <ArrestHeader
+        arrest={arrest}
+        user={user}
+        settings={settings}
+        name={arresteeName || undefined}
+        arrestedAt={arrestedAtText}
         meta={
           <>
-            {arrest.primaryMugshotUrl && (
-              <img className={styles.mugshot} src={arrest.primaryMugshotUrl} alt={`Mugshot of ${title}`} />
-            )}
-            <span>{arrest.arrestNum ? `Arrest # ${arrest.arrestNum}` : 'No arrest number'}</span>
-            <span>Arrested {arrestedAtText}</span>
+            <span>{arrest.arrestNum ? `Arrest number ${arrest.arrestNum}` : 'No arrest number'}</span>
             <StatusBadge status={arrest.status} />
             {arrest.isFinalized && <span className={styles.final}>Final</span>}
             {arrest.isLocked && <LockBadge isYou={arrest.lockedByUserId === user.userId} holder={holderName} />}
@@ -913,128 +928,133 @@ function ArrestEditor({
             )}
           </>
         }
-      />
+        // Above the four cells, at full size, as on an incident: a lock or a review is read before what the arrest says.
+        notices={
+          <>
+            {refreshError !== null && refreshError !== undefined && (
+              <ProblemMessage
+                error={refreshError}
+                action={
+                  refreshError instanceof ApiProblem && refreshError.code === ProblemCodes.notFound
+                    ? 'This arrest is no longer there (deleted, or out of your agency). What is on screen is the last copy read'
+                    : 'Could not refresh the arrest. What is on screen is the last copy read'
+                }
+              />
+            )}
+            {createdNotice && handover && (
+              <StatusMessage kind="success" dismissible onDismiss={() => setCreatedNotice(false)}>
+                Arrest #{handover.recordNumber} created.
+                {handover.from && (
+                  <>
+                    {' '}
+                    <Link to="/incidents/$incidentId" params={{ incidentId: handover.from.id }}>
+                      Back to incident {handover.from.label}
+                    </Link>
+                  </>
+                )}
+                {handover.dropped.length > 0 &&
+                  ` Not linked, because they were not found in your agency: ${handover.dropped
+                    .map((i) => i.incidentNum || `Incident ${i.recordNumber}`)
+                    .join(', ')}.`}
+              </StatusMessage>
+            )}
+            {handover?.unsaved && unsavedShown && (
+              <ProblemMessage
+                error={handover.unsaved.problem}
+                action={`Arrest #${handover.recordNumber} was created, but its arrest type and charges are not saved yet. Save to add them`}
+                onDismiss={() => setUnsavedShown(false)}
+              />
+            )}
+            {custodyUnsaved && (
+              <StatusMessage kind="warning" dismissible onDismiss={() => setCustodyUnsaved(false)}>
+                Where the person went is not saved yet.{' '}
+                <a href="#arrest-sec-custody" onClick={focusCustody}>
+                  Save it under Custody
+                </a>
+                .
+              </StatusMessage>
+            )}
+            {saved && linkConflicts.length === 0 && (
+              <StatusMessage kind="success" dismissible onDismiss={() => setSaved(false)}>
+                Saved.
+              </StatusMessage>
+            )}
+            {saved && linkConflicts.length > 0 && (
+              <StatusMessage kind="warning" dismissible onDismiss={() => setSaved(false)}>
+                Saved, except one change: an incident you were unlinking is now the primary incident, so it stays
+                linked. The Incidents section marks it.
+              </StatusMessage>
+            )}
+            {saveError !== undefined && (
+              <ProblemMessage
+                error={saveError}
+                action="Could not save the arrest"
+                onDismiss={() => setSaveError(undefined)}
+              />
+            )}
+            {blocked === 'arrestee-changed' && (
+              <StatusMessage kind="error" title="The arrestee changed while you were editing">
+                Another user linked this arrest to {arrest.suspectName ?? 'another person'}. Your changes to the
+                arrestee details were made for the person you started with, so they were not saved.{' '}
+                <Button variant="quiet" onPress={showNewestHere}>
+                  Show the newest version
+                </Button>
+              </StatusMessage>
+            )}
+            {blocked === 'version-conflict' && (
+              <div id="arrest-version-conflict" tabIndex={-1}>
+                {/* Not "by another user": the same user may have saved it in another tab. */}
+                <StatusMessage kind="error" title="This arrest changed since you began editing">
+                  It was saved again after you began editing, so your changes were not saved. They stay below, read
+                  only, so you can copy them.{' '}
+                  {/* Discarding what was typed asks first, as Show the newest version does after a lost lock. */}
+                  <Button variant="quiet" onPress={() => (dirty ? setConfirmNewest(true) : showNewestHere())}>
+                    Show the newest version
+                  </Button>
+                </StatusMessage>
+              </div>
+            )}
+            {!mayWrite && <StatusMessage kind="info">You can read this arrest but not edit it.</StatusMessage>}
+            {mayWrite && !editableStatuses.includes(arrest.status) && (
+              <StatusMessage kind="info">
+                This arrest is {arrest.status.toLowerCase()}, so it can no longer be edited.
+              </StatusMessage>
+            )}
+            {mayWrite && editableStatuses.includes(arrest.status) && awaitingReview && (
+              <StatusMessage kind="info">
+                This arrest report is waiting for review, so it can&rsquo;t be edited until it is approved, returned or
+                withdrawn.
+              </StatusMessage>
+            )}
+            {mayWrite && editableStatuses.includes(arrest.status) && !arrest.nameId && !links.arrestee && (
+              <StatusMessage kind="warning">
+                This arrest has no linked name, so it cannot be saved until one is chosen.{' '}
+                {canChooseArrestee
+                  ? 'Choose the arrestee in Modify.'
+                  : 'Your role cannot search names, so someone who can must choose the arrestee.'}
+              </StatusMessage>
+            )}
 
-      {refreshError !== null && refreshError !== undefined && (
-        <ProblemMessage
-          error={refreshError}
-          action={
-            refreshError instanceof ApiProblem && refreshError.code === ProblemCodes.notFound
-              ? 'This arrest is no longer there (deleted, or out of your agency). What is on screen is the last copy read'
-              : 'Could not refresh the arrest. What is on screen is the last copy read'
-          }
-        />
-      )}
-      {createdNotice && handover && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setCreatedNotice(false)}>
-          Arrest #{handover.recordNumber} created.
-          {handover.from && (
-            <>
-              {' '}
-              <Link to="/incidents/$incidentId" params={{ incidentId: handover.from.id }}>
-                Back to incident {handover.from.label}
-              </Link>
-            </>
-          )}
-          {handover.dropped.length > 0 &&
-            ` Not linked, because they were not found in your agency: ${handover.dropped
-              .map((i) => i.incidentNum || `Incident ${i.recordNumber}`)
-              .join(', ')}.`}
-        </StatusMessage>
-      )}
-      {handover?.unsaved && unsavedShown && (
-        <ProblemMessage
-          error={handover.unsaved.problem}
-          action={`Arrest #${handover.recordNumber} was created, but its arrest type and charges are not saved yet. Save to add them`}
-          onDismiss={() => setUnsavedShown(false)}
-        />
-      )}
-      {custodyUnsaved && (
-        <StatusMessage kind="warning" dismissible onDismiss={() => setCustodyUnsaved(false)}>
-          Where the person went is not saved yet.{' '}
-          <a href="#arrest-sec-custody" onClick={focusCustody}>
-            Save it under Custody
-          </a>
-          .
-        </StatusMessage>
-      )}
-      {saved && linkConflicts.length === 0 && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setSaved(false)}>
-          Saved.
-        </StatusMessage>
-      )}
-      {saved && linkConflicts.length > 0 && (
-        <StatusMessage kind="warning" dismissible onDismiss={() => setSaved(false)}>
-          Saved, except one change: an incident you were unlinking is now the primary incident, so it stays linked. The
-          Incidents section marks it.
-        </StatusMessage>
-      )}
-      {saveError !== undefined && (
-        <ProblemMessage
-          error={saveError}
-          action="Could not save the arrest"
-          onDismiss={() => setSaveError(undefined)}
-        />
-      )}
-      {blocked === 'arrestee-changed' && (
-        <StatusMessage kind="error" title="The arrestee changed while you were editing">
-          Another user linked this arrest to {arrest.suspectName ?? 'another person'}. Your changes to the arrestee
-          details were made for the person you started with, so they were not saved.{' '}
-          <Button variant="quiet" onPress={showNewestHere}>
-            Show the newest version
-          </Button>
-        </StatusMessage>
-      )}
-      {blocked === 'version-conflict' && (
-        <div id="arrest-version-conflict" tabIndex={-1}>
-          {/* Not "by another user": the same user may have saved it in another tab. */}
-          <StatusMessage kind="error" title="This arrest changed since you began editing">
-            It was saved again after you began editing, so your changes were not saved. They stay below, read only, so
-            you can copy them.{' '}
-            {/* Discarding what was typed asks first, as Show the newest version does after a lost lock. */}
-            <Button variant="quiet" onPress={() => (dirty ? setConfirmNewest(true) : showNewestHere())}>
-              Show the newest version
-            </Button>
-          </StatusMessage>
-        </div>
-      )}
-      {!mayWrite && <StatusMessage kind="info">You can read this arrest but not edit it.</StatusMessage>}
-      {mayWrite && !editableStatuses.includes(arrest.status) && (
-        <StatusMessage kind="info">
-          This arrest is {arrest.status.toLowerCase()}, so it can no longer be edited.
-        </StatusMessage>
-      )}
-      {mayWrite && editableStatuses.includes(arrest.status) && awaitingReview && (
-        <StatusMessage kind="info">
-          This arrest report is waiting for review, so it can&rsquo;t be edited until it is approved, returned or
-          withdrawn.
-        </StatusMessage>
-      )}
-      {mayWrite && editableStatuses.includes(arrest.status) && !arrest.nameId && !links.arrestee && (
-        <StatusMessage kind="warning">
-          This arrest has no linked name, so it cannot be saved until one is chosen.{' '}
-          {canChooseArrestee
-            ? 'Choose the arrestee in Modify.'
-            : 'Your role cannot search names, so someone who can must choose the arrestee.'}
-        </StatusMessage>
-      )}
+            {!reviewBelow && reviewPanel}
+            <LockBanner
+              form={formId}
+              lock={lock}
+              holder={holder}
+              canEdit={mayModify}
+              isSaving={formState.isSubmitting || saving}
+              onModify={() => void modify()}
+              onRelease={() => void release()}
+              shortcuts={{
+                modify: showBinding(bindings?.modify),
+                save: showBinding(bindings?.save),
+                release: showBinding(bindings?.release),
+              }}
+            />
+          </>
+        }
+      />
 
       <AmendmentReasonDialog isOpen={askAmendment} onCancel={() => setAskAmendment(false)} onConfirm={amend} />
-      <LockBanner
-        form={formId}
-        lock={lock}
-        holder={holder}
-        canEdit={mayModify}
-        isSaving={formState.isSubmitting || saving}
-        onModify={() => void modify()}
-        onRelease={() => void release()}
-        shortcuts={{
-          modify: showBinding(bindings?.modify),
-          save: showBinding(bindings?.save),
-          release: showBinding(bindings?.release),
-        }}
-      />
-
       {mayWrite && editableStatuses.includes(arrest.status) && (
         <ArrestReadiness
           arrestId={arrest.id}
@@ -1250,13 +1270,7 @@ function ArrestEditor({
             editing={editing || lock.mode === 'acquiring' || dirty || blocked !== undefined}
             heldByOther={heldByOther}
           />
-          {/* Supervisor review (roadmap 1.1 PR 7): shown only where the agency reviews arrest reports, or it was reviewed. */}
-          <ArrestReviewPanel
-            arrest={arrest}
-            held={editing || lock.mode === 'acquiring' || dirty || blocked !== undefined || heldByOther}
-            zone={zone}
-            clock={clock}
-          />
+          {reviewBelow && reviewPanel}
           {can.charges && (
             <ArrestChargeLines
               formId={formId}

@@ -1627,6 +1627,7 @@ internal static class AuditLogQueryExecutor
             ids => Visible(db.FieldContactReadModels, static (q, a) => a.CanReadFieldContacts && a.AgencyId != Guid.Empty
                     ? q.Where(x => x.AgencyId == a.AgencyId).WhereRestrictionsAllow(a, x => x.Id, x => x.OwningUnitId)
                         .WhereInReadScope(a, RestrictableRecordTypes.FieldContact, x => x.Id, x => x.OwningUnitId)
+                        .WhereNotExpired(a, x => x.Id, x => x.ContactedAtUtc)
                     : q.Where(_ => false))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, x.IsDeleted)),

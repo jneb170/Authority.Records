@@ -284,8 +284,9 @@ incident (`?incident=<id>`), the breadcrumb is Incidents › that incident › t
 The layout is the arrest record's: two columns with a sticky section index on wide screens, one column on a phone.
 The sections, in the paper citation's order:
 
-- **Header:** eyebrow "Citation · #n"; title the citation number, else "Citation #n"; meta: the defendant's name
-  from the snapshot, issue date with zone, Issued or Pending, and the lock badge; actions "Related records"
+- **Header:** who, what, when and where, since roadmap 4.13 PR 2 ([as built](4.13-record-screens.md#as-built-pr-2)):
+  the heading is the citation number, else "Citation #n", and the violation; the defendant's name from the snapshot
+  is under Who and the issue date with zone under When; Issued or Pending, and the lock badge; actions "Related records"
   (classic, for `records.read`), Print (PR 8) and "Open in the classic view" (removed in classic retirement B6b).
 - **Issue checklist** (`GET /citations/{id}/issue-check`), under the header:
   - On a pending citation with problems: "Before this citation can be issued:" and the server's messages, as a

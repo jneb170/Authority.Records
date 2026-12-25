@@ -123,7 +123,9 @@ internal static class RecordScopeCheck
                 return [await Existing(ScopedKind.Citation, db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                     .AnyAsync(r => r.Id == id && (!r.IsDeleted || deletedCitations), cancellationToken), "Citation")];
             case RecordTargetKind.FieldContact:
+                // One past its retention period is "not found" too, for everyone (1.17, D17), as its handler answers.
                 return [await Existing(ScopedKind.FieldContact, db.FieldContacts.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .WhereNotExpired(access, r => r.Id, r => r.ContactedAtUtc)
                     .AnyAsync(r => r.Id == id && (!r.IsDeleted || deletedFieldContacts), cancellationToken), "Field contact")];
             case RecordTargetKind.Case:
                 return [await Existing(ScopedKind.Case, db.Cases.AnyAsync(r => r.Id == id, cancellationToken), "Case")];
@@ -233,6 +235,7 @@ internal static class RecordScopeCheck
             InvolvementOwnerTypes.Citation => await db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(r => r.RecordNumber == number && (!r.IsDeleted || deletedCitations)).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
             RestrictableRecordTypes.FieldContact => await db.FieldContacts.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .WhereNotExpired(access, r => r.Id, r => r.ContactedAtUtc)
                 .Where(r => r.RecordNumber == number && (!r.IsDeleted || deletedFieldContacts)).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
             // A case is found by its incident's number, as its print and its page find it. The case's own Visibility filter
             // decides; its incident is read to decide (past its own, which a reader of the case may not pass) (a case is covered by
