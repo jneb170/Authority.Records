@@ -1138,7 +1138,7 @@ to external video redaction for camera footage (4.7). An AI helper that proposes
 
 ### 3.5 AI form filling from the officer's words, with provenance and disclosure
 
-Effort L · Value 5 · Depends on: builds on decision D4, 1.1
+Effort L · Value 5 · Depends on: builds on decision D4, 1.1, 4.13 (through PR 10)
 
 **Why.** Officers already say what happened; entering it again field by field is the slow part. The owner ruled on
 25 December 2026 that AI fills in the form and does not draft narratives, so the officer's account stays in their own
@@ -1157,12 +1157,13 @@ the print states that AI was used where the law or the agency asks.
 
 ### 3.6 AI review assistant for officers and supervisors
 
-Effort L · Value 4 · Depends on: builds on 1.1, decision D4; later stage with #181
+Effort L · Value 4 · Depends on: builds on 1.1, decision D4, 4.13 (through PR 10); later stage with #181
 
 The narrative check of `Documents/ai-features-plan.md`, built first of the three AI helpers. It flags, for the officer
 before submitting and for the reviewer to accept or dismiss: narrative statements that contradict the structured fields
-(time, location, persons, weapons), offense elements that the narrative does not support for the charged offense, and
-NIBRS findings explained in plain language. It never approves or returns a report itself.
+(time, location, persons, weapons), and offense elements that the narrative does not support for the charged offense. It
+never approves or returns a report itself. A later stage, not among the plan's pull requests, explains NIBRS findings in
+plain language.
 
 ### 3.7 Texas compliance pack
 
@@ -1307,7 +1308,7 @@ The build order, with parallel tracks, is in `Documents/rms-feature-dependencies
 which also holds the dependency matrix. It supersedes the sequence that was here. In
 outline:
 
-0. **Foundations:** decisions D1, D3 and D4 (D0, D2 and D5 are decided), the tier 0
+0. **Foundations:** decisions D1 and D3 (D0, D2, D4 and D5 are decided), the tier 0
    defects, and 0.1 the always-on demo. (#180, #181 and #183 have merged.)
 1. **Core expected features and the go-live gate:** 1.25 API, 1.3 permissions, 1.26 agency
    configuration, 1.3R role editor, 1.7 prints and export, 1.6D PostgreSQL,

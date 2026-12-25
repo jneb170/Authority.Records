@@ -23,14 +23,16 @@ Built in this order:
 
 - AI suggests and shows its source. A person accepts. It never saves, approves or releases by itself.
 - It reads only what the signed-in user can open, through the same permission-checked requests. The first version also skips
-  juvenile, sealed and restricted reports.
+  juvenile, sealed and restricted reports. A juvenile report is one the app restricts for that reason (by default, a
+  child is a suspect, arrestee or runaway); a child who is only a victim or witness does not make it one, and finding
+  their details is part of the redaction helper's job.
 - Before text is sent, known names, birth dates, addresses, phones, identification numbers and plates are replaced with
   placeholders, reusing what release copies already find. The text is still criminal justice information.
 - A switch per agency, off by default. An audit entry for each use (who, which record, which helper, which model, not the
   text). A monthly spending cap.
 - What came from AI is recorded. A disclosure prints where state law requires it, and by default in Texas after form filling
   (an agency setting, its default from the state profile; never looser than the law).
-- Dismissed suggestions are kept with the report for as long as the report, unless a prosecutor advises otherwise.
+- Dismissed suggestions, from any of the three helpers, are kept with the report unless a prosecutor advises otherwise.
 
 ## What the build waits for
 
@@ -49,7 +51,7 @@ screens are Opus 5.6 at `high`.
 
 | # | Pull request | Also waits for | Model, effort |
 |---|---|---|---|
-| 1 | The agency switch, the provider interface (Anthropic's API for the demo), the audit entry, the record of what came from AI, the monthly cap | The list above | Opus, `xhigh` |
+| 1 | The agency switch, the provider interface (Anthropic's API for the demo), the audit entry, the record of what came from AI and of what was dismissed, the monthly cap | The list above | Opus, `xhigh` |
 | 2 | What may be sent: placeholders before sending; juvenile, sealed and restricted reports left out | 1 | Opus, `xhigh` |
 | 3 | A test set of made-up narratives, with a measure of how often each helper is right and wrong | 2; the owner's demo key | Opus, `high` |
 | 4 | Narrative check: the elements of each offense, checked against the statutes, switched on through the state profile | 3 | Opus, `xhigh` |
@@ -92,8 +94,8 @@ Check again before building. None of this is legal advice.
 
 - **GovCloud:** [Sonnet 5.6](https://aws.amazon.com/about-aws/whats-new/2026/12/claude-sonnet-opus-5-6-govcloud/) and
   [Haiku 5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html) are listed
-  there. AWS states FedRAMP High for
-  [Sonnet 5](https://aws.amazon.com/blogs/machine-learning/supercharge-regulated-workloads-with-claude-code-and-amazon-bedrock/).
+  there. AWS states FedRAMP High (now called Class D) for
+  [Sonnet 5, Sonnet 5.5 and Opus 5.5](https://aws.amazon.com/blogs/machine-learning/supercharge-regulated-workloads-with-claude-code-and-amazon-bedrock/).
   **Not confirmed** for Sonnet 5.6 or Haiku 5.5.
 - **Retention:** AWS says
   [Opus 5.6 and the Fable models keep text up to 30 days](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html),
