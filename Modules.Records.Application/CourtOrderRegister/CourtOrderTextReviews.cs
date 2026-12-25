@@ -422,6 +422,8 @@ public sealed class CourtOrderTextReading(
         ["FieldContactVehicles"] = [Permissions.VehicleRead],
         // Why a contact was kept is for who manages the contacts' retention, as in the contact's view (roadmap 1.17, D19).
         ["FieldContactHolds"] = [Permissions.FieldContactManage],
+        // Why some were disposed of (D20) says nothing of whom it was typed about, so it is also only for somebody no restriction keeps from anything.
+        ["FieldContactDisposals"] = [Permissions.FieldContactManage],
         ["VehicleInvolvements"] = [Permissions.VehicleRead],
         // Evidence: a text of an item is for whoever sees the item too.
         ["EvidenceCustodyEvents"] = [Permissions.EvidenceRead],

@@ -26,7 +26,10 @@ public enum AuditContentParts
     RestrictedRecord = 8,
 }
 
-/// <summary>Whose entries, by a person's name record, are emptied where they also name a record that stays.</summary>
+/// <summary>
+/// Whose entries, by a person's name record, are emptied where they also name a record: one that stays and does not say it of them any more, or one
+/// that is gone. A vehicle or an address, by its own record, for one that is gone.
+/// </summary>
 /// <param name="Key">The caller's own, for the counts.</param>
 /// <param name="Number">The name record's number, for an entry that lists them by number alone.</param>
 public readonly record struct AuditPersonOnRecord(Guid NameId, Guid RecordId, Guid Key, long? Number = null);
@@ -60,7 +63,8 @@ public sealed record AuditTombstoneRequest(Guid JurisdictionId)
     public IReadOnlySet<string> PlainMessages { get; init; } = new HashSet<string>();
 
     /// <summary>
-    /// People taken out of a record of <see cref="Changed"/>: an entry from before <see cref="ChangedBeforeUtc"/> that names both loses the person.
+    /// People taken out of a record of <see cref="Changed"/>, or that a record of <see cref="Removed"/> was about: an entry from before
+    /// <see cref="ChangedBeforeUtc"/> that names both loses the person.
     /// </summary>
     public IReadOnlyCollection<AuditPersonOnRecord> People { get; init; } = [];
 

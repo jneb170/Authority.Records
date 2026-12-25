@@ -217,6 +217,14 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.False(await IndexedAsync());
         Assert.Equal(("Brooks, Hannah", "Theo Brooks", false), await WentToAsync());
 
+        // Nor does it matter that the name is closed by a mark of its own, once a sensitive field contact was disposed of (1.17, D20).
+        await SaveAsync(db => db.Set<RestrictedRecord>().Add(RestrictedRecord.NameStillClosed(owner, JurisdictionId, AgencyA, RecordRestrictions.Sensitive, Now)));
+        await SaveAsync(db => db.Set<JuvenileOnlyNameRecord>().Add(
+            new JuvenileOnlyNameRecord(owner, owner, CourtOrders.NameRecord, JurisdictionId, AgencyA, recordDeleted: true, Now)));
+        AsCustodian();
+        Assert.False(await IndexedAsync());
+        Assert.Equal(("Brooks, Hannah", "Theo Brooks", false), await WentToAsync());
+
         foreach (var mark in new[] { RecordRestrictions.Sealed, RecordRestrictions.Internal | RecordRestrictions.Sealed })
         {
             await using (var db = CreateDb())

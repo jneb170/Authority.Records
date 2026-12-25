@@ -95,6 +95,8 @@ public static class DependencyInjection
         services.AddSingleton<CourtOrderRegister.ICourtOrderJournalStore, CourtOrderRegister.CourtOrderJournalFileStore>();
         services.AddSingleton<CourtOrderRegister.CourtOrderAfterCommit>();
         services.AddSingleton<ICourtOrderExecutor, CourtOrderRegister.CourtOrderExecutor>();
+        // Roadmap 1.17 PR 6b (D20): the only code that takes away what an expired field contact says, once its disposal is confirmed.
+        services.AddSingleton<IFieldContactRemoval, FieldContacts.FieldContactRemoval>();
         // PR 4c: what a restored backup brought back is removed again or hidden, at start-up and in each maintenance window.
         services.AddSingleton<CourtOrderRegister.CourtOrderRestoreStatus>();
         services.AddSingleton<CourtOrderRegister.CourtOrderRestoreCheck>();

@@ -506,6 +506,12 @@ public static class ApiProblems
         DomainException { Code: Modules.Records.Domain.Evidence.EvidenceDispositionCodes.TermsChanged } changed =>
             Problem(StatusCodes.Status409Conflict, changed.Code, "Changed meanwhile", changed.Message),
 
+        // A disposal of field contacts already decided, whose contacts are not all to be disposed of now, or that met another save of one (roadmap
+        // 1.17, D20): nothing was removed; read it again.
+        DomainException { Code: Modules.Records.Domain.Entities.FieldContactDisposal.NotOpenCode or Modules.Records.Domain.Entities.FieldContactDisposal.SelectionChangedCode
+            or Modules.Records.Domain.Entities.FieldContactDisposal.BusyCode } disposal =>
+            Problem(StatusCodes.Status409Conflict, disposal.Code, "Not disposed of", disposal.Message),
+
         // A suggestion somebody else answered, is accepting now, or that nothing waits for any more (roadmap 1G.0, D15): read it again.
         DomainException { Code: InterfaceSuggestion.AnsweredCode or InterfaceSuggestion.BeingAcceptedCode or InterfaceSuggestion.SettledCode } answered =>
             Problem(StatusCodes.Status409Conflict, answered.Code, "Answered meanwhile", answered.Message),

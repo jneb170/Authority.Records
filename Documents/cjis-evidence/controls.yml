@@ -3049,10 +3049,12 @@ controls:
     stops_at: >-
       Audit records have a retention floor, and calls for service a period the agency may set (with a floor in Texas).
       Delivered outbox messages, which hold a person's identifiers as they were typed, are deleted after 7 days; one
-      that could not be delivered is kept. There is no retention schedule for the other records, and its periods are the
-      agency's and the state's.
+      that could not be delivered is kept. A field contact is on no list once its period is past, and is disposed of
+      when two people of the agency decide it (over the API; no screen yet). There is no retention schedule for the other
+      records, and its periods are the agency's and the state's.
     closed_by: [1.20R PR 2, 1.20R PR 5, O15]
     evidence:
+      - test: FieldContactDisposalTests.Everything_about_a_contact_is_gone_from_every_table_but_its_number_its_day_and_its_codes
       - test: AuditSettingsTests.A_stored_retention_under_the_floor_reads_as_the_default
       - test: TestOutboxCleanupTest.Service_CleansUpWhenTheHostStarts
       - test: HostedServiceRegistrationTests.The_host_starts_every_hosted_service_once

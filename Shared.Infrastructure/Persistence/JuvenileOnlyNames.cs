@@ -30,6 +30,11 @@ namespace Shared.Infrastructure.Persistence;
 /// their own rules; they make no name visible or hidden here.
 /// </para>
 /// <para>
+/// A name that only a disposed field contact closed stays closed (roadmap 1.17, D20), or destroying a child's contact would show the child's
+/// name to everybody: it carries a mark of its own (<see cref="RestrictedRecord.NameStillClosed"/>), which counts here as a deleted record that
+/// closes it does, until a live record opens the name.
+/// </para>
+/// <para>
 /// A name retired by a merge follows the name it was merged into (the end of its chain), with that name's records, so a
 /// retired entry of a juvenile is hidden with the entry that took its place, and is seen by whoever sees that one.
 /// </para>
@@ -93,6 +98,9 @@ internal static class JuvenileOnlyNames
             .ToLookup(a => survivorOf[a.NameId]);
 
         var marked = await MarkedAsync(db, factsOf.Keys.ToList(), cancellationToken);
+        // The marks of the names themselves: closed by what is gone, or held for a court order, which is no concern of this rule.
+        var ownMarks = await db.Set<RestrictedRecord>().IgnoreQueryFilters()
+            .Where(r => everyMember.Contains(r.RecordId)).ToDictionaryAsync(r => r.RecordId, cancellationToken);
 
         var stored = (await db.Set<JuvenileOnlyNameRecord>()
                 .Where(j => everyMember.Contains(j.NameId))
@@ -106,27 +114,59 @@ internal static class JuvenileOnlyNames
             bool JuvenileSubjectOf(Guid recordId) => factsOf[recordId].JuvenileSubjects.Overlaps(family);
             // A deleted record never opens a name; one that marks it as closed still counts, as a deleted juvenile's does.
             bool ClosedBy(Guid recordId) => JuvenileSubjectOf(recordId) || marked.Contains(recordId);
-            var closed = on.Any(r => ClosedBy(r.RecordId))
-                         && on.All(r => ClosedBy(r.RecordId) || factsOf[r.RecordId].IsDeleted);
-            var wanted = closed ? on : [];
+            var opened = on.Any(r => !ClosedBy(r.RecordId) && !factsOf[r.RecordId].IsDeleted);
+            var byRecord = on.Any(r => ClosedBy(r.RecordId));
+            var byItself = MarkThemselves(db, touched, ownMarks, family, now);
+
+            List<JuvenileOnlyNameRecord> Wanted(Guid member) => opened || (!byRecord && byItself.Count == 0) ? [] :
+            [
+                .. on.Select(r => new JuvenileOnlyNameRecord(member, r.RecordId, r.RecordType,
+                    factsOf[r.RecordId].JurisdictionId, factsOf[r.RecordId].AgencyId, factsOf[r.RecordId].IsDeleted, now)),
+                .. byItself.Select(m => new JuvenileOnlyNameRecord(member, m.RecordId, m.RecordType, m.JurisdictionId, m.AgencyId, recordDeleted: true, now)),
+            ];
 
             foreach (var member in family)
             {
                 var have = stored[member].ToDictionary(j => j.RecordId);
+                var wanted = Wanted(member);
                 var keep = wanted.Select(w => w.RecordId).ToHashSet();
                 foreach (var row in have.Values.Where(h => !keep.Contains(h.RecordId)))
                     db.Set<JuvenileOnlyNameRecord>().Remove(row);
-                foreach (var (type, id) in wanted)
-                {
-                    var f = factsOf[id];
-                    if (have.TryGetValue(id, out var row))
-                        row.SetRecordDeleted(f.IsDeleted, now);
+                foreach (var row in wanted)
+                    if (have.TryGetValue(row.RecordId, out var there))
+                        there.SetRecordDeleted(row.RecordDeleted, now);
                     else
-                        db.Set<JuvenileOnlyNameRecord>().Add(
-                            new JuvenileOnlyNameRecord(member, id, type, f.JurisdictionId, f.AgencyId, f.IsDeleted, now));
-                }
+                        db.Set<JuvenileOnlyNameRecord>().Add(row);
             }
         }
+    }
+
+    /// <summary>
+    /// The marks by which names of <paramref name="family"/> stay closed by themselves, once a record that closed them is disposed of
+    /// (<see cref="RecordRestrictionStamper.Touched.ClosedByDisposed"/>). A mark does what that record did and stays as it would have: a live record
+    /// that does not close the name opens it all the same, and once that one is gone, or the merge that brought it is undone, the name is closed again.
+    /// So is one that another of its records closes too, for whoever that one does not close it to.
+    /// </summary>
+    private static List<RestrictedRecord> MarkThemselves(
+        AppDbContext db, RecordRestrictionStamper.Touched touched, Dictionary<Guid, RestrictedRecord> ownMarks, HashSet<Guid> family,
+        DateTime now)
+    {
+        const RecordRestrictions held = RecordRestrictions.HeldForCourtOrder;
+        var marks = new List<RestrictedRecord>();
+        foreach (var member in family)
+        {
+            var mark = ownMarks.GetValueOrDefault(member);
+            if (touched.ClosedByDisposed.TryGetValue(member, out var by))
+            {
+                if (mark is null)
+                    db.Set<RestrictedRecord>().Add(mark = RestrictedRecord.NameStillClosed(member, by.JurisdictionId, by.AgencyId, by.Restrictions, now));
+                else
+                    mark.Set(mark.Flags | by.Restrictions, now);
+            }
+            if (mark is not null && (mark.Flags & ~held) != RecordRestrictions.None)
+                marks.Add(mark);
+        }
+        return marks;
     }
 
     /// <summary>
@@ -186,7 +226,7 @@ internal static class JuvenileOnlyNames
     /// Each name's family: the name at the end of its merge chain (itself when not retired), with every name retired into
     /// it, directly or through another. Keyed by that name; a name that does not exist is a family of one.
     /// </summary>
-    private static async Task<Dictionary<Guid, List<Guid>>> FamiliesAsync(DbContext db, IEnumerable<Guid> nameIds, CancellationToken cancellationToken)
+    internal static async Task<Dictionary<Guid, List<Guid>>> FamiliesAsync(DbContext db, IEnumerable<Guid> nameIds, CancellationToken cancellationToken)
     {
         var names = db.Set<Name>().IgnoreQueryFilters().AsNoTracking();
 

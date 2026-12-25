@@ -297,6 +297,9 @@ public sealed class ReadToDecideCoverageTests
             ["FieldContacts/FieldContactRules.cs"] = (2,
                 "Which linked citations and arrests were deleted: such a citation states no legal basis for a stop, and neither has to agree "
                 + "with its result (roadmap 1.17 PR 5, A8)."),
+            ["FieldContacts/FieldContactDisposalRules.cs"] = (2,
+                "Which contacts an open court order names on a line or has set aside, whoever may see the order (roadmap 1.17 PR 6b): their disposal is refused, "
+                + "in words that name a contact the caller sees in their own queue and never the order."),
             ["FieldContacts/StopRecords.cs"] = (3,
                 "Whether a citation or an arrest has a motor vehicle stop recorded, a restricted one included (roadmap 1.17 PR 5, A4, A5): "
                 + "whether its stop data is missing, and the refusal of a second stop, which say that there is one and never which. And the "

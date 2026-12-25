@@ -2336,6 +2336,19 @@ public sealed record PlaceFieldContactHoldRequest(string? Reason, DateOnly? Revi
     public override string ToString() => nameof(PlaceFieldContactHoldRequest);
 }
 
+/// <summary>A disposal of expired field contacts to propose (roadmap 1.17, D20).</summary>
+/// <param name="FieldContactIds">Contacts of the retention queue's Expired view; required, up to a page of it.</param>
+/// <param name="ScheduleItem">The item of the agency's retention schedule they are disposed of under; required.</param>
+/// <param name="Reason">Why; required. It is kept when the contacts are gone, so name nobody in it.</param>
+public sealed record ProposeFieldContactDisposalRequest(IReadOnlyList<Guid>? FieldContactIds, string? ScheduleItem, string? Reason)
+{
+    public override string ToString() => nameof(ProposeFieldContactDisposalRequest);
+}
+
+/// <summary>A disposal to confirm (roadmap 1.17, D20).</summary>
+/// <param name="ExpectedVersion">The <c>version</c> of the disposal as it was read; required.</param>
+public sealed record ConfirmFieldContactDisposalRequest(Guid? ExpectedVersion);
+
 /// <summary>A motor vehicle stop's data (roadmap 1.17), whole: an answer left out is taken back.</summary>
 /// <param name="StopData">The answers, by the codes GET <c>/field-contacts/options</c> gives in <c>stopData</c>.</param>
 /// <param name="Reason">Required once the contact is reviewed.</param>

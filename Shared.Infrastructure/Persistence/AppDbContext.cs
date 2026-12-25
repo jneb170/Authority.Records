@@ -122,6 +122,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Warrant> Warrants => Set<Warrant>();
     public DbSet<FieldContact> FieldContacts => Set<FieldContact>();
     public DbSet<FieldContactHold> FieldContactHolds => Set<FieldContactHold>();
+    public DbSet<FieldContactDisposal> FieldContactDisposals => Set<FieldContactDisposal>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
@@ -626,6 +627,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>The mark that hides a record from the user whatever their part in it (<see cref="RecordAccess.HiddenWhateverTheirPart"/>); 0 for none.</summary>
     public int VisibilityHeld => SystemAccess.IsActive || _recordAccess is null ? 0 : VisibilityAccess().HiddenWhateverTheirPart;
 
+    /// <summary>Of <see cref="VisibilityHeld"/>, the one mark that hides a case or a name by itself: held for a court order (roadmap 1.20, D29).</summary>
+    public int VisibilityHeldForOrder => VisibilityHeld & (int)RecordRestrictions.HeldForCourtOrder;
+
     /// <summary>The current user, whose grants let them see a restricted record; <see cref="Guid.Empty"/> takes part in nothing.</summary>
     public Guid VisibilityUserId => SystemAccess.IsActive || _recordAccess is null ? Guid.Empty : VisibilityAccess().UserId;
 
@@ -749,6 +753,20 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>Saves what the restriction stamper added, without the persistence layer's own steps (roadmap 1.3).</summary>
     internal Task<int> SaveStampsAsync(CancellationToken cancellationToken) => WriteAsync(cancellationToken);
+
+    /// <summary>
+    /// Saves field contacts a disposal has emptied (roadmap 1.17, D20), each with its concurrency token moved and checked, and nothing else a
+    /// save does: a notice, a change row or a stamp of theirs would write about them again what is being removed. Only
+    /// <c>FieldContactRemoval</c> calls it, in its transaction.
+    /// </summary>
+    internal Task<int> SaveDisposedAsync(CancellationToken cancellationToken)
+    {
+        if (ChangeTracker.Entries().FirstOrDefault(e => e.State is not EntityState.Unchanged && !e.Metadata.IsOwned()
+                && e.Entity is not FieldContact { DisposedAtUtc: not null }) is { } other)
+            throw new InvalidOperationException($"A disposal's save holds contacts that are disposed of, and nothing else; found a {other.Metadata.ClrType.Name}.");
+        UpdateRowVersions();
+        return WriteAsync(cancellationToken);
+    }
 
     /// <summary>
     /// EF Core's own save, with none of this context's steps: the write <see cref="SaveChangesAsync(CancellationToken)"/> ends in,
@@ -1503,7 +1521,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         Citation citation => (new RecordContentChangedDomainEvent<Citation>(citation.Id), citation.JurisdictionId),
         Location location => (new RecordContentChangedDomainEvent<Location>(location.Id), location.JurisdictionId),
         Narrative narrative => (new RecordContentChangedDomainEvent<Narrative>(narrative.Id), narrative.JurisdictionId),
-        FieldContact contact => (new RecordContentChangedDomainEvent<FieldContact>(contact.Id), contact.JurisdictionId),
+        // One being disposed of has no row to write again (roadmap 1.17, D20).
+        FieldContact { DisposedAtUtc: null } contact => (new RecordContentChangedDomainEvent<FieldContact>(contact.Id), contact.JurisdictionId),
         _ => null,
     };
 

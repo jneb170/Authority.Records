@@ -1,7 +1,9 @@
+using System.Text;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using MediatR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -525,6 +527,113 @@ public abstract class MasterIndexHarness : IDisposable
         return await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, cash.Id,
             await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossStolen), null, new ReportPropertyFactsInput { Value = value }));
     }
+
+    /// <summary>
+    /// Every column of the records database that holds one of these values, as a value of its own or within a longer text, as
+    /// "Table.Column". It reads whatever tables there are, so it knows nothing of the catalog a court order or a disposal works from.
+    /// </summary>
+    protected async Task<List<string>> TracesAsync(IEnumerable<object> values, params string[] except)
+    {
+        var wanted = values.SelectMany(v => v is Guid id ? new[] { id.ToString("D"), id.ToString("N") } : [v.ToString()!]).ToList();
+        var found = new SortedSet<string>(StringComparer.Ordinal);
+        await ReadEveryRowAsync((table, column, text) =>
+        {
+            if (!except.Contains(table) && wanted.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                found.Add($"{table}.{column}");
+        });
+        return [.. found];
+    }
+
+    /// <summary>
+    /// Every value of every table but the audit trail (which records a refusal) and the tables given, to compare before and after. Leave a table out
+    /// here, never by the lines of the text: a row's version is 16 random bytes, and one of them can be a line break.
+    /// </summary>
+    protected async Task<string> ContentAsync(params string[] except)
+    {
+        var rows = new List<string>();
+        await ReadEveryRowAsync((table, column, text) =>
+        {
+            if (table is not ("AuditTrailEntries" or "AuditEntrySubjects") && !except.Contains(table))
+                rows.Add($"{table}.{column}={text}");
+        });
+        rows.Sort(StringComparer.Ordinal);
+        return string.Join('\n', rows);
+    }
+
+    private async Task ReadEveryRowAsync(Action<string, string, string> read)
+    {
+        await using var db = CreateDb();
+        var connection = db.Database.GetDbConnection();
+        await db.Database.OpenConnectionAsync();
+        foreach (var table in db.Model.GetEntityTypes().Select(t => t.GetTableName()).OfType<string>().Distinct().Order(StringComparer.Ordinal))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT * FROM \"{table}\"";
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+                for (var i = 0; i < reader.FieldCount; i++)
+                    if (!await reader.IsDBNullAsync(i))
+                        read(table, reader.GetName(i), reader.GetValue(i) switch
+                        {
+                            byte[] bytes => Encoding.UTF8.GetString(bytes),
+                            var value => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)!,
+                        });
+        }
+    }
+
+    /// <summary>
+    /// Writes a row straight into a table: these columns as given, the rest empty where they can be and otherwise the least
+    /// their type allows, and of this agency. For a kind of row that takes a whole feature to make, where only what it names matters. Answers its id.
+    /// </summary>
+    protected async Task<Guid> PlantAsync(string table, params (string Column, object? Value)[] set)
+    {
+        await using var db = CreateDb();
+        var id = Guid.NewGuid();
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var property in db.Model.GetEntityTypes().Where(t => t.GetTableName() == table).SelectMany(t => t.GetProperties()))
+        {
+            var column = property.GetColumnName(StoreObjectIdentifier.Table(table, property.DeclaringType.GetSchema()))!;
+            var given = set.FirstOrDefault(s => s.Column == property.Name || s.Column == column);
+            var value = given.Column is not null ? given.Value : property.IsPrimaryKey() && property.ClrType == typeof(Guid) ? id
+                : property.Name switch
+                {
+                    "JurisdictionId" => JurisdictionId,
+                    "AgencyId" or "RecordedByAgencyId" or "ProposedByAgencyId" => AgencyA,
+                    _ => Least(property.ClrType),
+                };
+            if (given.Column is null && property.IsColumnNullable())
+                continue;
+            values[column] = property.GetRelationalTypeMapping().GenerateSqlLiteral(value);
+        }
+        // The other rows and columns it would need are not the point: neither is checked while this row is written. (PostgreSQL checks the columns.)
+        await db.Database.OpenConnectionAsync();
+        var (off, on) = db.Database.IsSqlite()
+            ? ("PRAGMA foreign_keys=OFF; PRAGMA ignore_check_constraints=ON", "PRAGMA foreign_keys=ON; PRAGMA ignore_check_constraints=OFF")
+            : ("SET session_replication_role = replica", "RESET session_replication_role");
+        await db.Database.ExecuteSqlRawAsync(off);
+        var sql = $"INSERT INTO \"{table}\" ({string.Join(", ", values.Keys.Select(c => $"\"{c}\""))}) VALUES ({string.Join(", ", values.Values)})"
+            .Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(sql);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync(on);
+        }
+        return id;
+    }
+
+    protected static object Least(Type type) => (Nullable.GetUnderlyingType(type) ?? type) switch
+    {
+        var t when t == typeof(string) => string.Empty,
+        var t when t == typeof(Guid) => Guid.NewGuid(),
+        var t when t == typeof(byte[]) => Array.Empty<byte>(),
+        var t when t == typeof(DateTime) => new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc),
+        var t when t == typeof(DateOnly) => new DateOnly(2026, 11, 1),
+        var t when t.IsEnum => Enum.GetValues(t).GetValue(0)!,
+        var t => Activator.CreateInstance(t)!,
+    };
 
     public virtual void Dispose()
     {

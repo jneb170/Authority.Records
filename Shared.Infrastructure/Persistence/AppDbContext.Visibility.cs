@@ -32,6 +32,9 @@ public partial class AppDbContext
         // Its people, vehicles, actions and links are owned rows, read only through it, so this covers them too.
         modelBuilder.Entity<FieldContact>().HasQueryFilter(QueryFilterNames.Visibility, Inline<FieldContact>(e => VisibilityOff
             || (InReadScope(e.Id, e.OwningUnitId, VisibilityFieldContactScope) && RestrictionsAllowOwned(e.Id, e.OwningUnitId))));
+        // A filter of its own: a read that has to go past the restrictions, a rebuild's or a protective check's, does not find one that was
+        // disposed of either.
+        modelBuilder.Entity<FieldContact>().HasQueryFilter(QueryFilterNames.Disposed, e => e.DisposedAtUtc == null);
 
         // A case shows its incident, so the user's incident scope must cover the incident (whose unit its read model holds), and
         // their case scope the case: by its assigned unit, else its incident's. Its own and assigned are its incident's grants,
@@ -50,7 +53,7 @@ public partial class AppDbContext
                             || (e.AssignedUnitId == null && Set<IncidentReadModel>().Any(i => i.Id == e.IncidentId
                                 && (i.OwningUnitId == null || VisibilityDivisionSubtree.Contains(i.OwningUnitId.Value))))))
                     || ScopeGrant(e.IncidentId, VisibilityCaseScope))
-                && !Held(e.Id)
+                && !HeldItself(e.Id)
                 && CaseRestrictionsAllow(e.IncidentId, e.AssignedUnitId))));
     }
 
@@ -66,7 +69,7 @@ public partial class AppDbContext
     /// </summary>
     private void ApplyNameVisibilityFilter(ModelBuilder modelBuilder)
     {
-        modelBuilder.Entity<Name>().HasQueryFilter(QueryFilterNames.Visibility, Inline<Name>(n => !Held(n.Id) && (NameVisibilityOff
+        modelBuilder.Entity<Name>().HasQueryFilter(QueryFilterNames.Visibility, Inline<Name>(n => !HeldItself(n.Id) && (NameVisibilityOff
             || !Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id
                 && Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & NameVisibilityClosing) != 0))
             || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id && (NameVisibilityExpiredContacts || Unexpired(j)) && (
@@ -174,10 +177,17 @@ public partial class AppDbContext
     /// <summary>
     /// The record carries a court's mark that hides it from the user whatever part they took in it
     /// (<see cref="RecordAccess.HiddenWhateverTheirPart"/>: held for its order, sealed, or under one of nondisclosure). A
-    /// report's mark is asked for beside its other restrictions, a case's and a name's by the filter itself.
+    /// report's mark is asked for beside its other restrictions.
     /// </summary>
     private Expression<Func<Guid, bool>> HeldTemplate => recordId =>
         VisibilityHeld != 0 && Set<RestrictedRecord>().Any(r => r.RecordId == recordId && (r.Restrictions & VisibilityHeld) != 0);
+
+    /// <summary>
+    /// The case or name record itself is held for a court order, and closed to the user for that. The same test as <c>WhereNotHeld</c>: any other mark
+    /// on a name (<see cref="RestrictedRecord.NameStillClosed"/>) closes it as a record would, further down in the name filter.
+    /// </summary>
+    private Expression<Func<Guid, bool>> HeldItselfTemplate => recordId =>
+        VisibilityHeldForOrder != 0 && Set<RestrictedRecord>().Any(r => r.RecordId == recordId && (r.Restrictions & VisibilityHeldForOrder) != 0);
 
     /// <summary>
     /// The restriction test on a record's id (PR 4): it carries no restriction the user does not qualify for, or they hold a
@@ -280,6 +290,7 @@ public partial class AppDbContext
     private static bool CaseRestrictionsAllow(Guid incidentId, Guid? assignedUnit) => throw new InvalidOperationException("Replaced before translation.");
     private static bool Unexpired(JuvenileOnlyNameRecord record) => throw new InvalidOperationException("Replaced before translation.");
     private static bool Held(Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
+    private static bool HeldItself(Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
     private static bool Lacks(RestrictedRecord record, int mask, bool withinUnits, bool withinDivisions) => throw new InvalidOperationException("Replaced before translation.");
     private static bool WithinUnits(RestrictedRecord record) => throw new InvalidOperationException("Replaced before translation.");
     private static bool WithinDivisions(RestrictedRecord record) => throw new InvalidOperationException("Replaced before translation.");
@@ -303,6 +314,7 @@ public partial class AppDbContext
                 nameof(RestrictionsAllowOwned) => db.RestrictionsAllowOwnedTemplate,
                 nameof(CaseRestrictionsAllow) => db.CaseRestrictionsAllowTemplate,
                 nameof(Held) => db.HeldTemplate,
+                nameof(HeldItself) => db.HeldItselfTemplate,
                 nameof(Unexpired) => db.UnexpiredTemplate,
                 nameof(Lacks) => db.LacksTemplate,
                 nameof(WithinUnits) => db.WithinUnitsTemplate,

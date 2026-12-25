@@ -474,7 +474,8 @@ public sealed class RebuildReadModelsHandler
             .ExecuteDeleteAsync(cancellationToken);
 
         // ── 12a. Rebuild field contacts (every agency's) ─────────────────────
-        // Deleted ones included, as for the incidents: their row stays, flagged IsDeleted (roadmap 1.17, D17, D19).
+        // Deleted ones included, as for the incidents: their row stays, flagged IsDeleted (roadmap 1.17, D17, D19). One that was disposed of
+        // has no row (D20), and the Disposed filter leaves it out.
         var fieldContacts = await _db.FieldContacts
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
             .AsNoTracking()

@@ -8341,6 +8341,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("DeletedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("DisposedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("EndedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -8439,6 +8442,82 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("AgencyId", "ContactedAtUtc");
 
                     b.ToTable("FieldContacts", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.FieldContactDisposal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ContactCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DecidedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DecidedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ProposedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ProposedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("RequiresAnotherUser")
+                        .HasColumnType("boolean");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("ScheduleItem")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgencyId", "Status", "DecidedAtUtc");
+
+                    b.ToTable("FieldContactDisposals", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.FieldContactHold", b =>
@@ -18118,6 +18197,46 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("StopData");
 
                     b.Navigation("Vehicles");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.FieldContactDisposal", b =>
+                {
+                    b.OwnsMany("Modules.Records.Domain.Entities.FieldContactDisposalLine", "Lines", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("DisposalId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("FieldContactId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<long>("RecordNumber")
+                                .HasColumnType("bigint");
+
+                            b1.Property<int>("Sequence")
+                                .HasColumnType("integer");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("DisposalId");
+
+                            b1.HasIndex("FieldContactId");
+
+                            b1.ToTable("FieldContactDisposalLines", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("DisposalId");
+
+                            b1.HasOne("Modules.Records.Domain.Entities.FieldContact", null)
+                                .WithMany()
+                                .HasForeignKey("FieldContactId")
+                                .OnDelete(DeleteBehavior.Restrict)
+                                .IsRequired();
+                        });
+
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.FieldContactHold", b =>

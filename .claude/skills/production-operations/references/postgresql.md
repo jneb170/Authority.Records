@@ -475,7 +475,8 @@ The existing suites build a SQLite schema with `EnsureCreated()` and cannot see:
 | Development (`dotnet run`) | SQLite files from `appsettings.Development.defaults.json`; SQL Server is the default in `Shared.Infrastructure/appsettings.json` (PR 6 made PostgreSQL the default; PR 7 deleted the SQL Server settings) | PostgreSQL through user secrets or environment variables |
 
 **JIT is off for the app's sessions** (`DatabaseProviderResolver.WithoutJit`, 1.17 PR 6a): the connection adds `-c jit=off` to its `Options`,
-unless the connection string's own `Options` name `jit`. The visibility tests make a list's estimated cost cross the JIT thresholds at a few
+unless the connection string's own `Options` name `jit`. With `Options` in the connection, Npgsql passes over the `PGOPTIONS` environment
+variable: put what it would set in the connection string's `Options`. The visibility tests make a list's estimated cost cross the JIT thresholds at a few
 thousand rows, and compiling took seconds where the reading takes 40 ms **[run]**. A pooler between the app and the server may refuse a
 startup option: PgBouncer passes over it with `ignore_startup_parameters = options`, and the role then needs `jit = off` **[unverified]**.
 

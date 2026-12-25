@@ -939,7 +939,9 @@ internal static class AuditLogQueryExecutor
 
         var unqualified = access.UnqualifiedRestrictions;
         var restricted = await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
-            .Where(r => ids.Contains(r.RecordId) && (r.Restrictions & unqualified) != 0)
+            .Where(r => ids.Contains(r.RecordId) && (r.Restrictions & unqualified) != 0
+                // A name's own mark closes it only where nothing opens it, which the hidden names above say; one held for an order is closed.
+                && (r.RecordType != CourtOrders.NameRecord || (r.Restrictions & (int)RecordRestrictions.HeldForCourtOrder) != 0))
             .Select(r => new { r.RecordId, r.RecordType, r.Restrictions })
             .ToListAsync(cancellationToken);
         // What the reader lacks on each by permission (roadmap 1.3, PR 5, second part): a category they hold at unit or division

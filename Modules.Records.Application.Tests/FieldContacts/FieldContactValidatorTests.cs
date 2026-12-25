@@ -29,6 +29,21 @@ public sealed class FieldContactValidatorTests
 
     private static string Long(int max) => new('x', max + 1);
 
+    /// <summary>The schedule item of a disposal is a code (D20): every holder of the permission is shown it, so nothing is told about a contact there.</summary>
+    [Theory]
+    [InlineData("PS4125-05a", true)]
+    [InlineData("100.080.A (2)", true)]
+    [InlineData("Section 4: item #12/b", true)]
+    [InlineData("Field interviews", false)]
+    [InlineData("Sam's contact, 14 July", false)]
+    [InlineData("Item 4\nSam Young", false)]
+    public void The_schedule_item_of_a_disposal_is_a_code(string item, bool taken)
+    {
+        var result = new ProposeFieldContactDisposalCommandValidator().Validate(new ProposeFieldContactDisposalCommand([Guid.NewGuid()], item, "Past its period"));
+        Assert.Equal(taken, result.IsValid);
+        Assert.All(result.Errors, e => Assert.Equal("ScheduleItem", e.PropertyName));
+    }
+
     public static TheoryData<string, FieldContactEntry> Refused() => new()
     {
         { "Kind", Entry() with { Kind = default } },
