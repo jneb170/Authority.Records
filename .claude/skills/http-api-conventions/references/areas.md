@@ -80,7 +80,9 @@ The general rules in `SKILL.md` apply to all of them.
 - **`POST /names/relink`** moves one of your agency's records (`recordType` as the links give it)
   from one name to another, with a `reason`. It needs `name.read` (403 for any record; the page
   offers it on the name's page) and is refused from a retired name (`name.merged`). Another
-  agency's record, or one not there, is a 422 `name.link.not-found`. Its audit row is filed under
+  agency's record, or one not there, is a 422 `name.link.not-found`. A caller without `records.pseudonym` moves
+  nothing on an incident that hides a victim from them, whichever names they send: 422 `name.link.pseudonym`, or
+  `name.link.withheld` for an arrest or a citation whose incident they cannot open. Its audit row is filed under
   the name moved from, and names the other name and the record.
 - **The duplicate queue**: `GET /names/duplicates?status=&page=&pageSize=` (Open by default; also
   Dismissed, Closed, Merged; 25 a page, at most 100; a page or size out of range is a 400)

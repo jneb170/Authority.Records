@@ -188,10 +188,13 @@ public sealed class PseudonymRelinkTests : MasterIndexHarness
     }
 
     /// <summary>An arrest or a citation on an incident the user cannot open: that the incident has a victim to protect is not theirs to learn.</summary>
+    /// <param name="alsoOnAnother">It is on another incident too, which the user can open and which hides nobody.</param>
     [Theory]
-    [InlineData(NameLinkRecordTypes.Arrest)]
-    [InlineData(NameLinkRecordTypes.Citation)]
-    public async Task On_an_incident_hidden_from_the_user_the_refusal_does_not_say_that_it_has_a_victim(string recordType)
+    [InlineData(NameLinkRecordTypes.Arrest, false)]
+    [InlineData(NameLinkRecordTypes.Arrest, true)]
+    [InlineData(NameLinkRecordTypes.Citation, false)]
+    [InlineData(NameLinkRecordTypes.Citation, true)]
+    public async Task On_an_incident_hidden_from_the_user_the_refusal_does_not_say_that_it_has_a_victim(string recordType, bool alsoOnAnother)
     {
         var report = await ReportAsync();
         var stranger = await CreateNameAsync("Wrong", "Guess", new DateTime(1970, 1, 1));
@@ -199,6 +202,14 @@ public sealed class PseudonymRelinkTests : MasterIndexHarness
         ActAs(Guid.NewGuid(), AgencyA);
         ActWith(NonHolder.Where(p => p != Permissions.RestrictedSealed).ToHashSet());
         var record = report.Records[recordType].OfSuspect;
+        if (alsoOnAnother)
+        {
+            var other = await CreateIncidentAsync(open: false, NextIncidentNumber("26-PRL"));
+            await using var db = CreateDb();
+            db.Add(recordType == NameLinkRecordTypes.Arrest
+                ? new IncidentArrestLink(JurisdictionId, other, record, UserA) : new IncidentCitationLink(JurisdictionId, other, record, UserA));
+            await db.SaveChangesAsync();
+        }
 
         foreach (var (from, to) in new[] { (report.Suspect, report.Victim), (report.Suspect, stranger), (stranger, report.Victim) })
         {

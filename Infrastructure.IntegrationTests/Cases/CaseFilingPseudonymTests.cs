@@ -497,6 +497,58 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
         Assert.Equal("CR-26-0412", await StoredNumberAsync(filingId));
     }
 
+    /// <summary>
+    /// A case is called after its defendant, whom the filing names beside it. Where the victim has the same surname, a mark there would say so. What is the
+    /// victim's alone is still replaced.
+    /// </summary>
+    [Theory]
+    [InlineData("Suspectson", "State v. Suspectson", null)]
+    [InlineData("Suspectson", "State v. Dale Suspectson", null)]
+    [InlineData("Suspectson", "SUSPECTSON-26-0412", null)]
+    [InlineData("McSuspect", "State v. Dale McSuspect", null)]
+    [InlineData("Suspectson", "State v. Suspectson (Alma)", "State v. Suspectson ([A.B.])")]
+    [InlineData("Suspectson", "In re Alma Suspectson", "In re [A.B.]")]
+    [InlineData("Suspectson", "SUSPECTSON-ALMA-26", "[Withheld]")]
+    public async Task A_case_number_called_after_the_defendant_does_not_tell_that_the_victim_has_their_surname(string surname, string number, string? replaced)
+    {
+        var s = await DualArrestAsync();
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == s.VictimNameId || n.Id == s.SuspectNameId).ExecuteUpdateAsync(x => x.SetProperty(n => n.LastOrBusinessName, surname));
+        var filingId = await FiledAsync(s, number);
+        _audit.Clear();
+        Assert.Equal(number, Assert.Single((await FilingsAsync(s)).Filings).ProsecutorCaseNumber);
+        ActWith(NonHolder);
+
+        var filing = Assert.Single((await FilingsAsync(s)).Filings);
+        Assert.Equal((false, $"{surname}, Dale", replaced ?? number), (filing.NameWithheld, filing.DefendantName, filing.ProsecutorCaseNumber));
+
+        // The save goes by what was shown: one shown whole is corrected as any other is.
+        if (replaced is null)
+        {
+            await Send(new SetFilingCaseNumberCommand(filingId, "CR-26-0413"));
+            Assert.Equal("CR-26-0413", await StoredNumberAsync(filingId));
+            return;
+        }
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SetFilingCaseNumberCommand(filingId, "CR-26-0413")));
+        await Send(new SetFilingCaseNumberCommand(filingId, filing.ProsecutorCaseNumber));
+        Assert.Equal(number, await StoredNumberAsync(filingId));
+    }
+
+    /// <summary>The victim is the defendant of this one, and the filing shows them by the pseudonym: the number does not name them either.</summary>
+    [Fact]
+    public async Task A_case_number_called_after_a_defendant_who_is_the_victim_is_replaced()
+    {
+        var s = await DualArrestAsync();
+        var filingId = await StartAsync(s, s.VictimNameId, s.VictimArrestId);
+        await using (var db = CreateDb())
+            await db.CaseFilings.Where(f => f.Id == filingId).ExecuteUpdateAsync(x => x.SetProperty(f => f.ProsecutorCaseNumber, "State v. Pseudovictim"));
+        ActWith(NonHolder);
+
+        var filing = Assert.Single((await FilingsAsync(s)).Filings);
+
+        Assert.Equal((true, "State v. [A.B.]"), (filing.NameWithheld, filing.ProsecutorCaseNumber));
+    }
+
     [Fact]
     public async Task A_prosecutors_case_number_that_names_nobody_is_shown_and_corrected_as_before()
     {

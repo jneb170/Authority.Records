@@ -346,7 +346,8 @@ public static class CaseFilingSupport
     {
         if (answers is null || answers.Count == 0 || filing.Checklist.All(c => string.IsNullOrEmpty(c.Note)))
             return answers;
-        var texts = await CaseFilingPseudonyms.TextsToSaveAsync(db, user, caseRecord.IncidentId, cancellationToken);
+        var texts = await CaseFilingPseudonyms.TextsToSaveAsync(
+            db, await CaseFilingPseudonyms.ScreenAsync(db, user, caseRecord.IncidentId, cancellationToken), caseRecord.IncidentId, cancellationToken);
         return answers.Select((answer, index) => answer with
         {
             Note = texts.Of(filing.Checklist.FirstOrDefault(c => c.ItemCode == answer.ItemCode.Trim())?.Note, answer.Note,
@@ -363,8 +364,10 @@ public static class CaseFilingSupport
     {
         if (string.IsNullOrEmpty(filing.ProsecutorCaseNumber))
             return sent;
-        return (await CaseFilingPseudonyms.TextsToSaveAsync(db, user, caseRecord.IncidentId, cancellationToken))
-            .Of(filing.ProsecutorCaseNumber, sent, field, isCode: true);
+        var pseudonyms = await CaseFilingPseudonyms.LoadAsync(db, user, caseRecord.IncidentId, cancellationToken);
+        var defendant = await CaseFilingPseudonyms.NameAsync(db, filing.DefendantNameId, cancellationToken);
+        return (await CaseFilingPseudonyms.TextsToSaveAsync(db, pseudonyms.Screen, caseRecord.IncidentId, cancellationToken))
+            .Of(filing.ProsecutorCaseNumber, sent, field, stored => pseudonyms.CaseNumber(stored, filing.DefendantNameId, defendant));
     }
 
     /// <summary>

@@ -198,6 +198,10 @@ internal sealed partial class PlaceWords
         return plain.Count == 0 ? null : string.Join(", ", plain);
     }
 
+    /// <summary>The street of a one-line address, from what it says plainly (<see cref="PlainAddress"/>); null when that has none.</summary>
+    public string? StreetInAddress(Guid id, string? address) => PlainAddress(id, address) is { } plain
+        && AddressLines.Parts(plain).FirstOrDefault(p => p.IsStreet) is { } street ? plain[street.Start..street.End].Trim() : null;
+
     /// <summary>A text in the form a match key has, whole: a key is cut to what its column holds.</summary>
     private static string KeyOf(string? text) => string.Join(' ', LocationMatchKeyBuilder.Words(text));
 

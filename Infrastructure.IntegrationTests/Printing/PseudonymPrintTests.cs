@@ -636,6 +636,35 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         Assert.Equal(["Trailer behind [A.B.]'s shop, Austin", "Described place, Austin"], await FileAsync());
     }
 
+    /// <summary>
+    /// The scene of a report is a place described by somebody whom another report protects. Its line then begins with the street, where a word that is also
+    /// the name of the printed report's own victim stays, as it does behind a description that is printed.
+    /// </summary>
+    [Fact]
+    public async Task A_street_that_stands_for_a_hidden_description_keeps_a_word_that_is_also_the_victims()
+    {
+        var protects = await ReportAtAsync(
+            new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin" },
+            new LocationContent
+            {
+                Kind = LocationKinds.DescribedPlace, PlaceDescription = "Trailer behind Pseudovictim's shop", StreetNumber = "12", StreetAddress = "Marigold St", City = "Austin",
+            });
+        var printed = await CreateIncidentAsync(open: true, NextIncidentNumber("26-PSO"));
+        await using (var db = CreateDb())
+        {
+            var place = await db.Incidents.Where(i => i.Id == protects).Select(i => i.LocationId).SingleAsync();
+            await db.Incidents.Where(i => i.Id == printed).ExecuteUpdateAsync(s => s.SetProperty(i => i.LocationId, place));
+        }
+        await Send(new RebuildReadModelsCommand());
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, printed, await CreateNameAsync("Marigold", "Rhea", Adult),
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "C.D.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        Assert.Equal("Trailer behind Pseudovictim's shop, 12 Marigold St, Austin", LocationOf(await Send(new PrintIncidentReportCommand(printed))));
+        ActWith(new HashSet<string>(Permissions.Agency.Where(p => p != Permissions.RecordsPseudonym)));
+
+        Assert.Equal("12 Marigold St, Austin", LocationOf(await Send(new PrintIncidentReportCommand(printed))));
+    }
+
     /// <summary>Roadmap 1.12: in the street and the city behind a place's name, a word that is also the victim's name is the street's or the city's.</summary>
     [Fact]
     public async Task A_street_or_city_behind_a_places_name_keeps_a_word_that_is_also_the_victims()

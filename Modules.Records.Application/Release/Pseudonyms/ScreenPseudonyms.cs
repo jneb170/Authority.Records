@@ -418,14 +418,14 @@ internal sealed partial class ScreenPseudonyms
     /// <summary><see cref="TextToSaveAsync"/> under a screen already loaded, for a record with several texts.</summary>
     /// <param name="refusal">Why a change is refused, where the record's readers may not be told of a pseudonym.</param>
     /// <param name="code"><see cref="PseudonymScreens.TextWithheldCode"/> where the audit log shows the record's own rows as they are.</param>
-    /// <param name="isCode">The text is an id another system gave, shown by <see cref="ScreenSubstitution.TextWithCodes"/>.</param>
+    /// <param name="shownAs">How the screen shows the text, where that is not <see cref="ScreenSubstitution.Text"/>.</param>
     public static string? TextToSave(
         ScreenSubstitution screen, string? stored, string? submitted, string field, string refusal = PseudonymScreens.TextWithheldMessage,
-        string? code = null, bool isCode = false)
+        string? code = null, Func<string, string?>? shownAs = null)
     {
         if (string.IsNullOrEmpty(stored) || screen.SeesTrueName)
             return submitted;
-        var shown = isCode ? screen.TextWithCodes(stored, []) : screen.Text(stored);
+        var shown = shownAs is null ? screen.Text(stored) : shownAs(stored);
         if (string.Equals(shown, stored, StringComparison.Ordinal))
         {
             // Nothing is replaced now, but something was when the form was opened: what tied the vehicle to the victim (a driver, an
@@ -675,7 +675,8 @@ internal sealed class ScreenSubstitution
     /// withholds, is withheld in it however it is written, and so is any other word of it that <see cref="PseudonymCodes.Substitute"/>
     /// takes for one.
     /// </summary>
-    public string? TextWithCodes(string? text, IEnumerable<string> hiddenCodes)
+    /// <param name="calledAfter"><inheritdoc cref="PseudonymSubstitution.TextWithCodes" path="/param[@name='calledAfter']"/></param>
+    public string? TextWithCodes(string? text, IEnumerable<string> hiddenCodes, string? calledAfter = null)
     {
         if (text is null || _substitution.IsNothing)
             return text;
@@ -683,12 +684,15 @@ internal sealed class ScreenSubstitution
         {
             foreach (var code in hiddenCodes.OrderByDescending(c => c.Length))
                 text = text.Replace(code, PseudonymText.Withheld, StringComparison.OrdinalIgnoreCase);
-            return _substitution.TextWithCodes(text);
+            return _substitution.TextWithCodes(text, calledAfter);
         }
         foreach (var victim in _substitution.Victims)
-            if (!string.Equals(PseudonymCodes.Substitute(text, victim.Terms), text, StringComparison.Ordinal))
+        {
+            var terms = PseudonymSubstitution.TermsBeside(victim.Terms, calledAfter);
+            if (!string.Equals(PseudonymText.Substitute(PseudonymCodes.Substitute(text, terms), terms, victim.Kept), text, StringComparison.Ordinal))
                 Record(victim);
-        return Text(text);
+        }
+        return text;
     }
 
     /// <summary>

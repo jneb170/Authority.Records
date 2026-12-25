@@ -879,8 +879,24 @@ internal sealed class PseudonymSubstitution
     /// The same for text that is, or may quote, an id another system gave: one that holds a victim's details, a name run together included, is
     /// withheld whole (<see cref="PseudonymCodes"/>).
     /// </summary>
-    public string? TextWithCodes(string? text) =>
-        text is null || _terms.Count == 0 ? text : Text(PseudonymCodes.Substitute(text, _terms));
+    /// <param name="calledAfter">
+    /// The whole name of somebody else, shown beside the text, whom the text is called after, as a case is after its defendant ("State v. Harlowe"). What a victim's
+    /// name shares with it stays: a mark where the reader expects that name would say that the victim has it too.
+    /// </param>
+    public string? TextWithCodes(string? text, string? calledAfter = null)
+    {
+        if (text is null || _terms.Count == 0)
+            return text;
+        var terms = TermsBeside(_terms, calledAfter);
+        return PseudonymText.Substitute(PseudonymCodes.Substitute(text, terms), terms, (IReadOnlyCollection<string>)_kept);
+    }
+
+    /// <summary>The terms without the names, whole or in part, that have no word but those of <paramref name="name"/>.</summary>
+    internal static IReadOnlyCollection<ProtectedTerm> TermsBeside(IReadOnlyCollection<ProtectedTerm> terms, string? name)
+    {
+        var words = PrintPseudonyms.Words(name).ToHashSet(StringComparer.Ordinal);
+        return words.Count == 0 ? terms : terms.Where(t => !t.IsExact || !PrintPseudonyms.Words(t.Text).All(words.Contains)).ToList();
+    }
 
     /// <summary>
     /// An incident summary cut short at <paramref name="maxLength"/> when it was stored, as an output prints it: substituted

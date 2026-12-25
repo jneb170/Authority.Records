@@ -171,11 +171,16 @@ public static class LocationAddressFormatter
     {
         var shown = words.Shown(recorded);
         var description = PlaceWords.InLine(recorded.PlaceDescription, shown.PlaceDescription);
+        // Where what the place leads with is hidden, its one-line address can be the only part of the record that gives the street.
+        var streets = string.IsNullOrWhiteSpace(shown.Streets) && shown.Kind is LocationKinds.NamedPlace or LocationKinds.DescribedPlace
+            && PlaceText(shown.Kind, shown.CommonPlaceName, description, shown.Coordinates) is null
+                ? words.StreetInAddress(recorded.Id, recorded.Address)
+                : shown.Streets;
         return shown with
         {
             StreetLine = JoinComma(
-                PlaceTextShown(shown.Kind, shown.CommonPlaceName, description, shown.Coordinates, shown.Streets) ?? string.Empty,
-                shown.Streets ?? string.Empty),
+                PlaceTextShown(shown.Kind, shown.CommonPlaceName, description, shown.Coordinates, streets) ?? string.Empty,
+                streets ?? string.Empty),
         };
     }
 
