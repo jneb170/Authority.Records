@@ -92,13 +92,15 @@ internal static class AuditLogQueryExecutor
                 // Filed under one of the reports to the state: every such row reads alike. The record's number beside the request would say that it is
                 // in the month's file, and what is marked on it (deleted, restricted, a victim's pseudonym) would narrow which it is.
                 var underAReport = !toldHowMany && AuditLogStateReports.FiledUnderAReport(x);
-                if (underAReport)
+                // Filed under the first location of a review queue, which can be there because of a report the reader may not open.
+                var notWhichPlaces = AuditLogLocationReviews.ListsPlaces(x);
+                if (underAReport || notWhichPlaces)
                     linked = withheld = restricted = pseudonym = foundWithheld = whoMayOpen = false;
                 // Filed under the first name it found, which is never a protected victim where they were left out.
                 var filedUnderAFind = aboutName && AuditLogNameRows.FiledUnderWhatTheyFound.Contains(x.EventType);
                 var notHowMany = toldHowMany ? null : AuditLogStateReports.InPlaceOfTheText(x);
                 var notWhy = !toldHowMany && AuditLogStateReports.SaysWhyRefused(x);
-                var underNone = filedUnderAFind || underAReport;
+                var underNone = filedUnderAFind || underAReport || notWhichPlaces;
                 return new AuditLogEntryDto(
                     x.Id,
                     x.OccurredOnUtc,
@@ -115,7 +117,7 @@ internal static class AuditLogQueryExecutor
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
                     withheld ? WithheldMessage : aboutName ? AuditLogNameRows.WithheldMessage : restricted ? RestrictedMessage
                         : pseudonym ? AuditLogPseudonyms.WithheldMessage : foundWithheld ? FoundWithheldMessage
-                        : whoMayOpen ? AuditLogRestrictionRows.WithheldMessage : notHowMany ?? x.Message,
+                        : whoMayOpen ? AuditLogRestrictionRows.WithheldMessage : notWhichPlaces ? AuditLogLocationReviews.WithheldMessage : notHowMany ?? x.Message,
                     shownAs[x.Id].TextWithheld || notHowMany is not null || notWhy || HoldsDigests(x) ? string.Empty : x.Payload,
                     withheld || (linked && link!.Deleted),
                     restricted || foundWithheld || whoMayOpen,
@@ -413,6 +415,7 @@ internal static class AuditLogQueryExecutor
 
         if (request.RecordNumber.HasValue)
         {
+            query = AuditLogLocationReviews.WithoutThoseThatListPlaces(query);
             // Nor does a number find a row that does not show it.
             if (!toldHowMany)
                 query = AuditLogStateReports.WithoutThoseFiledUnderAReport(query);
@@ -516,6 +519,10 @@ internal static class AuditLogQueryExecutor
         // message (a reason typed into a change, scrubbed) or their payload (a search's criteria, an account's details).
         if (identifierTokens is not null)
             query = await MatchingTextAsync(db, query, HoldsAny(identifierTokens), access, reader, pseudonyms, cancellationToken);
+
+        // Nor does a search of the text find how many places such a row says it listed, or the number of the first.
+        if (!string.IsNullOrWhiteSpace(request.SearchText))
+            query = AuditLogLocationReviews.WithoutThoseThatListPlaces(query);
 
         // Free text matches the message only, in any letter case (roadmap 1.4 PR 6b2), within the range the validator bounds.
         if (!string.IsNullOrWhiteSpace(request.SearchText))
