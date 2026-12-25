@@ -583,6 +583,28 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
             (checklist.Single(c => c.ItemCode == items[0]).Note, checklist.Single(c => c.ItemCode == items[1]).Note));
     }
 
+    /// <summary>A pseudonym withdrawn and recorded again is one that anybody may type; the victim's name beside it is still kept as recorded.</summary>
+    [Fact]
+    public async Task A_pseudonym_that_was_withdrawn_and_recorded_again_can_be_typed_in_a_note()
+    {
+        var s = await DualArrestAsync();
+        var draftId = await StartAsync(s, s.SuspectNameId, s.SuspectArrestId);
+        var item = Assert.Single((await FilingsAsync(s)).Filings).Checklist[0].ItemCode;
+        Task SaveAsync(string? note) => UpdateAsync(s, draftId, s.SuspectNameId, s.SuspectArrestId, CaseFilings.InCustody,
+            [new FilingChecklistInput(item, CaseFilings.ChecklistPending, note)]);
+        await SaveAsync("Statement to follow.");
+        await Send(new WithdrawVictimPseudonymCommand(s.PseudonymId, null, "Recorded in error."));
+        Guid involvement;
+        await using (var db = CreateDb())
+            involvement = await db.VictimPseudonyms.Where(p => p.Id == s.PseudonymId).Select(p => p.InvolvementId).SingleAsync();
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 21)));
+        ActWith(NonHolder);
+
+        await SaveAsync("Ask [A.B.] about it.");
+
+        Assert.Equal("Ask [A.B.] about it.", Assert.Single((await FilingsAsync(s)).Filings).Checklist.Single(c => c.ItemCode == item).Note);
+    }
+
     [Fact]
     public async Task The_names_own_list_of_records_withholds_a_filing_that_says_which_incident_the_victim_is_on()
     {
