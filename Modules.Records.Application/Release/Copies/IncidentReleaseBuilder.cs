@@ -22,12 +22,14 @@ using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Reports.Public;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Matching;
 
 namespace Modules.Records.Application.Release.Copies;
 
@@ -878,7 +880,7 @@ internal sealed class ReleaseProtections
 
         var incident = await db.Incidents.AsNoTracking().ReadToDecide(access)
             .Where(i => i.Id == incidentId)
-            .Select(i => new { i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId })
+            .Select(i => new { i.JurisdictionId, i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId })
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("The protections on this incident cannot be read, so no release copy can be made.");
         // Age at the time: the occurred date in the incident's zone. With none recorded, only a date the record itself
@@ -1008,17 +1010,24 @@ internal sealed class ReleaseProtections
             Births(copied, NameOf(nameId)).Concat(nameId is { } id ? copiedBirths.GetValueOrDefault(Person(id)) ?? [] : []).ToList();
 
         // Everybody by the names the report and its records have for them, and their name records.
-        var onTheReport = involvements.Select(x => (NameId: (Guid?)x.NameId, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName))
-            .Concat(onRecords.Select(x => (NameId: (Guid?)x.NameId, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName)))
-            .Concat(arrests.Select(a => (a.NameId, Snapshot: arrestSnapshots.GetValueOrDefault(a.Id)))
-                .Concat(citations.Select(c => (NameId: c.DefendantNameId, Snapshot: citationSnapshots.GetValueOrDefault(c.Id))))
-                .Select(r => (r.NameId, r.Snapshot?.LastOrBusinessName, r.Snapshot?.FirstName, r.Snapshot?.MiddleName)))
+        var ofRecords = arrests.Select(a => (a.Id, a.NameId, Copy: arrestSnapshots.GetValueOrDefault(a.Id)))
+            .Concat(citations.Select(c => (c.Id, NameId: c.DefendantNameId, Copy: citationSnapshots.GetValueOrDefault(c.Id)))).ToList();
+        var onTheReport = involvements.Select(x => (NameId: (Guid?)x.NameId, CopyOf: (Guid?)null, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, x.Snapshot?.DateOfBirth))
+            .Concat(onRecords.Select(x => (NameId: (Guid?)x.NameId, CopyOf: (Guid?)null, x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, x.Snapshot?.DateOfBirth)))
+            .Concat(ofRecords.Select(r => (r.NameId, CopyOf: (Guid?)r.Id, r.Copy?.LastOrBusinessName, r.Copy?.FirstName, r.Copy?.MiddleName, r.Copy?.DateOfBirth)))
             .Where(x => x.NameId is not null)
-            .ToLookup(x => Person(x.NameId!.Value), x => (Last: x.LastOrBusinessName, First: x.FirstName, Middle: x.MiddleName));
-        NamedPerson Named(Guid person) => new(
-            [.. onTheReport[person], .. names.GetValueOrDefault(person) is { } n
-                ? n.Aliases.Select(a => ((string?)a.Last, a.First, a.Middle)).Prepend((n.LastOrBusinessName, n.FirstName, n.MiddleName)) : []],
-            BirthsOf(person, null));
+            .ToLookup(x => Person(x.NameId!.Value), x => (x.CopyOf, Last: x.LastOrBusinessName, First: x.FirstName, Middle: x.MiddleName, Born: x.DateOfBirth));
+        NamedPerson Named(Guid person) => NamedWithout(person, new HashSet<Guid>());
+        // The same without what the arrests and citations of these ids copied.
+        NamedPerson NamedWithout(Guid person, IReadOnlySet<Guid> records)
+        {
+            var copies = onTheReport[person].Where(x => x.CopyOf is not { } id || !records.Contains(id)).ToList();
+            var name = names.GetValueOrDefault(person);
+            return new(
+                [.. copies.Select(c => (c.Last, c.First, c.Middle)), .. name is not null
+                    ? name.Aliases.Select(a => ((string?)a.Last, a.First, a.Middle)).Prepend((name.LastOrBusinessName, name.FirstName, name.MiddleName)) : []],
+                [.. Births(null, name), .. copies.Select(c => c.Born)]);
+        }
         static NamedPerson Copy(ReleaseDecideReads.SnapshotFacts s) => new([(s.LastOrBusinessName, s.FirstName, s.MiddleName)], [s.DateOfBirth]);
 
         // An arrest or a citation of the person another report's order names is under that order on every report it is on: that report's
@@ -1199,9 +1208,23 @@ internal sealed class ReleaseProtections
         var standing = arrests.Where(a => !a.IsDeleted && arrestIds.Contains(a.Id)).Select(a => a.Id)
             .Concat(citations.Where(c => !c.IsDeleted).Select(c => c.Id)).Except(held).Except(sealedRecords).ToHashSet();
         bool IsFormer(Guid id) => !standing.Contains(id) && !sealedRecords.Contains(id);
-        var ofRecords = arrests.Select(a => (a.Id, a.NameId)).Concat(citations.Select(c => (c.Id, NameId: c.DefendantNameId))).ToList();
         var ofHeld = ofRecords.Where(r => held.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>().Select(Person).ToHashSet();
-        var guarded = guardOf.Where(g => g.Value != Guard.None).Select(g => Named(g.Key)).ToList();
+
+        // An arrest or a citation that was made of somebody else on the report, and corrected since to a victim who has a pseudonym, keeps its copy of
+        // the other person, who is not to be written as the victim. Whom the copy is of counts from here on: for the ages and the orders above it stays
+        // the copy of whoever the record names, too.
+        var ofVictims = ofRecords.Where(r => r.Copy is not null && r.NameId is { } id && guardOf.GetValueOrDefault(Person(id)) == Guard.Pseudonym)
+            .ToLookup(r => Person(r.NameId!.Value), r => (r.Id, r.NameId, r.Copy));
+        var guardedPeople = guardOf.Where(g => g.Value != Guard.None).Select(g => g.Key).ToList();
+        var corrected = await CorrectedCopies.LoadAsync(db, incident.JurisdictionId, guardedPeople, ofVictims.SelectMany(v => v).Select(r => (r.NameId, r.Copy)), cancellationToken);
+        // Somebody only listed on an arrest or a citation is not enough, as on the prints.
+        var present = involvements.Select(x => x.NameId).Concat(ofRecords.Where(r => standing.Contains(r.Id)).Select(r => r.NameId).OfType<Guid>())
+            .Select(Person).Except(ofHeld).ToHashSet();
+        var ofOthers = corrected.OfOthers(guardedPeople.Select(person =>
+            new CorrectedCopies.ProtectedPerson(person, pseudonymOf.ContainsKey(person), ofVictims[person].Select(r => (r.Id, r.Copy!)).ToList())).ToList(), present);
+        var copiesOfOthers = ofOthers.Keys.ToHashSet();
+
+        var guarded = guardedPeople.Select(person => NamedWithout(person, copiesOfOthers)).ToList();
         IEnumerable<NamedPerson> Others(IEnumerable<Guid> entries, Func<Guid, bool> counts) =>
             entries.Concat(onRecords.Where(x => counts(x.OwnerId)).Select(x => x.NameId))
                 .Concat(ofRecords.Where(r => counts(r.Id)).Select(r => r.NameId).OfType<Guid>())
@@ -1283,16 +1306,24 @@ internal sealed class ReleaseProtections
             if (NameOf(nameId) is { } name)
                 result.AddPersonTerms(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName, null);
         }
-        foreach (var (nameId, snapshot) in arrests.Where(a => a.NameId is not null).Select(a => (a.NameId!.Value, arrestSnapshots.GetValueOrDefault(a.Id)))
-                     .Concat(citations.Where(c => c.DefendantNameId is not null).Select(c => (c.DefendantNameId!.Value, citationSnapshots.GetValueOrDefault(c.Id)))))
+        void ProtectCopy(Guid person, ReleaseDecideReads.SnapshotFacts copy, bool isNamed)
         {
-            if (snapshot is null || guardOf.GetValueOrDefault(Person(nameId)) == Guard.None)
-                continue;
-            var (pseudonym, under) = Terms(Person(nameId));
-            result.AddPersonTerms(snapshot.NameType, snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, pseudonym, under);
-            foreach (var phone in snapshot.Phones)
+            if (guardOf.GetValueOrDefault(person) == Guard.None)
+                return;
+            var (pseudonym, under) = Terms(person);
+            if (isNamed)
+                result.AddPersonTerms(copy.NameType, copy.LastOrBusinessName, copy.FirstName, copy.MiddleName, pseudonym, under);
+            result.AddBirth(copy.DateOfBirth, under);
+            foreach (var phone in copy.Phones)
                 result.AddPhone(phone, under);
-            ProtectAddresses(snapshot, under);
+            ProtectAddresses(copy, under);
+        }
+        foreach (var (recordId, nameId, copy) in ofRecords.Where(r => r.NameId is not null && r.Copy is not null))
+        {
+            var other = ofOthers.GetValueOrDefault(recordId);
+            ProtectCopy(Person(nameId!.Value), other?.LeftToVictim ?? copy!, isNamed: other is null);
+            if (other is not null)
+                ProtectCopy(other.Person, copy!, isNamed: true);
         }
         // One under an order of nondisclosure that points at no name record still says who it was about.
         foreach (var snapshot in arrests.Where(a => unnamedNondisclosed.Contains(a.Id)).Select(a => arrestSnapshots.GetValueOrDefault(a.Id))
@@ -1311,7 +1342,7 @@ internal sealed class ReleaseProtections
             var (pseudonym, under) = Terms(person);
             // Every date of birth recorded for the person, the name record's and each copy a record made, in the forms free
             // text writes one (roadmap 1.27 PR 3, the owner's ruling of 7 December 2026 on #569, question 3; D15).
-            foreach (var birth in BirthsOf(person, null))
+            foreach (var birth in NamedWithout(person, copiesOfOthers).Births)
                 result.AddBirth(birth, under);
             if (names.GetValueOrDefault(person) is not { } name)
                 continue;
@@ -1742,12 +1773,33 @@ internal static class ReleaseDecideReads
         string NameType, string LastOrBusinessName, string? FirstName, string? MiddleName, DateTime? DateOfBirth,
         IReadOnlyList<DateTime> OtherDatesOfBirth, string? DriversLicenseNumber, string? SocialSecurityNumber,
         IReadOnlyList<string> Identifiers, IReadOnlyList<string> Phones, IReadOnlyList<Guid> AddressLocationIds,
-        IReadOnlyList<(string Last, string? First, string? Middle)> Aliases);
+        IReadOnlyList<(string Last, string? First, string? Middle)> Aliases)
+    {
+        /// <summary>True for a record of somebody nobody has identified yet ("Jane Doe").</summary>
+        public bool IsUnidentified { get; init; }
+
+        /// <summary>True for a deleted record: whoever it named may be nobody.</summary>
+        public bool IsDeleted { get; init; }
+
+        /// <summary>Every number that says who the person is, the FBI's and the agency's too, as <see cref="NumbersOf"/> gives them: to compare two people, not to look for in a text.</summary>
+        public IReadOnlyList<string> Numbers { get; init; } = [];
+    }
 
     public sealed record SnapshotFacts(
         string NameType, string LastOrBusinessName, string? FirstName, string? MiddleName, DateTime? DateOfBirth,
         string? DriversLicenseNumber, string? SocialSecurityNumber, IReadOnlyList<string> Phones,
-        IReadOnlyList<string> Addresses, IReadOnlyList<Guid> LocationIds);
+        IReadOnlyList<string> Addresses, IReadOnlyList<Guid> LocationIds)
+    {
+        /// <summary>The name record the copy was made from. The arrest or citation can name another by now: moving it to another person leaves the copy as it was.</summary>
+        public Guid? SourceNameId { get; init; }
+
+        /// <inheritdoc cref="NameFacts.Numbers"/>
+        public IReadOnlyList<string> Numbers { get; init; } = [];
+    }
+
+    /// <summary>Licence, social security and other numbers in one form: capital letters and digits only.</summary>
+    public static IEnumerable<string> NumbersOf(IEnumerable<string?> numbers) =>
+        numbers.Select(MatchNormalizer.Identifier).Where(n => n.Length > 0).Distinct();
 
     /// <summary>The restriction flags of the records that carry any (the marks have no query filter), whatever the caller can open.</summary>
     public static async Task<IReadOnlyDictionary<Guid, int>> MarksAsync(
@@ -1826,7 +1878,7 @@ internal static class ReleaseDecideReads
                 {
                     n.Id, n.MergedIntoNameId, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth,
                     n.DriversLicenseNumber, n.SocialSecurityNumber, n.PrimaryPhone, n.WorkPhone, n.OtherPhone,
-                    n.PrimaryLocationId, n.SecondaryLocationId,
+                    n.PrimaryLocationId, n.SecondaryLocationId, n.FbiNumber, n.LocalNumber, n.IsUnidentified, n.IsDeleted,
                     Dobs = n.AdditionalDatesOfBirth.Where(d => d.RemovedAtUtc == null).Select(d => new { d.DateOfBirth, d.SourceOwnerId }).ToList(),
                     Identifiers = n.Identifiers.Where(i => i.RemovedAtUtc == null).Select(i => i.Value).ToList(),
                     Addresses = n.Addresses.Where(a => a.RemovedAtUtc == null).Select(a => a.LocationId).ToList(),
@@ -1845,7 +1897,12 @@ internal static class ReleaseDecideReads
                     n.SocialSecurityNumber, n.Identifiers,
                     new[] { n.PrimaryPhone, n.WorkPhone, n.OtherPhone }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!).ToList(),
                     n.Addresses.Concat(new[] { n.PrimaryLocationId, n.SecondaryLocationId }.OfType<Guid>()).Distinct().ToList(),
-                    n.Aliases.Select(a => (a.LastOrBusinessName, a.FirstName, a.MiddleName)).ToList());
+                    n.Aliases.Select(a => (a.LastOrBusinessName, a.FirstName, a.MiddleName)).ToList())
+                {
+                    IsUnidentified = n.IsUnidentified,
+                    IsDeleted = n.IsDeleted,
+                    Numbers = NumbersOf([n.DriversLicenseNumber, n.SocialSecurityNumber, n.FbiNumber, n.LocalNumber, .. n.Identifiers]).ToList(),
+                };
                 if (n.MergedIntoNameId is { } survivor && survivor != n.Id)
                 {
                     mergedInto[n.Id] = survivor;
@@ -1875,6 +1932,7 @@ internal static class ReleaseDecideReads
             {
                 OtherDatesOfBirth = all.SelectMany(f => f.OtherDatesOfBirth.Concat(f.DateOfBirth is { } d ? [d] : [])).Distinct().ToList(),
                 Identifiers = all.SelectMany(f => f.Identifiers).Distinct().ToList(),
+                Numbers = all.SelectMany(f => f.Numbers).Distinct().ToList(),
                 Phones = all.SelectMany(f => f.Phones).Distinct().ToList(),
                 AddressLocationIds = all.SelectMany(f => f.AddressLocationIds).Distinct().ToList(),
                 Aliases = all.SelectMany(f => f.Aliases.Append((f.LastOrBusinessName, f.FirstName, f.MiddleName))).Distinct().ToList(),
@@ -1893,7 +1951,8 @@ internal static class ReleaseDecideReads
                 {
                     s.ArrestId, s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName, s.DateOfBirth, s.DriversLicenseNumber,
                     s.SocialSecurityNumber, s.PrimaryPhone, s.WorkPhone, s.OtherPhone,
-                    s.PrimaryLocationAddress, s.SecondaryLocationAddress, s.PrimaryLocationId, s.SecondaryLocationId,
+                    s.PrimaryLocationAddress, s.SecondaryLocationAddress, s.PrimaryLocationId, s.SecondaryLocationId, s.SourceNameId,
+                    s.FbiNumber, s.LocalNumber,
                 })
                 .ToListAsync(cancellationToken))
             .GroupBy(s => s.ArrestId)
@@ -1902,6 +1961,10 @@ internal static class ReleaseDecideReads
                     s.SocialSecurityNumber, new[] { s.PrimaryPhone, s.WorkPhone, s.OtherPhone }.OfType<string>().ToList(),
                     new[] { s.PrimaryLocationAddress, s.SecondaryLocationAddress }.OfType<string>().Where(a => a.Length > 0).ToList(),
                     new[] { s.PrimaryLocationId, s.SecondaryLocationId }.OfType<Guid>().ToList())
+                {
+                    SourceNameId = s.SourceNameId,
+                    Numbers = NumbersOf([s.DriversLicenseNumber, s.SocialSecurityNumber, s.FbiNumber, s.LocalNumber]).ToList(),
+                }
                 : null!);
 
     public static async Task<IReadOnlyDictionary<Guid, SnapshotFacts>> CitationSnapshotsAsync(
@@ -1914,7 +1977,8 @@ internal static class ReleaseDecideReads
                 {
                     s.CitationId, s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName, s.DateOfBirth, s.DriversLicenseNumber,
                     s.SocialSecurityNumber, s.PrimaryPhone, s.WorkPhone, s.OtherPhone,
-                    s.PrimaryLocationAddress, s.SecondaryLocationAddress, s.PrimaryLocationId, s.SecondaryLocationId,
+                    s.PrimaryLocationAddress, s.SecondaryLocationAddress, s.PrimaryLocationId, s.SecondaryLocationId, s.SourceNameId,
+                    s.FbiNumber, s.LocalNumber,
                 })
                 .ToListAsync(cancellationToken))
             .GroupBy(s => s.CitationId)
@@ -1923,6 +1987,10 @@ internal static class ReleaseDecideReads
                     s.SocialSecurityNumber, new[] { s.PrimaryPhone, s.WorkPhone, s.OtherPhone }.OfType<string>().ToList(),
                     new[] { s.PrimaryLocationAddress, s.SecondaryLocationAddress }.OfType<string>().Where(a => a.Length > 0).ToList(),
                     new[] { s.PrimaryLocationId, s.SecondaryLocationId }.OfType<Guid>().ToList())
+                {
+                    SourceNameId = s.SourceNameId,
+                    Numbers = NumbersOf([s.DriversLicenseNumber, s.SocialSecurityNumber, s.FbiNumber, s.LocalNumber]).ToList(),
+                }
                 : null!);
 
     /// <summary>
