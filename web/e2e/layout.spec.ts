@@ -216,6 +216,6 @@ for (const [record, list] of [
     if (!box) throw new Error('the cells are on the page');
     // An arrest and a citation have a bar of actions at the bottom; a field contact's and a case's is empty.
     const bar = await page.locator('#main-actions').boundingBox();
-    expect(box.y + box.height).toBeLessThanOrEqual(bar?.y ?? viewport.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(bar?.y ?? viewport?.height ?? 0);
     noErrors();
   });
