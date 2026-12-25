@@ -10,7 +10,9 @@ using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Involvements;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -22,6 +24,17 @@ namespace Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 
 public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCommand, RelinkNameRecordResult>
 {
+    /// <summary>The code of <see cref="HeldMessage"/>.</summary>
+    public const string HeldCode = "name.link.pseudonym";
+
+    /// <summary>
+    /// Why nothing on an incident that hides a victim from the user is moved by them (roadmap 1.27), whichever names are sent. "No longer points at
+    /// that name" and "already lists that name" would each tell a right guess at the victim's name record from a wrong one, and so would the
+    /// incident's screens after the move, which show whoever is the victim by the pseudonym.
+    /// </summary>
+    public const string HeldMessage =
+        "A victim on this incident has a pseudonym. Only a user who may see the victim's name can move a record on it to another name.";
+
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
@@ -85,6 +98,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
             case NameLinkRecordTypes.Arrest:
                 var arrest = await _db.Arrests.FirstOrDefaultAsync(a => a.Id == request.RecordId, cancellationToken)
                     ?? throw NotFound();
+                await EnsureNobodyIsHiddenAsync(InvolvementOwnerTypes.Arrest, arrest.Id, cancellationToken);
                 arrest.MoveNameLink(request.FromNameId, target.Id, null, reason, userId, lockTimeout);
                 // As a merge's move of the same link, and a person's on the arrest: allowed on an arrest waiting for
                 // review, and not a change to what it says (1.1 PR 7).
@@ -95,6 +109,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
             case NameLinkRecordTypes.Citation:
                 var citation = await _db.Citations.FirstOrDefaultAsync(c => c.Id == request.RecordId, cancellationToken)
                     ?? throw NotFound();
+                await EnsureNobodyIsHiddenAsync(InvolvementOwnerTypes.Citation, citation.Id, cancellationToken);
                 citation.MoveDefendantLink(request.FromNameId, target.Id, null, reason, userId, lockTimeout);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
@@ -107,9 +122,10 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     ?? throw NotFound();
                 // A defendant the filing shows this user by a pseudonym (1.27) is not theirs to move, and a right guess at
                 // their name record is answered as a wrong one.
-                if (await (await CaseFilingPseudonyms.LoadAsync(_db, _currentUser, filing.IncidentId, cancellationToken))
-                        .HidesAsync(_db, filing.DefendantNameId, cancellationToken))
+                var pseudonyms = await CaseFilingPseudonyms.LoadAsync(_db, _currentUser, filing.IncidentId, cancellationToken);
+                if (await pseudonyms.HidesAsync(_db, filing.DefendantNameId, cancellationToken))
                     throw NotFound();
+                EnsureNobodyIsHidden(pseudonyms.Screen);
                 filing.MoveDefendantLink(request.FromNameId, target.Id, null, reason, userId);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
@@ -119,6 +135,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     ?? throw NotFound();
                 // Refuses a voided incident, as any change to its involvements is refused.
                 await EnsureOwnerWritableAsync(involvement.OwnerType, involvement.OwnerId, cancellationToken);
+                await EnsureNobodyIsHiddenAsync(involvement.OwnerType, involvement.OwnerId, cancellationToken);
                 if (await InvolvementRules.ExistsAsync(_db, MasterIndexTypes.Name, involvement.OwnerType, involvement.OwnerId,
                         target.Id, involvement.RoleId, cancellationToken))
                     throw new DomainException("name.link.duplicate", "The report already lists that name in this role.");
@@ -139,6 +156,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 // it follows the person relink: refused on a voided incident, allowed on an archived
                 // one (a merge moves the owner there too).
                 await EnsureOwnerWritableAsync(property.OwnerType, property.OwnerId, cancellationToken);
+                await EnsureNobodyIsHiddenAsync(property.OwnerType, property.OwnerId, cancellationToken);
                 property.MoveOwnerLink(request.FromNameId, target.Id, null, reason, userId);
                 await InvolvementRules.SaveAsync(_db, cancellationToken);
                 break;
@@ -152,6 +170,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 // A relink corrects which name record the driver or owner is, as for a person on the report: refused on a
                 // voided incident, allowed on an archived one (a merge moves them there too).
                 await EnsureOwnerWritableAsync(vehicleInvolvement.OwnerType, vehicleInvolvement.OwnerId, cancellationToken);
+                await EnsureNobodyIsHiddenAsync(vehicleInvolvement.OwnerType, vehicleInvolvement.OwnerId, cancellationToken);
                 if (request.RecordType == NameLinkRecordTypes.VehicleDriver)
                     vehicleInvolvement.MoveDriverLink(request.FromNameId, target.Id, null, reason, userId);
                 else
@@ -163,6 +182,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 var victimIncident = await _db.Incidents
                     .FirstOrDefaultAsync(i => i.Victims.Any(v => v.Id == request.RecordId), cancellationToken)
                     ?? throw NotFound();
+                await EnsureNobodyIsHiddenAsync(InvolvementOwnerTypes.Incident, victimIncident.Id, cancellationToken);
                 // An organization victim (DE 25 B, F, G, R, O) moves to another organization, and nothing is read from either
                 // (roadmap 1.13, D17); a person victim to another person, whose age, sex, race and ethnicity it takes.
                 var organizationVictim = NibrsCodes.OrganizationVictimTypes.Contains(
@@ -183,6 +203,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 var offenderIncident = await _db.Incidents
                     .FirstOrDefaultAsync(i => i.Offenders.Any(o => o.Id == request.RecordId), cancellationToken)
                     ?? throw NotFound();
+                await EnsureNobodyIsHiddenAsync(InvolvementOwnerTypes.Incident, offenderIncident.Id, cancellationToken);
                 var (offenderFrom, offenderTo) = await NibrsDescriptorsAsync(offenderIncident, request.FromNameId, target, allowInfantCodes: false, cancellationToken);
                 await EnsureNoOtherSegmentIsAsync(target.Id, jurisdictionId,
                     offenderIncident.Offenders.Where(o => o.Id != request.RecordId).Select(o => o.NameId),
@@ -367,6 +388,25 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
         {
             throw NotFound();
         }
+    }
+
+    /// <summary>
+    /// Refuses the move of anything on an incident with a victim whose name is hidden from the user, an arrest's or a citation's incidents
+    /// included, before the names sent are compared with what is recorded: every guess gets this one answer (<see cref="HeldMessage"/>).
+    /// </summary>
+    private async Task EnsureNobodyIsHiddenAsync(string ownerType, Guid ownerId, CancellationToken cancellationToken)
+    {
+        var incidents = (await PrintPseudonyms.IncidentsOfLinksAsync(_db, [(ownerType, ownerId)], cancellationToken))(ownerType, ownerId)
+            .Select(id => (Guid?)id).ToList();
+        EnsureNobodyIsHidden((await ScreenPseudonyms.LoadAsync(_db, _currentUser, incidents, cancellationToken)).For(incidents));
+    }
+
+    private static void EnsureNobodyIsHidden(ScreenSubstitution screen)
+    {
+        if (screen.IsNothing || screen.SeesTrueName)
+            return;
+        // On an arrest or a citation whose incident the user cannot open, it is not said that the incident has a victim to protect (1.27, D26).
+        throw screen.ShowsPseudonym ? new DomainException(HeldCode, HeldMessage) : NotFound();
     }
 
     private static DomainException NotFound() =>
