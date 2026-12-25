@@ -63,7 +63,7 @@ test('record a detention of somebody nobody identified, have it returned, correc
     .getByRole('textbox', { name: 'Legal basis' })
     .fill('Matched the description a caller gave minutes before.');
   await page.getByRole('button', { name: 'Save and submit' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: /^Field contact #\d+$/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^Field contact #\d+ / })).toBeVisible();
   await expect(page.getByText(/^Field contact #\d+ submitted\.$/)).toBeVisible();
   const status = page.getByRole('region', { name: 'Status' });
   await expect(status).toContainText('Awaiting review');
@@ -157,7 +157,7 @@ test('record a stop from the citation written on it: nothing is typed twice, and
 
   // The stop's own page says what is needed; its questions are finished under the lock and it is submitted.
   await section.getByRole('link', { name: /^Motor vehicle stop #\d+$/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: /^Field contact #\d+$/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^Field contact #\d+ / })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Status' })).toContainText('Needed before it is submitted');
   await page.getByRole('button', { name: /^Modify/ }).click();
   await expect(page.getByText(/You are editing/)).toBeVisible();

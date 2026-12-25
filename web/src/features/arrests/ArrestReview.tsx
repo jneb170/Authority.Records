@@ -6,7 +6,7 @@
 // shown as it words it. Submitting waits while the arrest is being edited or someone else holds it, so it never freezes
 // with edits still on screen. Approval governs the arrest report as a record only: booking, criminal-history reporting
 // and taking the person before a magistrate never wait for it.
-import { useRef, useState } from 'react';
+import { useRef, useState, type ToggleEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -102,9 +102,14 @@ export interface ArrestReviewPanelProps {
   held: boolean;
   zone: string;
   clock: string;
+  /**
+   * Somebody has begun something here: a step, whose question is then open and whose outcome is said here, or a list they
+   * opened. Moving the panel would close it, so the screen leaves it where it is (as the incident's ReviewSlot).
+   */
+  onUse?: () => void;
 }
 
-export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPanelProps) {
+export function ArrestReviewPanel({ arrest, held, zone, clock, onUse }: ArrestReviewPanelProps) {
   const queryClient = useQueryClient();
   const user = useCurrentUser();
   const { data: review, error: readError } = useQuery({
@@ -183,7 +188,11 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
     }
   };
 
+  const opened = (e: ToggleEvent<HTMLDetailsElement>) => {
+    if (e.currentTarget.open) onUse?.();
+  };
   const press = (step: ArrestReviewStep) => {
+    onUse?.();
     if (step === 'approve' || step === 'approveNow' || step === 'return')
       setAsking({ step, reviewId: review.pendingReviewId });
     else void run(step, review.pendingReviewId);
@@ -269,7 +278,7 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
         </div>
       )}
       {review.amendments.length > 0 && (
-        <details className={styles.history}>
+        <details className={styles.history} onToggle={opened}>
           <summary>Amendments after approval ({review.amendments.length})</summary>
           <ul className={styles.amendments}>
             {review.amendments.map((a) => (
@@ -285,7 +294,7 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
         </details>
       )}
       {review.history.length > 0 && (
-        <details className={styles.history}>
+        <details className={styles.history} onToggle={opened}>
           <summary>Review history ({review.history.length})</summary>
           <table>
             <thead>

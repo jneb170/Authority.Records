@@ -65,7 +65,7 @@ Under `Modules.Records.Application/`:
 | `Reports/Public/PublicAreas.cs` | | `PublicAreas`, `ReadAsync`, `OfAsync`, `Label` | What a public output gives as a place's area (`PublicAreaLayer`): the ZIP code, or the one layer of that kind that is usable, in force and gone over. By kind and code, never by the name somebody typed. |
 | `Reports/Public/MediaBlotter.cs` | 761-768 | `Masked` (766) | Public place: hundred block, or the area, by `PublicLocationPrecision`. |
 
-Also there: the maps read latitude and longitude, never the text, in `Reports/Queries/GetAnalyticsMapQuery.cs:120-140` and `Reports/Queries/GetAnalyticsHotSpotsQuery.cs:130-152`; fact columns `Reports/Facts/ReportFacts.cs:78-88` (`AreaZip`, `AreaCity`, `HundredBlock`); `Abstractions/Permissions.cs:65-67` (`LocationRead`, `LocationWrite`, `LocationDelete`); `Common/Extensions/AgencyScopeExtensions.cs:143-144` and `:245-249` (`WhereVisibleTo`): deleted ones need the delete permission. Locations are not restrictable. For that file, `RecordAccess` and `AppDbContext`: `Documents/core-files-digest.md`.
+Also there: the maps read latitude and longitude, never the text, in `Reports/Queries/GetAnalyticsMapQuery.cs:120-140` and `Reports/Queries/GetAnalyticsHotSpotsQuery.cs:130-152`; fact columns `Reports/Facts/ReportFacts.cs:78-88` (`AreaZip`, `AreaCity`, `HundredBlock`); `Abstractions/Permissions.cs:65-67` (`LocationRead`, `LocationWrite`, `LocationDelete`); `Common/Extensions/AgencyScopeExtensions.cs:145-146` and `:374-378` (`WhereVisibleTo`): deleted ones need the delete permission. Locations are not restrictable. For that file, `RecordAccess` and `AppDbContext`: `Documents/core-files-digest.md`.
 
 Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 

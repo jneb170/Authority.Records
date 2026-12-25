@@ -76,8 +76,59 @@ vi.mock('./api', async (original) => ({
     queryFn: () => {
       incidentAsked += 1;
       return incidentFound
-        ? Promise.resolve({ id: 'i1', recordNumber: n, ...incidentState, details: { incidentNum: '26-004101' } })
+        ? Promise.resolve({
+            id: 'i1',
+            recordNumber: n,
+            locationId: isLocated ? 'loc1' : null,
+            ...incidentState,
+            details: { incidentNum: '26-004101' },
+          })
         : Promise.reject(new Error('Not found'));
+    },
+  }),
+}));
+// What the header reads of the report (roadmap 4.13), and how often each was asked for.
+let isLocated = false;
+const reportAsked: string[] = [];
+vi.mock('../incidents/people', async (original) => ({
+  ...(await original<typeof import('../incidents/people')>()),
+  incidentPersonsQuery: (id: string) => ({
+    queryKey: ['incidents', 'detail', id, 'persons'],
+    queryFn: () => {
+      reportAsked.push('people');
+      return Promise.resolve({
+        people: [
+          {
+            involvementId: 'inv1',
+            nameId: 'n9',
+            roleValue: 'Victim',
+            nameWithheld: true,
+            pseudonym: null,
+            snapshot: null,
+          },
+        ],
+        arrestees: [],
+      });
+    },
+  }),
+}));
+vi.mock('../incidents/nibrs/api', async (original) => ({
+  ...(await original<typeof import('../incidents/nibrs/api')>()),
+  incidentNibrsQuery: (id: string) => ({
+    queryKey: ['incidents', 'detail', id, 'nibrs'],
+    queryFn: () => {
+      reportAsked.push('nibrs');
+      return Promise.resolve({ victims: [], offenders: [], arrestees: [] });
+    },
+  }),
+}));
+vi.mock('../../api/lookups', async (original) => ({
+  ...(await original<typeof import('../../api/lookups')>()),
+  locationQuery: (id: string) => ({
+    queryKey: ['locations', 'detail', id],
+    queryFn: () => {
+      reportAsked.push('location');
+      return Promise.resolve({ id, streetLine: '100 Main St', city: 'Plano', zip: '75074' });
     },
   }),
 }));
@@ -106,6 +157,8 @@ beforeEach(() => {
   incidentFound = true;
   incidentAsked = 0;
   incidentState = { status: 'Open' };
+  isLocated = false;
+  reportAsked.length = 0;
 });
 
 describe('the case page', () => {
@@ -122,7 +175,7 @@ describe('the case page', () => {
 
     detail = { ...caseDetail(), incidentHidden: true };
     mount();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Case 26-004101' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Case 26-004101 / })).toBeInTheDocument();
     expect(screen.queryByTestId('restrictions')).toBeNull();
   });
 
@@ -151,7 +204,7 @@ describe('the case page', () => {
       { status: 'Active', primaryInvestigatorUserId: 'u1', primaryInvestigatorName: 'Dana Whitfield' },
     );
     const { container } = mount();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Case 26-004101' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Case 26-004101 / })).toBeInTheDocument();
     await screen.findByRole('heading', { name: 'Arrests on the incident' });
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     expect(headings).toEqual([
@@ -170,6 +223,49 @@ describe('the case page', () => {
     expect(within(factors).getByText('Suspect named').closest('li')?.textContent).toMatch(/^Yes/);
     expect(within(factors).getByText('A witness to the offense').closest('li')?.textContent).toMatch(/^No/);
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says who, what, when and where at the top, from the report where the reader may open it', async () => {
+    isLocated = true;
+    permissions = [...reader, 'location.read'];
+    detail = caseDetail({}, { topOffense: 'BURGLARY OF BUILDING' });
+    const { container } = mount();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Case 26-004101 BURGLARY OF BUILDING' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('100 Main St')).toBeInTheDocument();
+    expect(await screen.findByText('Name withheld')).toBeInTheDocument();
+    expect([...reportAsked].sort()).toEqual(['location', 'nibrs', 'people']);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('asks nothing of a deleted report’s people or place', async () => {
+    isLocated = true;
+    permissions = [...reader, 'location.read'];
+    incidentState = { status: 'Open', isDeleted: true };
+    mount();
+    await screen.findByText('Report status: Open');
+    expect(reportAsked).toEqual([]);
+    expect(screen.queryByText('Where')).toBeNull();
+  });
+
+  it('puts a request that waits or was returned above who, what, when and where', async () => {
+    detail = caseDetail({
+      approval: {
+        pending: {
+          kind: 'Close',
+          dispositionLabel: 'Unfounded',
+          requestedAtUtc: '2026-11-26T10:00:00',
+          reason: 'Done',
+        },
+        returned: null,
+        selfApprovalAllowed: false,
+      } as never,
+    });
+    const { container } = mount();
+    const banner = await screen.findByRole('region', { name: 'Waiting for approval' });
+    const cells = container.querySelector('[data-record-summary]') as Element;
+    expect(banner.compareDocumentPosition(cells) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('tells a supervisor who works the case that another supervisor approves it', async () => {
@@ -282,9 +378,12 @@ describe('the case page', () => {
     theFilings = filings({ filings: [] });
     permissions = [...reader, 'case.work', 'case.supervise', 'name.read', 'location.read'];
     mount();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Case 26-004101' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Case 26-004101 / })).toBeInTheDocument();
     await screen.findByRole('heading', { name: 'Prosecutor filing' });
     expect(incidentAsked).toBe(0);
+    // Nor for its people or its place, which the header says are not shown rather than none.
+    expect(reportAsked).toEqual([]);
+    expect(screen.getAllByText('The report is not shown to you')).toHaveLength(2);
     expect(screen.queryByRole('heading', { name: 'Report and supplements' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Incident/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open in the classic view' })).not.toBeInTheDocument();
@@ -446,7 +545,7 @@ describe('the exceptional clearance on the case page', () => {
     for (const status of ['Closed', 'Suspended']) {
       detail = caseDetail({ incidentClearance: clearance }, { status, disposition: 'ClearedExceptionally' });
       const view = mount();
-      await screen.findByRole('heading', { level: 1, name: 'Case 26-004101' });
+      await screen.findByRole('heading', { level: 1, name: /^Case 26-004101 / });
       expect(screen.queryByRole('region', { name: 'Incident still cleared' })).toBeNull();
       view.unmount();
     }
@@ -514,7 +613,7 @@ describe('the exceptional clearance on the case page', () => {
     detail = caseDetail({}, { status: 'Active', primaryInvestigatorUserId: 'u1' });
     const u = userEvent.setup();
     const view = mount();
-    await screen.findByRole('heading', { level: 1, name: 'Case 26-004101' });
+    await screen.findByRole('heading', { level: 1, name: /^Case 26-004101 / });
     // The classic page is removed (classic retirement B17): the header no longer links to it.
     expect(screen.queryByRole('link', { name: /classic view/ })).toBeNull();
     await u.click(screen.getByRole('button', { name: 'Close case' }));

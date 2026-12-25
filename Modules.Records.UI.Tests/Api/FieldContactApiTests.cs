@@ -1,10 +1,14 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.FieldContacts;
+using Shared.Infrastructure.Persistence;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -18,6 +22,16 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
 {
     private const string Contacts = "/api/v1/field-contacts";
 
+    // Days ago, so that no contact is past the agency's retention period (D19) whatever day the tests run on.
+    private static readonly DateOnly Made10DaysAgo = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-10);
+    private static readonly string Day = Made10DaysAgo.ToString("O", CultureInfo.InvariantCulture);
+    private static readonly string DayAfter = Made10DaysAgo.AddDays(1).ToString("O", CultureInfo.InvariantCulture);
+    // Half past ten in the evening where the test agency is, with that day's offset (daylight or standard time), as the API answers it.
+    private static readonly string Made = LocalOf(Made10DaysAgo.ToDateTime(new TimeOnly(22, 30)));
+
+    private static string LocalOf(DateTime local) =>
+        new DateTimeOffset(local, TimeZoneInfo.FindSystemTimeZoneById("America/Chicago").GetUtcOffset(local)).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
+
     private static object Described => new { role = "Contacted", descriptionAtTime = "Tall, green jacket", estimatedAgeLow = 30, estimatedAgeHigh = 40 };
 
     private static async Task<Guid> ReasonAsync(ApiClient client) =>
@@ -26,7 +40,7 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
     private static async Task<object> DetailsAsync(
         ApiClient client, string kind = "Consensual", string? legalBasis = null, string? narrative = null, Guid? place = null, object[]? persons = null) => new
     {
-        kind, reasonId = await ReasonAsync(client), contactedAt = "2026-07-14T22:30:00-05:00", locationId = place ?? await CreateLocationAsync(client),
+        kind, reasonId = await ReasonAsync(client), contactedAt = Made, locationId = place ?? await CreateLocationAsync(client),
         legalBasis, narrative, persons = persons ?? [Described],
     };
 
@@ -110,7 +124,7 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var (reasonId, locationId) = (await ReasonAsync(officer), await CreateLocationAsync(officer));
         object Details(object vehicle) => new
         {
-            kind = "Consensual", reasonId, contactedAt = "2026-07-14T22:30:00-05:00", locationId, persons = new[] { Described }, vehicles = new[] { vehicle },
+            kind = "Consensual", reasonId, contactedAt = Made, locationId, persons = new[] { Described }, vehicles = new[] { vehicle },
         };
         var id = (await CreateAsync(officer, Details(new { plateNumber = "QRS4567", plateStateCode = "TX", description = "Blue van" }))).GetProperty("id").GetGuid();
         async Task<JsonElement> ReadAsync() => await JsonAsync(await officer.GetAsync($"{Contacts}/{id}"));
@@ -140,7 +154,7 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
             Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _), problem.GetRawText());
         }
 
-        const string when = "2026-07-14T22:30:00-05:00";
+        var when = Made;
         await OnAsync("Details", null);
         await OnAsync("Details.Kind", new { reasonId = reason, contactedAt = when, locationId = place, persons = new[] { Described } });
         await OnAsync("Details.ReasonId", new { kind = "Consensual", contactedAt = when, locationId = place, persons = new[] { Described } });
@@ -398,6 +412,9 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
                      await officer.PostAsync(Contacts, new { details }), await officer.PutAsync($"{Contacts}/{id}", new { details }),
                      await officer.PostAsync($"{Contacts}/{id}/submit"), await officer.PostAsync($"{Contacts}/{id}/lock"),
                      await officer.GetAsync($"{Contacts}/{id}/lock"), await officer.DeleteAsync($"{Contacts}/{id}/links/Arrest/{Guid.NewGuid()}"),
+                     await admin.GetAsync($"{Contacts}/retention-queue"), await admin.GetAsync($"{Contacts}/retention-queue/{id}"),
+                     await admin.PostAsync($"{Contacts}/{id}/holds", new { reason = "Appeal", reviewOn = "2030-01-01" }),
+                     await admin.SendAsync(HttpMethod.Delete, $"{Contacts}/{id}/holds/{Guid.NewGuid()}", new { reason = "Dismissed" }),
                  })
         {
             var refused = await Problem.ReadAsync(response, HttpStatusCode.Forbidden);
@@ -441,7 +458,7 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal($"{Contacts}/{id}", response.Headers.Location?.OriginalString);
 
         var contact = await JsonAsync(await officer.GetAsync(response.Headers.Location!.OriginalString));
-        Assert.Equal(("Detention", "Draft", "2026-07-14T22:30:00-05:00"),
+        Assert.Equal(("Detention", "Draft", Made),
             (contact.GetProperty("kind").GetString(), contact.GetProperty("status").GetString(), contact.GetProperty("contactedAt").GetString()));
         Assert.Equal(created.GetProperty("version").GetGuid(), contact.GetProperty("version").GetGuid());
         Assert.True(contact.GetProperty("steps").GetProperty("change").GetProperty("allowed").GetBoolean());
@@ -452,8 +469,8 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await JsonAsync(await officer.PostAsync($"{Contacts}/{id}/submit"));
         await UnlockAsync(officer, id);
 
-        Assert.Equal([id], await IdsAsync(colleague, $"{Contacts}?kind=Detention&kind=Observation&status=Submitted&awaitingReview=true&reportingOfficerUserId={account.UserId}&from=2026-07-14&to=2026-07-14"));
-        Assert.Empty(await IdsAsync(colleague, $"{Contacts}?from=2026-07-15"));
+        Assert.Equal([id], await IdsAsync(colleague, $"{Contacts}?kind=Detention&kind=Observation&status=Submitted&awaitingReview=true&reportingOfficerUserId={account.UserId}&from={Day}&to={Day}"));
+        Assert.Empty(await IdsAsync(colleague, $"{Contacts}?from={DayAfter}"));
         Assert.Equal([id], await IdsAsync(supervisor, $"{Contacts}/review-queue?pageSize=10"));
         Assert.Equal([id], await IdsAsync(officer, $"/api/v1/citations/{citation}/field-contacts"));
         await Problem.ReadAsync(await officer.GetAsync($"{Contacts}/review-queue"), HttpStatusCode.Forbidden);
@@ -512,7 +529,7 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var vehicle = await VehicleApiTests.CreateVehicleAsync(officer, VehicleApiTests.NewVin(), plate);
         var id = (await CreateAsync(officer, new
         {
-            kind = "Consensual", reasonId = await ReasonAsync(officer), contactedAt = "2026-07-14T22:30:00-05:00", locationId = place,
+            kind = "Consensual", reasonId = await ReasonAsync(officer), contactedAt = Made, locationId = place,
             persons = new object[] { new { role = "Contacted", nameId = person }, Described },
             vehicles = new object[] { new { vehicleId = vehicle, plateNumber = plate, plateStateCode = "TX" } },
         })).GetProperty("id").GetGuid();
@@ -524,10 +541,10 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
                      new { name = $"contactkept{tag}, jor" }, new { nameId = person }, new { nameId = person, dateOfBirth = "1990-05-20" },
                      new { platePattern = plate.ToLowerInvariant(), plateStateCode = "TX" }, new { vehicleId = vehicle }, new { locationId = place },
                      new { addressContains = $"120 contactway{tag}" },
-                     new { name = $"contactkept{tag}", vehicleId = vehicle, locationId = place, from = "2026-07-14", to = "2026-07-14", purpose = "Burglary follow-up", pageSize = 5 },
+                     new { name = $"contactkept{tag}", vehicleId = vehicle, locationId = place, from = Day, to = Day, purpose = "Burglary follow-up", pageSize = 5 },
                  })
             Assert.True((await SearchAsync(body)).SequenceEqual([id]), body.ToString());
-        Assert.Empty(await SearchAsync(new { nameId = person, from = "2026-07-15" }));
+        Assert.Empty(await SearchAsync(new { nameId = person, from = DayAfter }));
         Assert.Empty(await SearchAsync(new { nameId = person, platePattern = "ZZZ9999" }));
 
         // A name says too whether one was withheld; the other two are pages.
@@ -577,6 +594,64 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(1, await host.AuditRowsContainingAsync(purpose));
         Assert.Equal(0, await host.AuditRowsContainingAsync(plate));
         Assert.Equal(2, (await host.AuditRowsForAsync(account.UserId)).Count(r => r.RequestName == "SearchFieldContactsQuery"));
+    }
+
+    // ---- Retention and holds (PR 6a) ----
+
+    [Fact]
+    public async Task A_contact_past_its_period_is_opened_from_the_retention_queue_and_a_hold_puts_it_back()
+    {
+        var agency = Guid.NewGuid();
+        var (officer, _, _, supervisor) = await AgencyAsync(agency);
+        var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var id = (await CreateAsync(officer)).GetProperty("id").GetGuid();
+        var recent = (await CreateAsync(officer)).GetProperty("id").GetGuid();
+        // Four years old, which nobody could enter: past the default period of 36 months.
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var made = DateTime.UtcNow.Date.AddYears(-4);
+            await db.FieldContacts.IgnoreQueryFilters().Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.ContactedAtUtc, made));
+            await db.FieldContactReadModels.Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.ContactedAtUtc, made));
+        }
+
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await officer.GetAsync($"{Contacts}/{id}"), HttpStatusCode.NotFound)));
+        Assert.Equal([recent], await IdsAsync(officer, Contacts));
+        foreach (var refused in new[] { officer, supervisor })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await refused.GetAsync($"{Contacts}/retention-queue")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await refused.GetAsync($"{Contacts}/retention-queue/{id}")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await refused.PostAsync($"{Contacts}/{id}/holds", new { reason = "Appeal", reviewOn = "2030-01-01" })).StatusCode);
+        }
+
+        var queue = await JsonAsync(await records.GetAsync($"{Contacts}/retention-queue"));
+        var row = Assert.Single(queue.GetProperty("contacts").GetProperty("items").EnumerateArray());
+        Assert.Equal((id, 0), (row.GetProperty("contact").GetProperty("id").GetGuid(), queue.GetProperty("restrictedCount").GetInt32()));
+        var opened = await JsonAsync(await records.GetAsync($"{Contacts}/retention-queue/{id}"));
+        Assert.True(opened.GetProperty("retention").GetProperty("isExpired").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await records.GetAsync($"{Contacts}/retention-queue/{recent}")).StatusCode);
+
+        // What a hold needs, each said where the form can show it.
+        var invalid = await Problem.ReadAsync(await records.PostAsync($"{Contacts}/{id}/holds", new { }), HttpStatusCode.BadRequest);
+        Assert.Equal(["Reason", "ReviewOn"], invalid.GetProperty("errors").EnumerateObject().Select(e => e.Name).Order(StringComparer.Ordinal));
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        Assert.Equal("field-contact.hold", Problem.Code(await Problem.ReadAsync(
+            await records.PostAsync($"{Contacts}/{id}/holds", new { reason = "Appeal", reviewOn = today.AddDays(400) }), HttpStatusCode.UnprocessableEntity)));
+
+        var saved = await JsonAsync(await records.PostAsync($"{Contacts}/{id}/holds", new { reason = "Named in an open appeal", reviewOn = today.AddDays(90) }));
+        Assert.False(saved.GetProperty("isExpired").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await officer.GetAsync($"{Contacts}/{id}"))).GetProperty("retention").ValueKind);
+        var held = Assert.Single((await JsonAsync(await records.GetAsync($"{Contacts}/retention-queue?view=Held"))).GetProperty("contacts").GetProperty("items").EnumerateArray());
+        Assert.Equal("Named in an open appeal", held.GetProperty("hold").GetProperty("reason").GetString());
+        Assert.False((await JsonAsync(await records.GetAsync($"{Contacts}/retention-queue/{id}"))).GetProperty("retention").GetProperty("isExpired").GetBoolean());
+
+        var hold = $"{Contacts}/{id}/holds/{saved.GetProperty("holdId").GetGuid()}";
+        Assert.Equal(HttpStatusCode.BadRequest, (await records.DeleteAsync(hold)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await records.SendAsync(HttpMethod.Delete, $"{Contacts}/{id}/holds/{Guid.NewGuid()}", new { reason = "Dismissed" })).StatusCode);
+        Assert.True((await JsonAsync(await records.SendAsync(HttpMethod.Delete, hold, new { reason = "Dismissed" }))).GetProperty("isExpired").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"{Contacts}/{id}")).StatusCode);
+        Assert.Equal("field-contact.hold", Problem.Code(await Problem.ReadAsync(
+            await records.SendAsync(HttpMethod.Delete, hold, new { reason = "Again" }), HttpStatusCode.UnprocessableEntity)));
     }
 
     [Fact]

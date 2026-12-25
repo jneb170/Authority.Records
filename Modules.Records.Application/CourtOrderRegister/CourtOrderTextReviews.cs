@@ -420,6 +420,8 @@ public sealed class CourtOrderTextReading(
         ["NameScarsMarksTattoos"] = [Permissions.NameRead],
         ["PropertyInvolvements"] = [Permissions.PropertyRead],
         ["FieldContactVehicles"] = [Permissions.VehicleRead],
+        // Why a contact was kept is for who manages the contacts' retention, as in the contact's view (roadmap 1.17, D19).
+        ["FieldContactHolds"] = [Permissions.FieldContactManage],
         ["VehicleInvolvements"] = [Permissions.VehicleRead],
         // Evidence: a text of an item is for whoever sees the item too.
         ["EvidenceCustodyEvents"] = [Permissions.EvidenceRead],

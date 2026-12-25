@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.FieldContacts;
 
 namespace Modules.Records.Application.Common;
 
@@ -19,7 +20,8 @@ internal sealed class CurrentRecordAccess(IServiceProvider services) : IRecordAc
             var agencyId = AgencyId();
             var userId = UserId();
             return RecordAccess.For(agencyId, userId, user.HasPermission, () => CoveringUnits(agencyId, userId),
-                user.ScopeOf, () => UnitsForScopes(agencyId, userId), () => NondisclosureByPermissionOnly(agencyId));
+                user.ScopeOf, () => UnitsForScopes(agencyId, userId), () => NondisclosureByPermissionOnly(agencyId),
+                () => FieldContactCutoffs(agencyId));
         }
     }
 
@@ -29,6 +31,13 @@ internal sealed class CurrentRecordAccess(IServiceProvider services) : IRecordAc
     private bool NondisclosureByPermissionOnly(Guid agencyId)
         => agencyId == Guid.Empty || services.GetService<IUserOrganization>() is not { } organization
            || organization.NondisclosureByPermissionOnly(agencyId);
+
+    // When the agency's field contacts pass their retention period (roadmap 1.17, D19), asked only when contacts are read. Unknown
+    // without an agency or the service, which reads only what is held.
+    private FieldContactCutoffs FieldContactCutoffs(Guid agencyId)
+        => agencyId == Guid.Empty || services.GetService<IUserOrganization>() is not { } organization
+            ? Domain.FieldContacts.FieldContactCutoffs.Unknown
+            : organization.FieldContactCutoffs(agencyId);
 
     // What unit and division scope cover for the user (roadmap 1.3, PR 5): asked only when they read something, or hold a
     // restricted-access permission, at one of them. Unknown (no unit covered) without a user, an agency or the service,

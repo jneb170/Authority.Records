@@ -59,6 +59,11 @@ public sealed class GetLockTakeoverNoticeHandler(
             .Select(a => new { a.UserId, a.UserDisplayName, a.OccurredOnUtc, a.Payload, a.RecordType })
             .ToListAsync(cancellationToken);
 
+        // Nor of a field contact that is gone from everybody's screens, past its retention period (roadmap 1.17, D17) or deleted.
+        if (takeovers.Any(t => t.RecordType == RestrictableRecordTypes.FieldContact)
+            && !await db.FieldContacts.AsNoTracking().WhereVisibleTo(access).AnyAsync(c => c.Id == request.RecordId, cancellationToken))
+            return null;
+
         foreach (var takeover in takeovers)
         {
             if (takeover.UserId is not { } takenBy

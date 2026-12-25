@@ -3,16 +3,17 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 0;
-  /* The rules between the cells: the grid's own colour, seen through the gaps. */
   gap: var(--border-width);
   border-top: var(--border-width) solid var(--color-border);
-  background: var(--color-border);
+  /* The rules between the cells are each cell's own, cut off at the edge. A record that says fewer than four things
+     leaves an empty place, not a grey one. */
+  overflow: hidden;
 }
 
 .cell {
   min-width: 0;
   padding: var(--space-3) var(--space-4);
-  background: var(--color-surface);
+  box-shadow: 0 0 0 var(--border-width) var(--color-border);
   overflow-wrap: anywhere;
 }
 
@@ -44,6 +45,51 @@
 .note {
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+}
+
+.warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-left: calc(var(--border-width) * 3) solid var(--color-warning);
+  font-size: var(--font-size-200);
+  background: var(--color-warning-subtle);
+}
+
+.warning svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.15em;
+  color: var(--color-warning);
+}
+
+.cell .warning {
+  margin-top: var(--space-1);
+}
+
+.past {
+  border-left-color: var(--color-danger);
+  background: var(--color-danger-subtle);
+}
+
+.past svg {
+  color: var(--color-danger);
+}
+
+/* Beside the lines, and out of the way of the ones under it. */
+.cell .image {
+  float: right;
+  margin-left: var(--space-2);
+}
+
+.image img {
+  display: block;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: var(--radius-md);
+  object-fit: cover;
 }
 
 @media (max-width: 64rem) {

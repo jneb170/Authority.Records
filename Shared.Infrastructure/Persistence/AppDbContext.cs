@@ -17,6 +17,7 @@ using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
+using Modules.Records.Domain.FieldContacts;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
@@ -120,6 +121,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
     public DbSet<Warrant> Warrants => Set<Warrant>();
     public DbSet<FieldContact> FieldContacts => Set<FieldContact>();
+    public DbSet<FieldContactHold> FieldContactHolds => Set<FieldContactHold>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
@@ -554,7 +556,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public RecordAccess Access => (_recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId()))
         .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>(), Set<RecordAccessListEntry>(), Set<JuvenileOnlyNameRecord>(),
             new RecordUnitSources(Set<IncidentReadModel>(), Set<ArrestReadModel>(), Set<CitationReadModel>(),
-                Set<FieldContactReadModel>()));
+                Set<FieldContactReadModel>()),
+            new FieldContactKeepingSources(Set<FieldContactHold>(), Set<FieldContactLiveLink>()));
 
     // ---- The Visibility filter's inputs (roadmap 1.3, D18, D19), read by EF Core on each query ----
     //
@@ -662,6 +665,25 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public List<Guid> NameVisibilityUnitIds => NameVisibilityOff ? NoUnits : [.. VisibilityAccess().CoveringUnitIds];
 
     private static readonly List<string> NoTypes = [];
+
+    // Which of the agency's field contacts are expired (roadmap 1.17, D19), so that they open no name: the cut-offs of WhereNotExpired.
+
+    /// <summary>False in system mode, and where nobody in particular reads: no contact is then past its period.</summary>
+    public bool NameVisibilityContactsExpire => ContactCutoffs != FieldContactCutoffs.Never;
+
+    /// <summary>A contact made from this instant on is within the period every contact has.</summary>
+    public DateTime NameVisibilityContactsFrom => ContactCutoffs.BeforeUtc;
+
+    /// <summary>The same for a juvenile's contact.</summary>
+    public DateTime NameVisibilityJuvenileContactsFrom => ContactCutoffs.JuvenileBeforeUtc;
+
+    /// <summary>Today on the agency's calendar, by which a hold stands or is over.</summary>
+    public DateOnly NameVisibilityToday => ContactCutoffs.Today;
+
+    /// <summary>The user is shown expired contacts, in the retention queue (<see cref="RecordAccess.ManagesFieldContactRetention"/>), and so who is on them.</summary>
+    public bool NameVisibilityExpiredContacts => !NameVisibilityOff && VisibilityAccess().ManagesFieldContactRetention;
+
+    private FieldContactCutoffs ContactCutoffs => NameVisibilityOff ? FieldContactCutoffs.Never : VisibilityAccess().FieldContactCutoffs;
 
     /// <summary>
     /// The current user's access, or, when it cannot be read (no user in scope, outside system mode), one that qualifies
@@ -1691,6 +1713,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<NibrsSubmissionResult>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // A field contact's holds (roadmap 1.17, D19): rows of their own beside the contact and not AggregateRoots, the same.
+        modelBuilder.Entity<FieldContactHold>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, h => h.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<FieldContactHold>()
+            .HasQueryFilter(QueryFilterNames.Agency, h => !IsAgencyScoped || h.AgencyId == CurrentAgencyId);
 
         // An outside system's key (roadmap 1G.0, D28): part of its connection and not an AggregateRoot, so the same by hand.
         modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceKey>()
