@@ -319,6 +319,24 @@ public sealed class Location : LockableAggregateRoot<Location>, IMultiTenant
         });
     }
 
+    /// <summary>
+    /// Records that this person confirms the location is right as it is recorded (D8): the act that nothing else does, a geocoder's rooftop
+    /// match included. It holds until where the location is changes (<see cref="MovesTo"/>). A verified location can be verified again, which
+    /// says who confirmed it last and when.
+    /// </summary>
+    /// <param name="context">Who verifies it.</param>
+    /// <param name="expectedVersion">The version it was read at: what was changed since is not what this person confirmed.</param>
+    public void Verify(IModificationContext context, Guid? expectedVersion = null)
+    {
+        EnsureCanModify(context);
+        EnsureVersion(expectedVersion, "location");
+
+        VerificationStatus = LocationVerificationStatuses.Verified;
+        VerifiedAtUtc      = DateTime.UtcNow;
+        VerifiedByUserId   = context.UserId;
+        AddDomainEvent(new LocationVerifiedDomainEvent(Id, context.UserId));
+    }
+
     /// <summary>The names with this one before them. A blank one takes the first away, so that the next becomes it.</summary>
     public static IReadOnlyList<string> WithFirstName(string? first, IEnumerable<string> others) =>
         [.. (string.IsNullOrWhiteSpace(first) ? others : others.Prepend(first.Trim())).Distinct(StringComparer.OrdinalIgnoreCase)];

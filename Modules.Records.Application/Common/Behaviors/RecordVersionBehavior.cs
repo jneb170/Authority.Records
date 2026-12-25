@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Locations.Queries.GetLocationReviewQueue;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common.Primitives;
 
@@ -39,6 +40,7 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
         typeof(CitationDto), typeof(IReadOnlyList<CitationDto>), typeof(PagedResult<CitationDto>),
         typeof(NameDto), typeof(IReadOnlyList<NameDto>), typeof(PagedResult<NameDto>),
         typeof(LocationDto), typeof(IReadOnlyList<LocationDto>), typeof(PagedResult<LocationDto>),
+        typeof(PagedResult<LocationReviewQueueItemDto>),
         typeof(NarrativeDto), typeof(IReadOnlyList<NarrativeDto>),
         typeof(PropertyItemDto),
         typeof(VehicleDto), typeof(IReadOnlyList<VehicleDto>),
@@ -88,6 +90,12 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
             LocationDto one => (await StampAsync(db.Locations, [one], l => l.Id, l => l.Version, (l, v) => l with { Version = v }, cancellationToken, VersionShown))[0],
             IReadOnlyList<LocationDto> many => await StampAsync(db.Locations, many, l => l.Id, l => l.Version, (l, v) => l with { Version = v }, cancellationToken, VersionShown),
             PagedResult<LocationDto> page => page with { Items = await StampAsync(db.Locations, page.Items, l => l.Id, l => l.Version, (l, v) => l with { Version = v }, cancellationToken, VersionShown) },
+
+            PagedResult<LocationReviewQueueItemDto> queue => queue with
+            {
+                Items = await StampAsync(db.Locations, queue.Items, i => i.Location.Id, i => i.Location.Version,
+                    (i, v) => i with { Location = i.Location with { Version = v } }, cancellationToken, (i, v) => VersionShown(i.Location, v)),
+            },
 
             PropertyItemDto one => (await StampAsync(db.PropertyItems, [one], p => p.Id, p => p.Version, (p, v) => p with { Version = v }, cancellationToken))[0],
 

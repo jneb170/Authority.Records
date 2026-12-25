@@ -28,7 +28,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - citations
 - cases
 - names
-- locations (1.12 PR 5b: `/locations/{id}/areas`, by the caller's agency's own layers; PR 6b: `areaLayerId` with `areaCode` in the search's body)
+- locations (1.12 PR 5b: `/locations/{id}/areas`, by the caller's agency's own layers; PR 6b: `areaLayerId` with `areaCode` in the search's body; PR 7a: `/locations/{id}/premise-notes`; PR 7b: `/locations/{id}/verify`, `POST /locations/review-queue`)
 - the geofile (1.12 PR 5a: `/area-layers`, a layer's `/versions` with the multipart import, a version's `/areas`, its `/activate` and its delete while a draft; PR 6a: `/area-layers/{id}/rederive`, 202, and `areas` on a report's view; 422 `area.import-refused` with `problems`, 422 `area.import-demo`, 409 `area.version-not-draft`, `area.version-date-taken`)
 - property
 - vehicles (1.9 PR 5: `/vehicles` with its plates, people, statuses, lock and searches, `/incidents/{id}/vehicles`)

@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.Locations.Queries.GetLocationReviewQueue;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
@@ -47,6 +48,8 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
         // The paged list queries (issue #130): only the rows on the page are checked.
         typeof(PagedResult<IncidentDto>), typeof(PagedResult<ArrestDto>), typeof(PagedResult<CitationDto>),
         typeof(PagedResult<NameDto>), typeof(PagedResult<LocationDto>), typeof(PagedResult<NarrativeDto>),
+        // The locations to review (roadmap 1.12), each with why.
+        typeof(PagedResult<LocationReviewQueueItemDto>),
         // The property index's list and serial search (roadmap 1.10).
         typeof(PagedResult<PropertyItemListItemDto>),
         // The vehicle index's list (roadmap 1.9).
@@ -138,6 +141,12 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
 
     public async Task<PagedResult<LocationDto>> ApplyAsync(PagedResult<LocationDto> page, CancellationToken ct) =>
         page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<LocationReviewQueueItemDto>> ApplyAsync(PagedResult<LocationReviewQueueItemDto> page, CancellationToken ct)
+    {
+        var locations = await ApplyAsync(page.Items.Select(i => i.Location).ToList(), ct);
+        return page with { Items = page.Items.Zip(locations, (item, location) => item with { Location = location }).ToList() };
+    }
 
     public async Task<PagedResult<NarrativeDto>> ApplyAsync(PagedResult<NarrativeDto> page, CancellationToken ct) =>
         page with { Items = await ApplyAsync(page.Items, ct) };
