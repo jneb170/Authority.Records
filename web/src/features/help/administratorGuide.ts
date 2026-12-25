@@ -60,6 +60,7 @@ export const administratorGuide: Guide = {
       notes: [
         'A permission marked **Always kept** cannot be removed, so someone can always manage users and roles.',
         'You can give a role only permissions you hold yourself.',
+        '**New role** makes a role of your agency’s own, empty or as a copy (**Starts with**). It cannot be given to anyone yet.',
         'Some permissions open restricted records. Read each one before you tick it, and give it only to people whose work needs it.',
       ],
     },
@@ -128,6 +129,18 @@ export const administratorGuide: Guide = {
         'Who a template is **For** cannot be changed later.',
         'Your own templates are on **My settings**, under **Narrative templates**. They are offered to you alone.',
       ],
+    },
+    {
+      id: 'added-fields',
+      title: 'Add your own fields to incident reports',
+      intro:
+        'For now the menu shows Added fields only on the demo. Officers cannot fill these in yet, and no report shows or prints them. For now you can set them up and try them.',
+      steps: [
+        'Choose **Added fields**. Use a field the report already has when there is one.',
+        'Choose **Add a field**. Enter a **Name**, answer **What kind of answer?** and **Who is it about?**, then choose **Save, switched off**.',
+        'Choose **Preview and switch on** beside the field, try an answer, then choose **Switch on**.',
+      ],
+      notes: ['Never put a person’s name in a field’s name or its line of help.'],
     },
     {
       id: 'switch-modules',
