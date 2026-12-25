@@ -102,7 +102,9 @@ test('a signed-out visit to the site root signs in and lands on the React home',
   noErrors();
 });
 
-test('an administration page the host serves shows the same menu, whose links open the React screens', async ({ page }) => {
+test('an administration page the host serves shows the same menu, whose links open the React screens', async ({
+  page,
+}) => {
   // The administration pages are the last classic pages (the arrest page, the last record page, went in B11b). They draw
   // the app's own menu (Shared/menu.json): the same entries in the same order, with the page's own in view. Clicked once the circuit
   // is live (the filter card folds), as a user would.
@@ -427,7 +429,10 @@ test('the classic location, case and name addresses land on their React screens,
   await page.goto(`/names/${name.recordNumber}?autoModify=true`);
   await expect(page).toHaveURL(new RegExp(`/app/names/${name.name.id}$`));
   await expect(
-    page.getByRole('heading', { level: 1, name: new RegExp(`^${name.name.lastOrBusinessName}`) }),
+    page.getByRole('heading', {
+      level: 1,
+      name: new RegExp(`^(Person|Organization) No\\. \\d+ ${name.name.lastOrBusinessName}`),
+    }),
   ).toBeVisible();
   // Read, not editing: Modify is offered.
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();

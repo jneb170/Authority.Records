@@ -189,13 +189,18 @@ test('a finished report says who, what, when and where on the first screen of a 
 });
 
 // The other records with the header: the first of each list, whichever the seeded demo has.
-for (const [record, list] of [
-  ['arrest', 'arrests'],
-  ['citation', 'citations'],
-  ['field contact', 'field-contacts'],
-  ['case', 'cases'],
+// Vehicles and property leave out what their pages do not know (where, and who when no agency reports an item stolen).
+const all = ['Who', 'What', 'When', 'Where'];
+for (const [record, list, says] of [
+  ['arrest', 'arrests', all],
+  ['citation', 'citations', all],
+  ['field contact', 'field-contacts', all],
+  ['case', 'cases', all],
+  ['name', 'names', all],
+  ['vehicle', 'vehicles', ['Who', 'What', 'When']],
+  ['property item', 'property', ['What', 'When']],
 ] as const)
-  test(`a ${record} says who, what, when and where on the first screen of a laptop (roadmap 4.13)`, async ({
+  test(`a ${record} says ${says.join(', ').toLowerCase()} on the first screen of a laptop (roadmap 4.13)`, async ({
     page,
     viewport,
   }) => {
@@ -209,7 +214,7 @@ for (const [record, list] of [
     expect(id).toBeTruthy();
     await page.goto(`/app/${list}/${id}`);
     const cells = page.locator('[data-record-summary]');
-    await expect(cells.getByRole('term')).toHaveText(['Who', 'What', 'When', 'Where']);
+    await expect(cells.getByRole('term')).toHaveText([...says]);
     await expect(cells.locator('[aria-busy]')).toHaveCount(0);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     const box = await cells.boundingBox();
