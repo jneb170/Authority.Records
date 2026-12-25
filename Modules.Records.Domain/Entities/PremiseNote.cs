@@ -58,7 +58,7 @@ public sealed class PremiseNote : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
 
     public bool IsRemoved => RemovedAtUtc.HasValue;
 
-    /// <summary>The report it was learned from. None where the writer named none, and where a court order has taken the report.</summary>
+    /// <summary>The report it was learned from. None where it was learned otherwise, and where a court order has taken the report.</summary>
     public SourceReport? Source =>
         SourceOwnerType is not null && SourceOwnerId is { } id ? new SourceReport(SourceOwnerType, id) : null;
 
@@ -93,6 +93,8 @@ public sealed class PremiseNote : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
             ?? throw new DomainException("premise-note.source", "Say where the note was learned.");
         if (source is not null && SourceType != PremiseNoteSources.Report)
             throw new DomainException("premise-note.source", "Only a note learned from a report names one.");
+        if (source is null && SourceType == PremiseNoteSources.Report)
+            throw new DomainException("premise-note.source", "Name the report the note was learned from.");
         SourceOwnerType = source?.OwnerType;
         SourceOwnerId = source?.OwnerId;
         ReviewOn = reviewOn;

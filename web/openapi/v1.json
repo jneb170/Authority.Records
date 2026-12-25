@@ -80841,7 +80841,7 @@
         ]
       },
       "post": {
-        "description": "Needs location.write. A note is about the place: name no person and no report in its remarks. categoryCode is the value of an active item of your agency's PremiseHazard picklist; sourceType is Report, Officer, Owner or Other, and only Report takes the report's type (Incident, Arrest or Citation) and id. Its review is due your agency's PremiseNoteReviewMonths from today.",
+        "description": "Needs location.write. A note is about the place: name no person and no report in its remarks. categoryCode is the value of an active item of your agency's PremiseHazard picklist; sourceType is Report, Officer, Owner or Other; Report, and no other, needs the report's type (Incident, Arrest or Citation) and id. Its review is due your agency's PremiseNoteReviewMonths from today.",
         "parameters": [
           {
             "in": "path",

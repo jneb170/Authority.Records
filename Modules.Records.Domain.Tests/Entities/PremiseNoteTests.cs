@@ -45,7 +45,8 @@ public sealed class PremiseNoteTests
         // An officer's own knowledge is not a report's.
         Assert.Equal("premise-note.source", CodeOf(() => Note(source: PremiseNoteSources.Officer, report: Incident)));
         Assert.Null(Note(remarks: "  ").Remarks);
-        Assert.Null(Note(source: PremiseNoteSources.Report).Source);
+        // One from a report that names none is one whose report a court order removed.
+        Assert.Equal("premise-note.source", CodeOf(() => Note(source: PremiseNoteSources.Report)));
     }
 
     [Fact]

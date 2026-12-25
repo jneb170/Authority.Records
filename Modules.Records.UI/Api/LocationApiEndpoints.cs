@@ -152,8 +152,8 @@ public static class LocationApiEndpoints
         locations.MapPost("/{id:guid}/premise-notes", WritePremiseNoteAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
             .WithSummary("Write a hazard note on the location for your agency (a dog, a gate code); 201 with the note's id")
             .WithDescription("Needs location.write. A note is about the place: name no person and no report in its remarks. categoryCode is the value of an active "
-                + "item of your agency's PremiseHazard picklist; sourceType is Report, Officer, Owner or Other, and only Report takes the report's type "
-                + "(Incident, Arrest or Citation) and id. Its review is due your agency's PremiseNoteReviewMonths from today.");
+                + "item of your agency's PremiseHazard picklist; sourceType is Report, Officer, Owner or Other; Report, and no other, needs the report's "
+                + "type (Incident, Arrest or Citation) and id. Its review is due your agency's PremiseNoteReviewMonths from today.");
         locations.MapPut("/{id:guid}/premise-notes/{noteId:guid}", ChangePremiseNoteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Review your agency's hazard note, or change it")
             .WithDescription("Needs location.write. Sent back as it was shown, the note is reviewed; a change reviews it too. Either way the next review is due "

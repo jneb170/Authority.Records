@@ -1009,7 +1009,7 @@ public static class SettingsCatalog
             Title = "Hazard notes other agencies see",
             Description = "Whether the other agencies in the jurisdiction see this agency's hazard notes on the places they share: the kind of hazard, " +
                           "the remarks, the review day and this agency's name, and never who wrote the note or the report it was learned from. One learned from " +
-                          "a report that is sealed, or that the note does not name, is kept back. Off by default: a note can hold a gate code, or what one " +
+                          "a report that a court sealed or removed is kept back. Off by default: a note can hold a gate code, or what one " +
                           "agency thinks of a household.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((AttachmentSettingValues.On, "On: the other agencies see them"), (AttachmentSettingValues.Off, "Off: this agency alone")),

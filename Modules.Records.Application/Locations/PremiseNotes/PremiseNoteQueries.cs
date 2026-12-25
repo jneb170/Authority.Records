@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Locations.PremiseNotes;
 /// <summary>
 /// The hazard notes on a place as the caller sees them (roadmap 1.12, D17): their own agency's, and those other agencies in the jurisdiction
 /// share. Null when the location is not there. A protected person's name in one is hidden as in the location's own comments. One learned from a report
-/// whose seal is closed to the caller is not among them (roadmap 1.20; 3.3 D25); one from a report closed to them for another reason is, without the
+/// that a court sealed or removed is among them for a custodian of records alone (<see cref="PremiseNoteSeals"/>); one from a report closed to them for another reason is, without the
 /// report: officers need the warning.
 /// </summary>
 /// <param name="IncludePast">The agency's notes that went out of view as well, for whoever may review or remove them: those nobody reviewed, and those removed.</param>
@@ -63,7 +63,7 @@ public sealed class GetPremiseNotesHandler : IRequestHandler<GetPremiseNotesQuer
         // The agency filter keeps these to the caller's agency.
         var notes = await _db.PremiseNotes.AsNoTracking()
             .Where(n => n.LocationId == location.Id && (request.IncludePast || (n.RemovedAtUtc == null && n.ReviewOn > lastLapsed)))
-            .WhereSourceNotSealedTo(_db)
+            .WhereReportNotClosedTo(_db)
             .ToListAsync(cancellationToken);
         var shared = await SharedPremiseNotes.WithAsync(_db, _directory, location.Id, agencyId, cancellationToken);
 

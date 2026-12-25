@@ -134,7 +134,7 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_note_learned_from_a_report_that_a_court_sealed_is_the_custodians_alone()
+    public async Task A_note_learned_from_a_report_that_a_court_sealed_or_removed_is_the_custodians_alone()
     {
         var place = await PlaceAsync();
         var incident = await CreateIncidentAsync();
@@ -163,14 +163,18 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         ActWith(null);
         Assert.Single((await ReadAsync(place)).Shared);
 
-        // A court order that removes the report empties the source: the note stays with its agency, and is not shared again for having lost it.
+        // A court order that removes the report empties the source: the note does not come back for having lost it, to another agency or to officers.
         await using (var db = CreateDb())
             await db.PremiseNotes.IgnoreQueryFilters().ExecuteUpdateAsync(n => n
                 .SetProperty(x => x.SourceOwnerType, (string?)null).SetProperty(x => x.SourceOwnerId, (Guid?)null));
         Assert.Empty((await ReadAsync(place)).Shared);
         ActAs(Guid.NewGuid(), AgencyA);
-        ActWith(null);
-        Assert.Equal((PremiseNoteSources.Report, "Large dog"), Assert.Single((await ReadAsync(place)).Notes.Select(n => (n.SourceType, n.Remarks))));
+        ActWith(Permissions.All.Except([Permissions.RestrictedSealed]).ToHashSet());
+        Assert.Empty((await ReadAsync(place, past: true)).Notes);
+        ActWith(Permissions.All.ToHashSet());
+        var left = Assert.Single((await ReadAsync(place)).Notes);
+        Assert.Equal((PremiseNoteSources.Report, null, "Large dog"), (left.SourceType, left.SourceOwnerId, left.Remarks));
+        await RemoveAsync(place, left, "Written again about the place");
     }
 
     [Fact]
@@ -212,6 +216,7 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         // Only a note from a report names one, and one of a report is of one report.
         await Assert.ThrowsAsync<ValidationException>(() => Send(new WritePremiseNoteCommand(place, "Dog", null, PremiseNoteSources.Officer, InvolvementOwnerTypes.Incident, incident)));
         await Assert.ThrowsAsync<ValidationException>(() => Send(new WritePremiseNoteCommand(place, "Dog", null, PremiseNoteSources.Report, InvolvementOwnerTypes.Incident)));
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new WritePremiseNoteCommand(place, "Dog", null, PremiseNoteSources.Report)));
     }
 
     [Fact]
@@ -376,6 +381,23 @@ public sealed class PremiseNoteFlowTests : MasterIndexHarness
         ActWith(NonHolder);
         await RemoveAsync(place, (await ReadAsync(place)).Notes.Single(), "No dog now");
         Assert.Empty((await ReadAsync(place)).Notes);
+    }
+
+    [Fact]
+    public async Task A_protected_name_in_a_note_that_another_agency_shares_is_hidden_from_who_may_not_see_it()
+    {
+        // The victim is the reading agency's to protect, and it has no note of its own on the place.
+        var (place, _) = await ProtectedHomeAsync();
+        ActAs(UserB, AgencyB);
+        await KindsAsync(AgencyB, ("Dog", "Dog"));
+        await SetAsync(AgencyB, ConfigurationKeys.PremiseNotesSharedInJurisdiction, AttachmentSettingValues.On);
+        await WriteAsync(place, "Dog", "Ask Alma Quellinger to hold the dog");
+
+        ActAs(UserA, AgencyA);
+        ActWith(NonHolder);
+        Assert.Equal("Ask [Withheld] to hold the dog", Assert.Single((await ReadAsync(place)).Shared).Remarks);
+        ActWith(Holder);
+        Assert.Equal("Ask Alma Quellinger to hold the dog", Assert.Single((await ReadAsync(place)).Shared).Remarks);
     }
 
     [Theory]

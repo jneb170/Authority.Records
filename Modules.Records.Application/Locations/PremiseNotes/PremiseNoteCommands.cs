@@ -20,7 +20,7 @@ namespace Modules.Records.Application.Locations.PremiseNotes;
 /// owned by the agency, so it needs no lock on the shared location. Returns the note's id.
 /// </summary>
 /// <param name="CategoryCode">The value of an active item of the agency's <see cref="PicklistTypes.PremiseHazard"/> list.</param>
-/// <param name="SourceType">Where it was learned, one of <see cref="PremiseNoteSources"/>; only one learned from a report names it.</param>
+/// <param name="SourceType">Where it was learned, one of <see cref="PremiseNoteSources"/>; one learned from a report names it, and only such a one.</param>
 [RequiresPermission(Permissions.LocationWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Location, SubjectKey = nameof(LocationId))]
 public sealed record WritePremiseNoteCommand(
@@ -50,6 +50,11 @@ public sealed class WritePremiseNoteCommandValidator : AbstractValidator<WritePr
             .Null()
             .When(x => PremiseNoteSources.Find(x.SourceType) != PremiseNoteSources.Report)
             .WithMessage("Only a note learned from a report names one.");
+        // So a note from a report that names none is one whose report a court order removed (PremiseNoteSeals).
+        RuleFor(x => x.SourceOwnerId)
+            .NotNull()
+            .When(x => PremiseNoteSources.Find(x.SourceType) == PremiseNoteSources.Report)
+            .WithMessage("Name the report the note was learned from.");
     }
 }
 
@@ -170,14 +175,14 @@ public sealed class PremiseNoteHandlers :
     /// <summary>
     /// The caller's agency's note, by the agency filter, on a location that is there, as long as it still says what they were shown; with what hides a
     /// protected person's name in it from them (roadmap 1.27), since they were shown it, and send it back, without that name. One learned from a
-    /// report whose seal is closed to the caller is not on the list they are given, so it is not found either (3.3 D25).
+    /// report that a court closed to the caller is not on the list they are given, so it is not found either (3.3 D25).
     /// </summary>
     private async Task<(PremiseNote Note, PlaceWords Words)> NoteReadAsync(
         Guid locationId, Guid noteId, Guid? expectedVersion, CancellationToken cancellationToken)
     {
         await EnsureLocationAsync(locationId, cancellationToken);
         var note = await _db.PremiseNotes
-            .WhereSourceNotSealedTo(_db)
+            .WhereReportNotClosedTo(_db)
             .FirstOrDefaultAsync(n => n.Id == noteId && n.LocationId == locationId, cancellationToken)
             ?? throw new InvalidOperationException("Hazard note not found.");
         var words = await ScreenPseudonyms.ForPlacesAsync(_db, _currentUser, [PlaceTyped.Saying(locationId, note.Remarks ?? "")], cancellationToken);
