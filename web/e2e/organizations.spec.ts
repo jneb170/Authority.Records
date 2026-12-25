@@ -54,7 +54,9 @@ test('a new organization asks its type first, its premises find the seeded pharm
   await page.getByRole('textbox', { name: /Organization name/ }).fill(name);
   await page.getByRole('button', { name: 'Clear the premises' }).click();
   await page.getByRole('button', { name: /Create name/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${name}`, 'i') })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: new RegExp(`^Organization No\\. \\d+ ${name}`, 'i') }),
+  ).toBeVisible();
   const card = page.getByRole('region', { name: 'Type and closed date' });
   await expect(card.getByText('Business', { exact: true })).toBeVisible();
   await expect(card.getByText('Still operating')).toBeVisible();
@@ -94,7 +96,7 @@ test('the seeded pharmacy shows its key holder on its profile and on its locatio
   await signInAsVisitor(page);
   await page.goto('/app/names?type=Business');
   await page.locator('[role="row"][data-href]').filter({ hasText: 'Walgreens' }).first().click();
-  await expect(page.getByRole('heading', { level: 1, name: /^Walgreens/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^Organization No\. \d+ Walgreens/ })).toBeVisible();
   const contacts = page.getByRole('region', { name: /^Contacts/ });
   await expect(contacts.getByRole('link', { name: /Ybarra, Marisol/ })).toBeVisible();
   // The emergency contact recorded fourteen months ago is due for review (D13), said in words.
@@ -119,7 +121,9 @@ test('a key holder is added and reviewed, and a rename keeps the old name as a p
   expect(response.status(), await response.text()).toBe(201);
   const created = (await response.json()) as { name: { id: string } };
   await page.goto(`/app/names/${created.name.id}`);
-  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${name}`, 'i') })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: new RegExp(`^Organization No\\. \\d+ ${name}`, 'i') }),
+  ).toBeVisible();
   await expect(page.getByText('No contact or employee is recorded.')).toBeVisible();
   await page.getByRole('button', { name: /^Modify/ }).click();
 
@@ -142,7 +146,9 @@ test('a key holder is added and reviewed, and a rename keeps the old name as a p
   await page.getByRole('button', { name: /^Save/ }).click();
   const ask = page.getByRole('dialog', { name: 'Keep the old name as a prior name?' });
   await ask.getByRole('button', { name: 'Keep it and save' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${name} Two`, 'i') })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: new RegExp(`^Organization No\\. \\d+ ${name} Two`, 'i') }),
+  ).toBeVisible();
   const names = page.getByRole('region', { name: /Names over time/ });
   await expect(names.getByText(name, { exact: true })).toBeVisible();
   await expect(names.getByText(/Prior Name/i)).toBeVisible();

@@ -77,10 +77,14 @@ describe('the case’s header', () => {
     expect(cell('Who', { persons: people(shown) })).toMatchObject({ notes: ['Victim', 'Pseudonym on file'] });
   });
 
-  it('says nothing of the arrested when one is withheld, since the page’s list of arrests has their name', () => {
-    const dual = arrested('A.B.', { nameId: null, nameWithheld: true, pseudonym: 'A.B.' });
-    expect(cell('Who', { persons: withArrests(dual) })).toMatchObject({ notes: ['Victim'] });
-    expect(cell('Who', { persons: withArrests(arrested('Roe, Rick'), dual) })).toMatchObject({ notes: ['Victim'] });
+  it('names an arrested victim by the pseudonym, as the page’s list of arrests does', () => {
+    const dual = arrested('A.B. (pseudonym)', { nameId: null, nameWithheld: true, pseudonym: 'A.B.' });
+    expect(cell('Who', { persons: withArrests(dual) })).toMatchObject({
+      notes: ['Victim', 'Arrested: A.B. (pseudonym)'],
+    });
+    expect(cell('Who', { persons: withArrests(arrested('Roe, Rick'), dual) })).toMatchObject({
+      notes: ['Victim', 'Arrested: Roe, Rick + 1 more'],
+    });
     // One who may see the name is told there is a pseudonym to use.
     const shown = arrested('Doyle, Kevin', { pseudonym: 'A.B.' });
     expect(cell('Who', { persons: withArrests(shown) })).toMatchObject({

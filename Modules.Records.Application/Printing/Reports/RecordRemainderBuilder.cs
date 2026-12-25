@@ -254,7 +254,7 @@ internal sealed class RecordRemainderBuilder(
     private async Task CaseAsync(Guid caseId, CancellationToken cancellationToken)
     {
         var detail = await sender.Send(new GetCaseByIdQuery(caseId) { AsRecorded = true }, cancellationToken);
-        var filings = await sender.Send(new GetCaseFilingsQuery(caseId), cancellationToken);
+        var filings = await sender.Send(new GetCaseFilingsQuery(caseId) { AsRecorded = true }, cancellationToken);
         if (detail is null || filings is null)
         {
             _notIncluded.Add("The case's filings and tasks" + NotAvailable);

@@ -1,10 +1,15 @@
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Merging;
+using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Commands.StartCaseFiling;
+using Modules.Records.Application.Cases.Commands.UpdateCaseFiling;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -20,6 +25,9 @@ public sealed record FilingChecklistInput(string ItemCode, string Answer, string
 
 public static class CaseFilingSupport
 {
+    private const string NotOnTheCase = "Choose the defendant from the people on the report or an arrest linked to it.";
+    private const string ArrestOfSomeoneElse = "That arrest is of someone else. Choose the defendant's arrest, or none.";
+
     /// <summary>
     /// Loads a filing and its case for change. The Agency and Jurisdiction query filters hide another
     /// agency's filings, so "not found" also covers "not yours".
@@ -79,7 +87,14 @@ public static class CaseFilingSupport
     /// a filing from them), and those <paramref name="refiles"/> was filed on when it was against the same
     /// defendant. The arrest's and the returned filing's charges are exempt from the active check only, not
     /// from the state check.
+    /// <para>
+    /// A person the filings hide from the caller behind a pseudonym (roadmap 1.27, <see cref="CaseFilingPseudonyms"/>) came
+    /// to them with no id, so <paramref name="defendantNameId"/> is empty for one: the draft being changed keeps them; a new
+    /// filing takes them from their arrest, and a refiling from the returned filing. An id that is one of theirs is refused
+    /// as any other person's is, so a guess is never confirmed, and the defendant of a draft against one is not changed.
+    /// </para>
     /// </summary>
+    /// <param name="currentUser">Who names the defendant; null for the demo's seeder, which hides nobody from itself.</param>
     /// <param name="alreadyOnFiling">Charges the filing being changed already carries.</param>
     /// <param name="refiles">The returned filing this one refiles, when it is a refiling.</param>
     /// <param name="filingDefendantNameId">
@@ -95,6 +110,7 @@ public static class CaseFilingSupport
         Guid prosecutorOfficeId,
         string custodyStatus,
         IReadOnlyList<FilingChargeInput> charges,
+        ICurrentUserContext? currentUser,
         CancellationToken cancellationToken,
         IReadOnlyCollection<Guid>? alreadyOnFiling = null,
         CaseFiling? refiles = null,
@@ -103,29 +119,52 @@ public static class CaseFilingSupport
         if (arrestId == Guid.Empty)
             arrestId = null;
 
+        var pseudonyms = currentUser is null
+            ? CaseFilingPseudonyms.Nothing
+            : await CaseFilingPseudonyms.LoadAsync(db, currentUser, caseRecord.IncidentId, cancellationToken);
+        Task<bool> IsHiddenAsync(Guid nameId) => pseudonyms.HidesAsync(db, nameId, cancellationToken);
+
+        // The defendant of the draft being changed stays, hidden from this caller: none sent keeps them, and any id is refused
+        // alike, the right one included, before anything is said of it.
+        var isNamed = defendantNameId != Guid.Empty;
+        var keepsHidden = filingDefendantNameId is { } onDraft && await IsHiddenAsync(onDraft);
+        if (keepsHidden && isNamed)
+            throw DefendantRefused(PseudonymScreens.LinkWithheldMessage);
+
+        var arrest = arrestId is not { } aid
+            ? null
+            : await (
+                    from link in db.IncidentArrestLinks.AsNoTracking()
+                    where link.IncidentId == caseRecord.IncidentId && link.ArrestId == aid
+                    join a in db.Arrests.AsNoTracking().WhereVisibleTo(db.Access) on link.ArrestId equals a.Id
+                    select new { a.Id, a.NameId })
+                .FirstOrDefaultAsync(cancellationToken)
+                ?? throw new InvalidOperationException("Choose an arrest linked to this case's incident.");
+        var arrestIsOfHidden = arrest?.NameId is { } arrestee && await IsHiddenAsync(arrestee);
+
+        if (!isNamed)
+            defendantNameId = keepsHidden ? filingDefendantNameId!.Value
+                : arrestIsOfHidden ? arrest!.NameId!.Value
+                : refiles is not null && await IsHiddenAsync(refiles.DefendantNameId) ? refiles.DefendantNameId
+                : throw DefendantRefused("Choose the defendant.");
+
         // A filing form opened before a name merge still holds the retired defendant; the
         // report's links now point at the survivor, so the filing takes the survivor too.
         defendantNameId = await ActiveNameIdAsync(db, defendantNameId, caseRecord, cancellationToken);
 
         // Charges already on this defendant's record besides those the filing carries (alreadyOnFiling).
         List<Guid> onRecord = [];
-        if (arrestId is { } aid)
+        if (arrest is not null)
         {
-            var arrest = await (
-                    from link in db.IncidentArrestLinks.AsNoTracking()
-                    where link.IncidentId == caseRecord.IncidentId && link.ArrestId == aid
-                    join a in db.Arrests.AsNoTracking().WhereVisibleTo(db.Access) on link.ArrestId equals a.Id
-                    select new { a.NameId })
-                .FirstOrDefaultAsync(cancellationToken)
-                ?? throw new InvalidOperationException("Choose an arrest linked to this case's incident.");
-            if (arrest.NameId is { } arrested && arrested != defendantNameId)
-                throw new InvalidOperationException("That arrest is of someone else. Choose the defendant's arrest, or none.");
+            // The arrest of a person hidden from the caller is of someone else whatever id they send with it.
+            if (arrest.NameId is { } arrested && (arrested != defendantNameId || (isNamed && arrestIsOfHidden)))
+                throw new InvalidOperationException(ArrestOfSomeoneElse);
 
             // An arrest that names no one is accepted for any defendant, but its charges are not on this one's record.
             if (arrest.NameId == defendantNameId)
             {
                 onRecord.AddRange(await db.ArrestChargeLinks.AsNoTracking()
-                    .Where(l => l.ArrestId == aid)
+                    .Where(l => l.ArrestId == arrest.Id)
                     .Select(l => l.ChargeId)
                     .ToListAsync(cancellationToken));
             }
@@ -139,12 +178,16 @@ public static class CaseFilingSupport
             onRecord.AddRange(refiles.FiledCharges.Select(c => c.ChargeId));
         }
 
+        // Somebody hidden from the caller is not among the people they may choose from.
+        if (isNamed && await IsHiddenAsync(defendantNameId))
+            throw new InvalidOperationException(NotOnTheCase);
+
         // Naming a defendant needs the name index's read permission, as the form's list of defendants does (roadmap 1.3,
         // 1.25 slice D: a client sends an id). A filing, or the filing it refiles, keeps the defendant it already names.
         if (!db.Access.CanReadNames
             && (filingDefendantNameId ?? refiles?.DefendantNameId) is var kept
             && (kept is null || await ActiveNameIdAsync(db, kept.Value, caseRecord, cancellationToken) != defendantNameId))
-            throw new InvalidOperationException("Choose the defendant from the people on the report or an arrest linked to it.");
+            throw new InvalidOperationException(NotOnTheCase);
 
         // A reader who sees the case only through the unit it is assigned to may not see its incident (owner, 6 December 2026):
         // the people on its report are withheld from them, so they may name a person on the report only where the filing, or
@@ -154,7 +197,7 @@ public static class CaseFilingSupport
             && await ActiveNameIdAsync(db, named, caseRecord, cancellationToken) == defendantNameId;
         var fromReport = keptDefendant || !await CaseVisibility.IsIncidentHiddenAsync(db, caseRecord.IncidentId, cancellationToken);
         if (!await IsCaseDefendantAsync(db, caseRecord, defendantNameId, cancellationToken, fromReport))
-            throw new InvalidOperationException("Choose the defendant from the people on the report or an arrest linked to it.");
+            throw new InvalidOperationException(NotOnTheCase);
 
         var officeOk = await db.PicklistItems.AnyAsync(p =>
             p.Id == prosecutorOfficeId &&
@@ -170,6 +213,10 @@ public static class CaseFilingSupport
             alreadyOnFilingMayBeRetired: sameDefendant);
         return new CaseFilingDetails(defendantNameId, arrestId, prosecutorOfficeId, custodyStatus, details);
     }
+
+    /// <summary>A refusal of the defendant sent, shown on the form's defendant field.</summary>
+    private static ValidationException DefendantRefused(string message) =>
+        new([new ValidationFailure(nameof(StartCaseFilingCommand.DefendantNameId), message)]);
 
     /// <summary>The name, or the name it was merged into when it is retired; the id as given when there is no such name.</summary>
     private static async Task<Guid> ActiveNameIdAsync(IApplicationDbContext db, Guid nameId, Case caseRecord, CancellationToken cancellationToken)
@@ -288,6 +335,24 @@ public static class CaseFilingSupport
                 .ToListAsync(cancellationToken))
             .Select(p => (p.Value, p.Label))
             .ToList();
+
+    /// <summary>
+    /// The answers with each note as it is to be saved (roadmap 1.27): a caller shown a stored note with a victim's details
+    /// replaced sends that copy back, which keeps the note; changed, it is refused (<see cref="ScreenPseudonyms.TextToSave"/>).
+    /// </summary>
+    internal static async Task<IReadOnlyList<FilingChecklistInput>?> NotesToSaveAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Case caseRecord, CaseFiling filing,
+        IReadOnlyList<FilingChecklistInput>? answers, CancellationToken cancellationToken)
+    {
+        if (answers is null || answers.Count == 0 || filing.Checklist.All(c => string.IsNullOrEmpty(c.Note)))
+            return answers;
+        var screen = await CaseFilingPseudonyms.ScreenAsync(db, user, caseRecord.IncidentId, cancellationToken);
+        return answers.Select((answer, index) => answer with
+        {
+            Note = ScreenPseudonyms.TextToSave(screen, filing.Checklist.FirstOrDefault(c => c.ItemCode == answer.ItemCode.Trim())?.Note, answer.Note,
+                $"{nameof(UpdateCaseFilingCommand.Checklist)}[{index}].{nameof(FilingChecklistInput.Note)}"),
+        }).ToList();
+    }
 
     /// <summary>
     /// Turns the form's answers into the filing's checklist: every active item of the agency, answered

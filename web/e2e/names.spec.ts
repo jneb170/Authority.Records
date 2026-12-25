@@ -25,7 +25,7 @@ test('search by part of a name, refine, and open the profile; Back restores the 
 
   const row = page.locator('[role="row"][data-href]').filter({ hasText: 'Carter' }).first();
   await row.click();
-  await expect(page.getByRole('heading', { level: 1, name: /^Carter, / })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^Person No\. \d+ Carter, / })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Physical description' })).toBeVisible();
   // The classic name pages went in classic retirement B8 and B10: nothing links them, and the name prints as a PDF here.
   await expect(page.getByRole('link', { name: /Open in the classic view|The full record|^Print$/ })).toHaveCount(0);
@@ -260,11 +260,15 @@ test('a new name starts from the search, shows the possible matches while typing
   await page.getByRole('textbox', { name: /Last name/ }).fill(unique);
   await page.getByRole('textbox', { name: 'First name' }).fill('Quinn');
   await page.getByRole('button', { name: /Create name/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Quinn`) })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: new RegExp(`^Person No\\. \\d+ ${unique}, Quinn`) }),
+  ).toBeVisible();
   await expect(page.getByText('Created.')).toBeVisible();
   // Said once: a reload does not say it again.
   await page.reload();
-  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Quinn`) })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: new RegExp(`^Person No\\. \\d+ ${unique}, Quinn`) }),
+  ).toBeVisible();
   await expect(page.getByText('Created.')).toHaveCount(0);
   noErrors();
 });
@@ -280,7 +284,9 @@ test('the name index detail: add, correct and remove entries while editing, and 
   await page.getByRole('textbox', { name: /Last name/ }).fill(unique);
   await page.getByRole('textbox', { name: 'First name' }).fill('Lee');
   await page.getByRole('button', { name: /Create name/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Lee`) })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: new RegExp(`^Person No\\. \\d+ ${unique}, Lee`) }),
+  ).toBeVisible();
 
   const detail = page.getByRole('region', { name: 'Name index detail' });
   await expect(detail.getByText('Press Modify to add, correct or remove these details.')).toBeVisible();
@@ -333,7 +339,9 @@ test('deleting a name leaves for the list, where the notice says so and keeps fo
   await page.getByRole('textbox', { name: /Last name/ }).fill(unique);
   await page.getByRole('textbox', { name: 'First name' }).fill('Dana');
   await page.getByRole('button', { name: /Create name/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Dana`) })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: new RegExp(`^Person No\\. \\d+ ${unique}, Dana`) }),
+  ).toBeVisible();
 
   await page.getByRole('button', { name: /^Modify/ }).click();
   await page.getByRole('button', { name: 'Delete name' }).click();
@@ -365,7 +373,7 @@ test('creating a look-alike asks for the review, and Create anyway creates it', 
   await page.getByText('I have checked these records').click();
   await page.getByRole('textbox', { name: /Why it is a different one/ }).fill('Different person: checked the ID.');
   await page.getByRole('button', { name: 'Create new record anyway' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: /^Carter, Marcus/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^Person No\. \d+ Carter, Marcus/ })).toBeVisible();
   // The notice takes focus once the page is there, so it is read out.
   await expect(page.getByRole('status').filter({ hasText: /Created\.|already in the index/ })).toBeVisible();
 });
@@ -416,6 +424,8 @@ test('scanning a licence fills the new-name form, says why an unreadable card fa
   const unique = `Zyl${Date.now().toString(36)}`;
   await page.getByRole('textbox', { name: /Last name/ }).fill(unique);
   await page.getByRole('button', { name: /Create name/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, John`) })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: new RegExp(`^Person No\\. \\d+ ${unique}, John`) }),
+  ).toBeVisible();
   noErrors();
 });

@@ -40,11 +40,15 @@ internal static class CitationDtoMapper
         // A list is of the active agency's citations.
         var stops = await StopRecords.AnswersAsync(dbContext, dbContext.Access.AgencyId, InvolvementOwnerTypes.Citation, citationIds, cancellationToken);
 
-        var names = defendantNameIds.Count > 0
+        // The name index's name and record numbers only for a reader who can read names (roadmap 1.3, D41), as ArrestDtoMapper
+        // gives them. Without name.read the citation says who it was of in its own words: defendantName is its record of the
+        // person (atTimeOfName), and no record number of the index is given, the snapshot's and the officer's own included.
+        // The ids stay: the saves need them, and they open nothing without name.read.
+        var canReadNames = dbContext.Access.CanReadNames;
+        var names = defendantNameIds.Count > 0 && canReadNames
             ? await dbContext.NameReadModels
                 .AsNoTracking()
-                // D15 only (roadmap 1.3): the defendant of a citation the reader sees is never hidden by it, so this keeps
-                // the answer as it was; whether the index name needs name.read here is D41's, unchanged.
+                // D15 (roadmap 1.3): the defendant of a citation the reader sees is never hidden by it.
                 .WhereNameAllows(dbContext.Access, n => n.Id)
                 .Where(n => defendantNameIds.Contains(n.Id))
                 .ToDictionaryAsync(n => n.Id, cancellationToken)
@@ -112,6 +116,8 @@ internal static class CitationDtoMapper
             {
                 names.TryGetValue(c.DefendantNameId ?? Guid.Empty, out var name);
                 var (atTimeOfName, addressesShown) = addresses.Shown(copies.GetValueOrDefault(c.Id));
+                if (!canReadNames && atTimeOfName is not null)
+                    atTimeOfName = atTimeOfName with { SourceNameRecordNumber = null };
                 officerProfiles.TryGetValue(c.Id, out var officerProfile);
                 vehicles.TryGetValue(c.Id, out var vehicle);
                 texasDetails.TryGetValue(c.Id, out var texasDetail);
@@ -119,14 +125,14 @@ internal static class CitationDtoMapper
                 violationFlags.TryGetValue(c.Id, out var flags);
 
                 var dto = c.ToDto(
-                    defendantName: FormatName(name),
+                    defendantName: canReadNames ? FormatName(name) : FormatSnapshotName(snapshots.GetValueOrDefault(c.Id)),
                     defendantNameRecordNumber: name?.RecordNumber,
                     atTimeOfName: atTimeOfName,
                     officerProfile: officerProfile is null
                         ? null
                         : new CitationOfficerProfileDto(
                             officerProfile.SourceNameId,
-                            officerProfile.SourceNameRecordNumber,
+                            canReadNames ? officerProfile.SourceNameRecordNumber : null,
                             officerProfile.OfficerName,
                             officerProfile.Title,
                             officerProfile.BadgeOrIdentifier,
@@ -186,17 +192,15 @@ internal static class CitationDtoMapper
             .ToList();
     }
 
-    private static string? FormatName(NameReadModel? name)
-    {
-        if (name is null)
-            return null;
+    private static string? FormatName(NameReadModel? name) =>
+        name is null ? null : FormatName(name.NameType, name.LastOrBusinessName, name.FirstName);
 
-        if (name.NameType == NameTypes.Business)
-            return name.LastOrBusinessName;
+    /// <summary>The citation's own record of the defendant, formatted as the index's name is.</summary>
+    private static string? FormatSnapshotName(CitationNameSnapshot? snapshot) =>
+        snapshot is null ? null : FormatName(snapshot.NameType, snapshot.LastOrBusinessName, snapshot.FirstName);
 
-        if (string.IsNullOrWhiteSpace(name.FirstName))
-            return name.LastOrBusinessName;
-
-        return $"{name.LastOrBusinessName}, {name.FirstName}".Trim();
-    }
+    private static string? FormatName(string? nameType, string? lastOrBusinessName, string? firstName) =>
+        nameType == NameTypes.Business || string.IsNullOrWhiteSpace(firstName)
+            ? lastOrBusinessName
+            : $"{lastOrBusinessName}, {firstName}".Trim();
 }

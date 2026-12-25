@@ -2024,7 +2024,10 @@ public sealed record ChangeCaseTaskRequest(Guid? AssigneeUserId, DateOnly? DueOn
 public sealed record CompleteCaseTaskRequest(DateTimeOffset? PerformedAt, string? Summary, Guid? NarrativeId = null);
 
 /// <summary>Start a filing with the prosecutor (<c>StartCaseFilingCommand</c>), as a draft.</summary>
-/// <param name="DefendantNameId">A person on the incident, or the subject of an arrest linked to it.</param>
+/// <param name="DefendantNameId">
+/// A person on the incident, or the subject of an arrest linked to it. Left out for one the filings answer gives with
+/// <c>nameWithheld</c>: they are taken from <paramref name="ArrestId"/>, or from the filing refiled.
+/// </param>
 /// <param name="ArrestId">An arrest linked to the incident, of that defendant.</param>
 /// <param name="ProsecutorOfficeId">One of the agency's prosecutor offices.</param>
 /// <param name="CustodyStatus">The defendant's custody status code.</param>
@@ -2038,6 +2041,7 @@ public sealed record StartCaseFilingRequest(
     Guid? RefilesFilingId = null);
 
 /// <summary>Replace a draft filing's defendant, arrest, office, custody, charges and checklist (<c>UpdateCaseFilingCommand</c>).</summary>
+/// <param name="DefendantNameId">As when a filing is started. Left out for a draft with <c>nameWithheld</c>, which keeps its defendant.</param>
 /// <param name="Checklist">The checklist answers; left out, the stored answers are kept.</param>
 public sealed record UpdateCaseFilingRequest(
     Guid? DefendantNameId,
