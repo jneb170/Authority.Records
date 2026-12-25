@@ -122,7 +122,6 @@ See "Shared files" and "Order between items" in `Documents/build-packets/README.
 
 What the remaining packets add (`Documents/build-packets/1.12-*.md`, one per PR):
 
-- **PR 7b**: a verify command, the review queue.
 - **PR 8**: the React form by kind, numbers with a source, the server's matches, areas, notes, the review screen.
 - **PR 9**: the React geofile screens; the layers on the React reports (the analytics page takes no area of any kind yet).
 - **PR 10**: the coordinate text and `UpdateLocationDetailsCommand` leave the model and the contract (the classic edit page went in classic retirement A4); the columns stay.

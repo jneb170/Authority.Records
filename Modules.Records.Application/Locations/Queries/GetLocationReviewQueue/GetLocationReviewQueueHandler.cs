@@ -69,18 +69,21 @@ public sealed class GetLocationReviewQueueHandler(
         var agencyId = tenant.GetAgencyId();
         var used = UsedByReports(enteredSinceUtc: null);
         var usedLately = UsedByReports(recentSinceUtc);
+        // The agency's own layers: another's beats say nothing of what this one has to look at.
+        var areas = db.LocationAreaAssignments.AsNoTracking().Where(a => a.AgencyId == agencyId);
         if (among is not null)
         {
             used = used.Where(id => among.Contains(id));
             usedLately = usedLately.Where(id => among.Contains(id));
+            areas = areas.Where(a => among.Contains(a.LocationId));
         }
 
-        // The agency's own layers: another's beats say nothing of what this one has to look at.
-        var areas = db.LocationAreaAssignments.AsNoTracking().Where(a => a.AgencyId == agencyId);
-        var inRange = areas.Where(a => a.Method == AreaAssignmentMethods.AddressRange);
-        var inSome = areas.Where(a => a.AreaCode != null);
-        var outside = areas.Where(a => a.Method == AreaAssignmentMethods.OutsideAreas).Select(a => a.LocationId);
-        var noPoint = areas.Where(a => a.Method == AreaAssignmentMethods.NoCoordinates).Select(a => a.LocationId);
+        // One set less another, not tests of a location ("used, outside, and in no area"): PostgreSQL expects a single location to pass such tests where thousands
+        // do, and may then read through all that the reports used once for each. The reports' set comes first: SQLite has no parentheses for one of several parts.
+        IQueryable<Guid> Placed(string method) => areas.Where(a => a.Method == method).Select(a => a.LocationId);
+        var unmatched = usedLately.Except(Placed(AreaAssignmentMethods.AddressRange));
+        var noPoint = used.Intersect(Placed(AreaAssignmentMethods.NoCoordinates));
+        var outside = used.Intersect(Placed(AreaAssignmentMethods.OutsideAreas)).Except(areas.Where(a => a.AreaCode != null).Select(a => a.LocationId));
 
         // The agency filter keeps these to the caller's agency, and a note the caller would not find on the place is not told of here.
         var notes = db.PremiseNotes.AsNoTracking().Where(n => n.RemovedAtUtc == null).WhereReportNotClosedTo(db);
@@ -91,16 +94,14 @@ public sealed class GetLocationReviewQueueHandler(
         {
             [LocationReviewReasons.NoteLapsed] = l => lapsed.Contains(l.Id),
             [LocationReviewReasons.NoteDue] = l => due.Contains(l.Id),
-            [LocationReviewReasons.Unverified] = l => l.VerificationStatus != LocationVerificationStatuses.Verified
-                && usedLately.Contains(l.Id) && !inRange.Any(a => a.LocationId == l.Id),
+            [LocationReviewReasons.Unverified] = l => l.VerificationStatus != LocationVerificationStatuses.Verified && unmatched.Contains(l.Id),
             [LocationReviewReasons.CoordinatesUnreadable] = l => l.CoordinatesUnreadable,
             [LocationReviewReasons.PossibleIntersection] = l => l.VerificationStatus != LocationVerificationStatuses.Verified
                 && l.Kind == LocationKinds.Address && (l.StreetNumber == null || l.StreetNumber.Trim() == "")
                 && (l.StreetAddress.Contains("&") || l.StreetAddress.Contains("/")
                     || l.StreetAddress.ToLower().Contains(" and ") || l.StreetAddress.ToLower().Contains(" at ")),
-            [LocationReviewReasons.NoCoordinates] = l => noPoint.Contains(l.Id) && used.Contains(l.Id),
-            [LocationReviewReasons.OutsideAreas] = l => l.VerificationStatus != LocationVerificationStatuses.Verified
-                && outside.Contains(l.Id) && !inSome.Any(a => a.LocationId == l.Id) && used.Contains(l.Id),
+            [LocationReviewReasons.NoCoordinates] = l => noPoint.Contains(l.Id),
+            [LocationReviewReasons.OutsideAreas] = l => l.VerificationStatus != LocationVerificationStatuses.Verified && outside.Contains(l.Id),
         };
     }
 

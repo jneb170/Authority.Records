@@ -4,6 +4,7 @@ using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.Locations.Queries.GetLocationReviewQueue;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
 
@@ -67,6 +68,7 @@ public sealed class LockExpiryBehavior<TRequest, TResponse>(IServiceProvider ser
             PagedResult<CitationDto> p => await resolver.ApplyAsync(p, cancellationToken),
             PagedResult<NameDto> p => await resolver.ApplyAsync(p, cancellationToken),
             PagedResult<LocationDto> p => await resolver.ApplyAsync(p, cancellationToken),
+            PagedResult<LocationReviewQueueItemDto> p => await resolver.ApplyAsync(p, cancellationToken),
             PagedResult<NarrativeDto> p => await resolver.ApplyAsync(p, cancellationToken),
             PagedResult<PropertyItemListItemDto> p => await resolver.ApplyAsync(p, cancellationToken),
             PagedResult<VehicleListItemDto> v => await resolver.ApplyAsync(v, cancellationToken),

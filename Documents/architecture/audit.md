@@ -70,7 +70,7 @@ Every print and export of records is one `RecordOutput` row (`RecordOutputs` tab
 
 ### `AuditInterceptor`
 
-EF Core `SaveChangesInterceptor`, registered scoped and added to `AppDbContext`. It does **not** write audit rows: it stamps `CreatedBy`/`CreatedAt` (and the modified pair) on added `AggregateRoot` entities and `ModifiedBy`/`ModifiedAt` on modified ones, except for a save that only takes, renews, releases or takes over a lock (opening a record for editing is not an edit).
+EF Core `SaveChangesInterceptor`, registered scoped and added to `AppDbContext`. It does **not** write audit rows: it stamps `CreatedBy`/`CreatedAt` (and the modified pair) on added `AggregateRoot` entities and `ModifiedBy`/`ModifiedAt` on modified ones, except for a save that only takes, renews, releases or takes over a lock (opening a record for editing is not an edit), or only says that a person verified a location (1.12).
 
 ### Table name
 

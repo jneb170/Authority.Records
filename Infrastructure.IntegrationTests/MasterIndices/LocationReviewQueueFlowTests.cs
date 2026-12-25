@@ -402,9 +402,17 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         await VerifyAsync(place);
 
         ActAs(UserB, AgencyB);
+        var updated = read.UpdatedAtUtc;
         read = (await Send(new GetLocationByIdQuery(place)))!;
         Assert.Equal(LocationVerificationStatuses.Verified, read.VerificationStatus);
         Assert.InRange(read.VerifiedAtUtc!.Value, asked, DateTime.UtcNow);
+        // Nor does the last change to the place say who: it is still the one before, and once somebody has changed it, theirs.
+        Assert.Equal((null, updated), (read.ModifiedBy, read.UpdatedAtUtc));
+        await Send(Versioned(new SaveLocationCommand(place, LocationKinds.Address, "Main St", "Plano", "100", Zip: "75074", PlaceNames: ["Corner store"])));
+        ActAs(UserA, AgencyA);
+        await VerifyAsync(place);
+        Assert.Equal(UserB, (await Send(new GetLocationByIdQuery(place)))!.ModifiedBy);
+        ActAs(UserB, AgencyB);
 
         await Send(Versioned(new SaveLocationCommand(place, LocationKinds.Address, "Main St", "Plano", "102", Zip: "75074")));
         read = (await Send(new GetLocationByIdQuery(place)))!;
@@ -467,6 +475,21 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         Assert.Equal((LocationVerificationStatuses.Verified, "Ask Alma Quellinger"), (read.VerificationStatus, read.Comments));
     }
 
+    [Fact]
+    public async Task A_lock_that_ran_out_is_not_shown_in_the_queue_as_held()
+    {
+        var place = await PlaceAsync("100", -96.75);
+        await ReportAsync(place);
+        await Send(new AcquireLocationLockCommand(place));
+        var held = Assert.Single((await QueueAsync()).Items).Location;
+        Assert.Equal((true, (Guid?)UserA), (held.IsLocked, held.LockedByUserId));
+
+        await using (var db = CreateDb())
+            await db.Locations.Where(l => l.Id == place).ExecuteUpdateAsync(s => s.SetProperty(l => l.LockedAtUtc, DateTime.UtcNow.AddDays(-1)));
+        var free = Assert.Single((await QueueAsync()).Items).Location;
+        Assert.Equal((false, (Guid?)null), (free.IsLocked, free.LockedByUserId));
+    }
+
     // ---- The audit log ----
 
     private Task<AuditLogQueryResult> LogAsync(AuditLogSearchRequest search) =>
@@ -478,6 +501,8 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         var place = await PlaceAsync("100", -96.75);
         await VerifyAsync(place);
 
+        // The log of every agency, as with the other changes to a place they share.
+        ActAs(UserB, AgencyB);
         var number = (await Send(new GetLocationByIdQuery(place)))!.RecordNumber;
         var row = Assert.Single((await LogAsync(new() { RecordNumber = number, SubjectRecordType = AuditSubjects.Location })).Items, r => r.ActionType == "Verified");
         Assert.Equal((AuditSubjects.Location, UserA, place, "Location verified."), (row.RecordType, row.UserId, row.AggregateId, row.Message));
