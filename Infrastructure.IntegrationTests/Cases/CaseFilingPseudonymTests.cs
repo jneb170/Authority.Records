@@ -210,6 +210,34 @@ public sealed class CaseFilingPseudonymTests : MasterIndexHarness
     }
 
     /// <summary>
+    /// A second arrest of the victim was entered on the suspect and corrected: its copy is of the suspect, who is offered by name and filed against by a
+    /// user who may not see the victim's name.
+    /// </summary>
+    [Fact]
+    public async Task A_suspect_first_arrested_in_the_victims_place_is_shown_by_name_and_can_be_filed_against()
+    {
+        var s = await DualArrestAsync();
+        await using var db = CreateDb();
+        var recordNumber = await db.Incidents.Where(i => i.Id == s.IncidentId).Select(i => i.RecordNumber).SingleAsync();
+        await Send(new CreateArrestCommand(s.SuspectNameId, DateTime.UtcNow.Date.AddDays(-2).AddHours(9), [recordNumber], "AR-26-CFP3"));
+        var corrected = await db.Arrests.Where(a => a.NameId == s.SuspectNameId && a.Id != s.SuspectArrestId).Select(a => a.Id).SingleAsync();
+        await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.Arrest, corrected, s.SuspectNameId, s.VictimNameId, "Wrong person."));
+        await Send(new RebuildReadModelsCommand());
+        ActWith(NonHolder);
+
+        var filingId = await StartAsync(s, s.SuspectNameId, s.SuspectArrestId);
+        var shown = await FilingsAsync(s);
+
+        Assert.Equal((s.SuspectNameId, "Suspectson, Dale", null, false),
+            shown.Filings.Where(f => f.Id == filingId).Select(f => (f.DefendantNameId, f.DefendantName, f.Pseudonym, f.NameWithheld)).Single());
+        Assert.Equal((s.SuspectNameId, null), shown.Defendants!.Select(d => (d.NameId, d.Pseudonym)).Single());
+        Assert.Equal((s.SuspectNameId, "Suspectson, Dale", null, false),
+            shown.Arrests!.Where(a => a.ArrestId == s.SuspectArrestId).Select(a => (a.NameId, a.Name, a.Pseudonym, a.NameWithheld)).Single());
+        Assert.All(shown.Arrests!.Where(a => a.ArrestId != s.SuspectArrestId), a => Assert.Equal((null, "A.B. (pseudonym)", true), (a.NameId, a.Name, a.NameWithheld)));
+        Assert.DoesNotContain("Pseudovictim", Json(shown), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// The arrest was made of a duplicate of the victim's record and then corrected: to another record of theirs, born on the same day,
     /// who stays hidden, or to somebody else, when a draft against the duplicate still hides it though it was renamed since.
     /// </summary>

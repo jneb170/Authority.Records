@@ -479,7 +479,9 @@ internal sealed partial class CourtOrderRemoval(
             .ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
         var records = lines.Select(l => l.RecordId).Concat(incidentOf.Values).Distinct().ToList();
         var restricted = (await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
-                .Where(r => records.Contains(r.RecordId) && (r.Restrictions & ~(int)RecordRestrictions.HeldForCourtOrder) != 0).Select(r => r.RecordId).ToListAsync(cancellationToken))
+                // A name's own mark closes it only where it has a row below (1.3, D15).
+                .Where(r => records.Contains(r.RecordId) && r.RecordType != CourtOrders.NameRecord
+                    && (r.Restrictions & ~(int)RecordRestrictions.HeldForCourtOrder) != 0).Select(r => r.RecordId).ToListAsync(cancellationToken))
             .Concat(await db.Set<JuvenileOnlyNameRecord>().IgnoreQueryFilters().AsNoTracking()
                 .Where(r => records.Contains(r.NameId)).Select(r => r.NameId).ToListAsync(cancellationToken))
             .ToHashSet();

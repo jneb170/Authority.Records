@@ -378,6 +378,17 @@ public sealed class RecordAccess
             juvenileOnlyNames,
             _readScopes, _scopeUnits, recordUnits, _scopeOf, _everything, _fieldContactCutoffs, fieldContactKeeping);
 
+    /// <summary>
+    /// This snapshot, with the agency's retention periods as its settings stand in the database now, not as they were read for everybody some
+    /// minutes ago: what a disposal is decided by, since it cannot be undone (roadmap 1.17, D20).
+    /// </summary>
+    public RecordAccess WithFieldContactCutoffs(FieldContactCutoffs cutoffs) =>
+        new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
+            CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
+            CanReadVehicles, CanReadCalls, CanReadFieldContacts, _deleted, _qualifies, RestrictedRecords, Grants, _coveringUnits, AccessLists,
+            JuvenileOnlyNames,
+            _readScopes, _scopeUnits, RecordUnits, _scopeOf, _everything, new Lazy<FieldContactCutoffs>(cutoffs), FieldContactKeeping);
+
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }
 

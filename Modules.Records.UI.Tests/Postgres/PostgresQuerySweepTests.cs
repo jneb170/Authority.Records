@@ -1060,14 +1060,15 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     }
 
     /// <summary>The hazard notes of a place (roadmap 1.12 PR 7a): the demo's own, one reviewed, one removed, and one that another agency shares.</summary>
-    [Fact]
+    [PostgresFact]
     public async Task TheHazardNotesOfAPlace_AreReadReviewedAndRemoved_WithThoseAnotherAgencyShares()
     {
         var yard = await ReadAsync(db => db.PremiseNotes.IgnoreQueryFilters().Where(n => n.CategoryCode == "AccessCode")
             .Select(n => new { n.LocationId, n.JurisdictionId }).SingleAsync());
         var neighbor = Guid.NewGuid();
-        await ReadAsync(async db =>
+        await InApiScopeAsync(AdminEmail, async services =>
         {
+            await using var db = services.GetRequiredService<AppDbContext>();
             db.AgencyConfigurations.Add(new AgencyConfiguration(yard.JurisdictionId, neighbor, ConfigurationKeys.PremiseNotesSharedInJurisdiction, "On"));
             db.PremiseNotes.Add(new PremiseNote(yard.JurisdictionId, neighbor, yard.LocationId, "Dog", "Guard dog at night", PremiseNoteSources.Report,
                 new SourceReport(InvolvementOwnerTypes.Incident, Guid.NewGuid()), DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(6), Guid.NewGuid()));

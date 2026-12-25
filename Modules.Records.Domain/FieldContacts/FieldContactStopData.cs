@@ -186,6 +186,9 @@ public sealed record FieldContactStopData
         : codes.Contains(code.Trim(), StringComparer.Ordinal) ? code.Trim()
         : throw FieldContact.Invalid($"{what} is not one of the choices.");
 
+    /// <summary>The coded answers alone, as a disposal keeps them for the count of what stops led to (D20, amendment A10).</summary>
+    internal FieldContactStopData WithoutText() => this with { ContrabandDescription = null, OffenseText = null };
+
     /// <summary>Without any answer: a log line that names one says nothing about the driver.</summary>
     public override string ToString() => nameof(FieldContactStopData);
 }

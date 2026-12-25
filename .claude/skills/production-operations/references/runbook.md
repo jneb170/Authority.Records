@@ -582,6 +582,30 @@ holding real records, restore the latest backup to a scratch machine on a schedu
 the image against it, check record counts against production and record the date and
 result. That record is contingency-plan evidence in a CJIS audit.
 
+### Disposed field contacts
+
+An agency's records managers dispose of field contacts whose retention has run out (roadmap 1.17 PR 6b): one proposes, another confirms, and what the contacts say of
+anybody is removed for good, from the audit log's entries too. Nothing disposes of a contact by itself. The list of disposals (`GET /api/v1/field-contacts/disposals?view=Confirmed`)
+says who, when, under which schedule item, and which numbers.
+
+**What a disposal does not reach**, and the agency's own retention of these has to:
+- backups made before it, off-host copies and the snapshots `deploy.sh` keeps included, until they are rotated out;
+- files exported, printed or sent before it;
+- what somebody typed into a search of the audit log itself, and what a records manager typed as the disposal's reason (the API says to name nobody);
+- a finished court order's own account of a contact on one of its lines, or set aside: the contact's number and what was typed about that decision stay in the order's tables (`CourtOrderScopeLines`, `CourtOrderSetAsides`) for as long as the
+  order does.
+
+**After a restore from before a disposal** its contacts are back as they were: expired, on no list, and on the retention queue. The record of the disposal is gone with it, so there is nothing that
+removes them again. Compare the agency's own note of its disposals (or the list from the database that was replaced, if it can still be read) with the queue, and propose them again.
+
+**A roll back past this version** works on the same database, before a disposal and after one: the version before starts, and its lists do not show a disposed contact. Two things differ until this version is back:
+- its retention queue lists each disposed contact again, as an empty one with a number and a day. There is nothing to do with it;
+- it does not know the mark that keeps closed the name of a child, or of somebody on a restricted contact, once the contact is disposed of. It takes the name off the list of closed names the next time it works that name out (somebody
+  changes the name or a record it is on; for a name that is also on a deleted report, at its first start), and whoever reads names then finds it.
+
+So after a disposal, go back only for as long as it takes. Once this version runs again, rebuild the read models (Administration, or `POST /api/v1/admin/read-models/rebuild`): that closes those names again by their marks, which the
+older version leaves alone. (Tried on the demo's data on 25 December 2026, the version before and back.)
+
 ## Logs and what to look for
 
 - `docker compose logs -f app` and `docker compose logs -f caddy`. Container logs are

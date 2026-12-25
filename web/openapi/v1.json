@@ -9428,6 +9428,21 @@
         ],
         "type": "object"
       },
+      "ConfirmFieldContactDisposalRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "ConfirmReclassificationRequest": {
         "properties": {
           "confirm": {
@@ -17789,6 +17804,139 @@
         ],
         "type": "object"
       },
+      "FieldContactDisposalDto": {
+        "properties": {
+          "canConfirm": {
+            "type": "boolean"
+          },
+          "confirmedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "confirmedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "contactCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactDisposalItemDto"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "needsAnotherUser": {
+            "type": "boolean"
+          },
+          "notOnQueueCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "proposedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "proposedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasonWithheld": {
+            "type": "boolean"
+          },
+          "scheduleItem": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "scheduleItem",
+          "proposedAtUtc",
+          "contactCount",
+          "contacts",
+          "version"
+        ],
+        "type": "object"
+      },
+      "FieldContactDisposalItemDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber"
+        ],
+        "type": "object"
+      },
+      "FieldContactDisposalSavedDto": {
+        "properties": {
+          "contactCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "contactCount",
+          "version"
+        ],
+        "type": "object"
+      },
+      "FieldContactDisposalView": {
+        "enum": [
+          "Open",
+          "Confirmed",
+          null
+        ]
+      },
       "FieldContactDto": {
         "properties": {
           "actions": {
@@ -18760,6 +18908,13 @@
         "properties": {
           "contact": {
             "$ref": "#/components/schemas/FieldContactListItemDto"
+          },
+          "disposalId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "hold": {
             "oneOf": [
@@ -36338,6 +36493,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfFieldContactDisposalDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FieldContactDisposalDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfFieldContactListItemDto": {
         "properties": {
           "firstItemNumber": {
@@ -39788,6 +39984,38 @@
         },
         "required": [
           "outcome"
+        ],
+        "type": "object"
+      },
+      "ProposeFieldContactDisposalRequest": {
+        "properties": {
+          "fieldContactIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scheduleItem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "fieldContactIds",
+          "scheduleItem",
+          "reason"
         ],
         "type": "object"
       },
@@ -70985,6 +71213,155 @@
           }
         },
         "summary": "One field contact by its record number",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/disposals": {
+      "get": {
+        "description": "Needs fieldcontact.manage. view=Open, as without view, lists those proposed and not decided on, the oldest first: contacts holds the ones on your own retention queue, and notOnQueueCount says how many more there are that you cannot open or that something keeps now, for which it cannot be confirmed by you. needsAnotherUser says that you proposed it and somebody else has to confirm it. view=Confirmed is the record of those carried out, the latest first, with the contacts by number alone. reason is null, and reasonWithheld true, where you may not be told it.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "$ref": "#/components/schemas/FieldContactDisposalView"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageNumber",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfFieldContactDisposalDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The disposals of expired field contacts, those to decide on or those carried out, a page at a time",
+        "tags": [
+          "Field contacts"
+        ]
+      },
+      "post": {
+        "description": "Needs fieldcontact.manage. Up to 200 contacts of the retention queue's Expired view, the item's code in the agency's retention schedule, and the reason, which is kept when the contacts are gone and should name nobody. Nothing is removed yet. A 409 field-contact.disposal-selection-changed when one of them is not on your queue or may not be disposed of now; a 422 field-contact.disposal when one is already proposed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeFieldContactDisposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactDisposalSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Propose the disposal of expired field contacts",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/disposals/{id}/confirm": {
+      "post": {
+        "description": "Needs fieldcontact.manage, by somebody other than the person who proposed it unless the agency's FieldContactDisposalConfirmation lets one person do both (field-contact.disposal-another-user). It cannot be undone. The people, vehicles, place, time of day and texts go, with the holds, links and access lists, and the contacts are shown nowhere from then on; their numbers, days, kinds and coded answers stay for the count of stops. All or nothing: a 409 field-contact.disposal-selection-changed when one of them may not be disposed of any more, field-contact.disposal-not-open when it is decided already, field-contact.disposal-busy when somebody saved something about one, or records were removed or rebuilt, at the same moment (try again), and concurrency for a version that is not the latest.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmFieldContactDisposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactDisposalSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Confirm a disposal, which removes what its field contacts say of anybody, for good",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/field-contacts/disposals/{id}/withdraw": {
+      "post": {
+        "description": "Needs fieldcontact.manage. Nothing was removed, and its contacts can be proposed again. One already decided is a 409 (field-contact.disposal-not-open).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactDisposalSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Withdraw a proposed disposal",
         "tags": [
           "Field contacts"
         ]

@@ -930,6 +930,9 @@ public sealed class FieldContactActionTaken
         Basis = FieldContact.Clean(input.Basis, FieldContact.LegalBasisMaxLength, "The basis of an action");
         return this;
     }
+
+    /// <summary>A disposal keeps what was done, by its code, and not why (D20).</summary>
+    internal void ForgetBasis() => Basis = null;
 }
 
 /// <summary>

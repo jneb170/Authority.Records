@@ -415,6 +415,10 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
                      await admin.GetAsync($"{Contacts}/retention-queue"), await admin.GetAsync($"{Contacts}/retention-queue/{id}"),
                      await admin.PostAsync($"{Contacts}/{id}/holds", new { reason = "Appeal", reviewOn = "2030-01-01" }),
                      await admin.SendAsync(HttpMethod.Delete, $"{Contacts}/{id}/holds/{Guid.NewGuid()}", new { reason = "Dismissed" }),
+                     await admin.GetAsync($"{Contacts}/disposals"),
+                     await admin.PostAsync($"{Contacts}/disposals", new { fieldContactIds = new[] { id }, scheduleItem = "PS4125-05a", reason = "Past its period" }),
+                     await admin.PostAsync($"{Contacts}/disposals/{Guid.NewGuid()}/confirm", new { expectedVersion = Guid.NewGuid() }),
+                     await admin.PostAsync($"{Contacts}/disposals/{Guid.NewGuid()}/withdraw"),
                  })
         {
             var refused = await Problem.ReadAsync(response, HttpStatusCode.Forbidden);
@@ -596,7 +600,17 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(2, (await host.AuditRowsForAsync(account.UserId)).Count(r => r.RequestName == "SearchFieldContactsQuery"));
     }
 
-    // ---- Retention and holds (PR 6a) ----
+    // ---- Retention, holds and disposal (PR 6a and 6b) ----
+
+    /// <summary>Four years old, which nobody could enter: past the default period of 36 months.</summary>
+    private async Task ExpireAsync(params Guid[] ids)
+    {
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var made = DateTime.UtcNow.Date.AddYears(-4);
+        await db.FieldContacts.IgnoreQueryFilters().Where(c => ids.Contains(c.Id)).ExecuteUpdateAsync(s => s.SetProperty(c => c.ContactedAtUtc, made));
+        await db.FieldContactReadModels.Where(c => ids.Contains(c.Id)).ExecuteUpdateAsync(s => s.SetProperty(c => c.ContactedAtUtc, made));
+    }
 
     [Fact]
     public async Task A_contact_past_its_period_is_opened_from_the_retention_queue_and_a_hold_puts_it_back()
@@ -606,14 +620,7 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
         var id = (await CreateAsync(officer)).GetProperty("id").GetGuid();
         var recent = (await CreateAsync(officer)).GetProperty("id").GetGuid();
-        // Four years old, which nobody could enter: past the default period of 36 months.
-        using (var scope = host.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var made = DateTime.UtcNow.Date.AddYears(-4);
-            await db.FieldContacts.IgnoreQueryFilters().Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.ContactedAtUtc, made));
-            await db.FieldContactReadModels.Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.ContactedAtUtc, made));
-        }
+        await ExpireAsync(id);
 
         Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await officer.GetAsync($"{Contacts}/{id}"), HttpStatusCode.NotFound)));
         Assert.Equal([recent], await IdsAsync(officer, Contacts));
@@ -652,6 +659,62 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"{Contacts}/{id}")).StatusCode);
         Assert.Equal("field-contact.hold", Problem.Code(await Problem.ReadAsync(
             await records.SendAsync(HttpMethod.Delete, hold, new { reason = "Again" }), HttpStatusCode.UnprocessableEntity)));
+    }
+
+    [Fact]
+    public async Task Expired_contacts_are_disposed_of_when_a_second_person_confirms_it()
+    {
+        const string Disposals = $"{Contacts}/disposals";
+        var agency = Guid.NewGuid();
+        var (officer, _, _, supervisor) = await AgencyAsync(agency);
+        var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var second = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var secret = "Zz" + Guid.NewGuid().ToString("N");
+        var first = await CreateAsync(officer, await DetailsAsync(officer, "Detention", $"Basis {secret}", $"Said {secret}"));
+        var (id, other) = (first.GetProperty("id").GetGuid(), (await CreateAsync(officer)).GetProperty("id").GetGuid());
+        await ExpireAsync(id, other);
+        object Of(params Guid[] ids) => new { fieldContactIds = ids, scheduleItem = "PS4125-05a", reason = "Past its period" };
+        static Task<JsonElement> RefusedAsync(HttpResponseMessage response, HttpStatusCode status) => Problem.ReadAsync(response, status);
+
+        foreach (var refused in new[] { officer, supervisor })
+            foreach (var response in new[]
+                     {
+                         await refused.GetAsync(Disposals), await refused.PostAsync(Disposals, Of(id)),
+                         await refused.PostAsync($"{Disposals}/{Guid.NewGuid()}/confirm", new { expectedVersion = Guid.NewGuid() }),
+                         await refused.PostAsync($"{Disposals}/{Guid.NewGuid()}/withdraw"),
+                     })
+                Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        // What a proposal needs, each said where the form can show it; and one contact that is not on the queue refuses them all.
+        var invalid = await RefusedAsync(await records.PostAsync(Disposals, new { }), HttpStatusCode.BadRequest);
+        Assert.Equal(["FieldContactIds", "Reason", "ScheduleItem"], invalid.GetProperty("errors").EnumerateObject().Select(e => e.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("field-contact.disposal-selection-changed", Problem.Code(await RefusedAsync(await records.PostAsync(Disposals, Of(id, Guid.NewGuid())), HttpStatusCode.Conflict)));
+        Assert.Equal(HttpStatusCode.NotFound, (await records.PostAsync($"{Disposals}/{Guid.NewGuid()}/withdraw")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await records.PostAsync($"{Disposals}/{Guid.NewGuid()}/confirm", new { expectedVersion = Guid.NewGuid() })).StatusCode);
+
+        var withdrawn = (await JsonAsync(await records.PostAsync(Disposals, Of(id, other)))).GetProperty("id").GetGuid();
+        Assert.Equal("field-contact.disposal", Problem.Code(await RefusedAsync(await second.PostAsync(Disposals, Of(other)), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal("Withdrawn", (await JsonAsync(await second.PostAsync($"{Disposals}/{withdrawn}/withdraw"))).GetProperty("status").GetString());
+
+        var proposed = await JsonAsync(await records.PostAsync(Disposals, Of(id)));
+        var confirm = $"{Disposals}/{proposed.GetProperty("id").GetGuid()}/confirm";
+        var version = new { expectedVersion = proposed.GetProperty("version").GetGuid() };
+        var listed = Assert.Single((await JsonAsync(await second.GetAsync(Disposals))).GetProperty("items").EnumerateArray());
+        Assert.Equal((true, 1, "Past its period"), (listed.GetProperty("canConfirm").GetBoolean(), listed.GetProperty("contactCount").GetInt32(), listed.GetProperty("reason").GetString()));
+        Assert.Equal("field-contact.disposal-another-user", Problem.Code(await RefusedAsync(await records.PostAsync(confirm, version), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal(HttpStatusCode.BadRequest, (await second.PostAsync(confirm, new { })).StatusCode);
+        Assert.Equal("concurrency", Problem.Code(await RefusedAsync(await second.PostAsync(confirm, new { expectedVersion = Guid.NewGuid() }), HttpStatusCode.Conflict)));
+
+        Assert.Equal("Confirmed", (await JsonAsync(await second.PostAsync(confirm, version))).GetProperty("status").GetString());
+        Assert.Equal("field-contact.disposal-not-open", Problem.Code(await RefusedAsync(await second.PostAsync(confirm, version), HttpStatusCode.Conflict)));
+        var kept = Assert.Single((await JsonAsync(await second.GetAsync($"{Disposals}?view=Confirmed"))).GetProperty("items").EnumerateArray());
+        var contact = Assert.Single(kept.GetProperty("contacts").EnumerateArray());
+        Assert.Equal((JsonValueKind.Null, first.GetProperty("recordNumber").GetInt64()), (contact.GetProperty("id").ValueKind, contact.GetProperty("recordNumber").GetInt64()));
+        Assert.Equal(HttpStatusCode.NotFound, (await second.GetAsync($"{Contacts}/retention-queue/{id}")).StatusCode);
+        var left = Assert.Single((await JsonAsync(await second.GetAsync($"{Contacts}/retention-queue"))).GetProperty("contacts").GetProperty("items").EnumerateArray());
+        Assert.Equal((other, JsonValueKind.Null), (left.GetProperty("contact").GetProperty("id").GetGuid(), left.GetProperty("disposalId").ValueKind));
+        using var scope = host.Services.CreateScope();
+        Assert.Null(await scope.ServiceProvider.GetRequiredService<AppDbContext>().FieldContacts.IgnoreQueryFilters().Where(c => c.Id == id).Select(c => c.Narrative).SingleAsync());
     }
 
     [Fact]

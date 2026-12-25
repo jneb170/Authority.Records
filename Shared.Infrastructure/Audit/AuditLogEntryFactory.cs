@@ -35,6 +35,11 @@ internal static partial class AuditLogEntryFactory
         "UnlinkedByUserId"
     ];
 
+    /// <summary>How many of the contacts a disposal took the message of its row names; the row's payload has them all.</summary>
+    private const int DisposedNamedInMessage = 20;
+
+    private static string Contacts(int count) => count == 1 ? "1 field contact" : $"{count} field contacts";
+
     /// <summary>
     /// Builds the audit row for a domain event.
     /// </summary>
@@ -1600,6 +1605,17 @@ internal static partial class AuditLogEntryFactory
                     $"Field contact put on hold until {held.ReviewOn:yyyy-MM-dd}.");
             case FieldContactHoldReleasedDomainEvent:
                 return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "HoldReleased", "Hold on a field contact released.");
+            // A disposal (D20): how many, and once it is carried out which, by number. Never what was typed about it.
+            case FieldContactDisposalProposedDomainEvent proposed:
+                return new AuditLogMetadata("Information", AuditSubjects.FieldContactDisposal, "Proposed",
+                    $"Disposal of {Contacts(proposed.ContactCount)} proposed.");
+            case FieldContactDisposalConfirmedDomainEvent disposed:
+                return new AuditLogMetadata("Warning", AuditSubjects.FieldContactDisposal, "Confirmed",
+                    $"{Contacts(disposed.RecordNumbers.Count)} disposed of for good: {string.Join(", ", disposed.RecordNumbers.Take(DisposedNamedInMessage))}"
+                    + (disposed.RecordNumbers.Count > DisposedNamedInMessage ? $" and {disposed.RecordNumbers.Count - DisposedNamedInMessage} more." : "."));
+            case FieldContactDisposalWithdrawnDomainEvent withdrawn:
+                return new AuditLogMetadata("Information", AuditSubjects.FieldContactDisposal, "Withdrawn",
+                    $"Proposed disposal of {Contacts(withdrawn.ContactCount)} withdrawn.");
             case FieldContactPersonMovedDomainEvent { MergeId: null }:
                 return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "PersonMoved",
                     "A person on the field contact relinked to another name.");

@@ -16,17 +16,18 @@ namespace Modules.Records.Domain.Entities;
 /// <remarks>
 /// The rows hold the records rather than a flag on the name, so the rule can ask "can the user see one of them" with the
 /// same test as the records themselves, and so the row exists before the name's read-model row does (a name and its
-/// juvenile's arrest created in one save).
+/// juvenile's arrest created in one save). A name whose closing record was disposed of has a row on itself
+/// (<see cref="RestrictedRecord.NameStillClosed"/>, roadmap 1.17, D20), which opens it to nobody.
 /// </remarks>
 public sealed class JuvenileOnlyNameRecord : IMultiTenant, IAgencyOwned
 {
     /// <summary>The name (or a name retired into it) that is only a juvenile subject.</summary>
     public Guid NameId { get; private set; }
 
-    /// <summary>The incident, arrest, citation or field contact the name is on (ids are unique across types).</summary>
+    /// <summary>The incident, arrest, citation or field contact the name is on (ids are unique across types), or a name that stays closed by itself.</summary>
     public Guid RecordId { get; private set; }
 
-    /// <summary>See <see cref="RestrictableRecordTypes"/>.</summary>
+    /// <summary>See <see cref="RestrictableRecordTypes"/>; <see cref="CourtOrders.NameRecord"/> for a name that stays closed by itself.</summary>
     public string RecordType { get; private set; } = string.Empty;
 
     /// <summary>The record's jurisdiction.</summary>
@@ -45,7 +46,7 @@ public sealed class JuvenileOnlyNameRecord : IMultiTenant, IAgencyOwned
     public JuvenileOnlyNameRecord(
         Guid nameId, Guid recordId, string recordType, Guid jurisdictionId, Guid agencyId, bool recordDeleted, DateTime nowUtc)
     {
-        if (!RestrictableRecordTypes.All.Contains(recordType))
+        if (!RestrictableRecordTypes.All.Contains(recordType) && recordType != CourtOrders.NameRecord)
             throw new ArgumentException($"Unknown restrictable record type: {recordType}.", nameof(recordType));
         if (nameId == Guid.Empty || recordId == Guid.Empty)
             throw new ArgumentException("A juvenile-only name's row needs a name and a record.");

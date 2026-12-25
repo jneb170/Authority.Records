@@ -99,6 +99,12 @@ internal static class RecordRestrictionStamper
         public HashSet<Guid> NameIds { get; } = [];
 
         /// <summary>
+        /// Names, each in <see cref="NameIds"/> too, that a field contact this transaction disposes of closed until now (roadmap 1.17, D20), with
+        /// whose it was and what it carried. Each keeps that as a mark of its own, which closes it as the contact did.
+        /// </summary>
+        public Dictionary<Guid, (Guid JurisdictionId, Guid AgencyId, RecordRestrictions Restrictions)> ClosedByDisposed { get; } = [];
+
+        /// <summary>
         /// The records whose names are worked out again (D15): those the save touched itself, every record of an agency whose
         /// rule changed, and the incidents and arrests linked to them (an arrest's conduct date is its linked incident's date
         /// when earlier); not the other records of a name the save changed. Whether a name is only a juvenile subject rests on
@@ -517,7 +523,8 @@ internal static class RecordRestrictionStamper
         var incidents = db.Set<Incident>().IgnoreQueryFilters().AsNoTracking();
         var arrests = db.Set<Arrest>().IgnoreQueryFilters().AsNoTracking();
         var citations = db.Set<Citation>().IgnoreQueryFilters().AsNoTracking();
-        var contacts = db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking();
+        // One that was disposed of keeps no mark, grant or author (1.17, D20): nobody can open it.
+        var contacts = db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking().Where(c => c.DisposedAtUtc == null);
         if (jurisdictionId is { } jid)
         {
             incidents = incidents.Where(x => x.JurisdictionId == jid);
@@ -1093,7 +1100,7 @@ internal static class RecordRestrictionStamper
     private static async Task<Dictionary<Guid, RecordFacts>> JuvenileFieldContactsAsync(AppDbContext db, List<Guid> ids, CancellationToken cancellationToken)
     {
         var contacts = await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
-            .Where(c => ids.Contains(c.Id))
+            .Where(c => ids.Contains(c.Id) && c.DisposedAtUtc == null)
             .Select(c => new { c.Id, c.JurisdictionId, c.AgencyId, c.RecordNumber, c.ContactedAtUtc, c.ContactedAtOffsetMinutes, c.IsDeleted })
             .ToListAsync(cancellationToken);
         if (contacts.Count == 0)
@@ -1327,7 +1334,7 @@ internal static class RecordRestrictionStamper
                     RestrictableRecordTypes.Citation => await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
                         .Where(x => idList.Contains(x.Id)).Select(x => new Author(x.Id, x.JurisdictionId, x.AgencyId, x.CreatedBy)).ToListAsync(cancellationToken),
                     _ => await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
-                        .Where(x => idList.Contains(x.Id)).Select(x => new Author(x.Id, x.JurisdictionId, x.AgencyId, x.CreatedBy)).ToListAsync(cancellationToken),
+                        .Where(x => idList.Contains(x.Id) && x.DisposedAtUtc == null).Select(x => new Author(x.Id, x.JurisdictionId, x.AgencyId, x.CreatedBy)).ToListAsync(cancellationToken),
                 };
                 foreach (var author in authors)
                 {
@@ -1478,7 +1485,7 @@ internal static class RecordRestrictionStamper
                 RestrictableRecordTypes.Citation => await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
                     .Where(x => x.Id == recordId).Select(x => new { x.JurisdictionId, x.AgencyId }).FirstOrDefaultAsync(cancellationToken),
                 RestrictableRecordTypes.FieldContact => await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
-                    .Where(x => x.Id == recordId).Select(x => new { x.JurisdictionId, x.AgencyId }).FirstOrDefaultAsync(cancellationToken),
+                    .Where(x => x.Id == recordId && x.DisposedAtUtc == null).Select(x => new { x.JurisdictionId, x.AgencyId }).FirstOrDefaultAsync(cancellationToken),
                 _ => throw new InvalidOperationException($"No owner for {recordType}."),
             };
             return _owners[recordId] = owner is null ? null : (owner.JurisdictionId, owner.AgencyId);

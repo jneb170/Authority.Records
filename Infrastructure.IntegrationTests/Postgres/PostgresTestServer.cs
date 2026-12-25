@@ -101,6 +101,17 @@ public sealed class PostgresTestDatabase : IDisposable
         return rows;
     }
 
+    /// <summary>
+    /// Waits until another session of this database waits for a lock, so that two saves have met. The guard is long: it is for a change that lets
+    /// nobody wait any more, not for a slow machine.
+    /// </summary>
+    public async Task UntilSomebodyWaitsAsync()
+    {
+        using var guard = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        while (Query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Count == 0)
+            await Task.Delay(20, guard.Token);
+    }
+
     private string BackupName => Name + "_backup";
     private bool _backedUp;
 

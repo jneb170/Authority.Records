@@ -297,6 +297,9 @@ public sealed class ReadToDecideCoverageTests
             ["FieldContacts/FieldContactRules.cs"] = (2,
                 "Which linked citations and arrests were deleted: such a citation states no legal basis for a stop, and neither has to agree "
                 + "with its result (roadmap 1.17 PR 5, A8)."),
+            ["FieldContacts/FieldContactDisposalRules.cs"] = (2,
+                "Which contacts an open court order names on a line or has set aside, whoever may see the order (roadmap 1.17 PR 6b): their disposal is refused, "
+                + "in words that name a contact the caller sees in their own queue and never the order."),
             ["FieldContacts/StopRecords.cs"] = (3,
                 "Whether a citation or an arrest has a motor vehicle stop recorded, a restricted one included (roadmap 1.17 PR 5, A4, A5): "
                 + "whether its stop data is missing, and the refusal of a second stop, which say that there is one and never which. And the "
@@ -348,6 +351,9 @@ public sealed class ReadToDecideCoverageTests
                 "Ages, roles, pseudonyms, identifiers and court orders of everyone on the incident and its linked records, and the plates and VINs of the "
                 + "vehicles on it, on them and on its field contacts (the owner's ruling of 24 December 2026, 1.19): the "
                 + "refusals, the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
+            ["Release/Pseudonyms/CorrectedCopies.cs"] = (5,
+                "Whom an arrest or a citation that names a victim with a pseudonym was made of before, and what the agency's records say of the two (names, dates of "
+                + "birth, numbers): whether its copy of the person is somebody else's or the victim's. No value goes out."),
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
             ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (8, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name; and the field contacts linked to an incident or to its arrests or citations, whose versions move with its pseudonyms."),
             ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = (5, "Ids only (pseudonyms in force, their involvements' names, merge links): which name records a name search leaves out (1.14, D12), and which pseudonyms withhold a protected name's files (1.8, D12 b)."),

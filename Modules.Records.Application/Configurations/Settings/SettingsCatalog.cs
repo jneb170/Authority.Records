@@ -1360,9 +1360,9 @@ public static class SettingsCatalog
             Area = SettingAreas.FieldContacts,
             Title = "Who may confirm a disposal of field contacts",
             Description = "AnotherUser: the disposal of expired field contacts is confirmed by someone other than the person who proposed " +
-                          "it, because it cannot be undone. SameUserMayConfirm: for a records unit of one. What a disposal cannot reach is " +
-                          "the audit log, which still ties a person to a contact's number until its own retention removes the entry. Not " +
-                          "acted on yet. Needs fieldcontact.manage as well.",
+                          "it, because it cannot be undone. SameUserMayConfirm: for a records unit of one; a disposal proposed while " +
+                          "someone else was asked for still needs them. A disposal removes what the contacts say of anybody, from the audit " +
+                          "log too. It does not reach backups made before it, exported files or prints. Needs fieldcontact.manage as well.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((FieldContactDisposalConfirmations.AnotherUser, "Someone other than the person who proposed it"),
                                     (FieldContactDisposalConfirmations.SameUserMayConfirm, "The person who proposed it may confirm it")),

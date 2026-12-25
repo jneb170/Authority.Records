@@ -375,9 +375,12 @@ public sealed class RestrictedRecordAccessLog(
             return [];
 
         var recordIds = resolved.Select(r => r.RecordId).Concat(resolved.Select(r => r.CaseId).OfType<Guid>()).Distinct().ToList();
-        // A name record is the jurisdiction's, whichever agency entered it.
+        // A name record is the jurisdiction's, whichever agency entered it. It is a restricted record itself only while it is held for an order: what
+        // else it is marked with says which of its records closed it (1.3 D15), as those records did, which are no reason to log a view of the name.
         var restrictedRows = await db.RestrictedRecords
-            .Where(r => (r.AgencyId == agencyId || r.RecordType == CourtOrders.NameRecord) && recordIds.Contains(r.RecordId) && r.Restrictions != 0)
+            .Where(r => recordIds.Contains(r.RecordId) && (r.RecordType == CourtOrders.NameRecord
+                ? (r.Restrictions & (int)RecordRestrictions.HeldForCourtOrder) != 0
+                : r.AgencyId == agencyId && r.Restrictions != 0))
             .Select(r => new { r.RecordId, r.RecordType, r.Restrictions })
             .ToListAsync(cancellationToken);
         if (restrictedRows.Count == 0)

@@ -223,10 +223,10 @@ internal static class AgencyScopeExtensions
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
         query = access.CanSeeDeletedFieldContacts
-            ? query.Where(x => x.AgencyId == agencyId)
-            : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
-        // The Visibility filter applies the restrictions and the scope already; repeated for a query that switches every filter off. It
-        // does not apply the expiry, which a protective check (ReadToDecide) and a court order (WhereReadableDeletedOrNot) read past.
+            ? query.Where(x => x.AgencyId == agencyId && x.DisposedAtUtc == null)
+            : query.Where(x => x.AgencyId == agencyId && x.DisposedAtUtc == null && !x.IsDeleted);
+        // The Visibility filter applies the restrictions and the scope already, and the Disposed one that it is still there; repeated for a
+        // query that switches every filter off. It does not apply the expiry, which a protective check (ReadToDecide) and a court order (WhereReadableDeletedOrNot) read past.
         return query.WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
             .WhereInReadScope(access, RestrictableRecordTypes.FieldContact, x => x.Id, x => x.OwningUnitId)
             .WhereNotExpired(access, x => x.Id, x => x.ContactedAtUtc);
@@ -256,7 +256,8 @@ internal static class AgencyScopeExtensions
         if (!access.ManagesFieldContactRetention)
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
-        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == agencyId)
+        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility])
+            .Where(x => x.AgencyId == agencyId && x.DisposedAtUtc == null)
             .WhereExpired(access, x => x.Id, x => x.ContactedAtUtc)
             .WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId);
     }
@@ -286,7 +287,8 @@ internal static class AgencyScopeExtensions
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
         return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility])
-            .Where(x => x.AgencyId == agencyId && holds.Any(h => h.FieldContactId == x.Id && h.ReleasedAtUtc == null))
+            .Where(x => x.AgencyId == agencyId && x.DisposedAtUtc == null
+                && holds.Any(h => h.FieldContactId == x.Id && h.ReleasedAtUtc == null))
             .WhereNotExpired(access, x => x.Id, x => x.ContactedAtUtc)
             .WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId);
     }
@@ -934,15 +936,15 @@ internal static class AgencyScopeExtensions
 
     /// <summary>
     /// Leaves out the rows whose case or name record (picked by <paramref name="recordId"/>) is itself held for a court order
-    /// (roadmap 1.20, D29), unless the user may open one: the one mark these two types carry of their own. A report's is part of
-    /// <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>.
+    /// (roadmap 1.20, D29), unless the user may open one. A report's is part of
+    /// <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>. It is asked for alone: any other mark on a
+    /// name (<see cref="RestrictedRecord.NameStillClosed"/>) closes it as a record would, under D15, and not whatever else names them.
     /// </summary>
     internal static IQueryable<T> WhereNotHeld<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId)
     {
-        if (SystemAccess.IsActive || access.HiddenWhateverTheirPart == 0 || access.RestrictedRecords is not { } restricted)
+        if (SystemAccess.IsActive || !access.HeldRecordsHidden || access.RestrictedRecords is not { } restricted)
             return query;
-        var held = access.HiddenWhateverTheirPart;
-        Expression<Func<Guid, bool>> open = id => !restricted.Any(r => r.RecordId == id && (r.Restrictions & held) != 0);
+        Expression<Func<Guid, bool>> open = id => !restricted.Any(r => r.RecordId == id && (r.Restrictions & (int)RecordRestrictions.HeldForCourtOrder) != 0);
         var body = new ReplaceParameter(open.Parameters[0], recordId.Body).Visit(open.Body);
         return query.Where(Expression.Lambda<Func<T, bool>>(body, recordId.Parameters[0]));
     }
@@ -966,11 +968,11 @@ internal static class AgencyScopeExtensions
     internal static async Task<HashSet<Guid>> HeldNamesAsync(
         RecordAccess access, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
     {
-        if (SystemAccess.IsActive || nameIds.Count == 0 || access.HiddenWhateverTheirPart == 0 || access.RestrictedRecords is not { } restricted)
+        if (SystemAccess.IsActive || nameIds.Count == 0 || !access.HeldRecordsHidden || access.RestrictedRecords is not { } restricted)
             return [];
-        var (ids, hidden) = (nameIds.Distinct().ToList(), access.HiddenWhateverTheirPart);
-        return await restricted.Where(r => ids.Contains(r.RecordId) && (r.Restrictions & hidden) != 0).Select(r => r.RecordId)
-            .ToHashSetAsync(cancellationToken);
+        var ids = nameIds.Distinct().ToList();
+        return await restricted.Where(r => ids.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.HeldForCourtOrder) != 0)
+            .Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
     }
 
     /// <summary>The ids among <paramref name="nameIds"/> of names the user may not see under D15 alone; none when they see every name.</summary>

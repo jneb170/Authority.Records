@@ -435,7 +435,9 @@ public sealed record FieldContactHoldDto(
 /// <param name="Hold">
 /// Of the holds nobody released, the one that lasts longest; null when it has none. One whose review date is past holds nothing any more.
 /// </param>
-public sealed record FieldContactRetentionRowDto(FieldContactListItemDto Contact, DateOnly PeriodEndsOn, FieldContactHoldDto? Hold);
+/// <param name="DisposalId">The disposal that proposes it and that nobody has decided on yet; null when none does.</param>
+public sealed record FieldContactRetentionRowDto(
+    FieldContactListItemDto Contact, DateOnly PeriodEndsOn, FieldContactHoldDto? Hold, Guid? DisposalId = null);
 
 /// <summary>A page of the retention queue (D17).</summary>
 /// <param name="RestrictedCount">
@@ -449,6 +451,66 @@ public sealed record FieldContactRetentionQueueDto(PagedResult<FieldContactReten
 /// <summary>What a hold placed or released left behind.</summary>
 /// <param name="IsExpired">Nothing keeps the contact now that its period is past, so only the retention queue opens it.</param>
 public sealed record FieldContactHoldSavedDto(Guid FieldContactId, Guid HoldId, bool IsExpired);
+
+/// <summary>A disposal of expired contacts (D20): one to decide on, or one that was carried out.</summary>
+public sealed record FieldContactDisposalDto : IAuditSubject
+{
+    public required Guid Id { get; init; }
+
+    /// <summary>One of <see cref="FieldContactDisposalStatuses"/>.</summary>
+    public required string Status { get; init; }
+
+    /// <summary>The item of the retention schedule it names.</summary>
+    public required string ScheduleItem { get; init; }
+
+    /// <summary>
+    /// Why, as typed but for a protected victim's name. Null for a reader who may not be told: of an open one, whoever does not see every contact
+    /// it names; of one carried out, whoever neither proposed nor confirmed it. See <see cref="ReasonWithheld"/>.
+    /// </summary>
+    public string? Reason { get; init; }
+
+    public bool ReasonWithheld { get; init; }
+
+    public required DateTime ProposedAtUtc { get; init; }
+    public string? ProposedBy { get; init; }
+    public DateTime? ConfirmedAtUtc { get; init; }
+    public string? ConfirmedBy { get; init; }
+
+    /// <summary>How many contacts it names.</summary>
+    public required int ContactCount { get; init; }
+
+    /// <summary>
+    /// The contacts by number: of an open disposal, those on the reader's own retention queue now, with the id that opens each; of one carried
+    /// out, all of them, with no id, since there is nothing to open.
+    /// </summary>
+    public required IReadOnlyList<FieldContactDisposalItemDto> Contacts { get; init; }
+
+    /// <summary>
+    /// Of an open disposal, how many of its contacts are not on the reader's queue now: restricted from them, or kept by something since. Which,
+    /// and why, is not said. None of it can be confirmed by them while there is one.
+    /// </summary>
+    public int NotOnQueueCount { get; init; }
+
+    /// <summary>The reader proposed it, and somebody else has to confirm it.</summary>
+    public bool NeedsAnotherUser { get; init; }
+
+    /// <summary>The reader may confirm it as it stands. It is asked again as they do.</summary>
+    public bool CanConfirm { get; init; }
+
+    /// <summary>What a confirmation sends back, so that nobody confirms what they did not read.</summary>
+    public required Guid Version { get; init; }
+
+    public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.FieldContactDisposal, Id);
+
+    public override string ToString() => $"{nameof(FieldContactDisposalDto)} {{ Id = {Id}, Status = {Status} }}";
+}
+
+/// <param name="Id">The contact's id, for one that can still be opened from the retention queue.</param>
+public sealed record FieldContactDisposalItemDto(Guid? Id, long RecordNumber);
+
+/// <summary>What proposing, confirming or withdrawing a disposal left behind.</summary>
+/// <param name="Status">One of <see cref="FieldContactDisposalStatuses"/>.</param>
+public sealed record FieldContactDisposalSavedDto(Guid Id, string Status, int ContactCount, Guid Version);
 
 /// <param name="NeedsReason">The request has to say why.</param>
 public sealed record FieldContactStepDto(bool Allowed, bool NeedsReason)

@@ -25,4 +25,10 @@ public static class QueryFilterNames
     /// must read past it uses <c>ReadToDecide</c>; nothing else switches it off.
     /// </summary>
     public const string Visibility = "Visibility";
+
+    /// <summary>
+    /// Hides a field contact that was disposed of (roadmap 1.17, D20), on in system mode too: nothing is left on it to show, correct or find
+    /// anybody by, and nothing brings it back. Only what counts the coded answers of past stops switches it off (3.7, amendment A10).
+    /// </summary>
+    public const string Disposed = "Disposed";
 }
