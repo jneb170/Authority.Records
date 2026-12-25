@@ -9,11 +9,16 @@ type Described = {
   model?: string | null;
 };
 
+/** NCIC's note to whoever looks a make up, "FORD (ALSO SEE ENGLISH FRENCH GERMAN AND ITALIAN FORD)", is not part of its name. */
+const makeName = (label: string) => label.replace(/\s*\((?:also )?see [^)]*\)$/i, '');
+
 /** "2019 Toyota Camry", "Toyota", or "Vehicle" when nothing describes it. */
 export function vehicleTitle(v: Described): string {
-  const parts = [v.modelYear ? String(v.modelYear) : '', v.makeLabel || v.makeCode || '', v.model || ''].filter(
-    Boolean,
-  );
+  const parts = [
+    v.modelYear ? String(v.modelYear) : '',
+    makeName(v.makeLabel || v.makeCode || ''),
+    v.model || '',
+  ].filter(Boolean);
   return parts.length > 0 ? parts.join(' ') : 'Vehicle';
 }
 
@@ -84,6 +89,14 @@ export function personName(p: {
 /** The calendar date of a date the API writes as midnight ("2026-11-20T00:00:00"). */
 export function calendarDate(value: string | null | undefined): string {
   return value ? value.slice(0, 10) : '';
+}
+
+/** Current first, then ended (latest first), then removed. */
+export function byHistory<T extends { isRemoved: boolean; isCurrent: boolean; fromDate?: string | null }>(
+  items: readonly T[],
+) {
+  const rank = (i: T) => (i.isRemoved ? 2 : i.isCurrent ? 0 : 1);
+  return [...items].sort((a, b) => rank(a) - rank(b) || (b.fromDate ?? '').localeCompare(a.fromDate ?? ''));
 }
 
 /** Today in a time zone, as YYYY-MM-DD: the agency's date, which the server checks dates against. */

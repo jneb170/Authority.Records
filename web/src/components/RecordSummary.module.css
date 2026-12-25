@@ -1,13 +1,21 @@
-/* Four across, two by two on an upright tablet or beside a side menu, one under the other on a phone. */
+/* All of them across (four on most records, two or three where nothing is known of the others), two by two on an upright tablet or beside a side menu, one under the other on a phone. */
 .cells {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cells, 4), minmax(0, 1fr));
   margin: 0;
   gap: var(--border-width);
   border-top: var(--border-width) solid var(--color-border);
-  /* The rules between the cells are each cell's own, cut off at the edge. A record that says fewer than four things
-     leaves an empty place, not a grey one. */
+  /* The rules between the cells are each cell's own, cut off at the edge: a row that is not full leaves an empty place,
+     not a grey one. */
   overflow: hidden;
+}
+
+.cells[data-cells='2'] {
+  --cells: 2;
+}
+
+.cells[data-cells='3'] {
+  --cells: 3;
 }
 
 .cell {

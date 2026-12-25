@@ -44,7 +44,9 @@ test('photos: added, made primary and removed while editing the name, which then
   const last = unique('Photo');
   const person = await newPerson(post, last, 'Pat');
   await page.goto(`/app/names/${person.id}`);
-  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${last}, Pat`) })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: new RegExp(`^Person No\\. \\d+ ${last}, Pat`) }),
+  ).toBeVisible();
 
   const photos = page.getByRole('region', { name: 'Photos' });
   await expect(photos.getByText('No photos on this record.')).toBeVisible();
