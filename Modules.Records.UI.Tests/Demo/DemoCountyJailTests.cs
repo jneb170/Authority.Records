@@ -58,7 +58,10 @@ public sealed class DemoCountyJailTests(DemoInterfacesTests.CallingHost host) : 
         Assert.Equal(2, await DeliverAsync());
         var page = await host.SendAsAsync(visitor, new GetInterfaceLedgerPageQuery());
         Assert.Equal([(sent, InterfaceLedgerOutcome.Sent), (heldBack, InterfaceLedgerOutcome.Withheld)],
-            page.Items.OrderBy(i => i.Outcome).Select(i => (i.RecordId!.Value, i.Outcome)));
+            page.Items.Where(i => i.StateReport is null).OrderBy(i => i.Outcome).Select(i => (i.RecordId!.Value, i.Outcome)));
+        // Among them, the month's report to the state that the demo's clerk sent and the state answered (PR 16): the visitor works on those, so its page is open to them.
+        var stateReport = Assert.Single(page.Items, i => i.StateReport is not null);
+        Assert.Equal((InterfaceLedgerOutcome.Sent, 2), (stateReport.Outcome, stateReport.StateReport!.Reports!.New));
         Assert.Equal([InterfaceWithheldReason.AgeNotKnown], page.Items.Single(i => i.Outcome == InterfaceLedgerOutcome.Withheld).Reasons.Select(r => r.Reason));
         Assert.Equal((true, false), (page.CourtOrdersLeftOut, page.TellsOfCourtOrders));
         Assert.Equal((ArrestSendingAnswer.HeldBack, InterfaceWithheldReason.AgeNotKnown), await SendingAsync(visitor, heldBack));
