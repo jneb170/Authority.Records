@@ -118,6 +118,7 @@ of 6 December).
 - An area is printed by its code, as the boundary file has it but in capitals. Read the codes before you mark a layer usable in
   public outputs: a ranch's or a family's name is not a code to print.
 - Outputs already issued by ZIP code stay issued. A reader who has both can place an old row where the ZIP code and the
-  beat overlap. An output prepared but not issued before the change has to be prepared again.
+  beat overlap, or, where the table by place counts it under "No beat recorded", in the part of the ZIP code that no beat
+  covers, unless its place has no coordinates. An output prepared but not issued before the change has to be prepared again.
 - A report outside every area of the layer prints no place where only an area may be given, and is then not in the table by
-  place. So a table issued again after the change can have another total for the same reports.
+  place, unless a blotter issued before gave its place: what an issued blotter placed is always counted. So a table issued again after the change can have another total for the same reports.

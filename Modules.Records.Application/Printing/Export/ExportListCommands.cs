@@ -466,7 +466,7 @@ public sealed class ExportLocationListHandler(ISender sender, IApplicationDbCont
     {
         var q = request.Query;
         // Where the list showed a place named for a protected person (1.12 PR 4), what was typed can be that name: the log says that an
-        // address or a place's name was searched, never which. A point is where someone looked, not a value to keep: only its radius.
+        // address, a place's name or an area was searched, never which. A point is where someone looked, not a value to keep: only its radius.
         var layer = q.AreaLayerId is { } layerId
             ? await Db.AreaLayers.AsNoTracking().Where(l => l.Id == layerId).Select(l => l.Name).FirstOrDefaultAsync(cancellationToken) ?? "a layer not found"
             : null;
@@ -481,7 +481,7 @@ public sealed class ExportLocationListHandler(ISender sender, IApplicationDbCont
                 ("state", q.StateId), Typed("ZIP", "ZIP search", q.Zip), Typed("common place", "common place search", q.CommonPlaceName),
                 Typed("place name", "place name search", q.PlaceName),
                 ("near a point, within meters", q.NearLatitude is null ? null : q.RadiusMeters),
-                ("in area", layer is null ? null : $"{q.AreaCode?.Trim()} of {layer}"))
+                Typed("in area", "area search", layer is null ? null : $"{q.AreaCode?.Trim()} of {layer}"))
                 + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
         }
 

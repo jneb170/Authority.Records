@@ -66,7 +66,7 @@ internal static class ReportAreaLayers
 
     /// <summary>
     /// The report with the agency's layers among its choices, for a reader who was found to read locations where the run asks for one. A layer that is
-    /// not the agency's or has no boundaries in force yet, and a code none of its boundaries ever had, are refused: counted as nothing, they would
+    /// not the agency's or has no boundaries in force yet, and a code none of its boundaries have had by today, are refused: counted as nothing, they would
     /// read as an area where nothing happened.
     /// </summary>
     public static async Task<StandardReportDefinition> OfferedAsync(
@@ -84,7 +84,7 @@ internal static class ReportAreaLayers
         if (run.AreaLayerId is { } layerId)
         {
             var layer = layers.FirstOrDefault(l => l.Id == layerId) ?? throw Refused(nameof(ReportParameters.AreaLayerId), choose);
-            var known = (await NamesAsync(run.Db, layerId, cancellationToken)).Keys.ToHashSet(StringComparer.Ordinal);
+            var known = (await NamesAsync(run, layerId, cancellationToken)).Keys.ToHashSet(StringComparer.Ordinal);
             var unknown = run.Areas.Where(a => !known.Contains(a)).ToList();
             if (unknown.Count > 0)
                 throw Refused(nameof(ReportParameters.Areas), $"{layer.Name} has no area {string.Join(", ", unknown)}.");
@@ -93,15 +93,16 @@ internal static class ReportAreaLayers
     }
 
     /// <summary>
-    /// The heading of each area any boundaries of the layer had, by its code in capitals as the facts keep it: its code and name in the latest that had
-    /// it, so a report over a year in which an area was renamed has one row for it.
+    /// The heading of each area any boundaries of the layer have had by today, by its code in capitals as the facts keep it: its code and name in the
+    /// latest that had it, so a report over a year in which an area was renamed has one row for it.
     /// </summary>
-    public static async Task<IReadOnlyDictionary<string, string>> NamesAsync(IApplicationDbContext db, Guid layerId, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyDictionary<string, string>> NamesAsync(ReportRunContext run, Guid layerId, CancellationToken cancellationToken)
     {
+        var (db, today) = (run.Db, run.Period.Today);
         var areas = await (
                 from area in db.Areas.AsNoTracking()
                 join version in db.AreaLayerVersions on area.VersionId equals version.Id
-                where version.LayerId == layerId && version.Status != AreaVersionStatuses.Draft
+                where version.LayerId == layerId && version.Status != AreaVersionStatuses.Draft && version.EffectiveOn <= today
                 select new { area.Code, area.Name, version.EffectiveOn, Replaced = version.ReplacedByVersionId != null })
             .ToListAsync(cancellationToken);
         return areas
@@ -172,7 +173,7 @@ internal sealed class ReportAreaRows
                 : (await run.Db.AreasIn(run.Access, layerId).Where(a => ids.Contains(a.RecordId))
                     .Select(a => new { a.RecordId, a.AreaCode, a.Method }).ToListAsync(cancellationToken))
                 .ToDictionary(a => a.RecordId, a => a.AreaCode ?? (a.Method == AreaAssignmentMethods.NoCoordinates ? NoCoordinates : Outside));
-            layers[key] = new(rowOf, await ReportAreaLayers.NamesAsync(run.Db, layerId, cancellationToken));
+            layers[key] = new(rowOf, await ReportAreaLayers.NamesAsync(run, layerId, cancellationToken));
         }
         return new(unreadable, layers);
     }
@@ -198,7 +199,7 @@ internal sealed class ReportAreaRows
         return
         [
             .. found.Where(k => k != ReportLabels.NoLocation && others.All(o => o.Key != k))
-                .OrderBy(ReportAreaCodes.Sorted, StringComparer.Ordinal)
+                .OrderBy(ReportAreaCodes.Sorted, StringComparer.Ordinal).ThenBy(k => k, StringComparer.Ordinal)
                 .Select(k => new ReportHeading(k, layer.Headings.GetValueOrDefault(k, k))),
             .. others.Where(o => found.Contains(o.Key)).Select(o => new ReportHeading(o.Key, o.Label)),
             new ReportHeading(ReportLabels.NoLocation, ReportLabels.NoLocationLabel),

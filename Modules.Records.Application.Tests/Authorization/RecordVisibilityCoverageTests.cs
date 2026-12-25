@@ -122,8 +122,9 @@ public sealed class RecordVisibilityCoverageTests
         // is listed below.
         "EvidenceItems",
         // Roadmap 1.12 PR 6a (D20): the areas a report is in, and what they were before a re-derive, carry only the Agency filter. They say
-        // where the report happened, so they are read by the id of a report the caller was found to see, or counted among those.
-        "ReportAreaStamps", "ReportAreaStampHistory",
+        // where the report happened, so they are read by the id of a report the caller was found to see, or counted among those. So does the
+        // statistics' copy of them (PR 6b).
+        "ReportAreaStamps", "ReportAreaStampHistory", "ReportFactAreas",
     ];
 
     /// <summary>
@@ -178,7 +179,13 @@ public sealed class RecordVisibilityCoverageTests
         ["Printing/Reports/PrintCaseReportCommand.cs"] = 1,
         // The report facts are built in system mode from a case, or a report and its areas (1.12, D24), already read (roadmap
         // 1.21); what a report shows is filtered when it runs (ReportFactVisibility).
-        ["Reports/Facts/ReportFactBuilder.cs"] = 2,
+        ["Reports/Facts/ReportFactBuilder.cs"] = 3,
+        // The areas in the statistics (1.12 PR 6b). AreasIn, for a reader of locations, gives them to be joined by the ids of the records that a
+        // report counts, which were read through the reader's visibility; the refresh, in system mode, asks which records are gone; an output for the
+        // public, prepared by somebody who reads everything it covers (D37), asks for those of the records it has read.
+        ["Reports/Facts/ReportFactVisibility.cs"] = 2,
+        ["Reports/Facts/ReportFactsWork.cs"] = 1,
+        ["Reports/Public/PublicAreas.cs"] = 1,
         // Name merges move every link on every record, as D44 requires, and count what the reviewer is shown through
         // NameMergeLinkView; a name's filings are shown only for incidents read through WhereVisibleTo.
         ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 1,

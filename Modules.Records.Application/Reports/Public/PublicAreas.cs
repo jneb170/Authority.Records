@@ -51,7 +51,7 @@ internal sealed class PublicAreas
 
     /// <summary>The order the areas are listed in.</summary>
     public IEnumerable<string> InOrder(IEnumerable<string> areas) =>
-        areas.Distinct(StringComparer.Ordinal).OrderBy(a => _layerId is null ? a : ReportAreaCodes.Sorted(a), StringComparer.Ordinal);
+        areas.Distinct(StringComparer.Ordinal).OrderBy(a => _layerId is null ? a : ReportAreaCodes.Sorted(a), StringComparer.Ordinal).ThenBy(a => a, StringComparer.Ordinal);
 
     /// <summary>What an output says an area is.</summary>
     public string Explained => _layerId is null

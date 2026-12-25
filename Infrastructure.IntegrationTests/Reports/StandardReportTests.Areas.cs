@@ -211,6 +211,13 @@ public sealed partial class StandardReportTests
         }
         Assert.Equal([("Parameters.Areas", "Patrol beats has no area 77.")], await RefusedAsync(Spring with { AreaLayerId = layer, Areas = ["11", "77"] }));
         Assert.Contains(await RefusedAsync(Spring with { AreaLayerId = layer }), e => e.Property == "Parameters.Areas");
+        // Nor is what boundaries dated ahead will call a beat, or the beat they will add, told before their day.
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+        await InForceAsync(layer, new(2099, 1, 1), ("2", "North"), ("11", "Ahead"), ("13", "New"));
+        ActWith(Officer);
+        Assert.Equal([("Parameters.Areas", "Patrol beats has no area 13.")], await RefusedAsync(Spring with { AreaLayerId = layer, Areas = ["13"] }));
+        Assert.Contains((await RunAsync(StandardReports.Offenses, ByBeat(layer))).Rows, r => r.Label == "11 (Legacy)");
 
         ActWith(Without(Officer, Permissions.LocationRead));
         foreach (var asked in new[] { ByBeat(layer), Spring with { AreaLayerId = layer, Areas = ["11"] }, ByBeat(Guid.NewGuid()) })

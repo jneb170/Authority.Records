@@ -10,7 +10,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { ReportCatalog, ReportParameters, ReportResult } from './api';
-import type { ReportSearch } from './reportSearch';
+import { reportSearch, type ReportSearch } from './reportSearch';
 
 type Nav = { search: ReportSearch };
 const navigate = vi.fn<(nav: Nav) => void>();
@@ -47,6 +47,8 @@ const catalog: ReportCatalog = {
       rows: [
         { key: 'category', label: 'FBI category' },
         { key: 'code', label: 'Offense' },
+        // A layer of the agency's own areas, by the key and the name the server gives it (roadmap 1.12, D24).
+        { key: 'layer:0f8fad5bd9cb469fa16570867728950e', label: 'Patrol beats' },
       ],
       columns: [
         { key: 'none', label: 'None' },
@@ -248,6 +250,19 @@ it('runs with the URL as it is, and puts the filters in the URL only on Run', as
   expect(navigate).toHaveBeenCalledWith({
     search: expect.objectContaining({ period: 'Last28Days', rows: 'code', codes: ['13A', '220'] }) as ReportSearch,
   });
+});
+
+it("runs by a layer of the agency's own areas, which the catalog offers among the rows", async () => {
+  const user = userEvent.setup();
+  mount({});
+  await screen.findByRole('table', { name: 'Clearance rates' });
+  await user.click(screen.getByRole('button', { name: /Rows/ }));
+  await user.click(await screen.findByRole('option', { name: 'Patrol beats' }));
+  await user.click(screen.getByRole('button', { name: 'Run report' }));
+  const rows = 'layer:0f8fad5bd9cb469fa16570867728950e';
+  expect(navigate).toHaveBeenCalledWith({ search: expect.objectContaining({ rows }) as ReportSearch });
+  // The address keeps it: a key too long for it would fall back to the first choice without a word.
+  expect(reportSearch.parse({ rows }).rows).toBe(rows);
 });
 
 it('runs again, without a new URL, when Run is pressed with the filters as they are', async () => {
