@@ -91,11 +91,12 @@ def validate_classes(classes: list[str]) -> None:
 # (names without the assembly's namespace). Measured 25 Dec 2026 on 4 cores with a trx logger and
 # AUTHORITY_TEST_POSTGRES set (a class's figure is the sum of its tests' durations). Measure all of them in one
 # go when a shard climbs towards the job's timeout-minutes: only their sizes relative to each other matter.
+# A class with a row keeps that weight however many tests it gains, until it is measured again.
 NAMESPACE = "Infrastructure.IntegrationTests."
 SECONDS_PER_TEST = 0.8
 # For a PostgreSQL class with no row, a new one most of all: each starts databases of its own.
 SECONDS_PER_POSTGRES_TEST = 3.3
-# This class turns parallel running off, so its time adds to its shard's wall time on top of everything else
+# The one long class that turns parallel running off, so its time adds to its shard's wall time on top of everything else
 # there, where nearly every other class runs four at a time: it weighs four times its own time.
 SERIAL_CLASSES = {"Postgres.PostgresNibrsSubmissionTests": 4}
 CLASS_SECONDS: dict[str, int] = {
