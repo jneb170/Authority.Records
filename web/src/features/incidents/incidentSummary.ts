@@ -4,9 +4,10 @@
 // could not be read, is said to be so and never "none"; and an absence is claimed only as "listed", since the server can
 // leave a record out without saying so.
 import type { components } from '../../api/schema.gen';
-import { locationLine, locationSub } from '../../components/LocationPicker';
+import { locationLine } from '../../components/LocationPicker';
 import type { SummaryCell } from '../../components/RecordSummary';
 import type { Read, Source } from '../../components/sourceState';
+import { cannotRead, whereCell } from '../../components/summaryCells';
 import { formatInstant, formatInstantDates, formatInstantRange, utcInstant } from '../../time/zonedTime';
 import type { Location } from '../../api/lookups';
 import { itemTitle } from '../property/display';
@@ -71,8 +72,6 @@ const idOf = (id: string | null | undefined) => (id && id !== noId ? id : undefi
 
 const read = <T>(source: Source<T>): source is Read<T> => source.status === 'read';
 
-const cannotRead = 'Could not be read';
-
 /** The charges, the most serious first: by offense level (0 is a capital felony), then in the report's order. */
 export function bySeverity(charges: readonly ReportCharge[]): ReportCharge[] {
   // A copy, and a stable sort: charges of one level keep the report's order. One with no level goes last.
@@ -90,7 +89,7 @@ function headlineOf(charges: Source<ReportCharge[]>): string {
 }
 
 /** Somebody on the report, by the text its part shows. */
-interface Somebody {
+export interface Somebody {
   id: string | undefined;
   name: string;
   /** Shown with their true name, and a pseudonym to use on what leaves. */
@@ -197,6 +196,13 @@ function suspectsOf(persons: ReportPersons, nibrs: IncidentNibrs | undefined): S
 const firstOf = (people: Somebody[]) =>
   `${people[0]?.name ?? ''}${people.length > 1 ? ` + ${people.length - 1} more` : ''}`;
 
+/** Two names, then how many more: a report with twenty victims keeps its header. */
+export function namesOf(people: Somebody[]): string[] {
+  const shown = people.slice(0, people.length === 3 ? 3 : 2);
+  const more = people.length - shown.length;
+  return [...shown.map((p) => p.name), ...(more > 0 ? [`+ ${more} more`] : [])];
+}
+
 function whoCell(sources: IncidentSources, reader: SummaryReader): SummaryCell | undefined {
   const { persons, nibrs } = sources;
   if (persons.status === 'notRead') return undefined;
@@ -220,15 +226,9 @@ function whoCell(sources: IncidentSources, reader: SummaryReader): SummaryCell |
   // Said only when nothing could have been left out for this user's role.
   else if (reported && reader.readsNames && reader.readsArrests && nobodyAccused(reported))
     notes.push('No suspect listed');
-  // Two names, then how many more: a report with twenty victims keeps its header.
-  const shown = main.slice(0, main.length === 3 ? 3 : 2);
-  const more = main.length - shown.length;
   return {
     label: 'Who',
-    lines:
-      main.length > 0
-        ? [...shown.map((p) => p.name), ...(more > 0 ? [`+ ${more} more`] : [])]
-        : [reported ? 'No victim listed' : 'Not known'],
+    lines: main.length > 0 ? namesOf(main) : [reported ? 'No victim listed' : 'Not known'],
     muted: main.length === 0,
     notes,
   };
@@ -316,30 +316,6 @@ function whenCell(incident: Occurred, zone: string, clock: string): SummaryCell 
     muted: !occurredOn,
     notes: reportedOn ? [`Reported ${formatInstant(utcInstant(reportedOn), zone, clock)}`] : [],
   };
-}
-
-function whereCell(location: IncidentSources['location']): SummaryCell | undefined {
-  if (!location) return { label: 'Where', lines: ['No location yet'], muted: true };
-  switch (location.status) {
-    case 'notRead':
-      return undefined;
-    case 'notAllowed':
-      return { label: 'Where', lines: ['Your role cannot read locations'], muted: true };
-    case 'loading':
-      return { label: 'Where', loading: true };
-    case 'failed':
-      return { label: 'Where', lines: [cannotRead], muted: true };
-    case 'read': {
-      const { data } = location;
-      const place = data.commonPlaceName || data.placeDescription;
-      const line = locationLine(data);
-      return {
-        label: 'Where',
-        lines: [line || place || 'No address'],
-        notes: [locationSub(data), line ? place : undefined].filter((note): note is string => Boolean(note)),
-      };
-    }
-  }
 }
 
 /** How far the report is through its approval; nothing where the agency asks for none. */

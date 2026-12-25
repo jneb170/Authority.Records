@@ -187,3 +187,35 @@ test('a finished report says who, what, when and where on the first screen of a 
   expect(below.y).toBeGreaterThanOrEqual(box.y + box.height);
   noErrors();
 });
+
+// The other records with the header: the first of each list, whichever the seeded demo has.
+for (const [record, list] of [
+  ['arrest', 'arrests'],
+  ['citation', 'citations'],
+  ['field contact', 'field-contacts'],
+  ['case', 'cases'],
+] as const)
+  test(`a ${record} says who, what, when and where on the first screen of a laptop (roadmap 4.13)`, async ({
+    page,
+    viewport,
+  }) => {
+    test.skip(viewport?.width !== 1366, 'measured at the laptop profile, 1366 by 768');
+    const noErrors = watchForErrors(page);
+    await signInAsVisitor(page);
+    const id = await page.evaluate(async (from) => {
+      const page1 = (await (await fetch(`/api/v1/${from}`)).json()) as { items: { id: string }[] };
+      return page1.items[0]?.id;
+    }, list);
+    expect(id).toBeTruthy();
+    await page.goto(`/app/${list}/${id}`);
+    const cells = page.locator('[data-record-summary]');
+    await expect(cells.getByRole('term')).toHaveText(['Who', 'What', 'When', 'Where']);
+    await expect(cells.locator('[aria-busy]')).toHaveCount(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    const box = await cells.boundingBox();
+    if (!box) throw new Error('the cells are on the page');
+    // An arrest and a citation have a bar of actions at the bottom; a field contact's and a case's is empty.
+    const bar = await page.locator('#main-actions').boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual(bar?.y ?? viewport.height);
+    noErrors();
+  });

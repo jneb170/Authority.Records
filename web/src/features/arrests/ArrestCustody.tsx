@@ -20,7 +20,6 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { focusAfterDialog, focusWhenPresent } from '../../components/focusAfterDialog';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { useContainHotkeys } from '../../layout/containHotkeys';
-import { useNow } from '../../time/useNow';
 import {
   ArrestPicklists,
   arrestCustodyQuery,
@@ -31,7 +30,7 @@ import {
   type ArrestCustodyRecord,
 } from './api';
 import { arrestedAtChoices } from './arrestForm';
-import { anyRuns, clockLines, type ArrestClock, type ClockContext, type ClockLine } from './custodyClocks';
+import type { ClockLine } from './custodyClocks';
 import {
   asksWhich,
   askedOf,
@@ -58,8 +57,9 @@ import {
   type UnsavedCustody,
   type WhichTime,
 } from './custodyForm';
-import { JuvenileFacts, JuvenileField, JuvenileFields, StandingFacts, officeFrom, readParts } from './JuvenileCustody';
+import { JuvenileFacts, JuvenileField, JuvenileFields, StandingFacts, readParts } from './JuvenileCustody';
 import { PicklistSelect, unlistedLabel } from './PicklistField';
+import { useCustodyClocks } from './useCustodyClocks';
 import { formatWallClock } from './wallClock';
 import styles from './arrests.module.css';
 
@@ -82,6 +82,7 @@ export function ArrestCustody({ arrestId, mayChange, settings, unsaved, onSaved 
     ...arrestCustodyQuery(arrestId),
     enabled: unlessDeleted(queryClient, arrestId),
   });
+  const clocks = useCustodyClocks(data, dataUpdatedAt, settings.timeDisplayFormat);
   const [open, setOpen] = useState(unsaved !== undefined);
   const [startWith, setStartWith] = useState(unsaved);
   const [saved, setSaved] = useState(false);
@@ -105,14 +106,7 @@ export function ArrestCustody({ arrestId, mayChange, settings, unsaved, onSaved 
           The custody record is saved.
         </StatusMessage>
       )}
-      {data && (
-        <Clocks
-          clocks={[...data.clocks, ...(data.juvenile?.clocks ?? [])]}
-          context={{ officeFrom: officeFrom(data) }}
-          readAt={dataUpdatedAt}
-          timeDisplayFormat={settings.timeDisplayFormat}
-        />
-      )}
+      <Clocks lines={clocks.lines} />
       {data && !open && (
         <>
           {data.warning && <StatusMessage kind="warning">{data.warning}</StatusMessage>}
@@ -184,20 +178,7 @@ function ConsularNotice({
 }
 
 /** The clocks, counted on by the minute with the browser's own clock (custodyClocks.ts says why the server is not asked). */
-function Clocks({
-  clocks,
-  context,
-  readAt,
-  timeDisplayFormat,
-}: {
-  clocks: ArrestClock[];
-  context: ClockContext;
-  /** When the clocks were read, by the browser's clock. */
-  readAt: number;
-  timeDisplayFormat: string;
-}) {
-  const now = useNow(readAt, anyRuns(clocks));
-  const lines = clockLines(clocks, now, timeDisplayFormat, context);
+function Clocks({ lines }: { lines: ClockLine[] }) {
   if (lines.length === 0) return null;
   return (
     <ul className={styles.clocks} aria-label="Time limits">

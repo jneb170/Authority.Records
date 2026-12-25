@@ -7,8 +7,8 @@ import { yesNo, yesNoText } from '../../components/ChoiceField';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { describeOfficer } from '../incidents/officers';
 import type { FieldContact, FieldContactOptions, StopAnswers, StopDataOptions } from './api';
-import { noVehicleWords, vehicleLabel } from './fieldContactForm';
-import { kindLabel, personText, roleLabel, vehicleNotShown } from './labels';
+import { vehicleLabel, vehicleWords } from './fieldContactForm';
+import { kindLabel, personText, reasonText, roleLabel, shownInPart, vehicleNotShown } from './labels';
 import { stopLabels } from './stopData';
 import styles from './field-contacts.module.css';
 
@@ -29,7 +29,7 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
 }
 
 const None = ({ children }: { children: ReactNode }) => <span className={styles.muted}>{children}</span>;
-const Withheld = () => <span className={styles.muted}>Shown in part: it names someone who is not shown to you.</span>;
+const Withheld = () => <span className={styles.muted}>{shownInPart}</span>;
 
 function Text({ title, value }: { title: string; value: string | null | undefined }) {
   return (
@@ -51,7 +51,6 @@ export function ContactFacts({
 }) {
   // The times on the contact's own clock, whatever the agency's zone is now.
   const own = { ...clock, timeZoneId: c.timeZoneId };
-  const stopReason = options.stopData?.reasons.find((r) => r.code === c.stopData?.answers.reason)?.label;
   return (
     <section className={styles.card} aria-labelledby="contact-facts">
       <h2 id="contact-facts" className={styles.cardTitle}>
@@ -59,7 +58,7 @@ export function ContactFacts({
       </h2>
       <dl className={styles.facts}>
         <Fact label="Kind">{kindLabel(c.kind)}</Fact>
-        <Fact label="Reason">{stopReason ?? c.reason ?? <None>Not given</None>}</Fact>
+        <Fact label="Reason">{reasonText(c, options) ?? <None>Not given</None>}</Fact>
         <Fact label="Began">{when(c.contactedAt, own)}</Fact>
         <Fact label="Ended">{c.endedAt ? when(c.endedAt, own) : <None>Not given</None>}</Fact>
         <Fact label="Location">
@@ -101,23 +100,22 @@ export function ContactVehicles({ contact, mayOpen }: { contact: FieldContact; m
       </h2>
       <ul className={styles.list}>
         {contact.vehicles.map((v, i) => {
-          const label = vehicleLabel(v);
           // A vehicle known by its plate or description only is told by those: the section's title says it is one.
-          const said = label !== noVehicleWords || (!v.plateNumber && !v.description);
+          const { label, plate } = vehicleWords(v);
           return (
             <li key={v.lineId}>
               {contact.vehicles.length > 1 && `${i + 1}. `}
               {v.vehicleId && mayOpen ? (
                 <Link className="standaloneLink" to="/vehicles/$vehicleId" params={{ vehicleId: v.vehicleId }}>
-                  {label}
+                  {vehicleLabel(v)}
                 </Link>
               ) : (
-                said && label
+                label
               )}
-              {v.plateNumber && (
+              {plate && (
                 <>
-                  {said && ' · '}
-                  <span className={styles.mono}>{[v.plateNumber, v.plateStateCode].filter(Boolean).join(' ')}</span>
+                  {label && ' · '}
+                  <span className={styles.mono}>{plate}</span>
                 </>
               )}
               {v.vehicleWithheld && <p className={styles.note}>{vehicleNotShown}</p>}

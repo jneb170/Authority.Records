@@ -24,6 +24,13 @@ export const kindLabel = (kind: FieldContactKind) => kinds.find((k) => k.id === 
 export const vehicleNotShown =
   'This vehicle leads back to someone who is not shown to you, so its record, plate and VIN are withheld from you.';
 
+/** A text from which the words that name somebody were taken out for this reader. */
+export const shownInPart = 'Shown in part: it names someone who is not shown to you.';
+
+/** Why the contact was made: a stop's reason in the state's words, else the agency's. */
+export const reasonText = (c: Pick<FieldContact, 'stopData' | 'reason'>, options: FieldContactOptions) =>
+  options.stopData?.reasons.find((r) => r.code === c.stopData?.answers.reason)?.label ?? c.reason ?? undefined;
+
 /** Where the contact stands, in one word or two: a draft, submitted, waiting for a review, reviewed. */
 export function standing(
   c: Pick<FieldContactListItem, 'status' | 'isReviewed' | 'awaitsReview' | 'isDeleted'>,

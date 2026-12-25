@@ -192,13 +192,6 @@
   margin-right: var(--space-2);
 }
 
-.mugshot {
-  width: 4.5rem;
-  height: 4.5rem;
-  border-radius: var(--radius-md);
-  object-fit: cover;
-}
-
 .linkRow {
   display: flex;
   flex-wrap: wrap;

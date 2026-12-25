@@ -77,6 +77,22 @@ export function clockLines(
   });
 }
 
+/** The states from the one that presses most: what is past its limit first, what is over last. */
+const pressing: readonly ClockState[] = ['past', 'due', 'running', 'waiting', 'metLate'];
+
+/** The one line to read first, for the record's header (roadmap 4.13): within a state, the clock that is due first. */
+export function mostPressingLine(
+  clocks: readonly ArrestClock[],
+  now: number,
+  timeDisplayFormat: string,
+  context: ClockContext = {},
+): ClockLine | undefined {
+  const rank = (clock: ArrestClock) => pressing.indexOf(stateAt(clock, now));
+  const due = (clock: ArrestClock) => instantOf(clock.dueAt) ?? Number.MAX_SAFE_INTEGER;
+  const sorted = [...clocks].sort((a, b) => rank(a) - rank(b) || due(a) - due(b));
+  return clockLines(sorted, now, timeDisplayFormat, context)[0];
+}
+
 const dayStartNote = 'The time of the arrest is not known, so this counts from the start of its day.';
 const officeNotes = {
   unanswered:

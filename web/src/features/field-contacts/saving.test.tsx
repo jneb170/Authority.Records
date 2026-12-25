@@ -226,7 +226,13 @@ describe('changing a contact', () => {
     server.contact = c;
     server.version = 1; // the contact stands at v1
     show(
-      <FieldContactEditor contact={c} settings={settings as never} options={contactOptions(stopOptions)} view={null} />,
+      <FieldContactEditor
+        contact={c}
+        settings={settings as never}
+        options={contactOptions(stopOptions)}
+        header={(notices) => notices}
+        view={null}
+      />,
     );
   }
   const save = () => userEvent.click(screen.getByRole('button', { name: 'Save' }));

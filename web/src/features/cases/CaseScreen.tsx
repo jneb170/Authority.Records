@@ -32,6 +32,8 @@ import {
   type CaseDetail,
 } from './api';
 import { caseNumber } from './CaseListScreen';
+import { caseSummary } from './caseSummary';
+import { useCaseSources } from './useCaseSources';
 import {
   ActivitySection,
   ApprovalBanner,
@@ -105,6 +107,7 @@ function CaseView({
   const readsIncidents = hasPermission(user, Permissions.incidentRead) && !detail.incidentHidden;
   const incident = useQuery({ ...incidentByNumberQuery(s.incidentRecordNumber), enabled: readsIncidents });
   const filings = useQuery(caseFilingsQuery(s.id));
+  const sources = useCaseSources(detail, user);
   const queryClient = useQueryClient();
   const number = caseNumber(s);
   const ctx = {
@@ -149,9 +152,14 @@ function CaseView({
         </ol>
       </nav>
       <PageHeader
-        eyebrow="Case file"
+        eyebrow="Case"
         pin={{ recordType: 'Case', recordId: s.id }}
-        title={`Case ${number}`}
+        title={number}
+        summary={caseSummary(detail, sources, {
+          readsNames: hasPermission(user, Permissions.nameRead),
+          zone: settings.timeZoneId,
+          clock: settings.timeDisplayFormat,
+        })}
         meta={
           <span className={styles.headerMeta}>
             <CaseStatusBadge status={s.status} />
@@ -176,6 +184,21 @@ function CaseView({
             fallbackName={`case-${s.incidentRecordNumber}.pdf`}
           />
         }
+        // Above the four cells, as on an incident: a request waiting for approval or returned (owner, 24 December 2026),
+        // and an incident still cleared while its case is open again.
+        notices={
+          <div className={styles.notices}>
+            <StillClearedWarning detail={detail} user={user} incident={incident.data} />
+            <ApprovalBanner
+              detail={detail}
+              settings={settings}
+              userId={user.userId}
+              isSupervisor={isSupervisor}
+              canClear={hasPermission(user, Permissions.incidentClear)}
+              readsArrests={hasPermission(user, Permissions.arrestRead)}
+            />
+          </div>
+        }
       />
       <div className={styles.page}>
         <SummaryCard
@@ -188,15 +211,6 @@ function CaseView({
               ? { id: incident.data.id, recordNumber: incident.data.recordNumber, status: incident.data.status }
               : undefined
           }
-        />
-        <StillClearedWarning detail={detail} user={user} incident={incident.data} />
-        <ApprovalBanner
-          detail={detail}
-          settings={settings}
-          userId={user.userId}
-          isSupervisor={isSupervisor}
-          canClear={hasPermission(user, Permissions.incidentClear)}
-          readsArrests={hasPermission(user, Permissions.arrestRead)}
         />
         <CaseSteps
           detail={detail}

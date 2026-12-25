@@ -1,7 +1,7 @@
 // One field contact (Documents/specs/1.17-field-interviews.md, "PR 8a: the stop screens"): where it stands and what is
 // still missing first, then what it says, the reports it is tied to and what its reader may do with it. The server says
 // all of it: what is missing, which steps are open, and what is withheld from this reader.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useAgencySettings } from '../../api/agency';
@@ -32,8 +32,9 @@ import {
   ContactVehicles,
   StopDataCard,
 } from './contactSections';
+import { contactSummary } from './contactSummary';
 import { FieldContactEditor } from './FieldContactEditor';
-import { kindLabel, standing } from './labels';
+import { standing } from './labels';
 import styles from './field-contacts.module.css';
 
 export function FieldContactScreen({ id }: { id: string }) {
@@ -80,48 +81,63 @@ export function FieldContactScreen({ id }: { id: string }) {
     </div>
   );
 
+  // Returned by its reviewer: read before what the contact says. Otherwise where it stands is under the header, which has
+  // it in a word (owner, 24 December 2026: a review with something left to do stands on top).
+  const isReturned = Boolean(contact.returnReason) && contact.status === 'Draft';
+  const status = <Standing contact={contact} />;
+  const header = (notices: ReactNode) => (
+    <PageHeader
+      eyebrow="Field contact"
+      title={`#${contact.recordNumber}`}
+      summary={contactSummary(contact, options, settings.timeDisplayFormat)}
+      meta={
+        <>
+          <StatusBadge status={standing(contact)} />
+          {/* A deleted contact has no restrictions to read (the route answers 404 for it). */}
+          {!contact.isDeleted && (
+            <RestrictionsPanel
+              type="field-contacts"
+              id={contact.id}
+              noun="field contact"
+              recordKey={fieldContactKeys.detail(contact.id)}
+            />
+          )}
+        </>
+      }
+      notices={
+        <>
+          {error ? (
+            <StatusMessage kind="warning">
+              Could not read the field contact again, so this is what was read last: it may be out of date.
+            </StatusMessage>
+          ) : null}
+          {arrival && (
+            <StatusMessage
+              kind={arrival.refused === undefined ? 'success' : 'warning'}
+              dismissible
+              onDismiss={() => setArrival(undefined)}
+            >
+              {arrival.message}
+            </StatusMessage>
+          )}
+          {arrival?.refused !== undefined && !isIncomplete(arrival.refused) && (
+            <ProblemMessage error={arrival.refused} action="Could not submit the field contact" />
+          )}
+          {isReturned && <div className={styles.returned}>{status}</div>}
+          {notices}
+        </>
+      }
+    />
+  );
   return (
-    <>
-      <PageHeader
-        eyebrow="Field contact"
-        title={`Field contact #${contact.recordNumber}`}
-        meta={
-          <>
-            <span>{kindLabel(contact.kind)}</span>
-            {/* A deleted contact has no restrictions to read (the route answers 404 for it). */}
-            {!contact.isDeleted && (
-              <RestrictionsPanel
-                type="field-contacts"
-                id={contact.id}
-                noun="field contact"
-                recordKey={fieldContactKeys.detail(contact.id)}
-              />
-            )}
-          </>
-        }
-      />
-      <div className={styles.stack}>
-        {error ? (
-          <StatusMessage kind="warning">
-            Could not read the field contact again, so this is what was read last: it may be out of date.
-          </StatusMessage>
-        ) : null}
-        {arrival && (
-          <StatusMessage
-            kind={arrival.refused === undefined ? 'success' : 'warning'}
-            dismissible
-            onDismiss={() => setArrival(undefined)}
-          >
-            {arrival.message}
-          </StatusMessage>
-        )}
-        {arrival?.refused !== undefined && !isIncomplete(arrival.refused) && (
-          <ProblemMessage error={arrival.refused} action="Could not submit the field contact" />
-        )}
-        <Standing contact={contact} />
-        <FieldContactEditor contact={contact} settings={settings} options={options} view={facts} />
-      </div>
-    </>
+    <FieldContactEditor
+      contact={contact}
+      settings={settings}
+      options={options}
+      header={header}
+      lead={!isReturned && status}
+      view={facts}
+    />
   );
 }
 
