@@ -52,6 +52,7 @@ using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.ProtectionOrders.Commands;
 using Modules.Records.Application.ProtectionOrders.Queries;
@@ -62,6 +63,7 @@ using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ProtectionOrders;
 using Shared.Infrastructure.Attachments;
@@ -835,15 +837,40 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
             (shown[r.Id].Message, shown[r.Id].Payload, shown[r.Id].CorrelationId, shown[r.Id].NameDetailsWithheld)));
     }
 
+    /// <summary>What a record's number finds for the two who may not see a protected name: Command, in the agency's log, and a Super user, in theirs.</summary>
+    private async Task<IReadOnlyList<AuditLogEntryDto>[]> FoundByCommandAndSuperAsync(long number, string? type)
+    {
+        AsCommand();
+        var byCommand = (await RowsAsync(Search(number: number, type: type))).Values.ToList();
+        ActAs(UserB, Guid.Empty);
+        ActInRole(RoleNames.Super);
+        return [byCommand, (await Send(new GetSuperAuditLogsQuery(Search(number: number, type: type)))).Items];
+    }
+
+    /// <summary>Of two lists that found the record first, the one asked for by <paramref name="person"/> does not say so, and the one asked for by nobody reads as it is.</summary>
+    private static void AssertOnlyTheListByAPersonIsWithheld(IEnumerable<AuditLogEntryDto> found, string request, Guid person)
+    {
+        var lists = found.Where(r => r.EventType == request).ToList();
+        Assert.Equal(2, lists.Count);
+        var withheld = Assert.Single(lists, r => r.NameDetailsWithheld);
+        Assert.Equal((AuditLogNameRows.WithheldMessage, string.Empty), (withheld.Message, withheld.Payload));
+        Assert.All(found, r => Assert.DoesNotContain(person.ToString(), r.Payload, StringComparison.OrdinalIgnoreCase));
+    }
+
     [Fact]
     public async Task A_property_items_number_finds_its_own_rows_and_not_the_report_that_lists_it()
     {
         // The item may be a protected victim's vehicle, so the log treats every item alike.
-        var (_, protectedReport, _) = await VictimAsync();
+        var (victim, protectedReport, _) = await VictimAsync();
+        // One of its agency's alone, as it cannot be told apart from another: a Super user finds it all the same.
         var item = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
         {
-            PropertyDescriptionCode = "03", IsIdentifiable = true, SerialNumberState = PropertySerialStates.Unknown,
+            PropertyDescriptionCode = "03", IsIdentifiable = false, SerialNumberState = PropertySerialStates.Unknown,
         }))).Id;
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, protectedReport, item,
+            await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossStolen), null, new ReportPropertyFactsInput { Value = 9000, OwnerNameId = victim }));
+        Assert.Single((await Send(new GetPropertyItemsPageQuery(OwnerNameId: victim))).Items);
+        Assert.Single((await Send(new GetPropertyItemsPageQuery(IdentifiableOnly: false))).Items);
         // Put on the report in a role there is none of: the refused change's row is the report's, and lists the item.
         await Assert.ThrowsAnyAsync<Exception>(() => Send(new LinkPropertyInvolvementCommand(
             InvolvementOwnerTypes.Incident, protectedReport, item, Guid.NewGuid(), null, new ReportPropertyFactsInput { Value = 9000 })));
@@ -856,10 +883,12 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         ActWith(Holder);
         Assert.Contains(await FoundAsync(), r => r.RecordType == "Incident" && r.AggregateId == protectedReport);
 
-        AsCommand();
-        var found = await FoundAsync();
-        Assert.NotEmpty(found);
-        Assert.All(found, r => Assert.Equal((AuditSubjects.PropertyItem, item), (r.RecordType, r.AggregateId)));
+        foreach (var found in await FoundByCommandAndSuperAsync(number, AuditSubjects.PropertyItem))
+        {
+            Assert.Contains(found, r => r.ActionType == "Created" && !r.NameDetailsWithheld);
+            Assert.All(found, r => Assert.Equal((AuditSubjects.PropertyItem, item), (r.RecordType, r.AggregateId)));
+            AssertOnlyTheListByAPersonIsWithheld(found, nameof(GetPropertyItemsPageQuery), victim);
+        }
     }
 
     [Fact]
@@ -893,11 +922,14 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         ActWith(Holder);
         Assert.Contains(await FoundAsync(theirs.Number), r => r.RecordType == "Incident" && r.AggregateId == protectedReport);
 
-        AsCommand();
-        var (found, foundOther) = (await FoundAsync(theirs.Number), await FoundAsync(other.Number));
-        Assert.All(found.Concat(foundOther), r => Assert.Equal("Vehicle", r.RecordType));
-        Assert.Equal(found.Select(r => r.EventType).Order(), foundOther.Select(r => r.EventType).Order());
-        foreach (var rows in new[] { found, foundOther })
+        var ofTheirs = await FoundByCommandAndSuperAsync(theirs.Number, AuditSubjects.Vehicle);
+        var ofOther = await FoundByCommandAndSuperAsync(other.Number, AuditSubjects.Vehicle);
+        foreach (var (found, foundOther) in ofTheirs.Zip(ofOther))
+        {
+            Assert.All(found.Concat(foundOther), r => Assert.Equal("Vehicle", r.RecordType));
+            Assert.Equal(found.Select(r => r.EventType).Order(), foundOther.Select(r => r.EventType).Order());
+        }
+        foreach (var rows in ofTheirs.Concat(ofOther))
         {
             var list = Assert.Single(rows, r => r.EventType == nameof(GetFieldContactsForVehicleQuery));
             Assert.Equal((AuditLogNameRows.WithheldMessage, string.Empty, true), (list.Message, list.Payload, list.NameDetailsWithheld));
@@ -930,6 +962,9 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         await Send(new LinkProtectionOrderRecordsCommand(order, protectedReport, null));
         foreach (var nameId in new[] { victim, restrained })
             Assert.Single(await Send(new GetProtectionOrdersForNameQuery(nameId)) ?? []);
+        // Two lists that found the order first, whose rows are filed under it: one of the orders on the victim, and one of all.
+        Assert.Single((await Send(new GetProtectionOrdersPageQuery(NameId: victim))).Items);
+        Assert.Single((await Send(new GetProtectionOrdersPageQuery())).Items);
         long number;
         await using (var db = CreateDb())
             number = await db.ProtectionOrders.Where(o => o.Id == order).Select(o => o.RecordNumber).SingleAsync();
@@ -937,19 +972,13 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         var inFull = (await RowsAsync(Search(number: number, type: AuditSubjects.ProtectionOrder))).Values;
         Assert.Equal(new[] { restrained, victim }.Order(), inFull.Where(r => r.RecordType == "Name").Select(r => r.AggregateId).Order());
 
-        void AssertItsOwn(IReadOnlyCollection<AuditLogEntryDto> found)
-        {
-            Assert.Contains(found, r => r.VictimPseudonymWithheld);
-            Assert.All(found, r => Assert.Equal((AuditSubjects.ProtectionOrder, order), (r.RecordType, r.AggregateId)));
-        }
         // Asked for as an order's number, and as any record's.
         foreach (var type in new[] { AuditSubjects.ProtectionOrder, null })
-        {
-            AsCommand();
-            AssertItsOwn((await RowsAsync(Search(number: number, type: type))).Values);
-            ActAs(UserB, Guid.Empty);
-            ActInRole(RoleNames.Super);
-            AssertItsOwn((await Send(new GetSuperAuditLogsQuery(Search(number: number, type: type)))).Items);
-        }
+            foreach (var found in await FoundByCommandAndSuperAsync(number, type))
+            {
+                Assert.Contains(found, r => r.VictimPseudonymWithheld);
+                Assert.All(found, r => Assert.Equal((AuditSubjects.ProtectionOrder, order), (r.RecordType, r.AggregateId)));
+                AssertOnlyTheListByAPersonIsWithheld(found, nameof(GetProtectionOrdersPageQuery), victim);
+            }
     }
 }

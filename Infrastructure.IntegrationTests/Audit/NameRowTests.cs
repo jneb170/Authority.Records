@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Queries.GetLocationReviewQueue;
@@ -10,6 +11,11 @@ using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
+using Modules.Records.Application.ProtectionOrders.Queries;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Vehicles.Queries;
+using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
@@ -147,6 +153,36 @@ public sealed class NameRowTests
             nameof(GetLocationReviewQueueQuery),
         ];
         Assert.Equal(AuditLogNameRows.NameLookups.Concat(nothingTyped).Order(), requests.Order());
+    }
+
+    [Fact]
+    public void Every_list_of_other_records_asked_for_by_a_person_is_a_row_about_a_name()
+    {
+        AuditKind[] lists = [AuditKind.Search, AuditKind.List, AuditKind.Export];
+        var requests = typeof(GetNamesPageQuery).Assembly.GetTypes()
+            .Where(t => t.GetCustomAttribute<AuditedAttribute>() is { } audited && lists.Contains(audited.Kind) && audited.Subject != AuditSubjects.Name)
+            .Where(t => t.GetProperties().Any(p => p.Name.EndsWith("NameId", StringComparison.Ordinal)))
+            .Select(t => t.Name)
+            .Except(AuditLogNameRows.NameLookups);
+        // The contacts of a person: the row is withheld with a contact that hides them from the reader, as every row that found one is.
+        Assert.Equal(AuditLogNameRows.ListsByAPerson.Append(nameof(GetFieldContactsForNameQuery)).Order(), requests.Order());
+
+        var isAbout = AuditLogNameRows.AboutAName(Array.Empty<Guid>().AsQueryable()).Compile();
+        AuditLogReadModel Row(string request, string type, string payload) => AuditLogReadModel.Create(Guid.NewGuid(), Guid.NewGuid(), request,
+            AuditLogSeverities.Information, DateTime.UtcNow, null, Guid.NewGuid(), 0, type, "List", null, "Listed", payload);
+        foreach (var (request, type, asked) in new[]
+        {
+            (nameof(GetProtectionOrdersPageQuery), AuditSubjects.ProtectionOrder, nameof(GetProtectionOrdersPageQuery.NameId)),
+            (nameof(GetPropertyItemsPageQuery), AuditSubjects.PropertyItem, nameof(GetPropertyItemsPageQuery.OwnerNameId)),
+            (nameof(GetVehiclesPageQuery), AuditSubjects.Vehicle, nameof(GetVehiclesPageQuery.PersonNameId)),
+            (nameof(GetWarrantsPageQuery), AuditSubjects.Warrant, nameof(GetWarrantsPageQuery.SubjectNameId)),
+        })
+        {
+            Assert.True(isAbout(Row(request, type, $"{{\"{asked}\":\"{Guid.NewGuid()}\",\"SortField\":\"num\"}}")));
+            // One that found nothing is about no record, and is withheld too.
+            Assert.True(isAbout(Row(request, string.Empty, $"{{\"{asked}\":\"{Guid.NewGuid()}\",\"SortField\":\"num\"}}")));
+            Assert.False(isAbout(Row(request, type, "{\"SortField\":\"num\"}")));
+        }
     }
 
     [Fact]
