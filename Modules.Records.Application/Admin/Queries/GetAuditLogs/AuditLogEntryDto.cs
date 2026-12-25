@@ -1,8 +1,8 @@
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 
 /// <param name="RecordNumber">The audited record's number, with its <paramref name="NavigationUrl"/>; null when the
-/// record has none, it was deleted and the reader may not see deleted records of its type (roadmap 1.3, D30), or it is a report in a
-/// submission to the state and the reader does not hold <c>nibrs.report</c> (<see cref="AuditLogStateReports"/>).</param>
+/// record has none, it was deleted and the reader may not see deleted records of its type (roadmap 1.3, D30), or the row is of a
+/// submission's file, answer or preparation, filed under one of its reports, and the reader does not hold <c>nibrs.report</c> (<see cref="AuditLogStateReports"/>).</param>
 /// <param name="RecordDeleted">True when the audited record is deleted. The row itself stays (the audit trail is never
 /// filtered by deletion); its number and link are withheld from a reader who may not see the deleted record, who is
 /// shown "deleted record" instead.</param>

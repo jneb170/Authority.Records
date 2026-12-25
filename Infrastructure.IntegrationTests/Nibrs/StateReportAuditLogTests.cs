@@ -461,7 +461,7 @@ public sealed class StateReportAuditLogTests : NibrsSubmissionHarness
         }
     }
 
-    /// <summary>An attempt that showed no report counts none: who was refused a list of them, or the file, is told with what was tried.</summary>
+    /// <summary>An attempt that showed and named no report counts none: who was refused a list of them, the file or a new month is told with what was tried.</summary>
     [Fact]
     public async Task A_refused_look_at_the_reports_or_the_file_is_listed_and_says_what_was_tried()
     {
@@ -472,11 +472,12 @@ public sealed class StateReportAuditLogTests : NibrsSubmissionHarness
         ActInRole(RoleNames.Officer);
         await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new GetNibrsSubmissionItemsQuery(submission.Id, NibrsSubmissionItemFilter.Written)));
         await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new GetNibrsSubmissionFileQuery(submission.Id)));
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new PrepareNibrsSubmissionCommand(Month.Year, Month.Month)));
 
         AsReader();
         var all = (await ReadAsync()).Items;
         var found = (await ReadAsync(new(SearchText: "Refused"))).Items;
-        foreach (var request in new[] { nameof(GetNibrsSubmissionItemsQuery), nameof(GetNibrsSubmissionFileQuery) })
+        foreach (var request in new[] { nameof(GetNibrsSubmissionItemsQuery), nameof(GetNibrsSubmissionFileQuery), nameof(PrepareNibrsSubmissionCommand) })
         {
             var refused = Assert.Single(all, x => x.EventType == request);
             Assert.Equal((AuditOutcomes.Denied, (Guid?)Clerk, string.Empty), (refused.Outcome, refused.UserId, refused.Payload));

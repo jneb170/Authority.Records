@@ -52,8 +52,9 @@ internal static partial class AuditLogStateReports
     internal static readonly string[] OnlyWhenNoneChanged = [nameof(AcceptRemainingNibrsItemsCommand), nameof(RecheckNibrsReportsCommand)];
 
     /// <summary>
-    /// The lists of a submission's reports and of those waiting for one. Such a list has a row for each page that was looked at, filed under the first report on
-    /// it, and under nothing when it was empty: the rows of a long list are told from those of a short one with no word of their text.
+    /// The lists of a submission's reports, of those waiting for one, and of the lines the state answered that match none. Such a list has a row for each page
+    /// that was looked at, and one of the reports is filed under the first on it, and under nothing when it was empty: the rows of a long list are told from
+    /// those of a short one with no word of their text.
     /// </summary>
     internal static readonly string[] ListsOfReports =
         [nameof(GetNibrsSubmissionItemsQuery), nameof(GetNibrsSubmissionResultsQuery), nameof(GetNibrsWorkQueueQuery), nameof(GetNibrsSubmittedQueueQuery)];
@@ -73,12 +74,12 @@ internal static partial class AuditLogStateReports
     /// <summary>
     /// A row whose text says how many reports there were, or why a submission could not be made: every change of a submission but <see cref="Discarded"/>, a
     /// month asked for among them (with a zero report, it has none), and the rows of <see cref="OfManyReports"/>. One that was refused showed no report and
-    /// counts none, but for a month asked for, which counts the reports that were named in asking.
+    /// counts none, but for a month asked for with reports added by name, or with an earlier submission's: it counts what was named.
     /// </summary>
     public static readonly Expression<Func<AuditLogReadModel, bool>> SaysHowMany = x =>
         (x.RecordType == AuditSubjects.NibrsSubmission && x.Category == AuditCategories.Change && x.EventType != Discarded)
         || (x.RequestName != null && OfManyReports.Contains(x.RequestName)
-            && (x.Outcome == AuditOutcomes.Succeeded || x.RequestName == nameof(PrepareNibrsSubmissionCommand)));
+            && (x.Outcome == AuditOutcomes.Succeeded || (x.RequestName == nameof(PrepareNibrsSubmissionCommand) && x.AggregateId != Guid.Empty)));
 
     /// <summary>
     /// A row of <see cref="OfManyReports"/> that is filed under one of the reports, not under the submission: of the restricted records that a file taken out
