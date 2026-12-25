@@ -104,9 +104,8 @@ public sealed class FieldContactSettingsTests
         ];
         Assert.All(Keys, k => Assert.Equal(
             removal.Contains(k) ? Permissions.FieldContactManage : Permissions.AdminConfig, SettingsCatalog.Get(k).Permission));
-        // Until the PR that reads it, the page says that nothing does, and of no other.
-        Assert.All(Keys, k => Assert.Equal(
-            k == ConfigurationKeys.FieldContactDisposalConfirmation, SettingsCatalog.Get(k).Description.Contains("Not acted on yet.")));
+        // Every one of them is acted on (1.17 PR 6b was the last).
+        Assert.All(Keys, k => Assert.DoesNotContain("Not acted on yet", SettingsCatalog.Get(k).Description, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

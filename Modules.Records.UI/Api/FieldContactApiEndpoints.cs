@@ -62,6 +62,38 @@ public static class FieldContactApiEndpoints
             .WithSummary("One field contact of the retention queue, expired or on hold")
             .WithDescription("Needs fieldcontact.manage. The contact as GET /field-contacts/{id} gives one, with no steps: from here only a hold can be placed on it or released. "
                 + "It opens any contact on either view of the queue; a 404 for one that is on neither. An expired contact, and one on hold that is deleted, may open nowhere else.");
+
+        // The disposal of expired contacts (D20): proposed, then confirmed by somebody else unless the agency lets one person do both.
+        contacts.MapGet("/disposals", (FieldContactDisposalView? view, int? pageNumber, int? pageSize, ISender sender, CancellationToken ct) =>
+                sender.Send(new GetFieldContactDisposalsQuery(
+                    view ?? FieldContactDisposalView.Open, pageNumber ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct))
+            .Produces<PagedResult<FieldContactDisposalDto>>()
+            .WithSummary("The disposals of expired field contacts, those to decide on or those carried out, a page at a time")
+            .WithDescription("Needs fieldcontact.manage. view=Open, as without view, lists those proposed and not decided on, the oldest first: contacts holds the ones on your own "
+                + "retention queue, and notOnQueueCount says how many more there are that you cannot open or that something keeps now, for which it cannot be confirmed by you. "
+                + "needsAnotherUser says that you proposed it and somebody else has to confirm it. view=Confirmed is the record of those carried out, the latest first, with the "
+                + "contacts by number alone. reason is null, and reasonWithheld true, where you may not be told it.");
+        contacts.MapPost("/disposals", (ProposeFieldContactDisposalRequest request, ISender sender, CancellationToken ct) =>
+                sender.Send(new ProposeFieldContactDisposalCommand(request.FieldContactIds ?? [], request.ScheduleItem ?? string.Empty, request.Reason ?? string.Empty), ct))
+            .Produces<FieldContactDisposalSavedDto>()
+            .WithSummary("Propose the disposal of expired field contacts")
+            .WithDescription($"Needs fieldcontact.manage. Up to {ListPaging.MaxPageSize} contacts of the retention queue's Expired view, the item of the agency's retention schedule, and "
+                + "the reason, which is kept when the contacts are gone and should name nobody. Nothing is removed yet. A 409 field-contact.disposal-selection-changed when one of them "
+                + "is not on your queue now, or a court order names it; a 422 field-contact.disposal when one is already proposed.");
+        contacts.MapPost("/disposals/{id:guid}/confirm", (Guid id, ConfirmFieldContactDisposalRequest request, ISender sender, CancellationToken ct) =>
+                sender.Send(new ConfirmFieldContactDisposalCommand(id, request.ExpectedVersion ?? Guid.Empty), ct))
+            .Produces<FieldContactDisposalSavedDto>()
+            .WithSummary("Confirm a disposal, which removes what its field contacts say of anybody, for good")
+            .WithDescription("Needs fieldcontact.manage, by somebody other than the person who proposed it unless the agency's FieldContactDisposalConfirmation lets one person do both "
+                + "(field-contact.disposal-another-user). It cannot be undone. The people, vehicles, place, time of day and texts go, with the holds, links and access lists, and the "
+                + "contacts are shown nowhere from then on; their numbers, days, kinds and coded answers stay for the count of stops. All or nothing: a 409 "
+                + "field-contact.disposal-selection-changed when one of them may not be disposed of any more, field-contact.disposal-not-open when it is decided already, "
+                + "field-contact.disposal-busy when somebody saved something about one, or records were removed or rebuilt, at the same moment (try again), and concurrency for a version that is not the latest.");
+        contacts.MapPost("/disposals/{id:guid}/withdraw", (Guid id, ISender sender, CancellationToken ct) =>
+                sender.Send(new WithdrawFieldContactDisposalCommand(id), ct))
+            .Produces<FieldContactDisposalSavedDto>()
+            .WithSummary("Withdraw a proposed disposal")
+            .WithDescription("Needs fieldcontact.manage. Nothing was removed, and its contacts can be proposed again. One already decided is a 409 (field-contact.disposal-not-open).");
         contacts.MapPost("/search", (FieldContactSearchRequest request, ISender sender, CancellationToken ct) => sender.Send(request.ToQuery(), ct))
             .Produces<PagedResult<FieldContactListItemDto>>()
             .WithSummary("Find field contacts by a person, a plate, a vehicle or a place, a page at a time, newest first")
@@ -273,6 +305,7 @@ public static class FieldContactApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<FieldContactStatus>());
         options.Converters.Add(new JsonStringEnumConverter<FieldContactPersonRole>());
         options.Converters.Add(new JsonStringEnumConverter<FieldContactRetentionView>());
+        options.Converters.Add(new JsonStringEnumConverter<FieldContactDisposalView>());
     }
 
     /// <summary>The contact as a lock refusal names it: its holder now, or not found for a caller who may not see it.</summary>

@@ -57,12 +57,16 @@ public sealed partial class FieldContactPresenter
         var names = await HoldNamesAsync(holds.Values, tenant.GetJurisdictionId(), cancellationToken);
         var incidents = await PrintPseudonyms.IncidentsOfContactsAsync(db, holds.Keys, cancellationToken);
         var screens = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(i => i).Cast<Guid?>(), cancellationToken);
+        var proposed = view == FieldContactRetentionView.Expired
+            ? await FieldContactDisposalRules.OpenProposalsOfAsync(db, ids, cancellationToken)
+            : [];
         return rows.Zip(items, (row, item) => new FieldContactRetentionRowDto(
             item,
             retention.LastDayKept(row.ContactedAtUtc, juvenile.Contains(row.Id)),
             holds.TryGetValue(row.Id, out var hold)
                 ? HoldOf(hold, today, names, screens.For(incidents.GetValueOrDefault(row.Id, []).Cast<Guid?>()))
-                : null)).ToList();
+                : null,
+            proposed.TryGetValue(row.Id, out var disposal) ? disposal : null)).ToList();
     }
 
     private static FieldContactHoldDto HoldOf(

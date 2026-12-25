@@ -29,7 +29,7 @@ public sealed class RestrictedRecord : IMultiTenant, IAgencyOwned
 
     /// <summary>
     /// A record held for a court order that carries nothing else (roadmap 1.20, D29): of any type an order can name, a case and
-    /// a name record included, which can carry no other mark.
+    /// a name record included. A case can carry no other mark, a name record only <see cref="NameStillClosed"/>'s.
     /// </summary>
     /// <param name="agencyId">The record's own agency. A name record is the jurisdiction's, and hidden from every agency, whichever entered it.</param>
     public static RestrictedRecord HeldForCourtOrder(Guid recordId, Guid jurisdictionId, Guid agencyId, string recordType, DateTime nowUtc)
@@ -42,6 +42,17 @@ public sealed class RestrictedRecord : IMultiTenant, IAgencyOwned
             Restrictions = (int)RecordRestrictions.HeldForCourtOrder, ChangedAtUtc = nowUtc,
         };
     }
+
+    /// <summary>
+    /// A name record that stays closed as the records that closed it did (roadmap 1.3, D15), once nothing says any more what they were: the last
+    /// of them was a field contact that was disposed of (roadmap 1.17, D20). It says for whom the name is closed, and not by what.
+    /// </summary>
+    /// <param name="agencyId">The agency whose contact it was. The name is closed to every agency's users who do not qualify, as it was.</param>
+    public static RestrictedRecord NameStillClosed(Guid nameId, Guid jurisdictionId, Guid agencyId, RecordRestrictions restrictions, DateTime nowUtc) => new()
+    {
+        RecordId = nameId, JurisdictionId = jurisdictionId, AgencyId = agencyId, RecordType = CourtOrders.NameRecord,
+        Restrictions = (int)restrictions, ChangedAtUtc = nowUtc,
+    };
 
     public RestrictedRecord(Guid recordId, Guid jurisdictionId, Guid agencyId, string recordType, RecordRestrictions restrictions, DateTime nowUtc)
     {

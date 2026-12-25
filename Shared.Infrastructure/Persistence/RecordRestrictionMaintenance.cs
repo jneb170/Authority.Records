@@ -118,7 +118,8 @@ public static class RecordRestrictionBackfill
         if (await db.Set<Incident>().IgnoreQueryFilters().AnyAsync(i => i.CreatedBy != Guid.Empty && !authors.Any(g => g.RecordId == i.Id), cancellationToken)
             || await db.Set<Arrest>().IgnoreQueryFilters().AnyAsync(a => a.CreatedBy != Guid.Empty && !authors.Any(g => g.RecordId == a.Id), cancellationToken)
             || await db.Set<Citation>().IgnoreQueryFilters().AnyAsync(c => c.CreatedBy != Guid.Empty && !authors.Any(g => g.RecordId == c.Id), cancellationToken)
-            || await db.Set<FieldContact>().IgnoreQueryFilters().AnyAsync(c => c.CreatedBy != Guid.Empty && !authors.Any(g => g.RecordId == c.Id), cancellationToken))
+            || await db.Set<FieldContact>().IgnoreQueryFilters().AnyAsync(
+                c => c.CreatedBy != Guid.Empty && c.DisposedAtUtc == null && !authors.Any(g => g.RecordId == c.Id), cancellationToken))
             return true;
 
         // Nothing stamped at all yet, and records to stamp: the first run, which also covers records with no author.
@@ -127,6 +128,6 @@ public static class RecordRestrictionBackfill
                && (await db.Set<Incident>().IgnoreQueryFilters().AnyAsync(cancellationToken)
                    || await db.Set<Arrest>().IgnoreQueryFilters().AnyAsync(cancellationToken)
                    || await db.Set<Citation>().IgnoreQueryFilters().AnyAsync(cancellationToken)
-                   || await db.Set<FieldContact>().IgnoreQueryFilters().AnyAsync(cancellationToken));
+                   || await db.Set<FieldContact>().IgnoreQueryFilters().AnyAsync(c => c.DisposedAtUtc == null, cancellationToken));
     }
 }

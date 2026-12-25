@@ -1,0 +1,168 @@
+using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Incidents.Commands.RestoreIncident;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.FieldContacts;
+using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Postgres;
+
+/// <summary>
+/// A disposal of field contacts (roadmap 1.17 PR 6b) on PostgreSQL, which production runs: the whole removal with the entries of the audit log in one
+/// transaction on the real schema, and what only a server with several connections can show, somebody who keeps a contact at the same moment.
+/// </summary>
+public sealed class PostgresFieldContactDisposalTests : FieldContactDisposalHarness
+{
+    // Initialized before the harness builds its services.
+    private readonly PostgresTestDatabase? _database = PostgresTestServer.IsConfigured ? new PostgresTestDatabase() : null;
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        if (_database is null)
+            return;
+        services.RemoveAll<AppDbContext>();
+        services.AddScoped<AppDbContext>(sp => ActivatorUtilities.CreateInstance<AppDbContext>(sp,
+            new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(_database.ConnectionString, npgsql => npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)) // as in production
+                .AddInterceptors([new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), .. sp.GetServices<AuditRowMacInterceptor>()]).Options));
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        _database?.Dispose();
+    }
+
+    [PostgresFact]
+    public async Task Everything_about_a_contact_goes_in_one_transaction_on_postgres()
+    {
+        await StartIntegrityAsync();
+        var e = await EverythingAsync();
+        await SealAuditLogAsync();
+        var proposed = await ProposeAsync(e.Contact.Id);
+        Assert.Equal(1, (await DisposalsAsync()).Single.ContactCount);
+
+        // Up to the commit nobody else sees that anything has gone; and what fails before it has done nothing.
+        BeforeCommit = async () =>
+        {
+            Assert.NotEmpty((await StoredAsync(e.Contact.Id)).Persons);
+            throw new IOException("The disk is full.");
+        };
+        await Assert.ThrowsAsync<IOException>(() => ConfirmAsync(proposed.Id));
+        Assert.Contains("AuditTrailEntries.Payload", await TracesAsync([Typed]));
+        BeforeCommit = null;
+
+        await ConfirmAsync(proposed.Id);
+        Assert.Empty(await TracesAsync([Typed, .. e.Ids.Cast<object>()]));
+        Assert.Equal(FieldContactDisposalTests.StillNameIt, await TracesAsync([e.Contact.Id]));
+        Assert.Equal([e.Contact.RecordNumber], (await DisposalsAsync(FieldContactDisposalView.Confirmed)).Single.Contacts.Select(c => c.RecordNumber));
+        await SealAuditLogAsync();
+        Assert.Equal(0, (await VerifyAuditLogAsync()).Breaks);
+
+        ActInRole(RoleNames.Admin);
+        await Send(new RebuildReadModelsCommand());
+        Assert.Equal(FieldContactDisposalTests.StillNameIt, await TracesAsync([e.Contact.Id]));
+    }
+
+    /// <summary>A contact tied to a deleted report, expired and proposed.</summary>
+    private async Task<(Guid Contact, Guid Report, Guid Disposal)> ProposedAsync()
+    {
+        ItIs(new DateOnly(2026, 12, 1));
+        As(Supervisor);
+        var report = await CreateIncidentAsync(open: false);
+        As(Officer);
+        var contact = await CreateAsync(Named(await CreateNameAsync("Sample", "Jordan")));
+        await LinkAsync(contact.Id, InvolvementOwnerTypes.Incident, report);
+        await using (var db = CreateDb())
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == report).ExecuteUpdateAsync(s => s.SetProperty(i => i.IsDeleted, true));
+        ItIs(LastDay.AddDays(1));
+        return (contact.Id, report, (await ProposeAsync(contact.Id)).Id);
+    }
+
+    /// <summary>What keeps the contact and comes a moment too late waits for the disposal, finds that the contact has gone and is refused.</summary>
+    [PostgresFact]
+    public async Task A_hold_or_a_restored_report_that_meets_a_disposal_waits_for_it_and_is_refused()
+    {
+        foreach (var restore in new[] { false, true })
+        {
+            var p = await ProposedAsync();
+            Task? other = null;
+            OnceHeld = async () =>
+            {
+                other = Task.Run(async () =>
+                {
+                    if (restore)
+                        await Send(new RestoreIncidentCommand(p.Report));
+                    else
+                        await HoldAsync(p.Contact, LastDay.AddDays(60));
+                });
+                await _database!.UntilSomebodyWaitsAsync();
+            };
+            As(SecondClerk);
+            ActWith(With(RoleNames.Records, [.. RolePermissions.For(RoleNames.Admin)])); // who confirms, and who may restore a report
+            await Send(new ConfirmFieldContactDisposalCommand(p.Disposal, await VersionAsync(p.Disposal)));
+            OnceHeld = null;
+
+            Assert.NotNull((await StoredAsync(p.Contact)).DisposedAtUtc);
+            await Assert.ThrowsAnyAsync<Exception>(() => other!.WaitAsync(TimeSpan.FromMinutes(1)));
+            await using var db = CreateDb();
+            Assert.False(await db.FieldContactHolds.IgnoreQueryFilters().AnyAsync());
+            Assert.True(await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == p.Report).Select(i => i.IsDeleted).SingleAsync());
+        }
+    }
+
+    /// <summary>The other way round: the hold, or the report's return, was first, so the disposal waits for it and then finds it.</summary>
+    [PostgresFact]
+    public async Task A_disposal_that_meets_a_hold_or_a_restored_report_waits_for_it_and_removes_nothing()
+    {
+        foreach (var restore in new[] { false, true })
+        {
+            var p = await ProposedAsync();
+            Task<DomainException> refused;
+            await using (var db = CreateDb())
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync();
+                if (restore)
+                    (await db.Incidents.IgnoreQueryFilters().SingleAsync(i => i.Id == p.Report)).Restore(Clerk);
+                else
+                    db.FieldContactHolds.Add((await db.FieldContacts.IgnoreQueryFilters().SingleAsync(c => c.Id == p.Contact))
+                        .PlaceHold("An appeal", LastDay.AddDays(60), LastDay.AddDays(1), new UserModificationContext(Clerk)));
+                await db.SaveChangesAsync();
+                refused = Task.Run(() => NotConfirmedAsync(FieldContactDisposal.SelectionChangedCode, p.Disposal, p.Contact));
+                await _database!.UntilSomebodyWaitsAsync();
+                await transaction.CommitAsync();
+            }
+            await refused.WaitAsync(TimeSpan.FromMinutes(1));
+        }
+    }
+
+    [PostgresFact]
+    public async Task Of_two_confirmations_at_once_one_removes_and_the_other_is_told_to_come_back()
+    {
+        var p = await ProposedAsync();
+        var version = await VersionAsync(p.Disposal);
+        OnceHeld = async () =>
+        {
+            OnceHeld = null;
+            await RefusedAsync(FieldContactDisposal.BusyCode, () => Send(new ConfirmFieldContactDisposalCommand(p.Disposal, version)));
+        };
+        await ConfirmAsync(p.Disposal);
+        await RefusedAsync(FieldContactDisposal.NotOpenCode, () => Send(new ConfirmFieldContactDisposalCommand(p.Disposal, version)));
+        Assert.Equal(1, (await DisposalsAsync(FieldContactDisposalView.Confirmed)).Single.ContactCount);
+    }
+}

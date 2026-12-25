@@ -77,6 +77,9 @@ public static class AuditSubjects
     /// <summary>A field contact (roadmap 1.17), by its id or record number: the record type its change rows carry.</summary>
     public const string FieldContact = RestrictableRecordTypes.FieldContact;
 
+    /// <summary>A disposal of expired field contacts (roadmap 1.17, D20), by its id: the record type its change rows carry.</summary>
+    public const string FieldContactDisposal = "FieldContactDisposal";
+
     /// <summary>An agency, by its id: what an administration call on agencies is about.</summary>
     public const string Agency = "Agency";
 
@@ -167,6 +170,7 @@ public static class AuditSubjects
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role, RoleAssignment,
         CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant, FieldContact,
+        FieldContactDisposal,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
         NibrsSubmission, EvidenceItem, EvidenceLocation, EvidenceInventory, DigitalEvidenceReference, EvidenceHold, EvidenceDisposition, PicklistItem, NameNickname, Attachment,
         CallForService, InterfaceSuggestion, InterfaceMessage,

@@ -202,7 +202,8 @@ public static class CourtOrderStoreCatalog
             .GoesWith("SectionId", "IncidentFamilyViolences").GoesWith("InvolvementId", "NameInvolvements"),
         // A record's restriction flags and who took part in it (roadmap 1.3): each row is one incident's, arrest's or
         // citation's, by RecordType and RecordId, and goes with it, so none is left saying that a user worked a record
-        // that is gone, or that a removed record was a juvenile's. A case or a name carries one mark, that it is held (D29).
+        // that is gone, or that a removed record was a juvenile's. A case carries one mark, that it is held (D29); a name that one,
+        // or the one that keeps it closed when the field contact that closed it was disposed of (1.17, D20).
         Row("RestrictedRecords", CourtOrderStoreClass.PartOf).GoesWith("RecordId", [.. Reports, "Cases", Names]),
         Row("RecordAccessGrants", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Reports),
         // The restrictions people applied and the access lists (1.3 PR 4c): the same, and a ledger reason can name people.
@@ -213,9 +214,9 @@ public static class CourtOrderStoreCatalog
         // subject's, and short.
         Row("OfficersOfRecord", CourtOrderStoreClass.PartOf).GoesWith("OwnerId", Reports),
         // A name that is only a juvenile subject, beside each record it is on (1.3 PR 4c, fourth part, D15): a row joins one
-        // name record to one incident, arrest or citation, and goes when either goes, so none is left saying that a removed
-        // name or record was a juvenile's.
-        Row("JuvenileOnlyNameRecords", CourtOrderStoreClass.Link).GoesWith("RecordId", Reports).GoesWith("NameId", Names),
+        // name record to one incident, arrest or citation, or to a name that stays closed by itself (1.17, D20), and goes when
+        // either goes, so none is left saying that a removed name or record was a juvenile's.
+        Row("JuvenileOnlyNameRecords", CourtOrderStoreClass.Link).GoesWith("RecordId", [.. Reports, Names]).GoesWith("NameId", Names),
         // The records each user changed (roadmap 2.2, the home page's "My recent work"): each row is one incident's,
         // arrest's, citation's or name record's, by RecordType and RecordId, and goes with it, for the same reason.
         Row("UserRecordChanges", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Subjects),
@@ -437,6 +438,10 @@ public static class CourtOrderStoreCatalog
         Row("FieldContactLinks", CourtOrderStoreClass.OtherRecord, "FieldContacts").GoesWith("FieldContactId").GoesWith("RecordId", Reports),
         // What keeps a contact past its retention period (roadmap 1.17, D19): why, as typed.
         Row("FieldContactHolds", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Reason", "ReleaseReason").GoesWith("FieldContactId"),
+        // The disposals of expired contacts (roadmap 1.17, D20): the schedule item and the reason as typed, and the contacts by number. A contact
+        // an order takes away leaves the proposal it is on, which then has to be made again.
+        new("FieldContactDisposals", CourtOrderStoreClass.OtherRecord, null, "ScheduleItem", "Reason"),
+        Row("FieldContactDisposalLines", CourtOrderStoreClass.OtherRecord, "FieldContactDisposals").GoesWith("DisposalId").GoesWith("FieldContactId", "FieldContacts"),
         // What a stop's officer answered about its driver (roadmap 1.17, A2): codes, and two short texts that can describe a person.
         Row("FieldContactStopData", CourtOrderStoreClass.OtherRecord, "FieldContacts", "ContrabandDescription", "OffenseText").GoesWith("FieldContactId"),
         // A count of a storage location (roadmap 1.11, D19) names no person but the agency's users; its lines name evidence items by
@@ -638,6 +643,7 @@ public static class CourtOrderStoreCatalog
         "VehicleCreated", "VehicleDetailsUpdated", "VehicleSoftDeleted", "VehicleRestored",
         "FieldContactCreated", "FieldContactSubmitted", "FieldContactReturned", "FieldContactReviewed", "FieldContactSoftDeleted", "FieldContactRestored",
         "FieldContactHoldPlaced", "FieldContactHoldReleased",
+        "FieldContactDisposalProposed", "FieldContactDisposalConfirmed", "FieldContactDisposalWithdrawn",
     };
 
     /// <summary>

@@ -32,6 +32,9 @@ public partial class AppDbContext
         // Its people, vehicles, actions and links are owned rows, read only through it, so this covers them too.
         modelBuilder.Entity<FieldContact>().HasQueryFilter(QueryFilterNames.Visibility, Inline<FieldContact>(e => VisibilityOff
             || (InReadScope(e.Id, e.OwningUnitId, VisibilityFieldContactScope) && RestrictionsAllowOwned(e.Id, e.OwningUnitId))));
+        // A filter of its own: a read that has to go past the restrictions, a rebuild's or a protective check's, does not find one that was
+        // disposed of either.
+        modelBuilder.Entity<FieldContact>().HasQueryFilter(QueryFilterNames.Disposed, e => e.DisposedAtUtc == null);
 
         // A case shows its incident, so the user's incident scope must cover the incident (whose unit its read model holds), and
         // their case scope the case: by its assigned unit, else its incident's. Its own and assigned are its incident's grants,

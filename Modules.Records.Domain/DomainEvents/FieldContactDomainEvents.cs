@@ -72,3 +72,20 @@ public sealed record FieldContactHoldPlacedDomainEvent(
 /// <summary>A hold on the contact was released (D19). <paramref name="ReleaseReason"/> is typed text, scrubbed in the audit row.</summary>
 public sealed record FieldContactHoldReleasedDomainEvent(
     Guid FieldContactId, Guid HoldId, string ReleaseReason, Guid ReleasedByUserId) : DomainEvent;
+
+/// <summary>
+/// The disposal of expired contacts was proposed (D20). It names none of them, and none of what was typed: a proposal may be withdrawn, and
+/// these entries are read by whoever reads the audit log.
+/// </summary>
+public sealed record FieldContactDisposalProposedDomainEvent(
+    Guid DisposalId, int ContactCount, bool RequiresAnotherUser, Guid ProposedByUserId) : DomainEvent;
+
+/// <summary>
+/// Contacts were disposed of (D20): what they said of anybody is gone, for good. They are named by number alone, not by id: this entry is the
+/// record of what became of them, and is not one of theirs.
+/// </summary>
+public sealed record FieldContactDisposalConfirmedDomainEvent(
+    Guid DisposalId, IReadOnlyList<long> RecordNumbers, Guid ProposedByUserId, Guid ConfirmedByUserId) : DomainEvent;
+
+/// <summary>A proposal was taken back, and nothing was removed (D20).</summary>
+public sealed record FieldContactDisposalWithdrawnDomainEvent(Guid DisposalId, int ContactCount, Guid WithdrawnByUserId) : DomainEvent;

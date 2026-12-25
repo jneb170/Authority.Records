@@ -223,10 +223,10 @@ internal static class AgencyScopeExtensions
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
         query = access.CanSeeDeletedFieldContacts
-            ? query.Where(x => x.AgencyId == agencyId)
-            : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
-        // The Visibility filter applies the restrictions and the scope already; repeated for a query that switches every filter off. It
-        // does not apply the expiry, which a protective check (ReadToDecide) and a court order (WhereReadableDeletedOrNot) read past.
+            ? query.Where(x => x.AgencyId == agencyId && x.DisposedAtUtc == null)
+            : query.Where(x => x.AgencyId == agencyId && x.DisposedAtUtc == null && !x.IsDeleted);
+        // The Visibility filter applies the restrictions and the scope already, and the Disposed one that it is still there; repeated for a
+        // query that switches every filter off. It does not apply the expiry, which a protective check (ReadToDecide) and a court order (WhereReadableDeletedOrNot) read past.
         return query.WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
             .WhereInReadScope(access, RestrictableRecordTypes.FieldContact, x => x.Id, x => x.OwningUnitId)
             .WhereNotExpired(access, x => x.Id, x => x.ContactedAtUtc);
@@ -256,7 +256,8 @@ internal static class AgencyScopeExtensions
         if (!access.ManagesFieldContactRetention)
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
-        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == agencyId)
+        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility])
+            .Where(x => x.AgencyId == agencyId && x.DisposedAtUtc == null)
             .WhereExpired(access, x => x.Id, x => x.ContactedAtUtc)
             .WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId);
     }
@@ -286,7 +287,8 @@ internal static class AgencyScopeExtensions
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
         return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility])
-            .Where(x => x.AgencyId == agencyId && holds.Any(h => h.FieldContactId == x.Id && h.ReleasedAtUtc == null))
+            .Where(x => x.AgencyId == agencyId && x.DisposedAtUtc == null
+                && holds.Any(h => h.FieldContactId == x.Id && h.ReleasedAtUtc == null))
             .WhereNotExpired(access, x => x.Id, x => x.ContactedAtUtc)
             .WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId);
     }
