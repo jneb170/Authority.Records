@@ -35,6 +35,17 @@ export const clerkGuide: Guide = {
       ],
     },
     {
+      id: 'add-a-location',
+      title: 'Add a location',
+      intro: 'Look for the address first, so that one place does not get two records.',
+      steps: [
+        'Choose **Locations** in the menu, then **New location**.',
+        'Enter the street number, street name and city.',
+        'Check **Already in the index**. If one of the places is this one, open it instead.',
+        'Otherwise fill in what else you know and choose **Save**.',
+      ],
+    },
+    {
       id: 'review-what-dispatch-sent',
       title: 'Review what dispatch sent',
       steps: [
