@@ -297,7 +297,7 @@ two handovers:
 1. **An Opus build hands over when the build is finished, before review round 1**, however small its context
    is: implementation, step 2 verification and step 3 self-review done and committed. The fresh session runs
    the review rounds and everything after them.
-2. **Any builder past about 300K tokens hands over at the next review-round boundary** (or any clean point).
+2. **Any builder past about 250K tokens hands over at the next review-round boundary** (or any clean point).
    Check your context after each review round.
 
 To hand over:
